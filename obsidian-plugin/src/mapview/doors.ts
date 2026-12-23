@@ -76,7 +76,7 @@ const UNDO_NOTE = `${RESTART_NOTE}; Bring back into this map undoes it`;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
 /** The saves of one map file: how many failed so far, and waiting for those asked for. */
-export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void>; asFile?(sheets: RawSheet[]): RawSheet[] }
+export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void>; /** Sheets in memory as a file has them (EM2). */ asFile(sheets: RawSheet[]): RawSheet[] }
 
 /** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
 async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
@@ -475,7 +475,7 @@ export class Doors {
     // (A table or a picture alone gives no file name as a central Node; a moved Node is named after what it shows.)
     const path = this.freePath(here, nameWords(title) || plainLine(title));
     const file = fileWith(readMap(newFormaPage()), title, clone(parts));
-    file.sheets = this.d.saves()?.asFile?.(file.sheets) ?? file.sheets; // (the words of an .md stay in the .md)
+    file.sheets = this.d.saves()?.asFile(file.sheets) ?? file.sheets; // (the words of an .md stay in the .md)
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
     try { await this.d.files.create(path, bytes); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was moved`); return; }

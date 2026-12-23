@@ -102,6 +102,13 @@ export class MapStores {
     return store;
   }
 
+  /** open() for whoever works on the map without showing it (quick capture, doors, the page list): with the text of every .md it shows. */
+  async openWhole(path: string): Promise<MapStore> {
+    const store = await this.open(path);
+    if (store.saver instanceof FileSaver) await store.saver.whole();
+    return store;
+  }
+
   /**
    * Gives back what open() gave ([view] stops hearing about edits). Nobody waits for the saves (FS14): when the last
    * holder lets go, the store goes as soon as they have finished, unless someone opened it again meanwhile.

@@ -6,7 +6,7 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { KEEP_KEY } from '../note/keep';
-import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
+import { DOC_KEY, OPEN_KEY, docName, docOf, openOf } from '../dockey';
 import { docTopics, under } from './fold';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
@@ -43,13 +43,16 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
   for (const t of docTopics(back)) {
     const l = live.get(t.id);
     if (!l || !had.has(t.id)) continue;
+    // A board or Node called after its file still is; another name of its own goes back with the step (a note box has only the file's).
+    const view = docOf(l)!.view;
+    if (view === 'note') { if (!openOf(l)) t.title = l.title; } else if (t.title === docName(docOf(t)!.file)) t.title = docName(docOf(l)!.file);
     if (openOf(l)?.rev === openOf(t)?.rev) { t[DOC_KEY] = clone(l[DOC_KEY]); continue; } // (its path may be another now)
     for (const k of TEXT) {
       if (l[k] === undefined) delete t[k];
       else t[k] = clone(l[k]);
     }
-    t.title = l.title;
-    if (docOf(l)!.view === 'note') {
+    if (view === 'note') {
+      t.title = l.title;
       if (l.notes === undefined) delete t.notes;
       else t.notes = clone(l.notes);
     } else {

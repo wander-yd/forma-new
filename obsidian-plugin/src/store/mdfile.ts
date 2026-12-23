@@ -44,6 +44,13 @@ export const RETRY = [300, 1000, 2000];
 /** How often a file that changes under the write is merged again before giving up. */
 const ROUNDS = 5;
 
+/**
+ * After this many rounds of tries that did not go in, the same text is tried at most once in REST ms: when another
+ * program puts the old text back each time, our own tries are what tells us to try again.
+ */
+const AGAIN = 3;
+const REST = 60_000;
+
 const BOM = '\uFEFF';
 const bare = (s: string): string => (s.startsWith(BOM) ? s.slice(1) : s);
 /** The same text (the mark some editors put at the start of a file is left out: not every way of reading gives it). */
@@ -55,8 +62,8 @@ export class MdFile {
   /** When the file was last changed, as far as known (ms). */
   at = 0;
   readonly users = new Set<MdUser>();
-  /** The last write did not go in: a map has words for it. */
-  private owed = false;
+  /** The text of the last write that did not go in, how often it was tried and when last (ms): a map has words for the file. */
+  private refused: { text: string; times: number; at: number } | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
@@ -65,22 +72,23 @@ export class MdFile {
 
   /**
    * Looks at the file: the maps that show it are told when its text is another one than before. [touched]: something was
-   * done to it, so a map that could not write into it is told too (it tries again).
+   * done to it, so a map that could not write into it is told too (it tries again, see resting).
    */
   read(touched = false): Promise<void> {
     return this.queue(async () => {
       const before = this.text;
       await this.look();
-      if (this.text !== before || (touched && this.owed)) this.tell(null);
+      if (this.text !== before || (touched && this.refused && !this.resting(this.refused.text))) this.tell(null);
     });
   }
 
   /** Makes the file hold [w], merged with what was changed there since. [by]: the map that writes (it is not told). */
   write(w: MdWrite, by: MdUser | null = null): Promise<MdResult> {
     return this.queue(async () => {
+      if (this.resting(w.text)) return { ok: false, why: 'failed', copies: [] };
       const before = this.text;
       const r = await this.merged(w);
-      this.owed = !r.ok;
+      this.refused = r.ok || r.why === 'missing' ? null : { text: w.text, times: this.refused?.text === w.text ? this.refused.times + 1 : 1, at: this.time() };
       if (this.text !== before) this.tell(by);
       return r;
     });
@@ -122,6 +130,13 @@ export class MdFile {
     return run;
   }
 
+  private time(): number { return (this.options.now?.() ?? new Date()).getTime(); }
+
+  private resting(text: string): boolean {
+    const r = this.refused;
+    return r !== null && r.text === text && r.times >= AGAIN && this.time() - r.at < REST;
+  }
+
   private tell(but: MdUser | null): void {
     for (const u of [...this.users]) if (u !== but) u.mdChanged(this);
   }
@@ -153,7 +168,12 @@ export class MdFile {
       const later: Side = w.at >= this.at ? 'mine' : 'theirs';
       const r = mergeLines(base, mine, disk, later);
       // Kept before anything is written over it.
-      const copy = r.lost ? await this.keepCopy(r.lost === 'mine' ? mine : disk) : null;
+      let copy: string | null = null;
+      try {
+        if (r.lost) copy = await this.keepCopy(r.lost === 'mine' ? mine : disk);
+      } catch {
+        return { ok: false, why: 'failed', copies }; // no copy, no write: both texts stay where they are
+      }
       if (copy !== null) copies.push(copy);
       if (same(r.text, disk)) return { ok: true, copies };
       const now = await this.put(r.text, disk);

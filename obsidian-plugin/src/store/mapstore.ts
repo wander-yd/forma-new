@@ -337,6 +337,8 @@ export class FileSaver implements Saver {
   private readonly queue: SaveQueue;
   /** Saves queued and not finished (edits here that the file may not have yet). */
   private count = 0;
+  /** A conflict copy could not be written: the .forma holds its text (EM2). */
+  private noCopy = false;
   /** A queued save is running now (it is one of [count]). */
   private saving = false;
   /** Checks queued and not finished. */
@@ -969,10 +971,13 @@ export class FileSaver implements Saver {
     const write = r.changed ? r.dirty || queued > 0 : r.dirty && queued === 0;
     if (r.changed && !write) this.places = placesOf(store.doc.sheets);
     if (r.changed && queued > 0) this.generation++;
-    const copies = await docs.writeCopies();
-    this.tellCopies(copies.filter((c) => !c.gone).map((c) => c.path));
-    for (const c of copies) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
-    if (!write) return;
+    const { made, error } = await docs.writeCopies();
+    this.tellCopies(made.filter((c) => !c.gone).map((c) => c.path));
+    for (const c of made) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
+    if (error) this.tell(this.path, `a copy of what was changed could not be written (${error.message}); it is kept in ${nameOf(this.path)} and tried again.`);
+    const again = error !== null || this.noCopy; // (the .forma gets the text no copy has, or lets go of it)
+    this.noCopy = error !== null;
+    if (!write && !again) return;
     await this.writeNow(store.doc, false);
     if (this.rootTitle) this.writtenTitle = this.titleOf(store.doc);
   }
@@ -994,9 +999,20 @@ export class FileSaver implements Saver {
    */
   asFile(sheets: RawSheet[]): RawSheet[] {
     if (!this.docs || !docTopics(sheets).some((t) => openOf(t))) return sheets;
-    const out = copySheets(sheets);
-    this.docs.keepDrafts(out, this.docs.changed(this.docs.fold(out)), this.editedAt);
+    let out = copySheets(sheets);
+    const texts = this.docs.fold(out);
+    const disk = this.diskDoc();
+    if (disk) out = this.docs.steady(out, texts, disk.sheets);
+    this.docs.keepDrafts(out, this.docs.changed(texts), this.editedAt);
     return out;
+  }
+
+  /** Resolves once the map shows the text of every .md it has (or that cannot be read now). At once in a map that shows none. */
+  async whole(): Promise<void> {
+    for (let i = 0; i < 5 && this.docs?.any() && this.docs.unread() && !this.store?.typing; i++) {
+      await this.docs.read();
+      await this.idle();
+    }
   }
 
   /** A copy of the map as a file has it (the .md files folded away), and their texts as the map has them. */

@@ -30,15 +30,22 @@ function hunks(base: string[], side: string[]): Hunk[] {
 /** Do two changes touch the same lines? Side by side is not the same; two insertions at one spot are not either. */
 const overlap = (a: Hunk, b: Hunk): boolean => a.from < b.to && b.from < a.to;
 
+/** Puts [lines] at the end of [out] (one by one: as arguments of push() too many are too much for the stack). */
+function add(out: string[], lines: readonly string[]): string[] {
+  for (const l of lines) out.push(l);
+  return out;
+}
+
 /** Lines [from]..[to) of the base as one side has them. */
 function applied(base: string[], from: number, to: number, side: Hunk[]): string[] {
   const out: string[] = [];
   let i = from;
   for (const h of side) {
-    out.push(...base.slice(i, h.from), ...h.lines);
+    add(out, base.slice(i, h.from));
+    add(out, h.lines);
     i = h.to;
   }
-  return [...out, ...base.slice(i, to)];
+  return add(out, base.slice(i, to));
 }
 
 /** Are all of [part] in [whole], in the same order? */
@@ -74,7 +81,7 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
       if (m < M.length && overlap(now, M[m])) { to = Math.max(to, M[m].to); from = Math.min(from, M[m].from); ms.push(M[m++]); more = true; }
       if (t < T.length && overlap({ from, to, lines: [] }, T[t])) { to = Math.max(to, T[t].to); from = Math.min(from, T[t].from); ts.push(T[t++]); more = true; }
     }
-    out.push(...b.slice(at, from));
+    add(out, b.slice(at, from));
     at = to;
     const was = b.slice(from, to), x = applied(b, from, to, ms), y = applied(b, from, to, ts);
     // Lines added at the same spot on both sides: those of one side once more in the other's are there once.
@@ -83,8 +90,8 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
       if (within(mineToo, y)) m++;
       else if (within(y, mineToo)) continue; // mine, next, has them all
     }
-    if (ts.length === 0) out.push(...x);
-    else if (ms.length === 0 || same(x, y)) out.push(...y);
+    if (ts.length === 0) add(out, x);
+    else if (ms.length === 0 || same(x, y)) add(out, y);
     else if (x.length === was.length && y.length === was.length) {
       // As many lines as before on both sides: line by line, so two neighbours changed apart are no clash.
       x.forEach((line, i) => {
@@ -94,10 +101,10 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
       });
     } else {
       clash = true;
-      out.push(...(later === 'mine' ? x : y));
+      add(out, later === 'mine' ? x : y);
     }
   }
-  out.push(...b.slice(at));
+  add(out, b.slice(at));
   return { text: out.join('\n'), lost: clash ? loser : null };
 }
 

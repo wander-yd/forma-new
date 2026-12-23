@@ -151,7 +151,7 @@ export function removeToken(text: string, start: number, end: number): { text: s
 
 /** Runs [f] on the shared document of the map file [path] (read from the file when no view has it open). */
 async function withStore<T>(stores: MapStores, path: string, f: (store: MapStore) => T): Promise<T> {
-  const store = await stores.open(path);
+  const store = await stores.openWhole(path);
   try {
     return f(store);
   } finally {
@@ -207,7 +207,7 @@ export interface Captured {
  */
 export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = []): Promise<Captured | null> {
   let r: MapCapture | null = null;
-  const store = await stores.open(path);
+  const store = await stores.openWhole(path);
   try {
     if (store.readOnly) throw new Error(`${baseName(path)} is a read-only copy`);
     // A branch of a file behind a door that is not there any more: not into that file's Inbox, which the person did not pick.
@@ -232,7 +232,7 @@ async function saved(store: MapStore, failed: number): Promise<void> {
 
 /** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */
 export async function undoCapture(stores: MapStores, path: string, c: Captured): Promise<boolean> {
-  const store = await stores.open(path);
+  const store = await stores.openWhole(path);
   try {
     const failed = store.saver.failures;
     const ok = store.edit((doc) => uncapture(doc.sheets[0].rootTopic, c.capture));

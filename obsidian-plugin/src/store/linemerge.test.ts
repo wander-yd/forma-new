@@ -58,4 +58,11 @@ both('', 'x', '', 'x', null);
   }
 }
 
+// A very long file.
+{
+  const lines = Array.from({ length: 200_000 }, (_, i) => `line ${i}`);
+  const base = lines.join('\n'), r = mergeLines(base, `mine\n${base}`, `${base}\ntheirs`, 'mine');
+  assert.ok(r.text === `mine\n${base}\ntheirs` && r.lost === null);
+}
+
 console.log('merge by line ok');

@@ -12,7 +12,7 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { docOf } from '../dockey';
+import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
@@ -230,7 +230,9 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
     for (const k of TAKEN) if (x[k] !== undefined) out[k] = clone(x[k]);
     if (x.children?.summary !== undefined) out.children = { summary: clone(x.children.summary) };
   } else {
-    for (const [k, v] of Object.entries(x)) if (!REMADE.has(k) && v !== undefined) out[k] = clone(v);
+    // One whose .md is unfolded: its words are lines of this note now, a copy of the file's, so it does not show the file any more.
+    const words = openOf(x) !== null;
+    for (const [k, v] of Object.entries(x)) if (!REMADE.has(k) && v !== undefined && k !== OPEN_KEY && !(words && k === DOC_KEY)) out[k] = clone(v);
     const lists = Object.entries(x.children ?? {}).filter(([k]) => k !== 'attached');
     if (lists.length) out.children = clone(Object.fromEntries(lists));
     // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.

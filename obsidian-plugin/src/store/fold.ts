@@ -38,6 +38,8 @@ export function splitDoc(text: string): Parts {
 }
 
 const joinDoc = (p: Parts): string => {
+  // (Words that would read as a properties block get a blank line in front.)
+  if (/^\uFEFF?$/.test(p.head) && PROPERTIES.test(`${p.body}${p.tail}`)) return joinDoc({ ...p, head: `${p.head}\n` });
   // (Words typed below a properties block that was the whole file start on a line of their own.)
   const gap = p.body !== '' && p.head !== '' && p.head !== '\uFEFF' && !p.head.endsWith('\n') ? '\n' : '';
   const s = p.head + gap + p.body + p.tail;

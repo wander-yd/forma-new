@@ -28,11 +28,26 @@ interface Entry {
   told: boolean;
 }
 
+/** A whole text that is to be kept in a copy. */
+interface Lost {
+  md: MdFile;
+  text: string;
+  /** Its Node (which shows the other text now), and what it was made from: the .forma has it while no copy can be written. */
+  id: string;
+  base: string | null;
+  /** When it was changed (ms); 0: it lost against a text the file has now or gets, so it loses again. */
+  at: number;
+  gone?: boolean;
+}
+
 /** A .md that could not be written, and why. */
 export interface NotWritten { doc: FoldedDoc; why: 'missing' | 'failed'; /** Not told yet. */ first: boolean }
 
-/** Every text that comes into a map gets its own number, in any map: a branch moved to another map is never mistaken. */
-let revs = 0;
+/**
+ * Every text that comes into a map gets its own number, in any map: a branch moved to another map is never mistaken, nor
+ * one copied before Forma was started again (each start counts from another place).
+ */
+let revs = Math.floor(Math.random() * 2 ** 30) * 2 ** 20;
 /** The file's text each of them was made from, for a Node that comes with its text from another place (a paste). The last ones only. */
 const bases = new Map<number, string | null>();
 const BASES = 500;
@@ -45,7 +60,7 @@ function newRev(base: string | null): number {
 export class MapDocs implements MdUser {
   private readonly entries = new Map<string, Entry>();
   /** Whole texts to be kept in copies: they lost a line in adopt() or fill(), or their Node went ([gone]) and no file has them. */
-  private copies: { md: MdFile; text: string; gone?: boolean }[] = [];
+  private copies: Lost[] = [];
   /** The map has a text that its file does not have, and no save is under way for it (kept by the .forma, or a write that failed). */
   private owing = false;
 
@@ -119,8 +134,11 @@ export class MapDocs implements MdUser {
     this.tidy(sheets);
     let any = false;
     for (const [sheet, t] of this.each(sheets)) {
+      const was = this.entries.get(t.id);
       const e = this.entryOf(t);
       let text = live.get(t.id);
+      // The .forma names another file now (renamed on the other device): the text here goes on into that one.
+      if (was && was !== e && text !== undefined && was.known) Object.assign(e, { base: was.base, known: true, at: was.at });
       if (docOf(t)!.draft) text = this.takeDraft(e, t, text);
       else if (text === undefined) {
         if (typeof e.md.text !== 'string') continue;
@@ -140,8 +158,9 @@ export class MapDocs implements MdUser {
     let { text } = draft;
     if (live === undefined || live === e.base) e.base = draft.base ?? null;
     else {
-      const r = mergeLines(draft.base ?? e.base, live, draft.text, 'mine');
-      if (r.lost) this.copies.push({ md: e.md, text: draft.text });
+      const base = draft.base ?? e.base;
+      const r = mergeLines(base, live, draft.text, 'mine');
+      if (r.lost) this.copies.push({ md: e.md, text: draft.text, id: t.id, base, at: 0 });
       text = r.text;
     }
     e.at = draft.at ?? 0;
@@ -206,11 +225,11 @@ export class MapDocs implements MdUser {
         if (mine === e.base) { this.dropped(this.hide(sheet, t, texts), texts); e.known = false; out.changed = true; } else this.owing = true;
         continue;
       }
-      e.told = false;
+      if (mine === there) e.told = false;
       if (there !== e.base) {
         const later = !strange && Math.max(editedAt, e.at) >= e.md.at ? 'mine' : 'theirs';
         const r = mergeLines(e.base, mine, there, later);
-        if (r.lost) this.copies.push({ md: e.md, text: r.lost === 'mine' ? mine : there });
+        if (r.lost) this.copies.push({ md: e.md, text: r.lost === 'mine' ? mine : there, id: t.id, base: e.base, at: r.lost === 'mine' ? Math.max(editedAt, e.at) : 0 });
         e.base = there;
         if (r.text !== mine) { this.show(sheet, t, r.text, texts); out.changed = true; }
         if (r.text !== there) out.dirty = true;
@@ -237,7 +256,7 @@ export class MapDocs implements MdUser {
   private dropped(inside: ReadonlyMap<string, number>, texts: ReadonlyMap<string, string>): void {
     for (const id of inside.keys()) {
       const e = this.entries.get(id), text = texts.get(id);
-      if (e && text !== undefined && text !== e.md.text && text !== e.base) this.copies.push({ md: e.md, text, gone: true });
+      if (e && text !== undefined && text !== e.md.text && text !== e.base) this.copies.push({ md: e.md, text, id, base: e.base, at: e.at, gone: true });
       if (e) e.known = false;
     }
   }
@@ -292,14 +311,15 @@ export class MapDocs implements MdUser {
    */
   steady(sheets: RawSheet[], docs: FoldedDoc[], disk: RawSheet[]): RawSheet[] {
     const out = clone(sheets);
-    const was = new Map(docTopics(disk).map((t) => [t.id, t]));
+    const was = new Map(docHolders(disk).map((x) => [x.id, x.holder]));
     const texts = new Map(docs.map((d) => [d.id, d.text]));
-    for (const t of docTopics(out)) {
-      const p = was.get(t.id), text = texts.get(t.id);
+    // From the inside out: what is kept for a file in a file is part of what is kept for the outer one.
+    for (const { id, holder: t } of docHolders(out).reverse()) {
+      const p = was.get(id), text = texts.get(id);
       const ref = docOf(t)!, old = p ? docOf(p)! : null;
       if (!p || !old || text === undefined || old.file !== ref.file || old.view !== ref.view || old.draft) continue;
       if (ref.view !== 'note' && canon(t[KEEP_KEY]) !== canon(p[KEEP_KEY])) {
-        const probe = clone(p);
+        const probe: RawTopic = { ...clone(p), id };
         const sheet = { id: '', rootTopic: { id: '', children: { attached: [probe] } } } as RawSheet;
         expandDoc(sheet, probe, text, 0);
         foldDoc(sheet, probe);
@@ -335,7 +355,7 @@ export class MapDocs implements MdUser {
     return { failed, copies };
   }
 
-  /** Puts the texts [docs] into the folded [sheets]: they are not in their files (yet). */
+  /** Puts the texts [docs] into the folded [sheets]: they are not in their files (yet). So are texts that no copy could be written of. */
   keepDrafts(sheets: RawSheet[], docs: FoldedDoc[], at: number): void {
     const by = new Map(docs.map((d) => [d.id, d]));
     for (const { id, holder } of docHolders(sheets)) {
@@ -343,6 +363,11 @@ export class MapDocs implements MdUser {
       if (!d) continue;
       const e = this.entries.get(id);
       setDoc(holder, { draft: { text: d.text, ...(typeof e?.base === 'string' ? { base: e.base } : {}), at: Math.max(at, e?.at ?? 0) } });
+    }
+    if (this.copies.length === 0) return;
+    for (const { id, holder } of docHolders(sheets)) {
+      const c = this.copies.find((x) => x.id === id && !x.gone);
+      if (c && !by.has(id)) setDoc(holder, { draft: { text: c.text, ...(c.base === null ? {} : { base: c.base }), at: c.at } });
     }
   }
 
@@ -353,18 +378,30 @@ export class MapDocs implements MdUser {
   due(again: boolean): boolean {
     return (again && this.owing) || this.shown(this.host.sheets()).some((t) => {
       const e = this.entryOf(t);
-      return e.md.text !== undefined && (openOf(t) ? e.known && e.md.text !== e.base : e.md.text !== null);
+      return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base : e.md.text !== null);
     });
   }
 
-  /** Writes the copies adopt() and fill() asked for (none that is there already): their paths, and whether the Node went. */
-  async writeCopies(): Promise<{ path: string; gone: boolean }[]> {
-    const list = this.copies.splice(0);
-    const out: { path: string; gone: boolean }[] = [];
-    for (const c of list) {
-      const path = await c.md.keepCopy(c.text);
-      if (path !== null) out.push({ path, gone: !!c.gone });
+  /**
+   * Writes the copies adopt() and fill() asked for (none that is there already): their paths, and whether the Node went.
+   * [error]: one could not be written; it is tried again with the next look at the files, and the .forma keeps it till then.
+   */
+  async writeCopies(): Promise<{ made: { path: string; gone: boolean }[]; error: Error | null }> {
+    const made: { path: string; gone: boolean }[] = [];
+    let error: Error | null = null;
+    for (const c of [...this.copies]) {
+      try {
+        const path = await c.md.keepCopy(c.text);
+        this.copies.splice(this.copies.indexOf(c), 1);
+        if (path !== null) made.push({ path, gone: !!c.gone });
+      } catch (e) {
+        error = e instanceof Error ? e : new Error(String(e));
+        this.owing = true;
+      }
     }
-    return out;
+    return { made, error };
   }
+
+  /** Is there a file the map does not show the text of yet, because it was not read? */
+  unread(): boolean { return this.shown(this.host.sheets()).some((t) => this.entryOf(t).md.text === undefined) || this.due(false); }
 }

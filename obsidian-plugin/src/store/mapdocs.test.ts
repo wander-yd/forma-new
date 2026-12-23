@@ -626,6 +626,107 @@ async function run(): Promise<void> {
     assert.equal(w.told.filter((x) => /same lines/.test(x)).length, 1);
   }
 
+  // The other device renamed the file and changed it: both the .forma and the file come, and what is typed here goes on in it.
+  {
+    const w = await world();
+    const theirs = readMap(w.disk.data.get('Life.forma')!);
+    findTopic(theirs.sheets[0].rootTopic, 'note')!.formaDoc = { file: 'New.md', view: 'note' };
+    w.disk.data.delete('Note.md');
+    w.disk.set('New.md', NOTE.replace('two', 'TWO'));
+    w.disk.set('Life.forma', writeMap(theirs, 'forma'));
+    w.stores.changedOutside('Life.forma');
+    await w.stores.settled();
+    assert.equal(noteText(at(w.store, 'note')), '# Hello\n\none\nTWO\nthree');
+    note(w.store, (t) => `${t}\nmore`);
+    await w.stores.settled();
+    assert.equal(w.disk.text('New.md'), `${NOTE.replace('two', 'TWO')}more\n`);
+    assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), []);
+  }
+
+  // Undo takes back the name of a board, also when its file was changed elsewhere since.
+  {
+    const w = await world();
+    w.store.edit(() => { at(w.store, 'board').title = 'Renamed'; return true; });
+    await w.stores.settled();
+    await outside(w, 'Board.md', `${BOARD}- [ ] Theirs\n`);
+    undo(w.store);
+    assert.equal(at(w.store, 'board').title, 'Board');
+    titled(w.store, 'Theirs');
+  }
+
+  // No conflict copy can be written (the disk is full): the other edits are saved, and the words that would be lost are in the .forma.
+  {
+    const w = await world();
+    const write = w.disk.writeBytes.bind(w.disk);
+    w.disk.writeBytes = async (p: string, b: Uint8Array) => { if (p.includes('conflict')) throw new Error('disk full'); return write(p, b); };
+    w.disk.set('Note.md', NOTE.replace('two', 'theirs'));
+    note(w.store, (t) => t.replace('two', 'MINE'));
+    retitle(w.store, 'A', 'A2');
+    await w.stores.settled();
+    assert.match(JSON.stringify(onDisk(w.disk)), /A2/);
+    const both = JSON.stringify(onDisk(w.disk)) + w.disk.text('Note.md');
+    assert.match(both, /MINE/);
+    assert.match(both, /theirs/);
+    w.disk.writeBytes = write;
+    const again = await reopened(w);
+    assert.match(noteText(at(again.store, 'note')), /MINE/);
+    assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')).map((p) => w.disk.text(p)), [NOTE.replace('two', 'theirs')]);
+    // The same when the map takes in what the file has.
+    const v = await world();
+    v.disk.drop = Infinity;
+    note(v.store, (t) => t.replace('two', 'MINE'));
+    await v.stores.settled();
+    v.disk.drop = 0;
+    const put = v.disk.writeBytes.bind(v.disk);
+    v.disk.writeBytes = async (p: string, b: Uint8Array) => { if (p.includes('conflict')) throw new Error('disk full'); return put(p, b); };
+    await outside(v, 'Note.md', NOTE.replace('two', 'theirs'));
+    retitle(v.store, 'A', 'A2');
+    await v.stores.settled();
+    assert.match(JSON.stringify(onDisk(v.disk)), /MINE/);
+    v.disk.writeBytes = put;
+    v.stores.changedOutside('Life.forma');
+    await v.stores.settled();
+    const copy = [...v.disk.data.keys()].filter((p) => p.includes('conflict'));
+    assert.deepEqual(copy.map((p) => v.disk.text(p)), [NOTE.replace('two', 'MINE')]);
+    assert.doesNotMatch(JSON.stringify(onDisk(v.disk)), /MINE/);
+  }
+
+  // Another program puts the old text back each time, and the vault tells of every write: Forma stops trying, and says it once.
+  {
+    const w = await world();
+    let calls = 0;
+    w.disk.process = async (p: string, change: (now: string) => string) => {
+      if (++calls > 200) throw new Error('without end');
+      change(w.disk.text(p));
+      w.stores.changedOutside(p);
+      w.stores.changedOutside(p);
+    };
+    note(w.store, (t) => t.replace('one', 'ONE'));
+    await w.stores.settled();
+    assert.ok(calls <= 12, `${calls} tries`);
+    assert.equal(w.told.length, 1);
+  }
+
+  // Whoever opens a map without showing it (quick capture) waits for what its files hold.
+  {
+    const w = await world((d) => d.set('Other.forma', map((r) => { r.id = 'other'; })));
+    const other = await w.stores.openWhole('Other.forma');
+    titled(other, 'Lab');
+    w.stores.release(other);
+  }
+
+  // What is on disk is the map as its file has it, also after typing in a file changed only that (and in a file in a file).
+  {
+    const w = await nested();
+    note(w.store, (t) => `${t}\nmore`);
+    retitle(w.store, 'inside', 'inside!');
+    await w.stores.settled();
+    retitle(w.store, 'inside!', 'inside!!');
+    retitle(w.store, 'Papers', 'Papers!');
+    await w.stores.settled();
+    assert.equal(canon(w.store.fileDoc().sheets), canon(readMap(w.disk.data.get('Life.forma')!).sheets));
+  }
+
   // The map as another file would have it (a page copied, a branch moved to its own file): no words, but those its .md has not got.
   {
     const w = await world();

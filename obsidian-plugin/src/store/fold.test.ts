@@ -6,7 +6,8 @@ import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { docOf, openOf } from '../dockey';
 import { noteOf, noteText, setNoteText } from '../note/model';
 import { statusOf, setStatus, taskOf } from '../board/model';
-import { waitingCount } from '../note/keep';
+import { foldKept, waitingCount } from '../note/keep';
+import { branchLines } from '../note/write';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
 import { type FoldedDoc, docText, docTopics, expandDoc, foldSheets, placesOf, relinkDocs, seenOf, splitDoc } from './fold';
 
@@ -307,6 +308,32 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   const { sheet: disk, texts } = close(s);
   assert.equal(texts['d.md'], BOARD);
   assert.equal(attached(titled(at(open(disk, texts), 'd'), 'Lab\nroom 2')).length, 1);
+}
+
+// Words between two "---" at the top of a note are words, not the file's properties.
+for (const text of ['one\n', '\uFEFFone\n', '---\na: 1\n---\none\n']) {
+  const s = open(sheet(topic('d', 'note')), { 'd.md': text });
+  setNoteText(at(s, 'd'), '---\nsecret\n---\nrest');
+  const { sheet: disk, texts } = close(s);
+  assert.equal(noteText(at(open(disk, texts), 'd')), '---\nsecret\n---\nrest', JSON.stringify(text));
+}
+
+// A Node or lane with no words is still there afterwards, with what is under it.
+{
+  const s = open(sheet(topic('d', 'board')), { 'd.md': BOARD });
+  titled(at(s, 'd'), 'Outline').title = '';
+  titled(at(s, 'd'), 'Lab').title = '';
+  const { sheet: disk, texts } = close(s);
+  const back = at(open(disk, texts), 'd');
+  assert.deepEqual(attached(back).map((t) => [t.title, attached(t).map((c) => [c.title, attached(c).length])]), [['Writing', [['Papers #home', 0], ['Untitled', 2], ['Topic', 0]]], ['Untitled', [['Book', 0]]]]);
+}
+
+// Turned into a note, a branch has a copy of the words: the Nodes in it that showed a file do not any more.
+{
+  const s = open(sheet({ id: 'p', title: 'P', children: { attached: [topic('d', 'branch')] } }), { 'd.md': '- a\n- b\n' });
+  const { text, at: lines } = branchLines([at(s, 'p')]);
+  const kept = foldKept(s, [at(s, 'p')], at(s, 'p'), text, lines, true);
+  assert.doesNotMatch(JSON.stringify(kept), /formaDoc/);
 }
 
 // The same file twice in one map (a pasted copy): one of them has the file, the other is written as a copy of its own.

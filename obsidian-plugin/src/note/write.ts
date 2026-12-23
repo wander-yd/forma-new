@@ -251,7 +251,9 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
   sibs.forEach((t, i) => {
     const tp = tpls[i];
     const s = tp.own;
-    const { title, note } = lead(t);
+    const { note, ...own1 } = lead(t);
+    // A Node with no words yet would be no line at all when the file is read, and what is under it another Node's.
+    const title = shown && own1.title.trim() === '' ? 'Untitled' : own1.title;
     // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
     const box = boxOf(tp.head);
     if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && !s)) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
