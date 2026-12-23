@@ -86,7 +86,7 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
         // A Node that is only a picture is a picture card: a small picture and its file's name, no tick (F3b).
         const picture = childPicture(t);
         const row = drawPhoneRow(root, {
-          id: t.id, attr: 'data-task', status: rolledStatus(t), title: picture ? baseName(picture.target) : plainTitle(t.title ?? '') || 'Untitled',
+          id: t.id, attr: 'data-task', status: rolledStatus(t), title: picture ? baseName(picture.target) : plainTitle(t.title ?? '') || 'Untitled', written: picture ? undefined : t.title ?? '',
           tag: picture ? null : boardTag(t, display.hidden, card.parent),
           tags: picture || display.hidden.includes('tags') ? [] : tagsOf(t), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
           note: !picture && noteOf(t).trim() !== '', // a phone's row never shows the note text

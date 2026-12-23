@@ -2,7 +2,7 @@
 // None of the symbols the file stores it with. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { plainNote, plainTitle } from './words';
+import { plainNote, plainTitle, titleWords } from './words';
 import { labelOf } from '../outline/rows';
 import { entriesIn } from '../search/entries';
 import { sprintColumns, sprintRows } from '../sprint/cards';
@@ -83,3 +83,16 @@ const withPicture = sprintColumns({ ...sheet, rootTopic: { id: 'r', title: 'Root
 assert.ok(findCard(withPicture, findTerms('taxi-2026')), 'the box\'s own search finds it too');
 
 console.log('words ok');
+
+// Refactor step 6: a card draws the same words with their formatting. The runs say what plainTitle says, and keep the marks.
+const runs = (title: string) => titleWords(title).map((r) => [r.text, ...(r.marks ?? []), ...(r.href === undefined ? [] : [r.href])]);
+assert.deepEqual(runs('**Grant** *draft* ~~old~~'), [['Grant', 'bold'], [' '], ['draft', 'italic'], [' '], ['old', 'strike']]);
+assert.deepEqual(runs('see [the site](https://example.com) now'), [['see '], ['the site', 'https://example.com'], [' now']]);
+assert.deepEqual(runs('**Plan ![[pic.png|300x90]] here** ok'), [['Plan here', 'bold'], [' ok']]);
+assert.deepEqual(runs('**a** ![[pic.png]]'), [['a', 'bold']], 'a picture at the end leaves no space behind, and no empty piece');
+assert.deepEqual(runs('**a**<br>b'), [['a', 'bold'], ['\n'], ['b']]);
+assert.deepEqual(runs('| **Day** | Plan |\n| --- | --- |'), [['Day', 'bold'], [' | '], ['Plan']]);
+assert.deepEqual(runs('![[pic.png]]'), [['pic.png']]);
+for (const t of ['**x** y', '  ==a== ![[f.pdf]] b ', 'a ![[p.png]] ![[q.png]] **c**', '**a **![[d.pdf]]', '`code` \\*x\\*', '| a | |\n|--|--|\n| | b |', '', '**  **']) {
+  assert.equal(titleWords(t).map((r) => r.text).join(''), plainTitle(t), `titleWords says what plainTitle says: ${JSON.stringify(t)}`);
+}

@@ -41,6 +41,7 @@ import { titleLinkChecks } from './title-links.mjs';
 import { linkTitleChecks } from './link-titles.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
+import { cardTitleChecks } from './card-titles.mjs';
 import { greyBoardChecks } from './grey-boards.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
@@ -3178,6 +3179,7 @@ await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
+await cardTitleChecks({ part, open, ok, same });
 await linkTitleChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });

@@ -6,6 +6,7 @@
 // it keeps its top-left corner and moves only on its own. On a phone (M5) it is one list: the cards under each other,
 // grouped by status, a tick on each; nothing is planned or dragged there.
 import { plainTitle } from '../note/words';
+import { cardLink } from '../cards/title';
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
@@ -299,6 +300,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** A drag or a corner resize has just ended: the click that follows it is not a pick. */
   private dragged = false;
   private pressed: string | null = null;
+  // The link in a card's title that the press was on.
+  private pressedLink: string | null = null;
   private stopResize: (() => void) | null = null;
   // This session only (nothing is written to the file): which boxes have their Add cards column open, the filter of
   // each, and how far its list is scrolled.
@@ -1959,6 +1962,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.built.drop(box);
     this.dragged = false;
     this.pressed = null;
+    this.pressedLink = cardLink(e);
     this.nestFits.clear();
     if (!this.fx.desktop) return;
     const target = e.target as Element;
@@ -2010,13 +2014,25 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       return;
     }
     const id = idOf(target);
-    if (!id) return;
+    // A link in a card's title opens, as one in a Node's title does (a card to add has no [id] but may have one).
+    const link = cardLink(e) ?? (e.ctrlKey || e.metaKey || e.shiftKey ? null : this.pressedLink);
+    this.pressedLink = null;
+    if (!id) {
+      if (link !== null && e.detail <= 1) this.fx.openLink(link, false);
+      return;
+    }
     if (this.dragged) {
       this.dragged = false;
       return;
     }
     // A press that slid off its card is no click on it.
     if (this.pressed !== id) return this.fx.redraw();
+    if (link !== null) {
+      // (The second click of a double click does neither: no second tab, and the card is not opened on the map.)
+      this.fx.redraw();
+      if (e.detail <= 1) this.fx.openLink(link, false);
+      return;
+    }
     // A plain click on one of several selected cards picks just that one (the press kept them, for a drag).
     if (!(e.shiftKey || e.ctrlKey || e.metaKey) && this.host.selectedIds.length > 1) this.host.selected = id;
     if (e.detail > 1) return this.behindDoor(id) ? this.openIn(id) : this.fx.openMap(id);

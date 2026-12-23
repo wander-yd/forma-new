@@ -12,6 +12,7 @@ import { fk, fkButton } from './dom';
 import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
 import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
+import { drawTitle } from './title';
 import type { Pictures } from '../attach/shown';
 import { drawPicture } from './picturecard';
 
@@ -149,7 +150,8 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
       mark.removeAttribute('aria-label');
     }
   }
-  const text = fk(head, 'text', name);
+  const text = fk(head, 'text');
+  drawTitle(text, t.title ?? '');
   text.title = name; // a title shows at most two lines (one when compact); the hover has all of it
   // A note whose text is not on the card: its page icon, which opens the note window on hover (NP1b).
   if (noteOf(t).trim() !== '' && noteMarkShown(display, depth)) noteIcon(head, t.id, 'fk-noteicon');

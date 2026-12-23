@@ -20,8 +20,10 @@ import { isPage } from '../page';
 
 export interface SprintCard {
   topic: RawTopic;
-  /** The Node's own text, first line: a note box shows its first line. */
+  /** The Node's own text, first line: a note box shows its first line. In plain words. */
   title: string;
+  /** That line as written, when it is not [title]: the card draws it with its formatting. */
+  written?: string;
   /** The Nodes above it, from the main branch down, joined with ›: where this card lives. '' for a floating Node. */
   path: string;
   /** Index of its main branch (the colour bar), or -1 for a floating Node. */
@@ -49,6 +51,8 @@ export interface SprintCard {
 export interface SprintSub {
   id: string;
   title: string;
+  /** The title's line as written, when it is not [title]: the row draws it with its formatting. */
+  written?: string;
   /** Rolled up from its own tasks when it has some. */
   status: Status;
   /** No tasks of its own listed: it takes a tick. */
@@ -95,6 +99,13 @@ function foldedCards(root: RawTopic, v: Visit, id: string, areas: readonly RawTo
   return out;
 }
 
+/** The title a card of Node [t] shows (the first line of its text), in plain words and, when that differs, as written. */
+function titleOf(t: RawTopic): { title: string; written?: string } {
+  const written = noteText(t).split('\n')[0];
+  const title = plainOneLine(written) || 'Untitled';
+  return written === title ? { title } : { title, written };
+}
+
 /**
  * The tasks under [t]: its child Nodes that count as tasks (as the in-place board lists them; a note box or Sprint box is none), each
  * with its own. A task with none listed has the tick, even when it has hidden ones: its status is then set by hand.
@@ -102,7 +113,7 @@ function foldedCards(root: RawTopic, v: Visit, id: string, areas: readonly RawTo
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
   return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
     const subs = subsOf(root, c);
-    return { id: c.id, title: plainOneLine(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
+    return { id: c.id, ...titleOf(c), status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
   });
 }
 
@@ -112,7 +123,7 @@ const cardOf = (root: RawTopic, v: Visit, withSubs = false, areas: readonly RawT
   const t = v.topic;
   return {
     topic: t,
-    title: plainOneLine(noteText(t).split('\n')[0]) || 'Untitled',
+    ...titleOf(t),
     path: v.above.map((a) => plainOneLine(a.title ?? '') || 'Untitled').join(' › '),
     area: area ? areas.indexOf(area) : -1,
     areaId: area && areas.includes(area) ? area.id : null,
