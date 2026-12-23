@@ -127,6 +127,8 @@
     "src/search/entries.ts",
     "src/search/folder.ts",
     "src/search/match.ts",
+    "src/search/quick.ts",
+    "src/search/recent.ts",
     "src/selection.ts",
     "src/sides.ts",
     "src/space/arrange.ts",

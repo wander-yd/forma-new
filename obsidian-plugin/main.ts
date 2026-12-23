@@ -36,6 +36,8 @@ import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
 import { obsidianVault } from './src/obsidian/vault';
 import { PutBack } from './src/attach/putback';
+import { RecentPlaces } from './src/search/recent';
+import { quickSwitch } from './src/obsidian/quickswitch';
 import { obsidianPutBackHost } from './src/obsidian/putback';
 
 const PAD_KEY = 'forma-page-pad';
@@ -222,6 +224,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
     const looks = new LookMemory(localStore(this.app)); // each file's Display options, kept on this device
+    const recent = new RecentPlaces(localStore(this.app)); // the places gone to, for Quick switch: on this device
     // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
     const flushOn = (win: Window): void => {
       this.registerDomEvent(win, 'pagehide', this.flushSaves);
@@ -240,6 +243,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
       looks.renamed(old, file.path);
+      recent.renamed(old, file.path);
       this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
@@ -248,12 +252,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.vault.on('delete', (file) => {
       this.stores.deleted(file.path);
       looks.deleted(file.path);
+      recent.deleted(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
       if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
     }));
     // Opening a space: what it shows may have been deleted while Forma was not running.
     this.registerEvent(this.app.workspace.on('file-open', (file) => {
-      if (file && MAP_EXTENSIONS.includes(file.extension)) this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
+      if (!file || !MAP_EXTENSIONS.includes(file.extension)) return;
+      recent.visit({ path: file.path });
+      this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
     }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
@@ -282,6 +289,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       }
       await ws.revealLeaf(leaf);
     };
+    const openSwitch = (): void => quickSwitch(
+      this.app, activeDocument, recent,
+      sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile),
+      this.app.workspace.getActiveViewOfType(XmindView),
+    );
     // The commands are one list (src/commands.ts); this only registers them.
     registerCommands((c) => this.addCommand(c), formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
@@ -292,6 +304,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       copyText: (text) => navigator.clipboard.writeText(text),
       notify: (message) => { new Notice(message); },
       quickCapture: () => capture(),
+      quickSwitch: openSwitch,
       putBackMissing: (path) => void this.putBack.opened(path, true),
       openDaywheel,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
@@ -324,6 +337,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
     // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)
     this.addRibbonIcon('inbox', 'Forma: Quick capture', () => capture());
+    this.addRibbonIcon('file-search', 'Forma: Quick switch', openSwitch); // (a phone has no key for it: its menu has this)
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
