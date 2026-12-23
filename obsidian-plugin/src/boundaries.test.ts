@@ -244,4 +244,18 @@ const OBSIDIAN_RUNTIME = [
   for (const f of Object.keys(OTHER_FILES)) assert.ok(WRITES.test(comments(readFileSync(f, 'utf8'))), `${f} no longer writes or trashes files: delete it from OTHER_FILES in src/boundaries.test.ts`);
 }
 
+// ---------------------------------------------------------------- one table of menu items (refactor step 8)
+
+// The words of an item that more than one menu or bar has are written in menuitems.ts only, so the menus cannot drift apart.
+{
+  const table = readFileSync('src/menuitems.ts', 'utf8');
+  const words = [...table.matchAll(/(?:item\(|title: )(?:on \? )?'([^']+)'(?: : '([^']+)')?/g)].flatMap((m) => [m[1], m[2]]).filter(Boolean);
+  assert.ok(words.includes('Cut') && words.includes('Multi-select') && words.includes('More') && words.length > 30, `the table was read (${words.length} words)`);
+  const literal = new RegExp(`(?:\\b(?:title|label): |\\.title = |textButton\\(|setTitle\\()'(?:${words.join('|')})'`);
+  for (const f of all.filter((x) => x !== 'src/menuitems.ts')) {
+    const m = literal.exec(comments(readFileSync(f, 'utf8')));
+    assert.ok(!m, `${f} writes a menu item's words again (${m?.[0]}): take the item from src/menuitems.ts`);
+  }
+}
+
 console.log('module boundaries ok');

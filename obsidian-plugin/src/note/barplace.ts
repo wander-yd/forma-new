@@ -1,6 +1,8 @@
 // Where the small bar beside selected words goes (design highlight-colours.md, H2). Only numbers: the bar's own
 // drawing is note/select-bar.ts.
 
+import { keepIn, sideFor } from '../ui/popup';
+
 export interface SelectionBox {
   left: number;
   right: number;
@@ -20,12 +22,12 @@ const GAP = 6;
  * is no room above, and always inside the pane.
  */
 export function barPosition(sel: SelectionBox, bar: { w: number; h: number }, host: { w: number; h: number }, avoid?: Rect | null): { left: number; top: number; below: boolean } {
-  const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+  const inside = (y: number): number => Math.round(keepIn(y, bar.h, host.h, MARGIN));
   const x = sel.oneLine ? (sel.left + sel.right) / 2 - bar.w / 2 : sel.left;
-  const left = Math.round(clamp(x, MARGIN, host.w - bar.w - MARGIN));
-  const over = Math.round(clamp(sel.top - GAP - bar.h, MARGIN, host.h - bar.h - MARGIN));
+  const left = Math.round(keepIn(x, bar.w, host.w, MARGIN));
+  const over = inside(sel.top - GAP - bar.h);
   // Under the words when there is no room above, or when above would sit on [avoid] (a button over the note's corner).
   const hits = !!avoid && left < avoid.right && left + bar.w > avoid.left && over < avoid.bottom && over + bar.h > avoid.top;
-  const below = sel.top - GAP - bar.h < MARGIN || hits;
-  return { left, top: below ? Math.round(clamp(sel.bottom + GAP, MARGIN, host.h - bar.h - MARGIN)) : over, below };
+  const below = hits || sideFor('above', bar.h + GAP + MARGIN, { above: sel.top, below: host.h - sel.bottom }, 'always') === 'below';
+  return { left, top: below ? inside(sel.bottom + GAP) : over, below };
 }

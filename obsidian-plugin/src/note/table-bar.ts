@@ -5,6 +5,7 @@ import { CellSelection } from 'prosemirror-tables';
 import { FILLS, Fill, fillLabel, isFill } from './fill';
 import { inCell, setFill, TABLE_ACTIONS } from './pm/table-tools';
 import { tableIcon } from './tableicons';
+import { keepIn } from '../ui/popup';
 
 const SHADING_KEY = 'forma-shading';
 
@@ -132,10 +133,10 @@ export class TableBar {
     // Keep it inside the pane: shift left and up when it would run out, and scroll it when the pane is short.
     const room = Math.max(60, hostBox.height - 8);
     menu.style.maxHeight = room + 'px';
-    const x = Math.min(clientX, hostBox.right - menu.offsetWidth - 4);
-    const y = Math.min(clientY, hostBox.bottom - menu.offsetHeight - 4);
-    menu.style.left = Math.max(hostBox.left + 4, x) - at.left + 'px';
-    menu.style.top = Math.max(hostBox.top + 4, y) - at.top + 'px';
+    const x = keepIn(clientX - hostBox.left, menu.offsetWidth, hostBox.width, 4);
+    const y = keepIn(clientY - hostBox.top, menu.offsetHeight, hostBox.height, 4);
+    menu.style.left = hostBox.left + x - at.left + 'px';
+    menu.style.top = hostBox.top + y - at.top + 'px';
   }
 
   /** Closes the open list; true if one was open. */
@@ -154,7 +155,7 @@ export class TableBar {
   /** Puts the (empty) holder the list opens from in the pane, at the note's top-left corner. [inset]: px at the top the format bar covers. */
   place(host: HTMLElement, x: number, y: number, inset = 0): void {
     if (!this.dom.parentElement) host.appendChild(this.dom);
-    this.dom.style.left = Math.max(4, Math.min(x, host.clientWidth - 8)) + 'px';
-    this.dom.style.top = Math.max(4 + inset, Math.min(y - 38, host.clientHeight - 32)) + 'px';
+    this.dom.style.left = keepIn(x, 0, host.clientWidth, 4, 8) + 'px';
+    this.dom.style.top = keepIn(y - 38, 0, host.clientHeight, 4 + inset, 32) + 'px';
   }
 }

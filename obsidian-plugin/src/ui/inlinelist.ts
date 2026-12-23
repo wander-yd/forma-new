@@ -2,6 +2,8 @@
 // never takes the focus: a press on a row is kept from the text box, and a click picks. Moving and picking by key is the
 // caller's (the text box keeps the keys). Plain DOM, no Obsidian; the rows are drawn by the caller.
 
+import { keepIn, sideFor } from './popup';
+
 export interface InlineListOptions<T> {
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
@@ -60,14 +62,10 @@ export class InlineList<T> {
     Object.assign(el.style, { position: 'absolute', left: '0px', top: '0px', transform: '' } as Partial<CSSStyleDeclaration>);
     const w = el.offsetWidth || 0, h = el.offsetHeight || 0;
     const room = { w: this.parent.clientWidth || 0, h: this.parent.clientHeight || 0 };
-    let above = where.above;
-    if (h > 0 && room.h > 0) {
-      if (above && where.y - 4 - h < 0 && where.y + where.h + 4 + h <= room.h) above = false;
-      else if (!above && where.y + where.h + 4 + h > room.h && where.y - 4 - h >= 0) above = true;
-    }
-    const left = room.w > 0 && w > 0 ? Math.min(where.x, room.w - w - 4) : where.x;
+    const prefer = where.above ? 'above' : 'below';
+    const above = (h > 0 && room.h > 0 ? sideFor(prefer, h + 4, { above: where.y, below: room.h - where.y - where.h }, 'fits') : prefer) === 'above';
     Object.assign(el.style, {
-      left: `${Math.max(0, left)}px`,
+      left: `${room.w > 0 && w > 0 ? keepIn(where.x, w, room.w, 0, 4) : Math.max(0, where.x)}px`,
       top: `${above ? where.y - 4 : where.y + where.h + 4}px`,
       transform: above ? 'translateY(-100%)' : '',
     } as Partial<CSSStyleDeclaration>);

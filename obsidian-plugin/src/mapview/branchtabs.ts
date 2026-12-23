@@ -7,6 +7,7 @@ import { DropItem, PathStep, SheetSection, collapseCount, fitCount } from '../sp
 import { ensureNoteStyles } from '../note/css';
 import type { MapHost } from './host';
 import { stopMapEvents } from './ui';
+import { MORE_HEAD } from '../menuitems';
 
 /** The width kept for the "…" of a folded path (px). */
 const DOTS_WIDTH = 48; // the button and the › after it
@@ -232,7 +233,7 @@ export class BranchTabs {
     more.type = 'button';
     more.className = 'fn-ftab fn-fplus';
     more.textContent = `+${hidden.length}`;
-    more.title = 'More';
+    more.title = MORE_HEAD.title;
     more.setAttribute('aria-haspopup', 'menu');
     more.addEventListener('click', () => {
       if (this.menu.isOpen) { this.menu.close(); return; }

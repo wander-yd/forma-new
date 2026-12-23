@@ -1,8 +1,8 @@
 // The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, U, S, highlight (in the colour used last) with ▾ for the colours,
 // H, •, 1., ☐, ⇤, ⇥, 🔗, 📷, 🖼, 📎, ▦. A phone keyboard often sends no key the editor can read (Gboard), so every format is a
 // button. The buttons run the same commands as the desktop's keys (commands.ts); this file adds the two the keys do
-// not have (☐ and H turning round) and says which buttons light up where the caret is. No DOM: the bar itself is
-// note/format-bar.ts.
+// not have (☐ and H turning round) and says which buttons light up where the caret is. It also holds the one table of
+// format buttons ([BUTTONS]) the desktop's bars pick from too. No DOM: the bar itself is note/format-bar.ts.
 
 import { Command, EditorState } from 'prosemirror-state';
 import { MarkType } from 'prosemirror-model';
@@ -59,33 +59,54 @@ export const nextHeading: Command = (state, dispatch, view) => {
   return toggleHeading(level === 0 ? 1 : level >= 3 ? level : level + 1)(state, dispatch, view);
 };
 
-/** B, I, U and S: the four marks every bar offers. The top bar and the small bar beside selected words are built from this one list, so a mark added here shows on both; the phone's bar takes all four (it swipes sideways). */
-export interface MarkButton {
-  id: 'bold' | 'italic' | 'underline' | 'strike';
-  /** What the button shows on a bar with letters. */
-  text: string;
+/** A format button of the note editor, written once: the phone's bar, the desktop's top bar and the small bar beside selected words pick from [BUTTONS]. */
+export interface NoteButton {
   /** Its name (read aloud, and the start of its tip). */
   name: string;
+  /** What it shows on the phone's bar, which has letters and signs; none when it is not on that bar. */
+  text?: string;
+  /** A Lucide icon name, for the bars that draw icons; none when it is on neither of them. */
+  icon?: string;
   /** The key that does the same, for the tip; none when it has no key. */
   key?: string;
-  /** A Lucide icon name, for the bar that draws icons. */
-  icon: string;
-  mark: MarkType;
-  run: Command;
+  /** What it does; none for the ones that open a box, a menu or a picker (the bar does that). */
+  run?: Command;
+  /** For the ones that add files on a phone: which of its pickers it opens. */
+  pick?: PickKind;
+  /** Is it lit where the caret is? */
+  on?(f: FormatAt): boolean;
 }
-
-const markButton = (id: MarkButton['id'], text: string, name: string, icon: string, mark: MarkType, key?: string): MarkButton =>
-  ({ id, text, name, key, icon, mark, run: toggleMark(mark) });
-
-export const MARK_BUTTONS: readonly MarkButton[] = [
-  markButton('bold', 'B', 'Bold', 'bold', marks.bold, 'Ctrl+B'),
-  markButton('italic', 'I', 'Italic', 'italic', marks.italic, 'Ctrl+I'),
-  markButton('underline', 'U', 'Underline', 'underline', marks.underline, 'Ctrl+U'),
-  markButton('strike', 'S', 'Strikethrough', 'strikethrough', marks.strike),
-];
 
 /** S: the words are struck through, or not. No key yet (design: the first version has the button only). */
 export const toggleStrike: Command = toggleMark(marks.strike);
+
+export const BUTTONS = {
+  bold: { name: 'Bold', text: 'B', icon: 'bold', key: 'Ctrl+B', run: toggleMark(marks.bold), on: (f) => f.bold },
+  italic: { name: 'Italic', text: 'I', icon: 'italic', key: 'Ctrl+I', run: toggleMark(marks.italic), on: (f) => f.italic },
+  underline: { name: 'Underline', text: 'U', icon: 'underline', key: 'Ctrl+U', run: toggleMark(marks.underline), on: (f) => f.underline },
+  strike: { name: 'Strikethrough', text: 'S', icon: 'strikethrough', run: toggleStrike, on: (f) => f.strike },
+  highlight: { name: 'Highlight', text: '🖍', icon: 'highlighter', key: 'Ctrl+Alt+H', run: highlightLast, on: (f) => f.highlight },
+  // ▾: the colours (a row the phone's bar opens above itself; the desktop's bars have their own arrow).
+  colours: { name: 'Highlight colours', text: '▾' },
+  clear: { name: 'Clear formatting', text: 'Tx', icon: 'remove-formatting', run: clearFormat },
+  // The phone's one heading button; the desktop has the Style box.
+  heading: { name: 'Heading', text: 'H', run: nextHeading, on: (f) => f.heading > 0 },
+  bullet: { name: 'Bullets', text: '•', icon: 'list', key: 'Ctrl+.', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
+  num: { name: 'Numbering', text: '1.', icon: 'list-ordered', key: 'Ctrl+/', run: toggleList('num'), on: (f) => f.list === 'num' },
+  todo: { name: 'To-do', text: '☐', icon: 'list-checks', run: toggleTodo, on: (f) => f.list === 'todo' },
+  outdent: { name: 'Outdent', text: '⇤', icon: 'indent-decrease', key: 'Shift+Tab', run: keys['Shift-Tab'] },
+  indent: { name: 'Indent', text: '⇥', icon: 'indent-increase', key: 'Tab', run: keys.Tab },
+  link: { name: 'Link', text: '🔗', icon: 'link', key: 'Ctrl+K' },
+  table: { name: 'Table', text: '▦', icon: 'table', on: (f) => f.table },
+  // Adding files: a phone asks for a photo, pictures or files; the desktop for a picture or a file.
+  camera: { name: 'Take a photo', text: '📷', pick: 'camera' },
+  photos: { name: 'Add photos', text: '🖼', pick: 'photos' },
+  files: { name: 'Add files', text: '📎', pick: 'files' },
+  picture: { name: 'Picture', icon: 'image' },
+  file: { name: 'File', icon: 'paperclip' },
+} satisfies Record<string, NoteButton>;
+
+export type ButtonId = keyof typeof BUTTONS;
 
 export interface FormatButton {
   id: string;
@@ -93,29 +114,19 @@ export interface FormatButton {
   text: string;
   /** Its name (read aloud, and shown as a tip). */
   label: string;
-  /** What it does; none for 🔗, ▦ and the three that add files, which open a box, a menu or the phone's picker (the bar does that). */
   run?: Command;
-  /** For the three that add files: which of the phone's pickers it opens. */
   pick?: PickKind;
-  /** Is it lit where the caret is? */
   on?(f: FormatAt): boolean;
 }
 
-export const FORMAT_BUTTONS: readonly FormatButton[] = [
-  ...MARK_BUTTONS.map((m): FormatButton => ({ id: m.id, text: m.text, label: m.name, run: m.run, on: (f) => f[m.id] })),
-  { id: 'highlight', text: '🖍', label: 'Highlight', run: highlightLast, on: (f) => f.highlight },
-  // ▾: the colours (a row the bar opens above itself, note/format-bar.ts).
-  { id: 'colours', text: '▾', label: 'Highlight colours' },
-  { id: 'clear', text: 'Tx', label: 'Clear formatting', run: clearFormat },
-  { id: 'heading', text: 'H', label: 'Heading', run: nextHeading, on: (f) => f.heading > 0 },
-  { id: 'bullet', text: '•', label: 'Bullets', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
-  { id: 'num', text: '1.', label: 'Numbering', run: toggleList('num'), on: (f) => f.list === 'num' },
-  { id: 'todo', text: '☐', label: 'To-do', run: toggleTodo, on: (f) => f.list === 'todo' },
-  { id: 'outdent', text: '⇤', label: 'Outdent', run: keys['Shift-Tab'] },
-  { id: 'indent', text: '⇥', label: 'Indent', run: keys.Tab },
-  { id: 'link', text: '🔗', label: 'Link' },
-  { id: 'camera', text: '📷', label: 'Take a photo', pick: 'camera' },
-  { id: 'photos', text: '🖼', label: 'Add photos', pick: 'photos' },
-  { id: 'files', text: '📎', label: 'Add files', pick: 'files' },
-  { id: 'table', text: '▦', label: 'Table', on: (f) => f.table },
-];
+/** B, I, U and S: the four marks every bar starts with, so one bar cannot lack what another has. */
+export const MARK_IDS = ['bold', 'italic', 'underline', 'strike'] as const;
+export const MARK_BUTTONS = MARK_IDS.map((id) => ({ id, ...BUTTONS[id] }));
+
+/** The phone's bar, left to right (it swipes sideways). */
+const PHONE_BAR: readonly ButtonId[] = [...MARK_IDS, 'highlight', 'colours', 'clear', 'heading', 'bullet', 'num', 'todo', 'outdent', 'indent', 'link', 'camera', 'photos', 'files', 'table'];
+
+export const FORMAT_BUTTONS: readonly FormatButton[] = PHONE_BAR.map((id): FormatButton => {
+  const { name, text, run, pick, on }: NoteButton = BUTTONS[id];
+  return { id, text: text!, label: name, run, pick, on };
+});

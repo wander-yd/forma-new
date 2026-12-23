@@ -17,25 +17,15 @@ import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
 import { readMarkdown } from './note/markdown';
+import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, lineLinkItem } from './menuitems';
 
-export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut' } };
-export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
-export const DUPLICATE: MenuEntry = { title: 'Duplicate', icon: 'copy-plus', cmd: { do: 'duplicate' } };
-export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 'delete' } };
-/** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
-export const copyPictureItem = (target: string): MenuEntry => ({ title: 'Copy picture', icon: 'image', cmd: { do: 'copy-picture', target } });
-export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
-/** Opens the selected Node's title for typing with the link box (A3, design node-title-editing.md). */
-export const ADD_LINK: MenuEntry = { title: 'Add link…', icon: 'link', cmd: { do: 'add-link' } };
 /** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
 export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
   const t = findTopic(root, id);
   if (!t || !isNoteAt(root, id)) return null;
   const b = readMarkdown(noteText(t)).blocks[index];
-  return b && linkable(b) ? { title: 'Copy link to line', icon: 'link', cmd: { do: 'copy-line-link', id, index } } : null;
+  return b && linkable(b) ? lineLinkItem(id, index) : null;
 }
-
-export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-ordered', cmd: { do: 'copy-outline' } };
 
 /**
  * Can topic [t] take a status? Not the central topic, a note box, a Reference Node (it has none), or anything under
@@ -77,7 +67,7 @@ export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   if (ts.some((t) => !isLeafTask(t) || isLeafDoor(t))) {
     sub.push('-', { title: 'Auto', checked: ts.every((t) => (isLeafTask(t) && !isLeafDoor(t)) || manualOf(t) === null), cmd: { do: 'auto' } });
   }
-  return { title: 'Status', icon: 'circle-dot', sub };
+  return { ...STATUS_HEAD, sub };
 }
 
 /** Reference: one tick item for the selected topics [ids]; ticked when all of them are reference material. */
@@ -159,7 +149,7 @@ export function applyPicked(root: RawTopic, t: RawTopic, picked: Picked | undefi
 export function tagsItem(root: RawTopic, ids: string[]): MenuEntry | null {
   const ts = takers(root, ids, takesTags);
   if (ts.length === 0) return null;
-  return { title: 'Tags…', icon: 'tag', cmd: { do: 'tags' } };
+  return TAGS;
 }
 
 /**
@@ -170,7 +160,7 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   const ts = takers(root, ids, takesPriority);
   if (ts.length === 0) return null;
   return {
-    title: 'Priority', icon: 'flag',
+    ...PRIORITY_HEAD,
     sub: [
       ...PRIORITIES.map((priority): MenuEntry => ({ title: `Priority ${priority}`, checked: ts.every((t) => priorityOf(t) === priority), cmd: { do: 'priority', priority } })),
       { title: 'No priority', checked: ts.every((t) => priorityOf(t) === 0), cmd: { do: 'priority', priority: 0 } },

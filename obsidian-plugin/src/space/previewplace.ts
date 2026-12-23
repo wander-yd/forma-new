@@ -1,6 +1,8 @@
 // Where the hover window of a Node's note goes and how long the mouse waits for it (design note-preview.md). Only
 // calculates: the window itself is mapview/notepreview.ts.
 
+import { keepIn } from '../ui/popup';
+
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Size { w: number; h: number }
 export interface Point { x: number; y: number }
@@ -28,7 +30,7 @@ export function openDelay(via: 'icon' | 'node'): number {
  */
 export function placePreview(anchor: Rect, side: 1 | -1, win: Size, area: Size): Point {
   const { gap, margin } = PREVIEW;
-  const top = Math.max(margin, Math.min(anchor.y, area.h - margin - win.h));
+  const top = keepIn(anchor.y, win.h, area.h, margin);
   const right = anchor.x + anchor.w + gap;
   const left = anchor.x - gap - win.w;
   const fitsRight = right + win.w <= area.w - margin;
@@ -38,10 +40,10 @@ export function placePreview(anchor: Rect, side: 1 | -1, win: Size, area: Size):
   if (pick === 'right') return { x: right, y: top };
   if (pick === 'left') return { x: left, y: top };
   // No room beside it: under the Node, else over it, else wherever it fits best.
-  const x = Math.max(margin, Math.min(anchor.x, area.w - margin - win.w));
+  const x = keepIn(anchor.x, win.w, area.w, margin);
   const below = anchor.y + anchor.h + gap;
   if (below + win.h <= area.h - margin) return { x, y: below };
   const above = anchor.y - gap - win.h;
   if (above >= margin) return { x, y: above };
-  return { x, y: Math.max(margin, Math.min(below, area.h - margin - win.h)) };
+  return { x, y: keepIn(below, win.h, area.h, margin) };
 }
