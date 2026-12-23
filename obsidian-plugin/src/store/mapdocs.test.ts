@@ -14,7 +14,7 @@ import { MapStores } from './registry';
 import type { MapStore, StoreView } from './mapstore';
 import { MemoryDrafts } from './drafts';
 import { savesOf } from './saves';
-import { docText, docTopics, under } from './fold';
+import { docText, foldSheets, under } from './fold';
 import { canon } from './merge';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -517,6 +517,130 @@ async function run(): Promise<void> {
     assert.ok(!JSON.stringify(onDisk(w.disk, 'Moved.forma')).includes('three'));
   }
 
+  // A copy of a box that shows a file, pasted, is that file's box once the first one is gone: what the file got meanwhile stays.
+  {
+    const w = await world();
+    const copy = { ...clone(at(w.store, 'note')), id: 'copy' };
+    w.store.edit(() => { root(w.store).children!.detached = [...detachedOf(root(w.store)), copy]; return true; });
+    await w.stores.settled();
+    note(w.store, (t) => t.replace('one', 'NEWER'));
+    await w.stores.settled();
+    w.store.edit(() => { root(w.store).children!.detached = detachedOf(root(w.store)).filter((t) => t.id !== 'note'); return true; });
+    await w.stores.settled();
+    assert.equal(w.disk.text('Note.md'), NOTE.replace('one', 'NEWER'));
+    assert.match(noteText(at(w.store, 'copy')), /NEWER/);
+    assert.deepEqual(w.told, []);
+  }
+  // Nobody knows what a text was made from (it comes from another session): the file's words win, the other is in a copy.
+  {
+    const w = await world();
+    const copy = clone(at(w.store, 'note'));
+    setNoteText(copy, 'Old words');
+    (copy.formaDocOpen as { rev: number }).rev = 1e9;
+    w.store.edit(() => { root(w.store).children!.detached = [...detachedOf(root(w.store)).filter((t) => t.id !== 'note'), { ...copy, id: 'other' }]; return true; });
+    await w.stores.settled();
+    assert.equal(w.disk.text('Note.md'), NOTE);
+    assert.match(noteText(at(w.store, 'other')), /three/);
+    assert.equal([...w.disk.data.keys()].filter((p) => p.includes('conflict')).length, 1);
+  }
+
+  // A file in a file: a card of the board shows Card.md.
+  const nested = async (): Promise<World> => {
+    const w = await world((d) => d.set('Card.md', '- [ ] inside\n'));
+    w.store.edit(() => { titled(w.store, 'Book').formaDoc = { file: 'Card.md', view: 'branch' }; return true; });
+    await w.stores.settled();
+    w.stores.changedOutside('Life.forma');
+    await w.stores.settled();
+    titled(w.store, 'inside');
+    w.store.restartUndo(); // (as turning a Node into a file does, §7.5)
+    w.disk.writes.length = 0;
+    return w;
+  };
+  // It cannot be written: its words are in the .forma, as for any other, and go into it later.
+  {
+    const w = await nested();
+    w.disk.drop = Infinity;
+    retitle(w.store, 'inside', 'typed inside');
+    await w.stores.settled();
+    assert.match(JSON.stringify(onDisk(w.disk)), /typed inside/);
+    w.disk.drop = 0;
+    const again = await reopened(w);
+    titled(again.store, 'typed inside');
+    assert.equal(w.disk.text('Card.md'), '- [ ] typed inside\n');
+    assert.doesNotMatch(JSON.stringify(onDisk(w.disk)), /typed inside/);
+    assert.equal(w.disk.text('Board.md'), BOARD);
+  }
+  // Its words are nowhere else yet, and the board's file goes, or its line in it: they are in a copy, and that is said.
+  for (const text of [null, BOARD.replace('- [ ] Book\n', '')]) {
+    const w = await nested();
+    w.disk.drop = Infinity;
+    retitle(w.store, 'inside', 'typed inside');
+    await w.stores.settled();
+    w.told.length = 0;
+    await outside(w, 'Board.md', text);
+    const copy = [...w.disk.data.keys()].filter((p) => /^Card \(conflict/.test(p));
+    assert.equal(copy.length, 1);
+    assert.equal(w.disk.text(copy[0]), '- [ ] typed inside\n');
+    assert.match(w.told.join(), /Card\.md is not shown any more/);
+  }
+
+  // Renamed, and then another file is made with the old name: a map that shows the old name shows that one.
+  {
+    const w = await world((d) => d.set('Other.forma', map((r) => { r.id = 'other'; })));
+    w.disk.data.set('New.md', w.disk.data.get('Note.md')!);
+    w.disk.data.delete('Note.md');
+    w.stores.rename('Note.md', 'New.md');
+    await w.stores.settled();
+    w.disk.set('Note.md', 'Another file\n');
+    w.stores.changedOutside('Note.md');
+    const other = await w.stores.open('Other.forma');
+    await w.stores.settled();
+    assert.equal(noteText(at(other, 'note')), 'Another file');
+  }
+
+  // A file that cannot be read for a moment is not gone: nothing changes on the screen, and nothing is said.
+  {
+    const w = await world();
+    const read = w.disk.read.bind(w.disk);
+    w.disk.read = async (p: string) => { if (p.endsWith('.md')) throw new Error('EBUSY'); return read(p); };
+    w.stores.changedOutside('Board.md');
+    w.stores.changedOutside('Life.forma');
+    await w.stores.settled();
+    titled(w.store, 'Book');
+    note(w.store, (t) => t.replace('one', 'ONE'));
+    await w.stores.settled();
+    assert.match(w.told.join(), /Note\.md could not be written/);
+    w.disk.read = read;
+    w.stores.changedOutside('Note.md');
+    await w.stores.settled();
+    assert.equal(w.disk.text('Note.md'), NOTE.replace('one', 'ONE'));
+  }
+
+  // The same line changed on both sides in a file that cannot be written: one copy, said once, however often it is tried.
+  {
+    const w = await world();
+    w.disk.drop = Infinity;
+    w.disk.set('Note.md', NOTE.replace('two', 'theirs'));
+    for (const x of ['mine', 'mine 2', 'mine 3']) { note(w.store, (t) => t.replace(/two|mine.*/, x)); await w.stores.settled(); }
+    assert.equal([...w.disk.data.keys()].filter((p) => p.includes('conflict')).length, 1);
+    assert.equal(w.told.filter((x) => /same lines/.test(x)).length, 1);
+  }
+
+  // The map as another file would have it (a page copied, a branch moved to its own file): no words, but those its .md has not got.
+  {
+    const w = await world();
+    let out = w.store.fileDoc();
+    assert.notEqual(out, w.store.doc);
+    assert.doesNotMatch(JSON.stringify(out.sheets), /three|formaDocOpen|draft/);
+    titled(w.store, 'Book');
+    note(w.store, (t) => t.replace('one', 'ONE'));
+    out = w.store.fileDoc();
+    assert.deepEqual(docOf(findTopic(out.sheets[0].rootTopic, 'note'))!.draft!.base, NOTE);
+    await w.stores.settled();
+    const none = await world((d) => d.set('Life.forma', map((r) => { delete r.children!.detached; })));
+    assert.equal(none.store.fileDoc(), none.store.doc, 'a map that shows no .md is itself');
+  }
+
   // At random: edits, drags, undo, other writers, failing writes, typing. At the end the files have what the map shows,
   // a map opened from them is the same, and no Node is there twice.
   let seed = 11;
@@ -543,7 +667,7 @@ async function run(): Promise<void> {
     }
   }
   for (let round = 0; round < 60; round++) {
-    const w = await world();
+    const w = await (round % 3 === 2 ? nested() : world());
     const log: string[] = [];
     let n = 0;
     for (let i = 0; i < 25; i++) {
@@ -574,7 +698,7 @@ async function run(): Promise<void> {
     await w.stores.settled();
     await w.stores.settled();
     const say = `round ${round}: ${log.join(' ')}`;
-    for (const t of docTopics(w.store.doc.sheets)) assert.equal(w.disk.text(docOf(t)!.file), docText(t), say);
+    for (const d of foldSheets(clone(w.store.doc.sheets))) assert.equal(w.disk.text(d.file), d.text, say);
     const ids = every(root(w.store)).map((t) => t.id);
     assert.equal(new Set(ids).size, ids.length, `${say}: a Node twice`);
     retitle(w.store, 'B', 'B end'); // (new cards from outside get their ids into the .forma)

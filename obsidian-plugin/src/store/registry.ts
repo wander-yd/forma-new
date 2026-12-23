@@ -255,8 +255,12 @@ export class MapStores {
   /** Resolves once every save asked for so far, in every open file, has been written (or failed); nothing waits for a frame. */
   async settled(): Promise<void> {
     this.flush();
-    await this.md.idle(); // what they find is taken in by the maps, below
-    await Promise.all([...this.entries.values(), ...this.gone.values()].map((e) => e.saver.idle()));
+    // What the .md files say is taken in by the maps, which can ask for more of them (a file shown in another).
+    const savers = (): (FileSaver | ReadOnlySaver)[] => [...this.entries.values(), ...this.gone.values()].map((e) => e.saver);
+    do {
+      await this.md.idle();
+      await Promise.all(savers().map((s) => s.idle()));
+    } while (this.md.size > 0 && (this.md.busy || savers().some((s) => s.pending > 0)));
   }
 
   /** How many files are held now (for tests). */

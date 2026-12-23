@@ -16,10 +16,10 @@ import type { Draft, Drafts } from './drafts';
 import { cleanName, fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 import { isPage } from '../page';
 import { TREE_KEY } from '../pagetree';
-import { DOC_KEY } from '../dockey';
+import { DOC_KEY, openOf } from '../dockey';
 import { keepDocs } from './docundo';
 import { MapDocs, type NotWritten } from './mapdocs';
-import { placesOf } from './fold';
+import { docTopics, placesOf } from './fold';
 import type { MdFiles } from './mdfile';
 
 /** A view showing the file (a ViewHost). */
@@ -56,6 +56,8 @@ export interface Saver {
   nameAfterRoot?(): void;
   /** Writes what waits for the next frame now (the file is closing, hidden, or the app is quitting). */
   flush?(): void;
+  /** Sheets in memory as a file has them (the .md files they show folded away, EM2). */
+  asFile?(sheets: RawSheet[]): RawSheet[];
 }
 
 /**
@@ -241,6 +243,12 @@ export class MapStore {
 
   /** Names the file after the central Node once, and from then on it follows (FN13). */
   nameFileAfterRoot(): void { this.saver.nameAfterRoot?.(); }
+
+  /** The map as its file has it (the .md files it shows folded away, EM2): the map itself when it shows none. */
+  fileDoc(): XmindDoc {
+    const sheets = this.saver.asFile?.(this.doc.sheets) ?? this.doc.sheets;
+    return sheets === this.doc.sheets ? this.doc : { ...this.doc, sheets };
+  }
 
   /** Resolves once every save asked for so far has finished. */
   idle(): Promise<void> { return this.saver.idle(); }
@@ -961,7 +969,9 @@ export class FileSaver implements Saver {
     const write = r.changed ? r.dirty || queued > 0 : r.dirty && queued === 0;
     if (r.changed && !write) this.places = placesOf(store.doc.sheets);
     if (r.changed && queued > 0) this.generation++;
-    this.tellCopies(await docs.writeCopies());
+    const copies = await docs.writeCopies();
+    this.tellCopies(copies.filter((c) => !c.gone).map((c) => c.path));
+    for (const c of copies) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
     if (!write) return;
     await this.writeNow(store.doc, false);
     if (this.rootTitle) this.writtenTitle = this.titleOf(store.doc);
@@ -976,6 +986,17 @@ export class FileSaver implements Saver {
     if (!this.known) return null;
     if (this.onDisk?.bytes !== this.known) this.onDisk = { bytes: this.known, doc: readMap(this.known) };
     return this.onDisk.doc;
+  }
+
+  /**
+   * [sheets] (the map, or Nodes of it for another file) as a file has them: the texts of the .md files folded away, but
+   * for what those have not got yet. The very same sheets when none is unfolded.
+   */
+  asFile(sheets: RawSheet[]): RawSheet[] {
+    if (!this.docs || !docTopics(sheets).some((t) => openOf(t))) return sheets;
+    const out = copySheets(sheets);
+    this.docs.keepDrafts(out, this.docs.changed(this.docs.fold(out)), this.editedAt);
+    return out;
   }
 
   /** A copy of the map as a file has it (the .md files folded away), and their texts as the map has them. */

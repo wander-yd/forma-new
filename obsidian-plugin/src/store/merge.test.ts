@@ -235,6 +235,11 @@ const base = life();
     assert.deepEqual([r.clashes, (of(r.doc) as { draft?: unknown }).draft], [[], { text: 'x' }], 'words kept for the file stay');
     r = mergeMaps(base, kept, edit((d) => doc(d, { file: 'B.md' })), later);
     assert.deepEqual([r.clashes.map((c) => c.what), r.keep.length], [['formaDoc'], 1]);
+    // The Node deleted, or its text brought back into the map, on one side: the other side only looked at the file.
+    r = mergeMaps(base, edit((d) => { doc(d, {}); drop(root(d), 'a'); }), theirs, later);
+    assert.deepEqual([r.clashes, tree(r.doc)], [[], 'Life(B) [N]']);
+    r = mergeMaps(base, edit(() => {}), theirs, later);
+    assert.deepEqual([r.clashes, of(r.doc)], [[], undefined]);
   }
 }
 

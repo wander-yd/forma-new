@@ -203,6 +203,8 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 - 把一个框变成文件，只要先写好 `.md`、再 `setDoc(topic, { file, view })`（没有 `formaDocOpen` 时它是“折起来的”，下一次读就展开）。撤销和“变回去”按第 7 节第 5 点另做。
 - `.md` 还没到（或不见了）时，Node 有 `formaDoc` 但没有 `formaDocOpen`：画灰框、不能打字，用这个判断。
+- 泳道（标题）下面的备注，Markdown 会读成一个 Node，所以它不进 `.md`，留在 `.forma` 里（`formaKeep` 的 `nt`）。没有字的 Node 在文字里是空的一行，重开后不在了。EM4 要不要别的写法，那时再定。
+- 把地图（或它的一部分）写进另一个文件时，用 `MapStore.fileDoc()` 或 `Saver.asFile()`，不要直接写内存里的 `doc`。
 - 看板“按行拆开”（`display.split`）读文件时每行都是一张卡，子任务会被拆平。EM4 做看板变成文件时要关掉它，新卡用什么符号也在 EM4 定。
 
 和第 7 节不同的地方见 [decisions.md](../decisions.md)（2026-12-23，EM2）。

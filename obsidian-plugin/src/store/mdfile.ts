@@ -58,6 +58,8 @@ export class MdFile {
   /** The last write did not go in: a map has words for it. */
   private owed = false;
   private tail: Promise<unknown> = Promise.resolve();
+  /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
+  private readonly copied = new Map<string, string>();
 
   constructor(private readonly files: Files, public path: string, private readonly options: MdOptions = {}) {}
 
@@ -84,13 +86,17 @@ export class MdFile {
     });
   }
 
-  /** Keeps [text] in a copy beside the file; the copy's path. */
-  async keepCopy(text: string): Promise<string> {
+  /** Keeps [text] in a copy beside the file; the copy's path, or null when a copy made before has it. */
+  async keepCopy(text: string): Promise<string | null> {
+    const before = this.copied.get(text);
+    if (before !== undefined && (await this.files.exists(before))) return null;
     const at = this.options.now?.() ?? new Date();
     for (let n = 1; ; n++) {
       const p = conflictPath(this.path, at, n);
       if (await this.files.exists(p)) continue;
       await this.files.writeBytes(p, new TextEncoder().encode(text));
+      this.copied.set(text, p);
+      if (this.copied.size > 5) this.copied.delete(this.copied.keys().next().value!);
       return p;
     }
   }
@@ -107,8 +113,11 @@ export class MdFile {
   /** Resolves once everything asked for so far is done. */
   idle(): Promise<unknown> { return this.tail; }
 
+  /** Jobs not finished. */
+  pending = 0;
   private queue<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(job);
+    this.pending++;
+    const run = this.tail.then(job).finally(() => { this.pending--; });
     this.tail = run.catch(() => {});
     return run;
   }
@@ -117,13 +126,17 @@ export class MdFile {
     for (const u of [...this.users]) if (u !== but) u.mdChanged(this);
   }
 
-  /** The text on disk now, or null when there is none. */
-  private async look(): Promise<string | null> {
+  /**
+   * The text on disk now, or null when there is none. A file that is there and cannot be read (another program has it for
+   * a moment) is left as it was known: undefined.
+   */
+  private async look(): Promise<string | null | undefined> {
     try {
       const now = await this.files.read(this.path);
       // (The same words with or without the mark in front are no change.)
       this.text = typeof this.text === 'string' && same(this.text, now) ? this.text : now;
     } catch {
+      if (await this.files.exists(this.path).catch(() => true)) return undefined;
       this.text = null;
     }
     if (this.text !== null) this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? 0;
@@ -136,10 +149,12 @@ export class MdFile {
     let disk = await this.look();
     for (let round = 0; round < ROUNDS; round++) {
       if (disk === null) return { ok: false, why: 'missing', copies };
+      if (disk === undefined) return { ok: false, why: 'failed', copies };
       const later: Side = w.at >= this.at ? 'mine' : 'theirs';
       const r = mergeLines(base, mine, disk, later);
       // Kept before anything is written over it.
-      if (r.lost) copies.push(await this.keepCopy(r.lost === 'mine' ? mine : disk));
+      const copy = r.lost ? await this.keepCopy(r.lost === 'mine' ? mine : disk) : null;
+      if (copy !== null) copies.push(copy);
       if (same(r.text, disk)) return { ok: true, copies };
       const now = await this.put(r.text, disk);
       if (now === 'landed') {
@@ -228,6 +243,7 @@ export class MdFiles {
 
   /** The vault says the file at [path] changed or was made. Whether a map shows it. */
   changed(path: string): boolean {
+    this.went.delete(path); // a file is there (again): that name means this one
     const md = this.byPath.get(path);
     if (md) void md.read(true);
     return !!md;
@@ -256,6 +272,9 @@ export class MdFiles {
 
   /** Resolves once everything asked for so far is done. */
   async idle(): Promise<void> { await Promise.all([...this.byPath.values()].map((m) => m.idle())); }
+
+  /** Is something asked for not finished? */
+  get busy(): boolean { return [...this.byPath.values()].some((m) => m.pending > 0); }
 
   /** How many files are held now (for tests). */
   get size(): number { return this.byPath.size; }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { docOf, openOf } from '../dockey';
-import { noteText, setNoteText } from '../note/model';
+import { noteOf, noteText, setNoteText } from '../note/model';
 import { statusOf, setStatus, taskOf } from '../board/model';
 import { waitingCount } from '../note/keep';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
@@ -282,6 +282,31 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
     const back = open(disk, texts);
     assert.deepEqual(shape(at(back, 'd')), shape(d), `${view} ${round}: ${log.join('; ')}\n${texts['d.md']}`);
   }
+}
+
+// A note that would be read back as Nodes (under a heading, or a line that starts like a list) is no line of the file: the .forma keeps it.
+{
+  const note = (t: RawTopic, text: string): void => { t.notes = { plain: { content: text } }; };
+  for (const [text, title, words, inFile] of [
+    ['# a\n- b\n', 'a', 'para one', false], ['# a\n- b\n', 'b', 'about b', true], ['- a\n- b\n', 'a', '- z\n1. y', false], ['- a\n- b\n', 'a', 'x\n  y \n\nz', true], [BOARD, 'Lab', 'where', false],
+  ] as const) {
+    const s = open(sheet(topic('d', 'board')), { 'd.md': text });
+    note(titled(at(s, 'd'), title), words);
+    const { sheet: disk, texts } = close(s);
+    assert.equal(texts['d.md'] !== text, inFile, `${title}: ${words}`);
+    const back = open(disk, texts), tree = (t: RawTopic): unknown => attached(t).map((c) => [c.id, c.title, tree(c)]);
+    assert.deepEqual(tree(at(back, 'd')), tree(at(s, 'd')));
+    const got = noteOf(titled(at(back, 'd'), title));
+    if (inFile) assert.equal(got.replace(/\s+/g, ' '), words.replace(/\s+/g, ' '));
+    else assert.equal(got, words);
+    assert.deepEqual(close(back), { ...close(s), docs: close(back).docs });
+  }
+  // A lane's title with a second line, too.
+  const s = open(sheet(topic('d', 'board')), { 'd.md': BOARD });
+  titled(at(s, 'd'), 'Lab').title = 'Lab\nroom 2';
+  const { sheet: disk, texts } = close(s);
+  assert.equal(texts['d.md'], BOARD);
+  assert.equal(attached(titled(at(open(disk, texts), 'd'), 'Lab\nroom 2')).length, 1);
 }
 
 // The same file twice in one map (a pasted copy): one of them has the file, the other is written as a copy of its own.

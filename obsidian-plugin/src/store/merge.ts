@@ -62,12 +62,15 @@ function pick<T>(base: T | undefined, mine: T | undefined, theirs: T | undefined
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The .md a Node shows (dockey.ts), three ways. What each side last saw in the file (`seen`) is no clash: the file itself says what is in it. */
-function pickDoc(base: Record<string, unknown> | undefined, mine: Record<string, unknown>, theirs: Record<string, unknown>, later: Side, clash: () => void): Record<string, unknown> {
-  const rest = (v: Record<string, unknown> | undefined): string => canon(v ? { ...v, seen: undefined } : undefined);
-  if (rest(mine) === rest(theirs)) return pick(base, mine, theirs, later, () => {})!;
-  if (rest(mine) === rest(base)) return theirs;
-  if (rest(theirs) === rest(base)) return mine;
+/** Without what a side last saw in the .md the Node shows (dockey.ts `seen`): the file itself says what is in it, so that alone is no change. */
+const unseen = (v: unknown): unknown => (isObject(v) ? { ...v, seen: undefined } : v);
+
+/** The .md a Node shows, three ways (undefined: it shows none). */
+function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void): unknown {
+  const b = canon(unseen(base)), m = canon(unseen(mine)), t = canon(unseen(theirs));
+  if (m === t) return pick(base, mine, theirs, later, () => {});
+  if (m === b) return theirs;
+  if (t === b) return mine;
   clash();
   return later === 'mine' ? mine : theirs;
 }
@@ -115,7 +118,8 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  return canon(b.fields) !== canon(s.fields) || placeOf(b) !== placeOf(s);
+  const fields = (f: Flat): unknown => (DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields);
+  return canon(fields(b)) !== canon(fields(s)) || placeOf(b) !== placeOf(s);
 }
 
 /** Every Node under [id] in [tree], [id] included. */
@@ -216,8 +220,8 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       for (const k of keys) {
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
-        const v = k === DOC_KEY && isObject(ml) && isObject(tl)
-          ? pickDoc(isObject(bl) ? bl : undefined, ml, tl, later, () => note(id, k))
+        const v = k === DOC_KEY
+          ? pickDoc(bl, ml, tl, later, () => note(id, k))
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
           : pick(bl, ml, tl, later, () => note(id, k));

@@ -40,6 +40,8 @@ export interface KeptLine {
   more?: Json;
   /** How many lines its title had, when more than one. */
   tl?: number;
+  /** Its note, when the text has no way to hold it (a line under a heading would be a Node of its own): kept whole. */
+  nt?: string;
   /** A floating part that folded into another part's note: where it stood. */
   at?: Point;
   /** It was folded itself when its branch was folded: what its own note kept about it. */
@@ -86,7 +88,7 @@ function validFold(v: unknown): v is KeptFold {
 function validLine(v: unknown): v is KeptLine {
   return isObject(v) && typeof v.n === 'number' && Number.isInteger(v.n) && typeof v.h === 'string' && typeof v.id === 'string'
     && (v.title === undefined || typeof v.title === 'string') && (v.task === undefined || isObject(v.task))
-    && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1))
+    && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1)) && (v.nt === undefined || typeof v.nt === 'string')
     && (v.at === undefined || isPoint(v.at)) && (v.fold === undefined || validFold(v.fold)) && (v.of === undefined || typeof v.of === 'string');
 }
 
@@ -120,7 +122,7 @@ function putKept(t: RawTopic, k: Kept): void {
 }
 
 /** Every record of [t]'s formaKeep, in its lines, its orphans and the orphans a folded record carries; damaged data is skipped. */
-function keptRecords(t: RawTopic): Json[] {
+export function keptRecords(t: RawTopic): Json[] {
   const k = t[KEEP_KEY];
   if (!isObject(k)) return [];
   const out: Json[] = [];
@@ -237,7 +239,7 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold;
+const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold || r.nt !== undefined;
 
 /**
  * The task fields a topic has once it is a parent again. [live] is what it carries now, folded; [shown] the status
@@ -271,9 +273,10 @@ function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefi
  * What the note that [keep] is about to become must keep: called by "Back to note" before it removes the parts'
  * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
  * of [text], the new text, each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box
- * (which takes no status) and not a topic under a parent. Changes nothing.
+ * (which takes no status) and not a topic under a parent. [silent]: the topics whose note is not in the text. Changes
+ * nothing.
  */
-export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean): Kept {
+export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean, silent?: ReadonlySet<string>): Kept {
   const lines: KeptLine[] = [];
   const orphans: KeptLine[] = [];
   const links: Json[] = [];
@@ -321,6 +324,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     if (Object.keys(task).length) rec.task = task;
     if (more) rec.more = more;
     if (titleLines(x.title) > 1) rec.tl = titleLines(x.title);
+    if (silent?.has(x.id)) rec.nt = noteOf(x);
     if (hasData(rec) || rec.tl) rec.title = x.title ?? '';
     lines.push(rec);
     for (const c of attached(x)) record(c, false);
@@ -407,7 +411,10 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
 
 /** Puts a record's fields back on its topic. [own]: the topic had fields of its own before (the note), which win. */
 function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
-  if (rec.tl && rec.tl > 1 && rec.title !== undefined) {
+  if (rec.nt !== undefined) {
+    if (rec.tl && rec.tl > 1 && rec.title !== undefined) t.title = [t.title ?? '', ...rec.title.replace(/\r\n?/g, '\n').split('\n').slice(1)].join('\n');
+    if (rec.nt !== '') setNote(t, noteOf(t) === '' ? rec.nt : `${noteOf(t)}\n${rec.nt}`);
+  } else if (rec.tl && rec.tl > 1 && rec.title !== undefined) {
     // The title's other lines were written in front of the note: they are the title's again, if they are still there.
     const lines = noteOf(t) === '' ? [] : noteOf(t).split('\n');
     const rest = rec.title.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').slice(1);

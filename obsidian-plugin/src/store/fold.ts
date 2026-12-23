@@ -10,8 +10,8 @@ import { newId } from '../edit';
 import { NOTE_FLAG, noteOf, noteText, setNoteText } from '../note/model';
 import { textToTree } from '../note/parse';
 import { SRC_KEY, type LineSrc, srcOf } from '../note/source';
-import { branchLines } from '../note/write';
-import { foldKept, keptOf, relink, settleFolded, unfoldKept } from '../note/keep';
+import { branchLines, lead } from '../note/write';
+import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept } from '../note/keep';
 import { readBoxes } from '../note/checkbox';
 import { displayOf } from '../board/display';
 import { TASK_KEY, taskOf } from '../board/model';
@@ -77,6 +77,29 @@ export function docTopics(sheets: readonly RawSheet[]): RawTopic[] {
   return out;
 }
 
+/**
+ * What says "shows an .md" in the folded [sheets], with the id of the topic it is about: a topic, or the record of one in
+ * what is kept for the lines of the file it is in (a file in a file).
+ */
+export function docHolders(sheets: readonly RawSheet[]): { id: string; holder: RawTopic }[] {
+  const out: { id: string; holder: RawTopic }[] = [];
+  const inKept = (t: RawTopic): void => {
+    for (const r of keptRecords(t)) {
+      const more = r.more as RawTopic | undefined;
+      if (!more || typeof r.id !== 'string') continue;
+      if (docOf(more)) out.push({ id: r.id, holder: more });
+      inKept(more);
+    }
+  };
+  const walk = (t: RawTopic): void => {
+    if (docOf(t)) out.push({ id: t.id, holder: t });
+    inKept(t);
+    under(t).forEach(walk);
+  };
+  for (const s of sheets) if (s.rootTopic) walk(s.rootTopic);
+  return out;
+}
+
 /** The ids of everything under [t] (not its own). */
 function idsUnder(t: RawTopic, out = new Set<string>()): Set<string> {
   for (const c of under(t)) { out.add(c.id); idsUnder(c, out); }
@@ -102,7 +125,7 @@ function partsOf(body: string, split: boolean): RawTopic[] {
   const parts = textToTree(body, true, split);
   // One paragraph alone is read without its lines (parse.ts): it gets them here, so what is kept for it finds it again.
   if (parts.length === 1 && !srcOf(parts[0])) {
-    const [line, ...rest] = body.split('\n');
+    const [line, ...rest] = body.replace(/\r\n?/g, '\n').split('\n');
     parts[0][SRC_KEY] = {
       n: 0, up: -1, k: 0, line, title: parts[0].title ?? '', indent: /^[\s　]*/.exec(line)![0], head: '',
       ...(rest.length ? { note: noteOf(parts[0]), notes: rest.map((l) => ({ line: l })) } : {}),
@@ -114,35 +137,48 @@ function partsOf(body: string, split: boolean): RawTopic[] {
 /** Reads [t]'s file as lanes of single lines (a board split by line). */
 const splits = (t: RawTopic): boolean => docOf(t)!.view === 'board' && displayOf(t).split;
 
+interface Lines { text: string; at: Map<string, number>; /** The Nodes whose note the text cannot hold. */ silent: ReadonlySet<string> }
+
 /**
  * The Nodes under [t] as text, which reads back as the same tree: Nodes that were dragged about keep the markers they had,
  * and where those would be read as another tree (a bullet beside a number at the same indent) the ones around get plain
- * bullets. [known]: a text that is known to read as [t] does.
+ * bullets. A note that would be read as Nodes is left out, and kept in the .forma. [known]: a text that is known to read
+ * as [t] does.
  */
-function linesOf(t: RawTopic, known?: string): { text: string; at: Map<string, number> } {
+function linesOf(t: RawTopic, known?: string): Lines {
   const kids = attached(t);
-  const even = new Set<string>();
+  const even = new Set<string>(), silent = new Set<string>();
   for (;;) {
-    const out = branchLines(kids, true, even);
+    const out = { ...branchLines(kids, true, { even, silent }), silent };
     if (out.text === known) return out;
-    const wrong = misread(kids, out, splits(t)).filter((id) => !even.has(id));
-    if (wrong.length === 0) return out;
-    even.add(wrong[0]);
+    const wrong = misread(kids, out, splits(t), even);
+    if (!wrong) return out;
+    (wrong.note ? silent : even).add(wrong.id);
   }
 }
 
-/** The topics ('' for the top) whose children are not found under them when [text] is read, from the top down. */
-function misread(kids: RawTopic[], { text, at }: { text: string; at: Map<string, number> }, split: boolean): string[] {
-  const up = new Map<number, number>();
-  const read = (t: RawTopic, n: number): void => { const s = srcOf(t)!; up.set(s.n, n); attached(t).forEach((c) => read(c, s.n)); };
-  partsOf(text, split).forEach((t) => read(t, -1));
-  const out: string[] = [];
-  const walk = (list: RawTopic[], id: string, n: number): void => {
-    if (list.some((t) => up.get(at.get(t.id) ?? -2) !== n)) out.push(id);
-    for (const t of list) walk(attached(t), t.id, at.get(t.id) ?? -2);
+/** Words as a note's lines are read: without the spaces around them, and without blank lines. */
+const wordsOf = (note: string): string => note.split('\n').map((l) => l.trim()).filter((l) => l).join('\n');
+
+/**
+ * The first topic, from the top down, that is not read from [out] as it is: its note ([note]), or its children ('' for
+ * the top), which are not under it. Null when all is well, or nothing is left to do about it ([even]: done already).
+ */
+function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet<string>): { id: string; note: boolean } | null {
+  const read = new Map<number, { up: number; note: string }>();
+  const look = (t: RawTopic, up: number): void => { const { n } = srcOf(t)!; read.set(n, { up, note: noteOf(t) }); attached(t).forEach((c) => look(c, n)); };
+  partsOf(out.text, split).forEach((t) => look(t, -1));
+  const lineOf = (t: RawTopic): number => out.at.get(t.id) ?? -2;
+  const walk = (list: RawTopic[], id: string, n: number): { id: string; note: boolean } | null => {
+    for (const t of list) {
+      const { note } = lead(t), there = read.get(lineOf(t));
+      if (there && note !== '' && !out.silent.has(t.id) && wordsOf(note) !== wordsOf(there.note)) return { id: t.id, note: true };
+    }
+    if (!even.has(id) && list.some((t) => read.get(lineOf(t))?.up !== n)) return { id, note: false };
+    for (const t of list) { const r = walk(attached(t), t.id, lineOf(t)); if (r) return r; }
+    return null;
   };
-  walk(kids, '', -1);
-  return out;
+  return walk(kids, '', -1);
 }
 
 /** The words [t] shows now, as text ([known]: see linesOf). */
@@ -208,6 +244,8 @@ export interface FoldedDoc {
   file: string;
   /** The whole text the file should have. */
   text: string;
+  /** The number of the text it was made from (dockey.ts DocOpen). */
+  rev: number;
 }
 
 /** The latest day a task under [t] was finished: a folded Node that shows Done says that day, not the day it was folded. */
@@ -240,9 +278,9 @@ export function foldDoc(sheet: RawSheet, t: RawTopic): string {
     delete t.notes;
     t[NOTE_FLAG] = true;
   } else {
-    const { text: now, at } = linesOf(t);
+    const { text: now, at, silent } = linesOf(t);
     text = fullText(openOf(t)!, now);
-    const kept = foldKept(sheet, [t], t, now, at, false);
+    const kept = foldKept(sheet, [t], t, now, at, false, silent);
     for (const r of kept.lines ?? []) if (r.id === t.id) delete r.tl; // its title is no line of the text
     const done = lastDone(t);
     const gone = new Set<string>();
@@ -290,7 +328,8 @@ export function foldSheets(sheets: RawSheet[], owner?: (file: string) => string 
       const file = docOf(t)!.file;
       if (first.get(file) !== t.id || seen.has(file)) { delete t[DOC_KEY]; delete t[OPEN_KEY]; continue; }
       seen.add(file);
-      out.push({ id: t.id, file, text: foldDoc(s, t) });
+      const { rev } = openOf(t)!;
+      out.push({ id: t.id, file, text: foldDoc(s, t), rev });
     }
   }
   return out;

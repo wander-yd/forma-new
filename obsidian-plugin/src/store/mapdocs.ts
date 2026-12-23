@@ -8,7 +8,7 @@ import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { KEEP_KEY } from '../note/keep';
 import { type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
-import { type FoldedDoc, docTopics, expandDoc, foldDoc, foldSheets, relinkDocs } from './fold';
+import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, relinkDocs } from './fold';
 import { mergeLines } from './linemerge';
 import type { MdFile, MdFiles, MdUser } from './mdfile';
 import { canon } from './merge';
@@ -33,11 +33,19 @@ export interface NotWritten { doc: FoldedDoc; why: 'missing' | 'failed'; /** Not
 
 /** Every text that comes into a map gets its own number, in any map: a branch moved to another map is never mistaken. */
 let revs = 0;
+/** The file's text each of them was made from, for a Node that comes with its text from another place (a paste). The last ones only. */
+const bases = new Map<number, string | null>();
+const BASES = 500;
+function newRev(base: string | null): number {
+  bases.set(++revs, base);
+  bases.delete(revs - BASES);
+  return revs;
+}
 
 export class MapDocs implements MdUser {
   private readonly entries = new Map<string, Entry>();
-  /** Whole texts that lost a line in adopt() or fill(), to be kept in copies. */
-  private copies: { md: MdFile; text: string }[] = [];
+  /** Whole texts to be kept in copies: they lost a line in adopt() or fill(), or their Node went ([gone]) and no file has them. */
+  private copies: { md: MdFile; text: string; gone?: boolean }[] = [];
   /** The map has a text that its file does not have, and no save is under way for it (kept by the .forma, or a write that failed). */
   private owing = false;
 
@@ -112,38 +120,41 @@ export class MapDocs implements MdUser {
     let any = false;
     for (const [sheet, t] of this.each(sheets)) {
       const e = this.entryOf(t);
-      const draft = docOf(t)!.draft;
       let text = live.get(t.id);
-      if (draft) {
-        // The .forma kept a text its .md could not take: it goes on from there, and into the file when it can.
-        setDoc(t, { draft: undefined });
-        if (text === undefined || text === e.base) {
-          text = draft.text;
-          e.base = draft.base ?? null;
-        } else {
-          const r = mergeLines(draft.base ?? e.base, text, draft.text, 'mine');
-          if (r.lost) this.copies.push({ md: e.md, text: draft.text });
-          text = r.text;
-        }
-        e.at = draft.at ?? 0;
-        e.known = true;
-        this.owing = true;
-      } else if (text === undefined) {
+      if (docOf(t)!.draft) text = this.takeDraft(e, t, text);
+      else if (text === undefined) {
         if (typeof e.md.text !== 'string') continue;
         text = e.base = e.md.text;
         e.known = true;
       }
-      expandDoc(sheet, t, text, (e.rev = ++revs));
+      expandDoc(sheet, t, text, (e.rev = newRev(e.base)));
       any = true;
     }
     if (any) relinkDocs(sheets);
+  }
+
+  /** The .forma kept a text for [t] that its .md could not take: it goes on from there ([live]: the text as it was here), and into the file when it can. */
+  private takeDraft(e: Entry, t: RawTopic, live?: string): string {
+    const draft = docOf(t)!.draft!;
+    setDoc(t, { draft: undefined });
+    let { text } = draft;
+    if (live === undefined || live === e.base) e.base = draft.base ?? null;
+    else {
+      const r = mergeLines(draft.base ?? e.base, live, draft.text, 'mine');
+      if (r.lost) this.copies.push({ md: e.md, text: draft.text });
+      text = r.text;
+    }
+    e.at = draft.at ?? 0;
+    e.known = true;
+    this.owing = true;
+    return text;
   }
 
   /** A map file that has texts unfolded in it (a branch was moved to a new file as it was in memory): folded, the texts kept as drafts. */
   private tidy(sheets: RawSheet[]): void {
     if (!docTopics(sheets).some((t) => openOf(t))) return;
     const texts = new Map(foldSheets(sheets).map((d) => [d.id, d.text]));
-    for (const t of docTopics(sheets)) if (texts.has(t.id)) setDoc(t, { draft: { text: texts.get(t.id)! } });
+    for (const { id, holder } of docHolders(sheets)) if (texts.has(id)) setDoc(holder, { draft: { text: texts.get(id)! } });
   }
 
   /** The shown topics one after another, with their sheet; one that comes with the text of another is found too. */
@@ -174,9 +185,14 @@ export class MapDocs implements MdUser {
     // (Folding one text out of a copy, so that the live map is only touched where it must be.)
     const texts = new Map(this.fold(clone(sheets)).map((d) => [d.id, d.text]));
     for (const [sheet, t] of this.each(sheets)) {
-      const e = this.entryOf(t), there = e.md.text, open = openOf(t);
-      if (there === undefined) continue; // not read yet
-      const mine = open ? texts.get(t.id) : undefined;
+      const e = this.entryOf(t), there = e.md.text;
+      if (there === undefined) { void e.md.read(); continue; } // not read yet (a file in a file, now that its line is there): it says when it is
+      let mine = openOf(t) ? texts.get(t.id) : undefined;
+      if (mine === undefined && docOf(t)!.draft) { // it came with the text of the file it is in
+        mine = this.takeDraft(e, t);
+        this.show(sheet, t, mine, texts);
+        out.changed = true;
+      }
       if (mine === undefined) {
         if (there === null) continue; // missing: it stays a name
         this.know(e, there);
@@ -184,22 +200,19 @@ export class MapDocs implements MdUser {
         out.changed = true;
         continue;
       }
-      if (!e.known) { // came with its text (from another map, or put back by an undo)
-        this.know(e, there);
-        e.rev = open!.rev;
-      }
+      const strange = !e.known && !this.meet(e, openOf(t)!.rev); // came with its text (from another map, or put back by an undo)
       if (there === null) {
         // Gone, and nothing here that it did not have: the name stays, until it is back. Else the words stay here.
-        if (mine === e.base) { this.hide(sheet, t, texts); e.known = false; out.changed = true; } else this.owing = true;
+        if (mine === e.base) { this.dropped(this.hide(sheet, t, texts), texts); e.known = false; out.changed = true; } else this.owing = true;
         continue;
       }
       e.told = false;
       if (there !== e.base) {
-        const later = Math.max(editedAt, e.at) >= e.md.at ? 'mine' : 'theirs';
+        const later = !strange && Math.max(editedAt, e.at) >= e.md.at ? 'mine' : 'theirs';
         const r = mergeLines(e.base, mine, there, later);
         if (r.lost) this.copies.push({ md: e.md, text: r.lost === 'mine' ? mine : there });
-        if (r.text !== mine) { this.show(sheet, t, r.text, texts); out.changed = true; }
         e.base = there;
+        if (r.text !== mine) { this.show(sheet, t, r.text, texts); out.changed = true; }
         if (r.text !== there) out.dirty = true;
       } else if (mine !== there) {
         if (again) out.dirty = true;
@@ -212,7 +225,24 @@ export class MapDocs implements MdUser {
 
   private know(e: Entry, base: string | null): void { e.base = base; e.known = true; }
 
-  /** Folds [t], and the files inside it, away in the live map. */
+  /** A text that came with its Node: what it was made from, as far as this session knows. Whether it does; else the file's words go first. */
+  private meet(e: Entry, rev: number): boolean {
+    const base = bases.get(rev) ?? null;
+    this.know(e, base);
+    e.rev = rev;
+    return base !== null;
+  }
+
+  /** The files [inside] went from the map with the file they were in: what only the map had of them goes into copies. */
+  private dropped(inside: ReadonlyMap<string, number>, texts: ReadonlyMap<string, string>): void {
+    for (const id of inside.keys()) {
+      const e = this.entries.get(id), text = texts.get(id);
+      if (e && text !== undefined && text !== e.md.text && text !== e.base) this.copies.push({ md: e.md, text, gone: true });
+      if (e) e.known = false;
+    }
+  }
+
+  /** Folds [t], and the files inside it, away in the live map: the files inside. */
   private hide(sheet: RawSheet, t: RawTopic, texts: Map<string, string>): Map<string, number> {
     const inside = new Map<string, number>();
     const top = { id: '', rootTopic: t } as RawSheet;
@@ -227,7 +257,7 @@ export class MapDocs implements MdUser {
   /** [t] shows [text] from now on; the files inside it stay as they were. */
   private show(sheet: RawSheet, t: RawTopic, text: string, texts: Map<string, string>): void {
     const inside = openOf(t) ? this.hide(sheet, t, texts) : new Map<string, number>();
-    expandDoc(sheet, t, text, (this.entryOf(t).rev = ++revs));
+    expandDoc(sheet, t, text, this.fresh(t));
     for (let again = true; again;) {
       again = false;
       for (const x of docTopics([{ id: '', rootTopic: t } as RawSheet])) {
@@ -239,6 +269,12 @@ export class MapDocs implements MdUser {
         break;
       }
     }
+    this.dropped(inside, texts);
+  }
+
+  private fresh(t: RawTopic): number {
+    const e = this.entryOf(t);
+    return (e.rev = newRev(e.base));
   }
 
   // ------------------------------------------------------------ out of the map
@@ -288,11 +324,8 @@ export class MapDocs implements MdUser {
     const failed: NotWritten[] = [], copies: string[] = [];
     for (const d of docs) {
       const e = this.entries.get(d.id) ?? this.entryOf({ id: d.id, formaDoc: { file: d.file, view: 'note' } satisfies DocRef });
-      if (!e.known) {
-        if (e.md.text === undefined) await e.md.read();
-        this.know(e, e.md.text ?? null);
-      }
-      const r = await e.md.write({ text: d.text, base: e.base, at: Math.max(at, e.at) }, this);
+      const strange = !e.known && !this.meet(e, d.rev);
+      const r = await e.md.write({ text: d.text, base: e.base, at: strange ? 0 : Math.max(at, e.at) }, this);
       copies.push(...r.copies);
       if (r.ok) { e.base = d.text; e.told = false; e.at = 0; continue; }
       failed.push({ doc: d, why: r.why, first: !e.told });
@@ -305,11 +338,11 @@ export class MapDocs implements MdUser {
   /** Puts the texts [docs] into the folded [sheets]: they are not in their files (yet). */
   keepDrafts(sheets: RawSheet[], docs: FoldedDoc[], at: number): void {
     const by = new Map(docs.map((d) => [d.id, d]));
-    for (const t of docTopics(sheets)) {
-      const d = by.get(t.id);
+    for (const { id, holder } of docHolders(sheets)) {
+      const d = by.get(id);
       if (!d) continue;
-      const e = this.entries.get(t.id);
-      setDoc(t, { draft: { text: d.text, ...(typeof e?.base === 'string' ? { base: e.base } : {}), at: Math.max(at, e?.at ?? 0) } });
+      const e = this.entries.get(id);
+      setDoc(holder, { draft: { text: d.text, ...(typeof e?.base === 'string' ? { base: e.base } : {}), at: Math.max(at, e?.at ?? 0) } });
     }
   }
 
@@ -324,11 +357,14 @@ export class MapDocs implements MdUser {
     });
   }
 
-  /** Writes the copies adopt() and fill() asked for; their paths. */
-  async writeCopies(): Promise<string[]> {
+  /** Writes the copies adopt() and fill() asked for (none that is there already): their paths, and whether the Node went. */
+  async writeCopies(): Promise<{ path: string; gone: boolean }[]> {
     const list = this.copies.splice(0);
-    const out: string[] = [];
-    for (const c of list) out.push(await c.md.keepCopy(c.text));
+    const out: { path: string; gone: boolean }[] = [];
+    for (const c of list) {
+      const path = await c.md.keepCopy(c.text);
+      if (path !== null) out.push({ path, gone: !!c.gone });
+    }
     return out;
   }
 }

@@ -33,7 +33,7 @@ interface Out { gap: string[]; line: string; id?: string }
  * A topic's one line in a note, and what goes below it: a title with several lines (a card's, or a note turned
  * into one node) keeps its first line as the line, and its other lines lead the note, so no line break is lost.
  */
-function lead(t: RawTopic): { title: string; note: string } {
+export function lead(t: RawTopic): { title: string; note: string } {
   const [title, ...more] = (t.title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n');
   const note = noteOf(t);
   if (more.length === 0) return { title, note };
@@ -101,6 +101,14 @@ interface Tpl {
   sync?: boolean;
 }
 
+/** What is written another way than the topics say, so that the text reads back as the same tree. */
+export interface ListHow {
+  /** The topics whose children are written with bullets, a tab per level ('' for the ones at the top). */
+  even: ReadonlySet<string>;
+  /** The topics whose note (and the other lines of their title) is left out: it would be read as topics. */
+  silent: ReadonlySet<string>;
+}
+
 interface Ctx {
   /** The parent's source (its children's [up] point at its [n]), if it has one. */
   parent?: LineSrc;
@@ -112,9 +120,8 @@ interface Ctx {
   depth: number;
   /** Set where the text must read back as the same tree (an .md that is shown): how many # the parent has (0: it is no heading). */
   above?: number;
-  /** The topics whose children are written with bullets, a tab per level (their own markers read as another tree). */
-  even?: ReadonlySet<string>;
-  /** These children are. */
+  how?: ListHow;
+  /** These children are written evenly (how.even). */
   evenly?: boolean;
 }
 
@@ -258,11 +265,11 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);
-    noteLines(note, own, tp.indent, tp.style !== undefined, out);
+    if (!ctx.how?.silent.has(t.id)) noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1,
-      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, even: ctx.even, evenly: ctx.even?.has(t.id) }),
+      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, how: ctx.how, evenly: ctx.how?.even.has(t.id) }),
     }, out);
   });
 }
@@ -281,10 +288,9 @@ export function branchText(all: RawTopic[]): string {
  * branchText, and the line of that text each topic stands on ([at], by topic id, counted from 0). A topic with
  * no line of its own (a made root that is left out) is not in [at]. [list]: the parts are what is under a Node, each
  * with its marker, also when only one is left (a Node on its own else loses its marker: it becomes the title), and
- * markers that would put a Node somewhere else when the text is read are changed. [even]: the topics whose children
- * get bullets, whatever they had ('' for [all] themselves).
+ * markers that would put a Node somewhere else when the text is read are changed. [how]: what more to change.
  */
-export function branchLines(all: RawTopic[], list = false, even?: ReadonlySet<string>): { text: string; at: Map<string, number> } {
+export function branchLines(all: RawTopic[], list = false, how?: ListHow): { text: string; at: Map<string, number> } {
   const parts = list ? all : unrooted(all);
   if (parts.length === 0) return { text: '', at: new Map() };
   const t = parts[0];
@@ -294,7 +300,7 @@ export function branchLines(all: RawTopic[], list = false, even?: ReadonlySet<st
   if (plain) {
     out = plainBranch(t);
   } else if (list || parts.length > 1 || s?.up === -1) {
-    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, even, evenly: even?.has('') } : {}) }, out);
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, how, evenly: how?.even.has('') } : {}) }, out);
   } else {
     const { title, note } = lead(t);
     out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });
