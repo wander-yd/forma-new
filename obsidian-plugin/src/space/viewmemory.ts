@@ -12,6 +12,18 @@ export interface KeyValue {
   set(key: string, value: string): void;
 }
 
+/** Where a tab looks, part of the tab's own state: two tabs of one file each come back to their own place. */
+export const TAB_VIEW_KEY = 'formaView';
+export interface TabView extends Pan { path: string }
+
+/** The place kept in a tab's saved state, or null (none, or unreadable). */
+export function readTabView(state: unknown): TabView | null {
+  const v = (state as Record<string, unknown> | null)?.[TAB_VIEW_KEY] as Partial<TabView> | undefined;
+  if (!v || typeof v !== 'object' || typeof v.path !== 'string') return null;
+  const pan = { tx: v.tx as number, ty: v.ty as number, scale: v.scale as number };
+  return sane(pan) ? { path: v.path, ...pan } : null;
+}
+
 /** The one key all files' positions are kept under. */
 export const VIEW_KEY = 'forma-last-views';
 /** How many files are remembered; the ones seen longest ago are forgotten first. */

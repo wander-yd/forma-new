@@ -14,6 +14,7 @@ import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import { FOCUS_KEY, readFocus } from './space/focus';
+import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
 import { LOOK_KEY, lookState, readLook } from './space/display';
 import { type LookOptions, NO_LOOK } from './space/hide';
 import type { BranchItem } from './branchpick';
@@ -101,6 +102,7 @@ export class XmindView extends FileView {
           this.app.workspace.requestSaveLayout();
         },
         changed: () => this.titleChanged(),
+        moved: () => this.app.workspace.requestSaveLayout(),
         lookChanged: (o) => {
           this.look = o;
           this.app.workspace.requestSaveLayout();
@@ -138,10 +140,14 @@ export class XmindView extends FileView {
   /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
   getState(): Record<string, unknown> {
     const state = super.getState();
-    return { ...state, ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(lookState(this.look) ? { [LOOK_KEY]: lookState(this.look) } : {}) };
+    const view = this.screen.tabView();
+    return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(lookState(this.look) ? { [LOOK_KEY]: lookState(this.look) } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    // Where this tab was looking, for a file it is about to open (a restart, an update of the plugin, going back).
+    const view = readTabView(state);
+    if (view && view.path !== this.file?.path) this.screen.restoreView(view);
     // A state that names the tab sets it. One that does not (going back, a link opening the same file in this tab) keeps
     // the name while the file is the same; another file starts automatic.
     const named = readTabName(state);
