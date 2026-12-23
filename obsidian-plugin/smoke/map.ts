@@ -1111,6 +1111,22 @@ const map = {
       play: b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width } : null, card: !!g.querySelector('.fn-card'),
     };
   },
+  /**
+   * The video drawn in the note box or Node title [id], or in the phone's note page ('page'): its rectangle on screen, the
+   * address of its first frame ('' while none), its ▶, and whether the outline of the box holds it.
+   */
+  shownVideo(id: string): { x: number; y: number; w: number; h: number; frame: string; play: { x: number; y: number; w: number } | null; inside: boolean } | null {
+    const g = document.querySelector(id === 'page' ? '[data-note-page] .fn-page-body' : `g[data-id="${id}"]`);
+    const face = g?.querySelector<HTMLElement>('.fn-video');
+    if (!g || !face) return null;
+    const r = face.getBoundingClientRect(), o = (g.querySelector(':scope > rect') ?? g).getBoundingClientRect();
+    const b = face.querySelector('[data-video-play]')?.getBoundingClientRect();
+    return {
+      x: r.left, y: r.top, w: r.width, h: r.height, frame: face.dataset.poster ?? '',
+      play: b && b.width > 0 ? { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width } : null,
+      inside: r.left >= o.left - 1 && r.right <= o.right + 1 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1,
+    };
+  },
   /** The open player: whether it has a × button. */
   playerCloses: (): boolean => !!document.querySelector('.fn-player .fn-pclose'),
   /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
@@ -1580,13 +1596,13 @@ const map = {
       return { id: (i.closest('g[data-id]') as SVGGElement).dataset.id!, w: i.offsetWidth, h: i.offsetHeight, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     });
   },
-  /** The file cards drawn in the title of Node [id] (refactor step 4): what each says, where it is, and whether it is inside the Node's outline. */
+  /** The file cards and videos drawn in the title of Node [id] (refactor step 4): what each says (a video: its name only), where it is, and whether it is inside the Node's outline. */
   titleCards(id: string): { name: string; detail: string; play: boolean; missing: boolean; x: number; y: number; inside: boolean }[] {
     const g = document.querySelector(`g[data-id="${id}"]`), outline = g?.querySelector('rect')?.getBoundingClientRect();
-    return [...(g?.querySelectorAll<HTMLElement>('.fn-title :is(.fn-card, .fn-missing)') ?? [])].map((c) => {
+    return [...(g?.querySelectorAll<HTMLElement>('.fn-title :is(.fn-card, .fn-video, .fn-missing)') ?? [])].map((c) => {
       const r = c.getBoundingClientRect();
       return {
-        name: c.querySelector('.fn-cn')?.textContent ?? c.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.hasAttribute('data-play'), missing: c.classList.contains('fn-missing'),
+        name: c.querySelector('.fn-cn, .fn-vname')?.textContent ?? c.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.hasAttribute('data-play'), missing: c.classList.contains('fn-missing'),
         x: r.left + r.width / 2, y: r.top + r.height / 2, inside: !!outline && r.left >= outline.left - 1 && r.right <= outline.right + 1 && r.top >= outline.top - 1 && r.bottom <= outline.bottom + 1,
       };
     });

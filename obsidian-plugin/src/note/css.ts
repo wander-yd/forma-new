@@ -43,6 +43,15 @@ export const NOTE_CSS = `
 .fn-note .fn-card { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 180px; min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 6px; background: var(--forma-background-secondary, #eeeeee); color: var(--forma-text-normal, #222222); text-decoration: none; white-space: normal; cursor: pointer; pointer-events: auto; }
 .fn-note a.fn-a.fn-card { color: var(--forma-text-normal, #222222); text-decoration: none; }
 .fn-note.fn-free { width: 100%; height: 100%; }
+/* A video at rest: its first frame (attach/draw.ts fillVideos) in its own shape, with a ▶ to press. No position in here: WebKit draws a positioned element of a foreignObject in the wrong place. */
+.fn-note .fn-video { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; max-width: 100%; overflow: hidden; background-color: #1e1e1e; background-repeat: no-repeat; background-position: center; background-size: contain; color: #cccccc; font-size: 12px; font-weight: 400; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
+.fn-note .fn-pic.fn-sized .fn-video { max-width: none; }
+.fn-note .fn-vplay { flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1.5px solid #ffffff; border-radius: 50%; background: rgba(0, 0, 0, 0.55); cursor: pointer; }
+.fn-note .fn-vplay::after { content: ""; margin-left: 4px; border-style: solid; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent #ffffff; }
+.fn-note .fn-vname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fn-note .fn-video.fn-has-frame .fn-vname { display: none; }
+/* Where a press on it does not play (being typed in, the hover window): the frame alone. */
+.fn-editor .fn-video .fn-vplay, .fn-preview .fn-video .fn-vplay { display: none; }
 .fn-note.fn-free .fn-card { height: 100%; min-height: 0; pointer-events: none; cursor: default; }
 .fn-note .fn-ic { flex: none; font-size: 22px; line-height: 1; }
 .fn-note .fn-cb { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
@@ -401,7 +410,7 @@ ${fillCss()}
 .fn-preview-title { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
 .fn-preview .fn-note { user-select: text; -webkit-user-select: text; }
 .fn-preview .fn-note .fn-tw { max-width: 100%; overflow-x: auto; }
-.fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img { max-width: 100%; }
+.fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img, .fn-preview .fn-note .fn-pic .fn-video { max-width: 100%; }
 .fn-preview:not(.fn-editing) .fn-note .fn-box { pointer-events: none; }
 .fn-preview.fn-editing { border-color: var(--forma-interactive-accent, #7b6cd9); }
 .fn-preview .fn-editor-wrap { position: static; z-index: auto; transform: none; width: auto; }

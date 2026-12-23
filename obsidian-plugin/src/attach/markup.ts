@@ -7,6 +7,7 @@ import { safeHref } from '../note/href';
 import { baseName, fileKind } from './embed';
 import { type Attached, type Pictures, type Shown, missingText, shownAs } from './shown';
 import { fitWidth, hasSize, pictureSize } from './size';
+import { videoBox } from './free';
 
 /** What is inside a file card: the icon, the name, and the type and size under it. */
 export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
@@ -15,8 +16,21 @@ export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
 }
 
 /**
+ * A video at rest: a box in its own shape that the view fills with the first frame (attach/draw.ts fillVideos), and a ▶.
+ * A press on the ▶ (data-video-play) plays it where it is, as for a free video on the space.
+ */
+function videoNode(b: Attached, s: Shown, pics: Pictures, room?: number): HNode {
+  const own = videoBox(b, pics.natural(b.target));
+  const size = room === undefined ? own : fitWidth(own, room);
+  return el('div', [el('span', [], { class: 'fn-vplay', 'data-video-play': '', 'aria-label': 'Play' }), el('span', [s.name], { class: 'fn-vname' })],
+    { class: 'fn-video', 'data-play': b.target, 'data-embed': b.target, 'data-video': '', style: `width:${size.w}px;aspect-ratio:${size.w}/${size.h}`,
+      // Its shape is not stored: the file is read at once, to lay the text out.
+      ...(hasSize(b) ? undefined : { 'data-natural': '1' }) });
+}
+
+/**
  * An attachment line of a note. A picture; a card: PDF and other files are a link that opens the file, video and audio
- * carry data-play, which the view turns into a player over the card; the gray card of a file the vault does not have;
+ * carry data-play, which the view turns into a player over the card (a video with a first frame: videoNode); the gray card of a file the vault does not have;
  * another note, or any attachment without [pics]: its name as a link. [room]: a picture is made no wider than this, whatever
  * its line says (a Node's title); without it a size in the line holds.
  */
@@ -39,6 +53,7 @@ export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room
   }
   if (s?.kind === 'missing') return line(el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target }));
   const href = safeHref(b.target);
+  if (pics?.frame && s?.kind === 'card' && s.play === 'video') return line(videoNode(b, s, pics, room), b.width !== undefined && room === undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
   if (s?.kind === 'card') {
     if (s.play) return line(el('div', cardBody(s), { class: 'fn-card fn-media', 'data-play': b.target, 'data-embed': b.target }));
     return line(href === null ? el('div', cardBody(s), { class: 'fn-card', 'data-embed': b.target })

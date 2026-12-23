@@ -11,7 +11,7 @@ import { NodeSelection, Transaction } from 'prosemirror-state';
 import { closeHistory } from 'prosemirror-history';
 import { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view';
 import { DEPTH_PX, toDom } from '../htree';
-import { cardOnError } from '../../attach/draw';
+import { cardOnError, fillVideos } from '../../attach/draw';
 import { embedNode } from '../../attach/markup';
 import type { Pictures } from '../../attach/shown';
 import { embedOf, embedText } from './convert';
@@ -68,6 +68,7 @@ export class EmbedView implements NodeView {
     // Among a title's words it stands on a row of its own, as on the map.
     if (inline) el.classList.add('fn-title-file');
     el.contentEditable = 'false';
+    if (live) fillVideos(el, this.pics);
     for (const img of Array.from(el.querySelectorAll('img'))) {
       img.draggable = false; // a picture dragged out would arrive as a new file
       if (live) {

@@ -3,7 +3,7 @@
 // the open map ([source]), or another one ([of]: a card behind a door). Through the platform (core/platform.ts).
 
 import type { VaultFile, VaultPlatform } from '../core/platform';
-import type { Pictures } from '../attach/shown';
+import type { Frame, Pictures } from '../attach/shown';
 
 /** What the pictures of every file share. */
 interface Known {
@@ -13,6 +13,8 @@ interface Known {
   missing: Set<string>;
   /** The same pictures as seen from other files, by path. */
   others: Map<string, VaultPictures>;
+  /** Where the first frames of videos come from (the view's: none, videos are drawn as cards). */
+  frames?: (target: string, pics: VaultPictures) => Frame;
 }
 
 export class VaultPictures implements Pictures {
@@ -35,6 +37,16 @@ export class VaultPictures implements Pictures {
   }
 
   get missing(): Set<string> { return this.known.missing; }
+
+  /** The videos of these texts are drawn as their first frames, which [source] reads. */
+  useFrames(source: (target: string, pics: VaultPictures) => Frame): void {
+    this.known.frames = source;
+  }
+
+  get frame(): Pictures['frame'] {
+    const read = this.known.frames;
+    return read && ((target) => read(target, this));
+  }
 
   private find(target: string): VaultFile | null {
     const link = target.split('#')[0];

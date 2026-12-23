@@ -1174,6 +1174,115 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // A video in a note box or among the words of a Node's title looks and plays like the free one: its first frame with a
+  // ▶, played in place at the same size.
+  const noteVideos = async (mobile) => {
+    const ctx = await open(mobile);
+    const { page, m } = ctx;
+    const settle = () => page.waitForTimeout(450);
+    await m((b64) => map.vaultPut('Attachments/film.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), WEBM);
+    const [note] = await m(() => map.addNotes([{ text: 'Trip\n![[film.webm]]\nafter', x: 300, y: 80 }]));
+    await m(() => map.graft('a', { id: 'vt', title: 'clip ![[film.webm]]' }));
+    await m(() => map.select([]));
+    const video = (id) => m(([i]) => map.shownVideo(i), [id]);
+    const show = async (what) => {
+      if (what === 'note') await m(([x, y]) => map.look(x, y, 1), mobile ? [250, -100] : [-100, -200]);
+      else await m(() => map.lookAt('clip ![[film.webm]]', 1));
+      await page.waitForFunction((i) => map.shownVideo(i)?.frame, what === 'note' ? note : 'vt', { timeout: 8000 }).catch(() => undefined);
+      await settle();
+      return video(what === 'note' ? note : 'vt');
+    };
+    return { ...ctx, note, video, show, settle };
+  };
+  const inPlaceOf = (pl, v) => !!pl && !!v && Math.abs(pl.x - v.x) < 2 && Math.abs(pl.y - v.y) < 2 && Math.abs(pl.w - v.w) < 2 && Math.abs(pl.h - v.h) < 2;
+
+  await part('free video look in a note box and a Node (desktop)', async () => {
+    const { page, m, note, show, settle } = await noteVideos(false);
+    let v = await show('note');
+    ok(v !== null && (await m(([i]) => map.cards(i), [note])).length === 0, 'a video in a note box is not a small file card');
+    near(ok, v?.w, 300, 'as wide as a new picture'); near(ok, v?.h, 169, "…in the video's own shape");
+    ok(!!v && v.inside && red(await colourOf(m, v.frame)), 'it shows its first frame, inside the note box');
+    ok(v?.play && v.play.w >= 40, 'with a ▶ to press');
+    await page.mouse.click(v.play.x, v.play.y); await settle();
+    let pl = await m(() => map.player());
+    ok(pl?.kind === 'video' && inPlaceOf(pl, v), `▶ in a note box plays it in place (${pl?.w} x ${pl?.h} on ${v.w} x ${v.h})`);
+    same([await m(() => map.playerCloses()), await m(() => map.editing())], [false, null], '…with no × button, and the note is not typed in');
+    await page.keyboard.press('Escape'); await settle();
+    same(await m(() => map.player()), null, 'Escape stops it');
+    v = await show('note');
+    await page.mouse.click(v.x + 20, v.y + 20); await settle();
+    same(await m(() => map.player()), null, 'a press beside the ▶ plays nothing');
+    // Typed in, a press on the video picks it, as any attachment.
+    const film = () => m(() => { const el = document.querySelector('.fn-editor .fn-video'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, picked: !!el.closest('.ProseMirror-selectednode') }; });
+    const at = await film();
+    if (at) { await page.mouse.click(at.x, at.y); await settle(); }
+    same((await film())?.picked, true, 'typed in, a press on the video picks it');
+    await page.keyboard.press('Escape'); await settle();
+    await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
+
+    v = await show('vt');
+    ok(v !== null && v.inside && !!v.frame && !!v.play, 'a video among the words of a Node shows its frame, inside the Node');
+    near(ok, v?.w / v?.h, 16 / 9, "…in the video's shape");
+    await page.mouse.click(v.x + 8, v.y + 8); await settle();
+    same([await m(() => map.selectedIds()), await m(() => map.player())], [['vt'], null], 'a click on the frame selects the Node and plays nothing');
+    await m(() => map.select([])); await settle();
+    v = await show('vt');
+    await page.mouse.click(v.play.x, v.play.y); await settle();
+    pl = await m(() => map.player());
+    ok(pl?.kind === 'video' && inPlaceOf(pl, v), `▶ in a Node plays it in place (${pl?.w} x ${pl?.h} on ${v.w} x ${v.h})`);
+    same([await m(() => map.playerCloses()), await m(() => map.selectedIds())], [false, ['vt']], '…with no ×, and the Node selected');
+    // The map zoomed: the player stays on the video, at its size.
+    await m(() => map.lookAt('clip ![[film.webm]]', 0.6)); await settle();
+    const small = await m(() => map.shownVideo('vt'));
+    ok(inPlaceOf(await m(() => map.player()), small), 'zoomed, the player is still the video\'s size');
+    await page.keyboard.press('Escape'); await settle();
+    // Typed in, the frame stays shown, without a ▶ (a press there picks it).
+    await m(() => map.lookAt('clip ![[film.webm]]', 1)); await m(() => map.focus()); await page.keyboard.press('F2'); await settle();
+    const typed = await m(() => { const el = document.querySelector('.fn-editor .fn-video'); const b = el?.querySelector('[data-video-play]'); return el ? { frame: !!el.dataset.poster, play: !!b && b.getBoundingClientRect().width > 0 } : null; });
+    same(typed, { frame: true, play: false }, 'while typing the frame shows, and no ▶');
+    await page.close();
+  });
+
+  await part('free video look in a note box and a Node (phone)', async () => {
+    const { page, m, note, show, video, settle } = await noteVideos(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    let v = await show('vt');
+    ok(!!v?.frame && v.inside, 'phone: the video in a Node shows its frame');
+    await tap(v.play);
+    same([await m(() => map.selectedIds()), await m(() => map.player())], [['vt'], null], 'phone: the first tap selects the Node');
+    v = await show('vt');
+    await tap(v.play);
+    ok(inPlaceOf(await m(() => map.player()), v), 'phone: the second tap plays it in place');
+    await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
+    // Typed in (a double tap), a tap picks the video: "Show link" shows, and there is no ▶ under it to cover.
+    v = await show('vt');
+    await page.touchscreen.tap(v.x + 12, v.y + 12); await page.waitForTimeout(60); await page.touchscreen.tap(v.x + 12, v.y + 12); await settle();
+    const film = () => m(() => { const el = document.querySelector('.fn-editor .fn-video'), b = document.querySelector('.fn-source-open'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, button: !!b && b.getBoundingClientRect().width > 0, play: el.querySelector('[data-video-play]').getBoundingClientRect().width > 0 }; });
+    const at = await film();
+    if (at) await tap(at);
+    const picked = await film();
+    same(picked && [picked.button, picked.play], [true, false], 'phone: typed in, a tap on the video shows "Show link", and no ▶');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + 'link.png' });
+    await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
+
+    v = await show('note');
+    ok(!!v?.frame && !!v.play, 'phone: the video in a note box shows its frame and ▶');
+    await tap(v.play);
+    ok(inPlaceOf(await m(() => map.player()), v), 'phone: ▶ in a note box plays it in place');
+    await page.keyboard.press('Escape'); await settle();
+    // The note's page (a tap beside the ▶ selects the box, another opens it): the same frame, and it plays there at its size.
+    v = await video(note);
+    await tap({ x: v.x + 12, y: v.y + 12 });
+    v = await video(note);
+    await tap({ x: v.x + 12, y: v.y + 12 });
+    const onPage = await video('page');
+    ok(!!onPage?.frame && !!onPage.play, 'phone: the note page shows the frame and ▶');
+    await tap(onPage.play);
+    const media = await m(() => { const el = document.querySelector('[data-note-page] video'); if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height }; });
+    ok(!!media && Math.abs(media.w - onPage.w) < 2 && Math.abs(media.h - onPage.h) < 2, `phone: it plays in the page at the same size (${media?.w} x ${media?.h} on ${onPage.w} x ${onPage.h})`);
+    await page.close();
+  });
+
   // The same file under two link texts (its name, and its path): both take its shape.
   await part('free video in place: two links to one file', async () => {
     const TALL = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALhEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEfTbuMU6uEHFO7a1OsggLL7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECPQAAAAAAAFlSua8KuAQAAAAAAADnXgQFzxYg5ph65yW2D75yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgirCBtLqCAUCagQISVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WIOaYeucltg+9nyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjAwMDAwMDAwMAAfQ7Z1QSXngQCjQKOBAACA0A8AnQEqtABAAQBHCIWFiIWEiAICAnWqA/gD+gIGtqT3BoFkn2vbmyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eycuAP7wRd//jmTcwxP+Obf/Uav1QG//qDwAo52BAMgAsQIAARAQABgAGFgv9AAIgCVjGpFkPu8AAKOdgQGQALECAAEQEAAYABhYL/QACIAlYxqRZD7vAACjnYECWACxAgABEBAAGAAYWC/0AAiAJWMakWQ+7wAAo52BAyAAsQIAARAQABgAGFgv9AAIgCVjGpFkPu8AABxTu2uRu4+zgQC3iveBAfGCAaDwgQM=';
@@ -1185,6 +1294,13 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.waitForTimeout(450);
     const sizes = await m((v) => v.map((i) => { const r = map.videoOf(i); return [Math.round(r.w), Math.round(r.h)]; }), ids);
     same(sizes, [[180, 320], [180, 320]], 'a portrait video stands upright under either link');
+    // …and in two note boxes, each asking while the file is still being read.
+    await m((b64) => map.vaultPut('Attachments/up.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), TALL);
+    const boxes = await m(() => map.addNotes([{ text: 'One\n![[up.webm]]', x: 300, y: 500 }, { text: 'Two\n![[Attachments/up.webm]]', x: 700, y: 500 }]));
+    await page.waitForFunction((v) => v.every((i) => map.shownVideo(i)?.frame), boxes, { timeout: 8000 }).catch(() => undefined);
+    await page.waitForTimeout(450);
+    const inBoxes = await m((v) => v.map((i) => { const r = map.shownVideo(i); return r && [Math.round(r.w), Math.round(r.h)]; }), boxes);
+    same(inBoxes, [[180, 320], [180, 320]], '…and in note boxes too');
     await page.close();
   });
 

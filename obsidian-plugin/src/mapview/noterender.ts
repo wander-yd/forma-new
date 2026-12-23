@@ -22,7 +22,7 @@ import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
 import { TITLE_PICTURE, titleKey, titleTree } from '../note/titlehtml';
 import type { Check } from '../note/titletext';
-import { cardOnError, putAt } from '../attach/draw';
+import { cardOnError, fillVideos, putAt } from '../attach/draw';
 import type { Pictures, PicturesOf } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
@@ -105,7 +105,7 @@ function buildNote(doc: Document, d: Drawing, pics?: Pictures, learn?: LearnSize
   if (d.title) return buildTitle(doc, d, d.title, pics, learn);
   const { customWidth } = d;
   const note = toDom(noteTree(d.text, pics), doc) as HTMLElement;
-  waitPictures(note, d, learn);
+  waitPictures(note, d, pics, learn);
   // What decides a note's size is set here as well as in css.ts: while a theme or snippet change reloads the
   // stylesheets, notes measured with no styles came out as wide as the page (about 1200 px).
   Object.assign(note.style, { display: 'flow-root', boxSizing: 'border-box', margin: '0', padding: '0', fontFamily: 'sans-serif',
@@ -139,7 +139,7 @@ const titleRoom = (d: Drawing, padX: number): number => (d.customWidth !== undef
 function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
   const f = font(look.depth), room = titleRoom(d, f.padX);
   const el = toDom(titleTree(d.text, look.check, room, pics), doc) as HTMLElement;
-  waitPictures(el, d, learn);
+  waitPictures(el, d, pics, learn);
   if (look.depth === 0) el.classList.add('fn-root'); // (light words on the central Node's dark box)
   // Set here as well as in css.ts, as for a note; as one text each, since a map just opened may build thousands.
   el.style.cssText = `box-sizing:border-box;margin:0;padding:0;font-family:sans-serif;font-size:${f.size}px;font-weight:${f.weight};line-height:1.3;`
@@ -156,8 +156,9 @@ function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title'
   return el;
 }
 
-/** The pictures of [el] that know their size load once it is on screen ([activate]); the others at once, to learn it. */
-function waitPictures(el: HTMLElement, d: Drawing, learn?: LearnSize): void {
+/** The pictures and videos of [el] that know their size load once it is on screen ([activate]); the others at once, to learn it. */
+function waitPictures(el: HTMLElement, d: Drawing, pics?: Pictures, learn?: LearnSize): void {
+  fillVideos(el, pics, true);
   for (const img of Array.from(el.querySelectorAll('img.fn-img')) as HTMLImageElement[]) {
     cardOnError(img);
     if (img.dataset.natural === '1') {
@@ -169,8 +170,9 @@ function waitPictures(el: HTMLElement, d: Drawing, learn?: LearnSize): void {
   }
 }
 
-/** Lets the pictures of [note] that were waiting for the screen load. */
-function activate(note: HTMLElement): void {
+/** Lets the pictures and videos of [note] that were waiting for the screen load. */
+function activate(note: HTMLElement, pics?: Pictures): void {
+  fillVideos(note, pics);
   for (const img of Array.from(note.querySelectorAll('img.fn-img[data-src]')) as HTMLImageElement[]) {
     img.setAttribute('src', img.dataset.src!);
     img.removeAttribute('data-src');
@@ -608,7 +610,7 @@ export class NoteRenderer {
   private mount(s: Shown, note: HTMLElement): void {
     Object.assign(note.style, { width: `${s.box.w}px`, ...(s.what.title ? { maxWidth: 'none' } : {}) });
     note.style.display = 'flow-root'; // drawn as a block (measured as an inline-block, as wide as its text)
-    activate(note);
+    activate(note, this.picsOf(s.what));
     s.fo.appendChild(note);
     s.built = true;
     this.onBuilt?.(note);

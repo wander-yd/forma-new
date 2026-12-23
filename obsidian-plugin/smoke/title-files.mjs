@@ -1,5 +1,5 @@
 // Files in a Node's title (refactor step 4), with a real mouse and touch: the video, PDF or other file written there shows
-// as its card without opening the title for typing (it used to show only while typing), a click plays or opens it, and
+// as its card (a video: its first frame and a ▶) without opening the title for typing (it used to show only while typing), a click plays or opens it, and
 // what was drawn stays right when the file goes, when the Node moves and when the map is zoomed far out.
 import { isWebkit } from './engine.mjs';
 
@@ -19,7 +19,7 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
   await part('files in a Node title (desktop)', async () => {
     const { page, m, settle, cards } = await begin(false);
     const shown = await cards();
-    same(shown.map((c) => [c.name, c.detail, c.play, c.missing]), [['clip.mp4', 'MP4 · 2 KB', true, false], ['paper.pdf', 'PDF · 3 KB', false, false]], 'a Node shows its video and its PDF without being typed in');
+    same(shown.map((c) => [c.name, c.detail, c.play, c.missing]), [['clip.mp4', '', true, false], ['paper.pdf', 'PDF · 3 KB', false, false]], 'a Node shows its video and its PDF without being typed in');
     ok(shown.every((c) => c.inside), 'the cards are inside the Node');
     const words = await m((t) => map.drawn(t), TITLE);
     ok(words.pieces.some((p) => p.text === 'video' && p.weight === '700') && !words.pieces.some((p) => p.text.includes('![[')), `the words keep their formatting, and no symbols show (${JSON.stringify(words.pieces.map((p) => p.text))})`);
@@ -49,8 +49,8 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
 
     // A Node added above moves it: the cards move with it, and are not built again.
     const y0 = (await cards())[0].y;
-    await m(() => { document.querySelector('g[data-id="files"] .fn-media').dataset.mine = '1'; map.addLeaf('a1', 'above one'); map.addLeaf('a1', 'above two'); map.addLeaf('a1', 'above three'); }); await settle();
-    ok(Math.abs((await cards())[0].y - y0) > 1 && await m(() => document.querySelector('g[data-id="files"] .fn-media')?.dataset.mine === '1'), 'the Node moved, with the card it had');
+    await m(() => { document.querySelector('g[data-id="files"] .fn-video').dataset.mine = '1'; map.addLeaf('a1', 'above one'); map.addLeaf('a1', 'above two'); map.addLeaf('a1', 'above three'); }); await settle();
+    ok(Math.abs((await cards())[0].y - y0) > 1 && await m(() => document.querySelector('g[data-id="files"] .fn-video')?.dataset.mine === '1'), 'the Node moved, with the card it had');
 
     // A Node made narrower than a card: the card is as narrow, not cut off.
     await m(() => map.graft('a', { id: 'narrow', title: '![[paper.pdf]]', customWidth: 120 })); await settle();
