@@ -10,6 +10,7 @@ import type { Box } from '../layout';
 import { MINIMAP, contentBounds, dotRects, fitMini, frameOf, miniRect, panDelta, showMinimap, type MiniMap, type Rect } from '../space/minimap';
 import { ensureNoteStyles } from '../note/css';
 import type { MapHost } from './host';
+import { fingerUsed } from './ui';
 
 /** Remembered on this device: "off" while the minimap is hidden (the command "Show / hide minimap"). */
 const KEY = 'forma-minimap';
@@ -65,7 +66,6 @@ export class Minimap {
     this.dom.style.width = `${MINIMAP.w}px`;
     this.dom.style.height = `${MINIMAP.h}px`;
     this.dom.style.right = `calc(${MINIMAP.gap}px + var(--fn-list-w, 0px))`; // clear of the page list
-    this.dom.style.bottom = `calc(${host.liftBottom} + 64px)`; // over the add buttons (the bottom bar)
     this.canvas = doc.createElement('canvas');
     this.canvas.width = MINIMAP.w;
     this.canvas.height = MINIMAP.h;
@@ -102,6 +102,8 @@ export class Minimap {
       return;
     }
     this.dom.style.display = 'block';
+    // In the corner, clear of Obsidian's status bar; over the round add buttons where a finger has them (the bottom bar).
+    this.dom.style.bottom = `calc(${this.host.liftBottom} + ${fingerUsed(this.host.platform) ? 64 : 16}px)`;
     const key = `${this.layouts}|${view.scale}|${view.visible.w}|${view.visible.h}`;
     let m = this.fitted && this.fitted.key === key ? this.fitted.m : null;
     if (m) { // the middle of the view went off the picture (a wheel or a jump): fit again

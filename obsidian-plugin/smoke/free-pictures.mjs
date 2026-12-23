@@ -864,8 +864,8 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
 
     // Its menu: Open, no Move to, no Status.
     await page.mouse.click(pcMid.x, pcMid.y, { button: 'right' });
-    same((await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title).slice(0, 3), ['Open', 'Cut', 'Copy'], "a picture card's menu opens with Open");
-    ok(!(await m(() => map.menu())).some((i) => ['Move to…', 'Status', 'Edit'].includes(i.title)), '…and has no Move to, Status or Edit');
+    same((await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title), ['Open', 'Copy link', 'More'], "a picture card's menu opens with Open");
+    for (const t of ['Move to…', 'Edit', 'Add subtask']) same(await m((x) => map.menuItem(x), t), null, `…and has no ${t}`);
     await page.keyboard.press('Escape'); await settle();
 
     // Carried over the cell the column is marked; Escape puts the picture back and writes nothing.

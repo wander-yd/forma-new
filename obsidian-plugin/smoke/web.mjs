@@ -113,7 +113,7 @@ await part('web desktop', async () => {
   await page.mouse.click(p.x, p.y, { button: 'right' });
   await until(page, () => document.querySelector('.fw-menu'), null, 'desktop: right-click opens the menu');
   const titles = await page.locator('.fw-menu .fw-menu-title').allTextContents();
-  ok(titles.includes('Copy') && titles.includes('Delete'), `desktop: the menu offers Copy and Delete (${titles.join(', ')})`);
+  ok(titles.includes('Copy link') && titles.includes('More'), `desktop: the menu offers Copy link and More (${titles.join(', ')})`);
   ok(await page.locator('.fw-menu .fw-menu-icon svg').count() > 3, 'desktop: the menu lines have icons');
   const withSub = page.locator('.fw-menu-item', { has: page.locator('.fw-menu-more') }).first();
   await withSub.hover();

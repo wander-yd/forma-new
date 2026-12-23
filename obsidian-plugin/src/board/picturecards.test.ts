@@ -93,9 +93,11 @@ const make = (): RawTopic => ({ id: 'root', children: {
 // The menu of a picture card opens it; it has no Edit and no Move to (F3b).
 {
   const root = make();
-  const names = cardMenu(root, ['child']).map((e) => (typeof e === 'string' ? e : e.title));
-  assert.equal(names[0], 'Open');
+  const menu = cardMenu(root, ['child']);
+  assert.equal(typeof menu[0] === 'string' ? '' : menu[0].title, 'Open');
+  const every = (m: typeof menu): string[] => m.flatMap((e) => (typeof e === 'string' ? [] : 'sub' in e ? every(e.sub) : [e.title]));
+  const names = every(menu); // (Delete and Copy are under More)
   assert.ok(!names.includes('Edit') && !names.includes('Move to…'));
   assert.ok(names.includes('Delete') && names.includes('Copy'));
-  assert.ok(cardMenu(root, ['step']).some((e) => typeof e !== 'string' && e.title === 'Edit'), 'a text card still has Edit');
+  assert.ok(every(cardMenu(root, ['step'])).includes('Edit'), 'a text card still has Edit');
 }
