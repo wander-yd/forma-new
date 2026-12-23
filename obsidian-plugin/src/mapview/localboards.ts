@@ -2,6 +2,7 @@
 // board. This is its control (input, drags, the card editor, Nodes dropped in); its DOM is board/inplace.ts. The owning
 // map keeps the viewport and the keys. Selection, edits and undo go through the shared ViewHost. No document objects
 // are kept between renders.
+import { plainTitle } from '../note/words';
 import { parentOf } from '../edit';
 import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, detachedOf, findTopic, indexTopics } from '../xmind';
@@ -14,7 +15,7 @@ import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, setStatusFollowingTasks, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
-import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
+import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
@@ -22,6 +23,7 @@ import { writeCard } from '../board/cards';
 import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
+import { type Pictures, type PicturesOf, shownKey } from '../attach/shown';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
 import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
@@ -57,6 +59,8 @@ export interface LocalBoardEffects extends CardEditorEffects {
   boardMenu(id: string, x: number, y: number): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
+  /** The vault's pictures: a card behind a door shows those of its own file. */
+  pictures: PicturesOf;
   /** A desktop draws a board as columns; a phone (or tablet) as one list with a tick on each card (Kanban on a phone). */
   desktop: boolean;
   /** A phone tapped the text of card [id]: it is selected and its menu opens under it. */
@@ -747,14 +751,20 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const drawn = boardScope(this.join, scope);
     const through = drawn === scope ? null : this.fx.doors?.()?.generation ?? 0;
     const json = JSON.stringify([desktop, scope, state, sheet ? sprintsOf(sheet) : null, through]);
-    const targets: string[] = [];
+    // A file that comes, goes or loads later changes what its card shows: the board is built again then.
+    const pictures: string[] = [];
     const walk = (t: RawTopic): void => {
       const picture = childPicture(t);
-      if (picture) targets.push(picture.target);
+      if (picture) pictures.push(shownKey([picture], this.picturesFor(t)));
       for (const c of attached(t)) walk(c);
     };
     walk(drawn);
-    return [json, pictureTail(targets, this.fx.pictures)];
+    return [json, pictures.join('|')];
+  }
+
+  /** The pictures as card [t] sees them: from the file it lives in (behind a door that is another one). */
+  private picturesFor(t: RawTopic): Pictures {
+    return this.fx.pictures.of(homeBehind(this.join, t.id));
   }
 
   private build(real: RawTopic, cards: [HTMLElement, string][]): HTMLElement {
@@ -776,7 +786,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       tick: nodeId => this.tick(nodeId),
       restore: () => this.restore(id),
       pinned: nodeId => pins.has(nodeId),
-      pictures: this.fx.pictures,
+      pictures: t => this.picturesFor(t),
       card: (el, t) => {
         this.shown.set(t.id, id);
         el.dataset.selected = String(selected.has(t.id));
@@ -799,7 +809,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         cards.push([el, t.id]);
       },
       redraw: () => this.fx.redraw(),
-      pictures: this.fx.pictures,
+      pictures: t => this.picturesFor(t),
     });
     root.addEventListener('click', e => {
       const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
@@ -884,7 +894,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** "Dr J" (its first line), as a notice names a Node. */
   private named(id: string): string {
     const t = findTopic(this.drawnRoot() ?? { id: '', title: '' }, id);
-    return `"${(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
+    return `"${plainTitle(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
   }
 
   /**

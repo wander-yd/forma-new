@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { htmlToMarkdown } from './pasted';
 import { readInline, readMarkdown, writeInline, writeMarkdown } from './markdown';
 import { blocksToHtml } from './tohtml';
-import { htmlOf, noteTree } from './html';
+import { noteTree } from './html';
+import { htmlOf } from './htree';
 import { docFromText, textOf } from './pm/convert';
-import { plainTitle } from './wikilink';
+import { plainTitle } from './words';
 import { captureTitle } from '../capture';
 import { hlFill, hlSolid } from './syntax/highlight';
 
@@ -118,5 +119,5 @@ const onenote = (body: string): string => `${ONENOTE_HEAD}${body}</body></html>`
 {
   assert.equal(plainTitle('a <mark class="hl-blue">b</mark> <mark style="background: #ffffff">c</mark>'), 'a b c');
   assert.equal(captureTitle('<mark style="background: #ffffff">Call</mark> Sam'), 'Call Sam');
-  assert.equal(plainTitle('Use \\<mark> here'), 'Use \\<mark> here', 'an escaped tag is words');
+  assert.equal(plainTitle('Use \\<mark> here'), 'Use <mark> here', 'an escaped tag is words, without its backslash');
 }

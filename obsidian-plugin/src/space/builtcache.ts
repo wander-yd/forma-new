@@ -70,16 +70,3 @@ export function nameOf(el: object): string {
   if (n === undefined) names.set(el, n = ++lastName);
   return `#${n}`;
 }
-
-/**
- * What decides how picture cards are drawn besides their text: whether the vault has each file in [targets] and the size it
- * turned out to have. '' when there are none (most boards). A file that loads later changes this, so the element is built
- * again then.
- */
-export function pictureTail(targets: readonly string[], pictures: { url(target: string): string | null; natural(target: string): { w: number; h: number } | null } | undefined): string {
-  if (!pictures || targets.length === 0) return '';
-  return targets.map((target) => {
-    const n = pictures.natural(target);
-    return `${pictures.url(target) === null ? 0 : 1}${n ? `:${n.w}x${n.h}` : ''}`;
-  }).join('|');
-}

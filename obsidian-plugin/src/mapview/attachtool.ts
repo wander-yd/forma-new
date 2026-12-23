@@ -87,13 +87,14 @@ export class AttachTool {
    * Files pasted into the note being typed in (the note editor's paste): saved like dropped files; their lines, for
    * the editor to put at the caret. Empty when nothing could be added. A screenshot has no name of its own (Chromium
    * calls it image.png): it is named like Obsidian names one; a file from a file manager keeps its name.
+   * [from]: the path of the file the text is in (the open one unless it is said).
    */
-  async pastedLines(files: File[]): Promise<string[]> {
-    return this.linesFor(incomingFiles(files, new Date()));
+  async pastedLines(files: File[], from = this.host.view.ownPath): Promise<string[]> {
+    return this.linesFor(incomingFiles(files, new Date()), from);
   }
 
-  private linesFor(files: Incoming[]): Promise<string[]> {
-    return linesFor(this.svc, files, (m) => this.host.platform.notice(m));
+  private linesFor(files: Incoming[], from = this.host.view.ownPath): Promise<string[]> {
+    return linesFor(this.svc, files, from, (m) => this.host.platform.notice(m));
   }
 
   /**

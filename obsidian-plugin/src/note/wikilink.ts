@@ -6,10 +6,7 @@
 // In a note's runs (markdown.ts) such a link is a run whose href is "wiki:" and the target, so it can never be
 // mistaken for a real address (html.ts never makes it a real href anyway). The text shown is the text after the bar.
 
-import { linkAt, retarget, wholeLink, writeLink } from './syntax/link';
-import { readMarks } from './syntax/marks';
-import { rowCells } from './syntax/table';
-import { splitLineId } from './syntax/lineid';
+import { retarget, wholeLink, writeLink } from './syntax/link';
 
 /** What a link's href starts with when it was written [[...]]. */
 export const WIKI = 'wiki:';
@@ -84,23 +81,4 @@ export function fromBox(value: string): { href: string; text: string | null } {
 /** Is [text] one [[...]] link (a link copied with Copy link)? Its target, else null. */
 export function singleWiki(text: string): string | null {
   return wholeLink(text)?.target ?? null;
-}
-
-/**
- * A Node's title as words to read (card, search list, hover): [[target|text]] links show their text, the cell markers
- * a table row carries (<!--bg:yellow-->) are dropped and a row written with bars reads "Day | Plan". Nothing in the
- * file changes: editing still shows the title as written.
- */
-export function plainTitle(title: string): string {
-  const cell = (c: string): string => {
-    let out = '';
-    const s = readMarks(c).rest;
-    for (let i = 0; i < s.length; i++) {
-      const l = s[i] === '[' ? linkAt(s, i) : null;
-      if (l) { out += l.text ?? l.target.replace(/^.*#\^?/, ''); i = l.end - 1; } else out += s[i];
-    }
-    return out.replace(/(\\)?<\/?mark(?:\s[^<>]*)?>/gi, (tag: string, esc?: string) => (esc ? tag : '')).replace(/\\\|/g, '|').trim();
-  };
-  const t = splitLineId(title.trim()).text; // a title's own line id (^k3x9ab) is not words
-  return t.startsWith('|') ? rowCells(t).map(cell).join(' | ') : cell(t);
 }

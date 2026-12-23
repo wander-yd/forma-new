@@ -53,8 +53,9 @@ import { lineStatuses } from '../note/linemarks';
 import { REFILL_MARGIN, additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import type { Ghost } from './ghost';
-import { safeHref, type Pictures } from '../note/html';
-import { baseName } from '../attach/embed';
+import { safeHref } from '../note/href';
+import { putAt, svgMissing, svgPicture } from '../attach/draw';
+import { type Pictures, shownAs } from '../attach/shown';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
@@ -951,38 +952,20 @@ export class MapRender {
   private drawPictures(g: SVGGElement, b: Box): void {
     const s = this.s, page = s.page, f = font(b.depth);
     (b.pictures ?? []).forEach((p, index) => {
-      const x = b.x + f.padX + p.x, y = b.y + f.padY + p.y;
-      const url = s.pictures.url(p.target);
-      if (url) {
-        const img = page.createElementNS(SVG_NS, 'image');
-        img.setAttribute('href', url);
-        img.setAttribute('x', `${x}`);
-        img.setAttribute('y', `${y}`);
-        img.setAttribute('width', `${p.w}`);
-        img.setAttribute('height', `${p.h}`);
-        img.setAttribute('preserveAspectRatio', 'none');
-        img.setAttribute('draggable', 'false');
+      const at = { x: b.x + f.padX + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h };
+      const shown = shownAs(p, s.pictures);
+      if (shown.kind === 'picture') {
+        const img = svgPicture(page, shown.url);
+        putAt(img, at);
         img.dataset.forma = 'title-picture';
         s.titlePictures?.attach(img, b, index);
         g.appendChild(img);
         return;
       }
-      const card = page.createElementNS(SVG_NS, 'rect');
-      card.setAttribute('x', `${x}`);
-      card.setAttribute('y', `${y}`);
-      card.setAttribute('width', `${p.w}`);
-      card.setAttribute('height', `${p.h}`);
-      card.setAttribute('fill', '#d9d9d9');
-      card.setAttribute('stroke', '#bdbdbd');
-      g.appendChild(card);
-      const label = page.createElementNS(SVG_NS, 'text');
-      label.setAttribute('x', `${x + 8}`);
-      label.setAttribute('y', `${y + 18}`);
-      label.setAttribute('font-size', '12');
-      label.setAttribute('font-family', 'sans-serif');
-      label.setAttribute('fill', '#555');
-      label.textContent = `Missing: ${baseName(p.target)}`;
-      g.appendChild(label);
+      const missing = svgMissing(page, shown.file);
+      missing.place(at);
+      g.appendChild(missing.card);
+      g.appendChild(missing.label);
     });
     s.titlePictures?.draw(g, b);
   }

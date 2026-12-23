@@ -3043,7 +3043,7 @@ await part('note to map: two headings (desktop)', async () => {
 });
 
 await localBoardChecks({ part, open, same, ok });
-await localCardChecks({ part, open, same, ok });
+await localCardChecks({ part, open, same, ok, makePng });
 await sprintBoxChecks({ part, open, same, ok });
 await phoneBoardChecks({ part, open, same, ok, makePng });
 await hostChecks({ part, open, same, ok });
