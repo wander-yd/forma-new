@@ -29,8 +29,8 @@
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, textLeft, withNumbers, PAGE, type Box, type MeasureNote } from '../layout';
-import { NOTE_FLAG, isNoteBox, noteText, numberLabels, setNoteText } from '../note';
+import { detached, layoutTree, customWidthOf, textLeft, PAGE, type Box, type MeasureNote } from '../layout';
+import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
 import { setTags } from '../tags';
@@ -291,9 +291,7 @@ export class MapRender {
     // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
     if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
     const measuring = this.s.measuring;
-    // Numbers are counted over the whole file: a hidden or unshown sibling keeps its number.
-    const labels = numberLabels(root);
-    const title = labels.size ? withNumbers(measuring.title, labels, (depth, text) => measuring.numberWidth(depth, text)) : measuring.title;
+    const title = measuring.titles(root);
     const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, title, measureNote, panels, measuring.tags));
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {

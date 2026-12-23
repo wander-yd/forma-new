@@ -124,6 +124,22 @@ function pair(text: string): [RawSheet, RawTopic] {
   assert.deepEqual(shown(m.sheet, m.top()), ['one', 'two']);
 }
 
+// Turning numbers off changes only what is drawn: Back to note writes new Nodes as numbered lines all the same.
+{
+  const m = mapOf('Plan\n1. one\n2. two');
+  setNumbers(m.top(), false);
+  m.top().children!.attached = [{ id: 'x', title: 'x' }, { id: 'y', title: 'y' }];
+  assert.equal(back(m.sheet, m.id), 'Plan\n1. x\n2. y');
+}
+
+// A new Node under a bullet list is a list item too: what is numbered under it is one level deeper, as in the note.
+{
+  const m = mapOf('Plan\n- dot\n- dot two');
+  const added: RawTopic = { id: 'new', title: 'new', formaNumbers: true, children: { attached: [{ id: 'a', title: 'a' }, { id: 'b', title: 'b' }] } };
+  (m.top().children!.attached as RawTopic[]).push(added);
+  assert.deepEqual(shown(m.sheet, m.top()), ['dot', 'dot two', ['new', ['a. a', 'b. b']]]);
+}
+
 // A copy keeps the numbers.
 {
   const m = mapOf('Plan\n1. one\n2. two');

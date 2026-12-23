@@ -123,8 +123,7 @@ export const textLeft = (b: Pick<Box, 'x' | 'num'>, padX: number): number => b.x
 
 /**
  * [measure] with room for the numbers of [labels] (by Node id): the words of a numbered Node with a set width wrap
- * that much earlier, so the width holds. [widthOf]: the room number [text] takes at [depth]. A table title and the
- * title typed in the plain text box show none.
+ * that much earlier, so the width holds. [widthOf]: the room number [text] takes at [depth]. A table title shows none.
  */
 export function withNumbers(measure: Measure, labels: ReadonlyMap<string, string>, widthOf: (depth: number, text: string) => number): Measure {
   return (text, depth, customWidth, id, check) => {

@@ -6,7 +6,7 @@
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isPlainNumber, levelMark } from './levels';
 import { NUMBERS_KEY, ORDERED, Style, markFor, srcOf } from './source';
-import { childNumbers } from './write';
+import { childLines } from './write';
 
 /** Was [t] read from a numbered line ("1.", "a)", "ii.")? */
 const fromNumberedLine = (t: RawTopic): boolean => ORDERED.has(srcOf(t)?.style as Style);
@@ -48,11 +48,16 @@ export function numberLabels(root: RawTopic): Map<string, string> {
   const out = new Map<string, string>();
   // [depth]: how many list items the children of [t] stand inside.
   const walk = (t: RawTopic, depth: number): void => {
-    const numbers = showsNumbers(t) ? childNumbers(t) : null;
-    attached(t).forEach((k, i) => {
-      const num = numbers?.[i];
-      if (num) out.set(k.id, label(num.style, num.head, num.n, depth));
-      walk(k, num || srcOf(k)?.style !== undefined ? depth + 1 : 0);
+    const kids = attached(t);
+    const lines = showsNumbers(t) ? childLines(t, true) : null;
+    // With no line of its own, a Node is written as a list item, unless its siblings are all headings or paragraphs.
+    const prose = kids.some((k) => srcOf(k) && !srcOf(k)!.style) && !kids.some((k) => srcOf(k)?.style);
+    kids.forEach((k, i) => {
+      const line = lines?.[i];
+      if (line && line.n !== null) out.set(k.id, label(line.style!, line.head, line.n, depth));
+      const own = srcOf(k);
+      const item = line ? line.style !== undefined : own ? own.style !== undefined : !prose;
+      walk(k, item ? depth + 1 : 0);
     });
     for (const [list, kids] of Object.entries(t.children ?? {})) {
       if (list !== 'attached' && list !== 'detached' && Array.isArray(kids)) for (const k of kids as RawTopic[]) walk(k, 0);

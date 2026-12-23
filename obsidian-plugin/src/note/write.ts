@@ -110,7 +110,7 @@ interface Ctx {
   /** Children of a list item go one tab further in; children of a heading or plain line stay at its margin. */
   parentIsItem: boolean;
   depth: number;
-  /** The parent shows numbers (numbers.ts): a topic with no line to copy is a numbered item. */
+  /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
   numbered?: boolean;
 }
 
@@ -227,26 +227,28 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
-      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] === true,
+      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
     }, out);
   });
 }
 
 /**
- * For each child of [t], the number "Back to note" would give its line, were the list counted up from its first
- * number (as a note box shows "1. 1. 1."); null for a child whose line is not numbered. [t] shows numbers.
+ * For each child of [t], the line "Back to note" would give it: its list [style] (none: no list item), its marker,
+ * and its number [n] with the list counted up from its first one, as a note box shows "1. 1. 1." (null: not numbered).
+ * [numbered]: [t] shows numbers, or did (the writer's own rule).
  */
-export function childNumbers(t: RawTopic): ({ style: Style; head: string; n: number } | null)[] {
+export function childLines(t: RawTopic, numbered: boolean): { style?: Style; head: string; n: number | null }[] {
   const s = srcOf(t);
   const indent = s?.indent ?? '';
-  const tpls = templates(attached(t), { parent: s, fromIndent: indent, toIndent: indent, parentIsItem: s?.style !== undefined, depth: 0, numbered: true });
+  const tpls = templates(attached(t), { parent: s, fromIndent: indent, toIndent: indent, parentIsItem: s?.style !== undefined, depth: 0, numbered });
   renumber(tpls);
   let n = 0;
   return tpls.map((tp, i) => {
-    if (!tp.style || !ORDERED.has(tp.style)) return null;
+    const out = { style: tp.style, head: tp.head, n: null as number | null };
+    if (!tp.style || !ORDERED.has(tp.style)) return out;
     const before = tpls[i - 1];
-    n = before && before.style === tp.style && before.indent === tp.indent ? n + 1 : tp.ord ?? 1;
-    return { style: tp.style, head: tp.head, n };
+    out.n = n = before && before.style === tp.style && before.indent === tp.indent ? n + 1 : tp.ord ?? 1;
+    return out;
   });
 }
 
@@ -281,7 +283,7 @@ export function branchLines(all: RawTopic[]): { text: string; at: Map<string, nu
     noteLines(note, s, '', false, out);
     const kids: Out[] = [];
     writeList(attached(t), {
-      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0, numbered: t[NUMBERS_KEY] === true,
+      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0, numbered: t[NUMBERS_KEY] !== undefined,
     }, kids);
     // A topic's own note and its children's lines: a blank line between, as an outline has.
     if (!s && out.length > 1 && kids.length && kids[0].gap.length === 0) kids[0] = { ...kids[0], gap: [''] };
