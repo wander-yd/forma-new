@@ -105,5 +105,11 @@ rules('check.yml', check, [
   [/fail-fast: false/, 'lets every slice finish (one failure does not hide the others)'],
 ]);
 lacks('check.yml', jobs.smoke ?? '', /SMOKE_PERF: only/, 'run the timed parts beside the slices (a busy CPU made a redraw look slow)');
+// the checks that live in the script the jobs call
+rules('smoke/ci-slices.mjs', readFileSync(new URL('./ci-slices.mjs', import.meta.url), 'utf8'), [
+  [/SMOKE_EXPECT_TOTAL: String\(total\)/, 'tells every slice how many parts were counted'],
+  [/got !== want\)[^\n]*good = false/, 'the WebKit run fails when the parts run differ from the count'],
+  [/process\.exit\(good \? 0 : 1\)/, 'fails the job when a test or the count failed'],
+]);
 if (bad) process.exit(1);
 console.log('ci config ok');

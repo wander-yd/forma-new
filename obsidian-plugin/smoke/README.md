@@ -58,7 +58,7 @@ at the spot, typing keeps it, one undo removes it, an empty one leaves nothing b
 
 ## 4. Phone parts on WebKit (automatic, CI only)
 
-`.github/workflows/check.yml` has jobs `webkit-daywheel` and `webkit-map` (3 slices), behind a gate job named `webkit`, that run `smoke.mjs` and the phone parts of `map.mjs` on Playwright's WebKit
+`.github/workflows/check.yml` has one job named `webkit` that runs `node smoke/ci-slices.mjs webkit`: `smoke.mjs` and the phone parts of `map.mjs` (3 slices), side by side, on Playwright's WebKit
 (`SMOKE_BROWSER=webkit`, see `smoke/engine.mjs`). WebKit is the engine under Safari and every browser on an iPhone, and it draws and handles
 touch differently from Chromium. It is not an iPhone: it does not replace a check on the real device.
 WebKit has no Chrome DevTools protocol, so a part that sends touch with `Input.dispatchTouchEvent` skips itself there (it still runs on Chromium);

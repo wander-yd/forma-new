@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { count, sliceCount, slicesOf } from './plan.mjs';
 
@@ -13,13 +14,12 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
 const ranDir = process.env.SMOKE_RAN_DIR || join(tmpdir(), 'ran'); // how many parts each slice ran: the gate (and the WebKit run) adds them up
 mkdirSync(ranDir, { recursive: true });
 const start = Date.now();
+// Each line is printed as it comes, marked with whose it is: a test that hangs is killed with the job, and its log must already say how far it got.
 const run = ([name, file, env]) => new Promise((done) => {
-  let out = '';
   const p = spawn(process.execPath, [dir + file], { env: { ...process.env, ...env } });
-  p.stdout.on('data', (d) => (out += d));
-  p.stderr.on('data', (d) => (out += d));
+  for (const stream of [p.stdout, p.stderr]) createInterface({ input: stream }).on('line', (line) => console.log(`[${name}] ${line}`));
   p.on('close', (code) => {
-    console.log(`\n===== ${name}: ${code === 0 ? 'ok' : 'FAILED'} after ${((Date.now() - start) / 1000).toFixed(0)} s =====\n${out.trimEnd()}`);
+    console.log(`===== ${name}: ${code === 0 ? 'ok' : 'FAILED'} after ${((Date.now() - start) / 1000).toFixed(0)} s =====`);
     done(code === 0);
   });
 });
