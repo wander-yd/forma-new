@@ -460,7 +460,7 @@ export class MapScreen {
   private readonly cardEditing: CardEditorEffects = {
     container: this.contentEl, pictures: this.pictures,
     editor: editor => this.editing.lend(editor),
-    openLink: (href, newTab) => this.links.open(href, newTab),
+    openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),

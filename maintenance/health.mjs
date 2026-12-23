@@ -114,7 +114,7 @@ function ci() {
     const took = (j) => (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000;
     const slow = jobs.filter((j) => j.completed_at).sort((a, b) => took(b) - took(a)).slice(0, 3);
     const wait = Math.max(0, ...jobs.map((j) => (Date.parse(j.started_at) - Date.parse(j.created_at)) / 1000));
-    table = `Slowest jobs in the newest green run (${runs[0].html_url}):\n\n| job | s |\n|---|---|\n${slow.map((j) => `| ${j.name} | ${Math.round(took(j))} |`).join('\n')}\n\nLongest wait for a machine: ${Math.round(wait)} s (a run uses about 14 jobs; the free limit is 20 at once, so waits that grow mean fewer slices: \`ci.smoke.partsPerShard\` in budgets.json).`;
+    table = `Slowest jobs in the newest green run (${runs[0].html_url}):\n\n| job | s |\n|---|---|\n${slow.map((j) => `| ${j.name} | ${Math.round(took(j))} |`).join('\n')}\n\nLongest wait for a machine: ${Math.round(wait)} s (a run uses at most 7 jobs at once; the free limit is 20, so waits that grow mean many pushes at once: see \`ci.smoke.machines\` in budgets.json).`;
     note(`slowest jobs: ${slow.map((j) => `${j.name} ${Math.round(took(j))} s`).join(', ')}; longest wait for a machine ${Math.round(wait)} s`);
   } catch { /* the median alone is still reported */ }
   if (args.includes('--issue')) watchIssue(slug, median > c.medianSecondsMax, `${line}\n\n${table}\n\nThe budget is \`ci\` in \`maintenance/budgets.json\`; the plan and the causes are in \`docs/design/ci-speed-2.md\`. This issue is kept by the daily CI watch (\`.github/workflows/health.yml\`) and closes itself when the median is back under the budget.`);
