@@ -12,7 +12,7 @@ import { isNoteAt } from '../note/model';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
 import { MAX_PICTURE_WIDTH, type Rect } from './resize';
-import { pictureSize } from './size';
+import { pictureSize, type Stored } from './size';
 
 export { FILE_KEY, hasFileKey };
 export type { Embed };
@@ -84,11 +84,11 @@ export function canResize(target: string): boolean {
 }
 
 /**
- * The size to draw free video [e] at: the line's width (else its own, at most 300 as a new picture is) in the video's own
+ * The size to draw video [e] at, straight on the space, in a note or in a Node's title: the line's width (else its own, at most 300 as a new picture is) in the video's own
  * shape, [natural]. Before that is known the line's two numbers say the shape, unless they are a card's (what a resized
  * video card of before wrote), and else it is 16:9.
  */
-function videoBox(e: Embed, natural: Size | null): Size {
+export function videoBox(e: Stored, natural: Size | null): Size {
   const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_VIDEO_WIDTH, e.width ?? (natural ? storedSize(natural)!.w : 300)));
   const stored = e.width !== undefined && e.height !== undefined && Math.abs(e.height - (e.width * CARD_SIZE.h) / CARD_SIZE.w) > 1
     ? { w: e.width, h: e.height } : null;

@@ -2506,7 +2506,7 @@ await part('attachments cards (desktop)', async () => {
   const before = await m(() => map.noteIds());
   const view0 = await m(() => map.viewport());
 
-  // ---- four files dropped together on a note: a card each, with icon, name, type and size ----
+  // ---- four files dropped together on a note: the video as its frame, a card for each other, with icon, name, type and size ----
   const onFiles = await m(() => map.point('note:Files'));
   await drop([clip, song, report, sheet], onFiles.x, onFiles.y);
   same(await m(([i]) => map.noteTextOf(i), [id]), 'Files\n![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
@@ -2514,8 +2514,10 @@ await part('attachments cards (desktop)', async () => {
   ok(['Attachments/clip.mp4', 'Attachments/song.wav', 'Attachments/Report.pdf', 'Attachments/budget.xlsx'].every((p) => p in saved), 'the files are in the attachment folder');
   await settle();
   const cards = await m(([i]) => map.cards(i), [id]);
-  same(cards.map((c) => [c.icon, c.name, c.detail]), [['🎬', 'clip.mp4', 'MP4 · 2 MB'], ['🎵', 'song.wav', 'WAV · 7.9 KB'], ['📄', 'Report.pdf', 'PDF · 1.5 MB'], ['📎', 'budget.xlsx', 'XLSX · 900 B']], 'each file is a card with its icon, name, type and size');
-  same(cards.map((c) => [c.href, c.play]), [[null, 'clip.mp4'], [null, 'song.wav'], ['Report.pdf', null], ['budget.xlsx', null]], 'video and audio play, PDF and other files open');
+  same(cards.map((c) => [c.icon, c.name, c.detail]), [['🎵', 'song.wav', 'WAV · 7.9 KB'], ['📄', 'Report.pdf', 'PDF · 1.5 MB'], ['📎', 'budget.xlsx', 'XLSX · 900 B']], 'each other file is a card with its icon, name, type and size');
+  const film = () => m(([i]) => map.shownVideo(i), [id]);
+  ok((await film())?.play, 'the video is drawn as a frame (dark, with its name, when none can be read) with a ▶');
+  same(cards.map((c) => [c.href, c.play]), [[null, 'song.wav'], ['Report.pdf', null], ['budget.xlsx', null]], 'audio plays, PDF and other files open');
   ok(cards.every((c) => c.h >= 30 && c.h <= 80 && c.w >= 170), `the cards are card-sized (${JSON.stringify(cards.map((c) => [Math.round(c.w), Math.round(c.h)]))})`);
   ok(!/!\[\[/.test((await m(([i]) => map.note(i), [id])).text ?? ''), 'no ![[ ]] shows');
   ok((await m(([i]) => map.note(i), [id])).fits, 'the note box fits its cards');
@@ -2535,16 +2537,16 @@ await part('attachments cards (desktop)', async () => {
   ok('Attachments/Report 1.pdf' in (await m(() => map.vaultFiles())), '…and the file stays in the vault');
 
   // ---- a PDF card opens the file in Obsidian; the note is not edited and nothing moves ----
-  const pdf = cards[2];
+  const pdf = cards[1];
   await page.mouse.click(pdf.x, pdf.y); await settle();
   same(await m(() => map.vaultLinks()), ['Report.pdf'], 'a click on the PDF card opens the file');
   same(await m(() => map.noteEditor()), null, '…and the note is not opened for typing');
-  await page.mouse.click(cards[3].x, cards[3].y); await settle();
+  await page.mouse.click(cards[2].x, cards[2].y); await settle();
   same((await m(() => map.vaultLinks())).at(-1), 'budget.xlsx', 'a click on another file card opens it too');
   same(await m(() => map.viewport()), view0, 'opening files does not move the view');
 
   // ---- an audio card plays in a player over the map, on top of the card ----
-  const song0 = cards[1];
+  const song0 = cards[0];
   await page.mouse.click(song0.x, song0.y); await settle();
   let pl = await m(() => map.player());
   ok(pl && pl.tag === 'audio' && pl.src.startsWith('blob:'), `a click on the audio card opens an audio player (${JSON.stringify(pl)})`);
@@ -2555,7 +2557,7 @@ await part('attachments cards (desktop)', async () => {
   same(await m(() => map.viewport()), view0, 'playing does not move the view');
   // The map moves: the player follows its card.
   await m(() => map.look(-250, -80, 1)); await settle();
-  const movedCard = (await m(([i]) => map.cards(i), [id]))[1];
+  const movedCard = (await m(([i]) => map.cards(i), [id]))[0];
   pl = await m(() => map.player());
   ok(pl && Math.abs(pl.x - (movedCard.x - movedCard.w / 2)) < 3 && Math.abs(pl.y + pl.h / 2 - movedCard.y) < 3, 'the map moved and the player stayed on its card');
   // Escape closes it, and nothing keeps playing.
@@ -2568,19 +2570,19 @@ await part('attachments cards (desktop)', async () => {
   same(await m(() => map.selected()), selBefore, '…and that Escape does nothing else: the selection stays');
   same(await m(() => map.mediaElements()), 0, '…and no media element is left');
 
-  // ---- a video card: a 16:9 player; a file that cannot be played says so ----
-  const vid = (await m(([i]) => map.cards(i), [id]))[0];
-  await page.mouse.click(vid.x, vid.y); await settle();
+  // ---- a video: its ▶ plays it where it is; a file that cannot be played says so ----
+  const vid = await film();
+  await page.mouse.click(vid.play.x, vid.play.y); await settle();
   pl = await m(() => map.player());
-  ok(pl && pl.kind === 'video', 'a click on the video card opens a player');
-  ok(pl && Math.abs(pl.w * 9 / 16 - pl.h) < 2 && pl.w >= 240, `…16:9 (${pl?.w} x ${pl?.h})`);
+  ok(pl && pl.kind === 'video', 'a click on the video\'s ▶ opens a player');
+  ok(pl && Math.abs(pl.w - vid.w) < 2 && Math.abs(pl.h - vid.h) < 2 && Math.abs(pl.x - vid.x) < 2, `…in place (${pl?.w} x ${pl?.h})`);
   for (let i = 0; i < 30 && !/Cannot play/.test((await m(() => map.player()))?.text ?? ''); i++) await page.waitForTimeout(100);
   ok(/Cannot play clip\.mp4/.test((await m(() => map.player()))?.text ?? ''), 'a video that cannot be played says so');
   // A press anywhere else closes it; the press does its own work.
   await page.mouse.click(blank.x, blank.y + 300); await settle();
   same(await m(() => map.player()), null, 'a press elsewhere closes the player');
   // One player at a time: opening the audio one closes the video one.
-  await page.mouse.click(vid.x, vid.y); await settle();
+  await page.mouse.click(vid.play.x, vid.play.y); await settle();
   await m(() => map.player());
   // Far away from the card: the player goes with it.
   await m(() => map.look(2500, 2500, 1)); await settle();
@@ -2589,7 +2591,8 @@ await part('attachments cards (desktop)', async () => {
 
   // ---- save and reopen keeps the cards ----
   await m(() => map.timeOpen()); await settle();
-  same((await m(([i]) => map.cards(i), [id])).map((c) => c.name), ['clip.mp4', 'song.wav', 'Report.pdf', 'budget.xlsx'], 'reopened, the cards are there');
+  same((await m(([i]) => map.cards(i), [id])).map((c) => c.name), ['song.wav', 'Report.pdf', 'budget.xlsx'], 'reopened, the cards are there');
+  ok((await film())?.play, '…and the video');
   // ---- a file the vault does not have: the gray card, nothing to open or play ----
   const [gone] = await m(() => map.addNotes([{ text: 'Lost\n![[nope.pdf]]\n![[nope.mp4]]', x: 600, y: 500 }]));
   await m(() => map.look(400, 300, 1)); await settle();

@@ -4,7 +4,7 @@
 
 import type { Rect } from './resize';
 import type { Size } from './imagesize';
-import { type Pictures, missingText } from './shown';
+import { type Frame as FrameAddress, type Pictures, missingText } from './shown';
 
 const SVG = 'http://www.w3.org/2000/svg';
 type Page = Pick<Document, 'createElementNS'>;
@@ -142,47 +142,63 @@ export type FileBytes = () => Promise<Uint8Array>;
  * The first frames of free videos, read as they are drawn and kept while the view lives. A file's address changes when
  * the file does, so a changed file is read again. [file]: how to read the file's content, for where the app's own
  * address for it may be played but not read (another origin). [learned] hears a video's size once it is known, and
- * again for another link to the same file.
+ * again for another link to the same file. A text of another file asks with that file's pictures ([P]).
  */
-export class FrameReader {
+export class FrameReader<P extends Pictures = Pictures> {
   private readonly known = new Map<string, Frame | null>();
-  private readonly waiting: { url: string; target: string; file: FileBytes | null }[] = [];
-  private readonly asked = new Set<string>();
+  private readonly waiting: { url: string; target: string; pics: P; file: FileBytes | null }[] = [];
+  /** The files being read or waiting for it, each with the answer to come. */
+  private readonly asked = new Map<string, { frame: Promise<string | null>; done: (url: string | null) => void }>();
   /** The files that gave no picture in time once: they get one more try. */
   private readonly slow = new Set<string>();
   private running = 0;
 
-  constructor(private readonly pictures: Pictures, private readonly file: (target: string) => FileBytes | null,
-    private readonly learned: (target: string, size: Size) => void) {}
+  constructor(private readonly pictures: P, private readonly file: (target: string, pics: P) => FileBytes | null,
+    private readonly learned: (target: string, size: Size, pics: P) => void) {}
 
-  /** The first frame of [target] when it has been read; else null, and it is read now. */
-  get(target: string): string | null {
-    const url = this.pictures.url(target);
+  /** The first frame of [target] when it has been read; else the promise of it, and it is read now. */
+  frame(target: string, pics: P = this.pictures): FrameAddress {
+    const url = pics.url(target);
     if (!url) return null;
     const known = this.known.get(url);
     if (known !== undefined) {
-      const size = known?.size, had = this.pictures.natural(target);
-      if (size && (had?.w !== size.w || had.h !== size.h)) this.learned(target, size);
+      const size = known?.size, had = pics.natural(target);
+      if (size && (had?.w !== size.w || had.h !== size.h)) this.learned(target, size, pics);
       return known?.url ?? null;
     }
-    if (!this.asked.has(url)) {
-      this.asked.add(url);
-      const small = (this.pictures.info?.(target)?.size ?? 0) <= FRAME_MAX_BYTES;
-      this.waiting.push({ url, target, file: small ? this.file(target) : null });
+    let ask = this.asked.get(url);
+    if (!ask) {
+      let done: (url: string | null) => void = () => undefined;
+      ask = { frame: new Promise<string | null>((r) => { done = r; }), done: (u) => done(u) };
+      this.asked.set(url, ask);
+      const small = (pics.info?.(target)?.size ?? 0) <= FRAME_MAX_BYTES;
+      this.waiting.push({ url, target, pics, file: small ? this.file(target, pics) : null });
       this.next();
     }
-    return null;
+    return ask.frame;
+  }
+
+  /** The first frame of [target] when it has been read; else null, and it is read now. */
+  get(target: string): string | null {
+    const got = this.frame(target);
+    return typeof got === 'string' ? got : null;
   }
 
   private next(): void {
     while (this.running < FRAME_READS && this.waiting.length) {
       const job = this.waiting.shift()!;
       this.running++;
-      void this.read(job).catch(() => { this.known.set(job.url, null); }).finally(() => { this.running--; this.next(); });
+      void this.read(job).catch(() => { this.known.set(job.url, null); }).finally(() => {
+        const ask = this.asked.get(job.url);
+        this.asked.delete(job.url);
+        ask?.done(this.known.get(job.url)?.url ?? null);
+        this.running--;
+        this.next();
+      });
     }
   }
 
-  private async read({ url, target, file }: { url: string; target: string; file: FileBytes | null }): Promise<void> {
+  private async read({ url, target, pics, file }: { url: string; target: string; pics: P; file: FileBytes | null }): Promise<void> {
     let frame = await loadFrame(url);
     if (frame?.refused && file) {
       const data = await file().catch(() => null);
@@ -193,12 +209,31 @@ export class FrameReader {
         URL.revokeObjectURL(own);
       }
     }
-    this.asked.delete(url);
     // Slow once (a busy device): not kept, so a later draw asks again.
     if (frame?.late && !this.slow.has(url)) this.slow.add(url);
     else this.known.set(url, frame);
     // Only while the link still means this file (another map may be open by now).
-    if (frame && this.pictures.url(target) === url) this.learned(target, frame.size);
+    if (frame && pics.url(target) === url) this.learned(target, frame.size, pics);
+  }
+}
+
+/**
+ * Gives the videos drawn in a text under [root] (attach/markup.ts, .fn-video) their first frames, read now or when they
+ * are. [unsized]: only those whose line does not say their shape, which have to be read to lay the text out.
+ */
+export function fillVideos(root: Element, pics: Pictures | undefined, unsized = false): void {
+  if (!pics?.frame) return;
+  for (const box of Array.from(root.querySelectorAll<HTMLElement>(unsized ? '.fn-video[data-natural]' : '.fn-video'))) {
+    if (box.dataset.poster) continue;
+    const show = (url: string | null): void => {
+      if (!url) return;
+      box.dataset.poster = url;
+      box.style.backgroundImage = `url("${url}")`;
+      box.classList.add('fn-has-frame');
+    };
+    const got = pics.frame(box.dataset.embed ?? '');
+    if (got === null || typeof got === 'string') show(got);
+    else void got.then(show);
   }
 }
 

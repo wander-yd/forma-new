@@ -165,6 +165,15 @@ assert.match(html('```js\nlet  x = 1;\n```'), /<pre class="fn-code"><code>let  x
   assert.match(htmlOf(noteTree('![[Report.pdf]]', bare)), /<span class="fn-cd">PDF<\/span>/);
   // Names stay text.
   assert.doesNotMatch(draw('![[a"><script>.pdf]]'), /<script>/);
+  // Where the view reads first frames, a video is drawn as one, in its own shape, with a ▶; audio stays a card.
+  const framed: Pictures = { ...pics, frame: () => null, natural: (t) => (t === 'trip/clip.mp4' ? { w: 1280, h: 720 } : null) };
+  const film = htmlOf(noteTree('![[trip/clip.mp4]]', framed));
+  assert.match(film, /<div class="fn-p fn-pic"><div class="fn-video" data-play="trip\/clip.mp4" data-embed="trip\/clip.mp4" data-video="" style="width:300px;aspect-ratio:300\/169" data-natural="1"><span class="fn-vplay" data-video-play="" aria-label="Play"><\/span><span class="fn-vname">clip.mp4</);
+  assert.match(htmlOf(noteTree('![[trip/clip.mp4|400x225]]', framed)), /class="fn-p fn-pic fn-sized"><div class="fn-video"[^>]*style="width:400px;aspect-ratio:400\/225">/);
+  assert.match(htmlOf(noteTree('![[song.mp3]]', framed)), /fn-card fn-media/);
+  assert.match(htmlOf(noteTree('![[gone.mp4]]', framed)), /Missing: gone.mp4/);
+  // Its shape is part of the key: kept sizes of the card it was are not used.
+  assert.notEqual(pictureKey('![[trip/clip.mp4]]', framed), pictureKey('![[trip/clip.mp4]]', pics));
   // A card for a file asks for its own look when the file appears, goes, or changes size.
   const have = new Set(['Report.pdf']);
   const sz = { n: 10 };
