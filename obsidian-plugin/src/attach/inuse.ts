@@ -4,6 +4,7 @@
 
 import { noteOf } from '../note/model';
 import { fileKind } from './embed';
+import { embedsIn } from '../note/syntax/embed';
 import { linkAt } from '../note/syntax/link';
 import { RawTopic, attached, detachedOf } from '../xmind';
 
@@ -32,18 +33,30 @@ export function linkPath(target: string, from: string): string {
   return parts.join('/');
 }
 
+/**
+ * Every attachment [text] (a title, a note, the text of a Markdown file) links or embeds, as written, once each: [[file]],
+ * ![[file]] and ![alt](file), anywhere in its lines.
+ */
+export function attachmentsOf(text: string): string[] {
+  const out = new Set<string>();
+  const add = (target: string): void => {
+    const file = target.split('#')[0].trim();
+    if (isAttachment(file)) out.add(file);
+  };
+  for (let i = text.indexOf('[['); i >= 0; i = text.indexOf('[[', i)) {
+    const link = linkAt(text, i);
+    if (!link) { i++; continue; }
+    add(link.target);
+    i = link.end;
+  }
+  if (text.includes('](')) for (const line of text.split('\n')) for (const e of embedsIn(line)) add(e.embed.target);
+  return [...out];
+}
+
 /** Every attachment the sheets [roots] link or embed, in titles and notes, as written (once each). */
 export function attachmentsIn(roots: RawTopic[]): string[] {
   const out = new Set<string>();
-  const scan = (text: string): void => {
-    for (let i = text.indexOf('[['); i >= 0; i = text.indexOf('[[', i)) {
-      const link = linkAt(text, i);
-      if (!link) { i++; continue; }
-      const file = link.target.split('#')[0].trim();
-      if (isAttachment(file)) out.add(file);
-      i = link.end;
-    }
-  };
+  const scan = (text: string): void => { for (const file of attachmentsOf(text)) out.add(file); };
   const walk = (t: RawTopic): void => {
     scan(t.title ?? '');
     scan(noteOf(t));

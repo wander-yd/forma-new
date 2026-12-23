@@ -7,7 +7,7 @@ import { newForma, readMap, writeMap } from '../forma';
 import { setNames } from '../store/filename';
 import { LinkFiles, newVaultIndex } from './linkfiles';
 import { VaultPictures } from './pictures';
-import { attachHost } from './attachhost';
+import { attachHost, saverFor } from './attachhost';
 
 const bytes = new Map<string, Uint8Array>([
   ['Plans/Japan.forma', newForma()],
@@ -40,7 +40,7 @@ let reads = 0;
 const files = {
   exists: async () => true, read: async () => '', write: async () => {}, mkdir: async () => {},
   readBytes: async (p: string) => { reads++; const b = bytes.get(p); if (!b) throw new Error('gone'); return b; },
-  writeBytes: async () => {},
+  writeBytes: async (p: string, b: Uint8Array) => { bytes.set(p, b); },
 };
 const platform = { files, vault, links };
 
@@ -143,6 +143,23 @@ const platform = { files, vault, links };
     assert.equal(pics.learn('cat.png', { w: 4, h: 2 }), true);
     assert.equal(pics.learn('cat.png', { w: 4, h: 2 }), false, 'the same size is no news');
     assert.deepEqual(pics.natural('cat.png'), { w: 4, h: 2 });
+    // The texts of another file (a card behind a door): a link means what it means there, and has its own size.
+    const other = 'Work/Work.forma';
+    bytes.set('Work/cat.png', new Uint8Array(7));
+    links.resolve = (t, f) => (t === 'cat.png' && f.startsWith('Work/') ? 'Work/cat.png' : before(t, f));
+    const there = pics.of(other);
+    assert.equal(there.url('cat.png'), 'mem://Work/cat.png');
+    assert.equal(pics.url('cat.png'), 'mem://Pics/cat.png', 'the open file as before');
+    assert.equal(there.natural('cat.png'), null, 'not the size of the other file of that name');
+    assert.ok(pics.of(other) === there && pics.of(null) === pics && pics.of(own) === pics && there.of(own) !== there);
+    assert.equal(there.url('later.png'), null);
+    assert.equal(pics.missing.size, 1, 'what it misses makes the view look again too');
+    pics.remember('Attachments/later.png');
+    bytes.set('Attachments/later.png', new Uint8Array(1));
+    assert.equal(there.url('later.png'), 'mem://Attachments/later.png', 'a file just saved is known to all');
+    assert.equal(pics.missing.size, 0);
+    links.resolve = before;
+    for (const p of ['Work/cat.png', 'Attachments/later.png']) bytes.delete(p);
   }
 
   // Where an attachment goes, and which file a link means.
@@ -151,6 +168,12 @@ const platform = { files, vault, links };
     assert.equal(await host.available('a.png', 'Trips/Trip.forma'), 'Attachments/a.png<Trips/Trip.forma');
     assert.equal(host.find('cat.png#page=1', 'Trips/Trip.forma'), 'Pics/cat.png', 'without what follows #');
     assert.equal(host.find('nope.png', 'Trips/Trip.forma'), null);
+    // Saved for the file its line goes in, whichever is open; its picture shows at once.
+    const pics = new VaultPictures(platform, () => 'Trips/Trip.forma');
+    const saved = await saverFor(platform, pics)('new.png', new Uint8Array(4), 'Work/Work.forma');
+    assert.equal(saved.path, 'Attachments/new.png<Work/Work.forma');
+    assert.equal(pics.url(saved.path), `mem://${saved.path}`);
+    bytes.delete(saved.path);
   }
 
   // Watching the vault: stopping takes the listener away.

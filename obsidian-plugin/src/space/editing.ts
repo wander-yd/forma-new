@@ -17,7 +17,7 @@ import { deleteTopics } from '../edit';
 import { addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
 import type { LinkSource } from '../note/linkindex';
 import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';

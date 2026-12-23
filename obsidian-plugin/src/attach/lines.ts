@@ -14,15 +14,19 @@ export interface Incoming { name: string; size: number; bytes(): Promise<Uint8Ar
 export interface AttachServices {
   /** Can files be added here? An .xmind map has to become a .forma first. */
   state(): 'ok' | 'xmind' | 'none';
-  save(name: string, bytes: Uint8Array): Promise<Saved>;
+  /** [from]: the path of the file the text is in (where a new attachment goes, and how its link is written, depends on it). */
+  save(name: string, bytes: Uint8Array, from: string): Promise<Saved>;
   /** Asks about files over the size limit; true = copy them. */
   askLarge(files: { name: string; size: number }[]): Promise<boolean>;
 }
 
-/** Saves [files] (asking first about big ones) and gives their lines; empty when nothing could be added. [say] tells the person why. */
-export async function linesFor(svc: AttachServices, files: Incoming[], say: (message: string) => void): Promise<string[]> {
+/**
+ * Saves [files] (asking first about big ones) for a text in the file at [from] (null: not saved yet) and gives their lines;
+ * empty when nothing could be added. [say] tells the person why.
+ */
+export async function linesFor(svc: AttachServices, files: Incoming[], from: string | null, say: (message: string) => void): Promise<string[]> {
   const state = svc.state();
-  if (state !== 'ok') {
+  if (state !== 'ok' || from === null) {
     say(state === 'xmind' ? 'Attachments need a .forma map: use "Convert to .forma" first.' : 'Save the map first.');
     return [];
   }
@@ -33,7 +37,7 @@ export async function linesFor(svc: AttachServices, files: Incoming[], say: (mes
   for (const f of todo) {
     try {
       const bytes = await f.bytes();
-      lines.push(attachLine(await svc.save(f.name, bytes), bytes));
+      lines.push(attachLine(await svc.save(f.name, bytes, from), bytes));
     } catch (e) {
       say(`Could not add ${f.name}: ${e instanceof Error ? e.message : String(e)}`);
     }

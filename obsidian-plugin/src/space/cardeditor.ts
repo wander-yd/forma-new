@@ -5,7 +5,7 @@
 import type { ViewHost } from '../viewhost';
 import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
 import { pickChips } from '../note/pickchips';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';

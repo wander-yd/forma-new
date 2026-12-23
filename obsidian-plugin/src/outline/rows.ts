@@ -6,7 +6,7 @@ import { RawTopic, attached, detachedOf } from '../xmind';
 import { colourIndexes } from '../core/colours';
 import { isNoteBox } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
 import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
 import { storedColour } from '../core/colours';

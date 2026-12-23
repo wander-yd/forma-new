@@ -9,7 +9,7 @@
 import { type Status } from '../board/model';
 import { noteOf, noteText } from '../note/model';
 import { tokenOf } from '../search/chips';
-import { wordsOfText } from '../search/entries';
+import { pictureNames, plainNote } from '../note/words';
 import { tagKey, tagsOf } from '../tags';
 import type { BoxRow, SprintCard, SprintColumns, SprintSub } from './cards';
 
@@ -44,8 +44,8 @@ const hasTag = (tags: readonly string[], text: string): boolean => tags.some((t)
 
 /** What is read of a card itself: its words and its tags. */
 function ownWords(c: SprintCard): string {
-  const note = wordsOfText(noteOf(c.topic));
-  return [c.title, c.path, c.lane ?? '', wordsOfText(noteText(c.topic)), note, ...tagsOf(c.topic)].join('\n').toLowerCase();
+  const text = noteText(c.topic);
+  return [c.title, c.path, c.lane ?? '', plainNote(text), plainNote(noteOf(c.topic)), ...pictureNames(text), ...tagsOf(c.topic)].join('\n').toLowerCase();
 }
 
 function cardHas(c: SprintCard, words: string, t: FindTerm): boolean {

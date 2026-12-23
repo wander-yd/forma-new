@@ -14,7 +14,7 @@ import type { NoteTokenSurface } from '../note/pm/tokens';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { ensureNoteStyles } from '../note/css';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
 import { pickFiles } from '../ui/pick-files';
 
 /** How many branches the @ list shows at once. */

@@ -14,7 +14,10 @@
 
 import type { Box, MeasureNote } from '../layout';
 import { NOTE } from '../layout';
-import { Pictures, cardOnError, noteTree, pictureKey, toDom } from '../note/html';
+import { noteTree, pictureKey } from '../note/html';
+import { toDom } from '../note/htree';
+import { cardOnError } from '../attach/draw';
+import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { blockStarts } from '../note/linemarks';

@@ -11,20 +11,16 @@ import { isCard } from './card';
 import { isNoteAt } from '../note/model';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
+import { MAX_PICTURE_WIDTH, type Rect } from './resize';
+import { pictureSize } from './size';
 
 export { FILE_KEY, hasFileKey };
 export type { Embed };
 
 interface Point { x: number; y: number }
-export interface Rect extends Point, Size {}
 
-/** A picture is never narrower or wider than this (the width of a Node is capped at 3000 too). */
-export const MIN_PICTURE_WIDTH = 24;
-export const MAX_PICTURE_WIDTH = 3000;
 /** The space between pictures dropped together. */
 export const ROW_GAP = 16;
-/** The shape drawn for a picture whose line has no size and whose file has not loaded yet. */
-export const PLACEHOLDER: Size = { w: 300, h: 200 };
 /** The default size of the card of a video, audio, PDF or other file (F4). The words inside keep their size; the card is cut to the box. */
 export const CARD_SIZE: Size = { w: 260, h: 64 };
 /** A card is never narrower than this: at the card's shape its two lines of words still fit in the height that gives (52). */
@@ -75,9 +71,9 @@ export function canResize(target: string): boolean {
   return k === 'image' || k === 'video';
 }
 
-/** The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as [pictureBox] (cropped as [crop] says). */
+/** The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as pictureSize says (cropped as [crop] says). */
 export function fileBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
-  if (fileKind(e.target) === 'image') return pictureBox(e, natural, crop);
+  if (fileKind(e.target) === 'image') return pictureSize(e, natural, 'space', crop);
   // A size written by hand stays within what a card can be drawn at.
   const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_CARD_WIDTH, e.width ?? CARD_SIZE.w));
   if (e.height !== undefined && e.width !== undefined) return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height)) };
@@ -93,20 +89,6 @@ export function hasResetSize(e: Embed): boolean {
 /** Splits dropped file lines into the ones that become free files, and the rest (a note), which still make a note. */
 export function splitFree(lines: string[]): { free: string[]; other: string[] } {
   return { free: lines.filter((l) => fileLine(l) !== null), other: lines.filter((l) => fileLine(l) === null) };
-}
-
-/**
- * The size to draw a picture at: what its line stores (the part shown, when it is cropped), else the file's own shape (a
- * width alone keeps it), else a placeholder; without a stored size, only the part that is not cropped away.
- */
-export function pictureBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
-  // A size in the line is the size shown, cropped or not.
-  if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
-  const ratio = natural ? natural.h / natural.w : PLACEHOLDER.h / PLACEHOLDER.w;
-  const kept = { w: 1 - crop.l - crop.r, h: 1 - crop.t - crop.b };
-  if (e.width !== undefined) return { w: e.width, h: Math.max(1, Math.round((e.width * ratio * kept.h) / kept.w)) };
-  const w = natural ? storedSize(natural)!.w : PLACEHOLDER.w;
-  return { w: Math.max(1, Math.round(w * kept.w)), h: Math.max(1, Math.round(w * ratio * kept.h)) };
 }
 
 /** A new free picture for [line] with its top-left corner at [at]. */
@@ -226,54 +208,6 @@ export function setPictureCrop(t: RawTopic, c: Crop): void {
   if (isCropped(c)) mark.crop = clean(c); // (an existing key keeps its place)
   else delete mark.crop;
   t[FILE_KEY] = mark;
-}
-
-export type Grip = 'nw' | 'ne' | 'sw' | 'se' | 'e';
-
-/**
- * The rectangle after a grip was dragged by ([dx], [dy]) map units. The picture keeps its shape and the corner opposite
- * the grip stays put ('e', the phone's handle, keeps the top-left corner). Whichever way the pointer went further sets
- * the size. The width stays within MIN_PICTURE_WIDTH and MAX_PICTURE_WIDTH; sizes are whole units.
- */
-export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number, least = MIN_PICTURE_WIDTH): Rect {
-  const west = grip === 'nw' || grip === 'sw', north = grip === 'nw' || grip === 'ne';
-  const along = (west ? -dx : dx);
-  const sw = (r.w + along) / r.w;
-  const sh = grip === 'e' ? 1 : (r.h + (north ? -dy : dy)) / r.h;
-  const s = Math.abs(sw - 1) >= Math.abs(sh - 1) ? sw : sh;
-  const w = Math.min(MAX_PICTURE_WIDTH, Math.max(least, Math.round(r.w * s)));
-  const h = Math.max(1, Math.round((w * r.h) / r.w));
-  return { x: west ? r.x + r.w - w : r.x, y: north ? r.y + r.h - h : r.y, w, h };
-}
-
-/** One picture of a group that is resized together: its rectangle and the least width it may be drawn at (a video card's is MIN_CARD_WIDTH). */
-export interface GroupItem { id: string; rect: Rect; least?: number }
-
-/**
- * Several pictures resized together by one grip of the box around them all (docs/design/free-attachments.md). One ratio
- * for every picture: each keeps its own shape and its place in the group, and the corner opposite the grip stays put
- * ('e', the phone's handle, keeps the top-left corner). The ratio is set as for one picture (whichever way the pointer
- * went further), then held so that no picture goes under its least width (MIN_PICTURE_WIDTH) or over MAX_PICTURE_WIDTH.
- * Sizes are whole units, positions tenths.
- */
-export function scaleGroup(items: GroupItem[], grip: Grip, dx: number, dy: number): { ratio: number; rects: Map<string, Rect> } {
-  const rects = new Map<string, Rect>();
-  if (items.length === 0) return { ratio: 1, rects };
-  const left = Math.min(...items.map((i) => i.rect.x)), top = Math.min(...items.map((i) => i.rect.y));
-  const right = Math.max(...items.map((i) => i.rect.x + i.rect.w)), bottom = Math.max(...items.map((i) => i.rect.y + i.rect.h));
-  const west = grip === 'nw' || grip === 'sw', north = grip === 'nw' || grip === 'ne';
-  const anchor = { x: west ? right : left, y: north ? bottom : top };
-  const sw = (right - left + (west ? -dx : dx)) / (right - left);
-  const sh = grip === 'e' ? 1 : (bottom - top + (north ? -dy : dy)) / (bottom - top);
-  let ratio = Math.abs(sw - 1) >= Math.abs(sh - 1) ? sw : sh;
-  const lowest = Math.max(...items.map((i) => (i.least ?? MIN_PICTURE_WIDTH) / i.rect.w));
-  const highest = Math.min(...items.map((i) => MAX_PICTURE_WIDTH / i.rect.w));
-  ratio = Math.min(highest, Math.max(lowest, ratio));
-  for (const { id, rect: r } of items) {
-    const w = Math.round(r.w * ratio);
-    rects.set(id, { x: tenth(anchor.x + (r.x - anchor.x) * ratio), y: tenth(anchor.y + (r.y - anchor.y) * ratio), w, h: Math.max(1, Math.round((w * r.h) / r.w)) });
-  }
-  return { ratio, rects };
 }
 
 /**

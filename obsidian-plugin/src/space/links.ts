@@ -8,7 +8,7 @@
 
 import type { Box } from '../layout';
 import type { LinkFiles } from '../vault/linkfiles';
-import { OPEN_SCHEMES } from '../note/html';
+import { OPEN_SCHEMES } from '../note/href';
 import { relinkId } from '../note/linkindex';
 import { WikiParts, isLocalTo, parseWiki, wikiOf } from '../note/wikilink';
 import { isNoteAt, noteText } from '../note';

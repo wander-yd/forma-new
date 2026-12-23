@@ -5,6 +5,7 @@
 // renders but the elements the last layout measured. A Sprint box is a floating space object (space/objects/object.ts):
 // it keeps its top-left corner and moves only on its own. On a phone (M5) it is one list: the cards under each other,
 // grouped by status, a tick on each; nothing is planned or dragged there.
+import { plainTitle } from '../note/words';
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
@@ -1313,7 +1314,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private named(ids: readonly string[]): string {
     if (ids.length !== 1) return `${ids.length} cards`;
     const t = findTopic(this.readNow()?.rootTopic ?? { id: '' }, ids[0]);
-    return `"${(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
+    return `"${plainTitle(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
   }
 
   /** Card [id] lives behind a door: its own file opens at it (a double click, Open in map, a phone's tap). */

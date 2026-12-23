@@ -22,10 +22,13 @@ export function parseEmbedLine(line: string): Embed | null {
   if (t[0] !== '!') return null;
   const l = linkAt(t, 1, t.length);
   if (!l || l.end !== t.length) return null;
-  const target = l.target.trim();
-  const out: Embed = { target };
-  if (l.text === undefined) return out;
-  const pieces = l.text.split('|');
+  return withWords(l.target.trim(), l.text);
+}
+
+/** The embed of [target] with the words written beside it: "300", "300x200", "alias" or "alias|300x200". */
+function withWords(target: string, text: string | undefined): Embed {
+  if (text === undefined) return { target };
+  const pieces = text.split('|');
   const size = SIZE.exec(pieces[pieces.length - 1].trim());
   const width = size ? Number(size[1]) : 0;
   if (width > 0) {
@@ -36,7 +39,38 @@ export function parseEmbedLine(line: string): Embed | null {
     return { target, ...(alias !== '' ? { alias } : {}), width, ...(height > 0 ? { height } : {}) };
   }
   const alias = pieces.join('|').trim();
-  return alias !== '' ? { target, alias } : out;
+  return alias !== '' ? { target, alias } : { target };
+}
+
+/** An attachment written in a line of text: where it starts and ends there, what it says, and how it is written. */
+export interface EmbedAt { start: number; end: number; embed: Embed; form: 'wiki' | 'markdown' }
+
+// ![alt](path), ![alt|300x200](path "title"), ![](<a path with spaces.png>): a path may hold one level of brackets.
+const MARKDOWN = /^!\[([^[\]\n]*)\]\([ \t]*(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?[ \t]*\)/;
+/** An address of the web or of another app (https:, data:, //host): no file of the vault. */
+const OUTSIDE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+function markdownEmbedAt(line: string, start: number): EmbedAt | null {
+  const m = MARKDOWN.exec(line.slice(start));
+  let target = (m?.[2] ?? m?.[3] ?? '').trim();
+  if (!m || target === '' || OUTSIDE.test(target)) return null;
+  try { target = decodeURIComponent(target); } catch { /* a bare "%" in the name: as written */ }
+  return { start, end: start + m[0].length, embed: withWords(target, m[1] === '' ? undefined : m[1]), form: 'markdown' };
+}
+
+/**
+ * The attachments written in [line], anywhere among its words, in order: Obsidian's ![[file|300x200]] and standard
+ * Markdown's ![alt](path) to a file of the vault (a picture from the web is none).
+ */
+export function embedsIn(line: string): EmbedAt[] {
+  const out: EmbedAt[] = [];
+  for (let i = line.indexOf('!['); i >= 0; i = line.indexOf('![', i)) {
+    const l = linkAt(line, i + 1);
+    const found: EmbedAt | null = l ? { start: i, end: l.end, embed: withWords(l.target.trim(), l.text), form: 'wiki' } : markdownEmbedAt(line, i);
+    if (found) out.push(found);
+    i = found?.end ?? i + 2;
+  }
+  return out;
 }
 
 /**
@@ -48,6 +82,20 @@ export function writeEmbedLine(e: Embed): string {
   if (e.alias && !SIZE.test(e.alias.trim())) s += `|${e.alias}`;
   if (e.width !== undefined && e.width > 0) s += `|${e.width}${e.height !== undefined && e.height > 0 ? `x${e.height}` : ''}`;
   return `${s}]]`;
+}
+
+/** [text] with every ![[...]] written inside it (among other words) replaced by what [to] says of it. */
+export function replaceEmbeds(text: string, to: (e: Embed) => string): string {
+  let out = '';
+  let from = 0;
+  for (let i = text.indexOf('![['); i >= 0; i = text.indexOf('![[', i)) {
+    const l = linkAt(text, i + 1);
+    const e = l && parseEmbedLine(text.slice(i, l.end));
+    if (!l || !e) { i++; continue; }
+    out += text.slice(from, i) + to(e);
+    from = i = l.end;
+  }
+  return out + text.slice(from);
 }
 
 // One picture or file: ![[file...]] (Obsidian) or ![alt](url) (Markdown).

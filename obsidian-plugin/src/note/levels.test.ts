@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { NOTE_CSS } from './css';
-import { htmlOf, noteTree } from './html';
+import { noteTree } from './html';
+import { htmlOf } from './htree';
 import { isPlainNumber, levelMark } from './levels';
 import { writeMarkdown, readMarkdown } from './markdown';
 import { blocksToHtml } from './tohtml';
