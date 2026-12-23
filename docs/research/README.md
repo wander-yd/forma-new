@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 时间层级（年、季、月、周、天）、模糊的日期、Gantt 怎么拖 | 2026-12-23 | Linear（更新记录）、NotePlan（帮助、用户请求）、Klaar（Obsidian 插件，论坛）、Sunsama（需求墙）、Todoist 和 Things 3（帮助：开始日和截止日）、XMind（Gantt 两份说明） | Linear 的日期可以只到月、季、年；NotePlan 把周的任务显示在每一天上方；过期的大家都不自动搬；XMind 的 Gantt 拖中间改日期、拖一头改长短；模糊的日期在 Gantt 上怎么画，没有一家写 | [../design/planner-levels.md](../design/planner-levels.md) 第 12 节 |
 | 画布上的一段文字变成独立的 `.md`，就地改，显示属性；看板写成 Markdown | 2026-12-23 | Obsidian Canvas（帮助页、论坛）、Kanban 插件（社区页、源码 `list.ts`）、Obsidian Tasks（状态）、Excalidraw 插件（README）、Obsidian 插件指南和 1.12 更新说明；Heptabase、AFFiNE 没读到转换的页面 | Canvas 一步变成文件，但没写怎么变回去；属性要默认折起；Kanban 插件整份重写会丢掉别的段落；写 `.md` 用 `Vault.process`，写完读回核对 | [../design/embedded-markdown.md](../design/embedded-markdown.md) |
 | 顶栏跟着层走、Display 面板、隐藏已完成和筛选 | 2026-12-20 | Todoist（Display 面板，主人截图）、Dynalist（Hide checked items）、Workflowy（勾号按钮）、XMind（Topic Filtering）、MindManager（淡掉不符合的，只看到标题） | 大家把“隐藏已完成”做成一个开关，Dynalist 能按文档存；XMind 筛选时其余的藏起来，MindManager 有淡掉的做法；父项完成而子项没完成时怎样，没有一家写，Forma 定为留着变灰 | [../design/top-bar-display.md](../design/top-bar-display.md) |
 | 页面列表：子页嵌套、手动排序（OneNote 右边那一栏） | 2026-12-19 | OneNote（Create a subpage、Organize your notes）、Notion（侧栏、子页）、Notebook Navigator 3.6.2（读源码：文件夹笔记、手动排序、菜单 API） | OneNote 的子页是页上的层次，不是容器，升级降级不改位置；Notion 是真容器，删上级子页一起进 Trash；Notebook Navigator 的文件夹笔记和手动排序只给 Markdown，`.forma` 拿不到，所以 Forma 自己做列表，层次和顺序存在每页文件里 | [../design/page-tree.md](../design/page-tree.md) |
@@ -66,7 +67,7 @@
 | Obsidian Tasks、Dataview 插件 | 查询结果里打勾写回原文件、按文字找行、不能撤销 | [../design/master-behind-doors.md](../design/master-behind-doors.md) |
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels、planner-levels |
 | OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
@@ -81,8 +82,9 @@
 | Roam | block embed、ref、别名 | internal-links、map-levels |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
+| Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
-| Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display |
+| Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display、planner-levels |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
 | Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |
 | Trello | 看板、标签、悬停按键、看板里打字过滤 | search、kanban、tags、typing-tags-priority、kanban-branch-to-card |
