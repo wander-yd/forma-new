@@ -270,6 +270,7 @@ export class NotePreview {
     const e = this.editing;
     if (!e) return;
     this.editing = null;
+    e.editor.settle();
     const text = e.editor.text;
     const doc = this.host.contentEl.ownerDocument;
     const hadFocus = e.editor.dom.contains(doc.activeElement);

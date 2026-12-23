@@ -24,10 +24,10 @@ import type { Pictures } from '../attach/shown';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
-import { caretAfter } from './pm/pictures';
+import { caretAfter, pastAttachment, selectedFile, writeSource } from './pm/pictures';
 import { lineIds } from './pm/lineid';
 import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
-import { EmbedView } from './pm/picture-view';
+import { EmbedView, type SourceHost, embedViewAt } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
@@ -82,15 +82,21 @@ export interface NoteEditorHost {
    */
   touch?: { linkScreen(): HTMLElement };
   /**
+   * A finger types here (a phone's title or card, which has no [touch] tools): a selected attachment gets a button that
+   * shows its link, as Enter does.
+   */
+  linkButton?: boolean;
+  /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
   /**
    * A Node's title, not a note (design node-title-editing.md, A2): lines of words (typing makes no list or heading), and
-   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line.
+   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line. Returning false makes
+   * this Enter a new line too (a phone's soft keyboard).
    */
-  titleEnter?(): void;
+  titleEnter?(): void | boolean;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -205,6 +211,8 @@ export class NoteEditor {
   private md: MdDoc;
   private initial: Node;
   private lastKey: KeyboardEvent | null = null;
+  /** The attachment whose link field is open. */
+  private source: EmbedView | null = null;
   private linkBox: HTMLElement | null = null;
   private closed = false;
   /** Who wants to know when the text, the selection or the marks at the caret change (the bar at the top of the space). */
@@ -229,7 +237,7 @@ export class NoteEditor {
     this.initial = pmDoc;
     // The editor's keys first, then ProseMirror's usual ones (Delete, Ctrl+A ...), so the browser never edits the
     // document on its own (it would break a list item's marker).
-    this.keymap = host.titleEnter ? titleKeys(() => { host.titleEnter?.(); return true; }) : keys;
+    this.keymap = host.titleEnter ? titleKeys((state, dispatch, view) => (host.titleEnter?.() === false ? this.keymap['Shift-Enter'](state, dispatch, view) : true)) : keys;
     this.onKey = keydownHandler({ ...baseKeymap, ...this.keymap });
     this.dom = doc.createElement('div');
     this.dom.className = 'fn-editor-wrap';
@@ -241,7 +249,7 @@ export class NoteEditor {
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         this.view.updateState(this.view.state.apply(tr));
@@ -262,7 +270,7 @@ export class NoteEditor {
       },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
-        if (!direct || node.type !== nodes.embed || onObject(e.target as HTMLElement)) return false;
+        if (!direct || (node.type !== nodes.embed && node.type !== nodes.inline_embed) || onObject(e.target as HTMLElement)) return false;
         view.dispatch(caretAfter(view.state, nodePos + node.nodeSize).scrollIntoView());
         return true;
       },
@@ -319,6 +327,28 @@ export class NoteEditor {
     this.view.dom.addEventListener('blur', (e) => this.blurred(e));
   }
 
+  /** What an attachment's link field needs from the editor (pm/picture-view.ts). */
+  private get sourceHost(): SourceHost {
+    return {
+      button: !!(this.host.touch || this.host.linkButton),
+      opened: (view) => { this.source = view; },
+      typed: (pos, value, next) => {
+        if (this.closed) return;
+        const tr = writeSource(this.view.state, pos, value, this.titleMode, next);
+        if (tr) this.view.dispatch(tr);
+      },
+      left: (to) => {
+        if (this.closed || (to && (this.dom.contains(to) || this.linkBox?.contains(to)))) return;
+        this.host.left();
+      },
+    };
+  }
+
+  /** What is typed in an open link field is written now (the editor is about to be read and closed). */
+  settle(): void {
+    this.source?.closeSource(true, false);
+  }
+
   /**
    * Pastes [raw] (the clipboard's text), [html] and [files] as the editor does: addresses and links over selected words,
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
@@ -372,7 +402,7 @@ export class NoteEditor {
     // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
     // brings its words, line by line, as a drop does.
     const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
-    view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
+    view.dispatch(pastAttachment(state.tr.replaceSelection(slice)).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
 
@@ -483,7 +513,10 @@ export class NoteEditor {
   /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */
   selectAll(): void {
     const { state } = this.view;
-    this.view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
+    const { doc } = state;
+    // A title that is one file alone: the file itself is selected, so it shows as picked and Enter shows its link.
+    const only = doc.childCount === 1 && doc.firstChild!.type === nodes.embed;
+    this.view.dispatch(state.tr.setSelection(only ? NodeSelection.create(doc, 0) : new AllSelection(doc)));
   }
 
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
@@ -520,6 +553,7 @@ export class NoteEditor {
    * may then reach the editor too: it runs once).
    */
   key(e: KeyboardEvent): boolean {
+    if (this.source) return false; // the keys are the link field's
     if (e === this.lastKey) return true;
     // The tag list (or a pick just made) has the key first: Enter and Tab pick, Escape closes the list, Backspace takes a pick back.
     if (this.tokens && !e.isComposing && this.tokens.key(e)) { this.lastKey = e; return true; }
@@ -538,6 +572,17 @@ export class NoteEditor {
     }
     // An input method is still composing (Chinese, Japanese): its Enter picks the word, it does not end a title.
     if (e.isComposing || e.keyCode === 229) return false;
+    // Enter on a selected picture or file shows its ![[...]] (the picture stays), as Obsidian does.
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const at = selectedFile(this.view.state);
+      const view = at === null ? null : embedViewAt(this.view, at);
+      if (view) {
+        this.lastKey = e;
+        e.preventDefault();
+        view.showSource();
+        return true;
+      }
+    }
     const done = this.onKey(this.view, e);
     if (done) { this.lastKey = e; e.preventDefault(); }
     return done;
@@ -573,7 +618,7 @@ export class NoteEditor {
     if (this.closed) return;
     const blocks = docFromText(text).doc.content;
     const { state } = this.view;
-    const tr = state.tr.replaceSelection(new Slice(blocks, 0, 0));
+    const tr = pastAttachment(state.tr.replaceSelection(new Slice(blocks, 0, 0)));
     this.view.dispatch(tr.scrollIntoView());
   }
 

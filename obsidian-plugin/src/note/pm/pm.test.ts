@@ -13,7 +13,7 @@ import { todoMarked } from '../html';
 import { toggleTodo } from './format';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './convert';
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, titleLinkSelection, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
-import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
+import { MIN_PICTURE, caretAfter, pastAttachment, resizedPicture, selectedFile, writeSource } from './pictures';
 import { insertTable, tableActions } from './table-tools';
 import { nodes, schema } from './schema';
 
@@ -708,4 +708,62 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   assert.equal(pickedFor('one\ntwo'), '', 'a title of two lines: nothing picked (the link goes in at the end)');
   assert.equal(pickedFor(''), '', 'an empty title: nothing picked');
   assert.equal(pickedFor('![[p.png|10x10]]\nunder'), '', 'a title with a picture: nothing picked');
+}
+
+// ------------------------------------------------------------------ files shown while typing (refactor step 5)
+{
+  /** The kinds of what a title's editor holds, line by line. */
+  const kinds = (text: string): string[][] => {
+    const out: string[][] = [];
+    titleDocFromText(text).doc.forEach((n) => { const k: string[] = []; n.forEach((c) => k.push(c.type.name)); out.push(n.type === schema.nodes.embed ? ['embed'] : k); });
+    return out;
+  };
+  assert.deepEqual(kinds('a ![[p.png|10x10]] b\n![[doc.pdf]]'), [['text', 'inline_embed', 'text'], ['embed']], 'a file among the words is shown where it is');
+  assert.deepEqual(kinds('![[Plan]]'), [['text']], 'a note written as an embed stays words, as on the map');
+  assert.deepEqual(kinds('see ![[Plan]] and `![[p.png]]` \\![[p.png]]').flat().filter((k) => k !== 'text'), [], '…and so do code and an escaped one');
+  for (const t of ['a ![[p.png|10x10]] b', '**a ![[p.png]] b**', 'x ![[a_b__c.png|30]]![[v.mp4]] y', 'w ![[p.png\\|30]]', '\\# ![[p.png]]']) {
+    assert.equal(titleTextOf(titleDocFromText(t).doc), t, `untouched: ${t}`);
+  }
+  // Words typed on a line with a file: the file is written as it was, whatever the words need escaped.
+  const typed = (text: string, at: number, words: string): string => {
+    const state = EditorState.create({ doc: titleDocFromText(text).doc });
+    return titleTextOf(state.apply(state.tr.insertText(words, at)).doc);
+  };
+  assert.equal(typed('a ![[my_file_1.png|10x10]]', 3, 'b '), 'a b ![[my_file_1.png|10x10]]', 'words typed before a file');
+  assert.ok(typed('a ![[my_file_1.png]]', 1, '**x** ').endsWith('![[my_file_1.png]]'), 'signs escaped in the words never reach into the file name');
+  assert.equal(textFromSlice(titleDocFromText('a ![[p.png|10x10]] b').doc.slice(1, 6)), 'a ![[p.png|10x10]] b', 'a copy of the words carries the file');
+
+  // The link field: what is typed in it replaces the file.
+  const at = (text: string, title: boolean, pos: number, value: string, next = true): { state: EditorState; text: string } | null => {
+    const read = title ? titleDocFromText(text) : docFromText(text);
+    const state = EditorState.create({ doc: read.doc });
+    const tr = writeSource(state, pos, value, title, next);
+    if (!tr) return null;
+    const after = state.apply(tr);
+    return { state: after, text: title ? titleTextOf(after.doc) : textOf(after.doc, read.md) };
+  };
+  assert.equal(at('a ![[p.png|10x10]] b', true, 3, '![[p.png|20x20]]')!.text, 'a ![[p.png|20x20]] b', 'a new size');
+  assert.equal(at('a ![[p.png]] b', true, 3, 'none')!.text, 'a none b', 'words in its place');
+  assert.equal(at('a ![[p.png]] b', true, 3, '')!.text, 'a  b', 'nothing takes it away');
+  assert.equal(at('a ![[p.png]] b', true, 3, '![[p.png]] ![[q.png]]')!.text, 'a ![[p.png]] ![[q.png]] b', 'two files, both shown');
+  assert.equal(at('a ![[p.png]] b', true, 3, ' ![[p.png]] ', false), null, 'the same link: nothing changes');
+  assert.equal(at('![[p.png|10x10]]', true, 0, 'words')!.text, 'words', 'a title that was one picture');
+  assert.equal(at('![[p.png|10x10]]', true, 0, '')!.text, '', 'a title emptied');
+  assert.equal(at('one\n![[p.png|10x10]]\ntwo', false, 5, '![[q.png]]')!.text, 'one\n![[q.png]]\ntwo', 'a note line: another file');
+  assert.equal(at('one\n![[p.png]]\ntwo', false, 5, '')!.text, 'one\ntwo', 'a note line taken away');
+  assert.equal(at('one\n![[p.png]]', false, 5, 'see ![[p.png]]')!.text, 'one\nsee ![[p.png]]', 'words around it in a note: the line is words');
+  const entered = at('a ![[p.png]] b', true, 3, '![[p.png]]')!.state;
+  assert.equal(entered.selection.from, 4, 'Enter in the field: the caret goes on after the file');
+  assert.equal(selectedFile(entered), null);
+  const s = EditorState.create({ doc: titleDocFromText('a ![[p.png]]').doc });
+  assert.equal(selectedFile(s.apply(s.tr.setSelection(NodeSelection.create(s.doc, 3)))), 3, 'the selected file');
+}
+{
+  // A pasted picture is not left selected: Enter after a paste is a new line (or ends a title), not its link.
+  for (const title of [false, true]) {
+    const doc = (title ? titleDocFromText : docFromText)('A').doc;
+    const all = EditorState.create({ doc, selection: new AllSelection(doc) });
+    const tr = all.tr.replaceSelection(new Slice((title ? titleDocFromText : docFromText)('![[p.png|10x10]]').doc.content, 0, 0));
+    assert.equal(selectedFile(all.apply(pastAttachment(tr))), null, `the caret is after the pasted picture (${title ? 'title' : 'note'})`);
+  }
 }

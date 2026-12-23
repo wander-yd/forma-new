@@ -132,6 +132,7 @@ export class CapturePanel extends Modal {
   onClose(): void {
     if (this.closed) return; // closed already
     this.closed = true;
+    this.editor?.settle();
     const text = this.editor?.text ?? '';
     const tags = this.picked();
     if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags });
@@ -345,6 +346,7 @@ export class CapturePanel extends Modal {
 
   /** Saves; [next] keeps the panel open (and the branch) for another one. */
   private async save(next: boolean): Promise<void> {
+    this.editor?.settle();
     let text = this.editor?.text ?? '';
     let tags = this.picked();
     // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).

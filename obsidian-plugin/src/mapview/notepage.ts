@@ -517,6 +517,7 @@ export class NotePage {
     const t = this.typer, id = this.noteId;
     if (!t || !this.sheet) return;
     this.typer = null;
+    t.editor.settle();
     const text = t.editor.text;
     const picked = picksOf(t.editor);
     const doc = this.sheet.ownerDocument;

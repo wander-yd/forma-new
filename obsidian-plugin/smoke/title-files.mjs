@@ -109,4 +109,102 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     same([await m(() => map.editing()), await m(() => map.vaultLinks())], [TITLE, []], 'phone: a double tap types in the title, and opens nothing');
     await page.close();
   });
+
+  // Refactor step 5: while a title or a note is typed in, its pictures and files stay shown; a selected one and Enter (a
+  // phone: its button) shows the ![[...]] under it.
+  const typed = async (phone) => {
+    const { page, m } = await open(phone);
+    const settle = () => page.waitForTimeout(450);
+    await m((png) => { map.vaultPut('Attachments/shot.png', png); map.vaultPut('Attachments/paper.pdf', new Array(3072).fill(1)); }, [...makePng(200, 100, [80, 140, 200])]);
+    await m(() => map.graft('a', { id: 'shots', title: 'see ![[shot.png|200x100]] and ![[paper.pdf]]' }));
+    await m(() => map.select([])); await m(() => map.lookAt('A', 1)); await settle();
+    const title = () => m(() => map.topicOf('shots').title);
+    /** The editor's words, and where its picture, card, link field and button are on screen (null when not there). */
+    const shown = () => m(() => {
+      const ed = document.querySelector('.fn-editor');
+      if (!ed) return null;
+      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, bottom: r.bottom }; };
+      return { words: ed.textContent, img: box(ed.querySelector('img.fn-img')), card: box(ed.querySelector('.fn-card')), field: ed.querySelector('.fn-source')?.value ?? null, fieldBox: box(ed.querySelector('.fn-source')), button: box(ed.querySelector('.fn-source-open')), textBox: !!document.querySelector('textarea') };
+    });
+    return { page, m, settle, title, shown };
+  };
+
+  await part('pictures and files stay shown while typing (desktop)', async () => {
+    const { page, m, settle, title, shown } = await typed(false);
+    const edit = async () => { await m(() => { map.select([map.topicOf('shots').title]); map.focus(); }); await page.keyboard.press('F2'); await settle(); };
+    const start = await title();
+    await edit();
+    let e = await shown();
+    ok(e && e.img && e.img.w > 150 && e.card && !e.words.includes('![['), `the title is typed in with its picture and its PDF shown (${JSON.stringify(e)})`);
+    await page.keyboard.press('Escape'); await settle();
+
+    await edit();
+    e = await shown();
+    await page.mouse.click(e.img.x, e.img.y); await settle();
+    await page.keyboard.press('Enter'); await settle();
+    e = await shown();
+    same(e.field, '![[shot.png|200x100]]', 'Enter on the selected picture shows its link');
+    ok(e.img && e.fieldBox.top >= e.img.bottom - 2, `…under the picture, which stays (${JSON.stringify([e.img, e.fieldBox])})`);
+    for (let i = 0; i < '200x100]]'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('100x50]]');
+    await page.keyboard.press('Enter'); await settle();
+    e = await shown();
+    ok(e && e.field === null && Math.abs(e.img.w - 100) < 3, `Enter in the field writes it, and the title stays open (${JSON.stringify(e)})`);
+    await page.keyboard.press('Enter'); await settle();
+    same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'the next Enter ends the title, with the new size');
+
+    // Escape leaves the field and then the title; a click elsewhere keeps what was typed in the field.
+    await edit();
+    e = await shown();
+    await page.mouse.click(e.img.x, e.img.y); await page.keyboard.press('Enter'); await settle();
+    await page.keyboard.type('junk');
+    await page.keyboard.press('Escape'); await settle();
+    e = await shown();
+    ok(e && e.field === null && e.img, `Escape in the field closes only the field (${JSON.stringify(e)})`);
+    await page.keyboard.press('Enter'); await settle();
+    same((await shown())?.field, '![[shot.png|100x50]]', '…and the picture is still selected');
+    for (let i = 0; i < '100x50]]'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('120x60]]');
+    await page.mouse.click(30, 300); await settle();
+    same([await shown(), await title()], [null, start.replace('200x100', '120x60')], 'a click elsewhere keeps what was typed in the field');
+
+    // A note box: the same field under a selected picture.
+    const [id] = await m(() => map.addNotes([{ text: 'Trip\n![[shot.png|200x100]]', x: 600, y: 300 }]));
+    await m(() => map.select([])); await settle();
+    await m((i) => map.look(map.note(i).box.x - 200, map.note(i).box.y - 200, 1), id); await settle();
+    const r = await m((i) => { const b = document.querySelector(`g[data-id="${i}"]`).getBoundingClientRect(); return { left: b.left, top: b.top }; }, id);
+    await page.mouse.dblclick(r.left + 30, r.top + 16); await settle();
+    e = await shown();
+    await page.mouse.click(e.img.x, e.img.y); await page.keyboard.press('Enter'); await settle();
+    same((await shown())?.field, '![[shot.png|200x100]]', 'Enter on a picture of a note box shows its link');
+    for (let i = 0; i < '200x100]]'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('150x75]]');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); await settle();
+    same(await m((i) => map.noteTextOf(i), id), 'Trip\n![[shot.png|150x75]]', '…and the note keeps the change');
+    await page.close();
+  });
+
+  await part('pictures and files stay shown while typing (phone)', async () => {
+    const { page, m, settle, title, shown } = await typed(true);
+    const start = await title();
+    await m(() => { map.select([map.topicOf('shots').title]); }); await settle();
+    await m(() => map.lookAt(map.topicOf('shots').title, 1)); await settle();
+    const node = await m(() => map.rect(map.topicOf('shots').title));
+    const words = { x: node.left + 40, y: node.top + 10 }; // (clear of the edge that resizes a selected Node)
+    await page.touchscreen.tap(words.x, words.y); await page.waitForTimeout(60); await page.touchscreen.tap(words.x, words.y); await settle();
+    let e = await shown();
+    ok(e && e.img && e.card && !e.words.includes('![[') && !e.textBox, `phone: a title with files is typed in with them shown (${JSON.stringify(e)})`);
+    ok(await m(() => !!document.querySelector('[data-typing]')?.offsetParent), 'phone: B, I and link are on the typing bar');
+    await page.touchscreen.tap(e.img.x, e.img.y); await settle();
+    e = await shown();
+    ok(e?.button && e.button.h >= 43 && e.button.w >= 43, `phone: a selected picture has a button for its link (${JSON.stringify(e?.button)})`);
+    await page.touchscreen.tap(e.button.x, e.button.y); await settle();
+    e = await shown();
+    same(e?.field, '![[shot.png|200x100]]', 'phone: the button shows the link');
+    ok(e.img, '…and the picture stays');
+    await m(() => { const f = document.querySelector('.fn-source'); f.value = '![[shot.png|100x50]]'; });
+    await page.locator('[aria-label="Done"]:visible').first().tap(); await settle();
+    same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'phone: Done keeps what was typed in the field');
+    await page.close();
+  });
 }

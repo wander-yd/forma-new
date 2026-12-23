@@ -14,13 +14,34 @@ import { DEPTH_PX, toDom } from '../htree';
 import { cardOnError } from '../../attach/draw';
 import { embedNode } from '../../attach/markup';
 import type { Pictures } from '../../attach/shown';
-import { blockOf } from './convert';
+import { embedOf, embedText } from './convert';
 import { WIDTH_MAX } from '../tablesize';
 import { resizedPicture } from './pictures';
 import { markResize } from './sizes';
 import { dragResize } from '../../ui/resize-drag';
 
 type Kind = 'right' | 'corner';
+
+/** What the editor does with the link field of an attachment (selected, then Enter or "Show link"). */
+export interface SourceHost {
+  /** A finger types here: a selected attachment has a "Show link" button, as a phone has no handy Enter. */
+  button: boolean;
+  /** The field opened or closed. */
+  opened(view: EmbedView | null): void;
+  /** The field closed with [value] typed for the attachment at [pos]. [next]: the caret goes on after it (Enter). */
+  typed(pos: number, value: string, next: boolean): void;
+  /** The focus went from the field to somewhere outside the editor. */
+  left(to: globalThis.Node | null): void;
+}
+
+/** The view of each attachment on screen, so a key can reach the selected one. */
+const views = new WeakMap<globalThis.Node, EmbedView>();
+
+/** The view of the attachment at [pos], if one is drawn there. */
+export function embedViewAt(view: EditorView, pos: number): EmbedView | null {
+  const dom = view.nodeDOM(pos);
+  return dom ? views.get(dom) ?? null : null;
+}
 
 export class EmbedView implements NodeView {
   dom: HTMLElement;
@@ -29,15 +50,21 @@ export class EmbedView implements NodeView {
   private cancel: (() => void) | null = null;
   /** When a finger last pressed a handle: the mouse events a phone sends after a tap are not a new press. */
   private touchedAt = -1e9;
+  /** The link field, while it is open; its button, while the attachment is selected on a phone. */
+  private field: HTMLInputElement | null = null;
+  private button: HTMLButtonElement | null = null;
 
-  constructor(private node: Node, private view: EditorView, private getPos: () => number | undefined, private pics: Pictures | undefined) {
+  constructor(private node: Node, private view: EditorView, private getPos: () => number | undefined, private pics: Pictures | undefined, private source?: SourceHost) {
     this.dom = this.draw(node);
+    views.set(this.dom, this);
   }
 
   /** [live]: the element that stays on screen (its pictures get the error card); false for one only read for its size. */
   private draw(node: Node, live = true): HTMLElement {
-    const b = blockOf(node);
-    const el = toDom(embedNode(b as Extract<typeof b, { type: 'embed' }>, this.pics), this.view.dom.ownerDocument) as HTMLElement;
+    const inline = node.isInline;
+    const el = toDom(embedNode({ ...embedOf(node), depth: inline ? 0 : node.attrs.depth as number }, this.pics), this.view.dom.ownerDocument) as HTMLElement;
+    // Among a title's words it stands on a row of its own, as on the map.
+    if (inline) el.classList.add('fn-title-file');
     el.contentEditable = 'false';
     for (const img of Array.from(el.querySelectorAll('img'))) {
       img.draggable = false; // a picture dragged out would arrive as a new file
@@ -54,6 +81,7 @@ export class EmbedView implements NodeView {
     if (node.type !== this.node.type) return false;
     if (node.attrs.width === this.node.attrs.width && node.attrs.height === this.node.attrs.height && node.attrs.target === this.node.attrs.target
       && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth) { this.node = node; return true; }
+    if (this.field) return false; // the file changed under an open field: it is drawn anew
     const next = this.draw(node, false);
     const img = this.dom.querySelector('img'), nextImg = next.querySelector('img');
     if (!img || !nextImg || node.attrs.target !== this.node.attrs.target || node.attrs.alias !== this.node.attrs.alias) return false;
@@ -66,6 +94,7 @@ export class EmbedView implements NodeView {
 
   selectNode(): void {
     this.dom.classList.add('ProseMirror-selectednode');
+    if (this.source?.button) this.addButton();
     const img = this.dom.querySelector('img.fn-img');
     if (!img || this.handles.length) return;
     for (const kind of ['right', 'corner'] as Kind[]) {
@@ -96,8 +125,73 @@ export class EmbedView implements NodeView {
 
   deselectNode(): void {
     this.dom.classList.remove('ProseMirror-selectednode');
+    this.button?.remove();
+    this.button = null;
     for (const h of this.handles) h.remove();
     this.handles = [];
+  }
+
+  /** Opens the field with the attachment's ![[...]] under it: the picture stays in view. */
+  showSource(): void {
+    if (!this.source) return;
+    if (this.field) { this.field.focus(); return; }
+    const doc = this.dom.ownerDocument;
+    const field = doc.createElement('input');
+    field.type = 'text';
+    field.className = this.source.button ? 'fn-source fn-source-touch' : 'fn-source';
+    field.spellcheck = false;
+    field.setAttribute('aria-label', 'Link of the attachment');
+    field.value = embedText(this.node);
+    field.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // the map and the editor have no use for what is typed here
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); this.closeSource(true, true); }
+      else if (e.key === 'Escape') { e.preventDefault(); this.closeSource(false, true); }
+      else if (e.key === 'Tab') e.preventDefault();
+    });
+    field.addEventListener('blur', (e) => {
+      if (this.field !== field) return; // closed by a key already
+      const to = e.relatedTarget as globalThis.Node | null;
+      this.closeSource(true, false);
+      this.source?.left(to);
+    });
+    this.field = field;
+    this.button?.remove();
+    this.button = null;
+    this.dom.appendChild(field);
+    this.source.opened(this);
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+
+  /**
+   * Closes the field, if it is open. [keep]: what was typed is written. [back]: the editor takes the keys again, with
+   * the caret after the attachment when something was entered (Enter).
+   */
+  closeSource(keep: boolean, back: boolean): void {
+    const field = this.field;
+    if (!field) return;
+    this.field = null;
+    const pos = this.getPos(), value = field.value;
+    this.source?.opened(null);
+    if (back) this.view.focus(); // before the field goes: a focused element that is removed may report a blur
+    field.remove();
+    if (keep && pos !== undefined) this.source?.typed(pos, value, back);
+  }
+
+  private addButton(): void {
+    if (this.button || this.field) return;
+    const b = this.dom.ownerDocument.createElement('button');
+    b.type = 'button';
+    b.className = 'fn-source-open';
+    b.textContent = 'Show link';
+    // The press must not move the editor's selection; the act is on release (WebKit gives no click after a held pointerdown).
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    b.addEventListener('pointerup', (e) => { e.preventDefault(); e.stopPropagation(); this.showSource(); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); this.showSource(); } });
+    this.button = b;
+    this.dom.appendChild(b);
   }
 
   /** The handles sit on the picture's edges (the line itself is as wide as the note). */
@@ -121,7 +215,7 @@ export class EmbedView implements NodeView {
     // Screen px to the note's own px: the editor is zoomed with the map.
     const zoom = img.getBoundingClientRect().width / (img.offsetWidth || 1) || 1;
     // No wider than the note: the note's box grows with the picture (as it does for a table), up to the same limit.
-    const max = WIDTH_MAX - (before.depth as number) * DEPTH_PX;
+    const max = WIDTH_MAX - ((before.depth as number | undefined) ?? 0) * DEPTH_PX;
     let last = { w: start.w, h: start.h };
     // Nothing joins this drag in the undo history: close what came before.
     view.dispatch(closeHistory(view.state.tr));
@@ -159,11 +253,16 @@ export class EmbedView implements NodeView {
 
   destroy(): void {
     this.cancel?.();
+    if (this.field) {
+      this.field = null;
+      this.source?.opened(null);
+    }
   }
 
-  /** The handles' own events are theirs, not the editor's. */
+  /** The handles' own events are theirs, not the editor's; so are those of the link field and its button. */
   stopEvent(e: Event): boolean {
-    return this.handles.includes(e.target as HTMLElement);
+    const t = e.target as HTMLElement;
+    return this.handles.includes(t) || t === this.field || t === this.button;
   }
 
   ignoreMutation(_m: ViewMutationRecord): boolean { return true; }
