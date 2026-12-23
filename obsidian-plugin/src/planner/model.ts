@@ -4,6 +4,8 @@
 // Setting a Quarter's colour clears its hours' own colours, so the whole block takes it; activities stay.
 // A Quarter Checkpoint holds the Quarter's deliverable and whether it is done; it never changes any hour.
 
+import { weekday } from '../core/days';
+
 export const CATEGORIES = ['sleep', 'personal', 'routine', 'work', 'relax'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -62,8 +64,7 @@ export function parseWeekdays(raw: unknown, templates: NamedTemplate[]): Weekday
 
 /** Weekday (0 = Sunday) of a YYYY-MM-DD date. */
 export function weekdayOf(date: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d, 12).getDay();
+  return (weekday(date) + 1) % 7;
 }
 
 /** The template a day uses: its own choice if that template still exists, else its weekday's. */

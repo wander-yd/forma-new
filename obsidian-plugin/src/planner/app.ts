@@ -7,7 +7,8 @@
 // Every edit is saved at once to `planner/YYYY-MM-DD.json`; a Night face also edits the next day's file (hours 24–29).
 
 import { Day, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, swapSlots, SlotKind, brushHours, clearRange, emptyDay, joinDays, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
-import { PlannerStore, dateKey, shiftDate } from './store';
+import { addDays, dayOf } from '../core/days';
+import { PlannerStore } from './store';
 import { DaywheelPlatform } from './platform';
 import { ringFace } from './circle';
 import { colourOf } from './colours';
@@ -60,7 +61,7 @@ export class DaywheelApp {
   private store: PlannerStore;
   /** Undone by close(): listeners, timers, keyboard hooks. */
   private cleanups: (() => unknown)[] = [];
-  private date = dateKey(new Date());
+  private date = dayOf();
   private day: Day = emptyDay(this.date);
   /** The day's file could not be read: show it, but never overwrite it. */
   private corrupt = false;
@@ -134,7 +135,7 @@ export class DaywheelApp {
 
   /** ••• → Copy: the Today field and the checkpoints of the Quarters on the face (a Night's run past midnight), plus tomorrow's Today field, to the clipboard. */
   private async copyText(): Promise<void> {
-    const next = splitDays(this.day, shiftDate(this.date, 1))[1];
+    const next = splitDays(this.day, addDays(this.date, 1))[1];
     try {
       await navigator.clipboard.writeText(checkpointText(this.day, faceQuarterStarts(this.clock), next.note));
       this.platform.notice('Copied');
@@ -158,8 +159,8 @@ export class DaywheelApp {
     this.platform.icon(this.todayBtn, 'calendar-check');
     // blur after a click so a later Enter (e.g. from an editor) cannot press the button again
     const nav = (b: HTMLElement, f: () => void) => { b.onclick = () => { b.blur(); f(); }; };
-    nav(prev, () => void this.go(shiftDate(this.date, -1)));
-    nav(next, () => void this.go(shiftDate(this.date, 1)));
+    nav(prev, () => void this.go(addDays(this.date, -1)));
+    nav(next, () => void this.go(addDays(this.date, 1)));
     nav(this.todayBtn, () => void this.go(this.today().date));
     this.tools = bar.createDiv({ cls: 'pl-tools' });
     this.undoBtn = bar.createEl('button', { cls: 'clickable-icon pl-undo', attr: { 'aria-label': 'Undo' } });
@@ -298,7 +299,7 @@ export class DaywheelApp {
     const seq = ++this.loadSeq;
     this.flush(); // text typed but not yet saved: saved (and checked) against the version it was typed on, before reading again
     // the next day too: a Night ring runs past midnight into it (hours 24–29)
-    const nextDate = shiftDate(date, 1);
+    const nextDate = addDays(date, 1);
     const [{ day, corrupt, text }, next] = await Promise.all([this.store.load(date), this.store.load(nextDate)]);
     if (seq !== this.loadSeq) return; // a newer navigation won
     if (date !== this.date) { this.sel = null; this.renderDock(); }
@@ -317,7 +318,7 @@ export class DaywheelApp {
   /** The planner day and hour now: with Sun/Night the day starts at 06:00 (before that it is yesterday's night). */
   private today(): { date: string; hour: number } {
     const n = planNow(this.host.plannerSplit, new Date());
-    return { date: dateKey(n.day), hour: n.hour };
+    return { date: dayOf(n.day), hour: n.hour };
   }
 
   /** Which hours the face shows: rings and split as saved; on one ring, the half picked by hand, else the one holding now. */
@@ -341,7 +342,7 @@ export class DaywheelApp {
   /** Template entries for the face: this day's 8 Quarters, then the next day's 8 (hours 24–47). */
   private template(): Template {
     const { plannerTemplates: ts, plannerWeekdays: wd } = this.host;
-    const next = shiftDate(this.date, 1);
+    const next = addDays(this.date, 1);
     return [...templateOf(ts, wd, this.date, this.tplPreview === null ? this.day.template : this.tplPreview || undefined).quarters, ...templateOf(ts, wd, next, this.day.nextTemplate).quarters];
   }
 
@@ -702,7 +703,7 @@ export class DaywheelApp {
   /** Show `d` (today joined with the next day), save whichever of the two days changed, and record it for undo. */
   private async apply(d: Day, record = true): Promise<void> {
     if (d.date !== this.date) return; // navigated away meanwhile
-    const nextDate = shiftDate(this.date, 1);
+    const nextDate = addDays(this.date, 1);
     const before = splitDays(this.day, nextDate);
     const after = splitDays(d, nextDate);
     const changed = changedDays(before, after);
@@ -744,7 +745,7 @@ export class DaywheelApp {
 
   private async travel(dir: 'undo' | 'redo'): Promise<void> {
     this.flush(); // text typed but not yet saved becomes its own step first
-    const out = this.history.get(this.date)?.travel(dir, splitDays(this.day, shiftDate(this.date, 1)));
+    const out = this.history.get(this.date)?.travel(dir, splitDays(this.day, addDays(this.date, 1)));
     if (!out) return;
     await this.apply(joinDays(out[0], out[1]), false);
     this.renderDock();

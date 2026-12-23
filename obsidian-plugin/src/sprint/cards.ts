@@ -3,6 +3,7 @@
 // so dragging a card to another column is the same edit as on a board. Sprint is its own module: this reads the tree and
 // writes nothing.
 
+import { WEEKDAYS, monthShort, weekday } from '../core/days';
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
 import { isNoteAt, noteOf, noteText } from '../note';
 import { plainOneLine } from '../note/words';
@@ -412,16 +413,13 @@ export function candidates(sheet: RawSheet, id: string, filter: CandidateFilter)
 
 // ------------------------------------------------------------------ the header
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** "Mon 14 – Sun 20 Dec": the Sprint's days. The month is said once when both ends share it, and the year only across years. */
 export function rangeText(s: Pick<Sprint, 'start' | 'end'>): string {
   const [a, b] = [s.start, s.end].map((d) => {
     const [y, m, day] = d.split('-').map(Number);
-    return { y, m: m - 1, day, dow: DAYS[new Date(Date.UTC(y, m - 1, day)).getUTCDay()] };
+    return { y, m, day, dow: WEEKDAYS[weekday(d)] };
   });
   const sameYear = a.y === b.y;
-  const first = `${a.dow} ${a.day}${a.m === b.m && sameYear ? '' : ` ${MONTHS[a.m]}`}${sameYear ? '' : ` ${a.y}`}`;
-  return `${first} – ${b.dow} ${b.day} ${MONTHS[b.m]}${sameYear ? '' : ` ${b.y}`}`;
+  const first = `${a.dow} ${a.day}${a.m === b.m && sameYear ? '' : ` ${monthShort(a.m)}`}${sameYear ? '' : ` ${a.y}`}`;
+  return `${first} – ${b.dow} ${b.day} ${monthShort(b.m)}${sameYear ? '' : ` ${b.y}`}`;
 }

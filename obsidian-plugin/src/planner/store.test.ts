@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { emptyDay, setRange, setQuarter } from './model';
-import { Files, PlannerStore, dayPath, dateKey, shiftDate, serializeDay } from './store';
+import { Files, PlannerStore, dayPath, serializeDay } from './store';
 
 class FakeFiles implements Files {
   data = new Map<string, string>();
@@ -16,9 +16,6 @@ class FakeFiles implements Files {
 (async () => {
   assert.equal(dayPath('planner/', '2026-12-04'), 'planner/2026-12-04.json');
   assert.throws(() => dayPath('planner', '2026-12-4'));
-  assert.equal(dateKey(new Date(2026, 0, 5)), '2026-01-05');
-  assert.equal(shiftDate('2026-12-31', 1), '2027-01-01');
-  assert.equal(shiftDate('2026-03-01', -1), '2026-02-28');
 
   const f = new FakeFiles();
   const s = new PlannerStore(f);
