@@ -3,6 +3,7 @@
 // so dragging a card to another column is the same edit as on a board. Sprint is its own module: this reads the tree and
 // writes nothing.
 
+import { WEEKDAYS, monthShort, weekday } from '../core/days';
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
 import { isNoteAt, noteOf, noteText } from '../note';
 import { plainOneLine } from '../note/words';
@@ -10,7 +11,7 @@ import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, 
 import { type Display, splitDone } from '../board/display';
 import { type Priority, priorityOf } from '../board/priority';
 import { type Sprint, openSprints, pinMap, sprintOf } from './model';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 import { tagsOf } from '../tags';
@@ -73,7 +74,7 @@ interface Visit { topic: RawTopic; above: RawTopic[]; order: number }
 function visits(root: RawTopic): Visit[] {
   const out: Visit[] = [];
   const walk = (t: RawTopic, above: RawTopic[]): void => {
-    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return;
+    if (isReference(t) || isViewBox(t) || hasFileKey(t)) return;
     out.push({ topic: t, above, order: out.length });
     for (const c of attached(t)) walk(c, [...above, t]);
   };
@@ -111,7 +112,7 @@ function titleOf(t: RawTopic): { title: string; written?: string } {
  * with its own. A task with none listed has the tick, even when it has hidden ones: its status is then set by hand.
  */
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
-  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
+  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isViewBox(c)).map((c) => {
     const subs = subsOf(root, c);
     return { id: c.id, ...titleOf(c), status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
   });
@@ -211,7 +212,7 @@ export function sprintLayout(sheet: RawSheet, id: string, laneIds: readonly stri
     const columns: SprintColumns = { backlog: [], wip: [], done: [] };
     const above = [...(aboveOf.get(v.card.topic) ?? []), v.card.topic];
     for (const t of attached(v.card.topic)) {
-      if (!isTaskChild(t) || taskOf(t).hidden || isNoteAt(root, t.id) || isSprintBox(t)) continue;
+      if (!isTaskChild(t) || taskOf(t).hidden || isNoteAt(root, t.id) || isViewBox(t)) continue;
       // A task planned for another Sprint is a card of that one's box, not of this lane's row.
       const pin = sprintOf(t);
       if (pin !== null && pin !== id) continue;
@@ -412,16 +413,13 @@ export function candidates(sheet: RawSheet, id: string, filter: CandidateFilter)
 
 // ------------------------------------------------------------------ the header
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** "Mon 14 – Sun 20 Dec": the Sprint's days. The month is said once when both ends share it, and the year only across years. */
 export function rangeText(s: Pick<Sprint, 'start' | 'end'>): string {
   const [a, b] = [s.start, s.end].map((d) => {
     const [y, m, day] = d.split('-').map(Number);
-    return { y, m: m - 1, day, dow: DAYS[new Date(Date.UTC(y, m - 1, day)).getUTCDay()] };
+    return { y, m, day, dow: WEEKDAYS[weekday(d)] };
   });
   const sameYear = a.y === b.y;
-  const first = `${a.dow} ${a.day}${a.m === b.m && sameYear ? '' : ` ${MONTHS[a.m]}`}${sameYear ? '' : ` ${a.y}`}`;
-  return `${first} – ${b.dow} ${b.day} ${MONTHS[b.m]}${sameYear ? '' : ` ${b.y}`}`;
+  const first = `${a.dow} ${a.day}${a.m === b.m && sameYear ? '' : ` ${monthShort(a.m)}`}${sameYear ? '' : ` ${a.y}`}`;
+  return `${first} – ${b.dow} ${b.day} ${monthShort(b.m)}${sameYear ? '' : ` ${b.y}`}`;
 }

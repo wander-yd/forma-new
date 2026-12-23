@@ -6,7 +6,7 @@
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { type Status, isReference, setTaskStatus } from '../board/model';
 import { takesStatus } from '../viewmenu';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { openSprints, setSprint, sprintOf } from './model';
 
@@ -34,7 +34,7 @@ export function canDropOnSprint(sheet: RawSheet, ids: string[], sprint: string):
   walk(root);
   return ids.every((id) => {
     const f = found.get(id);
-    return !!f && f.t !== root && !isReference(f.t) && !isSprintBox(f.t) && !hasFileKey(f.t)
+    return !!f && f.t !== root && !isReference(f.t) && !isViewBox(f.t) && !hasFileKey(f.t)
       && !f.above.some((a) => isReference(a) || sprintOf(a) === sprint || wanted.has(a.id));
   });
 }

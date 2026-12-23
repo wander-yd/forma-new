@@ -67,7 +67,8 @@ function outlineLines(topics: RawTopic[], depth: number, whole: boolean, out: Ou
     const pad = '\t'.repeat(depth);
     const { title, note } = whole ? lead(t) : { title: oneLine(t.title), note: noteOf(t) };
     out.push({ gap: [], line: `${pad}${marker(depth, i + 1)} ${title}`, id: t.id });
-    if (note) for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : `${pad}\t${n.trim()}` });
+    // ([whole]: a note or a title's other lines keep their own indents, so a nested list stays nested.)
+    if (note) for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : `${pad}\t${whole ? n.trimEnd() : n.trim()}` });
     outlineLines(attached(t), depth + 1, whole, out);
   });
 }

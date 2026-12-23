@@ -1463,6 +1463,13 @@ const map = {
   /** Shows only the branch of Node [id] (null: all), as the branch tabs do. */
   showBranch(id: string | null): void { (sc.setFocus as (id: string | null) => void).call(sc, id); },
   /** Does a Sprint box say it draws Node [id] as a card (what the keys, menus and editing go by)? */
+  /** Node [frame] draws the branch of Node [source] as a board beside it, as a view box will (docs/design/add-view.md; V2 has no menu for it). */
+  viewBoard(frame: string, source: string): void {
+    const boards = kinds.localBoards as { viewOf: (t: { id: string }) => string | null };
+    const was = boards.viewOf;
+    boards.viewOf = (t) => (t.id === frame ? source : was(t));
+    (sc.render as () => void)();
+  },
   sprintShows: (id: string): boolean => (kinds.sprintBoxes as { shows(id: string): boolean }).shows(id),
   /** The Nodes of the Sprint boxes drawn, in the order of their Sprints. */
   sprintBoxIds: (): string[] => (kinds.sprintBoxes as { ids: string[] }).ids,

@@ -5,7 +5,7 @@
 // is only ever added, and a Forma that does not know it keeps it when it saves (xmind.ts keeps unknown fields).
 
 import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { doorOf } from '../doorkey';
 
@@ -228,7 +228,7 @@ export function underReference(root: RawTopic, id: string, index?: TopicIndex): 
 
 /** Can [t] be turned into an in-place board? Not reference material, not anything under it, not a Sprint box: those are no tasks. */
 export function canBeBoard(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
+  return !!t && !isReference(t) && !isViewBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /** The badge the map draws on a topic: null for Backlog, so a map nobody tagged looks exactly as before. */
@@ -264,11 +264,8 @@ export function badgeMap(root: RawTopic, hung?: HungOf): Map<string, Badge> {
   return out;
 }
 
-/** Today as YYYY-MM-DD in local time (a person's day, not UTC's). */
-export function today(d: Date = new Date()): string {
-  const p = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+/** Today, the day a task that is Done now was done. */
+export { dayOf as today } from '../core/days';
 
 /**
  * Sets a topic's own status. Done records the day it was entered (kept if already Done); leaving Done clears

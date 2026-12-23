@@ -35,11 +35,12 @@ export interface PhoneBoardHooks {
 /** The width of a board on a phone, in map px: a phone's width at 100%, so one card is one row. */
 export const PHONE_BOARD_WIDTH = 360;
 
-export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePreference, display: Display, hooks: PhoneBoardHooks): HTMLElement {
+/** The list that shows Node [scope], drawn for Node [frame] (itself, for a board in place: board/frame.ts). */
+export function buildPhoneBoard(doc: Document, frame: string, scope: RawTopic, state: PhonePreference, display: Display, hooks: PhoneBoardHooks): HTMLElement {
   const data = objectBoard(scope, scope.id, display.grouping, display.subtasks)!;
   const root = doc.createElement('div');
   root.className = 'fkp-board';
-  root.dataset.localBoard = scope.id;
+  root.dataset.localBoard = frame;
   root.style.width = PHONE_BOARD_WIDTH + 'px';
   const sections = phoneSections(data, state);
   const head = fk(root, 'phead');

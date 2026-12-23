@@ -1,5 +1,5 @@
 // The one field that makes a floating Node a Sprint box (docs/design/sprint-module.md). Kept apart from box.ts, with
-// no imports from the boards, so the task rules (board/model.ts, viewmenu.ts) can leave the box out without a cycle.
+// no imports from the boards, so viewbox.ts (which the task rules ask) can count it without a cycle.
 import type { RawTopic } from './xmind';
 
 /** On a floating Node of the master map: this Node is drawn as the box of one Sprint. */

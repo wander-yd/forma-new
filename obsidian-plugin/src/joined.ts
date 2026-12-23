@@ -14,7 +14,7 @@
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
 import { isLeafTask, isReference, manualOf, rolledStatus, setManual, setStatus } from './board/model';
-import { isSprintBox } from './sprintboxkey';
+import { isViewBox } from './viewbox';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
 import { isCentre } from './centre';
@@ -144,7 +144,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
       for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     }
-    const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    const goes = follow && !isReference(t) && !isViewBox(t) && !hasFileKey(t);
     const hung = goes ? hang(t) : null;
     // Its own children first (they live here), then what the door's file hangs under it.
     const own = { attached: [] as RawTopic[], detached: [] as RawTopic[] };
@@ -252,7 +252,7 @@ export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string,
   const met = new Set<string>();
   const walk = (t: RawTopic, follow: boolean): void => {
     met.add(t.id);
-    const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    const goes = follow && !isReference(t) && !isViewBox(t) && !hasFileKey(t);
     // The door's file is taken before what is under the door here, in the order joinDoors takes it.
     const kids = goes ? hang(t) : null;
     for (const c of attached(t)) walk(c, goes);

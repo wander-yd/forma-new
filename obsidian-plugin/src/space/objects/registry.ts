@@ -187,9 +187,17 @@ export class SpaceObjects {
     return null;
   }
 
-  /** [ids] without the Nodes that are never cut, copied, duplicated, pasted into or moved with others (a Sprint box). */
+  /**
+   * Is Node [id] drawn as a box now (a Sprint box), so that it is never cut, copied, duplicated, pasted into or moved with
+   * others, and takes no child or sibling? (What a Node is, drawn or not: viewbox.ts.)
+   */
+  staysOut(id: string): boolean {
+    return this.kinds.some((k) => k.staysOut?.(id) ?? false);
+  }
+
+  /** [ids] without the Nodes that stay out ([staysOut]). */
   leaveOut(ids: string[]): string[] {
-    return ids.filter((id) => !this.kinds.some((k) => k.staysOut?.(id) ?? false));
+    return ids.filter((id) => !this.staysOut(id));
   }
 
   /** What key [key] does while Node [id] is selected: the first kind that draws [id] inside answers; undefined: none. */

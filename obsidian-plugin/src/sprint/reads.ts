@@ -12,7 +12,7 @@
 
 import { type RawSheet, type RawTopic, attached, detachedOf } from '../xmind';
 import { isReference } from '../board/model';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { keptOf } from '../note/keep';
 import { SPRINTS_KEY, sprintOf } from './model';
@@ -33,7 +33,7 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
   // [area]: the place of the main branch the Node is in (its colour), -1 for a floating one; [open]: the Sprints a Node above is pinned to (it is that card's).
   const walk = (t: RawTopic, area: number, floating: boolean, open: ReadonlySet<string>): void => {
     // The same Nodes the box walks (cards.ts visits): Reference material, Sprint boxes and pictures are not drawn.
-    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return;
+    if (isReference(t) || isViewBox(t) || hasFileKey(t)) return;
     const pin = sprintOf(t);
     let inner = open;
     const at = (id: string): string[] | undefined => (open.has(id) ? undefined : parts.get(id));

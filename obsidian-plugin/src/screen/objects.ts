@@ -45,6 +45,7 @@ export class ScreenObjects {
     desktop: !this.s.shell.platform.isPhone,
     corner: id => { const b = this.s.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
     pin: (id, x, y) => this.pinCorner(id, x, y),
+    onDrawing: at => this.s.svg.contains(at),
     world: (x, y) => { const r = this.s.svg.getBoundingClientRect(); return this.s.viewport.toWorld({ x: x - r.left, y: y - r.top }); },
     sides: () => {
       const root = this.s.host.doc?.sheets[0].rootTopic;
@@ -68,7 +69,7 @@ export class ScreenObjects {
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
-    openCard: id => this.s.menus.ofBoardCard(id),
+    openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
     cardMenu: ids => cardMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
     kept: () => this.s.notes.keptLook(),
     keptWrong: () => this.s.drawSoon(),
