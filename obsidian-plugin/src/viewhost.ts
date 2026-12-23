@@ -545,7 +545,7 @@ export class ViewHost implements StoreView {
       const t = findTopic(root, id);
       if (!t) return null;
       setNoteText(t, text);
-      applyPicked(root, t, picked); // "@waiting" typed in the note tags the whole note box
+      applyPicked(root, t, picked); // "#waiting" typed in the note tags the whole note box
       return id;
     }, false, true);
   }
@@ -564,7 +564,7 @@ export class ViewHost implements StoreView {
   }
 
   /**
-   * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("@waiting", "!1") when it takes
+   * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("#waiting", "!1") when it takes
    * them: one undo step.
    */
   setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {

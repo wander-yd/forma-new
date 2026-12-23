@@ -230,7 +230,7 @@ export class XmindView extends FileView {
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   speedReport(): string { return this.screen.speedReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }
-  captureHere(text: string, branchId: string | null): { capture: MapCapture; path: string } | null { return this.screen.captureHere(text, branchId); }
+  captureHere(text: string, branchId: string | null, tags: string[] = []): { capture: MapCapture; path: string } | null { return this.screen.captureHere(text, branchId, tags); }
   uncaptureHere(c: MapCapture): boolean { return this.screen.uncaptureHere(c); }
   showTopic(id: string): boolean { return this.screen.showTopic(id); }
 }

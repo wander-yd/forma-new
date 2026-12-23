@@ -25,14 +25,12 @@ const uses = [{ key: 'waiting', name: 'Waiting', count: 3 }, { key: 'work', name
   assert.deepEqual(tokenOf('！１'), { kind: 'priority', not: false, text: '1', start: 0 });
   assert.deepEqual(tokenOf('－＃a'), { kind: 'tag', not: true, text: 'a', start: 0 });
   // text, not a token
-  // "@" picks a tag too (I3): one habit everywhere a tag is typed.
-  assert.deepEqual(tokenOf('@wa'), { kind: 'tag', not: false, text: 'wa', start: 0 });
-  assert.deepEqual(tokenOf('report @wa'), { kind: 'tag', not: false, text: 'wa', start: 7 });
-  assert.deepEqual(tokenOf('@'), { kind: 'tag', not: false, text: '', start: 0 });
-  assert.deepEqual(tokenOf('-@wa'), { kind: 'tag', not: true, text: 'wa', start: 0 });
-  assert.deepEqual(tokenOf('＠等回复'), { kind: 'tag', not: false, text: '等回复', start: 0 }, 'the full-width sign');
-  assert.equal(tokenOf('me@mail.com'), null, 'an address is text');
-  assert.equal(tokenOf('@wa '), null, 'a space ends it');
+  // "@" is plain text: "#" is the one sign for a tag.
+  assert.equal(tokenOf('@wa'), null);
+  assert.equal(tokenOf('report ＠wa'), null);
+  assert.deepEqual(tokenOf('-#wa'), { kind: 'tag', not: true, text: 'wa', start: 0 });
+  assert.deepEqual(tokenOf('＃等回复'), { kind: 'tag', not: false, text: '等回复', start: 0 }, 'the full-width sign');
+  assert.equal(tokenOf('#wa '), null, 'a space ends it');
   assert.equal(tokenOf('#wa '), null, 'a space ends it');
   assert.equal(tokenOf('C#'), null, 'a # inside a word is text');
   assert.equal(tokenOf('wi'), null);
