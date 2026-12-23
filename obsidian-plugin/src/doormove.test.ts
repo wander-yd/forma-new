@@ -156,6 +156,41 @@ console.log('ok - out and back gives the same map');
   bringIn(here, 'ra', file.sheets[0]);
   assert.deepEqual((here.relationships as { id: string }[]).map((r) => r.id), ['in']);
 }
+{
+  // Both have a note (with pictures in them): the file goes to the trash, so its note must not be dropped with it.
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  const file = fileWith(readMap(newForma()), 'RA', takeBranches(sheet, 'ra')!);
+  file.sheets[0].rootTopic.notes = { plain: { content: 'from the file\n![[scan.png]]\n![[talk.mp4]]' } };
+  ra[DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+  assert.equal(bringIn(sheet, 'ra', file.sheets[0]), true);
+  assert.equal((ra.notes as { plain: { content: string } }).plain.content, 'my RA note\n\nfrom the file\n![[scan.png]]\n![[talk.mp4]]');
+}
+{
+  // The same note on both sides is not written twice.
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  const file = fileWith(readMap(newForma()), 'RA', takeBranches(sheet, 'ra')!);
+  file.sheets[0].rootTopic.notes = { plain: { content: 'my RA note' } };
+  ra[DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+  bringIn(sheet, 'ra', file.sheets[0]);
+  assert.equal((ra.notes as { plain: { content: string } }).plain.content, 'my RA note');
+}
+{
+  // The same note but for line ends and space at the end is the same note; a rich-only note of the Node's is not lost.
+  const bring = (own: unknown, theirs: string): unknown => {
+    const sheet = academic();
+    const ra = findTopic(sheet.rootTopic, 'ra')!;
+    const file = fileWith(readMap(newForma()), 'RA', takeBranches(sheet, 'ra')!);
+    ra.notes = own as RawTopic['notes'];
+    file.sheets[0].rootTopic.notes = { plain: { content: theirs } };
+    ra[DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+    bringIn(sheet, 'ra', file.sheets[0]);
+    return ra.notes;
+  };
+  assert.deepEqual(bring({ plain: { content: 'a\nb' } }, 'a\r\nb\n'), { plain: { content: 'a\nb' } });
+  assert.deepEqual(bring({ realHTML: { content: '<p>mine</p>' } }, 'x'), { realHTML: { content: '<p>mine</p>' }, plain: { content: 'x' } });
+}
 console.log('ok - bringing back what grew in the file');
 
 // A door made to a file that exists: the Node's branches go to the end of that file; an undo takes them out by id.
