@@ -97,14 +97,14 @@ function loadFrame(src: string): Promise<Frame | null> {
     const video = document.createElement('video');
     let size: Size | null = null;
     const finish = (frame: Frame | null): void => {
-      clearTimeout(late);
+      window.clearTimeout(late);
       video.onloadedmetadata = video.onseeked = video.onloadeddata = video.onerror = null;
       video.removeAttribute('src');
       video.load();
       done(frame);
     };
     // Some webviews give the size but no picture until a press: the video is then drawn dark, in its own shape.
-    const late = setTimeout(() => finish(size && { size, url: null, late: true }), 8000);
+    const late = window.setTimeout(() => finish(size && { size, url: null, late: true }), 8000);
     let seeked = false;
     const draw = (): void => {
       if (!size || !seeked || video.readyState < 2) return;
