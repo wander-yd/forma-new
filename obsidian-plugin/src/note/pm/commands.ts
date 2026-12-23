@@ -519,8 +519,13 @@ export const markRules: InputRule[] = [
 export const linkRule = new InputRule(TYPED_LINK, (state, match, start, end) => {
   const from = start + match[1].length, target = match[2].trim();
   if (target === '' || state.doc.resolve(from).parent.type.spec.code || state.doc.rangeHasMark(from, end, marks.code)) return null;
+  // Code being typed (its closing backtick is not there yet) keeps its brackets.
+  const before = state.doc.textBetween(state.doc.resolve(from).start(), from, undefined, '\ufffc');
+  if ((before.match(/`/g) ?? []).length % 2 === 1) return null;
   const words = match[3]?.trim() || target;
-  return state.tr.replaceWith(from, end, schema.text(words, [marks.link.create({ href: wikiHref(target) })])).removeStoredMark(marks.link);
+  // Bold that was on goes on after the link (the link itself takes no other mark, wikiPlain).
+  const on = (state.storedMarks ?? state.doc.resolve(end).marks()).filter((m) => m.type !== marks.link);
+  return state.tr.replaceWith(from, end, schema.text(words, [marks.link.create({ href: wikiHref(target) })])).setStoredMarks(on);
 });
 
 /** What typing turns into formatting. [lines] false (a Node's title): only the words' marks and links, no lists or headings. */

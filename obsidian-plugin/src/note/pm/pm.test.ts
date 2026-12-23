@@ -649,6 +649,12 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   assert.equal(typed('**b**', false), '**b**', 'marks are still typed in a title');
   assert.equal(typed('[[RA]]', false), '[[RA]]', 'a link typed by hand in a title is a link, not words with escaped brackets');
   assert.equal(typed('Ask [[RA]] on Friday', false), 'Ask [[RA]] on Friday', '…also in a sentence, and what follows is no link');
+  assert.equal(typed('`[[RA]]`', false), '`[[RA]]`', '…not inside backticks: code keeps its brackets');
+  {
+    const doc = titleDocFromText('').doc, s0 = EditorState.create({ doc, selection: TextSelection.atEnd(doc), plugins: [typingRules(false)] });
+    const bold = s0.apply(s0.tr.setStoredMarks([schema.marks.bold.create()]));
+    assert.equal(titleTextOf(type({ state: bold, md: { blocks: [], source: '' } }, 'Ask [[RA]] now').state.doc), '**Ask** [[RA]] **now**', 'bold goes on after a link');
+  }
   assert.equal(typed('[[RA|The lab]]', false), '[[RA|The lab]]', '…with its own words');
   assert.equal(typedDoc('Ask [[RA]] now', false).textContent, 'Ask RA now', '…shown as its words');
   assert.ok(!typedDoc('![[p.png]]', false).rangeHasMark(0, 9, schema.marks.link), 'a picture\'s line is no link');

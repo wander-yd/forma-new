@@ -410,6 +410,10 @@ asyncTests.push((async () => {
   for (const [what, p] of links) { const was = await p; assert.equal(doorOf(was), null, `stays a link: ${what}`); assert.ok(was.title!.includes('[['), `its words stay: ${what}`); }
   const again = await type('[[RA]]', 'Child Node', {}, (t) => { typedIn = t.id; });
   assert.equal(doorOf(again), null, 'not under the typing');
+  typedIn = null;
+  doors.lookMap(); // the map is drawn again when the typing ends
+  await doors.idle();
+  assert.ok(doorOf(again), 'once the typing ended with the link as it was');
   console.log('ok - a new Node that is one link to a Forma file is a door');
 })());
 

@@ -118,11 +118,15 @@ export class Doors {
    * yet (just made, pasted, back by an undo) has its file read in a moment.
    */
   lookMap(): ReadonlyMap<string, DoorLook> {
+    const w = this.waiting;
+    if (w && this.d.typedIn() !== w.id) { this.waiting = null; void this.queue(() => this.linkToDoor(w.id, w.title)); }
     if (!this.refreshing && this.d.path() !== '') {
       for (const id of this.d.drawnDoors()) if (!this.looks.has(id)) { void this.refresh(); break; }
     }
     return this.looks;
   }
+  /** A new link-only Node that was typed in again before its file was read: made a door when the typing ends (the map is drawn then). */
+  private waiting: { id: string; title: string } | null = null;
   /** A read is going on (the doors drawn meanwhile wait for it, or for one more read after it). */
   private refreshing = false;
   private again = false;
@@ -144,6 +148,7 @@ export class Doors {
   loaded(path: string): void {
     const p = this.pending;
     this.pending = null;
+    this.waiting = null;
     if (p && p.path === path) this.came = p.came;
     else if (path !== this.loadedPath) this.came = []; // the same file again (a reload after an outside change) keeps it
     if (path !== this.loadedPath) { this.looks = new Map(); this.way = []; }
@@ -381,8 +386,9 @@ export class Doors {
     if (!peek || (link.id !== null && link.id !== peek.id)) return;
     // The words the link box writes for the file's central Node: they are not the user's own.
     const boxWords = link.id === null ? undefined : (await this.d.index().places(path))?.find((x) => x.id === peek.id)?.title;
-    // Typed in again, or another file opened, while the file was read.
-    if (this.d.path() !== here || this.d.doc() !== doc || this.d.typedIn() === id) return;
+    // Another file was opened while the file was read; or the Node is typed in again: looked at when that ends (lookMap).
+    if (this.d.path() !== here || this.d.doc() !== doc) return;
+    if (this.d.typedIn() === id) { this.waiting = { id, title }; return; }
     const seen = doorTitle(peek, path);
     const made = this.d.change(() => {
       const root = doc.sheets[0].rootTopic;
