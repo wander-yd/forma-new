@@ -3,7 +3,7 @@
 // same dot, Progress, Manual and Reference pieces. Draws from the tree and calls back; it changes nothing itself.
 import { type RawTopic, attached } from '../xmind';
 import { noteOf } from '../note';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import type { Card } from '../board/projection';
 import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/display';
 import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
@@ -86,7 +86,7 @@ export function referenceLines(ctx: CardContext, parent: HTMLElement, t: RawTopi
   toggle.setAttribute('aria-expanded', String(open));
   if (!open) return;
   const outline = (into: HTMLElement, n: RawTopic): void => {
-    const item = fk(into, 'refitem', n.title || 'Untitled');
+    const item = fk(into, 'refitem', plainTitle(n.title ?? '') || 'Untitled');
     const kids = attached(n);
     if (!kids.length) return;
     const sub = fk(item, 'reflist');

@@ -5,7 +5,7 @@
 
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
 import { isNoteAt, noteOf, noteText } from '../note';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
 import { type Priority, priorityOf } from '../board/priority';
@@ -277,7 +277,7 @@ export function sprintRows(sheet: RawSheet, id: string): SprintRow[] {
     let row = rows.get(card.areaId);
     if (!row) {
       const area = card.areaId ? areas.find((a) => a.id === card.areaId) : undefined;
-      row = { areaId: card.areaId, title: area ? area.title || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
+      row = { areaId: card.areaId, title: area ? plainTitle(area.title ?? '') || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
       rows.set(card.areaId, row);
     }
     row.columns[card.status].push(card);
@@ -323,7 +323,7 @@ export function sprintBoxRows(sheet: RawSheet, id: string, laneIds: readonly str
       let row = areas.get(card.areaId);
       if (!row) {
         const area = card.areaId ? areaList.find((a) => a.id === card.areaId) : undefined;
-        row = { key: card.areaId ?? '~floating', title: area ? area.title || 'Untitled' : 'Other', areaId: card.areaId, area: card.area, columns: { backlog: [], wip: [], done: [] } };
+        row = { key: card.areaId ?? '~floating', title: area ? plainTitle(area.title ?? '') || 'Untitled' : 'Other', areaId: card.areaId, area: card.area, columns: { backlog: [], wip: [], done: [] } };
         areas.set(card.areaId, row);
       }
       row.columns[card.status].push(card);
@@ -348,7 +348,7 @@ export const NO_FILTER: CandidateFilter = { priorities: [], area: null, notDone:
 
 /** The main branches (Reference left out), for the area picker. */
 export function areaChoices(sheet: RawSheet): { id: string; title: string }[] {
-  return areasOf(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: a.title || 'Untitled' }));
+  return areasOf(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: plainTitle(a.title ?? '') || 'Untitled' }));
 }
 
 /** [filter] with priority [p] turned on or off. */

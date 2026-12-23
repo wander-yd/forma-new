@@ -6,10 +6,9 @@
 // typed on the door is never written over until the file's title changes again). Only calculates.
 
 import { RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { plainTitle } from './note/wikilink';
+import { plainTitle } from './note/words';
 import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
-import { inlineText, readInline } from './note/markdown';
 import { DEFAULT_ROOT } from './store/filename';
 import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
 
@@ -50,7 +49,7 @@ export interface DoorPeek {
 
 /** The first line of a title as plain words: no marks, no link syntax ("**Grant**" is "Grant"). */
 export function plainLine(title: string): string {
-  return inlineText(readInline(plainTitle(title).split('\n')[0])).trim();
+  return plainTitle(title).split('\n')[0].trim();
 }
 
 /** The words a Node or a note box shows in a list ('' for none). */

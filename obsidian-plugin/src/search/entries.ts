@@ -4,8 +4,7 @@
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isNoteBox, noteOf, noteText } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
-import { plainText, readMarkdown } from '../note/markdown';
-import { plainTitle } from '../note/wikilink';
+import { plainNote, plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
 import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
@@ -39,11 +38,6 @@ export interface EntryAt extends SearchEntry {
 
 const SEP = ' › ';
 
-/** A text's words, one line per block, without Markdown symbols (list numbers and bullets stay, table cells split by tabs). */
-export function wordsOfText(markdown: string): string {
-  return markdown.trim() === '' ? '' : plainText(readMarkdown(markdown));
-}
-
 /**
  * Every note box and node of the sheet [root] in the order they are drawn. A node with no title, no note and no tag is left
  * out (nothing to find). Folded branches are read too: a jump opens them.
@@ -58,7 +52,7 @@ export function entriesAt(root: RawTopic): EntryAt[] {
   const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean, depth: number): void => {
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
-    const text = note ? wordsOfText(noteText(t)) : wordsOfText(noteOf(t));
+    const text = note ? plainNote(noteText(t)) : plainNote(noteOf(t));
     const tags = tagsOf(t);
     const name = note ? linkTitle(t) : words;
     // A Node with tags but no title and no note is named by its tags ("#a #b"): that is what a row shows for it. It adds nothing to the trail below.

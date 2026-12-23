@@ -374,19 +374,19 @@ export function writeMarkdown(doc: MdDoc, opts: { fresh?: boolean } = {}): strin
 }
 
 /** A note's text without any formatting symbols: list numbers and bullets stay, table cells split by tabs. */
-export function plainText(doc: MdDoc): string {
+export function plainText(doc: MdDoc, words: (runs: Run[]) => string = inlineText): string {
   const nums = numberItems(doc.blocks);
   return doc.blocks.map((b, i) => {
     switch (b.type) {
       case 'blank': return '';
-      case 'paragraph': return '\t'.repeat(b.depth) + inlineText(b.content);
-      case 'heading': return inlineText(b.content);
+      case 'paragraph': return '\t'.repeat(b.depth) + words(b.content);
+      case 'heading': return words(b.content);
       case 'item': {
         const head = ORDERED.has(b.style) ? `${markFor(nums[i] ?? 1, b.style)}. ` : '- ';
         const box = b.checked === undefined ? '' : b.checked ? '[x] ' : '[ ] ';
-        return '\t'.repeat(b.depth) + head + box + inlineText(b.content);
+        return '\t'.repeat(b.depth) + head + box + words(b.content);
       }
-      case 'table': return b.rows.map((r) => r.map((c) => inlineText(c).replace(/\n/g, ' ')).join('\t')).join('\n');
+      case 'table': return b.rows.map((r) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t')).join('\n');
       case 'code': return b.text;
       case 'embed': return '\t'.repeat(b.depth) + (b.alias ?? baseName(b.target));
     }

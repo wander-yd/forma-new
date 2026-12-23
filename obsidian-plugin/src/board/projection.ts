@@ -1,5 +1,6 @@
 // Read-only projections. Cards point at the original topics, including their nested tasks.
 import { type RawTopic, attached, findTopic } from '../xmind';
+import { plainTitle } from '../note/words';
 import { type Status, STATUSES, taskOf, rolledStatus, isLeafTask, isLane, isReference, manualOf } from './model';
 
 /** [parent] is the title of the Node a subtask card sits under (Subtasks: Cards); none for a card of its row. */
@@ -7,6 +8,9 @@ export interface Card { topic: RawTopic; path: string; rank: string; parent?: st
 export type Columns = Record<Status, Card[]>;
 export interface Lane { area: RawTopic; columns: Columns }
 export interface ObjectBoard { scope: RawTopic; direct: Columns; lanes: Lane[] }
+
+/** A Node's words as one step of a card's path ('' for none). */
+const named = (t: RawTopic): string => plainTitle(t.title ?? '').replace(/\n/g, ' ');
 
 // Both boards use the same per-row ordering and visibility rules. [descend]: a card's own tasks are cards too, at
 // every level, in the tree order right after it (Subtasks: Cards).
@@ -17,7 +21,7 @@ export function projectColumns(topics: RawTopic[], leavesOnly: boolean, descend 
     // Reference material is neither a card nor a lane, and so is nothing under it.
     if (isReference(t)) return;
     if (leavesOnly && !isLeafTask(t)) {
-      const next = [path, t.title].filter(Boolean).join(' › ');
+      const next = [path, named(t)].filter(Boolean).join(' › ');
       for (const child of attached(t)) visit(child, next);
       return;
     }
@@ -28,7 +32,7 @@ export function projectColumns(topics: RawTopic[], leavesOnly: boolean, descend 
     columns[rolledStatus(t)].push({ topic: t, path, ...(parent !== undefined ? { parent } : {}),
       rank: typeof rank === 'string' && /^[0-9A-Za-z]*[1-9A-Za-z]$/.test(rank) ? rank : fallback });
     if (descend) {
-      const name = t.title || 'Untitled';
+      const name = named(t) || 'Untitled';
       const next = path ? path + ' › ' + name : name;
       for (const child of attached(t)) visit(child, next, name);
     }

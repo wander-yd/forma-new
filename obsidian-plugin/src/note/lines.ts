@@ -2,11 +2,12 @@
 // and giving a line an id. Plain data only. Design 2026-12-15, docs/design/internal-links.md "Second step".
 
 import type { RawTopic } from '../xmind';
-import { Block, inlineText, readMarkdown, writeMarkdown } from './markdown';
+import { Block, readMarkdown, writeMarkdown } from './markdown';
 import { isNoteBox, noteText } from './model';
 import { srcOf } from './source';
 import { newLineId } from './syntax/lineid';
 import { linkText } from './wikilink';
+import { runWords } from './words';
 
 /** The note boxes of a file: floating topics at the top of the map (a note box has no place anywhere else). */
 export function noteBoxes(root: RawTopic): RawTopic[] {
@@ -16,8 +17,8 @@ export function noteBoxes(root: RawTopic): RawTopic[] {
 /** The words a line has, none for a blank line or a picture or file. */
 export function wordsOf(b: Block): string {
   switch (b.type) {
-    case 'paragraph': case 'heading': case 'item': return inlineText(b.content).trim();
-    case 'table': return b.rows.flat().map((cell) => inlineText(cell).trim()).find((c) => c !== '') ?? '';
+    case 'paragraph': case 'heading': case 'item': return runWords(b.content).trim();
+    case 'table': return b.rows.flat().map((cell) => runWords(cell).trim()).find((c) => c !== '') ?? '';
     case 'code': return b.text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
     default: return '';
   }
