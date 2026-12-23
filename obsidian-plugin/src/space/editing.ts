@@ -30,7 +30,7 @@ import { addTag, tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import type { Priority } from '../board/priority';
-import { TitleTokens } from './titletokens';
+import { TitleLinks, TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
 import { ensureNoteStyles } from '../note/css';
 import { wikiOf } from '../note/wikilink';
@@ -574,6 +574,7 @@ export class Editing {
     };
     // Each change re-lays out the map with the typed text, then re-places the editor.
     let tokens: TitleTokens | null = null;
+    let linking: TitleLinks | null = null;
     const update = (): void => {
       if (this.editingPreview?.id !== box.id) return;
       this.editingPreview.text = input.value;
@@ -592,7 +593,10 @@ export class Editing {
       this.view.revealSoon('caret');
     };
     // A title has nothing to indent, but Tab must not leave the box (and picks what the list offers).
-    const indent = (back: boolean): void => { if (!back) tokens?.pickCurrent(); };
+    const indent = (back: boolean): void => {
+      if (back) return;
+      if (linking?.open) linking.pickCurrent(); else tokens?.pickCurrent();
+    };
     input.addEventListener('input', () => {
       update();
       this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
@@ -646,7 +650,19 @@ export class Editing {
         above: this.view.mobile(),
       }, listeners.signal);
     }
-    const placeAll = tokens ? () => { place(); tokens?.place(); } : place;
+    // "[[" lists the places to link to. Not in a page's title: it is the file's name.
+    const links = this.view.links;
+    if (!box.page && links) {
+      linking = new TitleLinks(input, {
+        parent: container,
+        source: () => links,
+        self: box.id,
+        changed: () => { update(); this.view.revealSoon('caret'); },
+        caret: () => this.caret(),
+        above: this.view.mobile(),
+      }, listeners.signal);
+    }
+    const placeAll = tokens || linking ? () => { place(); tokens?.place(); linking?.place(); } : place;
     this.placeEditor = placeAll;
     update();
     // preventScroll: otherwise the browser scrolls the whole view to the
@@ -671,6 +687,7 @@ export class Editing {
       const text = box.page ? input.value.replace(/\s*\n\s*/g, ' ') : input.value;
       const picked = tokens?.any ? { tags: [...tokens.picks.tags], priority: tokens.picks.priority } : undefined;
       tokens?.destroy();
+      linking?.destroy();
       if (this.handoffInput !== input) {
         input.remove();
         // Give the keys back to the map (Tab / Enter after typing a title).
@@ -688,7 +705,7 @@ export class Editing {
     // Scope (enterKey); Shift+Enter also inserts a line break.
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
-      if (tokens?.key(e)) { e.stopPropagation(); return; } // the list or a pick takes it back
+      if (linking?.key(e) || tokens?.key(e)) { e.stopPropagation(); return; } // a list, or a pick takes it back
       if (e.key === 'Tab') {
         e.preventDefault();
         e.stopPropagation(); // before other plugins' Tab hotkeys
@@ -788,6 +805,7 @@ export class Editing {
       openLink: (href, newTab) => this.view.openLink(href, newTab, this.editingPreview?.id),
       ownFile: () => this.view.ownFile(),
       links: this.view.links,
+      suggest: { parent: container, above: this.view.mobile(), self: box.id },
       left: () => finish(true),
       // A note keeps what was typed; a Node's plain title drops it, as the text box did (a table keeps it, A1).
       escape: () => finish(!title),
@@ -840,7 +858,7 @@ export class Editing {
       const inset = this.view.topInset();
       if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
       editor.selectionBar.place(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
-      editor.tokens?.place();
+      editor.placeLists();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
       const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;
       Object.assign(wrap.style, {

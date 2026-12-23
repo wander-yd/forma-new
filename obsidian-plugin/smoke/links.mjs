@@ -336,4 +336,135 @@ export async function linkChecks({ part, open, ok, same }) {
     same(await m(() => map.selectedIds()), ['jp2'], 'phone: the note is selected');
     await page.close();
   });
+
+  // "[[" typed anywhere text is typed lists the places to link to; Enter, Tab or a click puts the link there.
+  const rows = (m) => m(() => [...document.querySelectorAll('.forma-linklist .forma-inline-row')].map((r) => { const b = r.getBoundingClientRect(); return { row: r.dataset.row, on: r.classList.contains('is-selected'), x: b.left + b.width / 2, y: b.top + b.height / 2, h: Math.round(b.height) }; }));
+  const names = (m) => rows(m).then((all) => all.map((r) => r.row));
+  const onScreen = (m) => m(() => { const r = document.querySelector('.forma-linklist').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+  const world = async (m) => {
+    await m(() => map.putForma('Trips/Japan.forma', [{ id: 'jp1', title: 'Hotels' }]));
+    return m(() => map.addNotes([{ text: 'Target note\nbody line', x: 900, y: 500 }]));
+  };
+
+  await part('link list (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const [tid] = await world(m);
+    await settle(page);
+    const a = await at('A1');
+    await page.mouse.dblclick(a.x, a.y); await settle(page);
+    await page.keyboard.type('see [[Targ'); await settle(page);
+    same(await names(m), ['Target note'], 'typing [[Targ in a title lists the note, once');
+    ok(await onScreen(m), 'the list is on screen');
+    await page.keyboard.press('Escape'); await settle(page);
+    same(await names(m), [], 'Esc closes the list…');
+    ok((await m(() => map.editing())) !== null, '…and keeps the title open');
+    await page.keyboard.type('e'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await m(() => map.editing()), 'see [[#^' + tid + '|Target note]]', 'Enter picks: the link is in the title');
+    ok((await m(() => map.editing())) !== null, 'the title is still open');
+    same(await page.locator('.fn-editor a.fn-wiki').allTextContents(), ['Target note'], 'it shows as a link');
+    await page.keyboard.press('Control+z'); await settle(page);
+    same(await m(() => map.editing()), 'see [[Targe', 'one Ctrl+Z brings the typed words back');
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await settle(page);
+
+    // Another file's Node: the arrows move, Tab picks, the link names the file. A Chinese keyboard's 【【 counts.
+    const b = await at('A1');
+    await page.mouse.dblclick(b.x, b.y); await settle(page);
+    await page.keyboard.type('【【hote'); await settle(page);
+    same(await names(m), ['Hotels'], '【【 opens the list, with the other file\'s Node');
+    await page.keyboard.press('Tab'); await settle(page);
+    same(await m(() => map.editing()), '[[Trips/Japan.forma#^jp1|Hotels]]', 'Tab picks: the link names its file');
+    await page.keyboard.press('Escape'); await settle(page);
+
+    // A note box, and a click on a row; the arrows move the marked row.
+    const n = await at('note:Shopping');
+    await page.mouse.click(n.x, n.y); await settle(page);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' [['); await settle(page);
+    const first = await rows(m);
+    ok(first.length > 1 && first[0].on, `[[ alone lists places of this file (${first.map((r) => r.row)})`);
+    await page.keyboard.press('ArrowDown');
+    ok((await rows(m))[1].on, '↓ marks the next row');
+    await page.keyboard.type('targ'); await settle(page);
+    const hit = (await rows(m))[0];
+    await page.mouse.click(hit.x, hit.y); await settle(page);
+    ok((await m(() => map.editing())).includes(`[[#^${tid}|Target note]]`), 'a click picks');
+    ok(await m(() => map.noteEditorOpen()), 'the note stays open');
+    // A paste opens no list.
+    await m(() => map.pasteText(' [[Targ')); await settle(page);
+    same(await names(m), [], 'pasted words open no list');
+    await page.keyboard.press('Escape'); await settle(page);
+
+    // A card of a board.
+    await m(() => {
+      map.addFloating([{ id: 'project', title: 'Research Project', position: { x: 1800, y: 1000 }, children: { attached: [{ id: 'read', title: 'Read papers' }] } }]);
+      map.look(1200, 600, 1);
+    });
+    const p = await at('Research Project');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
+    await settle(page);
+    await page.locator('[data-task="read"]').dblclick(); await settle(page);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' [[Read'); await settle(page);
+    same(await names(m), [], 'a card is not offered to itself');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('Hote'); await settle(page);
+    same(await names(m), ['Hotels'], 'the list opens in a card');
+    ok(await onScreen(m), '…on screen');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await m(() => map.editing()), 'Read papers [[Trips/Japan.forma#^jp1|Hotels]]', 'and Enter puts the link in the card');
+    await page.close();
+  });
+
+  await part('link list (phone)', async () => {
+    const { page, m, at } = await open(true);
+    await world(m);
+    await settle(page);
+    const tap = async (r) => { await page.touchscreen.tap(r.x, r.y); await settle(page); };
+    await tap(await at('A1'));
+    await m((l) => map.clickButton(l), 'Edit'); await page.waitForTimeout(50); await settle(page);
+    await page.keyboard.type('See [[Targ'); await settle(page);
+    const found = await rows(m);
+    same(found.map((r) => r.row), ['Target note'], 'phone: [[Targ in a title lists the note');
+    ok(found.every((r) => r.h >= 44), `phone: rows are at least 44 px tall (${found.map((r) => r.h)})`);
+    ok(await onScreen(m), 'phone: the list is on screen');
+    await tap(found[0]);
+    ok(/^See \[\[#\^[^|]+\|Target note\]\]$/.test(await m(() => map.editing())), 'phone: a tap puts the link in the title');
+    await page.keyboard.press('Enter'); await settle(page);
+
+    // The note page: Escape closes the list first, not the typing.
+    await m(() => map.look(880, 420, 0.7)); await settle(page);
+    const note = 'note:Target note';
+    await tap(await at(note)); await tap(await at(note));
+    await tap(await m(() => map.pagePoint('.fn-p', 0, 'body line')));
+    await page.keyboard.type(' [[Targ x'); await settle(page);
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await page.keyboard.type('s'); await settle(page);
+    same(await names(m), [], 'note page: a word nothing has lists nothing');
+    await page.keyboard.press('Backspace'); await settle(page);
+    ok((await names(m)).length === 0 || (await onScreen(m)), 'note page: the list is on screen');
+    await page.keyboard.type(' [[Hote'); await settle(page);
+    same(await names(m), ['Hotels'], 'note page: [[ lists places');
+    await page.keyboard.press('Escape'); await settle(page);
+    same(await names(m), [], 'note page: Escape closes the list');
+    ok((await m(() => map.editing())) !== null, 'note page: …and the typing goes on');
+    await page.keyboard.press('Escape'); await settle(page);
+    await tap(await m(() => map.pagePoint('.fn-page-x', 0)));
+
+    // Quick capture: every place names its file; nothing typed lists the master map's first places.
+    await m(() => map.openCapture()); await settle(page);
+    await page.keyboard.type('Ask [['); await settle(page);
+    ok((await names(m)).includes('Central'), 'capture: [[ lists the master map\'s places');
+    await page.keyboard.type('Hote'); await settle(page);
+    const hits = await rows(m);
+    same(hits.map((r) => r.row), ['Hotels'], 'capture: and other files\' places');
+    await tap(hits[0]);
+    same((await m(() => map.capturePanel())).text, 'Ask Hotels', 'capture: the link is in the text');
+    same(await page.locator('.forma-capture a.fn-wiki').getAttribute('data-href'), 'wiki:Trips/Japan.forma#^jp1', 'capture: …to the Node, by its file');
+    // Ctrl+Enter, not a tap on Save: WebKit gives the panel's buttons no click (WEBKIT_KNOWN, 'quick capture (phone)').
+    await page.keyboard.press('Control+Enter'); await settle(page);
+    ok((await m(() => map.current())).includes('Ask [[Trips/Japan.forma#^jp1|Hotels]]'), 'capture: saved as a link');
+    await page.close();
+  });
 }

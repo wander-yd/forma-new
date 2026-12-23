@@ -42,6 +42,7 @@ import { fileKind } from '../attach/embed';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
 import { NoteTokens, type NoteTokenSurface } from './pm/tokens';
+import { NoteLinks } from './pm/links';
 
 export interface NoteEditorHost {
   /**
@@ -53,6 +54,11 @@ export interface NoteEditorHost {
   openLink(href: string, newTab?: boolean): void;
   /** Where a link can lead to: the search of the Ctrl+K box and the name of an address. */
   links?: LinkSource;
+  /**
+   * "[[" typed in the text lists the places of [links] to link to: the element the list hangs in, above the caret on
+   * a phone. [self]: the Node typed in, which is not offered. Not given: no list.
+   */
+  suggest?: { parent: HTMLElement; above: boolean; self?: string };
   /** The open file's path: a link copied with Copy link, pasted into this file, drops the file's name (so it survives a rename). */
   ownFile?(): string | null;
   /**
@@ -220,6 +226,8 @@ export class NoteEditor {
   private readonly keymap: Record<string, Command>;
   /** The words "#tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
+  /** The list that "[[" opens, when the host takes it. */
+  private readonly linking: NoteLinks | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
   constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
@@ -253,6 +261,7 @@ export class NoteEditor {
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
         this.tokens?.after(tr); // after the map was laid out again: the list hangs at the caret as it is now
+        this.linking?.after(tr);
       },
       handleKeyDown: (_, e) => this.key(e),
       handleDOMEvents: {
@@ -301,6 +310,7 @@ export class NoteEditor {
       clipboardSerializer: copySerializer,
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
+    this.linking = host.suggest && host.links ? new NoteLinks(this.view, { ...host.suggest, source: () => this.host.links }) : null;
     this.tableBar = new TableBar(this.view);
     this.selectionBar = new SelectionBar(this.view, !host.touch, undefined, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
@@ -521,6 +531,8 @@ export class NoteEditor {
    */
   key(e: KeyboardEvent): boolean {
     if (e === this.lastKey) return true;
+    // The list after "[[" has its keys first: Enter and Tab pick, Escape closes it.
+    if (this.linking && !e.isComposing && this.linking.key(e)) { this.lastKey = e; return true; }
     // The tag list (or a pick just made) has the key first: Enter and Tab pick, Escape closes the list, Backspace takes a pick back.
     if (this.tokens && !e.isComposing && this.tokens.key(e)) { this.lastKey = e; return true; }
     if (e.key === 'Escape' && !e.isComposing) {
@@ -589,9 +601,15 @@ export class NoteEditor {
     if (cmd) cmd(this.view.state, this.view.dispatch, this.view);
   }
 
+  /** Is a list open at the caret (tags, a priority, places to link to)? */
+  get listOpen(): boolean { return !!(this.tokens?.open || this.linking?.busy); }
+  hideLists(): void { this.tokens?.hide(); this.linking?.hide(); }
+  /** The map moved: an open list stays at the caret. */
+  placeLists(): void { this.tokens?.place(); this.linking?.place(); }
+
   private blurred(e: FocusEvent): void {
     const to = e.relatedTarget as globalThis.Node | null;
-    if (!(to && this.dom.contains(to))) this.tokens?.hide();
+    if (!(to && this.dom.contains(to))) this.hideLists();
     if (to && (this.dom.contains(to) || this.linkBox?.contains(to))) return;
     // A window losing focus (alt+tab) keeps the editor; it is still the active element when the window comes back.
     if (this.doc.activeElement === this.view.dom) return;
@@ -659,6 +677,7 @@ export class NoteEditor {
     this.closed = true;
     this.watchers.clear();
     this.tokens?.destroy();
+    this.linking?.destroy();
     this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();
