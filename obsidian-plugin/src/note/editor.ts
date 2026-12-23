@@ -321,7 +321,7 @@ export class NoteEditor {
       setLink(t.from, t.to, text.trim())(state, view.dispatch);
       // Pasted on its own (not over words, which stay the link's text): the page's title may take its place.
       const url = t.from === t.to ? loneAddress(text) : null;
-      if (url) announceAddress(view.dom, url, (title) => this.titleLink(url, title));
+      if (url) announceAddress(view.dom, url, (title) => this.titleLink(url, title, t.from));
       return true;
     }
     const wiki = singleWiki(text);
@@ -353,8 +353,8 @@ export class NoteEditor {
     return true;
   }
 
-  /** The links that show only [url] show [title] instead, as an undo step of its own. False: none, or the editor is closed. */
-  private titleLink(url: string, title: string): boolean {
+  /** The link pasted at [where] that shows only [url] shows [title] instead, as an undo step of its own. False: none, or the editor is closed. */
+  private titleLink(url: string, title: string, where: number): boolean {
     if (this.closed) return false;
     const { state } = this.view;
     const found: { from: number; node: Node }[] = [];
@@ -363,7 +363,8 @@ export class NoteEditor {
     });
     if (found.length === 0) return false;
     const tr = closeHistory(state.tr);
-    for (const f of found.reverse()) tr.replaceWith(f.from, f.from + url.length, state.schema.text(title, f.node.marks));
+    const f = found.sort((a, b) => Math.abs(a.from - where) - Math.abs(b.from - where))[0]; // the one just pasted
+    tr.replaceWith(f.from, f.from + url.length, state.schema.text(title, f.node.marks));
     this.view.dispatch(tr);
     this.view.dispatch(closeHistory(this.view.state.tr)); // what is typed next is another step
     return true;

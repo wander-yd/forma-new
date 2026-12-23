@@ -5,7 +5,6 @@
 // The folder is remembered on this device (web/kv.ts). Without a change event for folders (Android has none), the shell looks
 // at the open file's folder every few seconds while the page is shown, and when it comes back to the front.
 
-import type { PageFetch } from '../src/core/platform';
 import { MAP_EXTENSIONS, newForma, newFormaPage, readMap } from '../src/forma';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen, type ScreenShell, type ShownFile } from '../src/mapscreen';
@@ -34,12 +33,6 @@ import { WebVault, webLinks } from './vault';
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
 
-/** A page read by the browser itself: most sites do not allow it (the address then stays as pasted). No cookies go with it. */
-const browserFetch: PageFetch = async (url, method) => {
-  const res = await fetch(url, { method, credentials: 'omit', referrerPolicy: 'no-referrer' });
-  const length = Number(res.headers.get('content-length')) || 0;
-  return { status: res.status, type: res.headers.get('content-type') ?? '', length, bytes: method === 'HEAD' ? new Uint8Array() : new Uint8Array(await res.arrayBuffer()) };
-};
 
 /** How often the open file's folder is looked at while the page is shown (ms). */
 export const POLL_MS = 3000;
@@ -440,7 +433,7 @@ export class WebApp {
     const links = webLinks(vault, (path, anchor) => void this.openFile(path, anchor), (m) => this.notice(m));
     const shell: ScreenShell = {
       index: sharedVaultIndex(vault, files, vault, restAWhile),
-      platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone, fetchPage: browserFetch },
+      platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
       sizes: this.sizes,
       file: () => this.shown,
       menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },

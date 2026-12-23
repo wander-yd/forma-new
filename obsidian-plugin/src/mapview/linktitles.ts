@@ -11,6 +11,9 @@ import { walk } from '../paste';
 import type { RawTopic } from '../xmind';
 import type { MapHost } from './host';
 
+/** How long a title waits for typing to end: an hour of half seconds. */
+const MAX_WAITS = 7200;
+
 export class LinkTitles {
   constructor(private host: MapHost) {
     const el = host.contentEl;
@@ -23,7 +26,8 @@ export class LinkTitles {
       const input = e.target as HTMLTextAreaElement | null;
       if (!input || !input.instanceOf?.(HTMLTextAreaElement)) return;
       const url = loneAddress(e.clipboardData?.getData('text/plain') ?? '');
-      if (url) announceAddress(el, url, (title) => putInBox(input, url, titledLink(title, url)));
+      const where = input.selectionStart;
+      if (url) announceAddress(el, url, (title) => putInBox(input, url, titledLink(title, url), where));
     }, true);
   }
 
@@ -34,19 +38,29 @@ export class LinkTitles {
     const before = this.counts(url); // as it was before this paste is written into the file
     const title = await titleOf(fetch, url);
     // Where it was pasted is still open for typing: the editor changes its own text (and its own Ctrl+Z).
-    if (!title || put?.(title) || !view.doc || view.ownPath !== path) return;
+    if (!title || put?.(title)) return;
+    // Not while the file is being typed in: an open editor would write its old text back over the title, and a note just
+    // made would get into the title's undo step. It waits for the typing to end.
+    for (let i = 0; view.fileTyping && i < MAX_WAITS; i++) await new Promise((ok) => window.setTimeout(ok, 500));
+    if (view.fileTyping || !view.doc || view.ownPath !== path) return;
     const now = this.counts(url);
-    const ids = [...now].filter(([id, n]) => n > (before.get(id) ?? 0)).map(([id]) => id);
+    // As many as were pasted, the last ones: an address that was there before stays as it was.
+    const added = new Map([...now].map(([id, n]) => [id, n - (before.get(id) ?? 0)] as const).filter(([, n]) => n > 0));
+    const ids = [...added.keys()];
     if (ids.length === 0) return;
     const link = titledLink(title, url);
     view.change(() => {
       const root = view.doc!.sheets[0].rootTopic;
       for (const t of walk(root)) {
-        if (!ids.includes(t.id)) continue;
-        if (isNoteAt(root, t.id)) setNoteText(t, titled(noteText(t), url, link));
+        const n = added.get(t.id);
+        if (!n) continue;
+        const text = titled(noteText(t), url, link, n);
+        if (isNoteAt(root, t.id)) setNoteText(t, text);
         else {
-          t.title = titled(t.title ?? '', url, link);
-          if (bareAt(noteOf(t), url).length) setNote(t, titled(noteOf(t), url, link));
+          // A Node: its title and its note apart (the note's copies come last).
+          const inNote = Math.min(n, bareAt(noteOf(t), url).length);
+          if (inNote) setNote(t, titled(noteOf(t), url, link, inNote));
+          if (n > inNote) t.title = titled(t.title ?? '', url, link, n - inNote);
         }
       }
       return ids[0];
@@ -68,9 +82,10 @@ export class LinkTitles {
 }
 
 /** The address in a title's text box becomes [link], where the box is still open and has it. */
-function putInBox(input: HTMLTextAreaElement, url: string, link: string): boolean {
+function putInBox(input: HTMLTextAreaElement, url: string, link: string, where: number): boolean {
   if (!input.isConnected) return false;
-  const at = bareAt(input.value, url)[0];
+  // The one pasted: the nearest to where the paste went in.
+  const at = bareAt(input.value, url).sort((a, b) => Math.abs(a.from - where) - Math.abs(b.from - where))[0];
   if (!at) return false;
   const doc = input.ownerDocument;
   const from = input.selectionStart, to = input.selectionEnd;

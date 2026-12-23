@@ -53,6 +53,17 @@ export async function linkTitleChecks({ part, open, ok, same }) {
     await m(() => map.webRelease()); await settle();
     same(await m((i) => map.noteTextOf(i), id), `Links\n${link}`, 'a note closed before the title came still gets it');
 
+    // Another note opened for typing before the title came: it waits for that to end, and its own undo step stays.
+    await m((u) => map.webPage(u, 'Forma – GitHub', true), url);
+    await m(() => map.select(['A1']));
+    const had = await count(link);
+    await paste();
+    await openNote();
+    await m(() => map.webRelease()); await page.waitForTimeout(1200);
+    same(await count(link), had, 'a title does not come in while a note is being typed in');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(1200);
+    same(await count(link), had + 1, 'it comes when the typing ends');
+
     // Off in the settings: the address stays and the site is not asked.
     await m(() => { map.linkTitles(false); map.select(['A1']); });
     const asked = (await m(() => map.webAsked())).length;

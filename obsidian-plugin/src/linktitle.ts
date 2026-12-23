@@ -115,7 +115,11 @@ export const titledLink = (title: string, url: string): string => writeInline([{
 export function bareAt(text: string, url: string): { from: number; to: number }[] {
   const self = writeInline([{ text: url, href: url }]);
   const out: { from: number; to: number }[] = [];
+  // Code is left as written: a fenced block (to its end, or the text's) and words between backticks.
+  const code = [...text.matchAll(/^[ \t]*(```|~~~)[\s\S]*?(^[ \t]*\1|(?![\s\S]))|(`+)[^\n]*?\3/gm)].map((m) => [m.index, m.index + m[0].length]);
   for (let i = 0; i < text.length;) {
+    const skip = code.find(([a, b]) => i >= a && i < b);
+    if (skip) { i = skip[1]; continue; }
     if (text.startsWith(self, i) && text[i - 1] !== '!') { out.push({ from: i, to: i + self.length }); i += self.length; continue; }
     const before = text[i - 1];
     const starts = before === undefined || /[\s\u0080-\uffff]/.test(before) || (before === '(' && text[i - 2] !== ']');
@@ -126,8 +130,8 @@ export function bareAt(text: string, url: string): { from: number; to: number }[
 }
 
 /** [text] with each place [bareAt] finds made the link [link]. */
-export function titled(text: string, url: string, link: string): string {
+export function titled(text: string, url: string, link: string, last = Infinity): string {
   let out = '', from = 0;
-  for (const at of bareAt(text, url)) { out += text.slice(from, at.from) + link; from = at.to; }
+  for (const at of bareAt(text, url).slice(-last)) { out += text.slice(from, at.from) + link; from = at.to; }
   return out + text.slice(from);
 }

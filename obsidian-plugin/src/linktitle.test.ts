@@ -49,6 +49,10 @@ assert.equal(titled(`- a ${U}, b`, U, '[F](u)'), '- a [F](u), b');
 // A note editor writes a pasted address as [url](url): that is the address too.
 for (const url of [U, 'https://a.com/x_(y)?q=a_b*c']) assert.equal(titled(`x ${titledLink(url, url)} y`, url, 'T'), 'x T y', url);
 
+// Code stays as written; only the last [n] are changed when asked.
+assert.equal(titled(`\`\`\`\ncurl ${U}\n\`\`\`\nsee \`${U} x\` ${U}`, U, 'T'), `\`\`\`\ncurl ${U}\n\`\`\`\nsee \`${U} x\` T`);
+assert.equal(titled(`${U} ${U}`, U, 'T', 1), `${U} T`);
+
 // Fetching: what is asked, and what comes of each answer.
 const asked: string[] = [];
 const server = (head: WebPage | Error, get: WebPage | Error): PageFetch => async (_url, method) => {

@@ -138,7 +138,7 @@ export class PlannerSettings extends PluginSettingTab {
       .addToggle((t) => t.setValue(p.searchCopy).onChange(async (v) => { await p.saveSearchCopy(v); }));
     new Setting(el).setName('Links').setHeading();
     new Setting(el).setName('Show page titles for pasted links')
-      .setDesc('A web address you paste becomes a link with the page\'s title. For this, Forma connects to that website. Addresses on your own computer or local network are not asked. Ctrl+Z brings the address back.')
+      .setDesc('A web address you paste becomes a link with the page\'s title. For this, Forma connects to that website. An address that names your own computer or local network is not asked. Ctrl+Z brings the address back.')
       .addToggle((t) => t.setValue(p.linkTitles).onChange(async (v) => { await p.saveLinkTitles(v); }));
     new Setting(el).setName('Pages').setHeading();
     new Setting(el).setName('Extra space past the last item')
