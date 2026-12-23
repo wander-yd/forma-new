@@ -39,7 +39,7 @@ const NOTE_PATHS = ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'
 /**
  * The page icon of a card or task whose note is not shown on it (design note-preview.md, NP1b): the same icon as a map Node
  * wears, at the end of the title row. [id] is the Node's id (data-note-icon): resting the mouse on the icon opens the
- * note window (mapscreen.ts reads it); a phone's list shows it as a mark only (its menu has Show note). [cls]: the card's own class.
+ * note window (screen/notewindow.ts reads it); a phone's list shows it as a mark only (its menu has Show note). [cls]: the card's own class.
  */
 export function noteIcon(parent: HTMLElement, id: string, cls: string): HTMLElement {
   const doc = parent.ownerDocument;

@@ -254,7 +254,7 @@ function markPanel(box: Box): void {
   box.hiddenChildren = 0;
 }
 
-/** Does the Node hold a note with something in it (the icon, and the window of mapscreen.ts, both go by this)? */
+/** Does the Node hold a note with something in it (the icon, and the window of screen/notewindow.ts, both go by this)? */
 export function hasNote(t: RawTopic): boolean {
   return noteOf(t).trim() !== '';
 }

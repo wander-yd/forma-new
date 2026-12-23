@@ -31,7 +31,7 @@ export class AttachTool {
       e.preventDefault(); // allow the drop
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     });
-    // Ctrl+V (view key, mapscreen.ts) lets the browser paste when the map has the keyboard: only a paste event shows
+    // Ctrl+V (view key, screen/keys.ts) lets the browser paste when the map has the keyboard: only a paste event shows
     // the files on the clipboard (a video copied in Snipping Tool, a file copied in a file manager).
     el.addEventListener('paste', (e) => this.onPaste(e));
     el.addEventListener('drop', (e) => {

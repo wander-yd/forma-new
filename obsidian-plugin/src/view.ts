@@ -222,11 +222,11 @@ export class XmindView extends FileView {
   fitSelection(): void { this.screen.fitting.selection(); }
   nameTab(): void { this.screen.place.nameTab(); }
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
-  toggleTopBar(): void { this.screen.toggleTopBar(); }
-  toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
+  toggleTopBar(): void { this.screen.bars.toggleTopBar(); }
+  toggleBranchTabs(): void { this.screen.bars.toggleBranchTabs(); }
   toggleHideDone(): void { this.screen.look.toggleHideDone(); }
-  toggleMinimap(): void { this.screen.toggleMinimap(); }
-  pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
+  toggleMinimap(): void { this.screen.bars.toggleMinimap(); }
+  pasteSeparateNotes(): Promise<void> { return this.screen.bars.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.reports.noteSizes(); }
   speedReport(): string { return this.screen.reports.speed(); }
   branchItems(): BranchItem[] | null { return this.screen.filing.branchItems(); }
@@ -287,7 +287,7 @@ export class OutlineView extends ItemView {
 
   /** The space of [view] for the panel; going to a Node also makes the map's tab the active one, so Alt+← and the map's keys work at once. */
   private sourceOf(view: XmindView): OutlineSource {
-    const own = view.screen.outline;
+    const own = view.screen.outline.source;
     return {
       ...own,
       go: (id) => {

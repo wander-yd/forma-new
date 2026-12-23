@@ -8,7 +8,7 @@ import type { ScreenParts } from './parts';
 
 /** The view put somewhere on purpose: Recentre, Fit whole map, Fit selection, and the keys that zoom about the centre. */
 export class ScreenFitting {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'cancelReveal' | 'host' | 'mapSpace' | 'render' | 'topCover' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'cancelReveal' | 'host' | 'mapSpace' | 'render' | 'viewport'>) {}
 
   /**
    * Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts).
@@ -22,7 +22,7 @@ export class ScreenFitting {
     const title = pageTitleOf(this.s.boxes);
     if (title) {
       if (!view.w || !view.h) return;
-      this.s.viewport.jumpTo(topPan(title, view, this.s.topCover));
+      this.s.viewport.jumpTo(topPan(title, view, this.s.bars.topCover));
       this.s.render();
     } else if (this.s.viewport.recentre(centreRect(this.s.boxes), view)) this.s.render();
   }

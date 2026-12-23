@@ -135,7 +135,7 @@ export function isTextKey(c: KeyCombo, mac: boolean): boolean {
   return shape === 'ctrl' && 'abdefhknopt'.split('').includes(key);
 }
 
-/** The keys Forma itself takes in a space (src/mapscreen.ts, src/note/pm/commands.ts), with what each does. */
+/** The keys Forma itself takes in a space (src/screen/keys.ts, src/note/pm/commands.ts), with what each does. */
 const FORMA_KEYS: [KeyMod[], string, string][] = [
   [['Mod'], 'C', 'Copy'], [['Mod'], 'X', 'Cut'], [['Mod'], 'V', 'Paste'], [['Mod'], 'D', 'Duplicate'], [['Mod'], 'A', 'Select all'],
   [['Mod'], '=', 'Zoom in'], [['Mod'], '-', 'Zoom out'], [['Mod'], '0', 'Zoom to 100%'],
