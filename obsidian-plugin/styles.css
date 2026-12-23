@@ -722,6 +722,31 @@ body {
 .fsb-laneprogress { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
 .fsb button.fsb-more { flex: none; min-width: 30px; padding: 0 8px; font-weight: 600; letter-spacing: 1px; }
 .fsb .fs-titleline > button { flex: none; align-self: center; }
+/* Finding a card (docs/design/search.md, "Inside a Sprint box"): the magnifier in the title row, the line with the words, and the text box
+   that floats over that line (src/ui/findfield.ts), outside the box. */
+.fsb .fsb-find { position: relative; width: 30px; padding: 0; }
+.fsb .fsb-find::before { content: ""; position: absolute; left: 8px; top: 7px; width: 7px; height: 7px; border: 2px solid currentColor; border-radius: 50%; }
+.fsb .fsb-find::after { content: ""; position: absolute; left: 17px; top: 17px; width: 6px; height: 2px; background: currentColor; transform: rotate(45deg); }
+.fsb .fsb-find[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
+.fsb-findline { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: default; }
+.fsb-side .fsb-findline { margin-top: 0; }
+.fsb .fsb-findwords { flex: 1 1 0; min-width: 0; height: 34px; padding: 0 10px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: pre; justify-content: flex-start; color: var(--forma-text-normal); background: var(--fb-base); cursor: text; }
+.fsb .fsb-findwords.fsb-findempty { color: var(--forma-text-faint); }
+.fsb .fsb-findx { flex: none; width: 34px; height: 34px; padding: 0; }
+.fsb-findinput { position: absolute; z-index: 10; transform-origin: 0 0; }
+.fsb-findinput input { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0 10px; font: 500 13px var(--forma-font-interface); color: var(--forma-text-normal); background: var(--forma-background-primary); border: 1px solid var(--forma-interactive-accent); border-radius: 8px; }
+.fsb-none { padding: 12px 4px 4px; color: var(--forma-text-muted); }
+@media (pointer: coarse) { /* a finger: 44 px; 16 px letters, or a phone zooms the page to the text box */
+  .fsb .fsb-find { width: 44px; height: 44px; }
+  .fsb .fsb-find::before { left: 15px; top: 14px; }
+  .fsb .fsb-find::after { left: 24px; top: 24px; }
+  .fsb .fsb-findwords { height: 44px; font-size: 16px; }
+  .fsb .fsb-findx { width: 44px; height: 44px; }
+  .fsb-findinput input { font-size: 16px; }
+}
+/* A phone: the magnifier sits at the top right, and the name, days and count wrap beside it, so it takes no row of its own. */
+.fsb-phone .fs-titleline:has(.fsb-find) { position: relative; min-height: 34px; align-content: center; padding-right: 46px; }
+.fsb-phone .fsb-find { position: absolute; top: -6px; right: -6px; }
 /* One row on a desktop box: a long name shrinks (an ellipsis) before a button drops to a second row. */
 .fsb:not(.fsb-phone):not(.fsb-folded) .fs-titleline { flex-wrap: nowrap; gap: 8px 10px; }
 .fsb:not(.fsb-phone):not(.fsb-folded) .fs-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
