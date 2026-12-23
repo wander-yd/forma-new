@@ -462,8 +462,8 @@ export async function linkChecks({ part, open, ok, same }) {
     await tap(hits[0]);
     same((await m(() => map.capturePanel())).text, 'Ask Hotels', 'capture: the link is in the text');
     same(await page.locator('.forma-capture a.fn-wiki').getAttribute('data-href'), 'wiki:Trips/Japan.forma#^jp1', 'capture: …to the Node, by its file');
-    const save = await page.locator('.forma-capture-buttons button.mod-cta').boundingBox();
-    await tap({ x: save.x + save.width / 2, y: save.y + save.height / 2 });
+    // Ctrl+Enter, not a tap on Save: WebKit gives the panel's buttons no click (WEBKIT_KNOWN, 'quick capture (phone)').
+    await page.keyboard.press('Control+Enter'); await settle(page);
     ok((await m(() => map.current())).includes('Ask [[Trips/Japan.forma#^jp1|Hotels]]'), 'capture: saved as a link');
     await page.close();
   });
