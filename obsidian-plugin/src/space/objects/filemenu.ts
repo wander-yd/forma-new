@@ -3,7 +3,7 @@
 
 import type { MenuEntry } from '../../viewhost';
 import type { FileOutItems } from '../../attach/fileout';
-import { COPY, CUT, DELETE, DUPLICATE } from '../../viewmenu';
+import { COPY, CUT, DELETE, DUPLICATE, intoNoteItem, multiSelectItem, openInObsidianItem, resetSizeItem } from '../../menuitems';
 
 /**
  * Right-click on a free picture [id] (docs/design/free-attachments.md): Cut, Copy, Duplicate, Delete, and for a lone picture
@@ -14,10 +14,10 @@ export function pictureMenu(selectedIds: string[], id: string, resizable = true,
   const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE];
   if (selectedIds.length === 1) {
     m.push('-',
-      { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
+      openInObsidianItem(id),
       ...fileOutEntries(id, out),
-      ...(resizable ? [{ title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } } as MenuEntry] : []),
-      ...(intoNote ? [{ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id } } as MenuEntry] : []));
+      ...(resizable ? [resetSizeItem(id)] : []),
+      ...(intoNote ? [intoNoteItem(id)] : []));
   }
   return m;
 }
@@ -42,10 +42,10 @@ export function pictureMoreMenu(multiMode: boolean, id: string, opts: { crop: bo
   return [
     ...(opts.crop ? [{ title: 'Crop', icon: 'crop', cmd: { do: 'file', key: 'crop', id } } as MenuEntry] : []),
     DUPLICATE,
-    { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
+    openInObsidianItem(id),
     ...fileOutEntries(id, out),
-    ...(opts.resizable ? [{ title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } } as MenuEntry] : []),
-    ...(opts.intoNote ? [{ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id } } as MenuEntry] : []),
-    { title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } },
+    ...(opts.resizable ? [resetSizeItem(id)] : []),
+    ...(opts.intoNote ? [intoNoteItem(id)] : []),
+    multiSelectItem(multiMode),
   ];
 }

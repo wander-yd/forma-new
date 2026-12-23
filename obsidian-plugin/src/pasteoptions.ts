@@ -2,6 +2,7 @@
 // pick them, and the lone Ctrl tap that opens the row. The chip that draws them is in src/mapview/clipboard.ts.
 
 import { PASTE_MODES, PasteMode, TextPasteMode } from './paste';
+import { keepIn } from './ui/popup';
 
 /** What each way to paste looks like in the row: an icon (Lucide, as Obsidian ships it) and the key that picks it. */
 const LOOK: Record<PasteMode, { icon: string; key: string }> = {
@@ -92,5 +93,5 @@ export const CHIP_WIDTH = 70;
 
 /** Where the chip's left edge goes: under the note's right corner, but never outside the view of width [viewWidth]. */
 export function chipLeft(noteRight: number, viewWidth: number): number {
-  return Math.max(8, Math.min(noteRight - CHIP_WIDTH, viewWidth - CHIP_WIDTH - 8));
+  return keepIn(noteRight - CHIP_WIDTH, CHIP_WIDTH, viewWidth, 8);
 }

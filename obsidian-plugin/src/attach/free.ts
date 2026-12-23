@@ -25,6 +25,18 @@ export const ROW_GAP = 16;
 export const CARD_SIZE: Size = { w: 260, h: 64 };
 /** A card is never narrower than this: at the card's shape its two lines of words still fit in the height that gives (52). */
 export const MIN_CARD_WIDTH = 210;
+/** A free video is never drawn narrower than this: its ▶ and the player's controls stay usable. */
+export const MIN_VIDEO_WIDTH = 120;
+/** The shape drawn for a video until its file says its own. */
+const VIDEO_SHAPE: Size = { w: 16, h: 9 };
+
+/** A free video is drawn as its first frame, like a picture, not as a card. */
+export const isFreeVideo = (target: string): boolean => fileKind(target) === 'video';
+
+/** The least width a resize may give free file [target] (undefined: a picture's own). */
+export function leastWidth(target: string): number | undefined {
+  return isFreeVideo(target) ? MIN_VIDEO_WIDTH : isCard(target) ? MIN_CARD_WIDTH : undefined;
+}
 
 /** The picture [line] is (a whole line holding one picture embed), or null. */
 export function pictureLine(line: string): Embed | null {
@@ -65,15 +77,32 @@ export function freeFile(t: RawTopic | null | undefined, floating: boolean): Emb
   return fileLine(t.title ?? '');
 }
 
-/** Can the file [target] be resized? A picture and a video can (the player is as wide as its card); the other cards are fixed. */
+/** Can the file [target] be resized? A picture and a video can (it plays at the size it is drawn); the cards are fixed. */
 export function canResize(target: string): boolean {
   const k = fileKind(target);
   return k === 'image' || k === 'video';
 }
 
-/** The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as pictureSize says (cropped as [crop] says). */
+/**
+ * The size to draw free video [e] at: the line's width (else its own, at most 300 as a new picture is) in the video's own
+ * shape, [natural]. Before that is known the line's two numbers say the shape, unless they are a card's (what a resized
+ * video card of before wrote), and else it is 16:9.
+ */
+function videoBox(e: Embed, natural: Size | null): Size {
+  const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_VIDEO_WIDTH, e.width ?? (natural ? storedSize(natural)!.w : 300)));
+  const stored = e.width !== undefined && e.height !== undefined && Math.abs(e.height - (e.width * CARD_SIZE.h) / CARD_SIZE.w) > 1
+    ? { w: e.width, h: e.height } : null;
+  const shape = natural ?? stored ?? VIDEO_SHAPE;
+  return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, Math.round((w * shape.h) / shape.w))) };
+}
+
+/**
+ * The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as pictureSize says
+ * (cropped as [crop] says); a video in its own shape (videoBox).
+ */
 export function fileBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
   if (fileKind(e.target) === 'image') return pictureSize(e, natural, 'space', crop);
+  if (isFreeVideo(e.target)) return videoBox(e, natural);
   // A size written by hand stays within what a card can be drawn at.
   const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_CARD_WIDTH, e.width ?? CARD_SIZE.w));
   if (e.height !== undefined && e.width !== undefined) return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height)) };

@@ -63,6 +63,10 @@ export interface MapHost {
   layout(): Box[];
   /** Adds a picture on the system clipboard as an attachment (mapview/attachtool.ts); false when there is none. */
   pasteFiles?(): Promise<boolean>;
+  /** Adds [files] as pasted: free pictures, or the selected Node's picture children. */
+  addPastedFiles?(files: File[]): Promise<void>;
+  /** Saves [files] as attachments and gives their lines, for a text being pasted. */
+  pastePictures?(files: File[]): Promise<string[]>;
 }
 
 /** A paste must not need a camera jump. Keep an on-screen tap or the usual

@@ -11,6 +11,7 @@ import { highlightGrid } from './palette';
 import { SELECTION_BUTTONS, topButton, topFormatAt } from './pm/topbar';
 import { barWanted, clearFormat, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import { barPosition, Rect } from './barplace';
+import { sideFor } from '../ui/popup';
 import type { IconFn } from '../core/platform';
 
 const TIP_MORE = 'Highlight colours';
@@ -134,7 +135,7 @@ export class SelectionBar {
     this.more.setAttribute('aria-expanded', 'true');
     // Under the bar, above it when the bar has no room below.
     const room = (this.host?.clientHeight ?? 0) - this.dom.offsetTop - this.dom.offsetHeight;
-    this.palette.classList.toggle('fn-above', room < this.palette.offsetHeight + 6 && this.dom.offsetTop > room);
+    this.palette.classList.toggle('fn-above', sideFor('below', this.palette.offsetHeight + 6, { above: this.dom.offsetTop, below: room }, 'roomier') === 'above');
     const right = this.host ? this.host.clientWidth - this.dom.offsetLeft - this.more.offsetLeft - this.palette.offsetWidth - 4 : 0;
     this.palette.style.left = Math.min(this.more.offsetLeft, this.more.offsetLeft + right) + 'px';
   }

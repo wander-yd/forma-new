@@ -5,12 +5,14 @@
 // a double click on a bar shows the whole picture again); on a phone a round handle at the right edge resizes it, and
 // Crop in the ⋮ menu (startCrop) shows the bars with a 44 px touch area and a Done button until it is pressed. Moving,
 // selecting and deleting are the map's own, for a Node; a drag with other Nodes lets it land free (landsFree).
-// A card (F4) is the card of a note (attach/card.ts) in a foreignObject at the Node's size; a double click (or on a phone
-// a tap on the one selected) opens a PDF or other file in Obsidian and plays a video or audio file over the card. A
-// picture or video resizes; the other cards have a fixed size (and no crop: that is for pictures).
+// A video is drawn like a picture: its first frame with a ▶ (attach/draw.ts). A press on the ▶, a double click (on a phone
+// a tap on the one selected) plays it where it is, at its own size (mapview/playerlayer.ts).
+// A card (F4) is the card of a note (attach/card.ts) in a foreignObject at the Node's size, for audio, PDF and other
+// files; a double click (or that tap) opens a PDF or other file in Obsidian and plays an audio file over the card. A
+// picture or video resizes; the cards have a fixed size. Only a picture is cropped.
 
 import type { Box, BranchPanels } from '../../layout';
-import { type MissingCard, SizeReader, putAt, svgMissing, svgPicture } from '../../attach/draw';
+import { type FileBytes, FrameReader, type MissingCard, SizeReader, putAt, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
 import { BLUE, gripAt, gripsFor, handleGroup, moveTo, pickFrame, roundHandle } from '../../attach/handles';
 import { cardBody } from '../../attach/markup';
 import { type Grip, type Rect, around, resizeRect, scaleGroup } from '../../attach/resize';
@@ -23,8 +25,8 @@ import { type RawTopic, attached, detachedOf, findTopic } from '../../xmind';
 import { baseName, fileKind } from '../../attach/embed';
 import { isCard, playKind } from '../../attach/card';
 import {
-  type Crop, type CropEdge, type Embed, FILE_KEY, MIN_CARD_WIDTH, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
-  hasResetSize, isCropped, restoreCrop, setPictureCrop, setPictureRect,
+  type Crop, type CropEdge, type Embed, FILE_KEY, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
+  hasResetSize, isCropped, isFreeVideo, leastWidth, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -67,6 +69,8 @@ export interface FreeFileSurface {
   redraw(): void;
   /** A picture with no stored size has loaded and its own size is known: draw again. */
   learned(target: string, size: { w: number; h: number }): void;
+  /** How to read the vault file [target] means now, null when the vault has none. */
+  file(target: string): FileBytes | null;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
   show(src: string, alt: string): void;
   /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
@@ -90,7 +94,7 @@ export interface FreeFileSurface {
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
-interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; /** The grey card of a file the vault does not have. */ missing?: MissingCard; /** The card of a video, audio, PDF or other file. */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; /** The grey card of a file the vault does not have. */ missing?: MissingCard; /** The card of an audio, PDF or other file, or a video's frame (what a player goes over). */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
 
 /** Where handle [at] sits on rectangle [r]: a corner, or the middle of an edge (the phone's round one is at the right). */
 function handleAt(at: Handle, r: Rect): [number, number] {
@@ -119,6 +123,8 @@ export class FreeFiles implements SpaceObject {
   private readonly drawn = new Map<string, Drawn>();
   /** Reads the own size of pictures whose line does not say it. */
   private readonly sizes: SizeReader;
+  /** Reads the first frame of videos. */
+  private readonly frames: FrameReader;
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
@@ -135,6 +141,7 @@ export class FreeFiles implements SpaceObject {
 
   constructor(private readonly s: FreeFileSurface) {
     this.sizes = new SizeReader(s.pictures, (target, size) => s.learned(target, size));
+    this.frames = new FrameReader(s.pictures, (target) => s.file(target), (target, size) => s.learned(target, size));
   }
 
   /** Is Node [id] drawn as a free picture now? */
@@ -208,12 +215,20 @@ export class FreeFiles implements SpaceObject {
     rect.removeAttribute('stroke-width');
     const shown = shownAs(e, s.pictures);
     let face: SVGElement, view: SVGSVGElement | undefined, missing: MissingCard | undefined, card: HTMLElement | undefined;
-    if (shown.kind === 'card') {
+    if (shown.kind === 'card' && isFreeVideo(e.target)) {
+      const video = svgVideo(doc, this.frames.get(e.target), shown.file, b);
+      // The player (PlayerLayer) finds the file by data-play and goes over this, at its size.
+      video.dataset.play = e.target;
+      video.dataset.fid = b.id;
+      video.dataset.video = '';
+      face = video;
+      card = video as unknown as HTMLElement;
+    } else if (shown.kind === 'card') {
       // The card of a note, without a link: its presses are the map's (this is the hit area's job), so it takes none.
       ensureNoteStyles(doc);
       const fo = el('foreignObject');
       fo.setAttribute('class', 'fn-fo');
-      // The player (PlayerLayer) finds the file by data-play; only a video or audio file has one.
+      // The player (PlayerLayer) finds the file by data-play; only an audio file has one here.
       card = toDom(hel('div', cardBody(shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
       const wrap = doc.createElement('div');
       wrap.className = 'fn-note fn-free';
@@ -246,7 +261,7 @@ export class FreeFiles implements SpaceObject {
     frame.setAttribute('stroke-width', `${2 / scale}`);
     g.appendChild(frame);
     const handles: Drawn['handles'] = [];
-    // The handles show on a picture or video that is the only thing selected (the other cards have a fixed size): edge bars
+    // The handles show on a picture or video that is the only thing selected (the cards have a fixed size): edge bars
     // first (a corner wins where they meet). A phone's crop mode (startCrop) shows the bars, big enough for a finger, and Done.
     const lone = selected && s.host.selectedIds.length === 1 && canResize(e.target);
     const phone = s.mobile();
@@ -411,7 +426,7 @@ export class FreeFiles implements SpaceObject {
 
   // ------------------------------------------------------------- what a person does with it
 
-  /** Opens Node [id]: a picture full screen, a video or audio file played over its card, a PDF or other file in Obsidian. */
+  /** Opens Node [id]: a picture full screen, a video played where it is (audio over its card), a PDF or other file in Obsidian. */
   open(id: string): void {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
@@ -564,10 +579,13 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e || !hasResetSize(e)) return false;
-    const natural = isCard(e.target) ? null : await this.sizes.ask(e.target);
+    const video = isFreeVideo(e.target);
+    const natural = video ? this.s.pictures.natural(e.target) : isCard(e.target) ? null : await this.sizes.ask(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
     const r = this.rects.get(id);
-    return !!r && this.items.has(id) && this.write(id, isCard(e.target) ? defaultFileRect(r) : defaultRect(r, natural, this.crops.get(id)));
+    if (!r || !this.items.has(id)) return false;
+    return this.write(id, video ? { x: r.x, y: r.y, ...fileBox({ target: e.target }, natural) }
+      : isCard(e.target) ? defaultFileRect(r) : defaultRect(r, natural, this.crops.get(id)));
   }
 
   /** Writes [rect] (and [crop], when it changes) into picture [id] as one undo step. Whether anything changed. */
@@ -609,7 +627,7 @@ export class FreeFiles implements SpaceObject {
   /** A press on a handle of the group's box: every picture follows by the same ratio; the drop writes them all once. */
   private pressGroup(ev: PointerEvent, ids: string[], at: Grip): void {
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    const items = this.groupRects(ids).map(({ id, rect }) => ({ id, rect, least: isCard(this.items.get(id)!.target) ? MIN_CARD_WIDTH : undefined }));
+    const items = this.groupRects(ids).map(({ id, rect }) => ({ id, rect, least: leastWidth(this.items.get(id)!.target) }));
     if (items.length !== ids.length) return;
     ev.preventDefault();
     this.stop?.();
@@ -671,7 +689,7 @@ export class FreeFiles implements SpaceObject {
       along: edge ? (dx, dy) => (sideways ? dx : dy) : undefined,
       move: ({ dx, dy }) => {
         if (edge) ({ rect: now, crop: nowCrop } = cropEdge(from, fromCrop, edge, sideways ? dx : dy));
-        else now = resizeRect(from, at as Grip, dx, dy, isCard(e.target) ? MIN_CARD_WIDTH : undefined);
+        else now = resizeRect(from, at as Grip, dx, dy, leastWidth(e.target));
         this.live = { id, rect: now, crop: nowCrop };
         const d = this.drawn.get(id);
         if (d) this.place(d, now, nowCrop);

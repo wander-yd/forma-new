@@ -523,7 +523,7 @@ export class Gestures {
       v.play(play);
       return;
     }
-    // A link in a Node's title (A3), or a file's card there (a PDF's is a link, a video's or sound's plays), of the Node that
+    // A link in a Node's title (A3), a file's card there (a PDF's is a link, a video's or sound's plays) or a free video's ▶, of the Node that
     // was pressed (not one drawn over it). A phone or tablet: the first tap selects the Node and a tap on the link of the
     // selected Node opens it, so a finger can still pick a Node that is all link; a quick second tap is a double tap (it
     // types in the title). A desktop: a click opens it; the second click of a double click does not open it again.

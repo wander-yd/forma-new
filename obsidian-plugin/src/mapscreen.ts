@@ -36,7 +36,8 @@ import { extend, selectAll, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
-import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
+import { copyLineLinkItem, menuItems } from './viewmenu';
+import { COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from './menuitems';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
@@ -195,9 +196,14 @@ function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElemen
   return target instanceof Element ? target.closest<SVGElement>('[data-forma="backlinks"]') : null;
 }
 
-/** The video or audio card that [target], an element a press began on, is in: a card in a drawn note or a Node's title. */
+/**
+ * What a press that began on [target] would play: the video or audio card it is in (a drawn note or a Node's title), or
+ * the free video whose ▶ it is on.
+ */
 function playUnder(target: EventTarget | null): HTMLElement | null {
-  return target instanceof Element ? target.closest<HTMLElement>('.fn-media[data-play]') : null;
+  if (!(target instanceof Element)) return null;
+  const video = target.closest('[data-video-play]')?.closest<HTMLElement>('[data-play]');
+  return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
 }
 
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
@@ -459,6 +465,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     lineMenu: (id, index, at) => this.showEditorLineMenu(id, index, at),
     otherLineIds: (id) => this.otherLineIds(id),
@@ -609,7 +616,8 @@ export class MapScreen {
     scale: () => this.scale,
     mobile: () => this.shell.platform.isPhone,
     redraw: () => this.render(),
-    learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
+    learned: (target, size) => { this.pictures.learn(target, size); this.drawSoon(); },
+    file: (target) => { const path = this.pictures.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
     show: (src, alt) => this.viewer.open(src, alt),
     play: (card) => this.players.open(card),
     openFile: (target) => this.openInVault(target, true),
@@ -792,6 +800,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     topInset: () => this.topCover,
     icon: (el, name) => this.shell.platform.icon(el, name),
     lend: (id, editor, end) => {
@@ -1060,6 +1069,8 @@ export class MapScreen {
       liftBottom: this.shell.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
+      addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
+      pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     };
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.run(c));
@@ -1576,16 +1587,17 @@ export class MapScreen {
     if (!editor || !root) return;
     const m: MenuItem[] = [];
     const picture = editor.pictureAt(index);
-    if (picture) m.push({ title: 'Copy picture', icon: 'image', onClick: () => this.host.send({ do: 'copy-picture', target: picture }) }, { separator: true });
+    if (picture) m.push(...menuItems([copyPictureItem(picture), '-'], this.host.send));
     if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
-      m.push({ title: 'Copy link to line', icon: 'link', onClick: () => this.host.send({ do: 'copy-line-link', id, index }) }, { separator: true });
+      m.push(...menuItems([lineLinkItem(id, index), '-'], this.host.send));
     }
     const doc = editor.dom.ownerDocument;
     const run = (cmd: 'cut' | 'copy'): void => { editor.view.focus(); doc.execCommand(cmd); };
     m.push(
-      { title: 'Cut', icon: 'scissors', onClick: () => run('cut') },
-      { title: 'Copy', icon: 'copy', onClick: () => run('copy') },
-      { title: 'Paste', icon: 'clipboard-paste', onClick: () => {
+      // The text's own clipboard, not the map's: only the words and icons are the menu table's.
+      { title: CUT.title, icon: CUT.icon, onClick: () => run('cut') },
+      { title: COPY.title, icon: COPY.icon, onClick: () => run('copy') },
+      { title: PASTE.title, icon: PASTE.icon, onClick: () => {
         editor.view.focus();
         // (plain text as before; of a Forma copy with pictures, the text as written)
         void this.host.clipboard.read().then(({ plain }) => { if (plain) editor.pasteContent(plain, '', []); });

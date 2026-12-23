@@ -154,6 +154,7 @@ export class CapturePanel extends Modal {
       left: () => undefined, // typing ends with Save or a close, not when the focus wanders (a button, a list)
       escape: () => undefined, // Escape is the panel's own (key), before the editor sees it
       pastePictures: this.opts.pastePictures,
+      notice: this.opts.notice,
       tokens: this.tagTokens(),
       links: this.opts.links,
       suggest: { parent: this.contentEl, above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false },
