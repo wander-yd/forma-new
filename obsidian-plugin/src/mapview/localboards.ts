@@ -2,6 +2,7 @@
 // board. This is its control (input, drags, the card editor, Nodes dropped in); its DOM is board/inplace.ts. The owning
 // map keeps the viewport and the keys. Selection, edits and undo go through the shared ViewHost. No document objects
 // are kept between renders.
+import { plainTitle } from '../note/words';
 import { parentOf } from '../edit';
 import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, detachedOf, findTopic, indexTopics } from '../xmind';
@@ -893,7 +894,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** "Dr J" (its first line), as a notice names a Node. */
   private named(id: string): string {
     const t = findTopic(this.drawnRoot() ?? { id: '', title: '' }, id);
-    return `"${(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
+    return `"${plainTitle(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
   }
 
   /**
@@ -1615,7 +1616,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;
-        // What was picked from "@tag" and "!1" goes on the card with its text, in the same undo step.
+        // What was picked from "#tag" and "!1" goes on the card with its text, in the same undo step.
         const tagged = (id: string | null): string | null => {
           const t = id ? findTopic(now, id) : null;
           if (t) applyPicked(now, t, picked);

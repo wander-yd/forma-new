@@ -4,7 +4,7 @@
 // changes the file: it calls back through its hooks, and keeps nothing. mapview/localboards.ts listens.
 import type { RawTopic } from '../xmind';
 import { noteOf } from '../note';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
 import { drawPhoneRow } from '../cards/phonecard';
 import { type Display } from './display';

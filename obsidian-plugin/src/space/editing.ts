@@ -50,7 +50,7 @@ export interface EditPreview {
   title?: boolean;
   /** A note's (or a floating Node's) top-left corner when the edit began: it stays there while it grows right and down. */
   anchor?: { x: number; y: number };
-  /** The Node's tags with the ones picked while typing "@word" (only set once one was picked): the map shows them at once. */
+  /** The Node's tags with the ones picked while typing "#word" (only set once one was picked): the map shows them at once. */
   tags?: string[];
   /** The priority picked while typing "!1" (only set once one was picked). */
   priority?: Priority;
@@ -84,7 +84,7 @@ export interface EditingSurface {
   topInset(): number;
   /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
   icon?(el: HTMLElement, name: string): void;
-  /** The tags of the other Forma files, for the list that "@" opens in a title. */
+  /** The tags of the other Forma files, for the list that "#" opens in a title. */
   otherTags(): Promise<string[]>;
   /** The map whose top box is [id] has its place in the file now: the session's shift that held a board's corner goes (space/pins.ts). */
   unpin(id: string): void;
@@ -453,7 +453,7 @@ export class Editing {
   typed(id: string, text: string, initial: string, save: boolean, corner: { x: number; y: number } | null, picked?: Picked): void {
     const host = this.view.host;
     // A note whose only words were picked as tags would be empty and go away with them: its words stay as typed instead.
-    if (save && picked && text.trim() === '') { text = picked.tags.map((name) => `@${name}`).join(' '); picked = undefined; }
+    if (save && picked && text.trim() === '') { text = picked.tags.map((name) => `#${name}`).join(' '); picked = undefined; }
     const pending = this.pendingNote?.id === id ? this.pendingNote : null;
     if (pending && host.doc) {
       if (!save || text.trim() === '' || !corner) this.discardPendingNote();
@@ -577,7 +577,7 @@ export class Editing {
     const update = (): void => {
       if (this.editingPreview?.id !== box.id) return;
       this.editingPreview.text = input.value;
-      // What was picked from "@word" and "!1" shows at once, and is written with the title when it closes.
+      // What was picked from "#word" and "!1" shows at once, and is written with the title when it closes.
       const picks = tokens?.picks;
       if (picks && picks.tags.length > 0) this.editingPreview.tags = [...tagsOf(topic!), ...picks.tags];
       else delete this.editingPreview.tags;
@@ -632,7 +632,7 @@ export class Editing {
       input.inputMode = '';
     }, { signal: listeners.signal });
     if (!reused) container.appendChild(input);
-    // "@word" and "!1" in the title (docs/design/typing-tags-priority.md, I2): not in a title that cannot take either.
+    // "#word" and "!1" in the title (docs/design/typing-tags-priority.md, I2): not in a title that cannot take either.
     const can = topicRoot && topic && !box.page ? { tag: takesTags(topicRoot, topic), priority: takesPriority(topicRoot, topic) } : null;
     if (can && (can.tag || can.priority)) {
       tokens = new TitleTokens(input, {
@@ -737,7 +737,7 @@ export class Editing {
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
     let done = false;
-    // "@waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
+    // "#waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
     // A Node's table title takes none: words typed in a table cell never start a pick.
     const first = host.doc?.sheets[0].rootTopic, firstTopic = first ? findTopic(first, box.id) : null;
     // Looked up again at each use: the file may be replaced while the note is typed in (an undo, a sync).

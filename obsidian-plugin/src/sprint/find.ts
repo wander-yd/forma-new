@@ -2,14 +2,14 @@
 // drawing changes: nothing here writes, and the tree is not touched. Pure calculation.
 //
 // Every word typed must be found, anywhere inside a text (so Chinese works), in any case: in the card's title, the words
-// above it (its path, or its lane), its note, its tags, or the title or tags of a task under it. "#home" (or "@home") looks
+// above it (its path, or its lane), its note, its tags, or the title or tags of a task under it. "#home" looks
 // at tags only, "!1" at the priority, as the search box reads them (search/chips.ts tokenOf); wip, done and backlog also
 // find the cards of that status. A "-" before a tag or a priority hides the cards that have it.
 
 import { type Status } from '../board/model';
 import { noteOf, noteText } from '../note/model';
 import { tokenOf } from '../search/chips';
-import { wordsOfText } from '../search/entries';
+import { pictureNames, plainNote } from '../note/words';
 import { tagKey, tagsOf } from '../tags';
 import type { BoxRow, SprintCard, SprintColumns, SprintSub } from './cards';
 
@@ -44,8 +44,8 @@ const hasTag = (tags: readonly string[], text: string): boolean => tags.some((t)
 
 /** What is read of a card itself: its words and its tags. */
 function ownWords(c: SprintCard): string {
-  const note = wordsOfText(noteOf(c.topic));
-  return [c.title, c.path, c.lane ?? '', wordsOfText(noteText(c.topic)), note, ...tagsOf(c.topic)].join('\n').toLowerCase();
+  const text = noteText(c.topic);
+  return [c.title, c.path, c.lane ?? '', plainNote(text), plainNote(noteOf(c.topic)), ...pictureNames(text), ...tagsOf(c.topic)].join('\n').toLowerCase();
 }
 
 function cardHas(c: SprintCard, words: string, t: FindTerm): boolean {

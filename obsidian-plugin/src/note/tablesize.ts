@@ -5,6 +5,8 @@
 // with no width (a note edited by hand) counts DEFAULT_COL. No width at all: nothing is added, and the table is as it
 // always was.
 
+import { HEIGHT_MAX, HEIGHT_MIN, WIDTH_MAX, WIDTH_MIN } from './syntax/marks';
+
 /** What a column with no width of its own counts as, when others have one. */
 export const DEFAULT_COL = 100;
 
@@ -41,8 +43,8 @@ export function sizedPicturesWidth(root: Element, zoom = 1): number {
   return Math.ceil(w);
 }
 
-/** Limits, in px (the Markdown reads and writes only numbers inside them). */
-export const WIDTH_MIN = 20, WIDTH_MAX = 3000, HEIGHT_MIN = 10, HEIGHT_MAX = 2000;
+// The limits are part of the Markdown grammar (syntax/marks.ts), which reads and writes only numbers inside them.
+export { WIDTH_MAX };
 
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(n)));
 export const clampWidth = (n: number): number => clamp(n, WIDTH_MIN, WIDTH_MAX);

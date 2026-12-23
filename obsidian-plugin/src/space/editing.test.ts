@@ -264,8 +264,8 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
   assert.equal(v.title('a'), 'A\n\n');
 }
 
-// ---------------------------------------------------------------- @tag and !1 typed in a title (I2)
-// "@" at a word's start lists the tags, "!1" a priority; Enter, Tab or a click picks, the typed word leaves the title and
+// ---------------------------------------------------------------- #tag and !1 typed in a title (I2)
+// "#" at a word's start lists the tags, "!1" a priority; Enter, Tab or a click picks, the typed word leaves the title and
 // shows as the tag or priority at once; the picks are written with the title as one undo step; Esc or a space keeps the
 // word as text. Docs: docs/design/typing-tags-priority.md.
 {
@@ -280,9 +280,9 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('Buy milk @', typed);
-    assert.deepEqual(rowsOf(v), ['waiting', 'later'], 'a list of the tags in use, as soon as @ is typed');
-    input.type('Buy milk @wa', typed);
+    input.type('Buy milk #', typed);
+    assert.deepEqual(rowsOf(v), ['waiting', 'later'], 'a list of the tags in use, as soon as # is typed');
+    input.type('Buy milk #wa', typed);
     assert.deepEqual(rowsOf(v), ['waiting', 'new:wa'], 'narrowed; the word typed as a new tag is last');
     assert.ok(input.key('ArrowDown'), 'the arrow keys move in the list');
     assert.ok(input.key('ArrowUp'));
@@ -307,16 +307,16 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('@urgent', typed);
+    input.type('#urgent', typed);
     assert.deepEqual(rowsOf(v), ['new:urgent']);
     input.key('Tab');
     assert.equal(input.read(), '');
-    input.type('x @', typed);
+    input.type('x #', typed);
     const [list] = v.container.children.slice(1);
     assert.ok(list.children[0].send('mousedown'), 'a press on a row keeps the focus in the text box');
     list.children[0].send('click');
     assert.equal(input.read(), 'x', 'a click picks');
-    input.type('x @urgent', typed);
+    input.type('x #urgent', typed);
     input.key('Enter');
     input.key('Enter');
     assert.equal(v.title('a'), 'x');
@@ -344,7 +344,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     v.open().key('Escape');
     // …and it takes tags.
     v.editing.start(v.box('root'));
-    v.open().type('Root @wa', typed);
+    v.open().type('Root #wa', typed);
     assert.deepEqual(rowsOf(v), ['waiting', 'new:wa']);
     v.open().key('Escape'); // closes the list
     v.open().key('Escape'); // drops the edit
@@ -355,17 +355,17 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('@wa', typed);
-    input.type('@wa ', typed);
+    input.type('#wa', typed);
+    input.type('#wa ', typed);
     assert.deepEqual(rowsOf(v), [], 'a space ends it');
-    input.type('@wa', typed);
+    input.type('#wa', typed);
     assert.equal(rowsOf(v).length, 2, 'open again');
     assert.ok(input.key('Escape'));
     assert.deepEqual(rowsOf(v), [], 'Esc closes the list');
     assert.ok(v.host.typing, '…and only the list: the title is still open');
-    assert.equal(input.read(), '@wa');
+    assert.equal(input.read(), '#wa');
     input.key('Enter');
-    assert.equal(v.title('a'), '@wa', 'the word stays as text');
+    assert.equal(v.title('a'), '#wa', 'the word stays as text');
     assert.equal(tagsOf(v, 'a'), undefined);
   }
 
@@ -374,14 +374,14 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('Buy @wa', typed);
+    input.type('Buy #wa', typed);
     input.key('Enter');
     assert.equal(input.read(), 'Buy');
     assert.ok(input.key('Backspace'), 'taken');
-    assert.equal(input.read(), 'Buy @wa');
+    assert.equal(input.read(), 'Buy #wa');
     assert.equal(v.preview()?.tags, undefined, 'the pick is gone');
     assert.deepEqual(rowsOf(v), [], 'and the list does not open again');
-    input.type('Buy @wa', typed);
+    input.type('Buy #wa', typed);
     input.key('Enter');
     input.key('Escape');
     assert.equal(v.title('a'), 'A');
@@ -394,8 +394,8 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('@w', typed);
-    input.value = '@wait';
+    input.type('#w', typed);
+    input.value = '#wait';
     input.selectionStart = input.selectionEnd = 5;
     input.key('Enter');
     assert.equal(input.read(), '', 'nothing of the word is left in the title');
@@ -407,7 +407,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('b'));
     const input = v.open();
-    input.type('B @wa', typed);
+    input.type('B #wa', typed);
     input.key('Enter');
     assert.equal(input.read(), 'B');
     assert.equal(v.preview()?.tags, undefined, 'no second chip');
@@ -420,13 +420,13 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     const v = make();
     v.editing.start(v.box('a'));
     const input = v.open();
-    input.type('@wa', { inputType: 'insertFromPaste' });
+    input.type('#wa', { inputType: 'insertFromPaste' });
     assert.deepEqual(rowsOf(v), [], 'pasted text starts nothing');
-    input.type('me@wa', typed);
+    input.type('me#wa', typed);
     assert.deepEqual(rowsOf(v), [], 'an address is no tag');
-    input.type('好的 ＠等', { inputType: 'insertCompositionText', isComposing: true });
+    input.type('好的 ＃等', { inputType: 'insertCompositionText', isComposing: true });
     assert.deepEqual(rowsOf(v), [], 'a Chinese word still being built: not yet');
-    input.type('好的 ＠wa', { inputType: 'insertCompositionText', isComposing: true });
+    input.type('好的 ＃wa', { inputType: 'insertCompositionText', isComposing: true });
     assert.deepEqual(rowsOf(v), ['waiting', 'new:wa'], "a phone keyboard calls English words composed too: the list follows them");
     input.send('compositionend');
     assert.deepEqual(rowsOf(v), ['waiting', 'new:wa'], 'composed: the full-width sign works');
@@ -493,7 +493,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
   const v = make({ mobile: true });
   v.editing.typed('n', '', 'First line\nsecond', true, null, { tags: ['wait', 'home'], priority: 1 });
   assert.deepEqual(v.notes(), ['n'], 'the note stays');
-  assert.equal(noteText(findTopic(v.root, 'n')!), '@wait @home', 'with the words that were picked');
+  assert.equal(noteText(findTopic(v.root, 'n')!), '#wait #home', 'with the words that were picked');
   assert.equal(findTopic(v.root, 'n')!.labels, undefined, 'and no tag: the words are text again');
   // A note with words keeps its picks as tags; one undo takes the words and the tags back.
   const w = make({ mobile: true });

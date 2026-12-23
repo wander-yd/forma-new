@@ -12,7 +12,7 @@ import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
 import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoptions';
-import { type MapHost, type Point, pastePoint } from './host';
+import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 import { pill } from './ui';
 import { isPage } from '../page';
 
@@ -100,7 +100,7 @@ export class PasteTool {
     // A note takes the formatted text (Markdown); Nodes under a selected Node take the plain text, a line each.
     const toNote = !id || (isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1);
     const text = toNote ? read.text : read.plain;
-    const { external, how, clip } = h.view.clipboard.decode(text, !id, split, mode);
+    const { external, how, clip } = h.view.clipboard.decode(text, !id, split, mode, read.boxes);
     if (!clip || clip.topics.length === 0) return;
     // A web address alone: it is pasted as it is, and takes its page's title when that comes (linktitles.ts).
     const url = loneAddress(text ?? '');
@@ -139,9 +139,8 @@ export class PasteTool {
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }
         // Not on top of what is already there (the fallback spot, or a tap right beside a note). In a packed view
-        // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight. A view with no height (hidden pane) has no bottom to keep, so it places as before.
-        const viewBottom = h.contentEl.clientHeight ? (h.contentEl.clientHeight - h.ty) / h.scale : undefined;
-        placeClear(sheet, [made], () => h.layout(), undefined, { maxBottom: viewBottom });
+        // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight.
+        placeClear(sheet, [made], () => h.layout(), undefined, { maxBottom: viewBottom(h, at) });
         first = made[0] ?? '';
         return made[0] ?? null;
       });

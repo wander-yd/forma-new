@@ -1,4 +1,4 @@
-// A short list of rows that hangs at a caret while something is typed (the tags after "@", the priority after "!1"). It
+// A short list of rows that hangs at a caret while something is typed (the tags after "#", the priority after "!1"). It
 // never takes the focus: a press on a row is kept from the text box, and a click picks. Moving and picking by key is the
 // caller's (the text box keeps the keys). Plain DOM, no Obsidian; the rows are drawn by the caller.
 

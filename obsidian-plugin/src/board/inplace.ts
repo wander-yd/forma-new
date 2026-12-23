@@ -8,7 +8,7 @@ import { objectBoard } from './projection';
 import { type Display, CARD_FIELDS } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
 import { DIRECT } from './objectcards';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
 import { drawDisplayPanel } from '../cards/displaypanel';
 import { type CardContext, type CardHooks, drawTaskCard, manualButton, progressBadge, referenceLines, statusDot } from '../cards/taskcard';

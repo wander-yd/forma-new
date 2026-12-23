@@ -19,7 +19,8 @@ import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
-import { plainTitle, wikiHref } from './note/wikilink';
+import { wikiHref } from './note/wikilink';
+import { plainTitle } from './note/words';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -1452,7 +1453,7 @@ export class MapScreen {
 
   // ------------------------------------------------------ quick capture (src/obsidian/capture.ts)
 
-  /** Every branch of this map, for the capture panel's # list. */
+  /** Every branch of this map, for the capture panel's @ list. */
   /** The branches of this map for quick capture, or null while it has not loaded (then the file is read). */
   branchItems(): BranchItem[] | null {
     return this.host.doc ? branchList(this.host.doc.sheets[0].rootTopic, []) : null;
@@ -1463,7 +1464,7 @@ export class MapScreen {
    * step. What is selected and on screen stays (Open on the notice shows the new topic). Returns the capture and
    * the branch's path, or null when nothing was typed or the map has not loaded.
    */
-  captureHere(text: string, branchId: string | null): { capture: MapCapture; path: string } | null {
+  captureHere(text: string, branchId: string | null, tags: string[] = []): { capture: MapCapture; path: string } | null {
     if (!this.host.doc) return null;
     // A title being edited is saved first, so the redraw does not drop it.
     this.host.finishEditing?.(true);
@@ -1471,7 +1472,7 @@ export class MapScreen {
     let r: MapCapture | null = null;
     // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
     const at = isPage(root) ? belowPage(root, this.where.id === null && !this.display.on ? this.boxes : undefined) : undefined;
-    this.host.change(() => { r = capture(root, text, branchId, at); return r ? (r as MapCapture).id : null; }, false, true);
+    this.host.change(() => { r = capture(root, text, branchId, at, tags); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
     return { capture: done, path: branchList(root, []).find((i) => i.id === done.branchId)?.path ?? '' };
@@ -2184,7 +2185,7 @@ export class MapScreen {
     return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
   }
 
-  /** The tags of the other Forma files (the list after "@" offers them too). */
+  /** The tags of the other Forma files (the list after "#" offers them too). */
   private otherTags(): Promise<string[]> {
     const vault = vaultNames(this.linkFiles.vaultTags()); // (not behind the file read: a file that cannot be read keeps them)
     return this.linkFiles.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
@@ -2246,7 +2247,7 @@ export class MapScreen {
         if (!box && holder(id)) { this.editing.nodeNoteTyped(id, text, initial, save); return; } // a Node's note (NP4)
         this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null, picked);
       },
-      // "@waiting" typed in the page tags the whole note box (a note takes tags, no priority). Not in a Node's note (NP4): its
+      // "#waiting" typed in the page tags the whole note box (a note takes tags, no priority). Not in a Node's note (NP4): its
       // tags are the Node's, set in its own place.
       tokens: (id) => {
         const first = this.host.doc?.sheets[0].rootTopic;

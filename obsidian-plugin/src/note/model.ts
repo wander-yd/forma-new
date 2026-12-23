@@ -37,11 +37,12 @@ export function setNote(t: RawTopic, text: string): void {
  * floating topic with no child topics, marked as a note (paste on empty
  * space, Back to note) or, from older files, carrying a note. A topic made
  * from a note's lines (it has a formaSrc) is a map topic, never a note box,
- * even with a note of its own.
+ * even with a note of its own; nor is one marked as not a note (false: Turn
+ * into one node, which gives a Node a note).
  */
 export function isNoteBox(t: RawTopic, floating: boolean): boolean {
   return floating && attached(t).length === 0
-    && (t[NOTE_FLAG] === true || (noteOf(t) !== '' && t[SRC_KEY] === undefined));
+    && (t[NOTE_FLAG] === true || (t[NOTE_FLAG] !== false && noteOf(t) !== '' && t[SRC_KEY] === undefined));
 }
 
 /** isNoteBox for the topic [id] of a sheet whose root is [root]. */
