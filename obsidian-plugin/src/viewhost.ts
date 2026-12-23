@@ -138,6 +138,8 @@ export interface ViewEffects {
   /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
   lineInEditor?(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null;
   plainNote: MeasureNote;
+  /** Where floating Node [t] is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. */
+  drawnPlace?(t: RawTopic): { x: number; y: number } | null;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
@@ -284,7 +286,7 @@ export class ViewHost implements StoreView {
   duplicateSelected(): void {
     const id = this.selected;
     if (!id || !this.doc) return;
-    this.change(() => duplicate(this.doc!.sheets[0], this.selectedIds).pop() ?? null);
+    this.change(() => duplicate(this.doc!.sheets[0], this.selectedIds, (t) => this.effects.drawnPlace?.(t) ?? null).pop() ?? null);
   }
 
   /** Applies [edit] to each selected topic that can take it, as one undo step. The selection stays as it is. */

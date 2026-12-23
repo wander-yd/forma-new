@@ -157,10 +157,11 @@ assert.equal(def.plannerMode, 'single'); assert.equal(def.plannerSplit, 'ampm');
 assert.equal(def.plannerNumbers, false); assert.equal(def.captureMap, ''); assert.equal(def.plannerFolder, 'My week');
 assert.deepEqual(def.plannerCategories, {});
 const set = parsePrefs({ captureMap: 'Inbox/M.forma', plannerMode: 'dual', plannerSplit: 'sunnight', plannerRules: 'r', plannerSquare: true, plannerQuarters: true,
-  plannerActivities: false, plannerNumbers: true, plannerDebug: true, plannerTimeLabels: true, plannerFolder: 'nope' });
+  plannerActivities: false, plannerNumbers: true, plannerDebug: true, plannerTimeLabels: true, plannerFolder: 'nope', plannerPhrase: 'I promise' });
 assert.equal(set.captureMap, 'Inbox/M.forma'); assert.equal(set.plannerMode, 'dual'); assert.equal(set.plannerSplit, 'sunnight');
 assert.equal(set.plannerRules, 'r'); assert.equal(set.plannerSquare, true); assert.equal(set.plannerQuarters, true);
 assert.equal(set.plannerActivities, false); assert.equal(set.plannerNumbers, true); assert.equal(set.plannerDebug, true); assert.equal(set.plannerTimeLabels, true);
+assert.equal(def.plannerPhrase, 'I am committed to deliver'); assert.equal(set.plannerPhrase, 'I promise');
 assert.equal(set.plannerFolder, 'My week', 'a plan that does not exist falls back to the first');
 console.log('commands and settings ok');
 }

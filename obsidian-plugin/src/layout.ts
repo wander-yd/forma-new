@@ -456,7 +456,8 @@ function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boole
  * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
  * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
  * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A floating Node
- * can have branches on its other side too (src/sides.ts): see floatingBranch.
+ * can have branches on its other side too (src/sides.ts): see floatingBranch. On a page its tree is kept off the title
+ * and inside the page: see keepOnPage.
  */
 function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
   const boxes: Box[] = [rootBox];
@@ -485,6 +486,8 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
     top.floating = true;
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
+    // A Node alone stays where it was put; one with something under it (folded too) is a tree.
+    if (page && attached(f).length > 0) keepOnPage(branch, rootBox);
     for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
@@ -537,6 +540,30 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
     }
   }
   return [top, ...kids.flatMap((k) => runs.get(k.id) ?? [])];
+}
+
+/**
+ * Moves the drawn tree [branch] of a floating Node, as one piece, so that it stays on the page: not left of it, not above
+ * it, and not over its [title]. The stored place is left alone, so a tree that shrinks goes back to it.
+ */
+function keepOnPage(branch: Box[], title: Box): void {
+  let left = 0;
+  for (const b of branch) left = Math.max(left, -b.x);
+  let down = 0;
+  for (const b of branch) down = Math.max(down, (b.x + left < title.w ? title.h : 0) - b.y);
+  if (left > 0 || down > 0) shift(branch, left, down);
+}
+
+/**
+ * The place floating Node [t] is SEEN at in [boxes], as a stored position says it (the middle of the Node), when that can
+ * differ from the stored one: it has something under it (keepOnPage). Null otherwise: the stored place holds.
+ */
+export function drawnPlace(boxes: readonly Box[], t: RawTopic): { x: number; y: number } | null {
+  if (attached(t).length === 0) return null;
+  const b = boxes.find((x) => x.id === t.id && x.floating);
+  if (!b) return null;
+  const a = b.anchor ?? b;
+  return { x: b.x + a.w / 2, y: b.y + a.h / 2 };
 }
 
 // The branch stack already separates siblings. Detached objects have fixed anchors

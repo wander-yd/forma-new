@@ -21,7 +21,7 @@ export async function minimapChecks({ part, open, ok, same }) {
     const a = await mm();
     ok(a && a.shown, 'a big map has a minimap');
     ok(a.inked, 'and it is drawn (the boxes are on its canvas)');
-    ok(a.picture.x + a.picture.w > 1100 && a.picture.y + a.picture.h > 600, `at the bottom right (${JSON.stringify(a.picture)})`);
+    ok(a.picture.x + a.picture.w > 1100 && a.picture.y + a.picture.h > 750, `in the bottom right corner, no add buttons under it (${JSON.stringify(a.picture)})`);
     ok(a.box.x >= a.picture.x - 1 && a.box.y >= a.picture.y - 1 && a.box.x + a.box.w <= a.picture.x + a.picture.w + 1 && a.box.y + a.box.h <= a.picture.y + a.picture.h + 1, 'the box is inside the picture');
     const c0 = await m(() => map.drawnCount());
     ok(c0.boxes > 2000 && c0.drawn < 300, `${c0.drawn} of ${c0.boxes} boxes have an element: the minimap did not make the map draw them all`);

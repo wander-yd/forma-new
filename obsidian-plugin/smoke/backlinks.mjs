@@ -45,7 +45,7 @@ export async function backlinkChecks({ part, open, ok, same }) {
     // A note that nobody links to has no such menu item.
     const g3 = await m(() => map.point('note:Nothing here', 'grip'));
     await m(([x, y]) => map.contextMenu(x, y), [g3.x, g3.y]); await settle(page);
-    ok(!(await m(() => map.menu())).some((i) => i.title === 'Linked from…'), 'a note nobody links to: no Linked from…');
+    same(await m(() => map.menuItem('Linked from…')), null, 'a note nobody links to: no Linked from…');
     await m(() => map.closeMenu());
     await page.close();
   });

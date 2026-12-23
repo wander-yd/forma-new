@@ -17,7 +17,7 @@ import { DoorWrites } from './doorwrite';
 import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
-import { Box, centreFor, hasNote, layoutTree, NOTE } from './layout';
+import { Box, centreFor, drawnPlace, hasNote, layoutTree, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
 import { wikiHref } from './note/wikilink';
 import { plainTitle } from './note/words';
@@ -227,6 +227,7 @@ export class MapScreen {
     size: () => this.mapSpace(),
     apply: () => this.applyTransform(),
     edge: () => this.pageEdge(),
+    content: () => contentBounds(this.boxes),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
   /**
@@ -319,6 +320,7 @@ export class MapScreen {
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
+    drawnPlace: (t) => this.drawnPlaces()(t),
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
       if (this.objects.edit(id)) return;
@@ -2472,10 +2474,20 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     this.where.go(null);
     const root = doc.sheets[0].rootTopic;
-    this.host.change(() => turnBack(root), false, false);
+    const drawn = this.drawnPlaces();
+    this.host.change(() => turnBack(root, drawn), false, false);
     this.viewport.unfit();
     this.render();
     this.recentre();
+  }
+
+  /** Where the page's moved trees are seen (layout.ts drawnPlace), from one layout made at the first ask: before the change that asks. */
+  private drawnPlaces(): (t: RawTopic) => { x: number; y: number } | null {
+    let boxes: Box[] | null = null;
+    return (t) => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      return root && isPage(root) ? drawnPlace(boxes ??= this.mapLayout(root, true), t) : null;
+    };
   }
 
   /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */
@@ -2581,6 +2593,10 @@ export class MapScreen {
     if (!this.host.doc || typingIn(e.target) || this.pageList?.has(e.target)) return; // the page list has its own keys
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;
+    // Ctrl+V is the browser's own paste (topicKeys above). It sends the paste event to where the caret is, and an editor
+    // that closed leaves one at the end of the space: with nothing drawn there (a mouse desktop has no bottom bar) no
+    // event is sent at all. Without a caret it goes to what has the keyboard.
+    if (ctrl && e.key.toLowerCase() === 'v' && !this.preview.selecting()) this.contentEl.ownerDocument.getSelection()?.removeAllRanges();
     const k = e.key;
     const root = this.host.doc.sheets[0].rootTopic;
     let run: (() => void) | null = null;

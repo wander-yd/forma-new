@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isPage, pageOf } from './page';
-import { type Box, layoutTree, PAGE } from './layout';
+import { type Box, drawnPlace, layoutTree, PAGE } from './layout';
 import { CENTRE_KEY, UNDER_TITLE, canTurnBack, canTurnIntoPage, centreOf, hubOf, turnBack, turnIntoPage } from './centre';
 import { areasOf, tabAreas } from './areas';
 import { capture, inboxOf, uncapture } from './capture';
@@ -155,6 +155,25 @@ const sheetOf = (root: RawTopic): RawSheet => ({ id: 's', [SPRINTS_KEY]: [{ id: 
   assert.deepEqual(findTopic(root, 'right')!.position, { x: 400.5, y: -100 }, 'a floating Node is placed from the central Node');
   assert.deepEqual(attached(root).map((t) => t.id), ['health', 'work', 'money', 'home', 'old'], 'a branch an old Forma put on the title is added after the others');
   console.log('ok - turning back: places, title and old branches');
+}
+
+// ---- turned back from a page whose central Node's tree was moved down: the rest keeps the place it is SEEN to have from it
+{
+  const root = life();
+  turnIntoPage(root, layoutTree(root, measure), NOW);
+  const c = centreOf(root)!;
+  c.position = { x: 500, y: -300 }; // high up: its tree is drawn lower (layout.ts keepOnPage)
+  const before = new Map(layoutTree(root, measure).map((b) => [b.id, b]));
+  const mid = (b: Box): { x: number; y: number } => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const seen = mid(before.get(c.id)!);
+  assert.ok(seen.y > 0, 'the tree was moved');
+  const note = detachedOf(root).find((t) => t !== c)!.id;
+  const was = { x: mid(before.get(note)!).x - seen.x, y: mid(before.get(note)!).y - seen.y };
+  turnBack(root, (t) => drawnPlace(layoutTree(root, measure), t));
+  const after = new Map(layoutTree(root, measure).map((b) => [b.id, b]));
+  const now = { x: mid(after.get(note)!).x - mid(after.get('root')!).x, y: mid(after.get(note)!).y - mid(after.get('root')!).y };
+  assert.ok(Math.abs(now.x - was.x) < 1 && Math.abs(now.y - was.y) < 1, `${JSON.stringify(now)} was ${JSON.stringify(was)}`);
+  console.log('ok - turning back keeps what is seen around the central Node');
 }
 
 // ---- only when it makes sense
