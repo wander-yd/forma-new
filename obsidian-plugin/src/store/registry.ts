@@ -10,9 +10,13 @@ import { isConflictCopy, syncOriginal } from './saves';
 import { namesOf } from './filename';
 import { isPage } from '../page';
 import { FUSE_NOTICE } from './livesnap';
+import { MdFiles, type MdOptions } from './mdfile';
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+/** A store nobody holds lets go of the .md files it showed. */
+const letGo = (entry: Entry): void => { if (entry.saver instanceof FileSaver) entry.saver.closeDocs(); };
 
 interface Entry {
   /** The store once the file is read (several openers at once share the one read). */
@@ -30,21 +34,26 @@ export class MapStores {
   private readonly gone = new Map<string, Entry>();
   /** Renames Forma is making now ("from\u0000to"): the vault's event for one of them is not a rename by hand (PG2). */
   private readonly own = new Set<string>();
+  /** The .md files the open maps show, one of each for all of them (EM2). */
+  private readonly md: MdFiles;
 
   /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
-  constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell'> = {}) {}
+  constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell' | 'md'> & Pick<MdOptions, 'wait'> = {}) {
+    this.md = new MdFiles(files, { now: options.now, wait: options.wait });
+  }
 
   /**
    * The store of the map file [path], read from the file when no one has it open. Every call is matched by one
    * release. Throws (and holds nothing) when the file cannot be read.
    */
-  async open(path: string): Promise<MapStore> {
+  async open(path: string, whole = false): Promise<MapStore> {
     let entry = this.entries.get(path);
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
       const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, {
         ...this.options,
         tell: this.tell,
+        md: this.md,
         moved: (from, to) => this.rename(from, to),
         renaming: (from, to, on) => { if (on) this.own.add(`${from}\u0000${to}`); else this.own.delete(`${from}\u0000${to}`); },
       });
@@ -60,6 +69,7 @@ export class MapStores {
             saver.read(bytes, doc);
             await saver.lineage(doc); // a copy of another map file starts its own names (FN11)
             saver.store = store;
+            saver.openDocs(); // the .md files it shows
             saver.recover(); // what a page that went with a save not finished kept (web)
           }
           made.store = store;
@@ -89,8 +99,13 @@ export class MapStores {
       entry.holds--;
       throw e;
     }
+    // (A map with no .md is handed over at once, as ever: an edit made right away goes before a conflict copy is merged in.)
+    if (whole && store.saver instanceof FileSaver && store.saver.partial) await store.saver.whole();
     return store;
   }
+
+  /** open() for whoever works on the map without showing it (quick capture, doors, the page list): with the text of every .md it shows. */
+  openWhole(path: string): Promise<MapStore> { return this.open(path, true); }
 
   /**
    * Gives back what open() gave ([view] stops hearing about edits). Nobody waits for the saves (FS14): when the last
@@ -101,7 +116,7 @@ export class MapStores {
     const gone = [...this.gone].find(([, e]) => e.saver === store.saver);
     if (gone) {
       gone[1].holds = Math.max(0, gone[1].holds - 1);
-      if (gone[1].holds === 0) this.gone.delete(gone[0]);
+      if (gone[1].holds === 0) { this.gone.delete(gone[0]); letGo(gone[1]); }
       return;
     }
     const entry = [...this.entries.values()].find((e) => e.saver === store.saver);
@@ -110,10 +125,12 @@ export class MapStores {
     if (entry.holds > 0) return;
     store.verify(); // the last holder lets go: a snapshot a save was handed and that was never compared with the map is, now
     const drop = (): void => {
-      if (entry.holds === 0 && entry.saver.pending === 0 && this.entries.get(entry.saver.path) === entry) this.entries.delete(entry.saver.path);
+      if (entry.holds > 0 || this.entries.get(entry.saver.path) !== entry) return;
+      if (entry.saver.pending > 0) { void store.idle().then(drop); return; } // (what it waited for can ask for more: an .md that was read just now)
+      this.entries.delete(entry.saver.path);
+      letGo(entry);
     };
-    if (entry.saver.pending === 0) drop();
-    else void store.idle().then(drop);
+    drop();
   }
 
   /**
@@ -121,6 +138,7 @@ export class MapStores {
    * conflict copy of an open map is merged into it (FS12); one of a closed map waits until the map is opened.
    */
   changedOutside(path: string): void {
+    if (this.md.changed(path)) return; // an .md that a map shows
     const original = syncOriginal(path);
     if (original !== null) {
       const saver = this.entries.get(original)?.saver;
@@ -176,6 +194,7 @@ export class MapStores {
    * (page-space.md §5, PG2), also when the page is not open.
    */
   rename(from: string, to: string): void {
+    this.md.renamed(from, to);
     const byHand = !this.own.has(`${from}\u0000${to}`);
     let open = false;
     for (const [path, entry] of [...this.entries]) {
@@ -222,11 +241,13 @@ export class MapStores {
 
   /** The file (or a folder holding it) was deleted: its store saves nothing more (a save would make the file again). */
   deleted(path: string): void {
+    this.md.deleted(path);
     for (const [p, entry] of [...this.entries]) {
       if (p !== path && !p.startsWith(`${path}/`)) continue;
       entry.saver.closed = true;
       this.entries.delete(p);
       if (entry.holds > 0) this.gone.set(p, entry);
+      else letGo(entry);
     }
   }
 
@@ -241,7 +262,12 @@ export class MapStores {
   /** Resolves once every save asked for so far, in every open file, has been written (or failed); nothing waits for a frame. */
   async settled(): Promise<void> {
     this.flush();
-    await Promise.all([...this.entries.values(), ...this.gone.values()].map((e) => e.saver.idle()));
+    // What the .md files say is taken in by the maps, which can ask for more of them (a file shown in another).
+    const savers = (): (FileSaver | ReadOnlySaver)[] => [...this.entries.values(), ...this.gone.values()].map((e) => e.saver);
+    do {
+      await this.md.idle();
+      await Promise.all(savers().map((s) => s.idle()));
+    } while (this.md.size > 0 && (this.md.busy || savers().some((s) => s.pending > 0)));
   }
 
   /** How many files are held now (for tests). */

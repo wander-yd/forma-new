@@ -15,6 +15,7 @@ import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { DEFAULT_ROOT } from './store/filename';
 import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
+import { docOf } from './dockey';
 
 export { DOOR_KEY, type DoorRef, doorOf };
 
@@ -147,7 +148,7 @@ export function followTitle(t: RawTopic, now: string, was?: string): boolean {
 export function canBeDoor(root: RawTopic, id: string): boolean {
   if (id === root.id) return false;
   const t = findTopic(root, id);
-  return !!t && !doorOf(t) && !isNoteBox(t, detachedOf(root).includes(t));
+  return !!t && !doorOf(t) && !docOf(t) && !isNoteBox(t, detachedOf(root).includes(t));
 }
 
 /** A link to a whole file: the name it has, the id after #^ (a door's file has it as its central Node), the words after the bar. */

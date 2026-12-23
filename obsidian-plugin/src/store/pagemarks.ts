@@ -164,7 +164,7 @@ export class PageMarks {
       try { store = await this.d.stores.open(f.from); } catch { this.d.notice(`Forma: cannot open ${fileLabel(f.from)}; nothing was copied`); return null; }
       try {
         store.settle(null); // what a tab of it is typing counts
-        docs.push({ to: f.to, doc: { sheets: JSON.parse(JSON.stringify(store.doc.sheets)), entries: { ...store.doc.entries } } });
+        docs.push({ to: f.to, doc: { sheets: JSON.parse(JSON.stringify(store.fileDoc().sheets)), entries: { ...store.doc.entries } } });
       } finally {
         this.d.stores.release(store);
       }

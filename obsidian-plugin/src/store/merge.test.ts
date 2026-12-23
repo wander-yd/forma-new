@@ -220,6 +220,29 @@ const base = life();
   assert.deepEqual(r.clashes, []);
 }
 
+// The .md a Node shows (EM2): what each device last saw in the file is no clash; the file or what was kept for it is.
+{
+  const doc = (d: XmindDoc, v: Record<string, unknown>): void => { t(d, 'a').formaDoc = { file: 'A.md', view: 'note', ...v }; };
+  const of = (d: XmindDoc): unknown => t(d, 'a').formaDoc;
+  const base = edit((d) => doc(d, { seen: '1' }));
+  const mine = edit((d) => doc(d, { seen: '2' })), theirs = edit((d) => doc(d, { seen: '3' }));
+  for (const later of ['mine', 'theirs'] as const) {
+    let r = mergeMaps(base, mine, theirs, later);
+    assert.deepEqual([r.clashes, r.keep, of(r.doc)], [[], [], { file: 'A.md', view: 'note', seen: later === 'mine' ? '2' : '3' }]);
+    assert.equal((of(mergeMaps(base, base, theirs, later).doc) as { seen: string }).seen, '3');
+    const kept = edit((d) => doc(d, { seen: '1', draft: { text: 'x' } }));
+    r = mergeMaps(base, kept, theirs, later);
+    assert.deepEqual([r.clashes, (of(r.doc) as { draft?: unknown }).draft], [[], { text: 'x' }], 'words kept for the file stay');
+    r = mergeMaps(base, kept, edit((d) => doc(d, { file: 'B.md' })), later);
+    assert.deepEqual([r.clashes.map((c) => c.what), r.keep.length], [['formaDoc'], 1]);
+    // The Node deleted, or its text brought back into the map, on one side: the other side only looked at the file.
+    r = mergeMaps(base, edit((d) => { doc(d, {}); drop(root(d), 'a'); }), theirs, later);
+    assert.deepEqual([r.clashes, tree(r.doc)], [[], 'Life(B) [N]']);
+    r = mergeMaps(base, edit(() => {}), theirs, later);
+    assert.deepEqual([r.clashes, of(r.doc)], [[], undefined]);
+  }
+}
+
 // Tags (T1) are the `labels` list: two devices that each added a tag keep both, and "Waiting" / "waiting" is one tag.
 {
   const withLabels = (d: XmindDoc, id: string, labels: string[] | undefined): void => { if (labels) t(d, id).labels = labels; else delete t(d, id).labels; };

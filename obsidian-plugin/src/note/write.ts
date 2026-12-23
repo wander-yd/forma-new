@@ -33,12 +33,32 @@ interface Out { gap: string[]; line: string; id?: string }
  * A topic's one line in a note, and what goes below it: a title with several lines (a card's, or a note turned
  * into one node) keeps its first line as the line, and its other lines lead the note, so no line break is lost.
  */
-function lead(t: RawTopic): { title: string; note: string } {
+export function lead(t: RawTopic): { title: string; note: string } {
   const [title, ...more] = (t.title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n');
   const note = noteOf(t);
   if (more.length === 0) return { title, note };
   const rest = more.join('\n');
   return { title, note: note === '' ? rest : `${rest}\n${note}` };
+}
+
+const BOXED = /^\\*\[[ xX/]\]\s/;
+const FENCE = /^\\*(?:```|~~~)/;
+const HASHED = /(^|\s)(\\*#+)\s*$/;
+const isHead = (head: string): boolean => /^#{1,6}[ \t]/.test(head);
+
+/**
+ * [title] behind the marker [head] in an .md: words that would be read as a box, or as the end of a heading, get a "\";
+ * with [fence] also ones that would begin or end a code block.
+ */
+function safeTitle(title: string, head: string, fence: boolean): string {
+  const s = BOXED.test(title) || (FENCE.test(title) && (fence || title.startsWith('\\'))) ? `\\${title}` : title;
+  return isHead(head) ? s.replace(HASHED, '$1\\$2') : s;
+}
+
+/** A title read from an .md without the "\" of safeTitle. */
+export function plainTitle(title: string, head: string): string {
+  const s = title.startsWith('\\') && (BOXED.test(title) || FENCE.test(title)) ? title.slice(1) : title;
+  return isHead(head) ? s.replace(/(^|\s)\\(\\*#+)$/, '$1$2') : s;
 }
 
 /** [topics] as a numbered outline, one Out per line. [whole]: titles keep all their lines (see lead). */
@@ -101,6 +121,14 @@ interface Tpl {
   sync?: boolean;
 }
 
+/** What is written another way than the topics say, so that the text reads back as the same tree. */
+export interface ListHow {
+  /** The topics whose children are written with bullets, a tab per level ('' for the ones at the top). */
+  even: ReadonlySet<string>;
+  /** The topics whose note (and the other lines of their title) is left out: it would be read as topics. */
+  silent: ReadonlySet<string>;
+}
+
 interface Ctx {
   /** The parent's source (its children's [up] point at its [n]), if it has one. */
   parent?: LineSrc;
@@ -110,6 +138,11 @@ interface Ctx {
   /** Children of a list item go one tab further in; children of a heading or plain line stay at its margin. */
   parentIsItem: boolean;
   depth: number;
+  /** Set where the text must read back as the same tree (an .md that is shown): how many # the parent has (0: it is no heading). */
+  above?: number;
+  how?: ListHow;
+  /** These children are written evenly (how.even). */
+  evenly?: boolean;
   /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
   numbered?: boolean;
 }
@@ -204,30 +237,70 @@ function noteLines(note: string, s: LineSrc | undefined, indent: string, deeper:
   for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : at + n.replace(/\s+$/, '') });
 }
 
+const hashes = (t: Tpl): number => /^(#{1,6})[ \t]/.exec(t.head)?.[1].length ?? 0;
+
+/**
+ * Topics dragged about keep their marker, but a heading takes everything below it until the next one as high: a list
+ * item after its brother with a heading, or a heading inside a list item, would be read as another tree. Such a topic
+ * gets the marker its place needs.
+ */
+function placed(tpls: Tpl[], ctx: Ctx): void {
+  const above = ctx.above!;
+  let before = 0; // how many # the brother in front has
+  for (const t of tpls) {
+    const now = hashes(t);
+    const most = before || 6;
+    // (Under six # there is no smaller heading: a list.)
+    const want = ctx.parentIsItem || above >= 6 ? 0 : before && !now ? before : now ? Math.min(most, Math.max(now, above + 1)) : 0;
+    if (want !== now) {
+      t.mark = t.ord = t.sync = undefined;
+      if (want) { t.head = `${'#'.repeat(want)} `; t.style = undefined; t.indent = ctx.toIndent; }
+      else { t.head = '- '; t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
+    }
+    else if (ctx.evenly && !want) {
+      const box = boxOf(t.head);
+      t.mark = t.ord = undefined;
+      t.head = box === null ? '- ' : withBox('- [ ] ', box);
+      t.style = 'bullet';
+      t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent;
+    }
+    // Under a list item only what is further in is its own (a heading's items stand at the margin).
+    else if (ctx.parentIsItem && t.indent.length <= ctx.toIndent.length) t.indent = `${ctx.toIndent}\t`;
+    before = want;
+  }
+}
+
 function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
   const tpls = templates(sibs, ctx);
+  const shown = ctx.above !== undefined; // (every box will be read as a status)
+  if (shown) placed(tpls, ctx);
   renumber(tpls);
   sibs.forEach((t, i) => {
     const tp = tpls[i];
     const s = tp.own;
-    const { title, note } = lead(t);
+    const { note, ...own1 } = lead(t);
+    // A Node with no words yet would be no line at all when the file is read, and what is under it another Node's.
+    const title = shown && own1.title.trim() === '' ? 'Untitled' : own1.title;
     // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
     const box = boxOf(tp.head);
-    if (tp.sync && box !== null && takesBox(t) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
+    if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && !s)) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
+    // (A code block of its own is a title with all its lines; one line alone is words.)
+    const fence = !!ctx.evenly && FENCE.test(title) && !(t.title ?? '').trim().includes('\n');
     let line: string;
-    if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
+    if (!fence && s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
-    } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head)) {
+    } else if (!fence && s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = withLineId(tp.indent + tp.head + title, s?.lid); // an edited title keeps the line's id
+      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid); // an edited title keeps the line's id
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);
-    noteLines(note, own, tp.indent, tp.style !== undefined, out);
+    if (!ctx.how?.silent.has(t.id)) noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
+      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, how: ctx.how, evenly: ctx.how?.even.has(t.id) }),
     }, out);
   });
 }
@@ -264,19 +337,21 @@ export function branchText(all: RawTopic[]): string {
 
 /**
  * branchText, and the line of that text each topic stands on ([at], by topic id, counted from 0). A topic with
- * no line of its own (a made root that is left out) is not in [at].
+ * no line of its own (a made root that is left out) is not in [at]. [list]: the parts are what is under a Node, each
+ * with its marker, also when only one is left (a Node on its own else loses its marker: it becomes the title), and
+ * markers that would put a Node somewhere else when the text is read are changed. [how]: what more to change.
  */
-export function branchLines(all: RawTopic[]): { text: string; at: Map<string, number> } {
-  const parts = unrooted(all);
+export function branchLines(all: RawTopic[], list = false, how?: ListHow): { text: string; at: Map<string, number> } {
+  const parts = list ? all : unrooted(all);
   if (parts.length === 0) return { text: '', at: new Map() };
   const t = parts[0];
   const s = srcOf(t);
   let out: Out[] = [];
-  const plain = parts.length === 1 && !hasSource(t);
+  const plain = !list && parts.length === 1 && !hasSource(t);
   if (plain) {
     out = plainBranch(t);
-  } else if (parts.length > 1 || s?.up === -1) {
-    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0 }, out);
+  } else if (list || parts.length > 1 || s?.up === -1) {
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, how, evenly: how?.even.has('') } : {}) }, out);
   } else {
     const { title, note } = lead(t);
     out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });

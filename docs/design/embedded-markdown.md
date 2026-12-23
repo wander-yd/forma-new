@@ -1,6 +1,6 @@
 # 笔记框、Node、看板变成独立的 Markdown 文件（还能变回去）
 
-**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已做（PR 开着，等合并卡）；EM2 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。每一步（第 9 节）都要主人说 go 才做。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
+**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已做（PR 开着，等合并卡）；EM3 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。每一步（第 9 节）都要主人说 go 才做。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门：一个 Node 代表另一个 Forma 文件）、[file-sync.md](file-sync.md)（保存和 Syncthing）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（文字和看板来回转）、[undo-save-shared.md](undo-save-shared.md)（撤销）、[internal-links.md](internal-links.md)（链接）。
 
@@ -191,6 +191,26 @@ Priority、手动排序、Sprint、折叠这些 Markdown 写不出来的，留�
 
 EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，所以 EM2 先写这些测试：改一行别的行不变、写入没生效、打字时外面变了、两边改同一行、先到 `.forma` 后到 `.md`、折叠后再展开完全一样。
 
+**EM2 已做（2026-12-23）**，还没有菜单能做出这样的 Node，所以现在的文件都不会变。代码在 `obsidian-plugin/src/`：
+
+- `dockey.ts`：字段 `formaDoc`（`file`、`view`、`seen`，写不进去时多一个 `draft`）；内存里展开着的记号 `formaDocOpen`，永远不进文件。
+- `store/fold.ts`：`expandDoc` / `foldSheets`。没碰过的文字一个字节不差地回来（属性块、空行、`\r\n`、BOM）。随便拖动 Node 之后，写出去的文字读回来还是同一棵树；会被读错的符号（标题后面的列表项、同一缩进里编号混着圆点）换成那个位置该用的符号。
+- `store/linemerge.ts`：按行三方合并；同一行两边都改，后改的赢，另一边的整篇存成 `名字 (conflict 日期 时间).md`。
+- `store/mdfile.ts`：`MdFile` / `MdFiles`，唯一写这些 `.md` 的地方（`boundaries.test.ts` 查）。写之前比对，写之后读回；没写进去就等 0.3、1、2 秒再试。
+- `store/mapdocs.ts`：一张打开的图和它的 `.md` 之间；`FileSaver` 在读、存、合并、外面改动时叫它。`store/docundo.ts`：撤销一步时，外面改过的 `.md` 保持现在的内容，拖来拖去的 Node 不会变成两个，也不会丢。
+
+给 EM3 以后的人：
+
+- 把一个框变成文件，只要先写好 `.md`、再 `setDoc(topic, { file, view })`（没有 `formaDocOpen` 时它是“折起来的”，下一次读就展开）。撤销和“变回去”按第 7 节第 5 点另做。
+- `.md` 还没到（或不见了）时，Node 有 `formaDoc` 但没有 `formaDocOpen`：画灰框、不能打字，用这个判断。
+- 泳道（标题）下面的备注，Markdown 会读成一个 Node，所以它不进 `.md`，留在 `.forma` 里（`formaKeep` 的 `nt`）。没有字的 Node 写成 `Untitled`（空的一行读回来就没有这个 Node 了，下面的也会跑到别处）。EM4 要不要别的写法，那时再定。
+- 不显示图、只改图的地方（快速记录、门、页面列表）用 `MapStores.openWhole()`，它等 `.md` 都读进来；`open()` 不等。
+- 把显示文件的 Node 或看板本身换成别的样子（笔记框和 Node 互转）时，`view` 要一起换，否则会按旧样子写 `.md`。EM3、EM4 做菜单时处理。上一级的 Node 变成笔记时，里面显示文件的 Node 只留下文字，不再指着文件。
+- 把地图（或它的一部分）写进另一个文件时，用 `MapStore.fileDoc()` 或 `Saver.asFile()`，不要直接写内存里的 `doc`。
+- 看板“按行拆开”（`display.split`）读文件时每行都是一张卡，子任务会被拆平。EM4 做看板变成文件时要关掉它，新卡用什么符号也在 EM4 定。
+
+和第 7 节不同的地方见 [decisions.md](../decisions.md)（2026-12-23，EM2）。
+
 ## 10. 不做
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
@@ -200,8 +220,8 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 ## 11. 还没确认
 
-- 真的 Obsidian 里没有试：`Vault.process` 那个问题能不能重现、改名通知在手机上的时间、程序删 `.md` 时 1.12 会不会连附件一起删。EM2、EM3 开始时先试。
-- 手机上很多 `.md` 时打开多快，没有量。
+- 真的 Obsidian 里没有试：`Vault.process` 那个问题能不能重现、改名通知在手机上的时间、程序删 `.md` 时 1.12 会不会连附件一起删。EM2 用假的文件系统测过“写了但没生效”和“写的时候别人也在写”；真的 Obsidian 留到 EM3，那时才有东西可以点。
+- 手机上很多 `.md` 时打开多快，没有量（EM2 打开一张图就读它的全部 `.md`；只读屏幕附近的，留给 EM3）。
 
 ## Deviations
 

@@ -334,7 +334,7 @@ export class MapScreen {
   /** The files a door's move touches (store/doorfiles.ts): the new map file, the trash, the Nodes in another file. */
   private readonly doorFiles = new DoorFiles({
     files: this.vaultPlatform.files,
-    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
     exists: (path) => !!this.vaultPlatform.vault.get(path),
     known: () => this.linkFiles.index.knownFiles().map((f) => f.path),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -342,7 +342,7 @@ export class MapScreen {
 
   /** What the page list writes (store/pagemarks.ts, page-tree.md PT3): pages' places, a page deleted. */
   private readonly pageMarks = new PageMarks({
-    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
     files: this.shell.fileOps,
     made: { create: (path, bytes) => this.doorFiles.create(path, bytes), discard: (path) => this.doorFiles.discard(path) },
     settled: () => this.stores.settled(),
@@ -363,10 +363,10 @@ export class MapScreen {
     notice: (message) => { this.shell.platform.notice(message); },
     pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
     files: this.doorFiles,
-    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
     saves: () => {
       const store = this.store;
-      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
+      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle(), asFile: (sheets) => store.saver.asFile?.(sheets) ?? sheets } : null;
     },
     restartUndo: () => this.store?.restartUndo(),
     removing: (id) => this.sprintBoxes.doorsGoing([id]),
@@ -488,7 +488,7 @@ export class MapScreen {
 
   /** A Sprint box's changes to cards behind doors, written to the files they live in (LV4c, src/doorwrite.ts). */
   readonly doorWrites = new DoorWrites({
-    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
     host: this.host,
     notice: (message) => { this.shell.platform.notice(message); },
     undoNotice: (message, undo) => {

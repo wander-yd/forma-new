@@ -1,0 +1,116 @@
+// Merging two versions of a text by line (docs/design/embedded-markdown.md §7.3, EM2): an .md file that a space shows
+// was changed in the space and outside it since the text both know. Lines only one side changed are taken from that
+// side; where both changed the same line, the side changed later is kept and the caller keeps the other whole text in a
+// conflict copy. Every other line stays as it is, byte for byte. A pure calculation.
+
+import { align } from '../core/align';
+import type { Side } from './merge';
+
+export interface LinesMerged {
+  text: string;
+  /** Both sides changed the same line: the side that lost there (its whole text goes into a copy). Null: nothing lost. */
+  lost: Side | null;
+}
+
+/** Lines [from]..[to) of the base are [lines] on one side. */
+interface Hunk { from: number; to: number; lines: string[] }
+
+/** What changed from [base] to [side]. */
+function hunks(base: string[], side: string[]): Hunk[] {
+  const out: Hunk[] = [];
+  let i = 0, j = 0;
+  for (const [a, b] of [...align(base, side).pairs, [base.length, side.length]]) {
+    if (a > i || b > j) out.push({ from: i, to: a, lines: side.slice(j, b) });
+    i = a + 1;
+    j = b + 1;
+  }
+  return out;
+}
+
+/** Do two changes touch the same lines? Side by side is not the same; two insertions at one spot are not either. */
+const overlap = (a: Hunk, b: Hunk): boolean => a.from < b.to && b.from < a.to;
+
+/** Puts [lines] at the end of [out] (one by one: as arguments of push() too many are too much for the stack). */
+function add(out: string[], lines: readonly string[]): string[] {
+  for (const l of lines) out.push(l);
+  return out;
+}
+
+/** Lines [from]..[to) of the base as one side has them. */
+function applied(base: string[], from: number, to: number, side: Hunk[]): string[] {
+  const out: string[] = [];
+  let i = from;
+  for (const h of side) {
+    add(out, base.slice(i, h.from));
+    add(out, h.lines);
+    i = h.to;
+  }
+  return add(out, base.slice(i, to));
+}
+
+/** Are all of [part] in [whole], in the same order? */
+const within = (part: string[], whole: string[]): boolean => align(part, whole).pairs.length === part.length;
+
+const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * [mine] and [theirs], both made from [base]. [later]: the side changed last. Null for [base]: no shared version is
+ * known, so two different texts clash as a whole.
+ */
+export function mergeLines(base: string | null, mine: string, theirs: string, later: Side): LinesMerged {
+  if (mine === theirs || theirs === base) return { text: mine, lost: null };
+  if (mine === base) return { text: theirs, lost: null };
+  const loser: Side = later === 'mine' ? 'theirs' : 'mine';
+  if (base === null) return { text: later === 'mine' ? mine : theirs, lost: loser };
+
+  const b = base.split('\n');
+  const M = hunks(b, mine.split('\n')), T = hunks(b, theirs.split('\n'));
+  const out: string[] = [];
+  let at = 0, m = 0, t = 0;
+  let clash = false;
+  while (m < M.length || t < T.length) {
+    // The next group of changes that touch each other.
+    const ms: Hunk[] = [], ts: Hunk[] = [];
+    const mineFirst = t >= T.length || (m < M.length && before(M[m], T[t]));
+    const first = mineFirst ? M[m++] : T[t++];
+    (mineFirst ? ms : ts).push(first);
+    let from = first.from, to = first.to;
+    for (let more = true; more;) {
+      more = false;
+      const now: Hunk = { from, to, lines: [] };
+      if (m < M.length && overlap(now, M[m])) { to = Math.max(to, M[m].to); from = Math.min(from, M[m].from); ms.push(M[m++]); more = true; }
+      if (t < T.length && overlap({ from, to, lines: [] }, T[t])) { to = Math.max(to, T[t].to); from = Math.min(from, T[t].from); ts.push(T[t++]); more = true; }
+    }
+    add(out, b.slice(at, from));
+    at = to;
+    const was = b.slice(from, to), x = applied(b, from, to, ms), y = applied(b, from, to, ts);
+    // Lines added at the same spot on both sides: those of one side once more in the other's are there once.
+    if (!mineFirst && ms.length === 0 && from === to && m < M.length && M[m].from === from && M[m].to === to) {
+      const mineToo = M[m].lines;
+      if (within(mineToo, y)) m++;
+      else if (within(y, mineToo)) continue; // mine, next, has them all
+    }
+    if (ts.length === 0) add(out, x);
+    else if (ms.length === 0 || same(x, y)) add(out, y);
+    else if (x.length === was.length && y.length === was.length) {
+      // As many lines as before on both sides: line by line, so two neighbours changed apart are no clash.
+      x.forEach((line, i) => {
+        if (line === y[i] || y[i] === was[i]) out.push(line);
+        else if (line === was[i]) out.push(y[i]);
+        else { clash = true; out.push(later === 'mine' ? line : y[i]); }
+      });
+    } else {
+      clash = true;
+      add(out, later === 'mine' ? x : y);
+    }
+  }
+  add(out, b.slice(at));
+  return { text: out.join('\n'), lost: clash ? loser : null };
+}
+
+/** Which of two changes comes first: the one higher up; at one spot an insertion before a change, and theirs (on disk already) before mine. */
+function before(mine: Hunk, theirs: Hunk): boolean {
+  if (mine.from !== theirs.from) return mine.from < theirs.from;
+  if (mine.from === mine.to && theirs.from === theirs.to) return false;
+  return mine.from === mine.to;
+}

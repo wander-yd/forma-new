@@ -280,7 +280,7 @@ asyncTests.push((async () => {
       exists: (p) => store.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(`notice ${m}`),
     }),
     stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
-    saves: () => ({ failures: 0, idle: async () => {} }), restartUndo: () => {},
+    saves: () => ({ failures: 0, idle: async () => {}, asFile: (sheets) => sheets }), restartUndo: () => {},
     named: (name) => [...store.keys()].find((p) => [name, `${name}.forma`].some((n) => p === n || p.endsWith(`/${n}`))) ?? null,
     typedIn: () => typedIn, revealTyping: () => { reveals++; },
   };

@@ -107,6 +107,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       oldRootTitle,
       follow: () => this.fileFollowsRoot,
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
+      wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }), // before an .md write that did not land is tried again
     },
   );
 
@@ -115,7 +116,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     api: () => (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: NavigatorApi } | undefined> } }).plugins?.plugins?.['notebook-navigator']?.api,
     files: () => sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile).pageFiles(),
     write: (writes) => new PageMarks({
-      stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+      stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
       files: new ObsidianFiles(this.app.vault, this.app.fileManager),
       settled: () => this.stores.settled(),
       notice: (message) => { new Notice(message); },

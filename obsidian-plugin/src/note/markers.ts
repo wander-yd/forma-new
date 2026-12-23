@@ -5,7 +5,7 @@
 import { Style } from './source';
 
 /** "# Title" (one to six #, then a space). Closing #s are dropped. */
-export const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+export const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/; // (closing #s go only after a space: "# Learn C#" keeps its #)
 // Word and OneNote copy their deeper bullets as "o" and "§" plus a tab.
 export const BULLET = /^(?:[-*+•◦▪▫‣·–]\s+|[o§]\t\s*)/;
 export const ORDERED_ITEM = /^(?:\(([0-9]+|[a-zA-Z]+)\)|([0-9]+|[a-zA-Z]+)[.)])\s+/;

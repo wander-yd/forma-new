@@ -11,11 +11,16 @@ import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, type Side, canon, mergeMaps } from './merge';
 import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
-import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
+import { MemoryVersions, type Versions, conflictOriginal, conflictPath, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
 import { cleanName, fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 import { isPage } from '../page';
 import { TREE_KEY } from '../pagetree';
+import { DOC_KEY, openOf } from '../dockey';
+import { keepDocs } from './docundo';
+import { MapDocs, type NotWritten } from './mapdocs';
+import { docTopics, placesOf } from './fold';
+import type { MdFiles } from './mdfile';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -51,6 +56,8 @@ export interface Saver {
   nameAfterRoot?(): void;
   /** Writes what waits for the next frame now (the file is closing, hidden, or the app is quitting). */
   flush?(): void;
+  /** Sheets in memory as a file has them (the .md files they show folded away, EM2). */
+  asFile?(sheets: RawSheet[]): RawSheet[];
 }
 
 /**
@@ -180,6 +187,15 @@ export class MapStore {
    */
   derived(): void { this.revision++; }
 
+  /**
+   * The text of an .md that the map shows came from outside (EM2): the views draw it. No undo step and no save: the
+   * file has it. The undo steps stay; one from before leaves that text alone (keepDocs).
+   */
+  shown(): void {
+    this.revision++;
+    for (const v of [...this.views]) v.changed();
+  }
+
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
   changed(from: StoreView | null): void {
     this.revision++;
@@ -197,8 +213,10 @@ export class MapStore {
     // The page's place in the page list is no undo step (page-tree.md §5): it stays as it is now whatever is taken back.
     const place = this.doc.sheets[0]?.rootTopic?.[TREE_KEY];
     // The step's snapshot stays as it is (it may be put back again); the map is a copy of it that can be changed.
+    const till = this.doc.sheets;
     this.doc.sheets = this.live.thaw(r.snap);
     this.live.put(r.snap);
+    keepDocs(this.doc.sheets, till); // the text of an .md changed elsewhere since that step is no part of it (EM2)
     keepPlace(this.doc, place);
     this.revision++;
     return { selected: r.selected };
@@ -225,6 +243,12 @@ export class MapStore {
 
   /** Names the file after the central Node once, and from then on it follows (FN13). */
   nameFileAfterRoot(): void { this.saver.nameAfterRoot?.(); }
+
+  /** The map as its file has it (the .md files it shows folded away, EM2): the map itself when it shows none. */
+  fileDoc(): XmindDoc {
+    const sheets = this.saver.asFile?.(this.doc.sheets) ?? this.doc.sheets;
+    return sheets === this.doc.sheets ? this.doc : { ...this.doc, sheets };
+  }
 
   /** Resolves once every save asked for so far has finished. */
   idle(): Promise<void> { return this.saver.idle(); }
@@ -268,18 +292,7 @@ export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 const same = sameBytes;
 const kb = (n: number): string => `${(n / 1024).toFixed(0)} KB`;
-const two = (n: number): string => String(n).padStart(2, '0');
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
-
-/**
- * Where Forma puts its own conflict copy of the map at [path] (FS9, N5): beside it, "Life (conflict 2026-12-15 1312).forma";
- * [n] > 1 for a second copy made in the same minute.
- */
-export function conflictPath(path: string, at: Date, n = 1): string {
-  const dot = path.lastIndexOf('.');
-  const stamp = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}`;
-  return `${path.slice(0, dot)} (conflict ${stamp})${n > 1 ? ` ${n}` : ''}${path.slice(dot)}`;
-}
 
 /** The central Node's words as a file name is made from them, and as they were made before (see oldRootTitle). */
 interface TitleWords { now: string; old: string }
@@ -308,6 +321,8 @@ export interface SaverOptions {
    * Forma's own, not one made by hand (a page's title takes a name given by hand, PG2).
    */
   renaming?: (from: string, to: string, on: boolean) => void;
+  /** The .md files that open maps show (EM2). Left out: a map that shows some keeps them folded, by name only. */
+  md?: MdFiles;
   /** Where the map is kept when the page goes with a save not finished (the web version). Left out: nothing is kept. */
   drafts?: Drafts;
 }
@@ -322,6 +337,10 @@ export class FileSaver implements Saver {
   private readonly queue: SaveQueue;
   /** Saves queued and not finished (edits here that the file may not have yet). */
   private count = 0;
+  /** The maps of the saves queued now, with the [generation] they are from (EM2; see drop). */
+  private readonly waitingSaves: { snap: Stamped; generation: number }[] = [];
+  /** A queued save is running now (it is one of [count]). */
+  private saving = false;
   /** Checks queued and not finished. */
   private checks = 0;
   private failed = 0;
@@ -333,6 +352,12 @@ export class FileSaver implements Saver {
   private editedAt = 0;
   /** The store this saves (set by the store's maker). */
   store: MapStore | null = null;
+  /** The .md files the map shows (EM2); they do nothing in a map that shows none. */
+  private readonly docs: MapDocs | null;
+  /** The map in [known], read back (only for a map that shows .md files). */
+  private onDisk: { bytes: Uint8Array; doc: XmindDoc } | null = null;
+  /** Which file held the words of each Node when the files were last written or read (fold.ts placesOf); null: no .md shown. */
+  private places: Map<string, string> | null = null;
   /** Bumped when the map was replaced by a newer file: a save waiting from before has an older map and is dropped. */
   private generation = 0;
   /** The file on disk cannot be read: nothing is saved over it until it can (FS10). */
@@ -392,9 +417,16 @@ export class FileSaver implements Saver {
     this.renaming = options.renaming;
     this.frame = options.frame ?? noFrame;
     this.drafts = options.drafts;
+    this.docs = options.md ? new MapDocs(options.md, {
+      sheets: () => this.store?.doc.sheets ?? [],
+      ask: () => this.check(),
+      moved: () => { this.store?.settle(null); this.store?.changed(null); },
+    }) : null;
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
   }
 
+  /** Saves waiting behind what runs now: edits the files do not have. */
+  private get queued(): number { return this.count - (this.saving ? 1 : 0); }
   /** Saves and checks not finished (the store is kept until they are). */
   get pending(): number { return this.count + this.checks; }
   get failures(): number { return this.failed; }
@@ -461,7 +493,10 @@ export class FileSaver implements Saver {
       this.titleSaves++;
     }
     this.count++;
+    this.waitingSaves.push({ snap, generation });
     this.queue.add(async () => {
+      this.saving = true;
+      this.waitingSaves.shift();
       try {
         await frame; // the edit is drawn; the queue keeps the saves in order meanwhile
         if (this.closed) {
@@ -471,11 +506,11 @@ export class FileSaver implements Saver {
           if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
           this.toldClosed = true;
         } else if (generation === this.generation) {
-          const bytes = this.pack(snap); // made into text and compressed here, after the frame
-          await this.write(bytes, snap.id);
-          if (this.known === bytes && title !== null) this.writtenTitle = title; // the file has these words now
+          // made into text and compressed here, after the frame
+          if ((await this.writeStamped(snap)) && title !== null) this.writtenTitle = title; // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
       } finally {
+        this.saving = false;
         this.count--;
       }
     });
@@ -490,6 +525,15 @@ export class FileSaver implements Saver {
         if (before !== null && !(await this.renameFor(this.writtenTitle.now, before)) && this.titleBefore === null) this.titleBefore = before;
       });
     }
+  }
+
+  /** The map as it is now is written by whoever calls this: the saves waiting from before have older ones, and are dropped. */
+  private drop(): void {
+    const older = this.waitingSaves.filter((w) => w.generation === this.generation);
+    this.generation++;
+    if (!this.docs || older.length === 0) return;
+    const texts = older.map(({ snap }) => (typeof snap.sheets === 'string' ? snap.sheets : JSON.stringify(snap.sheets))).filter((c) => c.includes(DOC_FIELD));
+    if (texts.length > 0) this.docs.dropping(texts.map((c) => JSON.parse(c) as RawSheet[]));
   }
 
   /** Names the file after the central Node once, whatever it is called now; from then on it follows (FN13). */
@@ -649,11 +693,24 @@ export class FileSaver implements Saver {
     this.queue.add(async () => {
       try {
         await this.look();
+        await this.syncDocs(true);
       } finally {
         this.checks--;
       }
     });
   }
+
+  /** The map was opened: the .md files it shows are read, and shown as they come (EM2). Till then it has their names. */
+  openDocs(): void {
+    const store = this.store;
+    if (!this.docs || !store || !this.docs.any()) return;
+    this.docs.fill(store.doc.sheets);
+    this.places = placesOf(store.doc.sheets);
+    this.check();
+  }
+
+  /** Nobody has the map open any more. */
+  closeDocs(): void { this.docs?.close(); }
 
   /**
    * Syncthing left a conflict copy of this map at [copy] (FS12): it is merged into the map, and goes to the trash when
@@ -739,7 +796,14 @@ export class FileSaver implements Saver {
     const path = this.path;
     // The map's chain starts with the id of the last edit that asked for a save (stamped then), so the draft is known by it.
     const mine = ++this.stashes;
-    drafts.put(path, { bytes: packMap(snapshotMap(store.doc, extOf(path))), at: this.editedAt });
+    const snap = snapshotMap(store.doc, extOf(path));
+    if (this.docs && snap.content.includes(DOC_FIELD)) {
+      const sheets = JSON.parse(snap.content) as RawSheet[];
+      const texts = this.docs.fold(sheets);
+      this.docs.keepDrafts(sheets, this.docs.changed(texts), this.editedAt); // (what is typed in an .md may not be in it yet either)
+      snap.content = JSON.stringify(sheets);
+    }
+    drafts.put(path, { bytes: packMap(snap), at: this.editedAt });
     // Forgotten when the saves have finished (the page stayed), unless the map was kept again since.
     void this.queue.idle().then(() => { if (this.count === 0 && !this.unsaved && this.path === path && this.stashes === mine) return drafts.clear(path); }).catch(() => {});
   }
@@ -786,14 +850,14 @@ export class FileSaver implements Saver {
     const fromHere = !own || savesOf(other).includes(own);
     const later = fromHere || draft.at >= ((await this.files.modified?.(this.path)) ?? 0) ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null);
-    const mine = copyDoc(store.doc);
+    const { doc: mine, texts } = this.folded(store.doc);
     const r = mergeMaps(base, mine, other, later);
     const lost = await this.keepCopies(r.keep, mine, draft.bytes);
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
-      this.generation++;
-      store.reload(r.doc);
+      this.drop();
+      this.show(store, r.doc, texts);
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
       this.tell(this.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
@@ -819,29 +883,176 @@ export class FileSaver implements Saver {
   }
 
   /**
-   * The bytes of a stamped map (the costly part of a save). A snapshot is made into text here: the same text the map
-   * had at its edit, since a snapshot reads as the map did and nothing can change it.
+   * Writes a stamped map (the costly part of a save). A snapshot is made into text here: the same text the map had at its
+   * edit, since a snapshot reads as the map did and nothing can change it. [put]: without looking at the disk first (the
+   * map was just merged with the file). [always]: also when only .md files changed. Whether the file has the map now.
    */
-  private pack(s: Stamped): Uint8Array {
+  private async writeStamped(s: Stamped, put = false, always = false): Promise<boolean> {
     const start = performance.now();
     const content = typeof s.sheets === 'string' ? s.sheets : JSON.stringify(s.sheets);
-    const made = performance.now();
-    if (typeof s.sheets !== 'string') speed.add('save text', made - start);
-    const bytes = packMap({ entries: s.entries, content });
-    speed.add('compress', performance.now() - made, kb(bytes.length));
-    return bytes;
+    if (typeof s.sheets !== 'string') speed.add('save text', performance.now() - start);
+    if (this.docs && content.includes(DOC_FIELD)) return this.writeWithDocs(this.docs, s, content, put, always);
+    this.places = null;
+    return this.send(s.entries, content, s.id, put);
   }
 
-  /** Stamps and compresses [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). */
-  private async writeNow(doc: XmindDoc): Promise<void> {
-    const s = this.stamp(doc);
-    await this.write(this.pack(s), s.id);
+  /** Compresses and writes one version of the map. Whether the file has it now. */
+  private async send(entries: Record<string, Uint8Array>, content: string, id: string | undefined, put: boolean): Promise<boolean> {
+    const start = performance.now();
+    const bytes = packMap({ entries, content });
+    speed.add('compress', performance.now() - start, kb(bytes.length));
+    if (put) await this.put(bytes, id);
+    else await this.write(bytes, id);
+    return this.known === bytes;
+  }
+
+  /**
+   * Writes a map that shows .md files (EM2, docs/design/embedded-markdown.md §7.2): each text that changed into its file,
+   * and the map with the texts folded away, if anything but the texts changed. No moment leaves words in no file:
+   * - an .md that cannot be written: its text goes into the .forma (a draft) until it can;
+   * - a Node that moved from one file to another (a card dragged out of a board): the .forma has the new texts too
+   *   before any file is written, and lets go of them after.
+   */
+  private async writeWithDocs(docs: MapDocs, s: Stamped, content: string, put: boolean, always: boolean): Promise<boolean> {
+    const at = this.editedAt;
+    const sheets = JSON.parse(content) as RawSheet[];
+    const places = placesOf(sheets);
+    const texts = docs.fold(sheets);
+    const changed = docs.changed(texts);
+    let entries = s.entries, first = false;
+    if (changed.length > 0 && crossed(this.places, places)) {
+      const both = copySheets(sheets);
+      docs.keepDrafts(both, changed, at);
+      const id = this.newId();
+      const doc: XmindDoc = { sheets: [], entries: { ...entries } };
+      setSaves(doc, [id, ...savesOf(doc).filter((x) => x !== s.id)]);
+      if (!(await this.send(doc.entries, JSON.stringify(both), id, put))) return false; // the file is newer: merged with it, all is written there
+      // The save after it comes from it, and so does the map.
+      setSaves(doc, [...(s.id ? [s.id] : []), ...savesOf(doc)]);
+      entries = doc.entries;
+      if (this.store) setSaves(this.store.doc, savesOf(this.store.doc).flatMap((x) => (x === s.id ? [x, id] : [x])));
+      first = true;
+    }
+    const r = await docs.write(changed, at);
+    for (const f of r.failed) if (f.first) this.tell(this.path, notWritten(f, nameOf(this.path)));
+    this.tellCopies(r.copies);
+    const failed = r.failed.map((f) => f.doc);
+    const disk = this.diskDoc();
+    if (!always && !first && disk) {
+      const steady = docs.steady(sheets, texts, disk.sheets);
+      docs.keepDrafts(steady, failed, at);
+      if (sameDoc({ sheets: steady, entries }, disk)) {
+        // Only words of .md files changed: the .forma stays as it is (and the save id goes, since no file has it).
+        if (this.store) setSaves(this.store.doc, savesOf(this.store.doc).filter((x) => x !== s.id));
+        this.unsaved = false;
+        this.places = places;
+        const there = await this.disk();
+        if (there !== null && this.known !== null && !same(there, this.known)) {
+          if (this.store?.typing) this.waiting = true;
+          else await this.newer(there, this.queued > 0);
+        }
+        await this.syncDocs(false);
+        return true;
+      }
+    }
+    docs.keepDrafts(sheets, failed, at);
+    if (!(await this.send(entries, JSON.stringify(sheets), s.id, put))) return false;
+    this.places = places;
+    await this.syncDocs(false);
+    return true;
+  }
+
+  /**
+   * Takes what the .md files have that the map does not show yet into the map ([read]: looks at the files first, and
+   * tries those again that could not be written), and writes what they do not have. Not under typing: it runs again when that ends.
+   */
+  private async syncDocs(read: boolean): Promise<void> {
+    const docs = this.docs, store = this.store;
+    if (!docs || !store || this.closed || !docs.any()) return;
+    if (read) await docs.read();
+    if (!docs.due(read)) return;
+    if (store.typing) {
+      this.waiting = true;
+      return;
+    }
+    const queued = this.queued;
+    const r = docs.adopt(this.editedAt, read);
+    if (r.changed) store.shown();
+    // Saves waiting from before have older texts: they are dropped, and the map as it is now is written.
+    const write = r.dirty || (r.changed && queued > 0);
+    if (r.changed && !write) this.places = placesOf(store.doc.sheets);
+    if (write && queued > 0) this.drop();
+    const { made, error, only, forma } = await docs.writeCopies();
+    this.tellCopies(made.filter((c) => !c.gone).map((c) => c.path));
+    for (const c of made) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
+    if (error) this.tell(this.path, `a copy of what was changed could not be written (${error.message}); ${only ? 'it is in no file yet: keep Forma open, it is tried again' : `it is kept in ${nameOf(this.path)} and tried again`}.`);
+    if (!write && !forma) return;
+    await this.writeNow(store.doc, false);
+    if (this.rootTitle) this.writtenTitle = this.titleOf(store.doc);
+  }
+
+  private tellCopies(copies: string[]): void {
+    for (const c of copies) this.tell(this.path, `${nameOf(conflictOriginal(c) ?? c)} was changed here and elsewhere on the same lines: the later version is kept, the other is in ${nameOf(c)}.`);
+  }
+
+  /** The map in the file as last read or written here. */
+  private diskDoc(): XmindDoc | null {
+    if (!this.known) return null;
+    if (this.onDisk?.bytes !== this.known) this.onDisk = { bytes: this.known, doc: readMap(this.known) };
+    return this.onDisk.doc;
+  }
+
+  /**
+   * [sheets] (the map, or Nodes of it for another file) as a file has them: the texts of the .md files folded away, but
+   * for what those have not got yet. The very same sheets when none is unfolded.
+   */
+  asFile(sheets: RawSheet[]): RawSheet[] {
+    if (!this.docs || !docTopics(sheets).some((t) => openOf(t))) return sheets;
+    let out = copySheets(sheets);
+    const texts = this.docs.fold(out);
+    const disk = this.diskDoc();
+    if (disk) out = this.docs.steady(out, texts, disk.sheets);
+    this.docs.keepDrafts(out, this.docs.changed(texts), this.editedAt);
+    return out;
+  }
+
+  /** Is there an .md whose text the map does not show yet? */
+  get partial(): boolean { return !!this.docs?.any() && this.docs.unread(); }
+
+  /** Resolves once the map shows the text of every .md it has (or that cannot be read now). */
+  async whole(): Promise<void> {
+    for (let i = 0; i < 5 && this.docs && this.partial && !this.store?.typing; i++) {
+      await this.docs.read();
+      await this.idle();
+    }
+  }
+
+  /** A copy of the map as a file has it (the .md files folded away), and their texts as the map has them. */
+  private folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string> } {
+    const out = copyDoc(doc);
+    if (!this.docs?.any()) return { doc: out, texts: new Map() };
+    const docs = this.docs.fold(out.sheets);
+    const disk = this.diskDoc();
+    if (disk) out.sheets = this.docs.steady(out.sheets, docs, disk.sheets);
+    return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])) };
+  }
+
+  /** [doc] (as a file has it) replaces the map: the .md files it shows are unfolded ([texts]: as the map had them till now). Whether there was undo to lose. */
+  private show(store: MapStore, doc: XmindDoc, texts: ReadonlyMap<string, string>): boolean {
+    this.docs?.fill(doc.sheets, texts);
+    const had = store.reload(doc);
+    if (this.docs?.any()) this.check(); // the ones not read yet
+    return had;
+  }
+
+  /** Stamps [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). [always]: see writeStamped. */
+  private async writeNow(doc: XmindDoc, always = true): Promise<void> {
+    await this.writeStamped(this.stamp(doc), false, always);
   }
 
   /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
   private async putNow(doc: XmindDoc): Promise<void> {
-    const s = this.stamp(doc);
-    await this.put(this.pack(s), s.id);
+    await this.writeStamped(this.stamp(doc), true, true);
   }
 
   /**
@@ -929,12 +1140,12 @@ export class FileSaver implements Saver {
     this.broken = false;
     const name = nameOf(this.path);
     if (!local && !this.unsaved) {
-      this.generation++;
+      this.drop();
       this.known = disk;
       this.outside = disk;
       this.keep(next, disk, true);
       this.sawTitle(next);
-      if (store.reload(next)) this.tell(this.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
+      if (this.show(store, next, this.docs?.any() ? this.folded(store.doc).texts : new Map())) this.tell(this.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
       return;
     }
     const theirsAt = (await this.files.modified?.(this.path)) ?? 0;
@@ -942,17 +1153,17 @@ export class FileSaver implements Saver {
     const base = await this.baseOf(next, store.doc, this.outside);
     this.outside = disk;
     this.keep(next, disk, true);
-    const mine = copyDoc(store.doc);
+    const { doc: mine, texts } = this.folded(store.doc);
     const r = mergeMaps(base, mine, next, later);
     // Where both changed the same thing, the side that lost keeps its whole map in a copy (and so does a side whose change
     // to a Node now in a door's file was left out).
     const copy = await this.keepCopies(r.keep, mine, disk);
     setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
     setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
-    this.generation++;
+    this.drop();
     this.known = disk;
     this.unsaved = false;
-    store.reload(r.doc);
+    this.show(store, r.doc, texts);
     this.sawTitle(r.doc);
     await this.putNow(store.doc);
     this.tell(this.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
@@ -994,7 +1205,7 @@ export class FileSaver implements Saver {
     const mainAt = Math.max((await this.files.modified?.(this.path)) ?? 0, this.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
-    const mine = copyDoc(store.doc);
+    const { doc: mine, texts } = this.folded(store.doc);
     const r = mergeMaps(base, mine, other, later);
     // Where both changed the same thing: Syncthing's copy stays (FS13); when it won, the map's own version goes into a
     // copy of Forma's, so the side that lost is always kept.
@@ -1002,8 +1213,8 @@ export class FileSaver implements Saver {
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
-      this.generation++;
-      store.reload(r.doc);
+      this.drop();
+      this.show(store, r.doc, texts);
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
     } else if (id) {
@@ -1135,8 +1346,20 @@ function sameDoc(a: XmindDoc, b: XmindDoc): boolean {
 /** The id of the central Node of the first sheet (null when there is none). */
 const rootIdOf = (doc: XmindDoc): string | null => doc.sheets[0]?.rootTopic?.id ?? null;
 
+const copySheets = (sheets: RawSheet[]): RawSheet[] => JSON.parse(JSON.stringify(sheets)) as RawSheet[];
 /** A copy of [doc] that edits to the map do not reach. */
-const copyDoc = (doc: XmindDoc): XmindDoc => ({ sheets: JSON.parse(JSON.stringify(doc.sheets)) as RawSheet[], entries: { ...doc.entries } });
+const copyDoc = (doc: XmindDoc): XmindDoc => ({ sheets: copySheets(doc.sheets), entries: { ...doc.entries } });
+
+/** How the field that shows an .md is in a map's text (in a title its quotes would be escaped). */
+const DOC_FIELD = `"${DOC_KEY}"`;
+
+/** Did a Node's words go from one file to another? */
+const crossed = (before: Map<string, string> | null, now: Map<string, string>): boolean =>
+  [...now].some(([id, file]) => { const was = before ? before.get(id) : ''; return was !== undefined && was !== file; });
+
+const notWritten = (f: NotWritten, map: string): string => (f.why === 'missing'
+  ? `${nameOf(f.doc.file)} is not there, so what was changed in it is kept in ${map} until it is back.`
+  : `${nameOf(f.doc.file)} could not be written. What was changed in it is kept in ${map} and written when it can be.`);
 
 /** The copies a merge kept, by side: the vault path of each. */
 type Copies = { mine?: string; theirs?: string };

@@ -5,7 +5,7 @@
 // a file operation, no undo step (the map's undo starts again; Bring back is the way back). What a door is and what is worked out of it is door.ts
 // and doormove.ts; drawing its mark is space/render.ts; a click on the mark is space/gestures.ts.
 
-import type { RawTopic, XmindDoc } from '../xmind';
+import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { attached, detachedOf, findTopic } from '../xmind';
 import { isNewTitle } from '../edit';
 import { linkText } from '../note/wikilink';
@@ -76,7 +76,7 @@ const UNDO_NOTE = `${RESTART_NOTE}; Bring back into this map undoes it`;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
 /** The saves of one map file: how many failed so far, and waiting for those asked for. */
-export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void> }
+export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void>; /** Sheets in memory as a file has them (EM2). */ asFile(sheets: RawSheet[]): RawSheet[] }
 
 /** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
 async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
@@ -475,6 +475,7 @@ export class Doors {
     // (A table or a picture alone gives no file name as a central Node; a moved Node is named after what it shows.)
     const path = this.freePath(here, nameWords(title) || plainLine(title));
     const file = fileWith(readMap(newFormaPage()), title, clone(parts));
+    file.sheets = this.d.saves()?.asFile(file.sheets) ?? file.sheets; // (the words of an .md stay in the .md)
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
     try { await this.d.files.create(path, bytes); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was moved`); return; }
@@ -526,7 +527,7 @@ export class Doors {
       await store.idle();
       const bytes = await this.d.files.read(path);
       // What is on disk must be the whole map (no save that failed or waits).
-      if (store.saver.failures > failed || store.saver.pending > 0 || !sameMap(bytes, writeMap(store.doc, 'forma'))) {
+      if (store.saver.failures > failed || store.saver.pending > 0 || !sameMap(bytes, writeMap(store.fileDoc(), 'forma'))) {
         this.d.notice(`Forma: ${fileLabel(path)} is not saved yet; try again in a moment`);
         return;
       }
@@ -557,7 +558,7 @@ export class Doors {
       if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(path)} is kept`); return; }
       const still = findTopic(doc.sheets[0].rootTopic, id);
       if (!still || doorOf(still)) return;
-      if (store.viewCount > 0 || !sameMap(writeMap(store.doc, 'forma'), bytes)) { this.d.notice(`Forma: ${fileLabel(path)} was changed meanwhile and is kept`); return; }
+      if (store.viewCount > 0 || !sameMap(writeMap(store.fileDoc(), 'forma'), bytes)) { this.d.notice(`Forma: ${fileLabel(path)} was changed meanwhile and is kept`); return; }
       await this.d.files.discard(path);
     } finally {
       this.d.stores.release(store);

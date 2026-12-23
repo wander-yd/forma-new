@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
-import { DOOR_KEY, doorOf } from './door';
+import { clone } from './core/ids';
+import { DOOR_KEY, canBeDoor, doorOf } from './door';
 import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
 import { KANBAN_KEY } from './board/display';
 import { newForma, newFormaPage, readMap, writeMap } from './forma';
@@ -45,6 +46,12 @@ const text = (v: unknown): string => JSON.stringify(v);
 {
   const root = academic().rootTopic;
   assert.equal(canMoveOut(root, 'ra'), true, 'a Node with branches');
+  {
+    const r = clone(root);
+    findTopic(r, 'ra')!.formaDoc = { file: 'RA.md', view: 'branch' };
+    assert.equal(canMoveOut(r, 'ra'), false, 'not one that shows an .md: its branches are the words of that file');
+    assert.equal(canBeDoor(r, 'ra'), false, 'nor is it made a door');
+  }
   assert.equal(canMoveOut(root, 'root'), false, 'not the central Node');
   assert.equal(canMoveOut(root, 'y'), false, 'nothing to move');
   assert.equal(canMoveOut(root, 'kb'), false, 'a board keeps its lanes');
@@ -357,7 +364,7 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
     notice: (m) => log.push(m), pick: (items, onPick) => { state.picker = { items, onPick }; },
     files: new DoorFiles({ files, stores, exists: (p) => !unseen(p) && map.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(m) }),
     stores,
-    saves: () => ({ get failures() { return state.failures; }, readOnly: state.readOnly, idle: async () => { if (state.failNextSave) { state.failNextSave = false; state.failures++; } } }),
+    saves: () => ({ get failures() { return state.failures; }, readOnly: state.readOnly, asFile: (sheets) => sheets, idle: async () => { if (state.failNextSave) { state.failNextSave = false; state.failures++; } } }),
     restartUndo: () => { undo.length = 0; state.restarts++; }, named: () => null, typedIn: () => null, revealTyping: () => {},
   };
   const doors = new Doors(deps);

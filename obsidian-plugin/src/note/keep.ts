@@ -12,6 +12,8 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
+import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
+import { align } from '../core/align';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
@@ -38,6 +40,8 @@ export interface KeptLine {
   more?: Json;
   /** How many lines its title had, when more than one. */
   tl?: number;
+  /** Its note, when the text has no way to hold it (a line under a heading would be a Node of its own): kept whole. */
+  nt?: string;
   /** A floating part that folded into another part's note: where it stood. */
   at?: Point;
   /** It was folded itself when its branch was folded: what its own note kept about it. */
@@ -84,7 +88,7 @@ function validFold(v: unknown): v is KeptFold {
 function validLine(v: unknown): v is KeptLine {
   return isObject(v) && typeof v.n === 'number' && Number.isInteger(v.n) && typeof v.h === 'string' && typeof v.id === 'string'
     && (v.title === undefined || typeof v.title === 'string') && (v.task === undefined || isObject(v.task))
-    && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1))
+    && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1)) && (v.nt === undefined || typeof v.nt === 'string')
     && (v.at === undefined || isPoint(v.at)) && (v.fold === undefined || validFold(v.fold)) && (v.of === undefined || typeof v.of === 'string');
 }
 
@@ -118,7 +122,7 @@ function putKept(t: RawTopic, k: Kept): void {
 }
 
 /** Every record of [t]'s formaKeep, in its lines, its orphans and the orphans a folded record carries; damaged data is skipped. */
-function keptRecords(t: RawTopic): Json[] {
+export function keptRecords(t: RawTopic): Json[] {
   const k = t[KEEP_KEY];
   if (!isObject(k)) return [];
   const out: Json[] = [];
@@ -226,8 +230,11 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
     for (const k of TAKEN) if (x[k] !== undefined) out[k] = clone(x[k]);
     if (x.children?.summary !== undefined) out.children = { summary: clone(x.children.summary) };
   } else {
+    // One whose .md is unfolded: its words are lines of this note now, a copy of the file's, so it does not show the file any more.
+    const words = openOf(x) !== null;
     // (Numbers on come back from the lines themselves, numbers.ts: only "off" has to be kept.)
-    for (const [k, v] of Object.entries(x)) if (!REMADE.has(k) && v !== undefined && !(k === NUMBERS_KEY && v === true)) out[k] = clone(v);
+    const left = (k: string, v: unknown) => REMADE.has(k) || v === undefined || k === OPEN_KEY || (words && k === DOC_KEY) || (k === NUMBERS_KEY && v === true);
+    for (const [k, v] of Object.entries(x)) if (!left(k, v)) out[k] = clone(v);
     const lists = Object.entries(x.children ?? {}).filter(([k]) => k !== 'attached');
     if (lists.length) out.children = clone(Object.fromEntries(lists));
     // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.
@@ -236,7 +243,7 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold;
+const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold || r.nt !== undefined;
 
 /**
  * The task fields a topic has once it is a parent again. [live] is what it carries now, folded; [shown] the status
@@ -270,9 +277,10 @@ function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefi
  * What the note that [keep] is about to become must keep: called by "Back to note" before it removes the parts'
  * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
  * of [text], the new text, each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box
- * (which takes no status) and not a topic under a parent. Changes nothing.
+ * (which takes no status) and not a topic under a parent. [silent]: the topics whose note is not in the text. Changes
+ * nothing.
  */
-export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean): Kept {
+export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean, silent?: ReadonlySet<string>): Kept {
   const lines: KeptLine[] = [];
   const orphans: KeptLine[] = [];
   const links: Json[] = [];
@@ -294,7 +302,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
       delete more.position;
     }
     // What this topic keeps from a fold of its own.
-    const inner = x[KEEP_KEY] !== undefined ? keptOf(x) : null;
+    // (Not of one that shows an .md: what it keeps is for that file's lines, not for these. It goes along as it is.)
+    const inner = x[KEEP_KEY] !== undefined && (stays || !docOf(x)) ? keptOf(x) : null;
     if (inner) {
       if (more) delete more[KEEP_KEY];
       const self = inner.lines?.find((r) => r.id === x.id && r.n <= 0);
@@ -319,6 +328,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     if (Object.keys(task).length) rec.task = task;
     if (more) rec.more = more;
     if (titleLines(x.title) > 1) rec.tl = titleLines(x.title);
+    if (silent?.has(x.id)) rec.nt = noteOf(x);
     if (hasData(rec) || rec.tl) rec.title = x.title ?? '';
     lines.push(rec);
     for (const c of attached(x)) record(c, false);
@@ -363,37 +373,6 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
 
 // ------------------------------------------------------------------ unfold: a note into a map again
 
-/** The most cells the line table may have (a 2,000 by 2,000 edited middle): about 16 MB. */
-const ALIGN_LIMIT = 4_000_000;
-
-/** The longest run of pairs (i of [a], j of [b]) with equal values, in order: which old line is which new line. */
-function align(a: string[], b: string[]): { pairs: [number, number][]; whole: boolean } {
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let ea = a.length, eb = b.length;
-  while (ea > start && eb > start && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
-  const pairs: [number, number][] = [];
-  for (let i = 0; i < start; i++) pairs.push([i, i]);
-  const n = ea - start, m = eb - start;
-  // A huge edited middle gets no table (memory n*m): the later passes still pair lines by place and by title.
-  if (n > 0 && m > 0 && n * m <= ALIGN_LIMIT) {
-    const w = m + 1;
-    const len = new Uint32Array((n + 1) * w);
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        len[i * w + j] = a[start + i] === b[start + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
-      }
-    }
-    for (let i = 0, j = 0; i < n && j < m;) {
-      if (a[start + i] === b[start + j]) pairs.push([start + i++, start + j++]);
-      else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
-      else j++;
-    }
-  }
-  for (let i = ea, j = eb; i < a.length; i++, j++) pairs.push([i, j]);
-  return { pairs, whole: n === 0 || m === 0 || n * m <= ALIGN_LIMIT };
-}
-
 /**
  * Which record belongs to which topic now. In order:
  * 1. the records and the topics' lines are lined up by their titles, in order (two equal lines keep their order);
@@ -436,13 +415,23 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
 
 /** Puts a record's fields back on its topic. [own]: the topic had fields of its own before (the note), which win. */
 function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
-  if (rec.tl && rec.tl > 1 && rec.title !== undefined) {
+  if (rec.nt !== undefined) {
+    if (rec.tl && rec.tl > 1 && rec.title !== undefined) t.title = [t.title ?? '', ...rec.title.replace(/\r\n?/g, '\n').split('\n').slice(1)].join('\n');
+    if (rec.nt !== '') setNote(t, noteOf(t) === '' ? rec.nt : `${noteOf(t)}\n${rec.nt}`);
+  } else if (rec.tl && rec.tl > 1 && rec.title !== undefined) {
     // The title's other lines were written in front of the note: they are the title's again, if they are still there.
     const lines = noteOf(t) === '' ? [] : noteOf(t).split('\n');
     const rest = rec.title.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').slice(1);
-    if (rest.length === rec.tl - 1 && lines.length >= rest.length && rest.every((l, i) => l.trim() === lines[i].trim())) {
-      t.title = [t.title ?? '', ...lines.slice(0, rec.tl - 1)].join('\n');
-      setNote(t, lines.slice(rec.tl - 1).join('\n'));
+    // (Blank lines between them do not all come back from a text: the title has its own.)
+    let at = 0;
+    const there = rest.length === rec.tl - 1 && rest.every((l) => {
+      if (l.trim() === '') return true;
+      while (at < lines.length && lines[at].trim() === '') at++;
+      return at < lines.length && lines[at++].trim() === l.trim();
+    });
+    if (there) {
+      t.title = [t.title ?? '', ...(rest.some((l) => l.trim() === '') ? rest : lines.slice(0, at))].join('\n');
+      setNote(t, lines.slice(at).join('\n'));
     }
   }
   for (const [k, v] of Object.entries(rec.more ?? {})) {
@@ -611,6 +600,14 @@ function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] 
   }
   if (any) sheet.relationships = rels;
   return left;
+}
+
+/** Tries again the connections [t] keeps because an end was not there: the text that end is in may have come since. */
+export function relink(sheet: RawSheet, t: RawTopic): void {
+  const kept = keptOf(t);
+  if (!kept?.links?.length) return;
+  const links = restoreLinks(sheet, kept.links, everyId(sheet.rootTopic));
+  if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
 /**

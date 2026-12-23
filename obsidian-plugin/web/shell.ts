@@ -267,6 +267,7 @@ export class WebApp {
       rootTitle,
       follow: () => false, // the file name does not follow the central Node here (the plugin does that)
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2)
+      wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
     });
     // What the vault sees change is told to the stores, as the plugin does with Obsidian's events (src/main.ts).
     this.stopChanges = vault.onChange((event, path) => {

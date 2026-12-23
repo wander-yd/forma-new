@@ -28,6 +28,12 @@ export class ObsidianFiles implements Files {
     else await this.vault.createBinary(path, buffer(data));
   }
 
+  async process(path: string, change: (now: string) => string): Promise<void> {
+    const file = this.vault.getFileByPath(path);
+    if (!file) throw new Error(`${path} not found`);
+    await this.vault.process(file, change);
+  }
+
   async modified(path: string): Promise<number | null> {
     return this.vault.getFileByPath(path)?.stat.mtime ?? null;
   }
