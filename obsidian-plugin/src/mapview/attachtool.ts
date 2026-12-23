@@ -136,7 +136,7 @@ export class AttachTool {
       if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
       if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));
       // Clear of what is there, but never pushed out of view (on a busy page a pasted picture looked like it never came).
-      if (groups.length > 0) placeClear(sheet, groups, () => h.layout(), undefined, { maxBottom: viewBottom(h) });
+      if (groups.length > 0) placeClear(sheet, groups, () => h.layout(), undefined, { maxBottom: viewBottom(h, where.at) });
       return kids[0] ?? groups[0]?.[0] ?? null;
     });
   }
