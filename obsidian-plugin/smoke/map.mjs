@@ -553,9 +553,10 @@ await part('desktop', async () => {
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
   // ---- keys the map takes, and the bars ----
-  same(await m(() => map.addBar()), [true, true], 'desktop: the add bar shows, enabled with a selection');
+  // The round + and ↳ buttons at the bottom are for a finger: a desktop has the top bar, Tab, Enter and the right-click menu.
+  same(await m(() => map.addBar()), null, 'desktop: no round add buttons with a selection');
   await page.keyboard.press('Escape');
-  same(await m(() => map.addBar()), [false, false], 'Escape clears the selection; the add buttons go grey');
+  same(await m(() => map.addBar()), null, 'desktop: no round add buttons with nothing selected');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'desktop has no dark selection menu');
   // The phone's round buttons (+ ↳ ✓) are not drawn while typing on a desktop: Enter, Tab and Esc do it (UI review, owner choice 2).
   await m(() => map.select(['A']));
@@ -568,6 +569,18 @@ await part('desktop', async () => {
   ok(await m(() => map.key('Mod', 'A')), 'Ctrl+A is taken by the map');
   same((await m(() => map.selected())).length, 6, 'Ctrl+A selects every topic');
   same(await m(() => map.saved()), await m(() => map.current()), 'every change is saved to the file');
+  await page.close();
+});
+
+// A desktop whose main pointer is a finger (a 2-in-1, a touch laptop) keeps the round add buttons, as a phone does.
+await part('add buttons on a touch desktop (desktop)', async () => {
+  const { page, m } = await open(false, () => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q);
+  });
+  same(await m(() => map.addBar()), [false, false], 'touch desktop: the add buttons show, grey with nothing selected');
+  await m(() => map.select(['A']));
+  same(await m(() => map.addBar()), [true, true], 'touch desktop: on with a selection');
   await page.close();
 });
 
