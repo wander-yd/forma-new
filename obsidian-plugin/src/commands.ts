@@ -144,7 +144,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'toggle-branch-tabs', name: 'Show / hide top bar', available: onMap, run: () => map()?.toggleBranchTabs() },
-    { id: 'toggle-hide-done', name: 'Hide Done in this tab (on / off)', available: onMap, run: () => map()?.toggleHideDone() },
+    { id: 'toggle-hide-done', name: 'Hide Done (on / off)', available: onMap, run: () => map()?.toggleHideDone() },
     { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
     { id: 'put-back-attachments', name: 'Put back missing attachments', available: () => !!map()?.file, run: () => { const f = map()?.file; if (f) host.putBackMissing(f.path); } },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },

@@ -81,6 +81,7 @@ import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { ViewMemory, type KeyValue, type TabView } from './space/viewmemory';
+import { LookMemory } from './space/lookmemory';
 import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
 import { askTabName } from './ui/nametab';
 import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './space/centre';
@@ -180,7 +181,7 @@ export interface ScreenShell {
     moved?(): void;
     /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
     focusChanged?(id: string | null): void;
-    /** The Display options of this tab changed (Hide Done, filters). The app keeps them with the tab, never in the file. */
+    /** The Display options of this tab changed (Hide Done, filters). The app saves the tab's state; never in the file. */
     lookChanged?(o: LookOptions): void;
   };
 }
@@ -208,6 +209,10 @@ export class MapScreen {
   private readonly kept: KeyValue = this.shell.memory ?? sessionStore();
   /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
   private readonly seen = new ViewMemory(this.kept);
+  /** The Display options each file was last given, on this device (space/lookmemory.ts). */
+  private readonly looks = new LookMemory(this.kept);
+  /** The options this tab's saved state gives the file it is about to load: they go before the file's kept ones. */
+  private tabLook: LookOptions | null = null;
   /** Where this tab's saved state says it looked, until its file is drawn there; and where it looked when its file closed. */
   private tabPan: TabView | null = null;
   private leftView: TabView | null = null;
@@ -1257,26 +1262,39 @@ export class MapScreen {
   // ------------------------------------------------------------ Hide Done and filters (docs/design/top-bar-display.md, HD1)
 
   /** What Hide Done and the filters of this tab have on. */
-  get look(): LookOptions { return this.display.options; }
+  get look(): LookOptions { return this.tabLook ?? this.display.options; }
 
-  /** Sets Hide Done and the filters of this tab (the Display panel, the command); the map is drawn again. */
+  /** Sets Hide Done and the filters of this tab (the Display panel, the command), and keeps them for the file; the map is drawn again. */
   setLook(o: LookOptions): void {
     if (!this.display.set(o)) return;
+    const path = this.shell.file()?.path;
+    if (path !== undefined) this.looks.set(path, this.display.options);
     this.shell.tab?.lookChanged?.(this.display.options);
     if (this.host.doc) this.render();
   }
 
-  /** The tab was saved with these options: they are on again. [now]: the file is already shown (else its load draws). */
-  restoreLook(o: LookOptions, now: boolean): void {
-    if (this.display.set(o) && now && this.host.doc) this.render();
+  /**
+   * The options to keep in the tab's saved state; null to keep none. A tab with nothing on says so only when the file has
+   * options kept (another tab of it turned them on), else it would take those on its next load.
+   */
+  savedLook(): LookOptions | null {
+    if (this.tabLook) return this.tabLook;
+    const o = this.display.options, path = this.shell.file()?.path;
+    return lookOn(o) || (path !== undefined && lookOn(this.looks.get(path))) ? o : null;
   }
 
-  /** The command "Hide Done in this tab": on or off; says how many it hid. */
+  /** The tab was saved with these options: they are on again. [now]: the file is already shown (else its load sets them). */
+  restoreLook(o: LookOptions, now: boolean): void {
+    this.tabLook = now ? null : o;
+    if (now && this.display.set(o) && this.host.doc) this.render();
+  }
+
+  /** The command "Hide Done": on or off; says how many it hid. */
   toggleHideDone(): void {
     const on = !this.display.options.hideDone;
     this.setLook({ ...this.display.options, hideDone: on });
     const n = this.display.result?.hidden.size ?? 0;
-    this.shell.platform.notice(on ? `Hide Done: ${n} hidden in this tab` : 'Hide Done off');
+    this.shell.platform.notice(on ? `Hide Done: ${n} hidden` : 'Hide Done off');
   }
 
   /** How many Nodes Hide Done and the filters hide now (the corner's "N hidden"); 0 with nothing on. */
@@ -1894,6 +1912,8 @@ export class MapScreen {
     this.seenPath = null;
     this.where.forget();
     this.display.forget();
+    this.display.set(this.tabLook ?? this.looks.get(file.path));
+    this.tabLook = null;
     this.displayPanel?.close(); // (another file: its rows belong to the last one)
     this.cancelReveal();
     this.sprintReturn = null;
