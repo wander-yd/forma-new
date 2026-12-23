@@ -229,11 +229,13 @@ export class NotePage {
     }
     const esc = (e: KeyboardEvent): void => {
       // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
-      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox')) return;
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source')) return;
       e.stopPropagation();
       e.preventDefault();
-      // Typing: Escape first closes the table's menu, then ends the typing (keeping it); reading, it closes the page.
-      if (this.typer) { if (!this.typer.editor.tableBar.close()) this.stopTyping(true); }
+      // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,
+      // it closes the page.
+      if (this.typer?.editor.listOpen) this.typer.editor.hideLists();
+      else if (this.typer) { if (!this.typer.editor.tableBar.close()) this.stopTyping(true); }
       else this.close();
     };
     doc.addEventListener('keydown', esc, true);
@@ -432,6 +434,7 @@ export class NotePage {
       moved: () => this.typer?.bar.update(),
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
       links: this.host.links?.(),
+      suggest: { parent: sheet, above: true, self: id },
       ownFile: () => this.host.ownFile(),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
@@ -517,6 +520,7 @@ export class NotePage {
     const t = this.typer, id = this.noteId;
     if (!t || !this.sheet) return;
     this.typer = null;
+    t.editor.settle();
     const text = t.editor.text;
     const picked = picksOf(t.editor);
     const doc = this.sheet.ownerDocument;
@@ -541,6 +545,7 @@ export class NotePage {
   private keepTyped(): void {
     const t = this.typer, id = this.noteId;
     if (!t || id === null) return;
+    t.editor.settle();
     const text = t.editor.text;
     const picked = picksOf(t.editor);
     if ((text === t.initial && !picked) || text.trim() === '') return;

@@ -1,0 +1,170 @@
+# Boundary 和 Summary：框住 Node、note box、看板
+
+**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+
+> 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
+
+![三样东西](boundary-summary/desktop.png)
+
+## 1. 一句话
+
+选中几样东西，右键 → **Boundary**，它们外面就有一个能写名字的框。选中的是一棵树里的 Node，框贴着它们走；选中的是自由放的东西（note box、图片、看板、Sprint 框、整棵树），框是一块有自己大小的地方，能拖进拖出。**Summary** 只给树里的 Node：旁边一个括号，加一个写结论的 Node。
+
+XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给自由的 topic。Obsidian Canvas 的 group 就是第二种。
+
+## 2. 现在有什么
+
+- 从 XMind 打开的文件带着 boundary 和 summary，Forma 一直原样留着，但**不画，也找不到**：搜索和大纲只看普通的子 Node，summary 里的字搜不到。
+- 它们记的是“第几个到第几个”。Forma 今天在前面加一个或换顺序时**不会改这个数字**，所以旧文件里的框可能已经指错了。XMind 自己排序后也有同样的问题（第 10 节）。
+- 有 boundary 或 summary 的 Node，今天不能 Move to its own file，菜单里直接没有这一项，也没说为什么。
+
+## 3. 树里的 Boundary
+
+| 做什么 | 会怎样 |
+|---|---|
+| 选中同一个 Node 下面相邻的几个 → Boundary | 一个框，包住它们和它们下面的全部 |
+| 选中的不相邻，或者在不同分支 | 每一段各一个框（XMind 对不同分支也是各一个） |
+| 只选一个 Node | 框住它和它下面的全部 |
+| 写名字 | 建好就能打字；以后双击名字，或者选中框按空格。可以没有名字 |
+| 在框里的 Node 上按 Enter | 新的在框里，最后一个后面也是。不要它就拖出去 |
+| 拖一个 Node 进框 / 出框 | 看放手时指针在框里还是框外。框外就离开，框里的顺序照拖的位置 |
+| 拖框的上边或下边 | 多框一个或少框一个。选中框时才出现把手 |
+| 拖框的边或名字 | 整段 Node 一起搬，框跟着走 |
+| 里面全部删掉或搬走 | 框也没了，Ctrl+Z 回来 |
+| 选中框按 Delete | **只删框，Node 都留着** |
+
+- 颜色跟着框里第一个 Node 的分支。框里可以再有框。
+- 中心 Node 不能有框。中心 Node 的分支分在左右两边时，左右各画一块，名字只写一次。
+- 框需要地方：上面留一行名字，四周留一点空，旁边的 Node 会让开。
+
+![拖进拖出](boundary-summary/drag.png)
+
+## 4. Summary
+
+- 选中相邻的几个 → **Summary**：外侧一个括号，加一个 Node，直接打字。它是真的 Node，Tab 可以往下加，能放链接和图片。往左长的分支，括号在左边。
+- 括号的范围和框一样改：拖上下两头，拖 Node 进出。
+- **它不是任务**：没有状态，不算进度，不会变成看板的卡片，也不进 Sprint。它是结论，不是要做的事。
+- 括起来的 Node 全部没了时，**写的字不丢**：summary 变成那里的一个普通 Node。整段一起搬，就一起走。
+- 把 summary 自己拖到别处，它变成普通 Node，括号消失。
+- 一段 Node 可以同时有框和 summary。
+
+## 5. 自由的框（note box、图片、看板、整棵树）
+
+![框的两种做法](boundary-summary/choice-size.png)
+
+框有自己的大小（问题 1）：
+
+| 做什么 | 会怎样 |
+|---|---|
+| 选中几样自由的东西 → Boundary | 框正好包住它们，多一圈空 |
+| 空白处右键 → Boundary here | 一个空框，先画地方再放东西 |
+| 拖框的边或名字 | 里面的全部一起走，一步 Ctrl+Z |
+| 在框里面的空白处按住拖 | 和平时的空白一样：框选、双击新建 note（新的 note 就在框里） |
+| 拖四个角 | 改大小。盖到了别的东西，那个东西就算在里面；缩到不包住，就算出去 |
+| 拖东西进来 / 出去 | 框变亮就是会进去 |
+| note 越写越长 | 框自己变大，不让字跑出去。**不会自己变小**，右键 → Fit to contents |
+| 选中框按 Delete | 只删框，里面的都留着 |
+| 选中框 Ctrl+C / Ctrl+X | 框和里面的一起 |
+
+- **算不算在里面，看东西的位置，不另外记名单**。看起来在框里，就是在框里。
+- 框可以放进框；一样东西在两个框里时，算小的那个，搬大的也会带着小的。
+- 颜色：灰色，右键可以换成分支的 6 种颜色之一。
+- 整棵树可以在框里，但树里的一个 Node 不行，那是第 3 节的框。混着选时，两种各做各的。
+
+### 折起
+
+![折起来](boundary-summary/folded.png)
+
+点名字旁边的 ▾，框收成一条，写着里面有几样。别的东西不移动，打开就回到原样。搜索或链接跳进去时自动打开。Canvas 没有这个，用户一直在要；XMind 的 Zone 有。
+
+## 6. 和别的功能一起时
+
+| 情况 | 会怎样 |
+|---|---|
+| **折起上面的 Node** | 框和 summary 跟着藏起。只折起框里的一个 Node，框变小 |
+| **Hide Done、筛选** | 树里的框只包看得见的；全部藏起时框也不画。summary 只要还有一个看得见就留着。自由的框永远留着，大小不变 |
+| **只看一个分支** | 看得见的框照画；你看的那个 Node 自己外面的框不画 |
+| **Turn into Kanban** | 看板里不画框和 summary（问题 2）。文件里留着，变回导图就回来；中间拖过顺序也认得原来的 Node |
+| **看板里的卡片** | 看板本身可以放进自由的框。框里面的几张卡片不另外框，看板已经有 Lane 做这件事 |
+| **Turn into note box** | 文字里没有框。变回导图时，还在的那几行重新框起来；summary 的字也回来（今天已经保留，但是按数字，改过行数就会错） |
+| **Copy as outline** | 框的名字不写；summary 写成一行，不丢字 |
+| **搜索、大纲** | 框的名字和 summary 都搜得到。大纲里 summary 排在它括的最后一个后面，自由的框是一行，里面的缩进在下面 |
+| **Move to its own file** | 不再挡住：里面的框和 summary 一起走。直接框在搬走的那一层上的框，在新页面里变成自由的框；那一层有 summary 时，先告诉你为什么不能搬 |
+| **Gantt、时间、标签、状态** | 框没有这些。要给一批 Node 同一个标签，用标签 |
+| **两台设备同时改** | Node 的改动照旧合并；同一个框两边都改了，后改的算 |
+
+## 7. 手机（竖屏）
+
+![手机](boundary-summary/phone.png)
+
+- 长按进多选，点几个 → ⋮ → Boundary 或 Summary。
+- 点名字或边选中框（可以点的范围 44 px，名字空着时也留一块能点的地方）；选中后拖圆把手改范围。
+- 手指在框里面滑动是移动画面，不会拖走框；要搬框，先点选它再拖名字。
+- 没有名字的框也要选得到：Obsidian 的 iPhone 版就坏在这里（第 10 节）。
+
+## 8. 你决定的（2026-12-23）
+
+| # | 问题 | 你选的 |
+|---|---|---|
+| 1 | 自由的框：**有自己的大小**（像 Canvas 和 Zone），还是**紧贴里面的东西**（像树里的框） | **有自己的大小。**能留空位，拖出去也清楚：放在框外就是出去 |
+| 2 | 变成看板时，框在卡片上要不要看得见：**不显示**，还是**卡片上写框的名字** | **不显示。**看板已经有 Lane 和标签，多一个标签更挤 |
+| 3 | 叫什么：两种都叫 **Boundary**，还是自由的那种叫 **Frame** | **都叫 Boundary**，少记一个词。Group 不用：12-11 已定它只用在 Group By |
+
+![看板里显示不显示](boundary-summary/choice-board.png)
+
+## 9. 盲点检查
+
+| 风险 | 会怎样 | 怎样处理 |
+|---|---|---|
+| 加、删、搬、排序的地方有二十多处，漏改一处框就指错 | 框跑到别的 Node 外面 | 不在每一处改。每次编辑都经过 `ViewHost.apply`，在那里比较前后，用 id 找回同一批 Node（和 `preserveFloatingPositions` 同一个位置）。撤销是整份快照，不用另外处理 |
+| 不经过那里的改动：合并、写到门后面的文件、快速记录 | 同上 | 框里除了数字也存 Node 的 id，读的时候 id 说了算 |
+| 旧的 XMind 文件突然多出框 | 可能框错（第 2 节） | 没有 id 的按数字画；第一次改的时候存 id。发版说明写清楚。指到不存在的就不画，也不删 |
+| 自由的框是一个浮动 Node，而 `isSprintBox` 这种“它不是普通 Node”的检查散在约 20 个文件 | 漏一处，框会被当成任务、放进看板、数进搜索 | 先写一个测试，把一个框放进每一个读浮动 Node 的函数；`FloatKind` 多一种 `frame` |
+| 框比里面的东西大，挡住点击和框选 | 点不到里面的 note | 永远画在最底下；只有边和名字接指针；框选时要整个框都在里面才算选中它 |
+| 粘贴和新东西会自动避开已有的（`placeClear`） | 粘到框里会被推到框外 | 框不算障碍物，框里面的东西才算 |
+| 页面上，树太靠边时画的位置和存的位置不同（`keepOnPage`） | 看起来在框外，算在框里 | 用看得见的位置（`drawnPlace`） |
+| 搬一个框压到别的 note 上 | 那个 note 变成在里面，下次跟着走 | 搬的时候会被带进去的 note 先亮起来；Ctrl+Z 撤回 |
+| 框要占地方，很多层套在一起 | 导图变高 | 最多加名字一行加 9 px；量过再定。2,000 个 Node 加 100 个框，重画不超过现在的 10 % |
+| 增量重画、只画屏幕上的、缩很小时的画布 | 框残留或不见 | 框有自己的钥匙（`keyOf`），屏幕范围按框的外缘算，缩小时画在同一张画布上；每次重画和整张重画比对的检查（I1）也看框 |
+| 还没更新的设备 | 旧版本把自由的框画成一个普通的浮动 Node，里面的东西都在 | 和 Sprint 框当初一样；提醒两边都更新 |
+| summary 在 `children.summary`，不在普通子 Node 里 | 键盘方向键、选择、拖动、搜索都走不到它 | 布局把它放进同一份方块清单，标上 `summaryOf`；`parentOf` 今天只认 `attached` 和 `detached`，要教它认 `summary`，用到它的操作逐个加测试 |
+
+## 10. 别的 App 怎么做（REA，2026-12-23，只写读到的）
+
+| App | 读到的 | 我们拿什么 |
+|---|---|---|
+| **XMind Boundary** | 选一个或几个 topic，同一分支的归进同一个框，不同分支各一个；中心 topic 不行；双击写字；拖上下边改范围；Delete 删框（[说明](https://xmind.com/user-guide/boundary-new)）。旧版明写不同父 topic 的不能在一个框里（[旧说明](https://xmind-help.github.io/en/boundary.html)）。排序后框留在原来的位置，框到别的 topic（[用户的报告](https://support.xmind.net/hc/zh-cn/community/posts/360050338211-XMind-Pro-8-boundary-sort-creates-unexpected-result)，没有回复） | 做法一样；认 Node，不认位置 |
+| **XMind Summary** | summary topic 能打字，能加下一层，拖蓝边改范围（[说明](https://xmind.com/user-guide/summary-new)）。2019 年有人抱怨：在最后加一个，会进到括号里，想改范围改不了（[帖子](https://support.xmind.net/hc/zh-cn/community/posts/360055878771-Problem-Request-Summary-Function-ability-to-edit-the-range-contained-in-the-summary)） | 一样；进出都能拖 |
+| **XMind Zone** | 只装浮动 topic 和它下面的；整块搬；能改大小，也有自动大小，手动改了就关掉自动；能折成只剩标题；能重叠；Remove Zone 只去框，Clear Content 只清里面（[说明](https://xmind.com/user-guide/zone)）。2015 年就有人想要一个框住几个浮动 topic（[讨论](https://groups.google.com/g/xmind/c/UXaWd0x8-N8)） | 第 5 节几乎全部，包括折起 |
+| **Obsidian Canvas** | 右键 Create group，双击改名；手机说明写明搬 group 卡片一起走（[帮助](https://obsidian.md/help/plugins/canvas)）。文件格式里 group 只有位置、大小、名字、颜色，没有成员名单（[JSON Canvas](https://docsearch.algolia.com/mcp/docs/repo/obsidianmd/jsoncanvas)）。用户的抱怨：只有点名字才能搬（[帖子](https://forum.obsidian.md/t/canvas-group-menu-selection/49918)）；不会自动变大（[帖子](https://forum.obsidian.md/t/canvas-groups-automatic-resizing/54229)）；不能折（[帖子](https://forum.obsidian.md/t/canvas-collapsable-groups/49542)）；iPhone 上名字删空后选不到（[帖子](https://forum.obsidian.md/t/ios-canvas-group-with-empty-name-cant-be-renamed-or-selected-moved-via-its-border/119732.md)） | 按位置算在里面；边也能搬、会变大、能折、空名字也选得到 |
+| **FigJam Section** | 框一起搬；拖进来、把框盖上去、改大小都算进去；Delete 连里面一起删，Ctrl+Backspace 只删框（[帮助](https://help.figma.com/hc/en-us/articles/4939765379351)） | 进出的规则一样；删除选安全的：只删框 |
+| **iThoughts** | 分成 boundary（一个 topic 和它下面全部，新加的自动进去）和 group（几个不相关的，不能加减，只能重做）（[说明](https://www.toketaware.com/ithoughts-howto-boundaries-and-groups)） | group 不能加减正是问题 1 选 B 时要避开的 |
+
+没查到：XMind 的 boundary 遇到折起、筛选、删光时怎样；选了不相邻的几个时怎样；中心 topic 左右两边都有时怎样。这些是我定的。没有打开 XMind 实测。
+
+## 11. 存法（内部细节，线程自己定）
+
+- **树里的框**：用文件里已经有的 XMind 写法，放在父 Node 上，`boundaries: [{ id, range: "(0,1)", title? }]`；框一个 Node 是它自己身上的 `range: "master"`。加一个 `formaIds: [...]`（框住的子 Node 的 id），以它为准，`range` 每次一起更新，XMind 仍然读得懂。
+- **Summary**：`summaries: [{ id, range, topicId, formaIds }]` 加 `children.summary`，同样的规则。
+- **自由的框**：中心 Node 下的一个浮动 topic，`title` 是名字，`position` 是左上角，`formaFrame: { width, height, color?, folded? }`。里面有什么不存，算出来。
+- 新模块 `src/spans.ts`（只计算）：读、修、前后对照、建、删、拖进拖出。`src/frame.ts`（只计算）：谁在框里、包住、变大。自由的框是一个 `SpaceObject`（`placement: 'floating'`），画在最底层。
+- `materialize`（粘贴）要把 `formaIds` 换成新 id；`keep.ts` 收起和放回时用 id，不用数字。
+
+## 12. 分步计划（2026-12-23 全部 go，先框 Node）
+
+| 步 | 做什么 | 你看得到 | 模型 | 合并 |
+|---|---|---|---|---|
+| **B1** | `spans.ts`：认 id、每次编辑后对好、粘贴和 note box 来回都对 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
+| **B2** | 画树里的框，建、写名字、删、拖进拖出、改范围，手机 | 能框 Node | Opus 5.6 high | 自己合并 |
+| **B3** | Summary：括号、Node、键盘、搜索和大纲 | 能写摘要 | Opus 5.6 high | 自己合并 |
+| **B4** | 自由的框：建、搬、改大小、拖进拖出、自动变大，手机 | 能框 note box 和看板 | Opus 5.6 high | 合并卡（新字段） |
+| **B5** | 折起、颜色、Fit to contents、Boundary here，大纲缩进 | 能折 | Sonnet 5.6 high | 合并卡（新字段） |
+| **B6** | Move to its own file、Copy as outline、看板来回的收尾 | 不再挡住 | Sonnet 5.6 high | 合并卡（写文件） |
+
+**顺序：** B1 → B2 → B3，然后 B4 → B5 → B6。B4 不靠前三步，但你选了先框 Node。B2 和 B4 都改画图和拖动的代码，不要同时跑，也要等重构第 8 步（菜单表）和第 9 步（拆 `mapscreen.ts`）合并后再开工，免得同一处改两次。
+
+## Deviations（小的不清楚，我选了保守的）
+
+- 快捷键先不给。XMind 用 Ctrl+B，但在 Forma 打字时它是粗体，单独的 B 是 Backlog。两个命令都可以在 Obsidian 的 Hotkeys 里自己设。
+- 不做样式面板（线的形状、粗细）。XMind 有很多，Forma 只给颜色。
+- XMind 的关系线（relationship）也留着没画，不在这次范围里。

@@ -9,6 +9,8 @@ import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { plainTitle } from './note/words';
 import { inlineText, readInline } from './note/markdown';
 import { fileWords } from './store/rootname';
+import { parseWiki } from './note/wikilink';
+import { wholeLink } from './note/syntax/link';
 import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { DEFAULT_ROOT } from './store/filename';
@@ -56,8 +58,8 @@ export function plainLine(title: string): string {
   return plainTitle(title).split('\n')[0].trim();
 }
 
-/** The first line of a title as a new file is named from it (and as doors saw it before): see store/rootname.ts. */
-export function fileLine(title: string): string {
+/** The first line of a title as doors saw it before note/words.ts (only for [DoorPeek.was]). */
+function fileLine(title: string): string {
   return inlineText(readInline(fileWords(title).split('\n')[0])).trim();
 }
 
@@ -146,6 +148,20 @@ export function canBeDoor(root: RawTopic, id: string): boolean {
   if (id === root.id) return false;
   const t = findTopic(root, id);
   return !!t && !doorOf(t) && !isNoteBox(t, detachedOf(root).includes(t));
+}
+
+/** A link to a whole file: the name it has, the id after #^ (a door's file has it as its central Node), the words after the bar. */
+export interface DoorLink { file: string; id: string | null; text: string | null }
+
+/**
+ * What the title [title] of a new Node leads to when it is one link and nothing else ("[[RA]]"), else null: a link inside a
+ * sentence only mentions the file, and one to a heading or to a place in this file is no link to another file.
+ */
+export function doorLink(title: string): DoorLink | null {
+  const l = wholeLink(title);
+  if (!l) return null;
+  const { file, id, sub } = parseWiki(l.target);
+  return file === '' || sub !== '' ? null : { file, id, text: l.text?.trim() || null };
 }
 
 /** One step of the way up from a file through the doors that lead to it: the file, and the door in it that leads down. */

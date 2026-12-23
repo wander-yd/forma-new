@@ -1,9 +1,10 @@
 // A Node's title drawn with the formatting its line had in the note: **bold**, *italic*, ~~strike~~, ==highlight==,
 // underline, `code`, links and the check box of a to-do. The file keeps the line as typed (source.ts), so Back to note
-// gives the same text; this only says what the map draws. Pure: no page, no canvas (space/measure.ts places the pieces).
+// gives the same text; this only says what the map draws. Pure: no page (titlehtml.ts makes what is drawn of it).
 
 import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
+import { isAttachment } from '../attach/inuse';
 import { boxOf } from './checkbox';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
@@ -35,46 +36,66 @@ export function titleRuns(line: string): Run[] | null {
   return plain ? null : runs;
 }
 
-/** The pieces of [runs] from character [from] to [to] of their text. */
-function slice(runs: Run[], from: number, to: number): Run[] {
-  const out: Run[] = [];
-  let at = 0;
-  for (const r of runs) {
-    const a = Math.max(from, at);
-    const b = Math.min(to, at + r.text.length);
-    if (a < b) out.push({ ...r, text: r.text.slice(a - at, b - at) });
-    at += r.text.length;
-  }
-  return out;
-}
-
-/**
- * [runs] split into the [lines] that wrap.ts made of their text: each line takes its pieces. The lines are the text
- * in order with only spaces left out between them, so each is found after the one before.
- */
-export function lineRuns(runs: Run[], lines: string[]): Run[][] {
-  const plain = inlineText(runs);
-  let at = 0;
-  return lines.map((line) => {
-    const from = line === '' ? at : plain.indexOf(line, at);
-    const start = from < 0 ? at : from;
-    at = start + line.length;
-    return slice(runs, start, at);
-  });
-}
-
 /** One piece of a title line that holds pictures: the words before or between them, or a picture. */
 export type TitlePiece = { text: string } | { picture: Embed };
 
 /** A picture written in a title line: where its `![[...]]` starts and ends in the line, and what it says. */
 export interface TitlePictureAt { start: number; end: number; embed: Embed }
 
-/** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. Nothing for a table row. */
-function picturesIn(line: string): TitlePictureAt[] {
-  if (line.trimStart().startsWith('|')) return [];
-  // (A picture in standard Markdown, ![alt](path), is still words in a title: refactor step 4 draws titles as notes are.)
-  return embedsIn(line).filter((e) => e.form === 'wiki' && fileKind(e.embed.target) === 'image');
+/** Does a title show [target] as a picture or a file card? Not a note (![[Plan]]), nor a name with an ending that is no known file's. */
+export const isTitleFile = (target: string): boolean => isAttachment(target.split('#')[0]);
+
+/** The attachments a title line shows, with where each is written. */
+export const shownIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, isTitleFile);
+
+/** A character that stands for an embed while the words around it are read: one that is not in [line]. */
+export function standIn(line: string): string {
+  let c = 0xe000;
+  while (line.includes(String.fromCharCode(c))) c++;
+  return String.fromCharCode(c);
 }
+
+/** [line] with each of [at] replaced by [mark]. */
+export function marked(line: string, at: readonly TitlePictureAt[], mark: string): string {
+  let out = '', from = 0;
+  for (const e of at) { out += line.slice(from, e.start) + mark; from = e.end; }
+  return out + line.slice(from);
+}
+
+/**
+ * The ![[...]] of a title line that [show] takes, in order, with where each is written: anywhere among the words, but not
+ * in `code` or after a backslash (those are what was typed). Nothing for a row of a table.
+ */
+export function titleEmbedsIn(line: string, show: (target: string) => boolean): TitlePictureAt[] {
+  if (!line.includes('![[') || line.trimStart().startsWith('|')) return [];
+  // (A picture in standard Markdown, ![alt](path), is still words, in a title as in a note box: embedded-markdown.md, EM3.)
+  const found = embedsIn(line).filter((e) => e.form === 'wiki' && show(e.embed.target));
+  if (found.length === 0 || !/[`\\]/.test(line)) return found;
+  const mark = standIn(line);
+  const typed = readInline(marked(line, found, mark)).flatMap((r) => Array.from(r.text).filter((c) => c === mark).map(() => !!r.marks?.includes('code')));
+  const escaped = (at: number): boolean => { let n = 0; while (line[at - 1 - n] === '\\') n++; return n % 2 === 1; };
+  return found.filter((e, i) => !typed[i] && !escaped(e.start));
+}
+
+/** The words of [line] around the embeds [at] (one more than there are embeds), formatted: a mark may go across an embed. */
+export function runsAround(line: string, at: readonly TitlePictureAt[]): Run[][] {
+  const mark = standIn(line), out: Run[][] = [[]];
+  for (const r of readInline(marked(line, at, mark))) {
+    r.text.split(mark).forEach((text, i) => {
+      if (i > 0) out.push([]);
+      if (text === '') return;
+      // An address typed right before an embed ends there.
+      const { href, ...words } = r, cut = href?.indexOf(mark) ?? -1;
+      out[out.length - 1].push({ ...words, text, ...(href === undefined || (cut >= 0 && i > 0) ? {} : { href: cut < 0 ? href : href.slice(0, cut) }) });
+    });
+  }
+  if (out.length === at.length + 1) return out;
+  // An embed in a place that is not shown (the address of a link): each piece of words on its own.
+  return [...at.map((e, i) => line.slice(i === 0 ? 0 : at[i - 1].end, e.start)), line.slice(at[at.length - 1].end)].map((x) => readInline(x));
+}
+
+/** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. */
+const picturesIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, (t) => fileKind(t) === 'image');
 
 /**
  * A title line cut at its pictures (an image embed, ![[pic.png|300x90]], anywhere in the words), in order, or null when

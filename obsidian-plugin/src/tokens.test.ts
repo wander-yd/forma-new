@@ -22,6 +22,9 @@ assert.deepEqual(at('#a #'), { kind: 'tag', start: 3, end: 4, query: '' });
 assert.equal(at('`x #a'), null, 'inside `code`');
 assert.deepEqual(at('`x` #a'), { kind: 'tag', start: 4, end: 6, query: 'a' }, 'after the code closed');
 assert.equal(at('[[note #a'), null, 'inside a [[link]]');
+assert.equal(at('【【note #a'), null, 'inside a link a Chinese keyboard typed');
+assert.equal(at('［［note !1'), null);
+assert.deepEqual(at('【【重要】】 #a'), { kind: 'tag', start: 7, end: 9, query: 'a' }, 'brackets that closed');
 assert.deepEqual(at('[[note]] #a'), { kind: 'tag', start: 9, end: 11, query: 'a' });
 // The caret is inside a word: nothing opens (the rest of the word would be left behind).
 assert.equal(findTrigger('#wait', 3, both), null);

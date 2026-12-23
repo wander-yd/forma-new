@@ -263,7 +263,7 @@ export function cut(sheet: RawSheet, ids: string[]): Clip {
 }
 
 /** Duplicate: a copy right after each selected attached topic. Returns the copies' ids. */
-export function duplicate(sheet: RawSheet, ids: string[]): string[] {
+export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): string[] {
   const root = sheet.rootTopic;
   const out: string[] = [];
   // The root is never duplicated, and must not hide the topics under it.
@@ -274,7 +274,8 @@ export function duplicate(sheet: RawSheet, ids: string[]): string[] {
     if (at.list === 'detached') {
       // A floating topic's copy goes a little below it (Flutter's offset;
       // Xmind puts it just under the original's branch).
-      const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
+      // Below where it is seen ([drawn]: a page may draw its tree lower), or the copy could land right on top of it.
+      const p = drawn?.(t) ?? (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
       for (const c of fresh.topics) c.position = { x: p.x, y: p.y + DUPLICATE_FLOATING_OFFSET };
     }
     // A copy goes next to its original, on its side of a floating Node (src/sides.ts).

@@ -237,6 +237,7 @@ export class NotePreview {
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
       links: this.host.links?.(),
+      suggest: { parent: this.host.contentEl, above: false, self: id },
       ownFile: () => this.host.ownFile(),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => this.stopEdit(true),
@@ -272,6 +273,7 @@ export class NotePreview {
     const e = this.editing;
     if (!e) return;
     this.editing = null;
+    e.editor.settle();
     const text = e.editor.text;
     const doc = this.host.contentEl.ownerDocument;
     const hadFocus = e.editor.dom.contains(doc.activeElement);

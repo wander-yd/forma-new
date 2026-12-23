@@ -11,7 +11,7 @@
 // its own branch, growing away from the root (left of it grows left).
 
 import { RawTopic, attached, isFolded } from './xmind';
-import { checkOf, isNoteBox, noteOf, noteText, type Check, type Mark } from './note';
+import { checkOf, isNoteBox, noteOf, noteText, type Check } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
@@ -21,15 +21,18 @@ import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from 
 
 export { savedRightNumber };
 
-/** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
-export interface TitleSpan {
-  text: string;
-  marks?: Mark[];
-  href?: string;
-  /** A highlight's colour (markdown.ts Run.hl). */
-  hl?: string;
-  x: number;
+/**
+ * A title the note renderer draws (note/titlehtml.ts): it has a mark, a link, a to-do's box or an attachment. What it was
+ * measured with, so that it is drawn the same: [w] and [h] are the size of what is drawn (inside the Node's padding), [width]
+ * the width the Node was measured at (absent: as wide as the title needs).
+ */
+export interface RichTitle {
   w: number;
+  h: number;
+  width?: number;
+  check?: Check;
+  /** It shows an attachment (a picture, or the card of a video, a PDF or another file). */
+  files?: true;
 }
 
 /** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */
@@ -70,17 +73,12 @@ export interface Box {
   panel?: boolean;
   /** A picture child (F3): it takes no children, so nothing is dropped into it. */
   leaf?: boolean;
-  /** The title as drawn, already wrapped (see wrap.ts). */
+  /** The title as drawn, already wrapped (see wrap.ts); of a [rich] title, the words it shows, a line for each it was written in. */
   lines: string[];
-  /**
-   * The title's pieces for each of [lines], when it has formatting to draw (bold, a link, a to-do's box; see
-   * note/titletext.ts): [lines] are then the words it shows, without the symbols.
-   */
-  spans?: TitleSpan[][];
-  /** Pictures written among the words of the title (note/titletext.ts titlePieces), and where each line of [spans] starts. */
+  /** The title has formatting or an attachment to draw: the note renderer draws it. */
+  rich?: RichTitle;
+  /** Pictures written among the words of a [rich] title, where they are drawn (numbered as note/titletext.ts titlePictureCount). */
   pictures?: TitlePicture[];
-  /** The top of each line of [spans], from the top of the words' area; absent: lines one under the other. */
-  rowY?: number[];
   /** A formatted table title still behaves as a topic, never as a note box. */
   tableTitle?: boolean;
   /** The topic's customWidth (Xmind: whole box width), if set. */
@@ -173,7 +171,7 @@ export type MeasureNote = (text: string, customWidth?: number, id?: string) => {
  * width the user set (Xmind's customWidth), or undefined for the default.
  */
 export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
-  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean; pictures?: TitlePicture[]; rowY?: number[];
+  w: number; h: number; lines?: string[]; rich?: RichTitle; tableTitle?: boolean; pictures?: TitlePicture[];
   /** Set by the layout, not the measuring: the Node's note icon is in [w]. */
   noteMark?: true;
   /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
@@ -263,7 +261,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
     const sized = sizedTopic(t, title, depth, cw, panel, measure);
-    const { lines, spans, tableTitle, pictures, rowY } = sized;
+    const { lines, rich, tableTitle, pictures } = sized;
     // A panel (a board, a Sprint box) and a table title show no chips.
     const tagged = panel || !tagBlock || tableTitle ? null : tagBlock(tagsOf(t), depth, sized, cw);
     const { w, h } = tagged ?? sized;
@@ -277,9 +275,8 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (panel?.anchor) box.anchor = panel.anchor;
     if (panel?.leaf) box.leaf = true;
     if (tagged) box.tags = tagged.row;
-    if (spans) box.spans = spans;
+    if (rich) box.rich = rich;
     if (pictures) box.pictures = pictures;
-    if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
@@ -412,9 +409,8 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
   };
   if (panel) markPanel(rootBox);
   if (rootTags) rootBox.tags = rootTags.row;
-  if (rm.spans) rootBox.spans = rm.spans;
+  if (rm.rich) rootBox.rich = rm.rich;
   if (rm.pictures) rootBox.pictures = rm.pictures;
-  if (rm.rowY) rootBox.rowY = rm.rowY;
   if (rm.tableTitle) rootBox.tableTitle = true;
   if (rm.noteMark) rootBox.noteMark = true;
   if (rm.doorMark) rootBox.doorMark = true;
@@ -460,7 +456,8 @@ function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boole
  * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
  * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
  * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A floating Node
- * can have branches on its other side too (src/sides.ts): see floatingBranch.
+ * can have branches on its other side too (src/sides.ts): see floatingBranch. On a page its tree is kept off the title
+ * and inside the page: see keepOnPage.
  */
 function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
   const boxes: Box[] = [rootBox];
@@ -489,6 +486,8 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
     top.floating = true;
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
+    // A Node alone stays where it was put; one with something under it (folded too) is a tree.
+    if (page && attached(f).length > 0) keepOnPage(branch, rootBox);
     for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
@@ -541,6 +540,30 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
     }
   }
   return [top, ...kids.flatMap((k) => runs.get(k.id) ?? [])];
+}
+
+/**
+ * Moves the drawn tree [branch] of a floating Node, as one piece, so that it stays on the page: not left of it, not above
+ * it, and not over its [title]. The stored place is left alone, so a tree that shrinks goes back to it.
+ */
+function keepOnPage(branch: Box[], title: Box): void {
+  let left = 0;
+  for (const b of branch) left = Math.max(left, -b.x);
+  let down = 0;
+  for (const b of branch) down = Math.max(down, (b.x + left < title.w ? title.h : 0) - b.y);
+  if (left > 0 || down > 0) shift(branch, left, down);
+}
+
+/**
+ * The place floating Node [t] is SEEN at in [boxes], as a stored position says it (the middle of the Node), when that can
+ * differ from the stored one: it has something under it (keepOnPage). Null otherwise: the stored place holds.
+ */
+export function drawnPlace(boxes: readonly Box[], t: RawTopic): { x: number; y: number } | null {
+  if (attached(t).length === 0) return null;
+  const b = boxes.find((x) => x.id === t.id && x.floating);
+  if (!b) return null;
+  const a = b.anchor ?? b;
+  return { x: b.x + a.w / 2, y: b.y + a.h / 2 };
 }
 
 // The branch stack already separates siblings. Detached objects have fixed anchors

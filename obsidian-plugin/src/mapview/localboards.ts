@@ -3,6 +3,7 @@
 // map keeps the viewport and the keys. Selection, edits and undo go through the shared ViewHost. No document objects
 // are kept between renders.
 import { plainTitle } from '../note/words';
+import { linkPress } from '../cards/title';
 import { parentOf } from '../edit';
 import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, detachedOf, findTopic, indexTopics } from '../xmind';
@@ -210,6 +211,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private dragged = false;
   // The card or subtask the current press began on, and whether the drag carries a subtask out of its card.
   private pressed: string | null = null;
+  // The link in a card's title that the last press was on, for its click (cards/title.ts).
+  private linkOf: ((click: MouseEvent) => string | null) | null = null;
   private dragSub = false;
   // For the card drag in progress: may the carried card go into that card (B2)? Keyed by both ids.
   private readonly nestFits = new Map<string, boolean>();
@@ -891,6 +894,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
   }
 
+  /** The file a card made under Node [id] is written to, when that is one behind a door; undefined: this file. */
+  private landsIn(id: string | null): string | undefined {
+    const j = this.through(id);
+    return j && id !== null ? j.home.get(id) : undefined;
+  }
+
   /** "Dr J" (its first line), as a notice names a Node. */
   private named(id: string): string {
     const t = findTopic(this.drawnRoot() ?? { id: '', title: '' }, id);
@@ -958,6 +967,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.built.drop(scope);
     this.dragged = false;
     this.pressed = null;
+    this.linkOf = linkPress(e);
     this.nestFits.clear();
     const target = e.target as Element;
     // An open editor keeps the focus until the click, which saves it first.
@@ -1122,6 +1132,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.pressed && id !== this.pressed) return this.fx.redraw();
     const typed = this.host.typing;
     this.host.finishEditing?.(true);
+    // A link in a card's title opens, as one in a Node's title does; the second click of a double click does neither.
+    const link = this.linkOf?.(e) ?? null;
+    this.linkOf = null;
+    if (link !== null) {
+      this.fx.redraw();
+      if (e.detail <= 1) this.fx.openLink(link, false, id);
+      return;
+    }
     if (!id || !(findTopic(this.host.doc!.sheets[0].rootTopic, id) || behindDoor(this.join, id))) return this.act(scope, false);
     if (typed) this.host.selected = id;
     this.fx.redraw();
@@ -1613,6 +1631,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       anchor: () => this.anchor(place),
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
+      self: 'id' in place ? place.id : undefined,
+      lands: this.landsIn('parent' in place ? place.parent : 'scope' in place ? (place.row === DIRECT ? place.scope : place.row) : null),
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;

@@ -1,5 +1,5 @@
-// Resizing the pictures written among the words of a Node's title (![[pic.png|300x90]] in the title; they are drawn by
-// space/render.ts drawPictures). A press on a picture picks it (a Ctrl or Shift press adds to the pick); the picked
+// Resizing the pictures written among the words of a Node's title (![[pic.png|300x90]] in the title; the note renderer
+// draws them, note/titlehtml.ts). A press on a picture picks it (a Ctrl or Shift press adds to the pick); the picked
 // pictures of the selected Nodes show handles: the four corners with a mouse, one round handle at the right edge with a
 // finger. With several picked, one dashed box goes around all of them and its handles scale them by the same ratio. The
 // Nodes are laid out at the new size while the pointer moves; the drop writes the new sizes into the titles once, as one
@@ -11,6 +11,7 @@ import type { Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
 import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
+import { TITLE_PICTURE } from '../note/titlehtml';
 import { putAt } from '../attach/draw';
 import { gripAt, gripsFor, moveTo, pickFrame, roundHandle } from '../attach/handles';
 import { type Grip, type Rect, around } from '../attach/resize';
@@ -61,37 +62,44 @@ export class TitlePictures {
     return target instanceof Element && !!target.closest('[data-forma="title-picture-handle"]');
   }
 
-  /** A press anywhere on the map (heard before the map's own handling): one off every title picture and its handles lets go of the pick. */
-  pressAnywhere(ev: Event): void {
+  /**
+   * A press anywhere on the map (heard before the map's own handling): on a title's picture it picks that picture, off
+   * every one and their handles it lets go of the pick.
+   */
+  pressAnywhere(ev: PointerEvent): void {
     const t = ev.target;
-    if (this.picked.size === 0 || !(t instanceof Element) || t.closest('[data-forma="title-picture"], [data-forma="title-picture-handle"]')) return;
+    if (!(t instanceof Element)) return;
+    const img = t.closest(`img[data-forma="${TITLE_PICTURE}"]`);
+    if (img) { this.pick(img, ev); return; }
+    if (this.picked.size === 0 || t.closest('[data-forma="title-picture-handle"]')) return;
     this.picked.clear();
     this.redrawSoon();
   }
 
-  /** Makes picture [index] of Node [id] listen for the press that picks it (called as render.ts draws it). */
-  attach(img: Element, b: Box, index: number): void {
-    img.addEventListener('pointerdown', (e) => {
-      const ev = e as PointerEvent;
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-      const key = `${b.id}:${index}`, target = b.pictures?.[index]?.target ?? '';
-      if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
-        if (!this.picked.delete(key)) this.picked.set(key, target);
-      } else this.picked = new Map([[key, target]]);
-      this.cache = null;
-      // Until the button is up the Node is not selected yet (the map selects on the release): the pick waits for it.
-      this.pressing = true;
-      const win = img.ownerDocument.defaultView;
-      const up = (): void => {
-        win?.removeEventListener('pointerup', up, true);
-        win?.removeEventListener('pointercancel', up, true);
-        this.pressing = false;
-        this.redrawSoon();
-      };
-      win?.addEventListener('pointerup', up, true);
-      win?.addEventListener('pointercancel', up, true);
+  /** The press [ev] on picture [img] of a title picks it (with Ctrl or Shift: adds it to the pick, or takes it out). */
+  private pick(img: Element, ev: PointerEvent): void {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const group = img.closest<SVGElement>('g[data-id]'), id = group?.dataset.id;
+    const index = group ? Array.from(group.querySelectorAll(`[data-forma="${TITLE_PICTURE}"]`)).indexOf(img) : -1;
+    const target = this.s.boxes().find((b) => b.id === id)?.pictures?.[index]?.target;
+    if (id === undefined || target === undefined) return;
+    const key = `${id}:${index}`;
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+      if (!this.picked.delete(key)) this.picked.set(key, target);
+    } else this.picked = new Map([[key, target]]);
+    this.cache = null;
+    // Until the button is up the Node is not selected yet (the map selects on the release): the pick waits for it.
+    this.pressing = true;
+    const win = img.ownerDocument.defaultView;
+    const up = (): void => {
+      win?.removeEventListener('pointerup', up, true);
+      win?.removeEventListener('pointercancel', up, true);
+      this.pressing = false;
       this.redrawSoon();
-    });
+    };
+    win?.addEventListener('pointerup', up, true);
+    win?.addEventListener('pointercancel', up, true);
+    this.redrawSoon();
   }
 
   /** Draws again in the next frame (a press picks while the map's own handling of it goes on). */

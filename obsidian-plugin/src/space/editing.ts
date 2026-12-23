@@ -23,6 +23,7 @@ import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { pageHint } from '../page';
 import { childPicture } from '../attach/free';
+import { hasFiles } from '../note/titlehtml';
 import type { PendingNote, ViewHost } from '../viewhost';
 import { font } from './font';
 import { TAG } from '../tagrow';
@@ -30,7 +31,7 @@ import { addTag, tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import type { Priority } from '../board/priority';
-import { TitleTokens } from './titletokens';
+import { TitleLinks, TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
 import { ensureNoteStyles } from '../note/css';
 import { wikiOf } from '../note/wikilink';
@@ -59,7 +60,7 @@ export interface EditPreview {
 /** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -305,6 +306,7 @@ export class Editing {
 
   /** The typing bar's B or I for the title in the text box: ** or * around the picked words, or off them when they have it. */
   markTitle(mark: 'bold' | 'italic'): void {
+    if (this.richEditor?.titleMode) { this.richEditor.command(mark === 'bold' ? 'Mod-b' : 'Mod-i'); return; }
     const input = this.titleBox;
     if (!input) return;
     const e = toggleMark(input.value, input.selectionStart, input.selectionEnd, mark);
@@ -317,6 +319,7 @@ export class Editing {
    * on a phone) with the picked words; OK writes them as a link at their place. The title stays open.
    */
   linkTitle(): void {
+    if (this.richEditor?.titleMode) { this.richEditor.openLinkBox(); return; }
     const input = this.titleBox;
     if (!input || this.titleLinkBox) return;
     // Spaces at the edges of the picked words stay outside the link.
@@ -391,6 +394,11 @@ export class Editing {
     if (typed && input.value !== before) return; // (whatever listened to the typing may have changed it further)
     input.setRangeText(text, from, to, 'end');
     input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  /** A title is typed where the typing bar's B, I and link work on it: the text box, or a phone's note editor. */
+  get titleTyped(): boolean {
+    return this.titleBox !== null || this.richEditor?.titleMode === true;
   }
 
   /** Typing bar: keep the title being typed, then [add] the next topic (it opens in the same text box). */
@@ -512,8 +520,12 @@ export class Editing {
     // Every other Node title is typed in the note editor too on a desktop (design node-title-editing.md, A2): bold,
     // highlight, links, both format bars, formatted paste. A picture Node keeps the text box (its title is its picture
     // line), and so does a phone (the typing bar hands one text box from Node to Node).
+    // A title that shows pictures or files is typed there on a phone too, so they stay shown while it is typed
+    // (refactor step 5): the text box could only show their ![[...]].
     // A page's title keeps the text box too: it is the file's name, plain words (docs/design/page-space.md).
-    if (!box.page && !this.view.mobile() && !this.handoffInput && !(topic && (hasFileKey(topic) || childPicture(topic) !== null))) {
+    const files = !box.tableTitle && hasFiles(box.title);
+    const textBox = !files && (this.view.mobile() || !!(topic && (hasFileKey(topic) || childPicture(topic) !== null)));
+    if (!box.page && !this.handoffInput && !textBox) {
       this.startNoteEditor(box, box.title, at, 'title');
       return;
     }
@@ -575,6 +587,7 @@ export class Editing {
     };
     // Each change re-lays out the map with the typed text, then re-places the editor.
     let tokens: TitleTokens | null = null;
+    let linking: TitleLinks | null = null;
     const update = (): void => {
       if (this.editingPreview?.id !== box.id) return;
       this.editingPreview.text = input.value;
@@ -593,7 +606,10 @@ export class Editing {
       this.view.revealSoon('caret');
     };
     // A title has nothing to indent, but Tab must not leave the box (and picks what the list offers).
-    const indent = (back: boolean): void => { if (!back) tokens?.pickCurrent(); };
+    const indent = (back: boolean): void => {
+      if (back) return;
+      if (linking?.open) linking.pickCurrent(); else tokens?.pickCurrent();
+    };
     input.addEventListener('input', () => {
       update();
       this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
@@ -647,7 +663,19 @@ export class Editing {
         above: this.view.mobile(),
       }, listeners.signal);
     }
-    const placeAll = tokens ? () => { place(); tokens?.place(); } : place;
+    // "[[" lists the places to link to. Not in a page's title: it is the file's name.
+    const links = this.view.links;
+    if (!box.page && links) {
+      linking = new TitleLinks(input, {
+        parent: container,
+        source: () => links,
+        self: box.id,
+        changed: () => { update(); this.view.revealSoon('caret'); },
+        caret: () => this.caret(),
+        above: this.view.mobile(),
+      }, listeners.signal);
+    }
+    const placeAll = tokens || linking ? () => { place(); tokens?.place(); linking?.place(); } : place;
     this.placeEditor = placeAll;
     update();
     // preventScroll: otherwise the browser scrolls the whole view to the
@@ -672,6 +700,7 @@ export class Editing {
       const text = box.page ? input.value.replace(/\s*\n\s*/g, ' ') : input.value;
       const picked = tokens?.any ? { tags: [...tokens.picks.tags], priority: tokens.picks.priority } : undefined;
       tokens?.destroy();
+      linking?.destroy();
       if (this.handoffInput !== input) {
         input.remove();
         // Give the keys back to the map (Tab / Enter after typing a title).
@@ -689,7 +718,7 @@ export class Editing {
     // Scope (enterKey); Shift+Enter also inserts a line break.
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
-      if (tokens?.key(e)) { e.stopPropagation(); return; } // the list or a pick takes it back
+      if (linking?.key(e) || tokens?.key(e)) { e.stopPropagation(); return; } // a list, or a pick takes it back
       if (e.key === 'Tab') {
         e.preventDefault();
         e.stopPropagation(); // before other plugins' Tab hotkeys
@@ -714,6 +743,12 @@ export class Editing {
       if (this.titleLinkBox && to && this.titleLinkBox.contains(to)) return;
       finish(true);
     }, { signal: listeners.signal });
+    // A title with cards or pictures shrinks to its text here, so the mouse press the browser makes of the tap that
+    // opened it can land beside the text box; it must not take the focus from it. The next real press may.
+    const opening = new AbortController();
+    listeners.signal.addEventListener('abort', () => opening.abort());
+    container.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); }, { capture: true, signal: opening.signal });
+    container.addEventListener('pointerdown', () => opening.abort(), { capture: true, signal: opening.signal });
     host.finishEditing = finish;
     this.editingInput = input;
     this.editorNewline = insertNewline;
@@ -731,6 +766,7 @@ export class Editing {
     const asTitle = mode !== 'note', title = mode === 'title';
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
+    const mobile = this.view.mobile();
     let done = false;
     // "#waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
     // A Node's table title takes none: words typed in a table cell never start a pick.
@@ -783,11 +819,19 @@ export class Editing {
       openLink: (href, newTab) => this.view.openLink(href, newTab, this.editingPreview?.id),
       ownFile: () => this.view.ownFile(),
       links: this.view.links,
+      suggest: { parent: container, above: this.view.mobile(), self: box.id },
       left: () => finish(true),
       // A note keeps what was typed; a Node's plain title drops it, as the text box did (a table keeps it, A1).
       escape: () => finish(!title),
-      // A title ends with Enter, as in XMind; Shift+Enter and Ctrl+Enter start a new line.
-      ...(title ? { titleEnter: () => finish(true) } : {}),
+      // A title ends with Enter, as in XMind; Shift+Enter and Ctrl+Enter start a new line. So does Enter on a phone's
+      // soft keyboard, as in its text box.
+      ...(title ? { titleEnter: () => {
+        if (mobile && !this.hardwareKeyboard && this.view.keyboardOpen()) return false;
+        finish(true);
+        return true;
+      } } : {}),
+      // A phone's title (one with files): its link box fills the screen, and a selected file has a button for its link.
+      ...(title && mobile ? { touch: { linkScreen: () => container } } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
       notice: (m) => this.view.notice?.(m),
@@ -836,7 +880,7 @@ export class Editing {
       const inset = this.view.topInset();
       if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
       editor.selectionBar.place(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
-      editor.tokens?.place();
+      editor.placeLists();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
       const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;
       Object.assign(wrap.style, {
@@ -849,6 +893,21 @@ export class Editing {
     };
     container.appendChild(wrap);
     this.placeEditor = place;
+    // The mouse press a phone makes of the tap that opened a title must not take the focus from it (as for the text box).
+    const opening = new AbortController();
+    if (mobile && title) {
+      container.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as globalThis.Node)) e.preventDefault(); }, { capture: true, signal: opening.signal });
+      container.addEventListener('pointerdown', () => opening.abort(), { capture: true, signal: opening.signal });
+      // Which keyboard is typing (see the Enter rule in [start]).
+      wrap.addEventListener('keydown', (e) => { if (e.code && !['Enter', 'Escape', 'Tab', 'Backspace'].includes(e.key)) this.hardwareKeyboard = true; }, true);
+      // With a hardware keyboard it opens without the soft one, as the text box does; a finger on the text brings it back.
+      if (this.hardwareKeyboard) editor.view.dom.inputMode = 'none';
+      wrap.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        this.hardwareKeyboard = false;
+        editor.view.dom.inputMode = '';
+      }, true);
+    }
     this.view.render();
     // The caret goes where the note was clicked (OneNote), else at the end.
     const svgRect = this.view.svg().getBoundingClientRect();
@@ -860,6 +919,8 @@ export class Editing {
       if (done) return;
       done = true;
       this.view.cancelReveal();
+      opening.abort();
+      editor.settle();
       const text = editor.text;
       // A floating Node's new centre keeps the top-left corner it had: the Node is laid out as it will be drawn after
       // saving (new title and tags, measured from the drawing, not the editor), so the corner does not move a hair.

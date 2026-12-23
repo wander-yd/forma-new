@@ -49,13 +49,13 @@ export function anyBars(look: FarLook | null): boolean {
  * Is box [b] painted on the canvas with look [look]? A plain Node whose words are bars now and that is not in use
  * ([always]); a panel (a board, a Sprint box) not in use whose cards are bars (they are words of an ordinary Node's size,
  * whatever its depth) and whose grey outline is known ([hasGhost]). Never a note box, a picture, a table, a title with a
- * picture, or what a space object draws ([objectDraws]): those keep their own drawing.
+ * picture or a file card, or what a space object draws ([objectDraws]): those keep their own drawing.
  */
 export function onCanvas(b: Box, look: FarLook | null, always: ReadonlySet<string>, objectDraws: (b: Box) => boolean, hasGhost?: (b: Box) => boolean): boolean {
   if (!look || always.has(b.id)) return false;
   if (b.panel) return look[2] && !!hasGhost?.(b);
   if (!look[kindOf(b.depth)]) return false;
-  if (b.leaf || b.noteLines || b.noteText !== undefined || b.tableTitle || b.pictures) return false;
+  if (b.leaf || b.noteLines || b.noteText !== undefined || b.tableTitle || b.rich?.files) return false;
   // Greyed by Hide Done or a filter: it stays SVG, so it is greyed at any zoom (the canvas paints at full strength).
   if (b.dim) return false;
   return !objectDraws(b);
@@ -77,28 +77,24 @@ export function curveOf(b: Pick<Box, 'x' | 'y' | 'w' | 'h' | 'side'>, p: Pick<Bo
 /**
  * The grey bars standing for the words of box [b]: one per line that has words, from where its words start, as long as
  * they are ([widthOf] says how wide a plain line is), never past the box's inner width. A bar is the middle of the line's
- * height, so two lines show as two bars with a gap.
+ * height, so two lines show as two bars with a gap. The lines of a formatted title are not wrapped yet: one as long as
+ * several rows has a bar for each.
  */
 export function barsOf(b: Box, widthOf: (depth: number, line: string) => number): Rect[] {
-  const f = font(b.depth);
-  const inner = Math.max(0, b.w - 2 * f.padX);
+  const f = font(b.depth), rowH = f.size * 1.3;
+  const inner = b.rich ? b.rich.w : Math.max(0, b.w - 2 * f.padX);
   const out: Rect[] = [];
-  b.lines.forEach((line, i) => {
-    const top = b.y + f.padY + (b.rowY?.[i] ?? f.size * 1.3 * i);
-    let x0 = 0, w = 0;
-    const spans = b.spans?.[i];
-    if (spans) {
-      if (spans.length === 0) return;
-      x0 = Math.min(...spans.map((s) => s.x));
-      w = Math.max(...spans.map((s) => s.x + s.w)) - x0;
-    } else {
-      if (line.trim() === '') return;
-      w = widthOf(b.depth, line);
-    }
-    w = Math.min(w, inner - x0);
-    if (w <= 0) return;
-    out.push({ x: b.x + f.padX + x0, y: top + f.size * 0.25, w, h: f.size * 0.7 });
-  });
+  let row = 0;
+  const rows = b.rich ? Math.round(b.rich.h / rowH) : Infinity;
+  for (const line of b.lines) {
+    let left = line.trim() === '' ? 0 : widthOf(b.depth, line);
+    do {
+      const w = Math.min(left, inner);
+      if (w > 0 && row < rows) out.push({ x: b.x + f.padX, y: b.y + f.padY + rowH * row + f.size * 0.25, w, h: f.size * 0.7 });
+      row++;
+      left -= inner;
+    } while (b.rich && left > 1);
+  }
   return out;
 }
 

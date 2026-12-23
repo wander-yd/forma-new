@@ -3,7 +3,8 @@
 
 import { Fragment, Mark as PMMark, Node, Slice } from 'prosemirror-model';
 import { Align, Block, BlockSrc, MdDoc, Mark, Run, keyOf, readInline, readMarkdown, tidyRuns, writeInline, writeMarkdown } from '../markdown';
-import { parseEmbedLine } from '../syntax/embed';
+import { type Embed, parseEmbedLine, writeEmbedLine } from '../syntax/embed';
+import { isTitleFile, marked, shownIn, standIn } from '../titletext';
 import { Fill } from '../fill';
 import { marks, nodes, schema } from './schema';
 import { sizesOf } from './sizes';
@@ -69,15 +70,59 @@ export function titleDocFromText(text: string): { doc: Node; md: MdDoc } {
 }
 
 /**
- * One line of a title in the editor: a picture alone on its line is a picture, anything else a line of words. It keeps the
- * line as written (src), so a line nobody changed is written back byte for byte (titleTextOf).
+ * One line of a title in the editor: a file alone on its line is a block of its own, anything else a line of words, with
+ * the files written among them shown where they are (as the map draws them). It keeps the line as written (src), so a
+ * line nobody changed is written back byte for byte (titleTextOf).
  */
-function titleLine(line: string): Node {
-  if (parseEmbedLine(line) !== null) {
-    const [picture] = blockNodes(readMarkdown(line).blocks);
-    if (picture) return picture;
+export function titleLine(line: string): Node {
+  const whole = parseEmbedLine(line);
+  if (whole !== null && isTitleFile(whole.target)) {
+    const [file] = blockNodes(readMarkdown(line).blocks);
+    if (file) return file;
   }
-  return nodes.paragraph.create({ src: { raw: line, key: '' } }, inlineNodes(readInline(line)));
+  return nodes.paragraph.create({ src: { raw: line, key: '' } }, titleInline(line));
+}
+
+/** The words of a title line as inline nodes, each file the map draws among them as a node of its own. */
+export function titleInline(line: string): Node[] {
+  const found = shownIn(line);
+  const plain = (): Node[] => inlineNodes(readInline(line));
+  if (found.length === 0) return plain();
+  const mark = standIn(line), out: Node[] = [];
+  let n = 0;
+  for (const node of inlineNodes(readInline(marked(line, found, mark)))) {
+    if (!node.isText) { out.push(node); continue; }
+    node.text!.split(mark).forEach((part, i) => {
+      if (i > 0) {
+        const at = found[n++];
+        if (at) out.push(fileNode(at.embed, line.slice(at.start, at.end), node.marks));
+      }
+      if (part !== '') out.push(schema.text(part, node.marks));
+    });
+  }
+  // A file written where it is no words of the line (the address of a link): the line stays as typed.
+  return n === found.length ? out : plain();
+}
+
+const fileNode = (e: Embed, raw: string, ms: readonly PMMark[]): Node =>
+  nodes.inline_embed.create({ target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, raw }, null, ms);
+
+/** What an attachment node says (a line of its own, or one among a title's words). */
+export function embedOf(n: Node): Embed {
+  const e: Embed = { target: n.attrs.target as string };
+  if (n.attrs.alias !== null) e.alias = n.attrs.alias as string;
+  if (n.attrs.width !== null) e.width = n.attrs.width as number;
+  if (n.attrs.height !== null) e.height = n.attrs.height as number;
+  return e;
+}
+
+/** How an attachment node is written: as it was read, unless it changed since (a new size). */
+export function embedText(n: Node): string {
+  const e = embedOf(n);
+  const written = writeEmbedLine(e);
+  const raw = n.attrs.raw as string | null | undefined;
+  const read = raw ? parseEmbedLine(raw) : null;
+  return read && writeEmbedLine(read) === written ? raw! : written;
 }
 
 /**
@@ -116,20 +161,36 @@ export function titleTextOf(doc: Node): string {
     const raw = (n.attrs.src as BlockSrc | null)?.raw;
     if (raw !== undefined && titleLine(raw).eq(n)) { lines.push(raw); return; }
     // A changed line is written as it reads in the editor (an escape it had, like `\\#`, is not kept).
-    if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
+    if (n.type === nodes.paragraph) { lines.push(titleWords(n)); return; }
     const b = blockOf(n);
     lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));
   });
   return lines.join('\n');
 }
 
+/**
+ * A changed line of a title, written. Its files are written last, so that signs escaped in the words (\\*) never reach
+ * into a file's name.
+ */
+function titleWords(n: Node): string {
+  const files: Node[] = [];
+  n.forEach((c) => { if (c.type === nodes.inline_embed) files.push(c); });
+  if (files.length === 0) return writeInline(runsOf(n));
+  const mark = standIn(n.textContent + files.map(embedText).join(''));
+  const parts = writeInline(runsOf(n, mark)).split(mark);
+  return parts.map((p, i) => (i < files.length ? p + embedText(files[i]) : p)).join('');
+}
+
 // ------------------------------------------------------------------ editor -> text
 
-/** Inline content as runs (marks in markdown.ts's order; a hard break is "\n" with the marks around it). */
-export function runsOf(n: Node): Run[] {
+/**
+ * Inline content as runs (marks in markdown.ts's order; a hard break is "\n" with the marks around it). A file among the
+ * words is its ![[...]], or [file] in its place.
+ */
+export function runsOf(n: Node, file?: string): Run[] {
   const runs: Run[] = [];
   n.forEach((c) => {
-    const text = c.type === nodes.hard_break ? '\n' : c.isText ? c.text ?? '' : '';
+    const text = c.type === nodes.hard_break ? '\n' : c.type === nodes.inline_embed ? file ?? embedText(c) : c.isText ? c.text ?? '' : '';
     const r: Run = { text };
     const ms = MARKS.filter((m) => c.marks.some((x) => x.type === marks[m]));
     if (ms.length) r.marks = ms;

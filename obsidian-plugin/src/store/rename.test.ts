@@ -6,7 +6,7 @@ import type { Files } from '../core/files';
 import { findTopic, type XmindDoc } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
 import { namesOf } from './filename';
-import { rootTitle } from './rootname';
+import { oldRootTitle, rootTitle } from './rootname';
 import { MapStores } from './registry';
 import type { FileSaver, MapStore } from './mapstore';
 import { followCapture } from '../prefs';
@@ -49,12 +49,38 @@ async function opened(path: string, title: string, over: { follow?: () => boolea
   const files = new MemFiles();
   files.data.set(path, mapOf(title, over.ext));
   const told: string[] = [];
-  const stores = new MapStores(files, (_p, m) => told.push(m), { follow: over.follow ?? (() => true), rootTitle });
+  const stores = new MapStores(files, (_p, m) => told.push(m), { follow: over.follow ?? (() => true), rootTitle, oldRootTitle });
   const store = await stores.open(path);
   return { files, stores, store, told };
 }
 
 async function run(): Promise<void> {
+  // A file named by the rule before note/words.ts: opening it renames nothing, and the next change of its title's words
+  // still finds it following (it is not taken for a name the person chose).
+  {
+    const { files, store, told } = await opened('==hot== plan.forma', '==hot== plan');
+    store.edit(retitleA('A2'));
+    await store.idle();
+    assert.deepEqual(files.renames, [], 'no rename on open or for another Node');
+    store.edit(retitle('==hot== trip'));
+    await store.idle();
+    assert.deepEqual(files.renames, ['==hot== plan.forma > hot trip.forma']);
+    assert.deepEqual(told, []);
+  }
+  // Taking a mark off renamed such a file before; it still does.
+  {
+    const { files, store } = await opened('==hot== plan.forma', '==hot== plan');
+    store.edit(retitle('hot plan'));
+    await store.idle();
+    assert.deepEqual(files.renames, ['==hot== plan.forma > hot plan.forma']);
+  }
+  // Marking words renames nothing: the name is the words.
+  {
+    const { files, store } = await opened('hot plan.forma', 'hot plan');
+    store.edit(retitle('==hot== plan'));
+    await store.idle();
+    assert.deepEqual(files.renames, []);
+  }
   // FN1, FN14: Untitled.forma whose central Node is renamed becomes that name, through the vault's rename; the next
   // save goes to the new path (it never makes Untitled.forma again).
   {

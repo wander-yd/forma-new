@@ -24,10 +24,10 @@ import type { Pictures } from '../attach/shown';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
-import { caretAfter } from './pm/pictures';
+import { caretAfter, pastAttachment, selectedFile, writeSource } from './pm/pictures';
 import { lineIds } from './pm/lineid';
 import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
-import { EmbedView } from './pm/picture-view';
+import { EmbedView, type SourceHost, embedViewAt } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
@@ -43,6 +43,7 @@ import { fileKind } from '../attach/embed';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
 import { NoteTokens, type NoteTokenSurface } from './pm/tokens';
+import { NoteLinks } from './pm/links';
 
 export interface NoteEditorHost {
   /**
@@ -54,6 +55,11 @@ export interface NoteEditorHost {
   openLink(href: string, newTab?: boolean): void;
   /** Where a link can lead to: the search of the Ctrl+K box and the name of an address. */
   links?: LinkSource;
+  /**
+   * "[[" typed in the text lists the places of [links] to link to: the element the list hangs in, above the caret on
+   * a phone. [self]: the Node typed in, which is not offered. Not given: no list.
+   */
+  suggest?: { parent: HTMLElement; above: boolean; self?: string };
   /** The open file's path: a link copied with Copy link, pasted into this file, drops the file's name (so it survives a rename). */
   ownFile?(): string | null;
   /**
@@ -84,15 +90,21 @@ export interface NoteEditorHost {
    */
   touch?: { linkScreen(): HTMLElement };
   /**
+   * A finger types here (a phone's title or card, which has no [touch] tools): a selected attachment gets a button that
+   * shows its link, as Enter does.
+   */
+  linkButton?: boolean;
+  /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
   /**
    * A Node's title, not a note (design node-title-editing.md, A2): lines of words (typing makes no list or heading), and
-   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line.
+   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line. Returning false makes
+   * this Enter a new line too (a phone's soft keyboard).
    */
-  titleEnter?(): void;
+  titleEnter?(): void | boolean;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -207,6 +219,8 @@ export class NoteEditor {
   private md: MdDoc;
   private initial: Node;
   private lastKey: KeyboardEvent | null = null;
+  /** The attachment whose link field is open. */
+  private source: EmbedView | null = null;
   private linkBox: HTMLElement | null = null;
   private closed = false;
   /** Who wants to know when the text, the selection or the marks at the caret change (the bar at the top of the space). */
@@ -222,6 +236,8 @@ export class NoteEditor {
   private readonly keymap: Record<string, Command>;
   /** The words "#tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
+  /** The list that "[[" opens, when the host takes it. */
+  private readonly linking: NoteLinks | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
   constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
@@ -231,7 +247,7 @@ export class NoteEditor {
     this.initial = pmDoc;
     // The editor's keys first, then ProseMirror's usual ones (Delete, Ctrl+A ...), so the browser never edits the
     // document on its own (it would break a list item's marker).
-    this.keymap = host.titleEnter ? titleKeys(() => { host.titleEnter?.(); return true; }) : keys;
+    this.keymap = host.titleEnter ? titleKeys((state, dispatch, view) => (host.titleEnter?.() === false ? this.keymap['Shift-Enter'](state, dispatch, view) : true)) : keys;
     this.onKey = keydownHandler({ ...baseKeymap, ...this.keymap });
     this.dom = doc.createElement('div');
     this.dom.className = 'fn-editor-wrap';
@@ -243,7 +259,7 @@ export class NoteEditor {
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         this.view.updateState(this.view.state.apply(tr));
@@ -255,6 +271,7 @@ export class NoteEditor {
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
         this.tokens?.after(tr); // after the map was laid out again: the list hangs at the caret as it is now
+        this.linking?.after(tr);
       },
       handleKeyDown: (_, e) => this.key(e),
       handleDOMEvents: {
@@ -264,7 +281,7 @@ export class NoteEditor {
       },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
-        if (!direct || node.type !== nodes.embed || onObject(e.target as HTMLElement)) return false;
+        if (!direct || (node.type !== nodes.embed && node.type !== nodes.inline_embed) || onObject(e.target as HTMLElement)) return false;
         view.dispatch(caretAfter(view.state, nodePos + node.nodeSize).scrollIntoView());
         return true;
       },
@@ -303,6 +320,7 @@ export class NoteEditor {
       clipboardSerializer: copySerializer,
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
+    this.linking = host.suggest && host.links ? new NoteLinks(this.view, { ...host.suggest, source: () => this.host.links }) : null;
     this.tableBar = new TableBar(this.view);
     this.selectionBar = new SelectionBar(this.view, !host.touch, undefined, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
@@ -319,6 +337,38 @@ export class NoteEditor {
     this.view.dom.addEventListener('cut', carry);
     this.view.dom.addEventListener('contextmenu', (e) => this.contextMenu(e));
     this.view.dom.addEventListener('blur', (e) => this.blurred(e));
+  }
+
+  /** What an attachment's link field needs from the editor (pm/picture-view.ts). */
+  private get sourceHost(): SourceHost {
+    return {
+      button: !!(this.host.touch || this.host.linkButton),
+      opened: (view) => { this.source = view; },
+      typed: (pos, value, next) => {
+        if (this.closed) return;
+        const tr = writeSource(this.view.state, pos, value, this.titleMode, next);
+        if (tr) this.view.dispatch(tr);
+      },
+      left: (to) => {
+        if (this.closed || (to && (this.dom.contains(to) || this.linkBox?.contains(to)))) return;
+        this.host.left();
+      },
+    };
+  }
+
+  /** What is typed in an open link field is written now (the editor is about to be read and closed). */
+  settle(): void {
+    this.source?.closeSource(true, false);
+  }
+
+  /** Is the link field of an attachment open? Its keys (Escape too) are its own. */
+  get sourceOpen(): boolean {
+    return this.source !== null;
+  }
+
+  /** Closes the link field and drops what was typed there (Escape, where the app took the key before the field). */
+  dropSource(): void {
+    this.source?.closeSource(false, true);
   }
 
   /**
@@ -375,7 +425,7 @@ export class NoteEditor {
     // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
     // brings its words, line by line, as a drop does.
     const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
-    view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
+    view.dispatch(pastAttachment(state.tr.replaceSelection(slice)).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
 
@@ -486,7 +536,10 @@ export class NoteEditor {
   /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */
   selectAll(): void {
     const { state } = this.view;
-    this.view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
+    const { doc } = state;
+    // A title that is one file alone: the file itself is selected, so it shows as picked and Enter shows its link.
+    const only = doc.childCount === 1 && doc.firstChild!.type === nodes.embed;
+    this.view.dispatch(state.tr.setSelection(only ? NodeSelection.create(doc, 0) : new AllSelection(doc)));
   }
 
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
@@ -523,7 +576,10 @@ export class NoteEditor {
    * may then reach the editor too: it runs once).
    */
   key(e: KeyboardEvent): boolean {
+    if (this.source) return false; // the keys are the link field's
     if (e === this.lastKey) return true;
+    // The list after "[[" has its keys first: Enter and Tab pick, Escape closes it.
+    if (this.linking && !e.isComposing && this.linking.key(e)) { this.lastKey = e; return true; }
     // The tag list (or a pick just made) has the key first: Enter and Tab pick, Escape closes the list, Backspace takes a pick back.
     if (this.tokens && !e.isComposing && this.tokens.key(e)) { this.lastKey = e; return true; }
     if (e.key === 'Escape' && !e.isComposing) {
@@ -541,6 +597,17 @@ export class NoteEditor {
     }
     // An input method is still composing (Chinese, Japanese): its Enter picks the word, it does not end a title.
     if (e.isComposing || e.keyCode === 229) return false;
+    // Enter on a selected picture or file shows its ![[...]] (the picture stays), as Obsidian does.
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const at = selectedFile(this.view.state);
+      const view = at === null ? null : embedViewAt(this.view, at);
+      if (view) {
+        this.lastKey = e;
+        e.preventDefault();
+        view.showSource();
+        return true;
+      }
+    }
     const done = this.onKey(this.view, e);
     if (done) { this.lastKey = e; e.preventDefault(); }
     return done;
@@ -594,7 +661,7 @@ export class NoteEditor {
     if (this.closed) return;
     const blocks = docFromText(text).doc.content;
     const { state } = this.view;
-    const tr = state.tr.replaceSelection(new Slice(blocks, 0, 0));
+    const tr = pastAttachment(state.tr.replaceSelection(new Slice(blocks, 0, 0)));
     this.view.dispatch(tr.scrollIntoView());
   }
 
@@ -610,9 +677,15 @@ export class NoteEditor {
     if (cmd) cmd(this.view.state, this.view.dispatch, this.view);
   }
 
+  /** Is a list open at the caret (tags, a priority, places to link to)? */
+  get listOpen(): boolean { return !!(this.tokens?.open || this.linking?.busy); }
+  hideLists(): void { this.tokens?.hide(); this.linking?.hide(); }
+  /** The map moved: an open list stays at the caret. */
+  placeLists(): void { this.tokens?.place(); this.linking?.place(); }
+
   private blurred(e: FocusEvent): void {
     const to = e.relatedTarget as globalThis.Node | null;
-    if (!(to && this.dom.contains(to))) this.tokens?.hide();
+    if (!(to && this.dom.contains(to))) this.hideLists();
     if (to && (this.dom.contains(to) || this.linkBox?.contains(to))) return;
     // A window losing focus (alt+tab) keeps the editor; it is still the active element when the window comes back.
     if (this.doc.activeElement === this.view.dom) return;
@@ -680,6 +753,7 @@ export class NoteEditor {
     this.closed = true;
     this.watchers.clear();
     this.tokens?.destroy();
+    this.linking?.destroy();
     this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();

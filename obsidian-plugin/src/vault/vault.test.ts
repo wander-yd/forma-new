@@ -93,6 +93,13 @@ const platform = { files, vault, links };
     assert.equal(lf.resolvePath('Work/Untitled.forma', own), 'Work/Plan.forma', 'the folder in the link tells them apart');
     assert.equal((await lf.locate('h', own, 'Untitled.forma'))?.path, 'Home/House.forma', 'a click finds the place by its id');
     assert.equal(lf.resolvePath('Nothing.forma', own), null);
+    assert.equal(lf.named('Life'), 'Trips/Trip.forma', 'a name with no ending means the Forma file too');
+    assert.equal(lf.named('Life.forma'), 'Trips/Trip.forma');
+    assert.equal(lf.named('Nothing'), null);
+    bytes.set('A/Both.forma', newForma()); bytes.set('B/Both.md', new Uint8Array());
+    assert.equal(lf.named('Both'), 'B/Both.md', 'a note of that name comes first, also where the app would take the Forma file (web)');
+    assert.equal(lf.named('Both.forma'), 'A/Both.forma');
+    bytes.delete('A/Both.forma'); bytes.delete('B/Both.md');
     // "Who links here": the open file is Trip; another file links to Life.forma#^day.
     const sources = await new LinkFiles(platform, () => 'Trips/Trip.forma', () => null).backlinkSources();
     assert.equal(sources.resolve('Life.forma', own), 'Trips/Trip.forma', 'FN16: backlinks see the old name as the open file');

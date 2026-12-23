@@ -1,12 +1,13 @@
 // The map's bars, laid out like Xmind's app (XMind screenshots (not published)): undo / redo at the top left (hidden when
-// there is nothing to undo or redo), add buttons at the bottom (centre on phones, right on wide screens), a
+// there is nothing to undo or redo), add buttons at the bottom for a finger (centre on phones, right on wide screens; not
+// drawn for a mouse), a
 // dark menu above the selected topic and a Paste menu on tapped empty space (phones), and add / done buttons
 // above the keyboard while typing. Buttons send commands on the bus; update() shows, hides and places it all.
 
 import { placeMenu } from '../menu';
 import type { Command } from '../viewhost';
 import type { MapHost } from './host';
-import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
+import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
 import { isPage } from '../page';
 
 export class Toolbar {
@@ -36,7 +37,7 @@ export class Toolbar {
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
-  /** B, I and the link button on the typing bar: only for a title in the text box (the note editor has the top bar). */
+  /** B, I and the link button on the typing bar: for a title typed there (a desktop's note editor has the top bar). */
   private marksGroup: HTMLDivElement;
   /** Obsidian mobile's keyboard is up (its keyboardDidShow / keyboardDidHide events). */
   keyboardOpen = false;
@@ -160,7 +161,7 @@ export class Toolbar {
       g.append(...bs);
       return g;
     };
-    // B, I and a link for a title in the plain text box (A3): they write the Markdown signs around the picked words.
+    // B, I and a link for a title being typed (A3): in the plain text box they write the Markdown signs around the picked words.
     const mark = (icon: string, label: string, c: Command): HTMLButtonElement => {
       const b = button(icon, label, c);
       b.style.width = '44px';
@@ -226,18 +227,18 @@ export class Toolbar {
       ? { left: 'auto', right: 'calc(16px + var(--fn-list-w, 0px))', transform: 'none' } // clear of the page list
       : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
     const multi = this.host.platform.isPhone && h.view.multiMode && !typing;
-    this.bottomBar.style.display = typing || multi || h.pageOpen ? 'none' : 'flex';
+    const finger = fingerUsed(this.host.platform);
+    this.bottomBar.style.display = !finger || typing || multi || h.pageOpen ? 'none' : 'flex';
     this.selBar.style.display = multi ? 'flex' : 'none';
     // The central topic can't be cut or deleted: with only it selected those two go.
     const onlyRoot = h.view.selectedIds.every((id) => id === root?.id);
     for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
-    // The round buttons (+ ↳ ✓) are for a phone: a desktop has Enter, Tab and Esc (UI review, owner choice 2).
-    // A touch screen on a desktop (a 2-in-1, a laptop with a touch screen) has no Tab or Esc on its keyboard: it keeps them.
-    const roundBar = titleTyping && (this.host.platform.isPhone || this.touchFirst());
+    // The round buttons (+ ↳ ✓) are for a finger: a mouse desktop has Enter, Tab and Esc (UI review, owner choice 2).
+    const roundBar = titleTyping && finger;
     this.typingBar.style.display = roundBar ? 'flex' : 'none';
-    this.marksGroup.style.display = roundBar && h.titleTextBox ? 'flex' : 'none';
+    this.marksGroup.style.display = roundBar && h.titleTyped ? 'flex' : 'none';
     if (roundBar) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
@@ -275,10 +276,6 @@ export class Toolbar {
    * Typing bar: right above the keyboard while it is open (the view has
    * shrunk to end there), else at the bottom bar's height.
    */
-  private touchFirst(): boolean {
-    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  }
-
   private placeTypingBar(): void {
     this.typingBar.style.top = 'auto';
     this.typingBar.style.bottom = this.keyboardOpen ? '12px' : this.host.liftBottom;

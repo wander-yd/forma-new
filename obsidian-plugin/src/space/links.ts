@@ -34,7 +34,7 @@ const ARRIVAL_MS = 3000;
 
 /** The link (its target) that [target], an element a press began on, is in: a link in a drawn note, or in a Node's title (A3). */
 export function linkUnder(target: EventTarget | null): string | null {
-  const a = target instanceof Element ? target.closest('a.fn-a, text.fn-title-a') : null;
+  const a = target instanceof Element ? target.closest('a.fn-a') : null;
   return a?.getAttribute('data-href') ?? null;
 }
 
@@ -46,7 +46,7 @@ export function ownerUnder(target: EventTarget | null): string | null {
 /** What the links ask of the view. */
 export interface LinksSurface {
   /** The links of the vault: which file a link names, the places of the other Forma files. */
-  readonly files: Pick<LinkFiles, 'resolve' | 'isForma' | 'has' | 'locate' | 'here' | 'titleOf'>;
+  readonly files: Pick<LinkFiles, 'resolve' | 'named' | 'isForma' | 'has' | 'locate' | 'here' | 'titleOf'>;
   /** The open file's path ('' when none). */
   filePath(): string;
   /** The open document's root topic, null when nothing is open. */
@@ -82,6 +82,8 @@ export interface LinksSurface {
   /** A change of the document that is one undo step (see ViewHost.change). */
   change(f: () => string): void;
   setNoteBody(id: string, text: string): void;
+  /** A jump went to the note or node [id] (a link, a search hit, Quick switch, the outline). */
+  visited?(id: string): void;
   /** A board on the map shows its note [id] (it may have been folded away): true when it needed a redraw. */
   revealLocal(root: RawTopic, id: string): boolean;
   /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
@@ -160,7 +162,12 @@ export class Links {
    */
   private async openWiki(target: string, newTab: boolean, from?: string): Promise<void> {
     const parts = parseWiki(target);
-    if (parts.id === null) { this.view.openInVault(target.trim(), newTab); return; }
+    if (parts.id === null) {
+      // "[[RA]]" with no note RA is the Forma file RA (Obsidian would make a new note).
+      const forma = parts.sub === '' && parts.file !== '' && !this.view.files.resolve(parts) ? this.view.files.named(parts.file) : null;
+      this.view.openInVault(forma ?? target.trim(), newTab);
+      return;
+    }
     const id = parts.id;
     const own = this.view.filePath();
     const files = this.view.files;
@@ -237,6 +244,7 @@ export class Links {
       if (above) v.change(() => { unfoldTo(root, above.id); return id; });
     }
     v.select(id);
+    v.visited?.(id);
     v.render();
     const box = v.boxes().find((b) => b.id === id);
     if (!box) { v.revealSoon(); return true; }
@@ -309,7 +317,8 @@ export class Links {
       // The words of a link never change when the note is renamed (they were written with the link); hovering shows the
       // note's title now. A link with no words ([[#^id]], typed by hand) shows the title in their place.
       a.title = there ? (title ?? '') : BROKEN_LINK;
-      if (there && title && a.textContent === target) a.textContent = title;
+      // (Not in a Node's title: its box was measured with the words as written.)
+      if (there && title && a.textContent === target && !a.closest('.fn-title')) a.textContent = title;
     }
   }
 

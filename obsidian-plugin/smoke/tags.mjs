@@ -20,11 +20,13 @@ export async function tagChecks({ part, open, ok, same }) {
     const size = (title) => m((t) => { const r = map.rect(t); return { w: r.right - r.left, h: r.bottom - r.top, left: r.left, top: r.top }; }, title);
 
     // The menu offers Tags… on a Node, the central Node and a note box.
-    ok(titles(await menuOn('A1')).includes('Tags…'), 'right-click a Node: Tags…');
-    const icons = (await m(() => map.menu())).filter((i) => i !== '---' && i.title === 'Tags…').map((i) => i.icon);
+    await menuOn('A1');
+    ok(await m(() => map.menuItem('Tags…')), 'right-click a Node: Tags…');
+    const icons = [(await m(() => map.menuItem('Tags…')))?.icon];
     same(icons, ['tag'], 'Tags… has the tag icon');
     await m(() => map.closeMenu()); await settle();
-    ok(titles(await menuOn('Central')).includes('Tags…'), 'right-click the central Node: Tags…');
+    await menuOn('Central');
+    ok(await m(() => map.menuItem('Tags…')), 'right-click the central Node: Tags…');
     await m(() => map.closeMenu()); await settle();
 
     // A tag typed in the box goes on the Node; the box stays open; the Node grows by the chip row and the view stays.
@@ -88,7 +90,7 @@ export async function tagChecks({ part, open, ok, same }) {
     const grip = await at('note:Shopping', 'grip');
     await page.mouse.move(grip.x, grip.y + 20, { steps: 2 });
     await rightClick(await at('note:Shopping', 'grip'));
-    ok(titles(await m(() => map.menu())).includes('Tags…'), 'right-click a note box: Tags…');
+    ok(await m(() => map.menuItem('Tags…')), 'right-click a note box: Tags…');
     await m(() => map.pick(['Tags…'])); await settle();
     await page.keyboard.type('later'); await page.keyboard.press('Enter'); await settle();
     await page.keyboard.press('Escape'); await settle();

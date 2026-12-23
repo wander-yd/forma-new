@@ -15,6 +15,7 @@ import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../attach/shown';
+import type { LinkSource } from '../note/linkindex';
 import { pickFiles } from '../ui/pick-files';
 
 /** How many branches the @ list shows at once. */
@@ -30,6 +31,8 @@ export interface CaptureOptions {
   onSave: (text: string, branch: BranchItem | null, tags: string[]) => Promise<boolean>;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
+  /** The places "[[" lists to link to. */
+  links?: LinkSource;
   /** Text to start with (a capture link's text). */
   initial?: string;
   /** Unsaved text is kept under this key when the panel closes (Escape, Back, a tap outside) and comes back next time. */
@@ -121,7 +124,8 @@ export class CapturePanel extends Modal {
     button('Save', true, false);
     // Escape with the @ or # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
     this.scope?.register([], 'Escape', () => {
-      if (this.rows.length === 0 && !this.editor?.tokens?.open && performance.now() - this.hidAt > 100) return true;
+      if (this.editor?.sourceOpen) { this.editor.dropSource(); return false; }
+      if (this.rows.length === 0 && !this.editor?.listOpen && performance.now() - this.hidAt > 100) return true;
       this.hideList();
       return false;
     });
@@ -132,6 +136,7 @@ export class CapturePanel extends Modal {
   onClose(): void {
     if (this.closed) return; // closed already
     this.closed = true;
+    this.editor?.settle();
     const text = this.editor?.text ?? '';
     const tags = this.picked();
     if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags });
@@ -151,6 +156,8 @@ export class CapturePanel extends Modal {
       pastePictures: this.opts.pastePictures,
       notice: this.opts.notice,
       tokens: this.tagTokens(),
+      links: this.opts.links,
+      suggest: { parent: this.contentEl, above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false },
     }, this.opts.pictures);
     this.editor = editor;
     this.holder.appendChild(editor.dom);
@@ -239,10 +246,11 @@ export class CapturePanel extends Modal {
   private key(e: KeyboardEvent): void {
     // Enter that ends an IME composition (Chinese, Japanese…) is not a pick or a save.
     if (e.isComposing || e.keyCode === 229) return;
+    if ((e.target as Element | null)?.closest?.('.fn-source')) return; // the link field of an attachment has its own keys
     // Escape hides the @ or # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
-      if (this.rows.length > 0 || this.editor?.tokens?.open || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
+      if (this.rows.length > 0 || this.editor?.listOpen || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
       return;
     }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
@@ -291,7 +299,7 @@ export class CapturePanel extends Modal {
   }
 
   private hideList(): void {
-    this.editor?.tokens?.hide();
+    this.editor?.hideLists();
     this.rows = [];
     this.hidAt = performance.now();
     this.list.replaceChildren();
@@ -346,6 +354,7 @@ export class CapturePanel extends Modal {
 
   /** Saves; [next] keeps the panel open (and the branch) for another one. */
   private async save(next: boolean): Promise<void> {
+    this.editor?.settle();
     let text = this.editor?.text ?? '';
     let tags = this.picked();
     // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).

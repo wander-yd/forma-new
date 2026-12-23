@@ -1,0 +1,182 @@
+# 时间层级、放进 Forma space 的 Daywheel、Gantt
+
+**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+
+> 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
+
+![主图、Daywheel 框、When 菜单](planner-levels/desktop.png)
+
+## 1. 一句话
+
+**一个框，从年一路点到天。** Daywheel 变成 Forma space 里的一个框（像 Sprint 框）。框顶上有一行路径 `2027 › Q3 › August › W2 › Mon 9`：点前面的一段往上，点一列的名字往下，到最后一层就是现在的 Daywheel。任务还是导图上的 Node，框只是按时间看它们，不复制。
+
+Gantt 是同一份时间的另一种看法：把一个分支画成横条。
+
+## 2. 你以前写过和定过的，怎么接上
+
+| 来源 | 写的是 | 这里怎么做 |
+|---|---|---|
+| Vibe Coding：planners | year, quater, month, week | 五层，都在一个框里（第 4 节） |
+| Vibe Coding：Gantt Chart | 只有名字 | 第 7 节 |
+| Vibe Coding：Daywheel › Calender | 只有名字 | 月那一层就是日历；和 Google Calendar 同步以后另外设计 |
+| Vibe Coding：“P1 is should be working in the sprint, P2 … recent sprint, P3 and P4 is maybe/someday ?” | 想用优先级表示时间 | 时间层级直接回答它：这周 / 下周 / 这一季 / 没有时间。优先级继续只表示重要，不改 |
+| Vibe Coding：“should I use Qn with sun emoji or Q1-Q8” | Daywheel 的 3 小时叫什么 | 现在更要紧：路径里的 `Q3`（第三季）和转盘上的 `Q3`（3 小时）会同时出现。已定：☀ Q1 这种写法不变（问题 4） |
+| 12-14 决定：一个 Node 一个日期段，结束日 = 截止日 | 保留 | 再加一种写法“某一层里随便什么时候”（第 3 节） |
+| 12-14 决定：周计划 = Sprint 框按天排，**不另外做一个框** | **和今天的五层有冲突**：周现在是框里的一层 | 已定：五层里的周代替它（问题 2） |
+| 12-09 决定：年视图是转盘（Months / Days 切换），Year › Month › Day | 层数变成五层；转盘留着，和一列一列并存，框上一个切换（4.1） |
+
+## 3. 时间怎么放在 Node 上
+
+**一个 Node 只有一个时间，两种写法选一种：**
+
+| 写法 | 例子 | 意思 |
+|---|---|---|
+| **某一层** | 2027、Q3、August、Aug W2 | 这段时间里随便哪天做 |
+| **确切日期** | Mon 9 Aug、9 – 20 Aug | 就是这几天；结束日就是截止日 |
+
+“Q3 里找时间做”和“整个 Q3 都在做”不是一回事，所以分成两种。画出来也不同：Gantt 上前者是斜纹条，后者是实心条。Linear 也是这样，目标日期可以是某一天，也可以是一个月、一季、半年或一年。
+
+**给时间的地方：** 右键 Node 或卡片 → **When** ▸ Today、Tomorrow、This week、Next week、This month、This quarter、Pick…、No time；或者在框里拖到另一列；或者在 Gantt 上拖。有时间的 Node 后面多一个小标签（`Aug W2`）。
+
+**规则（我定的，都能改）：**
+
+1. **一周只属于一个月。** 每个月是 4 或 5 个整周，没有一天算两次或漏掉。所以月份的边会和日历差几天：2027 年的 August 是 2 – 29 Aug；8 月 1 日（星期日）在 July W5；8 月 30、31 日在 September W1；2027 这一年是 2027 年 1 月 4 日到 2028 年 1 月 2 日。框上总是写出日期范围，免得看错。
+2. **一张卡片在一页上只出现一次**，放在装得下它的那一列；装不下任何一列的放第一列“Any time in …”。跨几列的日期段放在开始的那一列，后面的列只有一条淡的影子。
+3. **没给时间的子任务跟着上面的卡片**，不单独出现。子任务有自己的时间，才有自己的卡片。
+4. **子任务的时间跑出了上层的时间**（上层 Q3，子任务 10 月）：允许，标签变红提醒，不拦。
+5. **时间过了还没做完：不自动搬。** 现在那一页顶上出现“1 not done from Q2 · Show”，点开逐张选去处或者全部搬过来。和 End Sprint 的规则一样（12-14：没有东西自己滚到下一期）。
+6. **拖到另一列**：只有一层或一天的，变成那一列的时间；有开始和结束的，整段搬过去，长度不变，截止日不会悄悄消失。都是一步 Ctrl+Z。
+
+## 4. 五层
+
+![年、季、月、周](planner-levels/levels.png)
+
+- 每一层：第一列是“这一层里随便什么时候”，右边是下一层的每一段。年有 4 季，季有 3 个月，月有 4 – 5 周，周有 7 天。
+- 下层的事在上层都看得到，带着自己的小标签（`W2`、`Mon 9`）。太多时折成“+ 5 more”，点列名进去看。
+- `‹ ›` 是同一层的前一个、后一个；**Today** 跳到今天；路径最后一段的 ▾ 列出同一层的其他段。
+- 任务来自**主图和它门后面的文件**，和 Sprint 框一样。**Add cards** 列出还没有时间的 Node，按分支和优先级筛，拖进来或点 +。
+- 卡片就是 Sprint 框的卡片：点一下选中，双击去导图，右键菜单一样，打勾就是 Done。
+
+### 天 = Daywheel
+
+![天这一层](planner-levels/day.png)
+
+- 左边是现在的转盘，右边先是今天的任务，下面是现在的小时列表。上色、模板、Quarter、撤销都不变。
+- 今天的任务 = 这一天的，加上日期段盖到今天的，加上“这周随便哪天”的（淡一点）。
+- **把任务拖到一个小时**：那个小时写上任务的名字，并且连着那个 Node。在那个小时打勾时问一次“把 Ethics form 也标成 Done？”（12-14 已定：只拉取，不自动改）。
+
+### 放在哪里
+
+- 主图的空白处右键 → **Daywheel here**。能拖动、改大小；按 Delete 只删框，时间和每天的记录都在。
+- 第一版只放在主图，和 Sprint 框一样。
+- **原来的 Daywheel 标签页留着**，也有同一条路径。同一个画面，两个地方能打开；手机上主要用标签页。
+
+### 4.1 两种画法，一个切换（Andrew 2026-12-23：两个都要）
+
+- 框顶上 **Columns / Wheel**，像 Daywheel 的 12h / 24h。每个框自己记住选了哪一个，新的框先用 Columns。天那一层只有 Daywheel，不显示切换。
+- 两种画法读同一份卡片和同一个时间，只是画得不一样；路径、点进去、“Any time in …”、没做完那一行都相同。
+- **转盘的格数 = 下一层有几段**：年 12 个月（按季分四种颜色，点一格进那个月，点季名进那一季）、季 3 个月、月 4 或 5 周、周 7 天。不硬凑 12 格。
+- 转盘右边是同样分组的清单；把清单上的卡片拖到一格上 = 换到那段时间。
+- 手机上转盘在上、清单在下；窄屏上仍然可以只看清单。
+
+## 5. 手机（竖屏）
+
+![手机：季、When、天](planner-levels/phone.png)
+
+- 每一层是一条清单：先是“Any time in …”，再是下一层的每一段，当前那一段打开，其他的折起。勾选框 44 px。点段名进去一层，点路径往上。
+- 长按 Node → When 从底下拉出一张表。
+- 手机上不拖卡片换列，用 When。大的安排在桌面做。
+
+## 6. 和 Sprint 的关系（已定 2026-12-23）
+
+Sprint 是“我答应这一期做完”，时间是“什么时候做”。两样都留。周那一层自动显示这一周的 Sprint 卡片，没给时间的放在“Any day in W2”，带图钉；拖到星期二，图钉不变。这样不用排两次。
+
+## 7. Gantt
+
+![一个分支变成 Gantt](planner-levels/gantt.png)
+
+- **右键一个分支 → Turn into Gantt**，在原地画成横条，和 Turn into Kanban 一样，随时变回去（问题 3，已定）。
+- 左边是这个分支的 Node，保持层级，可以折起；右边是时间。刻度 Weeks / Months / Quarters。
+- **实心条**有确切日期：拖中间整条移动，拖两头改开始和结束。**斜纹条**只给了某一层：拖中间一次跳一段（Q3 → Q4），拖两头就变成确切日期。XMind 的 Gantt 也是拖中间改日期、拖一头改长短。
+- 父 Node 没给时间：画一条细横杠，是下面全部加起来的跨度（12-14 已定），算出来的，不存。
+- 没有时间的 Node 留在左边，右边是空的，直接拖出一条就有了日期。
+- 第一版**不做**先后关系的箭头。XMind 有，但它会自动改后面任务的日期，要另外想清楚。
+- 手机：只看，左右滑动；改时间用 When。
+
+## 8. 盲点检查
+
+| 风险 | 会怎样 | 怎样处理 |
+|---|---|---|
+| 两个地方同时开着同一天（标签页和框） | `DaywheelApp` 各有一份当天的内容；后存的会被当成“别的设备改过”，你要重做那一下（`store.save` 返回 `changed`） | 先做一份共用的当天内容，两个画面都听它。这是 B1 的第一件事 |
+| 转盘在缩放过的导图里 | 点的位置：`local()` 用实际画出来的大小换算，缩放后也对。但是长按 400 ms、移动超过 10 px 的判断用屏幕距离，导图自己也要处理拖动和滚轮 | 框里的按下归框（`ownsPress`）；冒烟测试在 50 %、100 %、150 % 各点一次、拖一次 |
+| Ctrl+Z 撤哪一个 | Daywheel 有自己的撤销（按天），导图有导图的 | 最后动过哪一个就撤哪一个；点导图空白处就回到导图。顶上的 ↶ 永远是 Daywheel 的 |
+| 每分钟重画一次（红色指针） | 现在 `draw()` 每分钟重画整个转盘和清单，在框里会让导图也重画，正在打的字可能丢焦点 | 只移动指针；框的内容不变就不通知导图（`keyOf`） |
+| 时间存成“开始 – 结束”两天 | 分不清“Q3 里随便什么时候”和“整个 Q3” | 第 10 节：两种写法分开存 |
+| 旧的“一个日期段”决定 | 存法要能同时装下 | `formaDate` 这个名字和两个日期不变，只多一种写法；现在没有一个文件有这个字段，不用迁移 |
+| 同一段日期算法写了四份（`sprint/model`、`sprint/end`、`board/model`、`planner/store`），有的用 UTC，有的用本地时间 | 午夜前后或夏令时差一天 | A1 合成一份，用年月日数字算，不碰时区；用 2020 – 2040 每一天做测试：每天正好属于一个周、月、季、年 |
+| 12 月和 1 月 | 2027 年 1 月 1 日（星期五）在 2026 › December › W5 | 规则 1；框上写日期范围；上面那个测试也管它 |
+| ☀ / ☾ 模式下一天从早上 6 点开始 | 凌晨 1 点，Daywheel 说还是昨天，任务清单说是今天 | 框里的“今天”都用 Daywheel 的（`planNow`） |
+| 重复的事（每周三次健身） | 一个 Node 一个时间装不下“每周” | 第一版不做重复；放在 Q3 当提醒，每天的写在模板里。以后单独设计 |
+| Node 的标签太多（状态、优先级、标签、时间） | 导图很挤 | 时间标签在 Display 面板里能关掉 |
+| 卡片很多，年那一页很长 | 慢，也看不完 | 每列最多先画 20 张；和 Sprint 框共用“读到的没变就不重画” |
+| 门后面的文件 | 改时间要写到别的文件 | 用 Sprint 框现成的写回（`doorwrite.ts`）；撤回用通知里的 Undo（12-19 已定） |
+| 另一台设备还没更新 | 旧版本不认识时间和新的框 | 旧版本保留不认识的字段，框显示成一个普通的浮动 Node。**每天的记录文件不一样**：旧版本重新存那一天时会丢掉小时和 Node 的连接，名字还在（`parseDay` 只留它认识的）。发版说明里提醒两边都更新 |
+
+## 9. 你决定的（2026-12-23，四个都答了）
+
+| # | 问题 | 决定 |
+|---|---|---|
+| 1 | 年、季、月、周长什么样：**一列一列**（像看板），还是**转盘 + 清单**（像 Daywheel） | **已定（2026-12-23）：两个都要**，框上一个切换，见 4.1 |
+| 2 | 周那一层要不要自动显示这周 Sprint 的卡片 | **已定（2026-12-23）：自己出现**，先放在 Any day。Sprint 框不再做“按天排”，代替 12-14 那一条 |
+| 3 | Gantt 放在哪里：把一个分支原地变成 Gantt，还是单独一个框 | **已定（2026-12-23）：分支原地变成 Gantt**（Turn into Gantt），能变回来，和 Kanban 一样 |
+| 4 | Daywheel 的 3 小时改叫什么，免得和第三季的 Q3 撞名 | **已定（2026-12-23）：不改名**，还是 ☀ Q1 – Q4、☾ Q1 – Q4（“感覺還是這個比較好”）。改成一年的季度写得不一样：路径和列名写 `Q3 Jul – Sep`，Node 的标签和菜单写 `Q3 2027`，从不带 ☀ / ☾；只有在框里已经打开那一季时，栏名才简写 Q3 |
+
+图：问题 1 [一列一列](planner-levels/look-columns.png)、[转盘 + 清单](planner-levels/look-wheel.png)；问题 2 [自己出现](planner-levels/sprint-auto.png)、[不出现](planner-levels/sprint-apart.png)；问题 3 [原地](planner-levels/gantt-place.png)、[旁边一个框](planner-levels/gantt-apart.png)。
+
+## 10. 存法（内部细节，线程自己定）
+
+- `formaDate` 在 topic 上，两种写法：`{ start: "2027-08-09", end?: "2027-08-20" }`（12-14 的，不变），或者 `{ in: "2027" | "2027-Q3" | "2027-08" | "2027-W32" }`。周用 ISO 的周号，不会因为月份规则改了而变；界面写成 `Aug W2`。两种都有时 `start` 优先；读不懂就当没有时间。
+- 一段时间装在哪一层、父 Node 的跨度、有没有过期：都是算出来的，不存。
+- 新模块 `src/when.ts`（只计算）：段的开始和结束、上一层、下一层的列表、前后一段、一个日期属于哪一段、标签文字。
+- 框：主图根上的一个浮动 topic，`formaDaywheel: { width?, height? }`。正在看哪一层、哪一段**不存进文件**，只记在这台设备上：翻页不该算改文件，也不该让两台设备冲突。打开时总是今天。
+- Gantt：`formaGantt: { open, scale? }`，和 `formaKanban` 一样在那个分支的 Node 上。
+- 小时连着 Node：`planner/日期.json` 的小时多一个可选的 `node: { file, id }`。
+- 两个新的框都是 `SpaceObject`：Daywheel 是 `floating`，Gantt 是 `in-place`；拖进来的 Node 用现有的 `dropAt` / `dropIn`。`space/` 不能引用 `planner/`（边界测试），所以框在 `mapview/daywheelbox.ts`，`DaywheelApp` 由外面传进来。
+
+## 11. 分步计划（已同意，按顺序做）
+
+| 步 | 做什么 | 你看得到 | 模型 | 合并 |
+|---|---|---|---|---|
+| **A1** | 时间的计算和存法（`when.ts`），四份日期算法合成一份 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
+| **A2** | When 菜单、手机的 When 表、Node 和卡片上的时间标签 | 能给时间 | Sonnet 5.6 high | 合并卡 |
+| **B1** | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
+| **B2** | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
+| **B3** | 拖卡片换时间，Add cards，“没做完”那一行 | 能安排 | Opus 5.6 high | 自己合并 |
+| **B3w** | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |
+| **B4** | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 自己合并 |
+| **B5** | 任务拖到小时，打勾时问一次 | 任务进 Daywheel | Sonnet 5.6 high | 合并卡（每天的文件） |
+| **G1** | Turn into Gantt，只看，手机也能看 | 看到横条 | Opus 5.6 high | 合并卡（新字段） |
+| **G2** | 拖横条改时间，空行拖出一条 | 能改 | Opus 5.6 high | 自己合并 |
+
+**顺序：** A1 → A2，同时 B1（两条互不挡）→ B2 → B3 → B3w → B4 → B5；G1、G2 只要 A2 做完就能开始。想先看到 Daywheel 在 space 里，就先做 B1。
+
+**Add view**（[add-view.md](add-view.md)，2026-12-23）：同一个分支旁边多一个 Kanban、Gantt 或 Daywheel 框。十步的内容和顺序不变；它的 V1（“是不是一个框”只问一个地方）在 B1 前面做，G1 从一开始就把“看哪个分支”和“画在哪里”分开写。V1 – V5 也已经同意。
+
+**以后（各自先设计）：** **跨所有 Forma space 的任务总表**，像 Todoist，按今天 / 这周 / 这一季分组，读同一个时间，所有文件的索引（`FormaIndex`）已经有；重复的事；Gantt 的先后箭头；Google Calendar。
+
+## 12. 别的 App 怎么做（REA，2026-12-23，只写读到的）
+
+| App | 读到的 | 我们拿什么 |
+|---|---|---|
+| **Linear** | 项目的开始和目标日期可以是某一天，也可以是 “month, quarter, half-year, or year”，“when they more accurately reflect product timelines”（[2024-01 更新](https://linear-web.pages.dev/changelog/2024-01-17-project-timeframes)）。模糊的日期在时间线上怎么画：说明里没写 | 一个时间，两种精度 |
+| **NotePlan** | 有周、月、季、年的笔记；放进周笔记的任务自动出现在那周每一天的上方，拖到某天就是搬过去；没做完要自己拖回来（[周计划](https://help.noteplan.co/article/160-weekly-planning)）。用户 2023 年起要求在天里也看到月、季、年的，说 “I'm loosing track of them”，还是 Pending（[请求](https://feedback.noteplan.co/board/p/show-monthly-quarterly-and-yearly-notes-above-the-day-view)） | “这周随便哪天”的也显示在今天；层和层之间要看得见，不然上层的计划会被忘掉 |
+| **Klaar**（Obsidian 插件） | 任务可以排到天、周、月、年；每一页列出自己的、外面一层的和里面的；过期的变红，另外有一个复查窗口（[论坛](https://forum.obsidian.md/t/klaar-a-plugin-for-scheduling-tasks-into-day-week-month-and-year-notes-plus-kanban-and-table-bases/119794.md)）。没有季 | 过期的单独一行，不自动搬 |
+| **Sunsama** | 只有周目标；“Monthly objectives and planning” 约 1,700 票，留言里有人要 “week, month, quarter and year”（[需求](https://roadmap.sunsama.com/improvements/p/monthly-objectives-and-planning)） | 多层是真的有人要 |
+| **Todoist、Things 3** | 开始日和截止日分开（[Todoist](https://www.todoist.com/help/todoist/features/introduction-to-deadlines-in-todoist-uMqbSLM6U)、[Things](https://culturedcode.com/things/support/articles/2803579/)）；Things 另有 Someday | 你 12-14 选了不分开，保持。没有时间 = someday |
+| **XMind** | Gantt 在导图下半边，刻度 Hours / Days / Weeks / Months；拖任务改日期，拖一头改长短；进入某个 topic 时只显示它下面的（[说明](https://xmind-help.github.io/en/gantt.html)）；Shift 选几个任务连先后，后面的日期自动算（[新说明](https://xmind.com/user-guide/gantt-chart)）。父 topic 和没有日期的怎么画：没写 | 拖法一样；不占半个屏幕，在原地画 |
+
+## Deviations（小的不清楚，我选了保守的）
+
+- 一周算在星期四的月，你说的是月；我让季和年也跟着整周走，不然同一周会被两季切开。
+- 菜单叫 **When**（一个新词）。没用 Date，因为“Q3”不是日期。
+- 框就叫 **Daywheel**，不加 Planner 这个新词，虽然它也有年和季。

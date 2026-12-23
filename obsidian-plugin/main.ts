@@ -2,6 +2,8 @@
 
 import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
+import { LookMemory } from './src/space/lookmemory';
+import { localStore } from './src/obsidian/localstore';
 import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
@@ -21,12 +23,12 @@ import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
-import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
+import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
-import { rootTitle } from './src/store/rootname';
+import { oldRootTitle, rootTitle } from './src/store/rootname';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
 import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
@@ -34,6 +36,8 @@ import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
 import { obsidianVault } from './src/obsidian/vault';
 import { PutBack } from './src/attach/putback';
+import { RecentPlaces } from './src/search/recent';
+import { quickSwitch } from './src/obsidian/quickswitch';
 import { obsidianPutBackHost } from './src/obsidian/putback';
 
 const PAD_KEY = 'forma-page-pad';
@@ -50,6 +54,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
+  plannerPhrase = COMMIT_PHRASE;
   plannerSquare = false; // ring until the ○/□ button picks the square
   plannerQuarters = false; // Hours view until the View panel picks Quarters
   plannerActivities = true; // activities shown until the Aa button hides them
@@ -90,6 +95,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     {
       versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
       rootTitle,
+      oldRootTitle,
       follow: () => this.fileFollowsRoot,
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
     },
@@ -118,7 +124,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     Object.assign(this, patch);
     if ('plannerSplit' in patch) this.settingsTab?.refresh();
     await this.store(patch);
-    if ('plannerSplit' in patch || 'plannerRules' in patch) this.redrawPlanners();
+    if ('plannerSplit' in patch || 'plannerRules' in patch || 'plannerPhrase' in patch) this.redrawPlanners();
     if ('plannerDebug' in patch) for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.syncDebug();
   }
 
@@ -217,6 +223,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
+    const looks = new LookMemory(localStore(this.app)); // each file's Display options, kept on this device
+    const recent = new RecentPlaces(localStore(this.app)); // the places gone to, for Quick switch: on this device
     // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
     const flushOn = (win: Window): void => {
       this.registerDomEvent(win, 'pagehide', this.flushSaves);
@@ -234,6 +242,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
+      looks.renamed(old, file.path);
+      recent.renamed(old, file.path);
       this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
@@ -241,12 +251,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       this.stores.deleted(file.path);
+      looks.deleted(file.path);
+      recent.deleted(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
       if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
     }));
     // Opening a space: what it shows may have been deleted while Forma was not running.
     this.registerEvent(this.app.workspace.on('file-open', (file) => {
-      if (file && MAP_EXTENSIONS.includes(file.extension)) this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
+      if (!file || !MAP_EXTENSIONS.includes(file.extension)) return;
+      recent.visit({ path: file.path });
+      this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
     }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
@@ -275,6 +289,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       }
       await ws.revealLeaf(leaf);
     };
+    const openSwitch = (): void => {
+      const ws = this.app.workspace;
+      // With a side panel focused (the outline), the space is the one last used in the middle.
+      const last = ws.getMostRecentLeaf(ws.rootSplit)?.view;
+      quickSwitch(
+        this.app, activeDocument, recent,
+        sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile),
+        ws.getActiveViewOfType(XmindView) ?? (last instanceof XmindView ? last : null),
+      );
+    };
     // The commands are one list (src/commands.ts); this only registers them.
     registerCommands((c) => this.addCommand(c), formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
@@ -285,6 +309,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       copyText: (text) => navigator.clipboard.writeText(text),
       notify: (message) => { new Notice(message); },
       quickCapture: () => capture(),
+      quickSwitch: openSwitch,
       putBackMissing: (path) => void this.putBack.opened(path, true),
       openDaywheel,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
@@ -317,6 +342,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
     // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)
     this.addRibbonIcon('inbox', 'Forma: Quick capture', () => capture());
+    this.addRibbonIcon('file-search', 'Forma: Quick switch', openSwitch); // (a phone has no key for it: its menu has this)
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));

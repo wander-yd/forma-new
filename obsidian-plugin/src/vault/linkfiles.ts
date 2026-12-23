@@ -8,7 +8,7 @@ import type { Files } from '../core/files';
 import type { Vault, VaultFile, VaultPlatform } from '../core/platform';
 import { randomId } from '../core/ids';
 import type { Others, NoteRef } from '../note/backlinks';
-import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, firstPlaces, hitsFor, placesIn } from '../note/linkindex';
 import { newLineId } from '../note/syntax/lineid';
 import type { SearchEntry } from '../search/entries';
 import { WikiParts, parseWiki } from '../note/wikilink';
@@ -42,6 +42,19 @@ export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, v
   let index = shared.get(key);
   if (!index) { index = newVaultIndex(files, vault, rest); shared.set(key, index); }
   return index;
+}
+
+/**
+ * The "[[" list of quick capture (master map [path]): no file is open there, so every place names its file, and with
+ * nothing typed it lists the master map's first ones.
+ */
+export function captureLinks(platform: VaultPlatform, index: FormaIndex, path: string): LinkSource {
+  const files = new LinkFiles(platform, () => '', () => null, undefined, index);
+  return {
+    search: async (q) => (q.trim() === '' ? firstPlaces(path, (await index.places(path)) ?? []) : files.search(q)),
+    label: (target) => files.label(target),
+    ready: (target) => files.ready(target),
+  };
 }
 
 export class LinkFiles implements LinkSource {
@@ -86,6 +99,16 @@ export class LinkFiles implements LinkSource {
    */
   resolvePath(name: string, from: string): string | null {
     return this.platform.links.resolve(name, from) ?? this.formerly(name, from);
+  }
+
+  /**
+   * The path of the file a link with only the name [name] means: the app's own file of that name first (a note RA.md for
+   * "RA"), then the Forma file ("RA" is RA.forma: the app looks for no ending but .md). Null when there is neither.
+   */
+  named(name: string): string | null {
+    const own = this.own();
+    if (isForma({ extension: name.slice(name.lastIndexOf('.') + 1) })) return this.resolvePath(name, own);
+    return this.resolvePath(`${name}.md`, own) ?? this.resolvePath(name, own) ?? this.resolvePath(`${name}.forma`, own);
   }
 
   /**

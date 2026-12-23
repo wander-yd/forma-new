@@ -56,6 +56,8 @@ export interface CommandHost {
   copyText(text: string): Promise<void>;
   notify(message: string): void;
   quickCapture(): void;
+  /** The box that goes to any space, Node or note box by part of its name (docs/design/search.md). */
+  quickSwitch(): void;
   /** Offers to put back, from the vault's trash, attachments the space in file [path] shows and cannot find. */
   putBackMissing(path: string): void;
   openDaywheel(): Promise<void>;
@@ -69,6 +71,8 @@ export interface CommandHost {
 export interface FormaCommand {
   id: string;
   name: string;
+  /** The key it has until the user sets another (Obsidian's Settings ▸ Hotkeys). */
+  hotkeys?: { modifiers: ('Mod' | 'Shift')[]; key: string }[];
   /** Left out: always applies. Else the command is offered (palette, hotkey) only while this is true. */
   available?(): boolean;
   run(): void;
@@ -132,6 +136,8 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
+    // Works from anywhere, a Markdown note too. Ctrl/Cmd+Shift+O: beside Obsidian's quick switcher (Ctrl+O), a key neither Obsidian nor Forma uses.
+    { id: 'quick-switch', name: 'Quick switch', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'o' }], run: () => host.quickSwitch() },
     // On a page there is no centre: the same move goes to the title at the top left (docs/design/page-space.md). Recentre
     // stays on a page too, so a hotkey set on it keeps working; Back to top is the name a page shows.
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
@@ -144,7 +150,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'toggle-branch-tabs', name: 'Show / hide top bar', available: onMap, run: () => map()?.toggleBranchTabs() },
-    { id: 'toggle-hide-done', name: 'Hide Done in this tab (on / off)', available: onMap, run: () => map()?.toggleHideDone() },
+    { id: 'toggle-hide-done', name: 'Hide Done (on / off)', available: onMap, run: () => map()?.toggleHideDone() },
     { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
     { id: 'put-back-attachments', name: 'Put back missing attachments', available: () => !!map()?.file, run: () => { const f = map()?.file; if (f) host.putBackMissing(f.path); } },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },

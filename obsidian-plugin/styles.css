@@ -952,6 +952,8 @@ body {
 .forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+/* (Quick switch has nothing between its box and its list) */
+.forma-quick .forma-picker-extras { display: none; }
 .forma-picker-list.is-busy { opacity: 0.5; }
 .forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
 /* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
@@ -978,6 +980,13 @@ body {
 }
 
 /* Tag chips (design 2026-12-15, tags T2) on cards: a tint of the colour the tag's name gives (data-fill, the cell fills' hues). */
+/* A formatted title on a card (cards/title.ts), looking as it does in a note box (note/css.ts). */
+.fm-rich strong { font-weight: 800; }
+.fm-rich mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; }
+.fm-rich code { padding: 0 2px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; }
+.fm-rich a.fm-link { color: var(--forma-link-external-color, #3a6fd8); text-decoration: underline; cursor: pointer; }
+.fm-rich a.fm-wiki { color: var(--forma-link-color, #5b46c7); }
+.fsb-phone .fm-rich a.fm-link, .fkp-board .fm-rich a.fm-link { cursor: default; }
 .fm-tags { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow: hidden; margin-top: 3px; }
 .fm-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0 6px; font-size: 11px; line-height: 16px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--forma-text-normal); background: rgba(130, 130, 130, .25); }
 .fm-tag-more { flex: none; }
@@ -1009,9 +1018,17 @@ body {
 .forma-inline-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .forma-inline-row.is-selected { background: var(--forma-background-modifier-hover); }
 .forma-inline-note { margin-left: auto; font-size: 12px; opacity: .7; }
+.forma-linklist { max-width: min(360px, calc(100% - 8px)); }
+.forma-linklist .forma-inline-label { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.forma-linklist .forma-inline-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (pointer: coarse) { .forma-inline-row { min-height: 44px; } }
 /* What was picked from #tag and !1 while a card or the phone's note page is typed in (src/note/pickchips.ts). */
 .forma-picks { margin-top: 6px; flex-wrap: wrap; }
 
 /* The "Put back" button on the notice about a deleted attachment: a press beside it closes the notice, so it is a full touch area. */
 .forma-putback { min-width: 44px; min-height: 44px; margin-left: 8px; }
+
+/* "Collapse all" / "Expand all" in a board's header and under a Sprint box's title row: a finger gets a 44 px target. */
+.fsb-tools { display: flex; justify-content: flex-end; margin-top: 6px; }
+.fsb button.fsb-foldall { height: 26px; padding: 0 10px; font-size: 12px; }
+@media (pointer: coarse) { .fk-board button.fk-foldall, .fsb button.fsb-foldall { min-height: 44px; } }

@@ -281,6 +281,9 @@ export function conflictPath(path: string, at: Date, n = 1): string {
   return `${path.slice(0, dot)} (conflict ${stamp})${n > 1 ? ` ${n}` : ''}${path.slice(dot)}`;
 }
 
+/** The central Node's words as a file name is made from them, and as they were made before (see oldRootTitle). */
+interface TitleWords { now: string; old: string }
+
 /**
  * What a FileSaver needs: how to tell the person something, the time (an edit's time, the name of a conflict copy),
  * the versions this device keeps (the base of a merge) and how to make a save id.
@@ -292,6 +295,8 @@ export interface SaverOptions {
   newId?: () => string;
   /** The central Node's plain words of a document (FN5). Left out: the file is never renamed after its Node. */
   rootTitle?: (doc: XmindDoc) => string;
+  /** The same words as an earlier rule made them: a file named that way still follows (choice A). */
+  oldRootTitle?: (doc: XmindDoc) => string;
   /** Waits for the screen to be drawn before a save is compressed and written (Q2). Left out: no wait. */
   frame?: FrameGate;
   /** Is the setting "File name follows the central Node" on (FN13)? Left out: on. */
@@ -347,6 +352,7 @@ export class FileSaver implements Saver {
   private readonly versions: Versions;
   private readonly newId: () => string;
   private readonly rootTitle?: (doc: XmindDoc) => string;
+  private readonly oldRootTitle?: (doc: XmindDoc) => string;
   private readonly follow: () => boolean;
   private readonly moved?: (from: string, to: string) => void;
   private readonly renaming?: (from: string, to: string, on: boolean) => void;
@@ -355,11 +361,11 @@ export class FileSaver implements Saver {
   /** How many times the map was kept for a page that may go (a draft is forgotten only if no newer one was kept). */
   private stashes = 0;
   /** The central Node's words as last read, saved or merged here (null before the file is read). */
-  private titleSeen: string | null = null;
+  private titleSeen: TitleWords | null = null;
   /** The words they were before the title changes made here that are not renamed for yet (null: none). */
-  private titleBefore: string | null = null;
+  private titleBefore: TitleWords | null = null;
   /** The words in the file as last written by a save from here. */
-  private writtenTitle = '';
+  private writtenTitle: TitleWords = { now: '', old: '' };
   /** Title-changing saves queued whose rename step has not run (the last one renames, FN3). */
   private titleSaves = 0;
   /**
@@ -380,6 +386,7 @@ export class FileSaver implements Saver {
     this.versions = options.versions ?? new MemoryVersions();
     this.newId = options.newId ?? newSaveId;
     this.rootTitle = options.rootTitle;
+    this.oldRootTitle = options.oldRootTitle;
     this.follow = options.follow ?? (() => true);
     this.moved = options.moved;
     this.renaming = options.renaming;
@@ -418,10 +425,15 @@ export class FileSaver implements Saver {
     }
   }
 
+  private titleOf(doc: XmindDoc): TitleWords {
+    const now = this.rootTitle?.(doc) ?? '';
+    return { now, old: this.oldRootTitle?.(doc) ?? now };
+  }
+
   /** The map was read, or came from outside or a merge: its title is not one changed here (FN2); nothing renames for it. */
   private sawTitle(doc: XmindDoc): void {
     if (!this.rootTitle) return;
-    this.titleSeen = this.rootTitle(doc);
+    this.titleSeen = this.titleOf(doc);
     this.writtenTitle = this.titleSeen;
     this.titleBefore = null;
   }
@@ -441,8 +453,8 @@ export class FileSaver implements Saver {
     const frame = this.frame.next();
     const generation = this.generation;
     // A title changed here (FN1): its words, and the rename step queued behind the write.
-    const title = this.rootTitle && this.titleSeen !== null ? this.rootTitle(doc) : null;
-    const titleChanged = title !== null && title !== this.titleSeen;
+    const title = this.rootTitle && this.titleSeen !== null ? this.titleOf(doc) : null;
+    const titleChanged = title !== null && (title.now !== this.titleSeen?.now || title.old !== this.titleSeen.old);
     if (titleChanged) {
       this.titleBefore ??= this.titleSeen;
       this.titleSeen = title;
@@ -475,7 +487,7 @@ export class FileSaver implements Saver {
         this.titleBefore = null;
         // A rename that was skipped or refused leaves the name as it was: it still matches the words it matched, so the
         // next title change is judged against those, not against words the name never had.
-        if (before !== null && !(await this.renameFor(this.writtenTitle, before)) && this.titleBefore === null) this.titleBefore = before;
+        if (before !== null && !(await this.renameFor(this.writtenTitle.now, before)) && this.titleBefore === null) this.titleBefore = before;
       });
     }
   }
@@ -501,7 +513,7 @@ export class FileSaver implements Saver {
    * False when the file is left under a name that does not match [title] only because no name could be made or the vault
    * said no (the caller then keeps the words the name still matches); true otherwise.
    */
-  private async renameFor(title: string, before: string | null): Promise<boolean> {
+  private async renameFor(title: string, before: TitleWords | null): Promise<boolean> {
     const path = this.path;
     const dot = path.lastIndexOf('.');
     const ext = path.slice(dot);
@@ -511,8 +523,10 @@ export class FileSaver implements Saver {
     if (extOf(path) !== 'forma' || this.closed || this.broken || this.unsaved || !this.files.rename) return true;
     // A page's file name is always its title (page-space.md §5, PG2): whatever the setting, whatever it is called now.
     const page = isPage(this.store?.doc.sheets[0]?.rootTopic);
-    if (!asked && !page && (!this.follow() || !follows(base, before))) return true;
-    if (page && title === base) return true; // the same already (a name given by hand that the cleaning would cut)
+    if (!asked && !page && (!this.follow() || !(follows(base, before.now) || follows(base, before.old)))) return true;
+    // The same already: a name given by hand is the title as written, even where its words read otherwise ("_draft_", or
+    // one the cleaning would cut).
+    if (page && (title === base || this.store?.doc.sheets[0]?.rootTopic.title === base)) return true;
     const dir = path.slice(0, slash);
     const taken = new Set((await this.files.list?.(dir.replace(/\/$/, '')).catch(() => [] as string[]) ?? []).filter((p) => p !== path).map((p) => nameOf(p).toLowerCase()));
     const name = fileNameFor(title, (n) => taken.has(`${n}${ext}`.toLowerCase()), page);

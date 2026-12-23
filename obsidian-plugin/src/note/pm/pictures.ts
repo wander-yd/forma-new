@@ -1,9 +1,14 @@
 // What the note editor does with the pictures (and other attachment lines) in a note, as plain ProseMirror commands,
-// so they are tested without a browser (pm.test.ts). An attachment is one block of its own (schema.ts embed).
+// so they are tested without a browser (pm.test.ts). An attachment is one block of its own (schema.ts embed); among the
+// words of a Node's title it is inline (inline_embed).
 
 import { EditorState, NodeSelection, TextSelection, Transaction } from 'prosemirror-state';
 import { GapCursor } from 'prosemirror-gapcursor';
-import { nodes } from './schema';
+import { nodes, schema } from './schema';
+import { embedText, inlineNodes, titleInline, titleLine } from './convert';
+import { parseEmbedLine } from '../syntax/embed';
+import { readInline } from '../markdown';
+import { isTitleFile } from '../titletext';
 import { resizeRect } from '../../attach/resize';
 
 /**
@@ -16,6 +21,65 @@ export function caretAfter(state: EditorState, end: number): Transaction {
   const next = state.doc.resolve(end).nodeAfter;
   if (next?.type === nodes.paragraph && next.content.size === 0) return state.tr.setSelection(TextSelection.create(state.doc, end + 1));
   return state.tr.setSelection(new GapCursor(state.doc.resolve(end)));
+}
+
+/** Is [state]'s selection one attachment (a line of its own, or a file among a title's words)? Its place, else null. */
+export function selectedFile(state: EditorState): number | null {
+  const sel = state.selection;
+  return sel instanceof NodeSelection && (sel.node.type === nodes.embed || sel.node.type === nodes.inline_embed) ? sel.from : null;
+}
+
+/**
+ * After a paste: an attachment that was put in is not left selected, the caret goes on after it (so typing does not
+ * replace it, and Enter is a new line or ends the title rather than show its link).
+ */
+export function pastAttachment(tr: Transaction): Transaction {
+  const sel = tr.selection;
+  if (!(sel instanceof NodeSelection)) return tr;
+  if (sel.node.type === nodes.inline_embed) return tr.setSelection(TextSelection.create(tr.doc, sel.to));
+  if (sel.node.type !== nodes.embed) return tr;
+  return tr.setSelection(caretAfter(EditorState.create({ doc: tr.doc }), sel.to).selection);
+}
+
+/**
+ * The attachment at [pos] rewritten as [value], what was typed in its link field. A ![[...]] stays an attachment; other
+ * words take its place as words (in a title, any files among them are still shown); nothing takes it away. [next]: the
+ * caret goes on after it. Null when there is no attachment there or nothing changes.
+ */
+export function writeSource(state: EditorState, pos: number, value: string, title: boolean, next: boolean): Transaction | null {
+  const node = pos >= 0 && pos < state.doc.content.size ? state.doc.nodeAt(pos) : null;
+  if (!node || (node.type !== nodes.embed && node.type !== nodes.inline_embed)) return null;
+  const inline = node.type === nodes.inline_embed;
+  const typed = value.trim();
+  const after = (tr: Transaction, end: number): Transaction => {
+    if (!next) return tr;
+    if (inline) return tr.setSelection(TextSelection.create(tr.doc, end));
+    // (A state of the new document alone: applying [tr] to [state] would run the editor's plugins.)
+    return tr.setSelection(caretAfter(EditorState.create({ doc: tr.doc }), end).selection);
+  };
+  if (typed === embedText(node)) {
+    if (!next) return null;
+    return after(state.tr, pos + node.nodeSize).scrollIntoView();
+  }
+  const e = parseEmbedLine(typed);
+  if (e && (!title || isTitleFile(e.target))) {
+    const attrs = { ...node.attrs, target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, ...(inline ? { raw: typed } : {}) };
+    const tr = state.tr.setNodeMarkup(pos, undefined, attrs);
+    return after(next ? tr : tr.setSelection(NodeSelection.create(tr.doc, pos)), pos + node.nodeSize).scrollIntoView();
+  }
+  const end = pos + node.nodeSize;
+  if (inline) {
+    const words = typed === '' ? [] : titleInline(typed).map((n) => n.mark(node.marks.reduce((set, m) => m.addToSet(set), n.marks)));
+    const tr = state.tr.replaceWith(pos, end, words);
+    return after(tr, tr.mapping.map(end)).scrollIntoView();
+  }
+  const line = typed === '' ? null : title ? titleLine(typed)
+    : nodes.paragraph.create({ depth: node.attrs.depth as number, lid: node.attrs.lid as string | null }, inlineNodes(readInline(typed)));
+  const only = state.doc.childCount === 1;
+  const tr = line ? state.tr.replaceWith(pos, end, line) : only ? state.tr.replaceWith(pos, end, schema.node('paragraph')) : state.tr.delete(pos, end);
+  // Words: the caret at their end. Taken away: where it was.
+  const at = line ? pos + line.nodeSize - 1 : Math.min(pos, tr.doc.content.size);
+  return tr.setSelection(line ? TextSelection.create(tr.doc, at) : TextSelection.near(tr.doc.resolve(at), -1)).scrollIntoView();
 }
 
 /** The smallest a picture can be dragged to, in px of the note. */

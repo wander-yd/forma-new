@@ -38,9 +38,11 @@ import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
 import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
+import { titleFileChecks } from './title-files.mjs';
 import { linkTitleChecks } from './link-titles.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
+import { cardTitleChecks } from './card-titles.mjs';
 import { greyBoardChecks } from './grey-boards.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
@@ -223,33 +225,38 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
-    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
+  // The owner's order (2026-12-23): links; move or change form; marks; then Select (or Branch) and More, which holds
+  // what has a key.
+  const LEVELS = ['Fold to level', ['Level 1', 'Level 2', 'Level 3']];
+  const PRIORITY = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']];
+  const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
+  const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
+  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban']], '---',
+    ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
-    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', 'Reference', '---',
+    ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…']]],
+    ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
+  const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
-  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
-    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
+  same(Object.fromEntries(rows(await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
-    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…']]], 'right-click a subtopic');
+    ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+  same(titles(await menuOn('note:Shopping')), ['Copy link', '---', 'Copy as outline', 'Move to…',
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']], '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
-    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
+    ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -279,11 +286,12 @@ await part('desktop', async () => {
   await menuOn('A');
   await pick('Fold');
   same(await m(() => map.tree()), 'Central(A+(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Fold folds both selected main topics that have subtopics');
-  same(titles(await menuOn('A')).includes('Unfold'), true, 'a folded topic offers Unfold');
+  await menuOn('A');
+  same((await m(() => map.menuItem('Unfold'))) !== null, true, 'a folded topic offers Unfold');
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('More', 'Copy as outline');
+  await pick('Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -300,7 +308,7 @@ await part('desktop', async () => {
   same(await task('A1'), { status: 'wip' }, 'WIP is saved in the file as formaTask');
   same(await m(() => map.selected()), ['A1'], 'setting a status keeps the selection');
   await menuOn('A1');
-  same((await m(() => map.menu())).find((i) => i.title === 'Status').sub.map((i) => !!i.checked), [false, true, false], 'the menu ticks the current status');
+  same((await m(() => map.menuItem('Status'))).sub.map((i) => !!i.checked), [false, true, false], 'the menu ticks the current status');
   await pick('Status', 'Done');
   same(await m(() => map.badges()), { A: 'wip', A1: 'done' }, 'Done: a tick; A still has a topic not started, so it is under way');
   await menuOn('A2');
@@ -314,7 +322,8 @@ await part('desktop', async () => {
   await pick('Status', 'Backlog');
   same(await m(() => map.badges()), {}, 'Backlog: no badge');
   same(await task('A1'), undefined, 'Backlog leaves no field in the file');
-  same(titles(await menuOn('A')).some((x) => Array.isArray(x) && x[0] === 'Status'), true, 'a topic with children takes a status by hand (Kanban PR 4)');
+  await menuOn('A');
+  same((await m(() => map.menuItem('Status'))) !== null, true, 'a topic with children takes a status by hand (Kanban PR 4)');
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
@@ -573,9 +582,10 @@ await part('desktop', async () => {
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
   // ---- keys the map takes, and the bars ----
-  same(await m(() => map.addBar()), [true, true], 'desktop: the add bar shows, enabled with a selection');
+  // The round + and ↳ buttons at the bottom are for a finger: a desktop has the top bar, Tab, Enter and the right-click menu.
+  same(await m(() => map.addBar()), null, 'desktop: no round add buttons with a selection');
   await page.keyboard.press('Escape');
-  same(await m(() => map.addBar()), [false, false], 'Escape clears the selection; the add buttons go grey');
+  same(await m(() => map.addBar()), null, 'desktop: no round add buttons with nothing selected');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'desktop has no dark selection menu');
   // The phone's round buttons (+ ↳ ✓) are not drawn while typing on a desktop: Enter, Tab and Esc do it (UI review, owner choice 2).
   await m(() => map.select(['A']));
@@ -588,6 +598,32 @@ await part('desktop', async () => {
   ok(await m(() => map.key('Mod', 'A')), 'Ctrl+A is taken by the map');
   same((await m(() => map.selected())).length, 6, 'Ctrl+A selects every topic');
   same(await m(() => map.saved()), await m(() => map.current()), 'every change is saved to the file');
+  await page.close();
+});
+
+// Closing a note's editor leaves a caret at the end of the space, where nothing may be drawn for it to stand in: Ctrl+V
+// (the browser's own paste) must still reach the map.
+await part('paste after a note was typed in (desktop)', async () => {
+  const { page, m, at } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const p = await at('note:Shopping');
+  await page.mouse.dblclick(p.x, p.y); await settle();
+  await page.keyboard.press('Escape'); await settle();
+  await m(() => { map.select(['A1']); map.focus(); map.setClipboard('bread'); });
+  await page.keyboard.press('Control+v'); await settle();
+  same(await m(() => map.tree()), 'Central(A(A1(bread),A2),B) [note:Shopping/- eggs/- milk]', 'the paste is a child of the selected Node');
+  await page.close();
+});
+
+// A desktop whose main pointer is a finger (a 2-in-1, a touch laptop) keeps the round add buttons, as a phone does.
+await part('add buttons on a touch desktop (desktop)', async () => {
+  const { page, m } = await open(false, () => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q);
+  });
+  same(await m(() => map.addBar()), [false, false], 'touch desktop: the add buttons show, grey with nothing selected');
+  await m(() => map.select(['A']));
+  same(await m(() => map.addBar()), [true, true], 'touch desktop: on with a selection');
   await page.close();
 });
 
@@ -3071,6 +3107,11 @@ await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks
 await part('big map: speed (mixed map with boards, phone)', () => boardsChecks(true));
 await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
+// Every title has formatting (a bold word, a highlight, a link), and in the second map a video or PDF in every tenth Node too: the worst case for refactor step 4.
+await part('big map: speed (2,000 formatted titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with formatted titles', 'rich'));
+await part('big map: speed (2,000 formatted titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with formatted titles', 'rich'));
+await part('big map: speed (200 videos and PDFs, desktop)', () => bigChecks(false, 'wide', '2,000 formatted titles, 200 with a video or PDF', 'media'));
+await part('big map: speed (200 videos and PDFs, phone)', () => bigChecks(true, 'wide', '2,000 formatted titles, 200 with a video or PDF', 'media'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));
 await part('big map: speed (1,000-row branch, phone)', () => bigChecks(true, 'tall', '1,000-row branch'));
 
@@ -3175,6 +3216,8 @@ await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
+await cardTitleChecks({ part, open, ok, same });
+await titleFileChecks({ part, open, ok, same, makePng });
 await linkTitleChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });

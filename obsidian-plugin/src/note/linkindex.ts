@@ -130,7 +130,9 @@ export function hitsFor(
     return { kind: 'here', label: p.title, detail: p.trail, target: `#^${lid}`, text: p.title, claim: { note: p.note, index: p.index, lid, words: p.title } };
   };
   const nodes = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => !p.line && !p.alias);
-  const lines = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => p.line && (p.id !== '' || fresh));
+  // A note's first line that is its name already stands in the list as the note itself (unless a link to it was made).
+  const named = (p: LinkPlace): boolean => p.id === '' && p.index === 0 && (p.trail === p.title || p.trail.endsWith(`${SEP}${p.title}`));
+  const lines = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => p.line && !named(p) && (p.id !== '' || fresh));
   if (q === '') return nodes(src.here).slice(0, FIRST).map(here);
   const byTitle = (p: LinkPlace): number | null => score(q, p.title, '');
   const out: LinkHit[] = [
@@ -146,6 +148,12 @@ export function hitsFor(
     out.push({ kind: 'note', label: baseName(n.link), detail: dirName(n.path), target: n.link, text: baseName(n.link) });
   }
   return out;
+}
+
+/** The list when nothing is typed and no file is open (quick capture): the first places of the file [path]. */
+export function firstPlaces(path: string, places: LinkPlace[]): LinkHit[] {
+  return places.filter((p) => !p.line && !p.alias).slice(0, FIRST)
+    .map((p) => ({ kind: 'forma', label: p.title, detail: p.trail === '' ? baseName(path) : `${p.trail} · ${baseName(path)}`, target: `${path}#^${p.id}`, text: p.title }));
 }
 
 /**
@@ -445,4 +453,19 @@ export class FormaIndex {
   knownFiles(): { path: string; peek: DoorPeek | null }[] {
     return this.src.files().map((f) => ({ path: f.path, peek: this.cache.get(f.path)?.peek ?? null }));
   }
+}
+
+/**
+ * [links] for words typed in the open file [own] but written into file [to] (a card behind a door): a place of the open
+ * file names it (#^id alone would mean a place of [to]), and a place of [to] does without its name.
+ */
+export function linksInto(links: LinkSource, own: string, to: string): LinkSource {
+  const into = (target: string): string => (target.startsWith('#^') ? own + target : target.startsWith(`${to}#^`) ? target.slice(to.length) : target);
+  return {
+    search: async (q) => (await links.search(q)).map((h) => ({ ...h, target: into(h.target) })),
+    // What the words hold already is read as words of [to].
+    label: (target) => links.label(target.startsWith('#^') ? to + target : target),
+    ready: async (target) => { await links.ready?.(target.startsWith('#^') ? to + target : target); },
+    claim: (c) => links.claim?.(c),
+  };
 }

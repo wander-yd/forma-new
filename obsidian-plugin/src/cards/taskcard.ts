@@ -4,14 +4,15 @@
 import { type RawTopic, attached } from '../xmind';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
-import type { Card } from '../board/projection';
+import { type Card, listedSubtasks } from '../board/projection';
 import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/display';
-import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
+import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
 import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
 import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
+import { drawTitle } from './title';
 import type { Pictures } from '../attach/shown';
 import { drawPicture } from './picturecard';
 
@@ -123,7 +124,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   // The arrow, the dot and the title stay together at the top left; only the badges wrap below them.
   const head = fk(line, 'head');
   const listed = display.subtasks === 'inside' && fieldShown(display, 'subtasks');
-  const children = listed ? attached(t).filter(child => !isReference(child) && !taskOf(child).hidden) : [];
+  const children = listed ? listedSubtasks(t) : [];
   const open = ctx.expanded.get(t.id) ?? (depth === 0);
   const name = plainTitle(t.title ?? '') || 'Untitled';
   if (children.length) {
@@ -149,7 +150,8 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
       mark.removeAttribute('aria-label');
     }
   }
-  const text = fk(head, 'text', name);
+  const text = fk(head, 'text');
+  drawTitle(text, t.title ?? '');
   text.title = name; // a title shows at most two lines (one when compact); the hover has all of it
   // A note whose text is not on the card: its page icon, which opens the note window on hover (NP1b).
   if (noteOf(t).trim() !== '' && noteMarkShown(display, depth)) noteIcon(head, t.id, 'fk-noteicon');

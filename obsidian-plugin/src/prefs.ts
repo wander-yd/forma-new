@@ -5,7 +5,7 @@
 import type { Mode } from './planner/app';
 import type { Split } from './planner/clock';
 import type { CategoryStyle } from './planner/colours';
-import { Category, NamedTemplate, Weeks, normalizeWeeks, parseTemplates } from './planner/model';
+import { COMMIT_PHRASE, Category, NamedTemplate, Weeks, normalizeWeeks, parseTemplates } from './planner/model';
 
 export interface Prefs {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
@@ -25,6 +25,7 @@ export interface Prefs {
   plannerNumbers: boolean;
   plannerDebug: boolean;
   plannerTimeLabels: boolean;
+  plannerPhrase: string;
   plannerTemplates: NamedTemplate[];
   plannerWeeks: Weeks;
   plannerFolder: string;
@@ -49,6 +50,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
     plannerNumbers: d.plannerNumbers === true, // hour numbers hidden until the # button turns them on
     plannerDebug: d.plannerDebug === true, // Settings → Debug readout
     plannerTimeLabels: d.plannerTimeLabels === true, // View panel → Time labels (off: rail with stops only)
+    plannerPhrase: typeof d.plannerPhrase === 'string' ? d.plannerPhrase : COMMIT_PHRASE, // may be empty while being retyped
     plannerTemplates: m.ts,
     plannerWeeks: m.weeks,
     plannerFolder: typeof d.plannerFolder === 'string' && d.plannerFolder in m.weeks ? d.plannerFolder : Object.keys(m.weeks)[0],

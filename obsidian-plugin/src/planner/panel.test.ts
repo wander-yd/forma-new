@@ -10,16 +10,17 @@ import { checkpointText } from './export';
 
 const { doc, box } = installFakeDom();
 
-type TestHost = { -readonly [K in keyof PanelHost]: PanelHost[K] } & { applied: number; times: boolean };
+type TestHost = { -readonly [K in keyof PanelHost]: PanelHost[K] } & { applied: number; times: boolean; words: string };
 
 /** A view stand-in: holds the day, and `apply` shows the edit at once (like the real view's draw). */
 function setup(date = '2026-12-07', clock: ClockMode = 'pm') {
   doc.activeElement?.blur(); // the last test's row lets go
   flushTimers();
   const host: TestHost = {
-    date, clock, day: emptyDay(date) as Day, sel: null as Action, applied: 0, times: false,
+    date, clock, day: emptyDay(date) as Day, sel: null as Action, applied: 0, times: false, words: '',
     timeLabels: () => host.times,
     rules: () => '',
+    phrase: () => host.words,
     template: () => [...EMPTY_TEMPLATE, ...EMPTY_TEMPLATE],
     today: () => ({ date: '2000-01-01', hour: 0 }),
     apply(d: Day) { host.day = d; host.applied++; list.render(); },
@@ -229,7 +230,7 @@ assert.equal(quarterLabel('24h', 0), '🌙 Q1:');
   assert.equal(els[els.length - 1] as unknown as FakeEl, next, 'Next Day is the last field');
   assert.equal(next.placeholder, 'Next Day');
   next.focus();
-  assert.equal(next.placeholder, 'Tomorrow I will deliver…', 'hint while typing');
+  assert.equal(next.placeholder, 'Tomorrow I am committed to deliver…', 'hint while typing');
   next.value = '  Ship the report ';
   next.change();
   next.blur();
@@ -288,4 +289,20 @@ assert.equal(quarterLabel('24h', 0), '🌙 Q1:');
   assert.ok(!box.hasClass('has-times'), 'off again');
   assert.equal(list.builds, builds, 'switching labels does not rebuild the rows');
   console.log('ok - list: Time labels toggle');
+}
+
+// the deliverable hints carry the commitment phrase from Settings; the hour rows keep their own words
+{
+  const { host, list } = setup();
+  const hint = (key: string) => { const i = input(key); i.focus(); const h = i.placeholder; i.blur(); flushTimers(); return h; };
+  assert.equal(hint('today'), 'By the end of today I am committed to deliver…');
+  assert.equal(hint('nextday'), 'Tomorrow I am committed to deliver…');
+  assert.equal(hint('q12'), 'By 15:00 I am committed to deliver…');
+  assert.equal(hint('h13'), 'In this time block I will…');
+  host.words = '  I promise  ';
+  list.render();
+  assert.equal(hint('today'), 'By the end of today I promise…');
+  assert.equal(hint('nextday'), 'Tomorrow I promise…');
+  assert.equal(hint('q12'), 'By 15:00 I promise…');
+  console.log('ok - list: the hints use the commitment phrase');
 }
