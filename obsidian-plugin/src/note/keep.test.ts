@@ -424,6 +424,28 @@ console.log('ok - kept: a copied note opens with ids of its own');
 }
 console.log('ok - kept: Turn into one node leaves the kept data alone');
 
+// ---------------------------------------------------------------- one node: first line is the title, the rest the note
+
+for (const [name, text, title, note] of [
+  ['lines below the first go into the note', 'Head line\n\n1. adas\n2. dwas', 'Head line', '\n1. adas\n2. dwas'],
+  ['one line stays a title alone', 'Just one line', 'Just one line', ''],
+  // A table Node shows no note icon (NP1), so words under a table stay in its title, where they are seen.
+  ['a note that starts with a table stays whole', '| A | B |\n| --- | --- |\n| C | D |\nafter', '| A | B |\n| --- | --- |\n| C | D |\nafter', ''],
+  ['a code block at the start stays whole', '```js\nlet a;\n```\nafter', '```js\nlet a;\n```', 'after'],
+  ['a fence never closed is one line like any other', '```\nline 1\nline 2', '```', 'line 1\nline 2'],
+]) {
+  const box = textToNote(text);
+  const sheet = sheetWith([box]);
+  turnIntoTopic(sheet, box.id);
+  const node = findTopic(sheet.rootTopic, box.id)!;
+  assert.equal(node.title, title, `one node, ${name}: title`);
+  assert.equal(noteOf(node), note, `one node, ${name}: note`);
+  assert.ok(!isNoteAt(sheet.rootTopic, box.id), `one node, ${name}: a Node, not a note box`);
+  assert.deepEqual(turnIntoNote(sheet, box.id), [box.id]);
+  assert.equal(noteText(findTopic(sheet.rootTopic, box.id)!), text, `one node, ${name}: Back to note gives the same text`);
+}
+console.log('ok - kept: Turn into one node keeps the first line as the title and the rest as the note');
+
 // ---------------------------------------------------------------- a folded branch inside a branch that folds
 
 {
