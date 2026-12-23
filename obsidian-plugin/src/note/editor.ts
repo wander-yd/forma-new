@@ -93,6 +93,11 @@ export interface NoteEditorHost {
    */
   linkButton?: boolean;
   /**
+   * The line with an attachment's link came, went or grew (the text is unchanged): a host that sizes what holds the editor
+   * takes its new height. Not given: the editor grows by itself.
+   */
+  resized?(): void;
+  /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
@@ -342,6 +347,7 @@ export class NoteEditor {
     return {
       button: !!(this.host.touch || this.host.linkButton),
       opened: (view) => { this.source = view; },
+      resized: () => { if (!this.closed) this.host.resized?.(); },
       typed: (pos, value, next) => {
         if (this.closed) return;
         const tr = writeSource(this.view.state, pos, value, this.titleMode, next);

@@ -233,6 +233,7 @@ export class NotePreview {
     this.closeTimer = 0;
     const editor = new NoteEditor(doc, n.note, {
       changed: () => this.refit(),
+      resized: () => this.refit(),
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
       links: this.host.links?.(),
