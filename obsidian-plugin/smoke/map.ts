@@ -5,7 +5,7 @@
 import { savesOf, setSaves } from '../src/store/saves';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
-import type { ViewHost } from '../src/viewhost';
+import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -303,6 +303,8 @@ const map = {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });
   },
   /** The ids of Node [id]'s branches in this map. */
+  /** A command of the bars and menus, as their buttons send it. */
+  send(c: Command): void { host.send(c); },
   kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
   /** The ids of the central Node's branches in the Forma file [p] as saved, then of what stands on its page, null when there is no such file. */
   fileKids: (p: string): string[] | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return [...attached(r), ...detachedOf(r)].map((t) => t.id); },

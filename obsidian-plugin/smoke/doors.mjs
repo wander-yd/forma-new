@@ -51,6 +51,45 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('doors: a new Node with only a link to a Forma file is a door (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = async () => { await page.waitForTimeout(250); await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]), [RA]);
+    /** Tab on A makes a child, open for typing; [text] typed, Enter. Returns its id. */
+    const add = async (text) => {
+      await m(() => map.selectIds(['a'])); await m(() => map.focus());
+      await page.keyboard.press('Tab'); await page.waitForTimeout(150);
+      await page.keyboard.type(text); await page.keyboard.press('Enter'); await settle();
+      return m(() => map.kidsOf('a').at(-1));
+    };
+    const door = await add('[[RA]]');
+    same(await m((id) => map.doorOf(id), door), { file: RA, id: RA_ROOT }, 'only [[RA]]: a door');
+    same(await m((id) => map.titleOfId(id), door), 'RA', 'with the file\'s title');
+    ok((await m((id) => map.doorMark(id), door))?.label === '↘2', 'its mark counts what is inside');
+    // Ctrl+Z makes it the plain link that was typed, and it stays one.
+    await m(() => map.focus()); await page.keyboard.press('Control+z'); await settle();
+    same([await m((id) => map.doorOf(id), door), await m((id) => map.titleOfId(id), door)], [null, '[[RA]]'], 'Ctrl+Z: the plain link');
+    const link = await add('Ask [[RA]] on Friday');
+    same([await m((id) => map.doorOf(id), link), await m((id) => map.titleOfId(id), link)], [null, 'Ask [[RA]] on Friday'], 'a link in a sentence stays a link');
+    await page.close();
+  });
+
+  await part('doors: a new Node with only a link to a Forma file is a door (phone)', async () => {
+    const { page, m } = await open(true);
+    const settle = async () => { await page.waitForTimeout(250); await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }]), [RA]);
+    await m(() => map.selectIds(['a'])); await m(() => map.send({ do: 'add-child' })); await settle();
+    // The phone's text box; its + button keeps what was typed and opens the next Node in the same text box.
+    await page.keyboard.type('[[RA]]');
+    await m(() => map.send({ do: 'add-from-editor', child: false })); await settle();
+    const [door, next] = await m(() => map.kidsOf('a').slice(-2));
+    same(await m((id) => map.doorOf(id), door), { file: RA, id: RA_ROOT }, 'a door, while the next Node is typed in');
+    same(await m(() => map.editing()), 'Child Node', 'the next Node is still open for typing');
+    await page.keyboard.type('Next'); await m(() => map.send({ do: 'done-editing' })); await settle();
+    same([await m((id) => map.titleOfId(id), door), await m((id) => map.titleOfId(id), next)], ['RA', 'Next'], 'each keeps its own title');
+    await page.close();
+  });
+
   await part('doors: tap a door, tap back (phone)', async () => {
     const { page, m } = await open(true);
     const settle = () => page.waitForTimeout(450);

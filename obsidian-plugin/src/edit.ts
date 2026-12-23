@@ -53,8 +53,13 @@ export function pinBranchColours(root: RawTopic, parent: RawTopic, list: 'attach
   if (parent === root || detachedOf(root).includes(parent)) pinColours(attached(parent));
 }
 
+const NEW_MAIN = 'Main Node', NEW_CHILD = 'Child Node';
+
+/** Is [title] what a Node just added is called until something is typed? */
+export const isNewTitle = (title: string): boolean => title === NEW_MAIN || title === NEW_CHILD;
+
 function newTopic(parent: RawTopic, root: RawTopic): RawTopic {
-  return { id: newId(), title: parent === root ? 'Main Node' : 'Child Node' };
+  return { id: newId(), title: parent === root ? NEW_MAIN : NEW_CHILD };
 }
 
 function insert(parent: RawTopic, index: number, t: RawTopic): void {

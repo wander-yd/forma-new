@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
 import { findTopic } from './xmind';
 import {
-  DOOR_KEY, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, followedTitle, lookOf, peekOf, peekText, setDoor, wayUp,
+  DOOR_KEY, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, followedTitle, lookOf, peekOf, peekText, setDoor, wayUp,
 } from './door';
 import { DOOR_MARK, NOTE_MARK, layoutTree } from './layout';
 import { doorLabel, doorRect, onDoor, onDoorTouch } from './space/doormark';
@@ -54,6 +54,18 @@ const academic = (): RawTopic => ({
   assert.equal(canBeDoor(root, 'nope'), false);
 }
 console.log('ok - the doors of a sheet');
+
+// A title that is one link to a whole file (what makes a new Node a door): anything around the link, a heading or a
+// link inside this file makes it a plain link.
+{
+  assert.deepEqual(doorLink('[[RA]]'), { file: 'RA', id: null, text: null });
+  assert.deepEqual(doorLink(' [[Areas/RA.forma]] '), { file: 'Areas/RA.forma', id: null, text: null });
+  assert.deepEqual(doorLink('[[RA.forma#^raRoot|My RA]]'), { file: 'RA.forma', id: 'raRoot', text: 'My RA' });
+  for (const t of ['RA', '', 'Ask [[RA]] on Friday', '[[RA]] [[Teach]]', '[[RA]]\nmore', '![[RA.forma]]', '[[#^p1|Paper 1]]', '[[RA#Plan]]', '[RA](RA.forma)']) {
+    assert.equal(doorLink(t), null, `no door: ${t}`);
+  }
+}
+console.log('ok - a title that is one link to a file');
 
 // What the hover shows: the file's title and its first two levels.
 const raFile = (): RawTopic => ({
@@ -249,6 +261,7 @@ asyncTests.push((async () => {
   const log: string[] = [];
   let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
   let undo = 0, derived = 0;
+  let typedIn: string | null = null, reveals = 0;
   const deps: DoorsDeps = {
     doc: () => docOf(open),
     path: () => open,
@@ -268,6 +281,8 @@ asyncTests.push((async () => {
     }),
     stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
     saves: () => ({ failures: 0, idle: async () => {} }), restartUndo: () => {},
+    named: (name) => [...store.keys()].find((p) => [name, `${name}.forma`].some((n) => p === n || p.endsWith(`/${n}`))) ?? null,
+    typedIn: () => typedIn, revealTyping: () => { reveals++; },
   };
   const doors = new Doors(deps);
   doors.loaded(open);
@@ -346,6 +361,60 @@ asyncTests.push((async () => {
   await fresh.refresh();
   assert.equal(fresh.lookMap().get('ra')?.count, 3, 'read when it was drawn');
   console.log('ok - opening, going up, making and removing doors');
+
+  // A new Node typed as one link to a Forma file becomes a door by itself (one undo step, after the one of the typing).
+  doors.loaded('Academic.forma');
+  store.set('Notes/Diary.md', { bytes: new Uint8Array(), mtime: 1 });
+  store.set('Untitled.forma', { bytes: fileOf({ id: 'uRoot', title: '' }), mtime: 1 });
+  const root = docOf('Academic.forma').sheets[0].rootTopic;
+  let n = 0;
+  /** Types [title] in a Node that was called [was]; [more]: what else it has. Returns the Node after it settled. */
+  const type = async (title: string, was = 'Child Node', more: Partial<RawTopic> = {}, meanwhile: (t: RawTopic) => void = () => {}): Promise<RawTopic> => {
+    const t: RawTopic = { id: `new${n++}`, title, ...more };
+    findTopic(root, 'pub')!.children!.attached!.push(t);
+    const done = doors.typed(t.id, was);
+    meanwhile(t);
+    await done;
+    return t;
+  };
+  const steps = undo;
+  const made = await type('[[RA]]');
+  assert.deepEqual(doorOf(made), { file: 'Areas/RA.forma', id: 'raRoot', seen: 'RA' }, 'a door to the file');
+  assert.equal(made.title, 'RA', 'it takes the file\'s title');
+  assert.equal(undo, steps + 1, 'one undo step');
+  assert.equal(doors.lookMap().get(made.id)?.count, 3, 'its mark counts at once');
+  assert.ok(doorOf(await type('[[RA.forma]]', 'Main Node')), 'with the ending, on a main branch');
+  assert.ok(doorOf(await type('[[Areas/RA.forma#^raRoot|RA]]')), 'a link picked in the link box: to the file\'s central Node');
+  const own = await type('[[RA|The lab]]');
+  assert.deepEqual([own.title, doorOf(own)?.seen], ['The lab', 'RA'], 'words typed for the link stay (until the file is renamed)');
+  assert.equal((await type('[[Untitled]]')).title, 'Untitled', 'a file with no title: its name');
+  store.set('Map 2.forma', { bytes: fileOf({ id: 'mRoot', title: 'Central Node' }), mtime: 1 });
+  const picked = await type('[[Map 2.forma#^mRoot|Central Node]]');
+  assert.equal(picked.title, 'Map 2', 'the words the link box wrote are not the user\'s own: the name is the file\'s');
+  assert.equal(reveals, 0);
+  await type('[[RA]]', 'Child Node', {}, () => { typedIn = 'next'; });
+  assert.equal(reveals, 1, 'the next Node, typed in by now, is still brought into view');
+  typedIn = null;
+  const links: [string, Promise<RawTopic>][] = [
+    ['a sentence', type('Ask [[RA]] on Friday')],
+    ['an old Node', type('[[RA]]', 'Ask RA')],
+    ['a link typed before', type('[[RA]]', '[[RA]] ')],
+    ['a Node with children', type('[[RA]]', 'Child Node', { children: { attached: [{ id: 'k', title: 'K' }] } })],
+    ['a Node inside the file', type('[[RA.forma#^drj|Dr J]]')],
+    ['a note', type('[[Notes/Diary.md]]')],
+    ['no such file', type('[[Nowhere]]')],
+    ['this file', type('[[Academic]]')],
+    ['typed on meanwhile', type('[[RA]]', 'Child Node', {}, (t) => { t.title = 'Ask [[RA]]'; })],
+    ['a child added meanwhile', type('[[RA]]', 'Child Node', {}, (t) => { t.children = { attached: [{ id: 'k2', title: 'K' }] }; })],
+  ];
+  for (const [what, p] of links) { const was = await p; assert.equal(doorOf(was), null, `stays a link: ${what}`); assert.ok(was.title!.includes('[['), `its words stay: ${what}`); }
+  const again = await type('[[RA]]', 'Child Node', {}, (t) => { typedIn = t.id; });
+  assert.equal(doorOf(again), null, 'not under the typing');
+  typedIn = null;
+  doors.lookMap(); // the map is drawn again when the typing ends
+  await doors.idle();
+  assert.ok(doorOf(again), 'once the typing ended with the link as it was');
+  console.log('ok - a new Node that is one link to a Forma file is a door');
 })());
 
 void Promise.all(asyncTests).catch((e) => { console.error(e); process.exitCode = 1; });
