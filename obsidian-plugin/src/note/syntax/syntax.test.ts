@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseEmbedLine } from './embed';
+import { embedsIn, parseEmbedLine } from './embed';
 import { linkAt, retarget, wholeLink, writeLink } from './link';
 import { readMarks, writeMarks } from './marks';
 import { rowCells } from './table';
@@ -69,6 +69,25 @@ for (const [line, want] of [
   }
   // In a line with other words it is words.
   assert.equal(readMarkdown(`after ${line}`).blocks[0].type, 'paragraph');
+}
+
+// ---------------------------------------------------------------- pictures and files among the words, both ways to write them
+
+for (const [line, want] of [
+  ['![[a.png|300x200]]', [['wiki', { target: 'a.png', width: 300, height: 200 }]]],
+  ['see ![[a.png]] and ![[b.pdf|Ticket]], [[c.png]]', [['wiki', { target: 'a.png' }], ['wiki', { target: 'b.pdf', alias: 'Ticket' }]]],
+  ['![](a.png)', [['markdown', { target: 'a.png' }]]],
+  ['at the ![harbour](Pics/a.png "Oslo") we ate', [['markdown', { target: 'Pics/a.png', alias: 'harbour' }]]],
+  ['![harbour|300x200](a.png)![120](b.png)', [['markdown', { target: 'a.png', alias: 'harbour', width: 300, height: 200 }], ['markdown', { target: 'b.png', width: 120 }]]],
+  ['![x](my%20pic.png) ![y](<my other pic.png>)', [['markdown', { target: 'my pic.png', alias: 'x' }], ['markdown', { target: 'my other pic.png', alias: 'y' }]]],
+  ['![](Pics/a%2C%20b.png)', [['markdown', { target: 'Pics/a, b.png' }]]],
+  ['![](shot(1).png) ![](50%.png)', [['markdown', { target: 'shot(1).png' }], ['markdown', { target: '50%.png' }]]],
+  ['![web](https://x.org/a.png) ![d](data:image/png;base64,AA) ![h](//x.org/a.png)', []],
+  ['![open](a.png and ![[open and [a link](a.png) !', []],
+] as [string, [string, object][]][]) {
+  const found = embedsIn(line);
+  assert.deepEqual(found.map((e) => [e.form, e.embed]), want, line);
+  for (const e of found) assert.ok(line.slice(e.start, e.end).startsWith('![') && /[\])]$/.test(line.slice(e.start, e.end)), line);
 }
 
 // ---------------------------------------------------------------- inside a table cell

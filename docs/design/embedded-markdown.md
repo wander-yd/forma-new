@@ -150,6 +150,13 @@ Priority、手动排序、Sprint、折叠这些 Markdown 写不出来的，留�
 4. `.md` 是单独的一种目标，有自己的接口，不当普通文件卡。
 5. 一个函数回答“这段文字用了哪些附件”，删文件之前用它保护还在用的附件。
 
+**第 3 步已做（2026-12-23）**，在 `obsidian-plugin/src/attach/`：
+
+- 1、2：`Pictures` 是“从某个文件看出去的附件”，`VaultPictures.of(路径)` 给出另一个文件的那份；保存用 `saverFor(...)(名字, 内容, 路径)`，粘贴用 `AttachTool.pastedLines(文件, 路径)`，复制用 `pictureFile(目标, 路径)`。画、大小、“找不到”、把手只收 `Pictures`，自己不猜文件。
+- 3：`note/syntax/embed.ts` 的 `embedsIn(一行)` 认一行里任何位置的 `![[…]]` 和 `![说明](路径)`。笔记框里**还没画**这两种（会改变画面），留给第 4 步和 EM3。
+- 4：`shownAs` 对 `.md` 回答 `kind: 'note'`，今天画成链接，EM3 从这里接。
+- 5：`attachmentsOf(文字)`（`attach/inuse.ts`）；`attachmentsIn` 对整个 Forma 文件用它。
+
 **第 4 步，富文本 Node 用笔记的画法：**
 
 1. 画的入口是：文字 + 文件路径 + 宽 + 最大高 + 是否只读，不是一个 topic。

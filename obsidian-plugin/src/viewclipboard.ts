@@ -108,8 +108,8 @@ export class ViewClipboard {
     private readonly host: ViewHost,
     private readonly notice: (message: string) => void,
     private readonly filePath: () => string | null = () => null,
-    /** The file a picture's link text means: its bytes and type (null when it is not there). */
-    private readonly pictureFile: (target: string) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
+    /** The file a picture's link text means in the file at [from] (null: not saved yet): its bytes and type (null when it is not there). */
+    private readonly pictureFile: (target: string, from: string | null) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
   ) {
     host.bus.on('command', (c) => {
       switch (c.do) {
@@ -143,7 +143,7 @@ export class ViewClipboard {
   private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return this.pictureFile(pic.target).then(async (file) => {
+    return this.pictureFile(pic.target, this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
@@ -159,7 +159,7 @@ export class ViewClipboard {
     const uses = pictureUses(clip);
     if (uses.length === 0) return copyHtml(clip);
     const loaded = new Map<string, OutPicture | null>();
-    const all = uses.map((u) => this.pictureFile(u.target)
+    const all = uses.map((u) => this.pictureFile(u.target, this.filePath())
       .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
       .catch(() => null)
       .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
@@ -176,7 +176,7 @@ export class ViewClipboard {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
     // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
     // for the picture inside the item.
-    const png = this.pictureFile(target).then(async (file) => {
+    const png = this.pictureFile(target, this.filePath()).then(async (file) => {
       const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
       if (!blob) throw new Error('no picture');
       return blob;

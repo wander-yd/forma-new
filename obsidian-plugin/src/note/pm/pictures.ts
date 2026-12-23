@@ -4,6 +4,7 @@
 import { EditorState, NodeSelection, TextSelection, Transaction } from 'prosemirror-state';
 import { GapCursor } from 'prosemirror-gapcursor';
 import { nodes } from './schema';
+import { resizeRect } from '../../attach/resize';
 
 /**
  * The caret just after the attachment that ends at [end], to type on a line of its own. A blank line that is already
@@ -27,11 +28,8 @@ export const MIN_PICTURE = 16;
  */
 export function resizedPicture(start: { w: number; h: number }, d: { dx: number; dy: number }, max: number, corner: boolean): { w: number; h: number } {
   if (!(start.w > 0 && start.h > 0)) return start;
-  const ratio = start.h / start.w;
-  const fromY = d.dy / ratio;
-  const dw = corner && Math.abs(fromY) > Math.abs(d.dx) ? fromY : d.dx;
-  const w = Math.round(Math.min(Math.max(start.w + dw, MIN_PICTURE), Math.max(max, MIN_PICTURE)));
-  return { w, h: Math.max(1, Math.round(w * ratio)) };
+  const { w, h } = resizeRect({ x: 0, y: 0, ...start }, corner ? 'se' : 'e', d.dx, d.dy, MIN_PICTURE, Math.max(max, MIN_PICTURE));
+  return { w, h };
 }
 
 /** One top-level line of the note as it is drawn: where it sits in the document and on screen (px). [inline]: a picture, which sits in a row with its neighbours. */

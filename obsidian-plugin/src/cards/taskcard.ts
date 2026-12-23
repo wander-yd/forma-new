@@ -12,7 +12,7 @@ import { fk, fkButton } from './dom';
 import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
 import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
 import { drawPicture } from './picturecard';
 
 /** What a card asks of its board. */
@@ -29,8 +29,8 @@ export interface CardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Is the Node [id] pinned to an open Sprint? It wears a pin. */
   pinned(id: string): boolean;
-  /** Where a picture card's file is loaded from (F3b). Without it a picture card shows its name. */
-  pictures?: Pictures;
+  /** Where the file of picture card [t] is loaded from (F3b): it may live in another file, behind a door. Without it the card shows its name. */
+  pictures?(t: RawTopic): Pictures;
 }
 
 /** One board's cards as they are drawn now: its Display choices and what is open this session. */
@@ -115,7 +115,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   const picture = childPicture(t);
   if (picture) {
     row.classList.add('fk-picture');
-    drawPicture(row, t, picture, hooks.pictures);
+    drawPicture(row, t, picture, hooks.pictures?.(t));
     if (card?.parent !== undefined) fk(row, 'path', '↳ ' + card.parent).title = card.path || card.parent;
     return;
   }

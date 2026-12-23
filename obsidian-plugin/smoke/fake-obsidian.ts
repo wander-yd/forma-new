@@ -197,9 +197,11 @@ export class WorkspaceLeaf {
     this.app = {
       vault,
       scope: new Scope(),
-      // Obsidian's link index: a link means the first file of that name (or path) in the vault.
+      // Obsidian's link index: a link means the file beside the one it is written in, else the first of that name (or path) in the vault.
       metadataCache: {
-        getFirstLinkpathDest: (link: string): TFile | null => {
+        getFirstLinkpathDest: (link: string, source = ''): TFile | null => {
+          const beside = source.slice(0, source.lastIndexOf('/') + 1) + link;
+          if (vault.files.has(beside)) return new TFile(beside);
           for (const p of vault.files.keys()) if (p === link || p.endsWith(`/${link}`) || p === `${link}.md`) return new TFile(p);
           return null;
         },

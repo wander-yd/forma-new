@@ -11,7 +11,9 @@ import { takesPriority, canMarkReference, takesStatus, noteItems } from '../view
 import { canPin } from '../sprint/model';
 import { moreMenu } from '../mapview/menus';
 import { pictureMenu } from '../space/objects/filemenu';
-import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addChildPictures, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, takesPictureChild, resizeRect, restoreCrop, rowPositions, scaleGroup, setPictureCrop, setPictureRect } from './free';
+import { NO_CROP, addChildPictures, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureLine, takesPictureChild, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
+import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, resizeRect, scaleGroup } from './resize';
+import { pictureSize } from './size';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 
@@ -35,11 +37,11 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
 
 // Its size: what the line stores; a width alone keeps the picture's shape; nothing stored takes the file's shape, else a placeholder.
 {
-  assert.deepEqual(pictureBox({ target: 'a.png', width: 300, height: 200 }, null), { w: 300, h: 200 });
-  assert.deepEqual(pictureBox({ target: 'a.png', width: 100 }, { w: 400, h: 200 }), { w: 100, h: 50 });
-  assert.deepEqual(pictureBox({ target: 'a.png' }, { w: 1200, h: 600 }), { w: 300, h: 150 }, 'a new picture is at most 300 wide');
-  assert.deepEqual(pictureBox({ target: 'a.png' }, { w: 120, h: 80 }), { w: 120, h: 80 });
-  assert.deepEqual(pictureBox({ target: 'a.png' }, null), { w: 300, h: 200 }, 'a placeholder until the file has loaded');
+  assert.deepEqual(pictureSize({ width: 300, height: 200 }, null, 'space'), { w: 300, h: 200 });
+  assert.deepEqual(pictureSize({ width: 100 }, { w: 400, h: 200 }, 'space'), { w: 100, h: 50 });
+  assert.deepEqual(pictureSize({}, { w: 1200, h: 600 }, 'space'), { w: 300, h: 150 }, 'a new picture is at most 300 wide');
+  assert.deepEqual(pictureSize({}, { w: 120, h: 80 }, 'space'), { w: 120, h: 80 });
+  assert.deepEqual(pictureSize({}, null, 'space'), { w: 300, h: 200 }, 'a placeholder until the file has loaded');
 }
 
 // The layout: a free picture is a floating panel at its top-left corner, whatever its size, and only that (no note, no branch).
@@ -211,9 +213,9 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
 
 // Size of a cropped picture: stored in the line (shown size); with no stored size, the default shape of what is shown.
 {
-  assert.deepEqual(pictureBox({ target: 'a.png', width: 150, height: 100 }, { w: 999, h: 999 }, { l: 0.25, t: 0, r: 0, b: 0 }), { w: 150, h: 100 });
-  assert.deepEqual(pictureBox({ target: 'a.png' }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0.5 }), { w: 150, h: 75 }, 'half of 300 x 150, each way');
-  assert.deepEqual(pictureBox({ target: 'a.png', width: 300 }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0 }), { w: 300, h: 300 }, 'a width alone is the width shown: half of a 2:1 picture is 1:1');
+  assert.deepEqual(pictureSize({ width: 150, height: 100 }, { w: 999, h: 999 }, 'space', { l: 0.25, t: 0, r: 0, b: 0 }), { w: 150, h: 100 });
+  assert.deepEqual(pictureSize({}, { w: 1200, h: 600 }, 'space', { l: 0.5, t: 0, r: 0, b: 0.5 }), { w: 150, h: 75 }, 'half of 300 x 150, each way');
+  assert.deepEqual(pictureSize({ width: 300 }, { w: 1200, h: 600 }, 'space', { l: 0.5, t: 0, r: 0, b: 0 }), { w: 300, h: 300 }, 'a width alone is the width shown: half of a 2:1 picture is 1:1');
 }
 
 // Resizing a cropped picture keeps the cropped shape; Reset size gives the file's own scale of the shown part.

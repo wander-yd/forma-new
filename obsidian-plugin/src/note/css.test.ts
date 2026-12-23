@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
 import { NOTE_CSS } from './css';
-import { htmlOf, noteTree } from './html';
+import { noteTree } from './html';
+import { htmlOf } from './htree';
 
 /** Properties that give an element its own layer (or move it). WebKit draws these in the wrong place inside a foreignObject. */
 const LAYER = ['position', 'transform', 'translate', 'rotate', 'scale', 'opacity', 'will-change', 'filter', 'backdrop-filter', 'mix-blend-mode', 'clip-path', 'isolation', 'perspective', 'contain'];
