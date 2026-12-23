@@ -1533,7 +1533,8 @@ export class MapScreen {
       { title: 'Copy', icon: 'copy', onClick: () => run('copy') },
       { title: 'Paste', icon: 'clipboard-paste', onClick: () => {
         editor.view.focus();
-        void navigator.clipboard.readText().then((text) => { if (text !== '') editor.pasteContent(text, '', []); }).catch(() => undefined);
+        // (plain text as before; of a Forma copy with pictures, the text as written)
+        void this.host.clipboard.read().then(({ plain }) => { if (plain) editor.pasteContent(plain, '', []); });
       } },
     );
     this.shell.menu(m, at);

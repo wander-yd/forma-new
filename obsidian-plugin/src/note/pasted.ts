@@ -33,7 +33,8 @@ export const isOwnHtml = (html: string): boolean => OWN.test(html.slice(0, 4000)
  * only: share.ts), or null when [html] has none.
  */
 export function ownText(html: string | null | undefined): string | null {
-  if (!html || html.length > MAX_HTML) return null;
+  // (no MAX_HTML limit: the pictures travel inside as data, so a few screenshots are longer than that)
+  if (!html) return null;
   const m = /<div data-forma="1" data-forma-text="([^"]*)"/.exec(html);
   // The browser may write the attribute again on its way through the clipboard: a no-break space as &nbsp;, CRLF line ends.
   return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&').replace(/\r\n?/g, '\n') : null;
