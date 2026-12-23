@@ -2,6 +2,8 @@
 
 **状态（2026-12-14）：已决定（只定数据和接口，不做功能）。** Andrew 选了：一个 Node 只有一个日期段，周计划以后做成 Sprint 框的“按天”排列。其余的（Gantt 放在哪、年/季/月的细节）等真要做时再问，避免想太多变成 waterfall。只读设计，没有改代码。`main` @ 5c102de。Opus 5.5。
 
+> **2026-12-23：** 下一步的设计在 [planner-levels.md](planner-levels.md)（时间层级、Daywheel 框、Gantt）。`formaDate` 的两个日期不变，多一种写法“某一层里随便什么时候”。
+>
 > 以仓库里这份文件为准。起因：Andrew 问“重构时也要考虑 gantt、year、month、quarter、week planner 吗”。上游：[代码架构](code-architecture.md)（R8 SpaceObject）、[Sprint 模块](sprint-module.md)、[年视图](year-view.md)、[总体架构](../architecture.md) §11。路径相对 `obsidian-plugin/`。
 
 ## 结论
