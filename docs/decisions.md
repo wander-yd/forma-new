@@ -133,6 +133,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: A Node has one date range (start to end; the end is the deadline), no separate deadline. Every future planner view (week, Gantt, month, quarter, year) reads it; Sprint dates stay on the Sprint. See [design/planner-views.md](design/planner-views.md).
 - 2026-12-14: The week planner, when built, is a "by day" layout of the Sprint box, not a separate box.
 
+- 2026-12-23 (owner, "對"): **time levels nest**: Year › Quarter › Month › Week › Day (2027 › Q3 › August › week 2 › day 1 = Mon 9 Aug 2027). A task can sit at any level; a higher level shows everything below it; one can go down level by level to a day, which is the Daywheel. Weeks start Monday; a week belongs to the month holding its Thursday. The Daywheel goes into the Forma space as a box, designed together with this and the Gantt. Four usage choices are open (section 9 of [design/planner-levels.md](design/planner-levels.md)); one of them is whether this replaces the 2026-12-14 line above on the week planner.
+
 ## Year view
 
 - 2026-12-09: Option B (Year, Month, Day linked views), plus Option A as a switch in the first build. See [design/year-view.md](design/year-view.md).
