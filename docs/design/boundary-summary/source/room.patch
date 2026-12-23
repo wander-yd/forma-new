@@ -1,0 +1,18 @@
+--- a/src/layout.ts	2026-12-23 20:17:16.513012803 +0000
++++ b/src/layout.ts	2026-12-23 20:20:11.456331614 +0000
+@@ -283,6 +283,7 @@
+     if (cw !== undefined) box.customWidth = cw;
+     const first = boxes.length;
+     boxes.push(box);
++    nextY += Number(t.protoB ?? 0);
+     const startY = nextY;
+     let centre: number;
+     if (kids.length === 0) {
+@@ -304,6 +305,7 @@
+       // A tall parent must not overlap what comes after it.
+       nextY = Math.max(nextY, box.y + h + V_GAP);
+     }
++    nextY += Number(t.protoA ?? 0);
+     return centre;
+   }
+ 
