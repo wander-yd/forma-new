@@ -56,6 +56,8 @@ export interface CommandHost {
   copyText(text: string): Promise<void>;
   notify(message: string): void;
   quickCapture(): void;
+  /** Offers to put back, from the vault's trash, attachments the space in file [path] shows and cannot find. */
+  putBackMissing(path: string): void;
   openDaywheel(): Promise<void>;
   /** Writes every search copy again (src/search/copies.ts), and says what it did. */
   rebuildSearchCopies(): void;
@@ -144,6 +146,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'toggle-branch-tabs', name: 'Show / hide top bar', available: onMap, run: () => map()?.toggleBranchTabs() },
     { id: 'toggle-hide-done', name: 'Hide Done in this tab (on / off)', available: onMap, run: () => map()?.toggleHideDone() },
     { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
+    { id: 'put-back-attachments', name: 'Put back missing attachments', available: () => !!map()?.file, run: () => { const f = map()?.file; if (f) host.putBackMissing(f.path); } },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
     { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },

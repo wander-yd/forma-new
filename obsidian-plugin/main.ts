@@ -32,6 +32,8 @@ import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
 import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
 import { obsidianVault } from './src/obsidian/vault';
+import { PutBack } from './src/attach/putback';
+import { obsidianPutBackHost } from './src/obsidian/putback';
 
 const PAD_KEY = 'forma-page-pad';
 
@@ -63,6 +65,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
   ));
+
+  /** Attachments a space shows that were deleted: say so, and put them back from .trash (src/attach/putback.ts). */
+  private readonly putBack = new PutBack(obsidianPutBackHost(this.app, (message, button) => {
+    if (!button) { new Notice(`Forma: ${message}`, 15000); return; }
+    // Stays until it is pressed (a press anywhere on a notice closes it).
+    new Notice(createFragment((f) => {
+      f.createSpan({ text: `Forma: ${message} ` });
+      f.createEl('button', { text: button.label, cls: 'forma-putback' }).addEventListener('click', button.run);
+    }), 0);
+  }));
 
   /** Box sizes kept on this device (never in a file): a first open measures fewer of them (docs/design/grey-boards.md, G1). */
   readonly deviceSizes = new DeviceSizes(new DeviceSizeStore((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()), pageClock);
@@ -219,7 +231,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       const capture = followCapture(this.captureMap, old, file.path);
       if (capture !== this.captureMap) void this.saveCaptureMap(capture);
     }));
-    this.registerEvent(this.app.vault.on('delete', (file) => { this.stores.deleted(file.path); this.copies.deleted(file.path, file instanceof TFolder); }));
+    this.registerEvent(this.app.vault.on('delete', (file) => {
+      this.stores.deleted(file.path);
+      this.copies.deleted(file.path, file instanceof TFolder);
+      if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
+    }));
+    // Opening a space: what it shows may have been deleted while Forma was not running.
+    this.registerEvent(this.app.workspace.on('file-open', (file) => {
+      if (file && MAP_EXTENSIONS.includes(file.extension)) this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
+    }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
     this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
@@ -256,6 +276,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       copyText: (text) => navigator.clipboard.writeText(text),
       notify: (message) => { new Notice(message); },
       quickCapture: () => capture(),
+      putBackMissing: (path) => void this.putBack.opened(path, true),
       openDaywheel,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
       canOpenOutline: () => !Platform.isPhone,
