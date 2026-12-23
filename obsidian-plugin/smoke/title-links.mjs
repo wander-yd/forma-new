@@ -45,7 +45,7 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     await m(() => map.lookAt('A2', 1)); await settle();
     const p = await m(() => map.point('A2'));
     await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle();
-    await m(() => map.pick(['More', 'Add link…'])); await settle();
+    await m(() => map.pick(['Add link…'])); await settle();
     ok(await m(() => !!document.querySelector('.fn-title-editor .fn-editor')), 'Add link… opens the title in the editor');
     same(await m(() => document.querySelector('.fn-linkbox .fn-lb-text')?.value ?? null), 'A2', '…with the link box, showing the title\'s words');
     ok(await m(() => document.activeElement?.classList.contains('fn-lb-addr') ?? false), '…and the caret in the address');

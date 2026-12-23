@@ -24,7 +24,7 @@ export async function lineLinkChecks({ part, open, ok, same }) {
     const l20 = await m(([i]) => map.lineRect(i, 20), [tid]);
     await rightClick(l20);
     ok((await m(() => map.menu())).flatMap((i) => i === '---' ? [] : [i.title, ...(i.sub ?? []).map((s) => s.title)]).includes('Copy link to line'), 'a right-click on a line: the menu has Copy link to line');
-    await m(() => map.pick(['More', 'Copy link to line'])); await settle(page);
+    await m(() => map.pick(['Copy link to line'])); await settle(page);
     const copied = await m(() => map.clipboard());
     const got = LINK.exec(copied);
     ok(got && got[2] === 'line 20 of the plan', `Copy link to line puts a link to the line on the clipboard (${copied})`);
@@ -35,7 +35,7 @@ export async function lineLinkChecks({ part, open, ok, same }) {
     await m(() => map.undo()); await settle(page);
     ok(!(await m(([i]) => map.noteTextOf(i), [tid])).includes('^'), 'undo: the line has no id again');
     await rightClick(await m(([i]) => map.lineRect(i, 20), [tid]));
-    await m(() => map.pick(['More', 'Copy link to line'])); await settle(page);
+    await m(() => map.pick(['Copy link to line'])); await settle(page);
     const again = LINK.exec(await m(() => map.clipboard()));
     ok(again && again[2] === 'line 20 of the plan', 'after the undo, the line is linked again');
     const lid = again[1];

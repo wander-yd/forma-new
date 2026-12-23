@@ -98,8 +98,8 @@ export async function linkChecks({ part, open, ok, same }) {
     await page.mouse.down({ button: 'right' });
     await page.mouse.up({ button: 'right' });
     await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(page);
-    ok((await m(() => map.menu())).some((i) => i.title === 'More' && i.sub.some((s) => s.title === 'Copy link')), 'the note\'s menu has Copy link');
-    await m(() => map.pick(['More', 'Copy link'])); await settle(page);
+    ok((await m(() => map.menu())).some((i) => i.title === 'Copy link'), 'the note\'s menu has Copy link');
+    await m(() => map.pick(['Copy link'])); await settle(page);
     const copied = await m(() => map.clipboard());
     ok(new RegExp(`^\\[\\[[^#\\]|]+\\.forma#\\^${tid}\\|Target note\\]\\]$`).test(copied), `Copy link puts the link on the clipboard (${copied})`);
 

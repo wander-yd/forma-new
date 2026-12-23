@@ -3,6 +3,15 @@
 
 import type { IconFn } from '../core/platform';
 
+/**
+ * Is the space worked with a finger? A phone or tablet, or a computer whose main pointer is a finger (a 2-in-1, a touch
+ * laptop). The round buttons (+ ↳ at the bottom, + ↳ ✓ while typing) are drawn only then: a mouse desktop has Enter, Tab,
+ * Esc, the top bar and the right-click menu.
+ */
+export function fingerUsed(platform: { isPhone: boolean }): boolean {
+  return platform.isPhone || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+}
+
 /** Touches on our buttons must not pan the map or count as map taps. */
 export function stopMapEvents(el: HTMLElement): void {
   for (const t of ['pointerdown', 'pointerup', 'pointermove']) {
