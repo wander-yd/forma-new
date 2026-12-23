@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。每一步开工前等 go。
+**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -143,7 +143,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - 小时连着 Node：`planner/日期.json` 的小时多一个可选的 `node: { file, id }`。
 - 两个新的框都是 `SpaceObject`：Daywheel 是 `floating`，Gantt 是 `in-place`；拖进来的 Node 用现有的 `dropAt` / `dropIn`。`space/` 不能引用 `planner/`（边界测试），所以框在 `mapview/daywheelbox.ts`，`DaywheelApp` 由外面传进来。
 
-## 11. 分步计划（每一步等 go）
+## 11. 分步计划（已同意，按顺序做）
 
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
 |---|---|---|---|---|
