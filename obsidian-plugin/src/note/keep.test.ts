@@ -429,8 +429,10 @@ console.log('ok - kept: Turn into one node leaves the kept data alone');
 for (const [name, text, title, note] of [
   ['lines below the first go into the note', 'Head line\n\n1. adas\n2. dwas', 'Head line', '\n1. adas\n2. dwas'],
   ['one line stays a title alone', 'Just one line', 'Just one line', ''],
-  ['a table at the start stays whole in the title', '| A | B |\n| --- | --- |\n| C | D |\nafter', '| A | B |\n| --- | --- |\n| C | D |', 'after'],
-  ['a code block at the start stays whole too', '```js\nlet a;\n```\nafter', '```js\nlet a;\n```', 'after'],
+  // A table Node shows no note icon (NP1), so words under a table stay in its title, where they are seen.
+  ['a note that starts with a table stays whole', '| A | B |\n| --- | --- |\n| C | D |\nafter', '| A | B |\n| --- | --- |\n| C | D |\nafter', ''],
+  ['a code block at the start stays whole', '```js\nlet a;\n```\nafter', '```js\nlet a;\n```', 'after'],
+  ['a fence never closed is one line like any other', '```\nline 1\nline 2', '```', 'line 1\nline 2'],
 ]) {
   const box = textToNote(text);
   const sheet = sheetWith([box]);

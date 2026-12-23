@@ -56,7 +56,7 @@ for (const s of NOTE_SAMPLES) {
   assert.equal(act(sheet, note.id, 'topic'), note.id, s.name);
   const t = findTopic(sheet.rootTopic, note.id)!;
   assert.ok(before.startsWith(t.title!), `${s.name}: the title is the start of the text`);
-  assert.ok(!t.title!.includes('\n') || /^(\||```|~~~)/.test(t.title!.trim()), `${s.name}: one line, unless a table or a code block`);
+  assert.ok(!t.title!.includes('\n') || /^(\||```|~~~)/.test(t.title!.trim()), `${s.name}: one line, unless it starts with a table or a code block`);
   assert.equal(noteText(t).trimEnd(), before.trimEnd(), `${s.name}: the rest is its note`);
   assert.ok(!isNoteAt(sheet.rootTopic, note.id), `${s.name}: an ordinary topic now`);
   assert.equal(attached(t).length, 0);
