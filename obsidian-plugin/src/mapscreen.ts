@@ -79,7 +79,7 @@ import { TREE_KEY } from './pagetree';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
-import { ViewMemory, type KeyValue } from './space/viewmemory';
+import { ViewMemory, type KeyValue, type TabView } from './space/viewmemory';
 import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
 import { askTabName } from './ui/nametab';
 import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './space/centre';
@@ -175,6 +175,8 @@ export interface ScreenShell {
     rename(name: string): void;
     /** The branch in view changed: the title is read again. */
     changed(): void;
+    /** The view was moved and came to rest: the tab's state (its place, tabView) is saved again. */
+    moved?(): void;
     /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
     focusChanged?(id: string | null): void;
     /** The Display options of this tab changed (Hide Done, filters). The app keeps them with the tab, never in the file. */
@@ -205,6 +207,9 @@ export class MapScreen {
   private readonly kept: KeyValue = this.shell.memory ?? sessionStore();
   /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
   private readonly seen = new ViewMemory(this.kept);
+  /** Where this tab's saved state says it looked, until its file is drawn there; and where it looked when its file closed. */
+  private tabPan: TabView | null = null;
+  private leftView: TabView | null = null;
   /** The file whose position is kept as the view moves: the one shown, once it has loaded. */
   private seenPath: string | null = null;
   private seenTimer = 0;
@@ -2023,6 +2028,7 @@ export class MapScreen {
     // Text still being typed is saved with the file, whichever editor holds it.
     this.host.finishEditing?.(true);
     this.keepView();
+    this.leftView = this.tabView();
     this.seenPath = null;
     if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
     this.branchTimer = 0;
@@ -2121,7 +2127,8 @@ export class MapScreen {
     page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
-    remembered: () => (this.where.id !== null || this.seenPath === null ? null : this.where.back ?? this.seen.get(this.seenPath)),
+    // This tab's own place first (two tabs of one file each have theirs), else where the file was last seen.
+    remembered: () => (this.tabPan && this.tabPan.path === this.seenPath ? this.tabPan : this.where.id !== null || this.seenPath === null ? null : this.where.back ?? this.seen.get(this.seenPath)),
     topInset: () => this.topCover,
     shown: (root) => this.where.shown(root),
     hide: (shown, root) => this.display.hide(shown, root, this.keptInSight(), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
@@ -2375,6 +2382,7 @@ export class MapScreen {
 
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
   private applyTransform(): void {
+    if (this.tabPan && this.tabPan.path === this.seenPath && this.viewport.fitted) this.tabPan = null; // used
     this.readBranchSoon();
     this.keepViewSoon();
     this.preview.follow(); // the note window stays only while its Node is where it was (a pan or zoom closes it)
@@ -2403,7 +2411,17 @@ export class MapScreen {
   /** A moving view is kept at most twice a second, and for good when the file or the screen closes. */
   private keepViewSoon(): void {
     if (this.seenTimer || !this.viewport.touched) return;
-    this.seenTimer = window.setTimeout(() => this.keepView(), 500);
+    this.seenTimer = window.setTimeout(() => { this.keepView(); this.shell.tab?.moved?.(); }, 500);
+  }
+
+  /** Where the tab's state says it looked, before its file is shown. */
+  restoreView(view: TabView): void { this.tabPan = view; }
+
+  /** Where the tab looks, to keep in its state; null when it has shown nothing and was told nothing. */
+  tabView(): TabView | null {
+    if (this.seenPath !== null && this.viewport.fitted) return { path: this.seenPath, ...this.viewport.pan };
+    const kept = this.tabPan ?? this.leftView;
+    return kept && kept.path === this.shell.file()?.path ? kept : null;
   }
 
   /** The command "Show / hide format toolbar". */

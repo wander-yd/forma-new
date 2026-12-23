@@ -1168,6 +1168,25 @@ const map = {
     (sc.render as () => void)();
     await frames();
   },
+  /** Where tab [tab] looks, and a pan and zoom of its own view, as its drag and wheel would make. */
+  tabViewport: (tab: 1 | 2): Pan => ({ ...((tab === 1 ? sc : (second!.screen as unknown as Record<string, unknown>)).viewport as Viewport).pan }),
+  tabLook(tab: 1 | 2, tx: number, ty: number, scale: number): void {
+    ((tab === 1 ? sc : (second!.screen as unknown as Record<string, unknown>)).viewport as Viewport).jumpTo({ tx, ty, scale });
+  },
+  /** Both tabs closed and opened again from the state each kept, as an update of the plugin does. */
+  async reloadTabs(): Promise<void> {
+    const tabs = [view, second!];
+    const states = tabs.map((t) => t.getState());
+    for (const t of tabs) await t.onUnloadFile();
+    for (const [i, t] of tabs.entries()) {
+      const s = t as unknown as FileView;
+      s.file = null;
+      await t.setState(states[i], {} as never);
+      s.file = new TFile(states[i].file as string) as never;
+      await t.onLoadFile(s.file as never);
+    }
+    await frames();
+  },
   /** The name tab [tab] shows (1: the first, 2: the second). */
   tabTitle: (tab: 1 | 2): string => (tab === 1 ? view : second!).getDisplayText(),
   /** What tab [tab] keeps of itself in the layout. */
