@@ -441,6 +441,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     lineMenu: (id, index, at) => this.showEditorLineMenu(id, index, at),
     otherLineIds: (id) => this.otherLineIds(id),
@@ -774,6 +775,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     topInset: () => this.topCover,
     icon: (el, name) => this.shell.platform.icon(el, name),
     lend: (id, editor, end) => {

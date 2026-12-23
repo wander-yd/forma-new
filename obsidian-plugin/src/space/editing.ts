@@ -112,6 +112,7 @@ export interface EditingSurface {
   readonly links: LinkSource;
   /** Files pasted while typing, saved as attachments: their lines. */
   pastePictures(files: File[]): Promise<string[]>;
+  notice?(message: string): void;
   /** The pictures notes show. */
   readonly pictures: Pictures;
   /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
@@ -789,6 +790,7 @@ export class Editing {
       ...(title ? { titleEnter: () => finish(true) } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
+      notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // Line links belong to notes: a Node's title has none.

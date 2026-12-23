@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_HTML, pastedBoxes } from './pasted';
-import { liftPictures, onlyPictures, pictureFiles, placePictures, savePictures } from './pastedpictures';
+import { MAX_HTML, htmlToMarkdown, pastedBoxes } from './pasted';
+import { liftPictures, onlyPictures, pictureFiles, placePictures } from './pastedpictures';
 
 const img = (data: string, more = ' width="200" height="100"'): string => `<img src="data:image/png;base64,${data}"${more}>`;
 const oneNote = (body: string): string => `<meta name=Generator content="Microsoft OneNote 15"><div style="direction:ltr;border-width:100%">${body}</div>`;
@@ -36,9 +36,10 @@ void test('each picture’s line goes where it stood; a table cell keeps its bar
   assert.equal(placePictures(text, ['![[a.png|3x2]]', '![[b.png|3x2]]', '']), 'a\n![[a.png|3x2]]\n| x | ![[b.png\\|3x2]] |\n');
 });
 
-void test('pictures are saved one at a time, so a failed one does not shift the others', async () => {
-  const pictures = [{ type: 'image/png', base64: btoa('one') }, { type: 'image/jpeg', base64: btoa('two') }];
-  const lines = await savePictures(pictures, (files) => Promise.resolve(files[0].type === 'image/png' ? [] : ['![[b]]']));
-  assert.deepEqual(lines, ['', '![[b]]']);
-  assert.deepEqual(pictureFiles(pictures).map((f) => [f.name, f.size]), [['image.png', 3], ['image.jpeg', 3]]);
+void test('a picture inside a link, bold or highlighted words keeps a line of its own, outside them', () => {
+  const linked = liftPictures(oneNote(`<p><a href="https://example.com/">${img('BBBB')}</a></p>`))!;
+  assert.equal(htmlToMarkdown(linked.html), '\uE0000\uE001');
+  const styled = liftPictures(oneNote(`<p><span style="background:yellow;mso-highlight:yellow"><b>see ${img('BBBB')}</b></span></p>`))!;
+  assert.match(htmlToMarkdown(styled.html), /see\S* \uE0000\uE001$/);
+  assert.deepEqual(pictureFiles(linked.pictures).map((f) => [f.name, f.size]), [['image.png', 3]]);
 });

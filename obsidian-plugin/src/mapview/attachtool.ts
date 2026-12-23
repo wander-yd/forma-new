@@ -56,7 +56,8 @@ export class AttachTool {
     e.preventDefault();
     const dt = e.clipboardData;
     // OneNote's pictures are inside its HTML; the file beside it is one bitmap of the whole selection. The paste reads the HTML.
-    if (liftPictures(dt?.getData('text/html'))) { h.view.send({ do: 'paste' }); return; }
+    const html = dt?.getData('text/html') ?? '';
+    if (liftPictures(html)) { h.view.send({ do: 'paste', copied: { text: dt!.getData('text/plain'), html } }); return; }
     const all = Array.from(dt?.files ?? []);
     if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
     const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];

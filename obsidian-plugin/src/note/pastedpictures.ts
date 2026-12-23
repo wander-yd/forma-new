@@ -51,10 +51,3 @@ export function placePictures(text: string, lines: readonly string[]): string {
 export function pictureFiles(pictures: readonly PastedPicture[]): File[] {
   return pictures.map((p) => new File([Uint8Array.from(atob(p.base64), (c) => c.charCodeAt(0))], `image.${p.type.slice(6)}`, { type: p.type }));
 }
-
-/** Saves [pictures] one at a time, so each keeps its own line ('' when it could not be saved). */
-export async function savePictures(pictures: readonly PastedPicture[], save: (files: File[]) => Promise<string[]>): Promise<string[]> {
-  const lines: string[] = [];
-  for (const file of pictureFiles(pictures)) lines.push((await save([file]))[0] ?? '');
-  return lines;
-}

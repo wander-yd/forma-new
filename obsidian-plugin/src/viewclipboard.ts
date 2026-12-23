@@ -87,9 +87,9 @@ export interface Pasted {
   pictures?: PastedPicture[];
 }
 
-async function readClipboard(): Promise<Pasted> {
+async function readClipboard(copied?: { text: string; html: string }): Promise<Pasted> {
   try {
-    const rich = await readRich();
+    const rich = copied ?? await readRich();
     if (rich) {
       const own = ownText(rich.html);
       if (own !== null) return { text: own, plain: own };
@@ -282,7 +282,7 @@ export class ViewClipboard {
     if (text) await writeClipboard(text, html, image);
   }
 
-  read(): Promise<Pasted> { return readClipboard(); }
+  read(copied?: { text: string; html: string }): Promise<Pasted> { return readClipboard(copied); }
 
   setDefault(mode: TextPasteMode): void {
     window.localStorage.setItem(DEFAULT_KEY, mode);

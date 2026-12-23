@@ -8,7 +8,7 @@ import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
 import { loneAddress } from '../linktitle';
-import { onlyPictures, pictureFiles, placePictures, savePictures } from '../note/pastedpictures';
+import { onlyPictures, pictureFiles, placePictures } from '../note/pastedpictures';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
@@ -34,7 +34,7 @@ export class PasteTool {
       switch (c.do) {
         case 'paste':
           if (c.fromBlank) host.blankTapAt = null;
-          void this.paste();
+          void this.paste(false, undefined, c.copied);
           break;
         case 'paste-separate': void this.pasteSeparateNotes(); break;
         case 'paste-as': void this.repaste(c.mode); break;
@@ -83,7 +83,7 @@ export class PasteTool {
     await this.paste(true);
   }
 
-  private async paste(split = false, mode?: TextPasteMode): Promise<void> {
+  private async paste(split = false, mode?: TextPasteMode, copied?: { text: string; html: string }): Promise<void> {
     const h = this.host;
     if (!h.view.doc) return;
     // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
@@ -93,17 +93,22 @@ export class PasteTool {
     const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
-    let read = await h.view.clipboard.read();
+    let read = await h.view.clipboard.read(copied);
     if (read.pictures && h.pastePictures) {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      const lines = await savePictures(read.pictures, (files) => h.pastePictures!(files));
+      const lines = await h.pastePictures(pictureFiles(read.pictures));
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
       const text = placePictures(read.text!, lines);
       // Nodes take the plain text, which has no pictures: their lines follow it (each a picture Node).
-      const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines.filter((l) => l !== '')].join('\n');
+      const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines].join('\n');
       read = { ...read, text, plain };
+      // Typing that began while they saved: into that note at its caret, else what was typed is kept first (as for files).
+      if (h.view.typing) {
+        if (id !== null && h.view.insertInEditor(id, text)) return;
+        h.view.send({ do: 'done-editing' });
+      }
     }
     // No text: maybe a picture on the clipboard (a screenshot), which becomes an attachment.
     if ((!read.text || read.text.trim() === '') && await h.pasteFiles?.()) return;
