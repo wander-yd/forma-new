@@ -731,7 +731,8 @@ export class MapScreen {
     revealSoon: () => this.revealSoon('navigate'),
     targets: {
       typing: typingIn,
-      textBox: (t) => t instanceof HTMLTextAreaElement,
+      // (The line with an attachment's link does not scroll: the wheel over it pans the map.)
+      textBox: (t) => t instanceof HTMLTextAreaElement && !t.classList.contains('fn-source'),
       inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
