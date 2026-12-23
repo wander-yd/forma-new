@@ -38,7 +38,9 @@ export function openFindField(o: FindFieldOptions): FindField {
   input.setAttribute('aria-label', o.label);
   input.setAttribute('enterkeyhint', 'search');
   wrap.appendChild(input);
-  for (const type of KEPT) wrap.addEventListener(type, (e) => e.stopPropagation());
+  // (Ctrl/Cmd+F goes on to the map: it opens the search of the whole space.)
+  const search = (e: Event): boolean => e.type === 'keydown' && ((e as KeyboardEvent).ctrlKey || (e as KeyboardEvent).metaKey) && (e as KeyboardEvent).code === 'KeyF';
+  for (const type of KEPT) wrap.addEventListener(type, (e) => { if (!search(e)) e.stopPropagation(); });
   let open = true, composing = false;
   const close = (): void => {
     if (!open) return;
@@ -58,11 +60,13 @@ export function openFindField(o: FindFieldOptions): FindField {
   });
   const place = (): void => {
     if (!open) return;
-    const anchor = o.anchor();
-    const seen = !!anchor && anchor.isConnected && anchor.offsetWidth > 0;
+    const anchor = o.anchor(), base = o.container.getBoundingClientRect();
+    const at = anchor?.isConnected && anchor.offsetWidth > 0 ? anchor.getBoundingClientRect() : null;
+    // Its line is not in sight (the map was moved away): nothing to see, and no press lands on it.
+    const seen = !!at && at.right > base.left && at.left < base.right && at.bottom > base.top && at.top < base.bottom;
     wrap.style.opacity = seen ? '1' : '0';
-    if (!seen) return;
-    const at = anchor.getBoundingClientRect(), base = o.container.getBoundingClientRect();
+    wrap.style.pointerEvents = seen ? '' : 'none';
+    if (!anchor || !at || !seen) return;
     Object.assign(wrap.style, {
       left: at.left - base.left + 'px', top: at.top - base.top + 'px',
       width: anchor.offsetWidth + 'px', height: anchor.offsetHeight + 'px',

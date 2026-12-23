@@ -314,6 +314,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly displayOpen = new Set<string>();
   /** The boxes whose find line is open, with the words typed in it (this session only; only the drawing follows them). */
   private readonly finds = new Map<string, string>();
+  /** The tasks added while words were typed: they show although they may not have the words. Forgotten when the words change. */
+  private readonly madeWhileFinding = new Set<string>();
   /** The words typed in the find line of each box's Add cards column. */
   private readonly addFinds = new Map<string, string>();
   /** The text box over a find line, while words are typed there. */
@@ -402,6 +404,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.finder?.close();
     this.finds.clear();
     this.addFinds.clear();
+    this.madeWhileFinding.clear();
     this.subCtx.clear();
   }
 
@@ -797,6 +800,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           const made = addSubtask(r, id, text);
           const t = made ? findTopic(r, made) : null;
           if (t) applyPicked(r, t, picked);
+          if (made) this.madeWhileFinding.add(made);
           return made;
         };
         this.change([id], () => {
@@ -1692,7 +1696,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const list = part(el, 'fsp-list');
       const terms = this.terms(this.finds, id), searching = terms.length > 0;
       // While words are typed, what was found in Done shows too.
-      const groups = phoneGroups(findColumns(sprintColumns(sheet, sprint.id, box.info.laneCards), terms), searching || this.doneOpen.has(id));
+      const groups = phoneGroups(findColumns(sprintColumns(sheet, sprint.id, box.info.laneCards), terms, this.madeWhileFinding), searching || this.doneOpen.has(id));
       if (groups.length === 0) part(list, 'fsp-empty', searching ? 'No card matches.' : 'No cards yet.');
       const root = sheet.rootTopic, subs = this.subCtx.get(id)!;
       for (const g of groups) {
@@ -1780,6 +1784,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       change: (text) => {
         if ((words.get(id) ?? '') === text) return;
         words.set(id, text);
+        this.madeWhileFinding.clear();
         if (add) this.listTop.delete(id);
         // Drawn again without giving the keys to the map: they stay in the text box.
         this.fx.render();
@@ -1837,8 +1842,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     const rows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
     const terms = this.terms(this.finds, id);
-    if (rows.length > 0) return this.drawRows(el, findRows(rows, terms), box, selected, terms.length > 0);
-    const columns = findColumns(sprintColumns(sheet, sprint.id), terms);
+    if (rows.length > 0) return this.drawRows(el, findRows(rows, terms, this.madeWhileFinding), box, selected, terms.length > 0);
+    const columns = findColumns(sprintColumns(sheet, sprint.id), terms, this.madeWhileFinding);
     // Shown only while a card of this box is carried: let go there, it is the box's first lane (SL2).
     part(el, 'fsb-newlane', 'New lane').title = 'Let go here: this card becomes a row of the box, its tasks the cards of the row';
     const grid = part(el, 'fs-cols fsb-cols');

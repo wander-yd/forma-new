@@ -20,7 +20,7 @@ export interface SubContext {
   foldedCards: readonly string[];
   /** The cards whose long list of tasks shows every line, not the first few and a "+N" (their ids, this session). */
   allShown: ReadonlySet<string>;
-  /** The list shows what a search found (docs/design/search.md, "Inside a Sprint box"): the card has no fold button. */
+  /** The list shows what a search found (docs/design/search.md, "Inside a Sprint box"): the card has no fold button, its arrows wait. */
   locked?: boolean;
   hooks: {
     /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
@@ -118,6 +118,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     if (row.arrow) {
       const arrow = button(line, row.open ? '▾' : '▸', () => ctx.hooks.open(sub.id, !row.open));
       arrow.className = 'fs-subarrow';
+      arrow.disabled = !!ctx.locked;
       arrow.setAttribute('aria-expanded', String(row.open));
       arrow.setAttribute('aria-label', (row.open ? 'Collapse ' : 'Expand ') + sub.title);
     } else part(line, 'fs-subgap');

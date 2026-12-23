@@ -59,6 +59,9 @@ assert.deepEqual(found('!1'), ['plan']);
 assert.deepEqual(found('!'), ['move', 'plan', 'read']);
 assert.deepEqual(found('-!1'), ['move', 'read']);
 assert.deepEqual(found('wip'), ['move', 'read'], 'a status word finds the cards of that status (Move house is WIP by its tasks)');
+assert.deepEqual(found('-wip'), ['plan'], 'and with "-" hides them');
+assert.deepEqual(found('-done'), ['move', 'plan', 'read']);
+assert.deepEqual(found('-'), ['move', 'plan', 'read'], 'a "-" alone asks for nothing yet');
 assert.deepEqual(found('!important'), [], 'not a priority: plain words');
 
 // ---- a task under a card: the card stays and shows the tasks that have the words
@@ -92,6 +95,19 @@ assert.deepEqual(found('house van'), ['move'], 'one word on the card, one on a t
   assert.deepEqual(all(findRows(rows, findTerms('deposit'))[0].columns), ['deposit']);
   assert.deepEqual(findRows(rows, findTerms('zzz')), []);
   assert.equal(findRows(rows, findTerms('')).length, rows.length);
+  // A word that hides cards hides them in a lane too.
+  topic(s, 'van').labels = ['x'];
+  const tagged = sprintBoxRows(s, 'now', ['move'], false);
+  const left = (q: string): string[] => { const r = findRows(tagged, findTerms(q)).find((x) => x.key === 'lane:move'); return r ? all(r.columns) : []; };
+  assert.deepEqual(left('-#x'), ['deposit', 'pack'], 'not the tagged task');
+  assert.deepEqual(left('-done'), ['deposit', 'pack'], 'not the done one');
+  assert.deepEqual(left('#x'), ['van']);
+}
+
+// ---- a task just added shows with the ones the words kept
+{
+  const [move] = findCards(sprintColumns(make(), 'now').wip, findTerms('boxes'), new Set(['deposit']));
+  assert.deepEqual(move.subs.map((s) => s.id), ['pack', 'deposit']);
 }
 
 // ---- the cards to add are found the same way; nothing is written

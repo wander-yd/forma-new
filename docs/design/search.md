@@ -49,7 +49,7 @@ Owner's choices (2026-12-23): typing **keeps only the matching cards in the box*
 
 - A magnifier in the box's title row opens a line under it. Typing filters the columns (or rows); Esc or ✕ brings every card back. A press elsewhere or Enter keeps the words. The words last while the tab shows the file.
 - Every word must be found, any case, anywhere inside a text: title, the words above the card, its lane, its note, its tags, and the titles and tags of the tasks under it. `#tag` / `@tag`, `!1` and `-` are read as the search box reads them; `wip`, `done` and `backlog` also find the cards of that status.
-- A card found only through a task under it shows the tasks that match, with the ones above them, although they are folded or done; it has no fold button meanwhile.
+- A card found only through a task under it shows the tasks that match, with the ones above them, although they are folded or done; meanwhile it has no fold button and its arrows wait. A task added to it then shows too.
 - The counts over the columns follow what is shown; "N of M done" stays the whole Sprint. Folded rows with a match show while searching. A phone shows the matches in Done too.
 - The words are typed in a real text box laid over the line, outside the drawing, so drawing the box again after each letter never cuts a word being composed (Chinese).
 

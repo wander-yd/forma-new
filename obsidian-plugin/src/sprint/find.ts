@@ -16,19 +16,22 @@ import type { BoxRow, SprintCard, SprintColumns, SprintSub } from './cards';
 export type FindTerm =
   | { kind: 'text'; text: string; status: Status | null }
   | { kind: 'tag'; text: string; not: boolean }
-  | { kind: 'priority'; value: number; not: boolean };
+  | { kind: 'priority'; value: number; not: boolean }
+  | { kind: 'status'; value: Status; not: true };
 
-/** What [query] asks for, one term for each word of it; a "#" or "!" with nothing after it asks for nothing yet. */
+/** What [query] asks for, one term for each word of it; a "-", "#" or "!" with nothing after it asks for nothing yet. */
 export function findTerms(query: string): FindTerm[] {
   const out: FindTerm[] = [];
-  for (const word of query.split(/\s+/).filter((w) => w !== '')) {
+  for (const word of query.split(/\s+/).filter((w) => w !== '' && w !== '-' && w !== '－')) {
     const token = tokenOf(word);
     if (token?.kind === 'tag') {
       if (token.text !== '') out.push({ kind: 'tag', text: token.text.toLowerCase(), not: token.not });
     } else if (token?.kind === 'priority' && /^([0-3]|none)?$/i.test(token.text)) {
       if (token.text !== '') out.push({ kind: 'priority', value: /^[1-3]$/.test(token.text) ? Number(token.text) : 0, not: token.not });
+    } else if (token?.kind === 'status' && token.not) {
+      out.push({ kind: 'status', value: token.text as Status, not: true });
     } else {
-      out.push({ kind: 'text', text: word.toLowerCase(), status: token?.kind === 'status' && !token.not ? token.text as Status : null });
+      out.push({ kind: 'text', text: word.toLowerCase(), status: token?.kind === 'status' ? token.text as Status : null });
     }
   }
   return out;
@@ -48,6 +51,7 @@ function ownWords(c: SprintCard): string {
 function cardHas(c: SprintCard, words: string, t: FindTerm): boolean {
   if (t.kind === 'tag') return hasTag(tagsOf(c.topic), t.text);
   if (t.kind === 'priority') return c.priority === t.value;
+  if (t.kind === 'status') return c.status === t.value;
   return words.includes(t.text) || c.status === t.status;
 }
 
@@ -59,19 +63,19 @@ function subHas(s: SprintSub, t: FindTerm): boolean {
 
 const anySub = (subs: readonly SprintSub[], t: FindTerm): boolean => subs.some((s) => subHas(s, t) || anySub(s.subs, t));
 
-/** The tasks of [subs] that have one of [terms], and the ones above them; [opened] gets the ids of those above. */
-function prune(subs: readonly SprintSub[], terms: readonly FindTerm[], opened: Set<string>): SprintSub[] {
+/** The tasks of [subs] that have one of [terms] or are in [keep], and the ones above them; [opened] gets the ids of those above. */
+function prune(subs: readonly SprintSub[], terms: readonly FindTerm[], opened: Set<string>, keep: ReadonlySet<string>): SprintSub[] {
   const out: SprintSub[] = [];
   for (const s of subs) {
-    const under = prune(s.subs, terms, opened);
+    const under = prune(s.subs, terms, opened, keep);
     if (under.length > 0) opened.add(s.id);
-    if (under.length > 0 || terms.some((t) => subHas(s, t))) out.push({ ...s, subs: under });
+    if (under.length > 0 || keep.has(s.id) || terms.some((t) => subHas(s, t))) out.push({ ...s, subs: under });
   }
   return out;
 }
 
-/** Card [c] as it stays for [terms], or null when it does not. */
-export function findCard(c: SprintCard, terms: readonly FindTerm[]): FoundCard | null {
+/** Card [c] as it stays for [terms], or null when it does not. [keep]: tasks that show whatever the words (just added). */
+export function findCard(c: SprintCard, terms: readonly FindTerm[], keep: ReadonlySet<string> = new Set()): FoundCard | null {
   if (terms.length === 0) return c;
   const words = ownWords(c);
   const below: FindTerm[] = [];
@@ -86,29 +90,29 @@ export function findCard(c: SprintCard, terms: readonly FindTerm[]): FoundCard |
   }
   if (below.length === 0) return c;
   const opened = new Set<string>();
-  const subs = prune(c.subs, below, opened);
+  const subs = prune(c.subs, below, opened, keep);
   return { ...c, subs, opened };
 }
 
-export const findCards = (cards: readonly SprintCard[], terms: readonly FindTerm[]): FoundCard[] => cards.map((c) => findCard(c, terms)).filter((c): c is FoundCard => c !== null);
+export const findCards = (cards: readonly SprintCard[], terms: readonly FindTerm[], keep?: ReadonlySet<string>): FoundCard[] =>
+  cards.map((c) => findCard(c, terms, keep)).filter((c): c is FoundCard => c !== null);
 
-export function findColumns(columns: SprintColumns, terms: readonly FindTerm[]): SprintColumns {
-  return { backlog: findCards(columns.backlog, terms), wip: findCards(columns.wip, terms), done: findCards(columns.done, terms) };
+export function findColumns(columns: SprintColumns, terms: readonly FindTerm[], keep?: ReadonlySet<string>): SprintColumns {
+  return { backlog: findCards(columns.backlog, terms, keep), wip: findCards(columns.wip, terms, keep), done: findCards(columns.done, terms, keep) };
 }
 
-/** The rows that have a card that stays. A lane whose own name has the words keeps all of its tasks, also with none of them matching. */
-export function findRows(rows: readonly BoxRow[], terms: readonly FindTerm[]): BoxRow[] {
+/**
+ * The rows that have a card that stays, each with only those. A lane that has the words itself keeps its row, also with no
+ * task left in it. (Its name is above each of its tasks, so a word of the name keeps them all.)
+ */
+export function findRows(rows: readonly BoxRow[], terms: readonly FindTerm[], keep?: ReadonlySet<string>): BoxRow[] {
   if (terms.length === 0) return [...rows];
   const out: BoxRow[] = [];
   for (const row of rows) {
-    // (The lane card is read without its subtasks: a lane with no tasks in the Sprint still has a name to find.)
+    const columns = findColumns(row.columns, terms, keep);
+    // (The lane card is read without its tasks: they are the row's cards, judged above.)
     const lane = row.lane && findCard({ ...row.lane, subs: [] }, terms);
-    if (lane) {
-      out.push(row);
-      continue;
-    }
-    const columns = findColumns(row.columns, terms);
-    if (columns.backlog.length + columns.wip.length + columns.done.length > 0) out.push({ ...row, columns });
+    if (lane || columns.backlog.length + columns.wip.length + columns.done.length > 0) out.push({ ...row, columns });
   }
   return out;
 }
