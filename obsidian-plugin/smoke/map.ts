@@ -887,14 +887,34 @@ const map = {
   selected: (): string[] => host.selectedIds.map(titleOf),
   menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
   menuCount: (): number => menus.length,
-  /** Clicks the open menu's item at [path] (a submenu's title, then the item), then the menu hides. */
+  /** The open menu's item titled [title], in the menu or in one of its submenus; null when there is none. */
+  menuItem(title: string): unknown {
+    const m = openMenu();
+    type Entry = '---' | { title: string; sub?: Entry[] };
+    const find = (items: Entry[]): Entry | null => {
+      for (const i of items) {
+        if (i === '---') continue;
+        const hit = i.title === title ? i : i.sub ? find(i.sub) : null;
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return m ? find(menuData(m) as Entry[]) : null;
+  },
+  /**
+   * Clicks the open menu's item at [path] (a submenu's title, then the item), then the menu hides. A first title that is
+   * not on the menu itself is looked for under More and Branch, where what has a key and what folds are (where each item
+   * sits is checked on its own, smoke/map.mjs).
+   */
   pick(path: string[]): void {
     const m = openMenu();
     if (!m) throw new Error('no menu is open');
     let items = m.items;
     let item: MenuItem | undefined;
     for (const t of path) {
-      item = items.find((i): i is MenuItem => !!i && i.title === t);
+      const named = (i: MenuItem | null): i is MenuItem => !!i && i.title === t;
+      if (!item && !items.find(named)) items = m.items.flatMap((i) => (i && (i.title === 'More' || i.title === 'Branch') ? i.submenu?.items ?? [] : []));
+      item = items.find(named);
       if (!item) throw new Error(`no menu item "${t}" in ${JSON.stringify(menuData(m))}`);
       if (item.submenu) items = item.submenu.items;
     }

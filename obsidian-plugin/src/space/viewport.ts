@@ -7,7 +7,7 @@
 // pans and zooms (a Gantt, a planner page: docs/design/planner-views.md) can own one the same way. No DOM, no
 // Obsidian: the owner says how big the view is and draws the new position when told.
 
-import { MAX_ZOOM, MIN_ZOOM } from '../zoom';
+import { FAR_STOP, MAX_ZOOM, MIN_ZOOM } from '../zoom';
 import { usable } from './viewmemory';
 
 export interface Point { x: number; y: number }
@@ -80,6 +80,11 @@ export interface ViewportHost {
   size(): Size;
   /** Draws the content at the new position. Called after every move but a fit and a jump (see fit, jumpTo). */
   apply(): void;
+  /**
+   * The rectangle round everything there is, in content px, asked at every zoom: zooming out stops at FAR_STOP, or
+   * lower where all of it needs that. Null (or absent): zooming out stops at the range's lowest zoom.
+   */
+  content?(): Rect | null;
   /** The edge a page stops the view at, asked at every move; null (or absent): none, as on a mind map. */
   edge?(): Edge | null;
   /** The clock a reveal waits on: the page's own timers (view.ts), or a fake one in the tests. Without one, a reveal never fires. */
@@ -139,14 +144,16 @@ export class Viewport {
   private readonly at: Pan = { tx: 40, ty: 40, scale: 1 };
   private wasFitted = false;
   private wasTouched = false;
-  /** The lowest zoom now: the limit, or lower where a fit or a jump put the view (a very wide space). */
-  private floor: number;
+  /** How far under the stop the view was when zoomed (a fit, a kept position, content that shrank); Infinity: not under it. */
+  private below = Infinity;
+  /** The stop [below] was noted against: when the map or the view's size changes it, the old low place is forgotten. */
+  private belowFor = 0;
   private timer = 0;
 
   constructor(
     private readonly host: ViewportHost,
     private readonly limits: { min: number; max: number } = { min: MIN_ZOOM, max: MAX_ZOOM },
-  ) { this.floor = limits.min; }
+  ) {}
 
   get tx(): number { return this.at.tx; }
   get ty(): number { return this.at.ty; }
@@ -235,13 +242,22 @@ export class Viewport {
     if (this.at.ty > e.top - e.y * s) this.at.ty = e.top - e.y * s;
   }
 
+  /** Where zooming out stops for what there is to show now. */
+  private stop(): number {
+    const whole = fitPan(this.host.content?.() ?? null, this.host.size(), undefined, Infinity);
+    return whole ? Math.min(FAR_STOP, whole.scale) : this.limits.min;
+  }
+
   private zoomAbout(p: Point, scale: number): void {
-    // A scale that is not a number (two fingers that began on one point) is ignored. A fit may sit below the lowest
-    // zoom (a very wide space): the floor is then where the fit put the view, so zooming out never zooms in, and a
+    // A scale that is not a number (two fingers that began on one point) is ignored. The view may sit under the stop (a
+    // fit of a very wide space, a kept position, deleted Nodes): zooming out then stays there and never zooms in, and a
     // pinch back in a gesture can still return to it.
     if (!Number.isFinite(scale)) return;
-    const s = Math.min(this.limits.max, Math.max(this.floor, scale));
-    if (s >= this.limits.min) this.floor = this.limits.min; // back in the normal range: the limit holds again
+    const stop = this.stop();
+    if (stop !== this.belowFor) { this.below = Infinity; this.belowFor = stop; }
+    if (this.at.scale < stop) this.below = Math.min(this.below, this.at.scale);
+    const s = Math.min(this.limits.max, Math.max(Math.min(stop, this.below), scale));
+    if (s >= stop) this.below = Infinity; // back in the normal range: the stop holds again
     this.at.tx = p.x - ((p.x - this.at.tx) * s) / this.at.scale;
     this.at.ty = p.y - ((p.y - this.at.ty) * s) / this.at.scale;
     this.at.scale = s;
@@ -259,7 +275,7 @@ export class Viewport {
     this.at.tx = pan.tx;
     this.at.ty = pan.ty;
     this.at.scale = pan.scale;
-    this.floor = Math.min(this.limits.min, pan.scale);
+    this.below = Infinity;
     this.keep();
     this.wasTouched = true;
   }
@@ -274,7 +290,7 @@ export class Viewport {
     this.at.tx = to.tx;
     this.at.ty = to.ty;
     this.at.scale = to.scale;
-    this.floor = Math.min(this.limits.min, to.scale);
+    this.below = Infinity;
     this.keep();
     this.wasFitted = true;
     return true;
@@ -293,7 +309,7 @@ export class Viewport {
       this.at.tx = at.tx;
       this.at.ty = at.ty;
       this.at.scale = at.scale;
-      this.floor = Math.min(this.limits.min, at.scale);
+      this.below = Infinity;
       this.keep();
       this.wasFitted = true;
       return true;
@@ -314,6 +330,7 @@ export class Viewport {
 
   /** The next draw opens the view again (a file was opened). */
   unfit(): void {
+    this.below = Infinity;
     this.wasFitted = false;
     this.wasTouched = false;
   }

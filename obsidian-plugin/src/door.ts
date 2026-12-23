@@ -58,8 +58,8 @@ export function plainLine(title: string): string {
   return plainTitle(title).split('\n')[0].trim();
 }
 
-/** The first line of a title as a new file is named from it (and as doors saw it before): see store/rootname.ts. */
-export function fileLine(title: string): string {
+/** The first line of a title as doors saw it before note/words.ts (only for [DoorPeek.was]). */
+function fileLine(title: string): string {
   return inlineText(readInline(fileWords(title).split('\n')[0])).trim();
 }
 

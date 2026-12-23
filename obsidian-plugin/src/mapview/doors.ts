@@ -20,8 +20,9 @@ import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
 import { taskOf } from '../board/model';
 import {
-  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, fileLine, followTitle, lookOf, peekOf, setDoor, wayUp,
+  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, plainLine, lookOf, peekOf, setDoor, wayUp,
 } from '../door';
+import { nameWords } from '../store/rootname';
 import {
   Branches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, sharedIds, takeBranches,
 } from '../doormove';
@@ -471,8 +472,8 @@ export class Doors {
     if (!t || !canMoveOut(sheet.rootTopic, id)) return;
     const parts = branchesOf(sheet, id)!;
     const title = t.title ?? '';
-    // The new file's name is made as it always was (store/rootname.ts), not from the words shown.
-    const path = this.freePath(here, fileLine(title));
+    // (A table or a picture alone gives no file name as a central Node; a moved Node is named after what it shows.)
+    const path = this.freePath(here, nameWords(title) || plainLine(title));
     const file = fileWith(readMap(newFormaPage()), title, clone(parts));
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
