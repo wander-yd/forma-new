@@ -580,6 +580,20 @@ await part('desktop', async () => {
   await page.close();
 });
 
+// Closing a note's editor leaves a caret at the end of the space, where nothing may be drawn for it to stand in: Ctrl+V
+// (the browser's own paste) must still reach the map.
+await part('paste after a note was typed in (desktop)', async () => {
+  const { page, m, at } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const p = await at('note:Shopping');
+  await page.mouse.dblclick(p.x, p.y); await settle();
+  await page.keyboard.press('Escape'); await settle();
+  await m(() => { map.select(['A1']); map.focus(); map.setClipboard('bread'); });
+  await page.keyboard.press('Control+v'); await settle();
+  same(await m(() => map.tree()), 'Central(A(A1(bread),A2),B) [note:Shopping/- eggs/- milk]', 'the paste is a child of the selected Node');
+  await page.close();
+});
+
 // A desktop whose main pointer is a finger (a 2-in-1, a touch laptop) keeps the round add buttons, as a phone does.
 await part('add buttons on a touch desktop (desktop)', async () => {
   const { page, m } = await open(false, () => {

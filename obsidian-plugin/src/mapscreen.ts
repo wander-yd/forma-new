@@ -2602,6 +2602,10 @@ export class MapScreen {
     if (!this.host.doc || typingIn(e.target) || this.pageList?.has(e.target)) return; // the page list has its own keys
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;
+    // Ctrl+V is the browser's own paste (topicKeys above). It sends the paste event to where the caret is, and an editor
+    // that closed leaves one at the end of the space: with nothing drawn there (a mouse desktop has no bottom bar) no
+    // event is sent at all. Without a caret it goes to what has the keyboard.
+    if (ctrl && e.key.toLowerCase() === 'v' && !this.preview.selecting()) this.contentEl.ownerDocument.getSelection()?.removeAllRanges();
     const k = e.key;
     const root = this.host.doc.sheets[0].rootTopic;
     let run: (() => void) | null = null;
