@@ -38,6 +38,7 @@ import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
 import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
+import { titleFileChecks } from './title-files.mjs';
 import { linkTitleChecks } from './link-titles.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
@@ -3075,6 +3076,11 @@ await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks
 await part('big map: speed (mixed map with boards, phone)', () => boardsChecks(true));
 await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
+// Every title has formatting (a bold word, a highlight, a link), and in the second map a video or PDF in every tenth Node too: the worst case for refactor step 4.
+await part('big map: speed (2,000 formatted titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with formatted titles', 'rich'));
+await part('big map: speed (2,000 formatted titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with formatted titles', 'rich'));
+await part('big map: speed (200 videos and PDFs, desktop)', () => bigChecks(false, 'wide', '2,000 formatted titles, 200 with a video or PDF', 'media'));
+await part('big map: speed (200 videos and PDFs, phone)', () => bigChecks(true, 'wide', '2,000 formatted titles, 200 with a video or PDF', 'media'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));
 await part('big map: speed (1,000-row branch, phone)', () => bigChecks(true, 'tall', '1,000-row branch'));
 
@@ -3180,6 +3186,7 @@ await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await cardTitleChecks({ part, open, ok, same });
+await titleFileChecks({ part, open, ok, same, makePng });
 await linkTitleChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });

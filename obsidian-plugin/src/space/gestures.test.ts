@@ -19,7 +19,7 @@ import { markRect } from './notemark';
 // ---------------------------------------------------------------- a stand-in view
 
 /** What a press began on, as the view would read it from the page. */
-interface Target { typing?: boolean; textBox?: boolean; board?: boolean; sprint?: boolean; link?: string; play?: boolean; card?: string }
+interface Target { typing?: boolean; textBox?: boolean; board?: boolean; sprint?: boolean; link?: string; play?: boolean; card?: string; owner?: string }
 
 interface Press {
   id?: number; type?: 'mouse' | 'touch'; button?: number; t?: number;
@@ -80,6 +80,7 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
       // As the view's objects answer: a board's controls are its own unless Ctrl is down, a Sprint box's always.
       inObject: (t, ctrl) => (!ctrl && !!(t as Target | null)?.board) || !!(t as Target | null)?.sprint,
       link: (t) => (t as Target | null)?.link ?? null,
+      owner: (t) => (t as Target | null)?.owner ?? null,
       play: (t) => ((t as Target | null)?.play ? ({ card: true } as unknown as HTMLElement) : null),
       // A card in a phone's Sprint list: its tap is the object's own, asked at the press.
       object: (t) => { const id = (t as Target | null)?.card; return id ? () => { log.push(`card ${id}`); } : null; },
@@ -239,6 +240,35 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   assert.deepEqual(v.did(), [], 'and runs nothing');
   v.click(a.x, a.y, { type: 'touch', t: 3000 });
   assert.deepEqual(v.did(), [], 'a tap that began elsewhere runs nothing of the last one');
+}
+
+// A video's card in a Node's title (refactor step 4) plays by the rule of a link there. Desktop: a click plays it and selects
+// the Node, a second click of a double click does nothing more, Ctrl+click only picks the Node. Phone: the first tap
+// selects, a tap on the card of the selected Node plays, a double tap types.
+{
+  const v = make();
+  const a = v.mid('a'), on = { play: true, owner: 'a' };
+  v.click(a.x, a.y, { t: 0, on });
+  assert.deepEqual([v.did(), v.selected()], [['play'], ['a']]);
+  v.click(a.x, a.y, { t: 100, on });
+  assert.deepEqual(v.did(), [], 'a double click plays once, and does not type');
+  v.click(v.mid('b').x, v.mid('b').y, { t: 2000 });
+  v.did();
+  v.click(a.x, a.y, { t: 3000, ctrl: true, on });
+  assert.deepEqual([v.did(), v.selected()], [[], ['b', 'a']], 'Ctrl+click is the selection\'s');
+  v.click(a.x, a.y, { t: 4000, on: { play: true, owner: 'other' } });
+  assert.deepEqual(v.did(), [], 'a card of another Node under the pointer is not this Node\'s');
+}
+{
+  const v = make({ mobile: true });
+  const a = v.mid('a'), on = { play: true, owner: 'a' };
+  v.click(a.x, a.y, { type: 'touch', t: 0, on });
+  assert.deepEqual([v.did().filter((x) => x === 'play'), v.selected()], [[], ['a']], 'the first tap selects');
+  v.click(a.x, a.y, { type: 'touch', t: 3000, on });
+  assert.deepEqual(v.did().filter((x) => x === 'play' || x.startsWith('edit')), ['play'], 'the next one plays');
+  v.click(a.x, a.y, { type: 'touch', t: 6000, on: {} });
+  v.click(a.x, a.y, { type: 'touch', t: 6100, on });
+  assert.deepEqual(v.did().filter((x) => x === 'play' || x.startsWith('edit')), ['edit a'], 'a double tap types in the title');
 }
 
 // A note on a desktop: a click in it edits there at once; a link in it opens instead.
