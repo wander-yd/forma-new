@@ -147,8 +147,8 @@ export type FileBytes = () => Promise<Uint8Array>;
 export class FrameReader<P extends Pictures = Pictures> {
   private readonly known = new Map<string, Frame | null>();
   private readonly waiting: { url: string; target: string; pics: P; file: FileBytes | null }[] = [];
-  /** The files being read or waiting for it, each with the answer to come. */
-  private readonly asked = new Map<string, { frame: Promise<string | null>; done: (url: string | null) => void }>();
+  /** The files being read or waiting for it, each with the answer to come and who asked (a link, in the texts of a file). */
+  private readonly asked = new Map<string, { frame: Promise<string | null>; done: (url: string | null) => void; by: { target: string; pics: P }[] }>();
   /** The files that gave no picture in time once: they get one more try. */
   private readonly slow = new Set<string>();
   private running = 0;
@@ -169,12 +169,13 @@ export class FrameReader<P extends Pictures = Pictures> {
     let ask = this.asked.get(url);
     if (!ask) {
       let done: (url: string | null) => void = () => undefined;
-      ask = { frame: new Promise<string | null>((r) => { done = r; }), done: (u) => done(u) };
+      ask = { frame: new Promise<string | null>((r) => { done = r; }), done: (u) => done(u), by: [] };
       this.asked.set(url, ask);
       const small = (pics.info?.(target)?.size ?? 0) <= FRAME_MAX_BYTES;
       this.waiting.push({ url, target, pics, file: small ? this.file(target, pics) : null });
       this.next();
     }
+    if (!ask.by.some((a) => a.target === target && a.pics === pics)) ask.by.push({ target, pics });
     return ask.frame;
   }
 
@@ -188,17 +189,22 @@ export class FrameReader<P extends Pictures = Pictures> {
     while (this.running < FRAME_READS && this.waiting.length) {
       const job = this.waiting.shift()!;
       this.running++;
-      void this.read(job).catch(() => { this.known.set(job.url, null); }).finally(() => {
-        const ask = this.asked.get(job.url);
-        this.asked.delete(job.url);
-        ask?.done(this.known.get(job.url)?.url ?? null);
+      void this.read(job).catch(() => { this.known.set(job.url, null); return false; }).then((again) => {
         this.running--;
+        // Slow once (a busy device): it gets one more try, and those who asked still wait for it.
+        if (again) this.waiting.push(job);
+        else {
+          const ask = this.asked.get(job.url);
+          this.asked.delete(job.url);
+          ask?.done(this.known.get(job.url)?.url ?? null);
+        }
         this.next();
       });
     }
   }
 
-  private async read({ url, target, pics, file }: { url: string; target: string; pics: P; file: FileBytes | null }): Promise<void> {
+  /** Reads one file. True: it was slow this time, and is to be read again. */
+  private async read({ url, target, file }: { url: string; target: string; file: FileBytes | null }): Promise<boolean> {
     let frame = await loadFrame(url);
     if (frame?.refused && file) {
       const data = await file().catch(() => null);
@@ -209,11 +215,12 @@ export class FrameReader<P extends Pictures = Pictures> {
         URL.revokeObjectURL(own);
       }
     }
-    // Slow once (a busy device): not kept, so a later draw asks again.
-    if (frame?.late && !this.slow.has(url)) this.slow.add(url);
+    const again = !!frame?.late && !this.slow.has(url);
+    if (again) this.slow.add(url);
     else this.known.set(url, frame);
-    // Only while the link still means this file (another map may be open by now).
-    if (frame && pics.url(target) === url) this.learned(target, frame.size, pics);
+    // Every link that asked learns the size, while it still means this file (another map may be open by now).
+    if (frame) for (const a of this.asked.get(url)?.by ?? []) if (a.pics.url(a.target) === url) this.learned(a.target, frame.size, a.pics);
+    return again;
   }
 }
 

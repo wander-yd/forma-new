@@ -192,7 +192,7 @@ class ItemView implements NodeView {
 
 /** Is [el] the attachment itself (its picture, card or link), not the empty space around it? */
 function onObject(el: HTMLElement): boolean {
-  return !!el.closest?.('img, .fn-card, .fn-missing, a');
+  return !!el.closest?.('img, .fn-card, .fn-video, .fn-missing, a');
 }
 
 /**

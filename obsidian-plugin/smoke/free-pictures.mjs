@@ -1212,6 +1212,12 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     v = await show('note');
     await page.mouse.click(v.x + 20, v.y + 20); await settle();
     same(await m(() => map.player()), null, 'a press beside the ▶ plays nothing');
+    // Typed in, a press on the video picks it, as any attachment.
+    const film = () => m(() => { const el = document.querySelector('.fn-editor .fn-video'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, picked: !!el.closest('.ProseMirror-selectednode') }; });
+    const at = await film();
+    if (at) { await page.mouse.click(at.x, at.y); await settle(); }
+    same((await film())?.picked, true, 'typed in, a press on the video picks it');
+    await page.keyboard.press('Escape'); await settle();
     await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
 
     v = await show('vt');
@@ -1248,6 +1254,16 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await tap(v.play);
     ok(inPlaceOf(await m(() => map.player()), v), 'phone: the second tap plays it in place');
     await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
+    // Typed in (a double tap), a tap picks the video: "Show link" shows, and there is no ▶ under it to cover.
+    v = await show('vt');
+    await page.touchscreen.tap(v.x + 12, v.y + 12); await page.waitForTimeout(60); await page.touchscreen.tap(v.x + 12, v.y + 12); await settle();
+    const film = () => m(() => { const el = document.querySelector('.fn-editor .fn-video'), b = document.querySelector('.fn-source-open'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, button: !!b && b.getBoundingClientRect().width > 0, play: el.querySelector('[data-video-play]').getBoundingClientRect().width > 0 }; });
+    const at = await film();
+    if (at) await tap(at);
+    const picked = await film();
+    same(picked && [picked.button, picked.play], [true, false], 'phone: typed in, a tap on the video shows "Show link", and no ▶');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + 'link.png' });
+    await page.keyboard.press('Escape'); await m(() => map.select([])); await settle();
 
     v = await show('note');
     ok(!!v?.frame && !!v.play, 'phone: the video in a note box shows its frame and ▶');
@@ -1278,6 +1294,13 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.waitForTimeout(450);
     const sizes = await m((v) => v.map((i) => { const r = map.videoOf(i); return [Math.round(r.w), Math.round(r.h)]; }), ids);
     same(sizes, [[180, 320], [180, 320]], 'a portrait video stands upright under either link');
+    // …and in two note boxes, each asking while the file is still being read.
+    await m((b64) => map.vaultPut('Attachments/up.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), TALL);
+    const boxes = await m(() => map.addNotes([{ text: 'One\n![[up.webm]]', x: 300, y: 500 }, { text: 'Two\n![[Attachments/up.webm]]', x: 700, y: 500 }]));
+    await page.waitForFunction((v) => v.every((i) => map.shownVideo(i)?.frame), boxes, { timeout: 8000 }).catch(() => undefined);
+    await page.waitForTimeout(450);
+    const inBoxes = await m((v) => v.map((i) => { const r = map.shownVideo(i); return r && [Math.round(r.w), Math.round(r.h)]; }), boxes);
+    same(inBoxes, [[180, 320], [180, 320]], '…and in note boxes too');
     await page.close();
   });
 
