@@ -4,6 +4,7 @@
 
 import type { DropItem } from '../space/pathbar';
 import { stopMapEvents } from './ui';
+import { keepIn } from '../ui/popup';
 
 /** More than this many lines and a filter box shows. */
 export const FILTER_FROM = 10;
@@ -76,7 +77,7 @@ export class PathMenu {
     // Under the › it came from, kept inside the space.
     const base = this.parent.getBoundingClientRect(), a = anchor.getBoundingClientRect();
     menu.style.top = `${Math.round(a.bottom - base.top)}px`;
-    menu.style.left = `${Math.max(0, Math.min(Math.round(a.left - base.left), Math.round(base.width - menu.offsetWidth - 4)))}px`;
+    menu.style.left = `${keepIn(Math.round(a.left - base.left), menu.offsetWidth, Math.round(base.width), 0, 4)}px`;
     // A press outside closes it (the press itself still does what it does).
     const outside = (e: Event): void => { if (!menu.contains(e.target as Node) && !anchor.contains(e.target as Node)) this.close(); };
     // Esc closes it wherever the focus is (Tab can leave the list); the map does not hear that Esc.

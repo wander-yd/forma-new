@@ -8,6 +8,7 @@ import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
 import { loneAddress } from '../linktitle';
+import { onlyPictures, pictureFiles, placePictures } from '../note/pastedpictures';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
@@ -15,6 +16,7 @@ import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoption
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 import { pill } from './ui';
 import { isPage } from '../page';
+import { keepIn, sideFor } from '../ui/popup';
 
 export class PasteTool {
   /** Set while this module's own paste runs, so that edit does not hide the chip it is about to show. */
@@ -33,7 +35,7 @@ export class PasteTool {
       switch (c.do) {
         case 'paste':
           if (c.fromBlank) host.blankTapAt = null;
-          void this.paste();
+          void this.paste(false, undefined, c.copied);
           break;
         case 'paste-separate': void this.pasteSeparateNotes(); break;
         case 'paste-as': void this.repaste(c.mode); break;
@@ -82,7 +84,7 @@ export class PasteTool {
     await this.paste(true);
   }
 
-  private async paste(split = false, mode?: TextPasteMode): Promise<void> {
+  private async paste(split = false, mode?: TextPasteMode, copied?: { text: string; html: string }): Promise<void> {
     const h = this.host;
     if (!h.view.doc) return;
     // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
@@ -92,7 +94,23 @@ export class PasteTool {
     const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
-    const read = await h.view.clipboard.read();
+    let read = await h.view.clipboard.read(copied);
+    if (read.pictures && h.pastePictures) {
+      // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
+      if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
+      const before = h.view.doc;
+      const lines = await h.pastePictures(pictureFiles(read.pictures));
+      if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+      const text = placePictures(read.text!, lines);
+      // Nodes take the plain text, which has no pictures: their lines follow it (each a picture Node).
+      const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines].join('\n');
+      read = { ...read, text, plain };
+      // Typing that began while they saved: into that note at its caret, else what was typed is kept first (as for files).
+      if (h.view.typing) {
+        if (id !== null && h.view.insertInEditor(id, text)) return;
+        h.view.send({ do: 'done-editing' });
+      }
+    }
     // No text: maybe a picture on the clipboard (a screenshot), which becomes an attachment.
     if ((!read.text || read.text.trim() === '') && await h.pasteFiles?.()) return;
     const doc = h.view.doc;
@@ -183,8 +201,7 @@ export class PasteTool {
     if (!b) { this.hideChip(); return; }
     c.el.style.left = `${chipLeft(h.tx + (b.x + b.w) * h.scale, h.svg.getBoundingClientRect().width)}px`;
     // Under the note's corner, but never off the bottom of the view.
-    const room = h.svg.getBoundingClientRect().height - 80;
-    c.el.style.top = `${Math.max(8, Math.min(h.ty + (b.y + b.h) * h.scale + 6, room))}px`;
+    c.el.style.top = `${keepIn(h.ty + (b.y + b.h) * h.scale + 6, 0, h.svg.getBoundingClientRect().height, 8, 80)}px`;
     this.placePanel();
   }
 
@@ -195,9 +212,9 @@ export class PasteTool {
     const view = this.host.contentEl.getBoundingClientRect();
     const chip = c.el.getBoundingClientRect();
     const p = c.panel.getBoundingClientRect();
-    const left = Math.max(8, Math.min(chip.left - view.left, view.width - p.width - 8));
-    const below = chip.bottom - view.top + 4;
-    const top = below + p.height > view.height - 8 ? Math.max(8, chip.top - view.top - p.height - 4) : below;
+    const left = keepIn(chip.left - view.left, p.width, view.width, 8);
+    const side = sideFor('below', p.height + 4 + 8, { above: chip.top - view.top, below: view.bottom - chip.bottom }, 'always');
+    const top = side === 'below' ? chip.bottom - view.top + 4 : Math.max(8, chip.top - view.top - p.height - 4);
     c.panel.style.left = `${left}px`;
     c.panel.style.top = `${top}px`;
   }

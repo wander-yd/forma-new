@@ -2,6 +2,7 @@
 // button. Pure helpers with no view state.
 
 import type { IconFn } from '../core/platform';
+import { BACK_TO_TOP, RECENTRE } from '../menuitems';
 
 /**
  * Is the space worked with a finger? A phone or tablet, or a computer whose main pointer is a finger (a 2-in-1, a touch
@@ -46,9 +47,9 @@ export function recentreLook(b: HTMLElement, page: boolean, setIcon: IconFn): vo
   const want = page ? 'top' : 'centre';
   if (b.dataset.fnLook === want) return;
   b.dataset.fnLook = want;
-  const label = page ? 'Back to top' : 'Recentre';
+  const { title: label, icon } = page ? BACK_TO_TOP : RECENTRE;
   b.replaceChildren();
-  setIcon(b, page ? 'arrow-up-to-line' : 'locate-fixed');
+  setIcon(b, icon!);
   b.setAttribute('aria-label', label);
   if (b.title) b.title = label;
 }

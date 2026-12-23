@@ -5,7 +5,7 @@ import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
 import { displayOf } from '../board/display';
 import { type Box, hasNote } from '../layout';
 import { selectAll, selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
-import type { MenuEntry } from '../viewhost';
+import type { MenuEntry, MenuItem } from '../viewhost';
 import type { ContextItem } from './host';
 import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
@@ -15,25 +15,21 @@ import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
-import { ADD_LINK, CUT, COPY, COPY_LINK, COPY_OUTLINE, DUPLICATE, DELETE, laneItem, noteConversions, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { laneItem, noteConversions, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
-
-/** A door leads to the file picked instead (its file was lost, or another one is meant). */
-const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
-/** A branch to a file of its own, the Node staying as a door (map-levels.md, LV3), and back. */
-const MOVE_OUT = (id: string): MenuEntry => ({ title: 'Move to its own file', icon: 'split', cmd: { do: 'door', act: 'out', id } });
-const BRING_BACK = (id: string): MenuEntry => ({ title: 'Bring back into this map', icon: 'map', cmd: { do: 'door', act: 'back', id } });
-
-const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
+import {
+  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
+  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  mindMapItem, moveOutItem, multiSelectItem, openDoorItem, removeDoorItem,
+} from '../menuitems';
 
 /**
  * A page's title (docs/design/page-space.md) is no Node: it is renamed and linked to, nothing else (no Cut, no branches,
- * no marks). Rename types in it, as Edit does on a Node.
+ * no marks).
  */
-const RENAME: MenuEntry = { title: 'Rename', icon: 'pencil', cmd: { do: 'edit' } };
 const pageTitleMenu = (): MenuEntry[] => [RENAME, COPY_LINK];
 const onPageTitle = (root: RawTopic, ids: readonly string[]): boolean => ids.length === 1 && ids[0] === root.id && isPage(root);
 
@@ -66,6 +62,11 @@ function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuE
   return m;
 }
 
+/** The menu item [e] as a button of the top bar; [label]: other words than the menu's. */
+function button(id: ContextItem['id'], group: ContextItem['group'], e: MenuItem, label = e.title): ContextItem {
+  return { id, group, label, icon: e.icon!, cmd: e.cmd };
+}
+
 /**
  * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
@@ -76,11 +77,11 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
-      { id: 'paste', group: 'new', label: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
+      button('paste', 'new', PASTE),
     ];
   }
   if (selectedIds.some(sprintBox)) return [];
-  if (onPageTitle(root, selectedIds)) return [{ id: 'edit', group: 'add', label: 'Rename', icon: 'pencil', cmd: { do: 'edit' } }];
+  if (onPageTitle(root, selectedIds)) return [button('edit', 'add', RENAME)];
   const one = selectedIds.length === 1 ? selectedIds[0] : null;
   const t = one ? findTopic(root, one) : null;
   const box = one ? boxes.find((b) => b.id === one) : undefined;
@@ -88,25 +89,23 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   const out: ContextItem[] = [];
   if (one) {
     if (!freeFile(one)) {
-      out.push(
-        { id: 'sibling', group: 'add', label: 'Sibling', icon: 'plus', cmd: { do: 'add-sibling' } },
-        { id: 'child', group: 'add', label: 'Child', icon: 'corner-down-right', cmd: { do: 'add-child' } },
-      );
+      // Shorter words than the menu's: the bar has little room.
+      out.push(button('sibling', 'add', ADD_SIBLING, 'Sibling'), button('child', 'add', ADD_CHILD, 'Child'));
     }
-    out.push({ id: 'edit', group: 'add', label: 'Edit', icon: 'pencil', cmd: { do: 'edit' } });
+    out.push(button('edit', 'add', EDIT));
   }
   const st = statusMenu(root, selectedIds);
-  if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: 'Status', icon: 'circle-dot', entries: st.sub });
+  if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: st.title, icon: STATUS_HEAD.icon, entries: st.sub });
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
-  if (pr && pr !== '-' && 'sub' in pr) out.push({ id: 'priority', group: 'mark', label: 'Priority', icon: 'flag', entries: pr.sub });
-  if (tagsItem(root, selectedIds)) out.push({ id: 'tags', group: 'mark', label: 'Tags', icon: 'tag', cmd: { do: 'tags' } });
+  if (pr && pr !== '-' && 'sub' in pr) out.push({ id: 'priority', group: 'mark', label: pr.title, icon: PRIORITY_HEAD.icon, entries: pr.sub });
+  if (tagsItem(root, selectedIds)) out.push(button('tags', 'mark', TAGS, 'Tags'));
   // Fold, one branch alone, fold to a level: for one Node at a time (a board is drawn as a whole, it has no levels).
   if (one && t && !box?.panel) {
     const entries = [...(!isRoot && hasChildren(t) ? [foldItem(t)] : []), ...branchItems(root, t, focused)];
-    if (entries.length) out.push({ id: 'branch', group: 'branch', label: 'Branch', icon: 'list-tree', entries });
+    if (entries.length) out.push({ id: 'branch', group: 'branch', label: BRANCH_HEAD.title, icon: BRANCH_HEAD.icon, entries });
   }
   // The whole right-click menu, for what is drawn on the map (a card of a board is not: its own menu opens on the card).
-  if (selectedIds.some((id) => boxes.some((b) => b.id === id))) out.push({ id: 'more', group: 'more', label: 'More', icon: 'more-horizontal' });
+  if (selectedIds.some((id) => boxes.some((b) => b.id === id))) out.push({ id: 'more', group: 'more', label: MORE_HEAD.title, icon: MORE_HEAD.icon });
   return out;
 }
 
@@ -128,20 +127,19 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // More. Empty groups leave no separator.
   // First, what is about the very thing under the pointer: a door's file, a picture inside a Node.
   const first: MenuEntry[] = [];
-  if (one && !box.panel && doorOf(t)) first.push({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: box.id } });
+  if (one && !box.panel && doorOf(t)) first.push(openDoorItem(box.id));
   if (picture && one) first.push(picture);
   // Edit, Add child, Add sibling: for one Node. A board takes none of them (its keys are swallowed); a note box only Edit
   // (Tab and Enter on it still make a Node of it, but the menu does not advertise that).
   const add: MenuEntry[] = [];
   if (one && !box.panel) {
-    add.push(keyed({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, 'Space'));
-    if (!box.noteLines) add.push(keyed({ title: 'Add child', icon: 'corner-down-right', cmd: { do: 'add-child' } }, 'Tab'), keyed({ title: 'Add sibling', icon: 'plus', cmd: { do: 'add-sibling' } }, 'Enter'));
+    add.push(keyed(EDIT));
+    if (!box.noteLines) add.push(keyed(ADD_CHILD), keyed(ADD_SIBLING));
   }
   const clip: MenuEntry[] = [];
-  if (!isRoot) clip.push(keyed(CUT, 'Mod+X'));
-  clip.push(keyed(COPY, 'Mod+C'));
-  clip.push(keyed({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } }, 'Mod+V'));
-  if (!isRoot) clip.push(keyed(DUPLICATE, 'Mod+D'), keyed(DELETE, 'Del'));
+  if (!isRoot) clip.push(keyed(CUT));
+  clip.push(keyed(COPY), keyed(PASTE));
+  if (!isRoot) clip.push(keyed(DUPLICATE), keyed(DELETE));
   const st = statusMenu(root, selectedIds);
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
@@ -163,16 +161,15 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
   const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
   // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits on the menu itself).
-  const branch = [...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []), ...levels];
-  const selectOrBranch: MenuEntry = branch.length ? { title: 'Branch', icon: 'list-tree', sub: [...branch, '-', selectItem] } : selectItem;
+  const branch = [...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t))] : []), ...levels];
+  const selectOrBranch: MenuEntry = branch.length ? { ...BRANCH_HEAD, sub: [...branch, '-', selectItem] } : selectItem;
   // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
   // that is open can always be closed. A Note Box becomes one board too (Kanban 6b): its text read as a tree.
   const into: MenuEntry[] = [];
   if (one && box.noteLines && canTurnIntoBoard(root, box.id)) {
-    into.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: box.id } });
+    into.push(kanbanItem(box.id));
   } else if (one && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
-    into.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
-      cmd: { do: 'toggle-kanban', id: box.id } });
+    into.push(box.panel ? mindMapItem(box.id) : kanbanItem(box.id));
   }
   // A board that came from a note can read the note's text by line (Kanban 6c): the headings stay lanes, every other line a card.
   if (one && box.panel && box.floating && canSplitBoard(root, box.id)) {
@@ -186,10 +183,10 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (linked && one) rest.push(linked);
   // A Node that stands for another Forma file (map-levels.md, LV2), or stops doing so.
   if (one && t && !box.panel && !box.noteLines) {
-    if (doorOf(t)) rest.push(BRING_BACK(box.id), FIND_FILE(box.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
+    if (doorOf(t)) rest.push(bringBackItem(box.id), findFileItem(box.id), removeDoorItem(box.id));
     else {
-      if (canMoveOut(root, box.id)) rest.push(MOVE_OUT(box.id));
-      if (canBeDoor(root, box.id)) rest.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: box.id } });
+      if (canMoveOut(root, box.id)) rest.push(moveOutItem(box.id));
+      if (canBeDoor(root, box.id)) rest.push(makeDoorItem(box.id));
     }
   }
   return joined(
@@ -199,7 +196,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Move it, copy it elsewhere, or give it another form.
     [COPY_OUTLINE, !isRoot && MOVE_TO, into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
     [...pins, ref],
-    [selectOrBranch, { title: 'More', icon: 'more-horizontal', sub: joined(add, clip, [st, pr, tags], rest) }],
+    [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
 }
 
@@ -211,11 +208,6 @@ function joined(...groups: (MenuEntry | false | null)[][]): MenuEntry[] {
     if (items.length) m.push(...(m.length ? ['-' as const] : []), ...items);
   }
   return m;
-}
-
-/** [e] with the key that does the same shown at the right of its row (a submenu has none). */
-function keyed(e: MenuEntry, hint: string): MenuEntry {
-  return e !== '-' && 'cmd' in e ? { ...e, hint } : e;
 }
 
 /**
@@ -238,12 +230,12 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const pins = sprintItems(root, selectedIds, sprints);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
   if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, ref, lane, tags], pins, [linkedHere]);
-  const keys: MenuEntry[] = one && !picture ? [{ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, { title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } }] : [];
+  const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
     [link, linkedHere, move],
     [...pins, ref, lane],
-    [{ title: 'More', icon: 'more-horizontal', sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
+    [{ ...MORE_HEAD, sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
   );
 }
 
@@ -260,11 +252,10 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
   }
   return [
     ...(here.length ? [...here, '-' as const] : []),
-    { title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
+    PASTE,
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
     '-',
-    // A page has no centre: the same move goes to its title at the top left (docs/design/page-space.md).
-    page ? { title: 'Back to top', icon: 'arrow-up-to-line', cmd: { do: 'recentre' } } : { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
+    page ? BACK_TO_TOP : RECENTRE,
     ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]
       : turn === 'map' ? [{ title: TURN_BACK_LABEL, icon: 'network', cmd: { do: 'turn', to: 'map' } } as MenuEntry] : []),
   ];
@@ -279,7 +270,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   const m: MenuEntry[] = [...showNote(root, t)];
   const door = doorOf(t) !== null;
   // A door (map-levels.md, LV2): what it is for comes first.
-  if (door) m.unshift({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: t.id } });
+  if (door) m.unshift(openDoorItem(t.id));
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
@@ -292,19 +283,19 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (tags) m.push(tags);
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
   if (!multiMode && !box?.panel) m.push(...branchItems(root, t, focused));
-  m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
-  if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
-  else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
+  m.push(multiSelectItem(multiMode));
+  if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
+  else if (box?.panel && !box.noteLines) m.push(mindMapItem(t.id));
   m.push(...noteItems(root, t.id, !multiMode && takesLink(root, t, box)));
-  if (goesInNote(t, detachedOf(root).includes(t))) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
+  if (goesInNote(t, detachedOf(root).includes(t))) m.push(intoNoteItem(t.id));
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   if (linked) m.push(linked);
   if (!multiMode && !box?.panel && !box?.noteLines) {
-    if (door) m.push(BRING_BACK(t.id), FIND_FILE(t.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: t.id } });
+    if (door) m.push(bringBackItem(t.id), findFileItem(t.id), removeDoorItem(t.id));
     else {
-      if (canMoveOut(root, t.id)) m.push(MOVE_OUT(t.id));
-      if (canBeDoor(root, t.id)) m.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: t.id } });
+      if (canMoveOut(root, t.id)) m.push(moveOutItem(t.id));
+      if (canBeDoor(root, t.id)) m.push(makeDoorItem(t.id));
     }
   }
   return m;

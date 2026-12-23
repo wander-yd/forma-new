@@ -5,7 +5,11 @@
 // above the keyboard while typing. Buttons send commands on the bus; update() shows, hides and places it all.
 
 import { placeMenu } from '../menu';
-import type { Command } from '../viewhost';
+import { keepIn } from '../ui/popup';
+import type { Command, MenuItem } from '../viewhost';
+import {
+  ADD_CHILD, ADD_SIBLING, COPY, CUT, DELETE, EDIT, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON,
+} from '../menuitems';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
 import { isPage } from '../page';
@@ -51,8 +55,8 @@ export class Toolbar {
 
     // Top left: undo / redo.
     this.undoBox = pill(el, { left: '8px', top: '8px', background: 'transparent', boxShadow: 'none', padding: '0' });
-    this.undoBtn = button('undo-2', 'Undo (Ctrl+Z)', { do: 'undo' });
-    this.redoBtn = button('redo-2', 'Redo (Ctrl+Shift+Z)', { do: 'redo' });
+    this.undoBtn = button(UNDO_BUTTON.icon, UNDO_BUTTON.label, { do: 'undo' });
+    this.redoBtn = button(REDO_BUTTON.icon, REDO_BUTTON.label, { do: 'redo' });
     for (const b of [this.undoBtn, this.redoBtn]) {
       b.style.width = '36px';
       b.style.height = '36px';
@@ -67,11 +71,11 @@ export class Toolbar {
 
     // Top right: search (Ctrl+F on a keyboard).
     this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
-    const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
+    const find = iconButton(host.platform.icon, SEARCH_BUTTON.icon, SEARCH_BUTTON.label, () => { send({ do: 'search' })(); this.update(); }, false);
     find.style.width = '44px';
     find.dataset.fnSearch = '1';
     // Recentre: back to the central Node and its first branches, whole (also in the right-click menu and as a command).
-    const centre = iconButton(host.platform.icon, 'locate-fixed', 'Recentre', () => { send({ do: 'recentre' })(); this.update(); }, false);
+    const centre = iconButton(host.platform.icon, RECENTRE.icon!, RECENTRE.title, () => { send(RECENTRE.cmd)(); this.update(); }, false);
     centre.style.width = '44px';
     centre.dataset.fnRecentre = '1';
     this.centreBtn = centre;
@@ -87,8 +91,8 @@ export class Toolbar {
     // Bottom: add sibling / add child. On phones the view runs under
     // Obsidian's own nav bar, so lift the bar above it.
     this.bottomBar = pill(el, { bottom: host.liftBottom, padding: '6px 14px' });
-    this.siblingBtn = button('plus', 'Add sibling (Enter)', { do: 'add-sibling' });
-    this.childBtn = button('corner-down-right', 'Add child (Tab)', { do: 'add-child' });
+    this.siblingBtn = button(ADD_SIBLING.icon!, `${ADD_SIBLING.title} (Enter)`, ADD_SIBLING.cmd);
+    this.childBtn = button(ADD_CHILD.icon!, `${ADD_CHILD.title} (Tab)`, ADD_CHILD.cmd);
     this.bottomBar.append(this.siblingBtn, this.childBtn);
 
     // Dark menu above the selected topic.
@@ -109,14 +113,15 @@ export class Toolbar {
       });
       return b;
     };
-    this.menuCut = textButton('Cut', () => ({ do: 'cut' }));
-    this.menuDelete = textButton('Delete', () => ({ do: 'delete' }));
-    this.menuEdit = textButton('Edit', () => ({ do: 'edit' }));
+    const itemButton = (i: MenuItem): HTMLButtonElement => textButton(i.title, () => i.cmd);
+    this.menuCut = itemButton(CUT);
+    this.menuDelete = itemButton(DELETE);
+    this.menuEdit = itemButton(EDIT);
     this.menu.append(
       this.menuEdit,
       this.menuCut,
-      textButton('Copy', () => ({ do: 'copy' })),
-      textButton('Paste', () => ({ do: 'paste' })),
+      itemButton(COPY),
+      itemButton(PASTE),
       this.menuDelete,
       textButton('⋮', (event) => ({ do: 'more', event })),
     );
@@ -125,7 +130,7 @@ export class Toolbar {
       whiteSpace: 'nowrap', display: 'none',
     });
     this.sprintBtn = textButton('Sprint', () => ({ do: 'sprint-show' }));
-    this.blankMenu.append(textButton('Paste', () => ({ do: 'paste', fromBlank: true })), this.sprintBtn);
+    this.blankMenu.append(textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), this.sprintBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {
@@ -133,12 +138,12 @@ export class Toolbar {
       bottom: host.liftBottom, left: '50%', transform: 'translateX(-50%)',
     });
     this.selBar.setAttribute('aria-label', 'Multi-select bar');
-    this.selCut = textButton('Cut', () => ({ do: 'cut' }));
-    this.selDelete = textButton('Delete', () => ({ do: 'delete' }));
+    this.selCut = itemButton(CUT);
+    this.selDelete = itemButton(DELETE);
     this.selBar.append(
       this.selCut,
-      textButton('Copy', () => ({ do: 'copy' })),
-      textButton('Paste', () => ({ do: 'paste' })),
+      itemButton(COPY),
+      itemButton(PASTE),
       this.selDelete,
       textButton('⋮', (event) => ({ do: 'more', event })),
       textButton('Done', () => ({ do: 'multi-select' })),
@@ -175,8 +180,8 @@ export class Toolbar {
     );
     this.typingBar.append(
       group(
-        button('plus', 'Add sibling (Enter)', { do: 'add-from-editor', child: false }),
-        button('corner-down-right', 'Add child (Tab)', { do: 'add-from-editor', child: true }),
+        button(ADD_SIBLING.icon!, `${ADD_SIBLING.title} (Enter)`, { do: 'add-from-editor', child: false }),
+        button(ADD_CHILD.icon!, `${ADD_CHILD.title} (Tab)`, { do: 'add-from-editor', child: true }),
       ),
       this.marksGroup,
       group(button('check', 'Done', { do: 'done-editing' })),
@@ -250,7 +255,7 @@ export class Toolbar {
       const W = el.clientWidth;
       const mw = this.blankMenu.offsetWidth;
       this.blankMenu.style.transform = 'none';
-      this.blankMenu.style.left = `${Math.min(Math.max(8, blank.x - mw / 2), Math.max(8, W - 8 - mw))}px`;
+      this.blankMenu.style.left = `${keepIn(blank.x - mw / 2, mw, W, 8)}px`;
       this.blankMenu.style.top = `${Math.max(56, blank.y - 12 - this.blankMenu.offsetHeight)}px`;
     }
     // Desktop Xmind has no selection toolbar (right-click instead). Nor for a Node that is off the screen (a tap on a card of
@@ -261,7 +266,7 @@ export class Toolbar {
     this.menu.style.display = show ? 'flex' : 'none';
     if (box && show) {
       for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';
-      this.menuEdit.textContent = box.noteLines ? 'Open' : box.page ? 'Rename' : 'Edit';
+      this.menuEdit.textContent = box.noteLines ? 'Open' : box.page ? RENAME.title : EDIT.title;
       // Xmind's placement (menu.ts).
       const W = el.clientWidth, H = el.clientHeight;
       const r = { x: h.tx + box.x * h.scale, y: h.ty + box.y * h.scale, w: box.w * h.scale, h: box.h * h.scale };

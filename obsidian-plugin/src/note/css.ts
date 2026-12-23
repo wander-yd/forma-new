@@ -54,6 +54,8 @@ export const NOTE_CSS = `
 .fn-player .fn-pclose { position: absolute; top: 4px; right: 4px; z-index: 1; width: 36px; height: 36px; padding: 0; line-height: 1; border: none; border-radius: 18px; background: rgba(0, 0, 0, 0.55); color: #fff; box-shadow: none; cursor: pointer; }
 .fn-player.fn-audio .fn-pclose { position: static; flex: none; width: 44px; height: 44px; border-radius: 0; background: transparent; color: var(--forma-text-normal, #222222); }
 .fn-player .fn-perr { flex: 1 1 auto; padding: 0 36px 0 8px; color: var(--forma-text-muted, #5f6068); font-size: 13px; }
+.fn-player.fn-inplace { border: none; border-radius: 0; box-shadow: none; background: #000; gap: 0; }
+.fn-player.fn-inplace .fn-perr { padding: 0 8px; color: #dddddd; }
 .fn-central-table .fn-note { background: var(--forma-background-primary, #ffffff); }
 .fn-note .fn-table { border-collapse: collapse; tab-size: 4; }
 .fn-note .fn-table.fn-sized { table-layout: fixed; }
