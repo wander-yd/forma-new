@@ -7,6 +7,8 @@
 
 import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { plainTitle } from './note/words';
+import { inlineText, readInline } from './note/markdown';
+import { fileWords } from './store/rootname';
 import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { DEFAULT_ROOT } from './store/filename';
@@ -43,6 +45,8 @@ export interface DoorPeek {
   id: string;
   /** The file's title: its central Node's words ('' for an untitled one: the file's name stands in, see doorTitle). */
   title: string;
+  /** [title] as it was worked out before note/words.ts, when that differs: what an older door may have seen. */
+  was?: string;
   /** The first level: the central Node's branches, then what floats on the space; each with its own first level. */
   items: { title: string; kids: string[] }[];
 }
@@ -50,6 +54,11 @@ export interface DoorPeek {
 /** The first line of a title as plain words: no marks, no link syntax ("**Grant**" is "Grant"). */
 export function plainLine(title: string): string {
   return plainTitle(title).split('\n')[0].trim();
+}
+
+/** The first line of a title as a new file is named from it (and as doors saw it before): see store/rootname.ts. */
+export function fileLine(title: string): string {
+  return inlineText(readInline(fileWords(title).split('\n')[0])).trim();
 }
 
 /** The words a Node or a note box shows in a list ('' for none). */
@@ -65,7 +74,9 @@ export function peekOf(root: RawTopic): DoorPeek {
   });
   const items = [...attached(root).map((t) => item(t, false)), ...detachedOf(root).map((t) => item(t, true))].filter((i) => i.title !== '' || i.kids.length > 0);
   const own = plainLine(root.title ?? '');
-  return { id: root.id, title: own === DEFAULT_ROOT ? '' : own, items };
+  const title = own === DEFAULT_ROOT ? '' : own;
+  const was = fileLine(root.title ?? '');
+  return { id: root.id, title, ...(title !== '' && was !== title ? { was } : {}), items };
 }
 
 /** The name of a vault path without its folder and extension ("Areas/RA.forma" is "RA"). */
@@ -109,9 +120,11 @@ export function lookOf(path: string, peek: DoorPeek | null | undefined): DoorLoo
  * The new title of door [t] when the file it leads to is called [now]: the file's title when it changed since the door
  * last took it (a title typed on the door stays until then); null when nothing is to change.
  */
-export function followedTitle(t: RawTopic, now: string): string | null {
+export function followedTitle(t: RawTopic, now: string, was?: string): string | null {
   const d = doorOf(t);
   if (!d || now === '' || d.seen === now) return null;
+  // Seen as the words were worked out before: the file did not change. A title that was the file's gets the new words.
+  if (was !== undefined && d.seen === was) return t.title === was ? now : '';
   return plainLine(t.title ?? '') === now ? '' : now;
 }
 
@@ -119,8 +132,8 @@ export function followedTitle(t: RawTopic, now: string): string | null {
  * Takes the file's title [now] into door [t] (see followedTitle): returns true when the door changed. A door whose title
  * already says it only remembers that it saw it ('' from followedTitle).
  */
-export function followTitle(t: RawTopic, now: string): boolean {
-  const next = followedTitle(t, now);
+export function followTitle(t: RawTopic, now: string, was?: string): boolean {
+  const next = followedTitle(t, now, was);
   const d = doorOf(t);
   if (next === null || !d) return false;
   if (next !== '') t.title = next;

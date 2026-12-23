@@ -35,6 +35,13 @@ assert.equal(plainTitle('`![[pic.png]]`'), '![[pic.png]]');
 // A table title: its rows, no delimiter row, cell markers and <br> gone.
 assert.equal(plainTitle('| <!--bg:yellow-->**Day** | a<br>b |\n| --- | :-: |\n| 1 | x \\| y |'), 'Day | a b\n1 | x | y');
 
+// A "!" that is words stays; a web picture with no words of its own leaves none.
+assert.equal(plainTitle('[Stop!**now**](http://a)'), 'Stop!now');
+assert.equal(plainTitle('a ![](http://x/a.png) b'), 'a b');
+assert.equal(plainTitle('see ![map](http://x/a.png)'), 'see map');
+// Only the line under a table's header is no row.
+assert.equal(plainTitle('| a | b |\n| - | - |\n| - | - |\n| 1 | 2 |'), 'a | b\n- | -\n1 | 2');
+
 // A note's text: list numbers and bullets stay, the symbols go.
 assert.equal(plainNote('# **Head**\n- a ![[p.png|30]] b\n1. [ ] *c*'), 'Head\n- a b\n1. [ ] c');
 assert.equal(plainNote('| <!--bg:green-->**a** | b |\n| - | - |'), 'a\tb');
@@ -61,5 +68,14 @@ assert.equal(nested.backlog[1].parent, 'Life', 'the Node a subtask card sits und
 const sheet = { id: 's1', rootTopic: root, formaSprints: [{ id: 's', name: 'S', start: '2026-12-21', end: '2026-12-27' }] } as unknown as RawSheet;
 assert.equal(sprintColumns(sheet, 's').backlog[0]?.path, 'Life › Health', 'Sprint card path');
 assert.equal(sprintRows(sheet, 's')[0]?.title, 'Life', 'Sprint row name');
+
+// One line where one line is shown, and the search still finds a picture's file name written among words.
+const broken: RawTopic = { id: 'b', title: 'Call<br>Sam', formaTask: { sprint: 's' } };
+const withBreak = { ...sheet, rootTopic: { id: 'r', title: 'Root', children: { attached: [{ id: 'a', title: 'x<br>y', children: { attached: [broken] } }] } } } as unknown as RawSheet;
+assert.equal(sprintColumns(withBreak, 's').backlog[0]?.title, 'Call Sam');
+assert.equal(sprintColumns(withBreak, 's').backlog[0]?.path, 'x y');
+const receipt = entriesIn({ id: 'k', title: 'receipt ![[taxi-2026.png]]' })[0];
+assert.equal(receipt.title, 'receipt');
+assert.ok(receipt.text.includes('taxi-2026.png'), 'search finds the picture by its name');
 
 console.log('words ok');

@@ -4,7 +4,7 @@
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isNoteBox, noteOf, noteText } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
-import { plainNote, plainTitle } from '../note/words';
+import { pictureNames, plainNote, plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
 import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
@@ -52,7 +52,10 @@ export function entriesAt(root: RawTopic): EntryAt[] {
   const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean, depth: number): void => {
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
-    const text = note ? plainNote(noteText(t)) : plainNote(noteOf(t));
+    let text = note ? plainNote(noteText(t)) : plainNote(noteOf(t));
+    // Pictures among words are not shown, but their names are still found.
+    const unseen = pictureNames(note ? noteText(t) : `${t.title ?? ''}\n${noteOf(t)}`).filter((n) => !text.includes(n) && !words.includes(n) && !(note && linkTitle(t).includes(n)));
+    if (unseen.length) text = [text, ...unseen].filter((l) => l !== '').join('\n');
     const tags = tagsOf(t);
     const name = note ? linkTitle(t) : words;
     // A Node with tags but no title and no note is named by its tags ("#a #b"): that is what a row shows for it. It adds nothing to the trail below.

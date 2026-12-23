@@ -5,7 +5,7 @@
 
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
 import { isNoteAt, noteOf, noteText } from '../note';
-import { plainTitle } from '../note/words';
+import { plainOneLine } from '../note/words';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
 import { type Priority, priorityOf } from '../board/priority';
@@ -102,7 +102,7 @@ function foldedCards(root: RawTopic, v: Visit, id: string, areas: readonly RawTo
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
   return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
     const subs = subsOf(root, c);
-    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
+    return { id: c.id, title: plainOneLine(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
   });
 }
 
@@ -112,8 +112,8 @@ const cardOf = (root: RawTopic, v: Visit, withSubs = false, areas: readonly RawT
   const t = v.topic;
   return {
     topic: t,
-    title: plainTitle(noteText(t).split('\n')[0]) || 'Untitled',
-    path: v.above.map((a) => plainTitle(a.title ?? '') || 'Untitled').join(' › '),
+    title: plainOneLine(noteText(t).split('\n')[0]) || 'Untitled',
+    path: v.above.map((a) => plainOneLine(a.title ?? '') || 'Untitled').join(' › '),
     area: area ? areas.indexOf(area) : -1,
     areaId: area && areas.includes(area) ? area.id : null,
     priority: priorityOf(t),
@@ -277,7 +277,7 @@ export function sprintRows(sheet: RawSheet, id: string): SprintRow[] {
     let row = rows.get(card.areaId);
     if (!row) {
       const area = card.areaId ? areas.find((a) => a.id === card.areaId) : undefined;
-      row = { areaId: card.areaId, title: area ? plainTitle(area.title ?? '') || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
+      row = { areaId: card.areaId, title: area ? plainOneLine(area.title ?? '') || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
       rows.set(card.areaId, row);
     }
     row.columns[card.status].push(card);
@@ -323,7 +323,7 @@ export function sprintBoxRows(sheet: RawSheet, id: string, laneIds: readonly str
       let row = areas.get(card.areaId);
       if (!row) {
         const area = card.areaId ? areaList.find((a) => a.id === card.areaId) : undefined;
-        row = { key: card.areaId ?? '~floating', title: area ? plainTitle(area.title ?? '') || 'Untitled' : 'Other', areaId: card.areaId, area: card.area, columns: { backlog: [], wip: [], done: [] } };
+        row = { key: card.areaId ?? '~floating', title: area ? plainOneLine(area.title ?? '') || 'Untitled' : 'Other', areaId: card.areaId, area: card.area, columns: { backlog: [], wip: [], done: [] } };
         areas.set(card.areaId, row);
       }
       row.columns[card.status].push(card);
@@ -348,7 +348,7 @@ export const NO_FILTER: CandidateFilter = { priorities: [], area: null, notDone:
 
 /** The main branches (Reference left out), for the area picker. */
 export function areaChoices(sheet: RawSheet): { id: string; title: string }[] {
-  return areasOf(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: plainTitle(a.title ?? '') || 'Untitled' }));
+  return areasOf(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: plainOneLine(a.title ?? '') || 'Untitled' }));
 }
 
 /** [filter] with priority [p] turned on or off. */

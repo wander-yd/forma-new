@@ -26,7 +26,7 @@ function say(runs: Run[]): { words: string; pictures: string[] } {
     if (r.marks?.includes('code')) { out += text; return; }
     if (wikiOf(r.href) === text) text = text.replace(/^.*#\^?/, ''); // a link with no words of its own
     const next = runs[i + 1]?.href;
-    if (next !== undefined && wikiOf(next) === null && text.endsWith('!')) text = text.slice(0, -1); // ![alt](address)
+    if (next !== undefined && next !== r.href && wikiOf(next) === null && text.endsWith('!')) text = text.slice(0, -1); // ![alt](address)
     out += replaceEmbeds(text, (e) => {
       const name = e.alias ?? baseName(e.target);
       if (fileKind(e.target) === 'image') { pictures.push(name); return '\uE000\uE001'; }
@@ -48,6 +48,8 @@ export function runWords(runs: Run[]): string {
   return words || pictures.join(' ');
 }
 
+/** A web picture with no words of its own: ![](address). It leaves no run to tell it by. */
+const BARE_PICTURE = / ?!\[\]\([^()\s]*\)/g;
 const MARK_TAG = /(\\)?<\/?mark(?:\s[^<>]*)?>/gi;
 const DELIMITER = /^[\s|:-]*-[\s|:-]*$/;
 
@@ -59,21 +61,36 @@ export function plainTitle(title: string): string {
   if (!/[\\*_~=`<[|^]/.test(title)) return title.trim(); // nothing in it could be a symbol
   const pictures: string[] = [];
   const words = (s: string): string => {
-    const line = readMarks(s).rest.replace(MARK_TAG, (tag: string, escaped?: string) => (escaped ? tag : ''));
+    const line = readMarks(s).rest.replace(BARE_PICTURE, '').replace(MARK_TAG, (tag: string, escaped?: string) => (escaped ? tag : ''));
     const said = say(readInline(line));
     pictures.push(...said.pictures);
     return said.words;
   };
   const out: string[] = [];
-  let inTable = false;
+  let tableLine = 0; // the line of a table we are on, from 1 (0: not in one)
   // (a title's own line id, ^k3x9ab, is not words)
   for (const line of splitLineId(title.trim()).text.split('\n')) {
     const row = line.trimStart().startsWith('|');
-    if (row && inTable && DELIMITER.test(line)) continue;
-    inTable = row;
+    tableLine = row ? tableLine + 1 : 0;
+    if (tableLine === 2 && DELIMITER.test(line)) continue;
     out.push(row ? rowCells(line.trim()).map((c) => words(c).replace(/\n/g, ' ')).join(' | ') : words(line));
   }
   return out.filter((l) => l !== '').join('\n').trim() || pictures.join(' ');
+}
+
+/** A title where one line is shown (a path step, a card's name): a <br> reads as a space. */
+export function plainOneLine(title: string): string {
+  return plainTitle(title).replace(/\n/g, ' ');
+}
+
+/** The names of the pictures written in [text]: they are no words to read, but a search still finds them. */
+export function pictureNames(text: string): string[] {
+  const names: string[] = [];
+  replaceEmbeds(text, (e) => {
+    if (fileKind(e.target) === 'image') names.push(e.alias ?? baseName(e.target));
+    return '';
+  });
+  return names;
 }
 
 /** A note's text as words, a line a block: list numbers and bullets stay, table cells are split by tabs. */
