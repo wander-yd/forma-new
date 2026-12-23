@@ -9,7 +9,7 @@ import { insertAt, preserveSourceOrder, writeCard } from './cards';
 import { DIRECT, cardTakesSubtask, changeLevel, pinLaneColours, rowsOf, takeStatus, wouldBeLane } from './level';
 import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 
@@ -223,7 +223,7 @@ export function canDropIntoBoard(
  */
 function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false): boolean {
   const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
-  return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isSprintBox(t)
+  return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isViewBox(t)
     && (!hasFileKey(t) || childPicture(t) !== null) && (reference || !isReference(t)) && !taskOf(t).hidden
     && !attached(t).some(holdsBoard);
 }
@@ -370,7 +370,7 @@ export function canDropPicturesOnCard(root: RawTopic, scopeId: string, ids: stri
   const scope = findTopic(root, scopeId);
   const card = findTopic(root, cardId);
   if (!scope || !card || card === scope || !contains(scope, cardId) || ids.length === 0) return false;
-  if (hasFileKey(card) || isSprintBox(card) || isNoteAt(root, cardId) || displayOf(card).open) return false;
+  if (hasFileKey(card) || isViewBox(card) || isNoteAt(root, cardId) || displayOf(card).open) return false;
   // Every Node from the board's Node down to the card is one the board draws.
   const shown = (t: RawTopic): boolean => {
     if (t === card) return true;

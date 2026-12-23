@@ -1,6 +1,6 @@
 # Add view：同一份任务，旁边多一个样子
 
-**状态：2026-12-23 设计已定，没有代码。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
+**状态：2026-12-23 设计已定；V1 已做好（看不到变化），V2 – V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
 图是示意图，不是最后的样子。图的源文件在 [add-view/source](add-view/source/gen.cjs)。
 
 ## 1. 一句话
@@ -85,7 +85,7 @@
 - 一个浮动 topic，挂在主图的根上：`formaView: { of: "<Node id>", as: "kanban" | "gantt" | "daywheel", width?, height?, display?: {…} }`。`display` 用 `formaKanban` 现有的那几个名字，只写和默认不同的。
 - 以后跨文件：多一个可选的 `file`。现在读到有 `file` 的就写 “This view is in another Forma space”，不猜。
 - 框的 `title` 写成 “Thesis · Kanban view”，只为了旧版本看得懂；新版本不读它。
-- 一个共用的判断 `isViewBox(t)`（Sprint 框、Daywheel 框、view 框都算），放在只计算的模块里。
+- 一个共用的判断 `isViewBox(t)`（Sprint 框、Daywheel 框、view 框都算），放在只计算的模块里。**V1 已做好**：`obsidian-plugin/src/viewbox.ts`，新的一种框只在它的 `KINDS` 里加一项。屏幕上“这个 id 现在画成框了吗”问画出来的对象（`SpaceObjects.staysOut`），新的框要实现 `staysOut`。
 - 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写。
 - Add view、改 Display、删框，都是一步 undo。
 

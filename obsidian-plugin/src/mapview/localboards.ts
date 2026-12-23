@@ -10,7 +10,7 @@ import { type RawSheet, type RawTopic, type TopicIndex, attached, detachedOf, fi
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
@@ -365,7 +365,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    */
   menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!b?.panel || !root || isSprintBox(findTopic(root, b.id))) return null;
+    if (!b?.panel || !root || isViewBox(findTopic(root, b.id))) return null;
     const card = this.cardAt(x, y);
     const lane = card ? null : this.laneAt(x, y);
     const at = card ?? lane;
@@ -1261,7 +1261,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
     if (!id) return null;
     const t = findTopic(root, id);
-    if (!t || this.active.has(id) || isNoteAt(root, id) || isSprintBox(t)) return undefined;
+    if (!t || this.active.has(id) || isNoteAt(root, id) || isViewBox(t)) return undefined;
     return id;
   }
 

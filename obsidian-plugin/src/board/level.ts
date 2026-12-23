@@ -11,7 +11,7 @@ import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } fr
 import { insertAt } from './cards';
 import { pinColours } from '../core/colours';
 import { isNoteAt } from '../note/model';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 
 /** The row of tasks directly under the scope. Every other row is named by its lane's topic id. */
@@ -98,14 +98,14 @@ export function cardTakesSubtask(root: RawTopic, scope: BoardScope, t: RawTopic,
   const onto = findTopic(root, ontoId);
   if (!scopeTopic || !onto || onto === scopeTopic || t === onto) return false;
   if (!contains(scopeTopic, ontoId) || contains(t, ontoId) || attached(onto).includes(t)) return false;
-  if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isSprintBox(onto) || displayOf(onto).open) return false;
+  if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isViewBox(onto) || displayOf(onto).open) return false;
   const up = parentOf(root, ontoId);
   if (up?.parent === scopeTopic && scope.grouping !== 'none') {
     if (isLane(onto, scope.grouping === 'all') || (isLeafTask(onto) && laneFlagOf(onto) !== false)) return false;
   }
   for (let at = up; at && at.parent !== scopeTopic; at = parentOf(root, at.parent.id)) {
     const p = at.parent;
-    if (isReference(p) || taskOf(p).hidden || hasFileKey(p) || isNoteAt(root, p.id) || isSprintBox(p) || displayOf(p).open) return false;
+    if (isReference(p) || taskOf(p).hidden || hasFileKey(p) || isNoteAt(root, p.id) || isViewBox(p) || displayOf(p).open) return false;
   }
   return true;
 }
