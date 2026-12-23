@@ -685,6 +685,26 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle(page);
     same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
+    // "Collapse all" in the box's title row: every card folds in one undo step; "Expand all" opens them.
+    const all = box().locator('.fsb-foldall');
+    same(await all.textContent(), 'Collapse all', 'the box has Collapse all');
+    const ab = await all.boundingBox(), bb = await box().boundingBox(), nb = await box().locator('.fs-name').boundingBox();
+    ok(ab.x + ab.width > bb.x + bb.width - 40 && ab.y < bb.y + 90, 'it sits at the top right of the box');
+    ok(nb.width > 40, `and the Sprint name keeps its room (${nb.width})`);
+    const spot = await spots(page, m);
+    await all.click();
+    await settle(page);
+    same([await card('a').locator('[data-sub]').count(), await field(), await all.textContent()], [0, ['a'], 'Expand all'], 'every card with tasks is folded, kept in the file');
+    ok(await card('a').locator('.fs-foot').textContent().then((t) => /\d+\/\d+/.test(t)), 'a folded card shows its progress');
+    still(spot, await spots(page, m), 'Collapse all');
+    await all.click();
+    await settle(page);
+    same([await card('a').locator('[data-sub]').count(), await field(), await all.textContent()], [2, undefined, 'Collapse all'], 'Expand all opens them again');
+    await all.click();
+    await settle(page);
+    await card('a').locator('.fs-cardfold').click();
+    await settle(page);
+    same([await card('a').locator('[data-sub]').count(), await all.textContent()], [2, 'Collapse all'], 'a card still opens by itself');
   });
 
   // NP1b (docs/design/note-preview.md): a Sprint card shows no note text, so a card whose Node has a note always wears the
@@ -1776,6 +1796,13 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await m(() => map.notePage()), null, 'and opens nothing');
       await tap(box().locator('.fsp-subfolded'));
       same(await box().locator('[data-sub]').count(), 2, 'the line opens them again');
+      // "Collapse all" at the top right of the list: a 44 px button that folds every card, and opens them all again.
+      const all = box().locator('.fsb-foldall');
+      ok((await all.boundingBox()).height >= 44, 'Collapse all is a 44 px touch area');
+      await tap(all);
+      same([await box().locator('[data-sub]').count(), await all.textContent()], [0, 'Expand all'], 'every card folds');
+      await tap(all);
+      same(await box().locator('[data-sub]').count(), 2, 'Expand all opens them');
       // SL1: a card shown as a lane (set on a desktop): the phone has no row for it; its tasks are cards by status, each with the lane's name under it.
       await m(() => map.sprintLanes(['A']));
       await settle(page);

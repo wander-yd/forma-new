@@ -27,7 +27,7 @@ import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { progressText } from '../cards/badges';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -1640,6 +1640,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       more.setAttribute('aria-label', 'More');
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       if (this.finds.has(id)) this.findLine(head, id, false);
+      this.foldAllButton(head, sheet, box);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
       if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
@@ -1698,6 +1699,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     } else {
       this.findButton(title, id);
       if (this.finds.has(id)) this.findLine(head, id, false);
+      this.foldAllButton(head, sheet, box);
       const list = part(el, 'fsp-list');
       const terms = this.terms(this.finds, id), searching = terms.length > 0;
       // While words are typed, what was found in Done shows too.
@@ -1758,6 +1760,28 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     b.title = 'Find a card in this Sprint';
     b.setAttribute('aria-label', b.title);
     b.setAttribute('aria-pressed', String(this.finds.has(id)));
+  }
+
+  /**
+   * "Collapse all" / "Expand all", at the top right under the title row (which has no room for it): the fold each card has, for every card at once, as one undo step. Left out while the
+   * cards list no tasks (Display) and while words are searched for (the list shows what was found).
+   */
+  private foldAllButton(head: HTMLElement, sheet: RawSheet, box: SprintBox): void {
+    const id = box.topic.id;
+    if (!fieldShown(boxDisplay(box.info), 'subtasks') || this.terms(this.finds, id).length > 0) return;
+    const press = () => {
+      // Read from the file at the click, not when the box was drawn, like a card's own fold.
+      const info = boxInfo(box.topic);
+      return info && foldAll(Object.values(sprintColumns(sheet, box.sprint.id, info.laneCards)).flat(), info.foldedCards);
+    };
+    const now = press();
+    if (!now) return;
+    const b = button(part(head, 'fsb-tools'), now.collapse ? 'Collapse all' : 'Expand all', () => {
+      const next = press()?.next;
+      if (next) this.host.setSprintBoxDisplay(id, { foldedCards: next });
+    });
+    b.className = 'fsb-foldall';
+    b.title = (now.collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
   }
 
   /** The line with the words (the text box floats over it while they are typed) and its ✕. [add]: the Add cards column's. */

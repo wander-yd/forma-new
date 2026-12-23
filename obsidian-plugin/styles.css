@@ -1025,3 +1025,8 @@ body {
 
 /* The "Put back" button on the notice about a deleted attachment: a press beside it closes the notice, so it is a full touch area. */
 .forma-putback { min-width: 44px; min-height: 44px; margin-left: 8px; }
+
+/* "Collapse all" / "Expand all" in a board's header and under a Sprint box's title row: a finger gets a 44 px target. */
+.fsb-tools { display: flex; justify-content: flex-end; margin-top: 6px; }
+.fsb button.fsb-foldall { height: 26px; padding: 0 10px; font-size: 12px; }
+@media (pointer: coarse) { .fk-board button.fk-foldall, .fsb button.fsb-foldall { min-height: 44px; } }

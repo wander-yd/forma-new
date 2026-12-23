@@ -10,6 +10,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 | Area | State | Next |
 |---|---|---|
+| Collapse all subtasks at once (2026-12-23) | **Built (PR open, merges itself, no version bump).** A Kanban board (desktop) and a Sprint box (desktop and phone) with subtasks have Collapse all / Expand all at the top right. No `.forma` change. See [decisions.md](decisions.md). | Owner tries it after the next release. |
 | Time levels, Daywheel in the Forma space, Gantt (2026-12-23) | Design, docs only: [design/planner-levels.md](design/planner-levels.md). Year › Quarter › Month › Week › Day in one box, a task at any level, the day is the Daywheel; Gantt is the same times on a branch. Mockups for desktop and phone. Nothing built. | Owner answers the four choices in section 9, one at a time; then A1 and B1 after go. |
 | Display options remembered per file (2026-12-23) | **Built (PR open, merges itself, no version bump).** Hide Done and the Status / Priority / Tag filters come back when a file is opened again, on this device only; no `.forma` change. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |
 | CI: fewer machines a push (2026-12-23) | A push takes at most 7 jobs at once instead of 14 (machines run their smoke slices side by side), so several pushes fit under the limit of 20. No check removed, no release. [design/ci-speed-2.md](design/ci-speed-2.md) section 12. | Watch the times after merge. |
