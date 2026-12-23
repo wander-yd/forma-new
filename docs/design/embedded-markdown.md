@@ -1,6 +1,6 @@
 # 笔记框、Node、看板变成独立的 Markdown 文件（还能变回去）
 
-**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已做（PR 开着，等合并卡）；EM3 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。每一步（第 9 节）都要主人说 go 才做。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
+**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已做（PR 开着，等合并卡），真的 Obsidian 里只有主人能试（第 11 节）；EM4 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。每一步（第 9 节）都要主人说 go 才做。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门：一个 Node 代表另一个 Forma 文件）、[file-sync.md](file-sync.md)（保存和 Syncthing）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（文字和看板来回转）、[undo-save-shared.md](undo-save-shared.md)（撤销）、[internal-links.md](internal-links.md)（链接）。
 
@@ -211,6 +211,26 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 和第 7 节不同的地方见 [decisions.md](../decisions.md)（2026-12-23，EM2）。
 
+**EM3 已做（2026-12-23）**：笔记框 → `.md` → 变回去。菜单：没有文件的笔记框有 **Turn into Markdown file**；显示文件的框有 **Open in Obsidian**、**Bring back into this map**，文件不见时有 **Choose file…**。代码在 `obsidian-plugin/src/`：
+
+- `store/notefile.ts`：名字（第一行，去掉不能用的字符，重名加数字）、建文件并读回、变回去、找回搬走的文件（先同名，再内容完全一样的唯一一个，内容至少 20 个字）。
+- `note/movelinks.ts`：文字换了住处时改写附件和链接的路径，指的还是同一个文件。
+- `mapview/notefiles.ts`：转过去、转回来、删框、灰框、冲突副本提示的流程；`ui/keepfile.ts` 是唯一的窗口（Keep the file / Move to trash）。
+- `docsettle.ts`：框变成别的东西、复制、剪切时，哪个框还拿着文件。
+- 框里的链接、图片、拖进来的文件都从 `.md` 自己的位置找（`dockey.ts` 的 `wordsHere`、`space/links.ts` 的 `textFile`）。
+- 高于 600 的框先收起，底下 Show all / Show less（只在这个标签页记着）。
+- `store/linemerge.ts`：先按有字的行对齐，空行和重复的行后面才算；结果的顺序两边都没有，或者删掉的行又回来时，算冲突，存副本（EM2 留下的问题，随机测试发现）。
+- 真实鼠标和触控的测试：`smoke/note-file.mjs`。
+
+给 EM4 以后的人：
+
+- **一段备注 Markdown 放不下时（泳道下面的备注，`foldSheets` 的 `silent`），要在原地告诉主人**，不能一声不响只留在 `.forma` 里。EM3 遇不到（笔记框的文字原样写），EM4 做看板和 Node 时、EM5 放进已有的 `.md` 时一定要做。
+- 笔记框和 Node、看板互转的菜单，在显示文件的框上没有给：`view` 要一起换，EM4 做。`docsettle.ts` 会让换了样子的框放开文件并提示。
+- `![说明](路径)` 和一行中间的 `![[…]]` 在笔记框里还是显示原来的文字，EM5 做。
+- 打开一张图还是读它的全部 `.md`，没有做“只读屏幕附近的”。
+
+和这份设计不同的地方见 [decisions.md](../decisions.md)（2026-12-23，EM3）。
+
 ## 10. 不做
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
@@ -220,8 +240,13 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 ## 11. 还没确认
 
-- 真的 Obsidian 里没有试：`Vault.process` 那个问题能不能重现、改名通知在手机上的时间、程序删 `.md` 时 1.12 会不会连附件一起删。EM2 用假的文件系统测过“写了但没生效”和“写的时候别人也在写”；真的 Obsidian 留到 EM3，那时才有东西可以点。
-- 手机上很多 `.md` 时打开多快，没有量（EM2 打开一张图就读它的全部 `.md`；只读屏幕附近的，留给 EM3）。
+只有主人能在真的 Obsidian 里试（用一张没用的笔记）。自动测试用的是假的 Obsidian：
+
+- 在 Obsidian 标签页里刚打完字的 2 秒内，`Vault.process` 会不会没写进去。Forma 写完会读回核对、再试、最后提示，内容留在 `.forma`。
+- 在手机上改名或搬走 `.md`，通知来得多快；没有来时，下次打开按名字和内容找。
+- 程序把 `.md` 放进回收站时，Obsidian 1.12 会不会连附件一起删。所以**带附件的 `.md` 从不自动删**，文件留着并提示。
+- Syncthing 先送到 `.forma`、后送到 `.md`，和 `.md` 的冲突副本。
+- 手机上很多 `.md` 时打开多快，没有量。
 
 ## Deviations
 
