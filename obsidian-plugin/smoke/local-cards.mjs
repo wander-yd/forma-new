@@ -176,7 +176,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('contact').click({ button: 'right' });
     same(await m(() => map.selected()), ['Contact Dr J'], 'a right click selects the card');
     const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
-    same(titles, ['Edit', 'Add subtask', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane', 'Tags…'], 'the card menu uses the shared items');
+    same(titles, ['Copy link', 'Move to…', '---', 'Reference', 'Make lane', '---', 'More'], 'the card menu uses the shared items, what has a key under More');
     await m(() => map.pick(['Status', 'Done']));
     same(await cards('project', 'direct', 'done'), ['contact', (await topic('project')).children.attached[3].id], 'the menu changes the column, in map order');
     await card('contact').click({ button: 'right' });
@@ -451,7 +451,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await lane('review').click({ button: 'right' });
     const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
     ok(titles.includes('Status') && titles.includes('Reference'), 'a right-click on a lane title offers Status and Reference: ' + titles);
-    const status = (await m(() => map.menu())).find(i => i.title === 'Status').sub.map(i => i === '---' ? i : i.title);
+    const status = (await m(() => map.menuItem('Status'))).sub.map(i => i === '---' ? i : i.title);
     ok(status.includes('Auto'), 'and Status offers Auto: ' + status);
     await m(p => map.pick(p), ['Status', 'Done']);
     same((await topic('review')).formaTask.manual, 'done', 'Status Done sets the lane\'s manual status');
@@ -477,7 +477,7 @@ export async function localCardChecks({ part, open, same, ok }) {
       return titles.includes('Turn into Kanban');
     };
     ok(await offered('Literature Review'), 'an ordinary Node offers Turn into Kanban');
-    await m(p => map.pick(p), ['More', 'Reference']);
+    await m(p => map.pick(p), ['Reference']);
     ok(!await offered('Literature Review'), 'a Reference Node does not');
     await m(() => map.closeMenu());
     ok(!await offered('Search papers'), 'nor a Node under it');
@@ -508,7 +508,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await convert('Research Project');
     same(await page.locator('[data-local-board]').count(), 1, 'the outer board hides the board inside it');
     await board('project').locator('.fk-name').click({ button: 'right' });
-    await m(p => map.pick(p), ['More', 'Reference']);
+    await m(p => map.pick(p), ['Reference']);
     same((await topic('project')).formaTask.kind, 'reference', 'the board Node is Reference');
     same(await page.locator('[data-local-board]').count(), 0, 'its board closed, and the one inside it did not come back');
     const p = await at('Research Project');

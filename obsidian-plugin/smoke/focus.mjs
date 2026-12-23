@@ -61,7 +61,7 @@ export async function focusChecks({ part, open, ok, same }) {
     const menuA = await menuOn('A');
     const has = (menu, t) => JSON.stringify(menu).includes(`"${t}"`);
     ok(has(menuA, 'Show this branch only') && has(menuA, 'Fold to level') && has(menuA, 'Unfold all'), `menu on A: ${JSON.stringify(menuA)}`);
-    const icons = (await m(() => map.menu())).find((i) => i.title === 'Branch').sub.filter((i) => i !== '---' && !i.sub && /branch/.test(i.title)).map((i) => i.title);
+    const icons = (await m(() => map.menuItem('Branch'))).sub.filter((i) => i !== '---' && !i.sub && /branch/.test(i.title)).map((i) => i.title);
     same(icons, ['Show this branch only']);
     await m(() => map.pick(['Branch', 'Show this branch only'])); await settle();
     same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'the menu shows A alone');

@@ -15,7 +15,7 @@ import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { ADD_LINK, CUT, COPY, COPY_LINK, COPY_OUTLINE, DUPLICATE, DELETE, laneItem, noteConversions, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
 import { isBalanced } from '../sides';
@@ -122,36 +122,33 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const isRoot = selectedIds.includes(root.id);
   const one = selectedIds.length === 1;
   const t = findTopic(root, box.id);
-  // Groups, in the order of the owner's choice 6 (2026-12-16): what is done most, the clipboard, marks, structure, then the
-  // rest behind Turn into and More. Empty groups leave no separator.
-  const groups: MenuEntry[][] = [];
+  // The owner's order (2026-12-23): what is right-clicked for stays on the menu, in groups that are easy to keep in mind
+  // (links; move or change form; marks; the rest); what has a key (Edit, add, clipboard, status, priority, tags) is under
+  // More. Empty groups leave no separator.
+  // First, what is about the very thing under the pointer: a door's file, a picture inside a Node.
+  const first: MenuEntry[] = [];
+  if (one && !box.panel && doorOf(t)) first.push({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: box.id } });
+  if (picture && one) first.push(picture);
   // Edit, Add child, Add sibling: for one Node. A board takes none of them (its keys are swallowed); a note box only Edit
   // (Tab and Enter on it still make a Node of it, but the menu does not advertise that).
   const add: MenuEntry[] = [];
   if (one && !box.panel) {
     add.push(keyed({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, 'Space'));
     if (!box.noteLines) add.push(keyed({ title: 'Add child', icon: 'corner-down-right', cmd: { do: 'add-child' } }, 'Tab'), keyed({ title: 'Add sibling', icon: 'plus', cmd: { do: 'add-sibling' } }, 'Enter'));
-    // A door (map-levels.md, LV2): what it is for comes first.
-    if (doorOf(t)) add.unshift({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: box.id } });
   }
-  groups.push(add);
   const clip: MenuEntry[] = [];
   if (!isRoot) clip.push(keyed(CUT, 'Mod+X'));
   clip.push(keyed(COPY, 'Mod+C'));
-  // A picture inside the Node under the pointer (several selected: the menu is for the whole selection).
-  if (picture && one) clip.push(picture);
   clip.push(keyed({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } }, 'Mod+V'));
   if (!isRoot) clip.push(keyed(DUPLICATE, 'Mod+D'), keyed(DELETE, 'Del'));
-  groups.push(clip);
   const st = statusMenu(root, selectedIds);
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
   const tags = tagsItem(root, selectedIds);
   // Sprints: only on the master map, and not for the central Node.
   const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
-  groups.push([st, pr, tags, ...pins].filter((x): x is MenuEntry => !!x));
-  // Fold, then Branch: one branch alone and folding to a level (for one Node at a time; a board is drawn as a whole, it
-  // has no levels), then Xmind's Select submenu, whose items depend on the right-clicked topic's kind.
+  // Branch: Fold, one branch alone and folding to a level (for one Node at a time; a board is drawn as a whole, it has no
+  // levels), then Xmind's Select submenu, whose items depend on the right-clicked topic's kind.
   const picks: [string, string[]][] = [];
   if (box.floating) picks.push(['All Floating Nodes', selectFloating(boxes)]);
   const subtopics = selectSubtopics(boxes, selectedIds);
@@ -164,11 +161,9 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   select.push('-', { title: 'Select All', cmd: { do: 'select', ids: selectAll(boxes, root.id, isPage(root)) } });
   const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
   const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
-  // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits in the group itself).
-  groups.push([
-    ...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []),
-    levels.length ? { title: 'Branch', icon: 'list-tree', sub: [...levels, '-' as const, selectItem] } : selectItem,
-  ]);
+  // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits on the menu itself).
+  const branch = [...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []), ...levels];
+  const selectOrBranch: MenuEntry = branch.length ? { title: 'Branch', icon: 'list-tree', sub: [...branch, '-', selectItem] } : selectItem;
   // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
   // that is open can always be closed. A Note Box becomes one board too (Kanban 6b): its text read as a tree.
   const into: MenuEntry[] = [];
@@ -183,29 +178,37 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     into.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
   into.push(...noteConversions(root, box.id));
-  // More: the rest, one row each, out of the way.
-  const more: MenuEntry[] = [];
-  if (!isRoot) more.push(MOVE_TO);
   const ref = isRoot ? null : referenceItem(root, selectedIds);
-  if (ref) more.push(ref);
-  more.push(...noteTakeOut(root, box.id), ...noteExtras(one && takesLink(root, findTopic(root, box.id), box)));
-  // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
-  if (lineLink && one) more.push(lineLink);
+  // The rest, under More: rare, or done by key.
+  const rest: MenuEntry[] = [...noteTakeOut(root, box.id)];
   // Who links here (only when somebody does): the same list as the count on the box.
-  if (linked && one) more.push(linked);
+  if (linked && one) rest.push(linked);
   // A Node that stands for another Forma file (map-levels.md, LV2), or stops doing so.
   if (one && t && !box.panel && !box.noteLines) {
-    if (doorOf(t)) more.push(BRING_BACK(box.id), FIND_FILE(box.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
+    if (doorOf(t)) rest.push(BRING_BACK(box.id), FIND_FILE(box.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
     else {
-      if (canMoveOut(root, box.id)) more.push(MOVE_OUT(box.id));
-      if (canBeDoor(root, box.id)) more.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: box.id } });
+      if (canMoveOut(root, box.id)) rest.push(MOVE_OUT(box.id));
+      if (canBeDoor(root, box.id)) rest.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: box.id } });
     }
   }
-  groups.push(into.length ? [{ title: 'Turn into', icon: 'refresh-cw', sub: into }] : [], more.length ? [{ title: 'More', icon: 'more-horizontal', sub: more }] : []);
-  // Fold and Branch, Turn into and More sit together (as in the mock-up); the other groups are set apart.
+  return joined(
+    first,
+    // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
+    [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
+    // Move it, copy it elsewhere, or give it another form.
+    [COPY_OUTLINE, !isRoot && MOVE_TO, into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
+    [...pins, ref],
+    [selectOrBranch, { title: 'More', icon: 'more-horizontal', sub: joined(add, clip, [st, pr, tags], rest) }],
+  );
+}
+
+/** The [groups] as one list, a separator between those that have something; what is not there (false, null) is left out. */
+function joined(...groups: (MenuEntry | false | null)[][]): MenuEntry[] {
   const m: MenuEntry[] = [];
-  const set = [groups[0], groups[1], groups[2], [...groups[3], ...groups[4], ...groups[5]]];
-  for (const g of set) if (g.length) m.push(...(m.length ? ['-' as const] : []), ...g);
+  for (const g of groups) {
+    const items = g.filter((x): x is MenuEntry => !!x);
+    if (items.length) m.push(...(m.length ? ['-' as const] : []), ...items);
+  }
   return m;
 }
 
@@ -214,25 +217,33 @@ function keyed(e: MenuEntry, hint: string): MenuEntry {
   return e !== '-' && 'cmd' in e ? { ...e, hint } : e;
 }
 
-/** Right-click on a card of a board inside the map: the shared items that act on the selection alone. [edit]: false on a phone's list, which has no card editor. */
+/**
+ * Right-click on a card of a board inside the map: the shared items that act on the selection alone, in the same order as
+ * the Node menu (what has a key is under More). [edit]: false on a phone's list, which has no card editor and keeps its
+ * own flat list.
+ */
 export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true, linked: MenuEntry | null = null): MenuEntry[] {
-  // A phone's list has no hover: its card shows the note on the note page (NP3).
-  const note = !edit && selectedIds.length === 1 ? showNote(root, findTopic(root, selectedIds[0])) : [];
-  const m: MenuEntry[] = note.length ? [...note, '-'] : [];
+  const one = selectedIds.length === 1;
   // A picture card has no text to edit: it opens full screen, and is not moved to a branch (F3b).
-  const picture = selectedIds.length === 1 && childPicture(findTopic(root, selectedIds[0])) !== null;
-  if (edit && selectedIds.length === 1) m.push({ title: picture ? 'Open' : 'Edit', icon: picture ? 'maximize-2' : 'pencil', cmd: { do: 'edit' } }, ...(picture ? [] : [{ title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } } as MenuEntry]), '-');
-  m.push(CUT, COPY, ...(selectedIds.length === 1 ? [COPY_LINK] : []), DUPLICATE, ...(picture ? [] : [MOVE_TO]), '-', DELETE);
+  const picture = one && childPicture(findTopic(root, selectedIds[0])) !== null;
+  const link = one ? COPY_LINK : null;
+  const linkedHere = one ? linked : null;
+  const move = picture ? null : MOVE_TO;
   const st = statusMenu(root, selectedIds);
   const pr = priorityMenu(root, selectedIds);
+  const tags = tagsItem(root, selectedIds);
   const ref = referenceItem(root, selectedIds);
   const lane = laneItem(root, selectedIds);
-  const marks = [st, pr, ref, lane, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
-  if (marks.length) m.push('-', ...marks);
   const pins = sprintItems(root, selectedIds, sprints);
-  if (pins.length) m.push('-', ...pins);
-  if (linked && selectedIds.length === 1) m.push('-', linked);
-  return m;
+  // A phone's list has no hover: its card shows the note on the note page (NP3).
+  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, ref, lane, tags], pins, [linkedHere]);
+  const keys: MenuEntry[] = one && !picture ? [{ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, { title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } }] : [];
+  return joined(
+    picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
+    [link, linkedHere, move],
+    [...pins, ref, lane],
+    [{ title: 'More', icon: 'more-horizontal', sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
+  );
 }
 
 /**

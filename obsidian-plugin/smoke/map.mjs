@@ -222,33 +222,38 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
-    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
+  // The owner's order (2026-12-23): links; move or change form; marks; then Select (or Branch) and More, which holds
+  // what has a key.
+  const LEVELS = ['Fold to level', ['Level 1', 'Level 2', 'Level 3']];
+  const PRIORITY = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']];
+  const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
+  const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
+  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban']], '---',
+    ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
-    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', 'Reference', '---',
+    ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…']]],
+    ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
+  const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
-  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
-    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
+  same(Object.fromEntries(rows(await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
-    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…']]], 'right-click a subtopic');
+    ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+  same(titles(await menuOn('note:Shopping')), ['Copy link', '---', 'Copy as outline', 'Move to…',
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']], '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
-    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
+    ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -278,11 +283,12 @@ await part('desktop', async () => {
   await menuOn('A');
   await pick('Fold');
   same(await m(() => map.tree()), 'Central(A+(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Fold folds both selected main topics that have subtopics');
-  same(titles(await menuOn('A')).includes('Unfold'), true, 'a folded topic offers Unfold');
+  await menuOn('A');
+  same((await m(() => map.menuItem('Unfold'))) !== null, true, 'a folded topic offers Unfold');
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('More', 'Copy as outline');
+  await pick('Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -299,7 +305,7 @@ await part('desktop', async () => {
   same(await task('A1'), { status: 'wip' }, 'WIP is saved in the file as formaTask');
   same(await m(() => map.selected()), ['A1'], 'setting a status keeps the selection');
   await menuOn('A1');
-  same((await m(() => map.menu())).find((i) => i.title === 'Status').sub.map((i) => !!i.checked), [false, true, false], 'the menu ticks the current status');
+  same((await m(() => map.menuItem('Status'))).sub.map((i) => !!i.checked), [false, true, false], 'the menu ticks the current status');
   await pick('Status', 'Done');
   same(await m(() => map.badges()), { A: 'wip', A1: 'done' }, 'Done: a tick; A still has a topic not started, so it is under way');
   await menuOn('A2');
@@ -313,7 +319,8 @@ await part('desktop', async () => {
   await pick('Status', 'Backlog');
   same(await m(() => map.badges()), {}, 'Backlog: no badge');
   same(await task('A1'), undefined, 'Backlog leaves no field in the file');
-  same(titles(await menuOn('A')).some((x) => Array.isArray(x) && x[0] === 'Status'), true, 'a topic with children takes a status by hand (Kanban PR 4)');
+  await menuOn('A');
+  same((await m(() => map.menuItem('Status'))) !== null, true, 'a topic with children takes a status by hand (Kanban PR 4)');
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
