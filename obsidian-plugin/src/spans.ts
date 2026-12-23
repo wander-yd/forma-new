@@ -195,7 +195,7 @@ export function movedInSpans(t: RawTopic, moved: ReadonlySet<string>): void {
 // ------------------------------------------------------------------ after every edit
 
 /** A span as the map from before the edit had it. */
-interface Was { ids: string[]; kids: string[]; raw: unknown }
+interface Was { ids: string[]; kids: string[]; raw: unknown; range: unknown }
 /** A span with none of its Nodes under [t] any more; [ids]: what it was round; [kids]: the children of its parent before (null: not known). */
 interface Lost { t: RawTopic; kind: Kind; entry: Json; ids: string[]; kids: string[] | null }
 
@@ -222,7 +222,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       for (const kind of KINDS) {
         entriesOf(t, kind).forEach((e, i) => {
           if (!overChildren(e)) return;
-          const at = readStretch(e, kids), one: Was = { ids: at ? kids.slice(at[0], at[1] + 1) : [], kids, raw: e[IDS_KEY] };
+          const at = readStretch(e, kids), one: Was = { ids: at ? kids.slice(at[0], at[1] + 1) : [], kids, raw: e[IDS_KEY], range: e.range };
           was.set(`${t.id} ${keyOf(kind, e, i)}`, one);
           // (Its Node may have another id now: the central Node of a map turned into a page.)
           if (typeof e.id === 'string' && !was.has(keyOf(kind, e, i))) was.set(keyOf(kind, e, i), one);
@@ -242,7 +242,8 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       if (!overChildren(e)) return e;
       const old = was.get(`${t.id} ${keyOf(kind, e, i)}`) ?? (typeof e.id === 'string' ? was.get(keyOf(kind, e, i)) : undefined);
       const own = idsOf(e);
-      const said = own !== null && (!old || (JSON.stringify(own) !== JSON.stringify(old.raw) && !sameSet(own, old.ids)));
+      // (Numbers alone that are not the ones from before were put there: a change taken back in a file that had no ids yet.)
+      const said = own === null ? !!old && e.range !== old.range : !old || (JSON.stringify(own) !== JSON.stringify(old.raw) && !sameSet(own, old.ids));
       let ids: string[], stretch: Stretch | null;
       if (old && !said) {
         ids = old.ids;
@@ -251,6 +252,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       } else {
         ids = own ?? [];
         stretch = readStretch(e, kids);
+        if (!own && stretch) ids = kids.slice(stretch[0], stretch[1] + 1);
         if (!stretch && ids.length === 0) return own ? e : { ...e, [IDS_KEY]: [] };
       }
       if (!stretch) { lost.push({ t, kind, entry: e, ids, kids: old?.kids ?? null }); return null; }
@@ -466,6 +468,34 @@ export function mergeSpans(
     out.push(e);
   }
   return out;
+}
+
+/**
+ * After a merge settled: a span one side's Nodes took along to another parent and the other side changed is there twice.
+ * It is one again, its fields chosen by [pick] from the three versions ([base], [mine], [theirs]: central Nodes).
+ */
+export function joinTwins(
+  root: RawTopic, base: RawTopic | undefined, mine: RawTopic, theirs: RawTopic, pick: (holder: RawTopic, kind: Kind, base: unknown, mine: unknown, theirs: unknown) => unknown,
+): void {
+  walk(root, (t) => {
+    for (const kind of KINDS) {
+      const list = entriesOf(t, kind), twice = new Set(list.map((e) => e.id).filter((id, i, all) => typeof id === 'string' && all.indexOf(id) !== i));
+      for (const id of twice) {
+        const [b, m, th] = [base, mine, theirs].map((side) => {
+          const found: Json[] = [];
+          if (side) walk(side, (x) => found.push(...entriesOf(x, kind).filter((e) => e.id === id)));
+          return found;
+        });
+        if (m.length !== 1 || th.length !== 1) continue; // (the file itself has two: not for a merge to choose)
+        const twins = entriesOf(t, kind).filter((e) => e.id === id), one: Json = {};
+        for (const k of new Set([...Object.keys(m[0]), ...Object.keys(th[0])])) {
+          const v = k === IDS_KEY || k === 'range' ? twins[0][k] : pick(t, kind, b[0]?.[k], m[0][k], th[0][k]);
+          if (v !== undefined) one[k] = v;
+        }
+        put(t, kind, (t[kind] as Json[]).flatMap((e) => (e === twins[0] ? [one] : twins.includes(e) ? [] : [e])));
+      }
+    }
+  });
 }
 
 function mergeIds(base: string[] | null | undefined, mine: string[] | null, theirs: string[] | null, later: 'mine' | 'theirs'): string[] | undefined {

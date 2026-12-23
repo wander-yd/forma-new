@@ -160,10 +160,13 @@ export function isEmptyFile(sheet: RawSheet): boolean {
   return attached(sheet.rootTopic).length === 0 && detachedOf(sheet.rootTopic).length === 0;
 }
 
+/** Everything right below central Node [root] that comes along: its branches, what floats, the Nodes of its summaries. */
+const belowCentre = (root: RawTopic): RawTopic[] => [...attached(root), ...detachedOf(root), ...((root.children?.summary as RawTopic[] | undefined) ?? [])];
+
 /** The ids that both [sheet] and the file [file] have below their central Nodes: what bringing it back would have twice. */
 export function sharedIds(sheet: RawSheet, file: RawSheet): string[] {
   const here = idsIn([sheet.rootTopic]);
-  return [...idsIn([...attached(file.rootTopic), ...detachedOf(file.rootTopic)])].filter((id) => here.has(id));
+  return [...idsIn(belowCentre(file.rootTopic))].filter((id) => here.has(id));
 }
 
 /** Does floating [t] of a page come back as a branch (marked, or a plain Node)? Notes, boards, pictures, files and a kept central Node (Turn into page) do not unless marked. */
@@ -200,7 +203,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
-  const come = idsIn([...attached(fr), ...detachedOf(fr)]);
+  const come = idsIn(belowCentre(fr));
   const rels = ((file.relationships as Json[] | undefined) ?? []).filter((r) => come.has(r.end1Id as string) && come.has(r.end2Id as string));
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.

@@ -12,7 +12,7 @@ import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
-import { comparable, isSpanList, matchSummaries, mergeSpans, settleSpans, withoutRounds } from '../spans';
+import { comparable, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -479,12 +479,20 @@ const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined): boolea
 export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
   // Frames and summaries are compared by the ids of their Nodes (a file from XMind has only numbers, spans.ts).
   const byIds = (d: XmindDoc): XmindDoc => ({ ...d, sheets: d.sheets.map(comparable) });
-  const M = byIds(mine), T = byIds(theirs);
-  const r = mergeNamed(base && byIds(base), M, T, later);
+  const B = base && byIds(base), M = byIds(mine), T = byIds(theirs);
+  const r = mergeNamed(B, M, T, later);
   // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
   r.doc.sheets = r.doc.sheets.map((s) => {
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
     settleSpans(s.rootTopic);
+    const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
+    if (m && t) {
+      joinTwins(s.rootTopic, b, m, t, (holder, kind, was, mineNow, theirsNow) => pick(was, mineNow, theirsNow, later, () => {
+        if (!r.clashes.some((c) => c.id === holder.id)) r.clashes.push({ id: holder.id, title: String(holder.title ?? ''), what: kind });
+        const lost = later === 'mine' ? 'theirs' : 'mine';
+        if (!r.keep.includes(lost)) r.keep.push(lost);
+      }));
+    }
     for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
       const i = now.sheets.findIndex((x) => x.id === s.id);
       if (i >= 0 && now.sheets[i] !== d.sheets[i] && canon(now.sheets[i]) === canon(s)) return d.sheets[i];

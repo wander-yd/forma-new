@@ -235,14 +235,15 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     readBoxes(parts, remembered, day);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
+    const now = attached(t); // the text's Nodes, and the words of a summary whose lines are gone (spans.ts)
     if (extra.length) {
       const used = idsUnder(t);
       for (const x of extra) if (used.has(x.id)) x.id = newId();
-      t.children.attached = [...parts, ...extra];
+      t.children.attached = [...now, ...extra];
       t[OPEN_KEY] = openFor(rev, head, tail, eol);
       return;
     }
-    if (parts.length === 0) {
+    if (now.length === 0) {
       delete t.children.attached;
       if (Object.keys(t.children).length === 0) delete t.children;
     }

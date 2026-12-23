@@ -641,15 +641,18 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
   if (!t || !kept?.orphans?.length) return [];
   const used = everyId(sheet.rootTopic);
   const made: RawTopic[] = [];
+  const renamed = new Map<string, string>(); // one whose old id is another's now: the frames that come back mean this one
   for (const rec of kept.orphans) {
     const topic: RawTopic = { id: used.has(rec.id) ? newId() : rec.id, title: (rec.title ?? '').trim() === '' ? 'Untitled' : rec.title };
     used.add(topic.id);
+    if (topic.id !== rec.id) renamed.set(rec.id, topic.id);
     if (rec.task && Object.keys(rec.task).length) topic[TASK_KEY] = clone(rec.task);
     putBack(topic, { ...rec, tl: undefined }, false);
     delete topic.position; // it was a floating part once; now it is a child
     for (const c of everyChild(topic)) everyId(c, used);
     made.push(topic);
   }
+  for (const topic of made) renameInSpans(topic, renamed);
   t.children = { ...(t.children ?? {}), attached: [...attached(t), ...made] };
   putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
   return made.map((m) => m.id);

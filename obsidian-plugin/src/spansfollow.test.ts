@@ -13,6 +13,8 @@ import { addChild, addSibling, deleteTopics, floatTopics, moveTopics } from './e
 import { copyTopics, cut, paste } from './paste';
 import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { capture } from './capture';
+import { restoreKept } from './note/keep';
+import { diffNodes, applySteps, undoSteps } from './doorpatch';
 import { turnBack, turnIntoPage } from './centre';
 import { bringIn } from './doormove';
 
@@ -272,6 +274,17 @@ for (const [name, edit, want] of cases) {
   assert.deepEqual(round(doc.sheets[0].rootTopic), START);
 }
 
+// A change behind a door taken back: the file had only numbers before it, so those say what the frame was round.
+for (const gone of ['a', 'd', 'e']) {
+  const doc = docWith(sheetOf());
+  const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 });
+  const before = clone(doc.sheets[0].rootTopic);
+  store.edit((d) => { deleteTopics(d.sheets[0].rootTopic, [gone]); return true; });
+  const changes = diffNodes(before, clone(doc.sheets[0].rootTopic));
+  assert.ok(store.edit((d) => applySteps(d.sheets[0].rootTopic, undoSteps(changes))));
+  assert.deepEqual(round(doc.sheets[0].rootTopic), START, `${gone} is back where it was`);
+}
+
 // Turn into page and back: the frames of the central Node are the central Node's.
 {
   const sheet = sheetOf();
@@ -294,6 +307,28 @@ for (const [name, edit, want] of cases) {
   assert.deepEqual(s.at(), ['h F: b c d', 'h S: c d']);
 }
 
+// A relationship that ends at the Node of a summary comes along too.
+{
+  const file: RawSheet = { id: 'other', rootTopic: sheetOf().rootTopic.children!.attached![0], relationships: [{ id: 'l', end1Id: 's', end2Id: 'a' }] };
+  const s = open({ id: 'sheet', rootTopic: node('root', { ...node('h'), formaDoor: { file: 'P.forma', id: 'p' } }) });
+  s.host.change(() => (bringIn(s.sheet(), 'h', file) ? 'h' : null));
+  assert.deepEqual((s.sheet().relationships as Json[]).map((r) => r.id), ['l']);
+}
+
+// Lines that are gone from a note, brought back as Nodes while their old ids are other Nodes' now: the frame is theirs.
+{
+  const wip = (id: string): RawTopic => ({ ...node(id), formaTask: { status: 'wip' } });
+  const a = node('a', wip('a1'), wip('a2'));
+  a.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', node('p', a, node('b')), node('q')) });
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- B'); return 'p'; });
+  s.host.change(() => { findTopic(s.root(), 'q')!.children = { attached: [node('a1'), node('a2')] }; return 'q'; });
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => restoreKept(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at(), ['p F: + +']);
+}
+
 // A Node whose words are in an .md: folded into the file and read again, also after the file was changed elsewhere.
 {
   const sheet = sheetOf();
@@ -305,6 +340,19 @@ for (const [name, edit, want] of cases) {
   assert.equal(attached(p).length, 0);
   expandDoc(sheet, p, `1. first\n${doc.text}`, 2);
   assert.deepEqual(round(sheet.rootTopic), START);
+}
+
+// The lines a summary was about are gone from the .md: its words stay in the map, whatever else is left there.
+for (const more of [false, true]) {
+  for (const text of ['', '1. A\n2. B\n3. E']) {
+    const sheet = sheetOf(), p = findTopic(sheet.rootTopic, 'p')!;
+    Object.assign(p, { formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } });
+    foldSheets([sheet]);
+    if (more) p.children = { ...p.children, attached: [node('z')] };
+    expandDoc(sheet, p, text, 2);
+    assert.ok(attached(p).some((t) => t.title === 'S'), `the summary's words, text ${JSON.stringify(text)}, more ${more}`);
+    assert.equal(attached(p).some((t) => t.id === 'z'), more);
+  }
 }
 
 // Undo past a change of an .md made elsewhere: a Node that is in that file's text now does not come back into the map, and
@@ -351,6 +399,16 @@ for (const [name, edit, want] of cases) {
     assert.ok(every(m.root).some((t) => t.title === 'S2'), 'the words of a summary changed on the other side are not lost');
     m = both((r) => moveTopics(r, ['b', 'c', 'd'], 'q', 0), (r) => addSibling(r, 'a'), later);
     assert.deepEqual([m.at, m.clashes], [['q F: b c d', 'q S: c d'], 0]);
+  }
+  // All of a frame's Nodes moved on one side, its name changed on the other: one frame, where they are, with the new name.
+  const go = (r: RawTopic): unknown => moveTopics(r, ['b', 'c', 'd'], 'q', 0);
+  for (const later of ['mine', 'theirs'] as const) {
+    let m = both(go, (r) => { frame(r).title = 'New'; }, later);
+    assert.deepEqual([m.at, m.clashes], [['q New: b c d', 'q S: c d'], 0]);
+    m = both((r) => { frame(r).title = 'New'; }, go, later);
+    assert.deepEqual([m.at, m.clashes], [['q New: b c d', 'q S: c d'], 0]);
+    m = both((r) => { frame(r).title = 'One'; go(r); }, (r) => { frame(r).title = 'Two'; }, later);
+    assert.deepEqual([m.at[0], m.clashes], [later === 'mine' ? 'q One: b c d' : 'q Two: b c d', 1]);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');
