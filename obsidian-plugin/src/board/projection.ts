@@ -1,5 +1,6 @@
 // Read-only projections. Cards point at the original topics, including their nested tasks.
 import { type RawTopic, attached, findTopic } from '../xmind';
+import { plainOneLine } from '../note/words';
 import { type Status, STATUSES, taskOf, rolledStatus, isLeafTask, isLane, isReference, manualOf } from './model';
 
 /** [parent] is the title of the Node a subtask card sits under (Subtasks: Cards); none for a card of its row. */
@@ -17,7 +18,7 @@ export function projectColumns(topics: RawTopic[], leavesOnly: boolean, descend 
     // Reference material is neither a card nor a lane, and so is nothing under it.
     if (isReference(t)) return;
     if (leavesOnly && !isLeafTask(t)) {
-      const next = [path, t.title].filter(Boolean).join(' › ');
+      const next = [path, plainOneLine(t.title ?? '')].filter(Boolean).join(' › ');
       for (const child of attached(t)) visit(child, next);
       return;
     }
@@ -28,7 +29,7 @@ export function projectColumns(topics: RawTopic[], leavesOnly: boolean, descend 
     columns[rolledStatus(t)].push({ topic: t, path, ...(parent !== undefined ? { parent } : {}),
       rank: typeof rank === 'string' && /^[0-9A-Za-z]*[1-9A-Za-z]$/.test(rank) ? rank : fallback });
     if (descend) {
-      const name = t.title || 'Untitled';
+      const name = plainOneLine(t.title ?? '') || 'Untitled';
       const next = path ? path + ' › ' + name : name;
       for (const child of attached(t)) visit(child, next, name);
     }

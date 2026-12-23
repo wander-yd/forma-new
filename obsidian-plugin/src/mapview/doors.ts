@@ -18,7 +18,7 @@ import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
 import { taskOf } from '../board/model';
 import {
-  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, lookOf, peekOf, plainLine, setDoor, wayUp,
+  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, fileLine, followTitle, lookOf, peekOf, setDoor, wayUp,
 } from '../door';
 import {
   Branches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, sharedIds, takeBranches,
@@ -164,11 +164,11 @@ export class Doors {
     const root = doc.sheets[0].rootTopic;
     const index = this.d.index();
     const looks = new Map<string, DoorLook>();
-    const follow: { id: string; title: string }[] = [];
+    const follow: { id: string; title: string; was?: string }[] = [];
     for (const { id, door } of doorsIn(root)) {
       const file = await this.whereIs(door.file, door.id, path);
       const peek = file === null ? null : await index.peekOf(file);
-      if (file !== null && peek) { this.peeks.set(file, peek); follow.push({ id, title: doorTitle(peek, file) }); }
+      if (file !== null && peek) { this.peeks.set(file, peek); follow.push({ id, title: doorTitle(peek, file), was: peek.was }); }
       looks.set(id, lookOf(file ?? door.file, file === null ? null : peek));
     }
     await index.readAll();
@@ -198,7 +198,7 @@ export class Doors {
   }
 
   /** Takes each file's title into its door where it changed since the door last took it: a derived edit (no undo step); true when any changed. */
-  private followTitles(follow: { id: string; title: string }[]): boolean {
+  private followTitles(follow: { id: string; title: string; was?: string }[]): boolean {
     const doc = this.d.doc();
     if (!doc) return false;
     const root = doc.sheets[0].rootTopic;
@@ -206,7 +206,7 @@ export class Doors {
     if (due.length === 0) return false;
     return this.d.derive(() => {
       let any = false;
-      for (const f of due) { const t = findTopic(root, f.id); if (t && followTitle(t, f.title)) any = true; }
+      for (const f of due) { const t = findTopic(root, f.id); if (t && followTitle(t, f.title, f.was)) any = true; }
       return any ? due[0].id : null;
     });
   }
@@ -416,7 +416,8 @@ export class Doors {
     if (!t || !canMoveOut(sheet.rootTopic, id)) return;
     const parts = branchesOf(sheet, id)!;
     const title = t.title ?? '';
-    const path = this.freePath(here, plainLine(title));
+    // The new file's name is made as it always was (store/rootname.ts), not from the words shown.
+    const path = this.freePath(here, fileLine(title));
     const file = fileWith(readMap(newFormaPage()), title, clone(parts));
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
@@ -485,7 +486,7 @@ export class Doors {
         const sh = doc.sheets[0];
         const at = findTopic(sh.rootTopic, id);
         if (!at || !doorOf(at)) return null;
-        followTitle(at, doorTitle(peek, path));
+        followTitle(at, doorTitle(peek, path), peek.was);
         if (!bringIn(sh, id, clone(theirs))) return null;
         // A page's notes, boards and pictures float here: not on top of what is already here.
         const layout = this.d.layout;
