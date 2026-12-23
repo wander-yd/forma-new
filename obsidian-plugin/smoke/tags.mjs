@@ -165,7 +165,7 @@ export async function tagChecks({ part, open, ok, same }) {
     ok(still(view0, await m(() => map.viewport())), 'phone: the map did not jump');
     await page.close();
   });
-  // "@word" and "!1" typed in a Node's title (docs/design/typing-tags-priority.md, I2), with the real keyboard in the real view.
+  // "#word" and "!1" typed in a Node's title (docs/design/typing-tags-priority.md, I2), with the real keyboard in the real view.
   const listRows = (m) => m(() => [...document.querySelectorAll('.forma-inline-list .forma-inline-row')].map((r) => ({ row: r.dataset.row, h: Math.round(r.getBoundingClientRect().height) })));
   const box = (m) => m(() => { const t = document.querySelector('.fn-title-editor .fn-editor, textarea').getBoundingClientRect(), l = document.querySelector('.forma-inline-list')?.getBoundingClientRect(); return { t: { top: t.top, bottom: t.bottom, left: t.left }, l: l ? { top: l.top, bottom: l.bottom, left: l.left, right: l.right } : null, vw: innerWidth, vh: innerHeight }; });
 
@@ -175,8 +175,8 @@ export async function tagChecks({ part, open, ok, same }) {
     const a = await at('A1');
     const view0 = await m(() => map.viewport());
     await page.mouse.dblclick(a.x, a.y); await settle();
-    await page.keyboard.type('Plan trip @Wait');
-    same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing @Wait lists the new tag');
+    await page.keyboard.type('Plan trip #Wait');
+    same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing #Wait lists the new tag');
     const b = await box(m);
     ok(b.l && b.l.top >= b.t.bottom - 2 && b.l.right <= b.vw && b.l.bottom <= b.vh, `the list hangs under the title being typed, on screen (${JSON.stringify(b)})`);
     await page.keyboard.press('Enter'); await settle();
@@ -199,9 +199,9 @@ export async function tagChecks({ part, open, ok, same }) {
     // A space keeps the word as text; Esc closes the list first, then drops the edit.
     const a1 = await at('A1');
     await page.mouse.dblclick(a1.x, a1.y); await settle();
-    await page.keyboard.type('me@mail.com @x ');
+    await page.keyboard.type('me@mail.com #x ');
     same(await listRows(m), [], 'an address and a word ended by a space open no list');
-    await page.keyboard.type('@y'); await page.keyboard.press('Escape');
+    await page.keyboard.type('#y'); await page.keyboard.press('Escape');
     same(await listRows(m), [], 'Esc closes the list');
     ok((await m(() => map.editing())) !== null, '…and keeps the title open');
     await page.keyboard.press('Escape'); await settle();
@@ -209,15 +209,15 @@ export async function tagChecks({ part, open, ok, same }) {
 
     // Backspace right after a pick brings the word back.
     await page.mouse.dblclick(a1.x, a1.y); await settle();
-    await page.keyboard.type('Buy @Milk'); await page.keyboard.press('Enter');
+    await page.keyboard.type('Buy #Milk'); await page.keyboard.press('Enter');
     await page.keyboard.press('Backspace'); await settle();
-    same(await m(() => map.editing()), 'Buy @Milk', 'Backspace right after a pick restores the typed word');
+    same(await m(() => map.editing()), 'Buy #Milk', 'Backspace right after a pick restores the typed word');
     same(await m(() => map.tagChips('A1')), [], '…and the chip is gone');
     await page.keyboard.press('Escape'); await settle();
     await page.close();
   });
 
-  // The same in a note box (I3): "@word" tags the whole note box; no priority there.
+  // The same in a note box (I3): "#word" tags the whole note box; no priority there.
   await part('typed tags in a note box (desktop)', async () => {
     const { page, m, at } = await open(false);
     const settle = () => page.waitForTimeout(450);
@@ -227,50 +227,50 @@ export async function tagChecks({ part, open, ok, same }) {
     const before = await m(() => map.noteSource(map.noteIdOf('note:Shopping')));
     await open_();
     ok(await m(() => map.noteEditorOpen()), 'the note editor is open');
-    await page.keyboard.type(' @Wait');
-    same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing @Wait in a note box lists the new tag');
+    await page.keyboard.type(' #Wait');
+    same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing #Wait in a note box lists the new tag');
     const l = await m(() => { const r = document.querySelector('.forma-inline-list').getBoundingClientRect(); return { b: r.bottom, t: r.top, r: r.right, vw: innerWidth, vh: innerHeight }; });
     ok(l.t >= 0 && l.b <= l.vh && l.r <= l.vw, `the list is on screen (${JSON.stringify(l)})`);
     await page.keyboard.press('Enter'); await settle();
-    ok(!(await src()).includes('@Wait'), 'Enter picks: the word leaves the note');
+    ok(!(await src()).includes('#Wait'), 'Enter picks: the word leaves the note');
     ok(await m(() => map.noteEditorOpen()), 'the note stays open after a pick');
     same((await m(() => map.tagChips('note:Shopping'))).map((c) => c.name), ['Wait'], 'the chip shows at the note\'s foot at once');
     await page.keyboard.type(' !1');
     same(await listRows(m), [], 'a note box takes no priority: !1 opens no list');
     ok((await src()).includes('!1'), '…and stays text');
     await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
-    await page.keyboard.type(' @Later');
+    await page.keyboard.type(' #Later');
     await page.keyboard.press('Tab'); await settle();
-    ok(!(await src()).includes('@Later'), 'Tab picks a second tag: its word leaves the note');
+    ok(!(await src()).includes('#Later'), 'Tab picks a second tag: its word leaves the note');
     same((await m(() => map.tagChips('note:Shopping'))).map((c) => c.text), ['W…', '+1'], '…and the chips fold the second one into +1 (a narrow note)');
     await page.keyboard.press('Escape'); await settle();
     ok(!(await m(() => map.noteEditorOpen())), 'Escape closes the note');
     same(await m(() => map.labels('note:Shopping')), ['Wait', 'Later'], 'the note box has the tags in the file');
     const text = await m(() => map.noteSource(map.noteIdOf('note:Shopping')));
-    ok(!text.includes('@'), `no @ is left in the text (${JSON.stringify(text)})`);
+    ok(!text.includes('#'), `no # is left in the text (${JSON.stringify(text)})`);
     await m(() => map.undo()); await settle();
     same(await m(() => [map.labels('note:Shopping'), map.noteSource(map.noteIdOf('note:Shopping'))]), [[], before], 'one undo takes the words and both tags back');
     ok(Math.abs(view0.tx - (await m(() => map.viewport())).tx) < 0.01 && Math.abs(view0.ty - (await m(() => map.viewport())).ty) < 0.01, 'the view did not move');
 
     // Backspace right after a pick brings the word back; a space, an address and a paste open nothing.
     await open_();
-    await page.keyboard.type(' @Milk'); await page.keyboard.press('Enter'); await settle();
+    await page.keyboard.type(' #Milk'); await page.keyboard.press('Enter'); await settle();
     await page.keyboard.press('Backspace'); await settle();
-    ok((await src()).endsWith('@Milk'), 'Backspace right after a pick puts the typed word back');
+    ok((await src()).endsWith('#Milk'), 'Backspace right after a pick puts the typed word back');
     same(await m(() => map.tagChips('note:Shopping')), [], '…and the chip is gone');
-    await page.keyboard.type(' me@mail.com @x ');
+    await page.keyboard.type(' me@mail.com #x ');
     same(await listRows(m), [], 'an address and a word ended by a space open no list');
-    await page.keyboard.type('@y'); await page.keyboard.press('Escape');
+    await page.keyboard.type('#y'); await page.keyboard.press('Escape');
     same(await listRows(m), [], 'Esc closes the list…');
     ok(await m(() => map.noteEditorOpen()), '…and keeps the note open');
-    await m(() => map.pasteText(' @pasted'));
+    await m(() => map.pasteText(' #pasted'));
     same(await listRows(m), [], 'pasted words open no list');
     await page.keyboard.press('Escape'); await settle();
     same(await m(() => map.labels('note:Shopping')), [], 'nothing was picked: no tag');
     await m(() => map.undo()); await settle();
     // A pick is not made in `code` or a table cell.
     await open_();
-    await page.keyboard.type(' `x @c');
+    await page.keyboard.type(' `x #c');
     same(await listRows(m), [], 'inside `code` no list opens');
     await page.keyboard.press('Escape'); await settle();
     await m(() => map.undo()); await settle();
@@ -298,8 +298,8 @@ export async function tagChecks({ part, open, ok, same }) {
     await page.locator('[data-task="read"]').dblclick(); await settle();
     ok(await m(() => map.noteEditorOpen()), 'the card editor is open');
     await page.keyboard.press('Control+End');
-    await page.keyboard.type(' @Urgent');
-    same((await listRows(m)).map((r) => r.row), ['new:Urgent'], 'typing @Urgent in a card lists the new tag');
+    await page.keyboard.type(' #Urgent');
+    same((await listRows(m)).map((r) => r.row), ['new:Urgent'], 'typing #Urgent in a card lists the new tag');
     await page.keyboard.press('Enter'); await settle();
     same(await m(() => map.editing()), 'Read papers', 'Enter picks: the word leaves the card text');
     same(await chips(), ['Urgent'], 'a chip under the editor shows it is kept');
@@ -318,22 +318,22 @@ export async function tagChecks({ part, open, ok, same }) {
     // Backspace right after a pick brings the word back; a paste opens nothing.
     await page.locator('[data-task="read"]').dblclick(); await settle();
     await page.keyboard.press('Control+End');
-    await page.keyboard.type(' @Fam'); await page.keyboard.press('Enter'); await settle();
+    await page.keyboard.type(' #Fam'); await page.keyboard.press('Enter'); await settle();
     await page.keyboard.press('Backspace'); await settle();
-    same(await m(() => map.editing()), 'Read papers @Fam', 'Backspace right after a pick puts the word back');
+    same(await m(() => map.editing()), 'Read papers #Fam', 'Backspace right after a pick puts the word back');
     same(await chips(), [], '…and the chip is gone');
-    await m(() => map.pasteText(' @pasted'));
+    await m(() => map.pasteText(' #pasted'));
     same(await listRows(m), [], 'a paste opens no list');
     await page.keyboard.press('Escape'); await settle();
     await m(() => map.undo()); await settle();
 
     // A new card: Add card, then the words and the picks make the card in one undo step.
     await page.locator('[data-row="direct"] [data-column="backlog"], [data-column="backlog"]').first().getByRole('button', { name: /Add card/ }).click(); await settle();
-    await page.keyboard.type('Book a room @Admin !1');
+    await page.keyboard.type('Book a room #Admin !1');
     await page.keyboard.press('Tab'); await settle();
-    same(await m(() => map.editing()), 'Book a room @Admin', 'a new card: the priority word left; @Admin ended by a space stays text');
+    same(await m(() => map.editing()), 'Book a room #Admin', 'a new card: the priority word left; #Admin ended by a space stays text');
     await page.keyboard.press('Escape'); await settle();
-    const made = async () => { const all = []; const walk = (t) => { all.push(t); for (const k of [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])]) walk(k); }; walk(JSON.parse(await m(() => map.current()))[0].rootTopic); return all.find((t) => t.title === 'Book a room @Admin'); };
+    const made = async () => { const all = []; const walk = (t) => { all.push(t); for (const k of [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])]) walk(k); }; walk(JSON.parse(await m(() => map.current()))[0].rootTopic); return all.find((t) => t.title === 'Book a room #Admin'); };
     same(((await made())?.markers ?? []).map((x) => x.markerId), ['priority-1'], 'the new card has the priority');
     await m(() => map.undo()); await settle();
     same(await made(), undefined, 'one undo takes the card and its priority away');
@@ -346,9 +346,9 @@ export async function tagChecks({ part, open, ok, same }) {
     await page.touchscreen.tap((await at('A1')).x, (await at('A1')).y); await settle();
     await m((l) => map.clickButton(l), 'Edit'); await page.waitForTimeout(50); await settle();
     ok((await m(() => map.editing())) !== null, 'phone: Edit opens the title');
-    await page.keyboard.type('Call mum @Fam'); await settle();
+    await page.keyboard.type('Call mum #Fam'); await settle();
     const rows = await listRows(m);
-    same(rows.map((r) => r.row), ['new:Fam'], 'phone: @Fam lists the new tag');
+    same(rows.map((r) => r.row), ['new:Fam'], 'phone: #Fam lists the new tag');
     ok(rows.every((r) => r.h >= 44), `phone: rows are at least 44 px tall (${rows.map((r) => r.h)})`);
     const b = await box(m);
     ok(b.l && b.l.bottom <= b.t.top + 4 && b.l.top >= 0 && b.l.left >= 0 && b.l.right <= b.vw, `phone: the list hangs above the text, on screen (${JSON.stringify(b)})`);

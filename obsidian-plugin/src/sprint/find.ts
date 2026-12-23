@@ -2,7 +2,7 @@
 // drawing changes: nothing here writes, and the tree is not touched. Pure calculation.
 //
 // Every word typed must be found, anywhere inside a text (so Chinese works), in any case: in the card's title, the words
-// above it (its path, or its lane), its note, its tags, or the title or tags of a task under it. "#home" (or "@home") looks
+// above it (its path, or its lane), its note, its tags, or the title or tags of a task under it. "#home" looks
 // at tags only, "!1" at the priority, as the search box reads them (search/chips.ts tokenOf); wip, done and backlog also
 // find the cards of that status. A "-" before a tag or a priority hides the cards that have it.
 
