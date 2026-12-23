@@ -1,5 +1,5 @@
 # Playwright's browser for a smoke job: restored from the cache (keyed on the Playwright version), downloaded only on a miss; the system
-# libraries are installed every time. Both apt steps have a short limit and one retry: a slow mirror once held a job for 5 to 10 minutes (ci-speed-2.md 2.6).
+# libraries are installed only when the browser does not start without them.
 name: Playwright browser
 description: Cache and install Playwright's chromium or webkit and its system libraries.
 inputs:
@@ -20,12 +20,22 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ inputs.browser == 'webkit' && 'webkit-' || '' }}${{ runner.os }}-${{ steps.pw.outputs.version }}
-    # The system libraries come first and alone, so a slow apt mirror can be given up on and tried again (a timed-out `playwright install --with-deps`
-    # leaves its apt-get running as root, and the retry then fails on the dpkg lock: the leftovers are stopped before the next try).
+    - if: steps.pwcache.outputs.cache-hit != 'true'
+      name: Browser (cache miss)
+      shell: bash
+      working-directory: obsidian-plugin
+      run: timeout 180 npx playwright install ${{ inputs.browser }} || timeout 180 npx playwright install ${{ inputs.browser }}
+    # System libraries only when the browser cannot start without them. The runner image already has what Chromium needs, and `install-deps` then only
+    # fetched extra fonts from Ubuntu's mirror: 10 to 30 s on a good day, over 6 minutes and a failed job on a bad one (12-23, PR 331; ci-speed-2.md 10).
+    # When apt is needed, it has a short limit and retries: a timed-out try leaves its apt-get running as root, which is stopped before the next one.
     - name: System libraries
       shell: bash
       working-directory: obsidian-plugin
       run: |
+        if timeout 60 node -e "require('playwright').${{ inputs.browser }}.launch().then(async b => { const p = await b.newPage(); await p.setContent('ok'); await p.screenshot(); await b.close(); })"; then
+          echo "The browser starts with what the runner has: no apt."
+          exit 0
+        fi
         # The runner image lists packages.microsoft.com among its apt sources and `apt-get update` fails on it when that host answers 403 (seen 12-17:
         # a whole job lost). Nothing Playwright needs comes from there, so its own source file is taken off first.
         grep -l 'packages\.microsoft\.com' /etc/apt/sources.list.d/*microsoft* 2>/dev/null | xargs -r sudo rm -f || true # (only a file of its own, named for it; nothing found is not an error)
@@ -37,8 +47,3 @@ runs:
           sudo dpkg --configure -a || true
         done
         exit 1
-    - if: steps.pwcache.outputs.cache-hit != 'true'
-      name: Browser (cache miss)
-      shell: bash
-      working-directory: obsidian-plugin
-      run: timeout 180 npx playwright install ${{ inputs.browser }} || timeout 180 npx playwright install ${{ inputs.browser }}

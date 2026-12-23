@@ -217,3 +217,12 @@ PR-1（#205）已经把自动定大小的冒烟矩阵（A4）一起做了，所�
 - **D2** `health.yml` has a daily job (01:30 UTC) that runs `node maintenance/health.mjs ci --issue`: one open issue "CI is slower than its budget" while the median of the last 10 green `main` runs is over the budget, updated daily with the three slowest jobs and the longest wait for a machine, closed when back under. (Tested on a fake `gh`: opens, updates, closes, does nothing.) The window is 10 runs, not the design's 50: 50 runs would still be mostly the old, slow ones for days.
 - **D3** `CLAUDE.md` rule 17 (where a check goes, 3 s per smoke part). The first move (`wrap: each word measured once breaks like measuring the line`, 8.1 s) was not made: it measures on the page's real canvas fonts, so it is not a Node unit test; left as is. D4 (failed-part names in the summary, no auto-retry) was not part of this PR.
 - C3 (docs-only PRs skip the checks) is still the owner's choice.
+
+## 11. 装系统库卡住（2026-12-23）
+
+- **现象：** PR 331 的 `smoke (1)` 还没跑任何测试就失败了：`install-deps chromium` 三次都没在 120 秒内完成。
+- **原因：** Chromium 要的库 runner 镜像里全都有。这一步实际下载的只是 9 个字体包和 3 个 pango 小升级（22 MB），当时 Ubuntu 镜像只有 90 kB/s。查 main 上最近 8 次成功的 run，Chromium job 这一步通常 10 到 30 秒，有 3 次超过 4 分钟。
+- **改法：** 先下载浏览器（有缓存就跳过），让它开一个页面、截一张图；能开就不碰 apt，开不了才走原来的装库和重试。`smoke/ci-cache-check.mjs` 守着这条。
+- **代价：** Chromium job 不再有那几个额外字体（中文、泰文等），这些字在测试页面里可能画成方框。只影响 CI，不影响 Forma。
+- `release.yml` 自己装库的步骤没改（多数发版不跑测试）。
+
