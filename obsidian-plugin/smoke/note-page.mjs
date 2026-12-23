@@ -321,7 +321,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     void C;
   });
 
-  // "@word" typed in the phone's note page (docs/design/typing-tags-priority.md, I3): the list above the keyboard, 44 px rows,
+  // "#word" typed in the phone's note page (docs/design/typing-tags-priority.md, I3): the list above the keyboard, 44 px rows,
   // a tap picks, the note box gets the tag when the page closes; no priority for a note.
   await part('typed tags in the note page (phone)', async () => {
     const { page, m, at } = await open(true);
@@ -337,9 +337,9 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     const before = await m(([i]) => map.noteTextOf(i), [A]);
     await tap(await pt('.fn-p', 0, 'Alpha'));
     ok(await m(() => map.noteEditorOpen()), 'a tap on the text opens the editor in the page');
-    await page.keyboard.type(' @Fam');
+    await page.keyboard.type(' #Fam');
     const r = await rows();
-    same(r.map((x) => x.row), ['new:Fam'], 'typing @Fam lists the new tag');
+    same(r.map((x) => x.row), ['new:Fam'], 'typing #Fam lists the new tag');
     ok(r.every((x) => x.h >= 44), `the rows are at least 44 px tall (${r.map((x) => x.h)})`);
     const box = await m(() => { const l = document.querySelector('.forma-inline-list').getBoundingClientRect(); return { top: l.top, bottom: l.bottom, left: l.left, right: l.right, vw: innerWidth, vh: innerHeight }; });
     ok(box.top >= 0 && box.left >= 0 && box.right <= box.vw && box.bottom <= box.vh, `the list is on screen (${JSON.stringify(box)})`);

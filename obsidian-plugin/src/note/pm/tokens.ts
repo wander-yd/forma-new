@@ -1,4 +1,4 @@
-// "@waiting" and "!1" typed in the note editor (design docs/design/typing-tags-priority.md, I3): the note editor is a field
+// "#waiting" and "!1" typed in the note editor (design docs/design/typing-tags-priority.md, I3): the note editor is a field
 // the shared watcher (src/tokenpick.ts) reads, as the text box of a Node's title is. A note box, a card, a Sprint subtask
 // and the phone's note page share it. The state functions here take no page; [NoteTokens] ties them to the editor's view.
 
@@ -36,8 +36,9 @@ export function typedBy(tr: Transaction): boolean {
     if (!(step instanceof ReplaceStep)) return false;
     size += (step as ReplaceStep & { slice: { size: number } }).slice.size;
   }
-  // A key types a letter; an input method or a phone's keyboard gives a word, never a paragraph.
-  return size <= 40;
+  // A key types a letter; an input method or a phone's keyboard gives a word, never a paragraph. Deleting types nothing:
+  // a "#word" already in the note must not open the list when the space after it is taken away.
+  return size > 0 && size <= 40;
 }
 
 /** The meta that marks the editor's own transactions (the tokens do not look at them). */

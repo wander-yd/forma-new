@@ -12,6 +12,7 @@ import { layoutTree } from '../layout';
 import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
+import { type MapHost, viewBottom } from './host';
 import { copyPictureItem, drawMenu } from '../viewmenu';
 import { hintText } from '../hinttext';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './menus';
@@ -388,3 +389,13 @@ console.log('ok - map view modules');
   assert.ok(JSON.stringify(bar).includes('Balance both sides'), 'the top bar and the phone have it too');
   console.log('ok - the Balance both sides item');
 }
+
+// A paste or drop is not pushed below the view; a spot that is already below it has no such limit (a card beside a Node
+// scrolled out of view is still moved clear of the others).
+{
+  const h = { contentEl: { clientHeight: 800 }, ty: -100, scale: 2 } as unknown as MapHost;
+  assert.equal(viewBottom(h, { x: 0, y: 300 }), 450);
+  assert.equal(viewBottom(h, { x: 0, y: 900 }), undefined);
+  assert.equal(viewBottom({ ...h, contentEl: { clientHeight: 0 } } as unknown as MapHost, { x: 0, y: 0 }), undefined);
+}
+

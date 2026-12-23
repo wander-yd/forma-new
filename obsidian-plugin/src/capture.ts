@@ -1,4 +1,4 @@
-// Quick capture: typed text becomes a topic under a branch of the master map, picked by typing #, or in Inbox.
+// Quick capture: typed text becomes a topic under a branch of the master map, picked by typing @, or in Inbox; #word tags it.
 // Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
@@ -8,6 +8,8 @@ import { hubOf } from './centre';
 import { floatKind } from './floating';
 import { belowPage } from './placement';
 import { newId } from './edit';
+import { setTags } from './tags';
+import { mayStart } from './tokens';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
 import { type DoorFile, type ReadDoor, joinDoors } from './joined';
@@ -17,7 +19,7 @@ import { baseName } from './attach/embed';
 import type { MapStores } from './store/registry';
 import type { MapStore } from './store/mapstore';
 
-/** The branch that takes captures with no # branch. */
+/** The branch that takes captures with no @ branch. */
 export const INBOX = 'Inbox';
 
 /**
@@ -89,10 +91,12 @@ export interface MapCapture {
 /**
  * Puts [text] under branch [branchId] (Inbox when null or no longer there; on a page never the title) as its last child; the
  * branches above it unfold. Null when nothing was typed. [at]: where a new Inbox goes on a page (map units, its middle).
+ * [tags]: the ones picked with # while it was typed.
  */
-export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }): MapCapture | null {
+export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }, tags: string[] = []): MapCapture | null {
   const t = captureTopic(text);
   if (!t) return null;
+  setTags(t, tags);
   let target = branchId !== null && !(isPage(root) && branchId === root.id) ? findTopic(root, branchId) : null;
   let made: string | null = null;
   if (!target) {
@@ -127,12 +131,14 @@ export function uncapture(root: RawTopic, c: MapCapture): boolean {
   return true;
 }
 
-/** The `#word` being typed just before [caret] in [text] (a # at the start or after a space), or null. */
-export function hashQuery(text: string, caret: number): { start: number; end: number; query: string } | null {
-  const m = /(^|\s)#([^\s#]*)$/.exec(text.slice(0, caret));
+/** The `@word` being typed just before [caret] in [text] (an @ where a word may start: "me@mail.com" has none), or null. */
+export function branchQuery(text: string, caret: number): { start: number; end: number; query: string } | null {
+  const m = /[@＠]([^\s@＠]*)$/.exec(text.slice(0, caret));
   if (!m) return null;
-  const start = m.index + m[1].length;
-  return { start, end: caret, query: m[2] };
+  let ws = m.index;
+  while (ws > 0 && !/\s/.test(text[ws - 1])) ws--;
+  if (!mayStart(text.slice(ws), m.index - ws)) return null;
+  return { start: m.index, end: caret, query: m[1] };
 }
 
 /** [text] without its characters [start, end) and one space they leave doubled; where the caret goes then. */
@@ -173,7 +179,7 @@ export function doorBranches(master: DoorFile, read: ReadDoor): BranchItem[] {
 }
 
 /**
- * The # list of the master map file [path] with the branches of the files behind its doors (doorBranches): the files are read
+ * The @ list of the master map file [path] with the branches of the files behind its doors (doorBranches): the files are read
  * as saved ([src], the vault's Forma files), then joined. The master map is read from its one document. Nothing is written.
  */
 export async function readDoorBranches(stores: MapStores, path: string, src: DoorSource): Promise<BranchItem[]> {
@@ -199,7 +205,7 @@ export interface Captured {
  * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
  * FS4), and waits for the save. Null when nothing was typed. [mustFind]: a branch that is gone is an error, not the Inbox.
  */
-export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false): Promise<Captured | null> {
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = []): Promise<Captured | null> {
   let r: MapCapture | null = null;
   const store = await stores.open(path);
   try {
@@ -207,7 +213,7 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
     // A branch of a file behind a door that is not there any more: not into that file's Inbox, which the person did not pick.
     if (mustFind && branchId !== null && !findTopic(store.doc.sheets[0].rootTopic, branchId)) throw new Error(`that branch is not in ${baseName(path)} any more`);
     const failed = store.saver.failures;
-    store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId)) !== null);
+    store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId, undefined, tags)) !== null);
     const done = r as MapCapture | null;
     if (!done) return null;
     await saved(store, failed);
