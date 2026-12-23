@@ -48,18 +48,20 @@ console.log('ok - every note offers Turn into one node');
 }
 console.log('ok - each note offers what is valid for it');
 
-// Turn into one node: all the text in one ordinary topic; Back to note gives it back exactly.
+// Turn into one node: one ordinary topic (first line the title, the rest its note); Back to note gives it back exactly.
 for (const s of NOTE_SAMPLES) {
   const note = textToNote(s.text);
   const sheet = sheetWith([note]);
   const before = noteText(note);
   assert.equal(act(sheet, note.id, 'topic'), note.id, s.name);
   const t = findTopic(sheet.rootTopic, note.id)!;
-  assert.equal(t.title, before, `${s.name}: the whole text is the title`);
+  assert.ok(before.startsWith(t.title!), `${s.name}: the title is the start of the text`);
+  assert.ok(!t.title!.includes('\n') || /^(\||```|~~~)/.test(t.title!.trim()), `${s.name}: one line, unless a table or a code block`);
+  assert.equal(noteText(t).trimEnd(), before.trimEnd(), `${s.name}: the rest is its note`);
   assert.ok(!isNoteAt(sheet.rootTopic, note.id), `${s.name}: an ordinary topic now`);
-  assert.equal(t.notes, undefined);
   assert.equal(attached(t).length, 0);
-  assert.deepEqual(keys(sheet, note.id), ['note'], `${s.name}: only Back to note is left`);
+  // Like any Node with a note: it can be read into a map, or go back; it is one node already.
+  assert.ok(keys(sheet, note.id).includes('note') && !keys(sheet, note.id).includes('topic'), `${s.name}: Back to note, and not offered again`);
   assert.equal(act(sheet, note.id, 'note'), note.id, s.name);
   assert.ok(isNoteAt(sheet.rootTopic, note.id), `${s.name}: a note again`);
   assert.equal(noteText(findTopic(sheet.rootTopic, note.id)!), before, `${s.name}: same text`);

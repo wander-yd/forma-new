@@ -262,17 +262,29 @@ export function canTurnIntoTopic(root: RawTopic, id: string): boolean {
 }
 
 /**
- * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose
- * title is all of the note's text, line breaks included. Nothing is cut or reworded, so "Back to note"
- * gives the very same text. Returns the topic's id.
+ * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose title is its
+ * first line, the lines below being its note (so the Node shows the note icon). A table or a code block at the start
+ * stays whole in the title. Nothing is cut or reworded, so "Back to note" gives the very same text (but for blank
+ * lines above the first one). Returns the topic's id.
  */
 export function turnIntoTopic(sheet: RawSheet, id: string): string[] {
   const t = findTopic(sheet.rootTopic, id);
   if (!t || !canTurnIntoTopic(sheet.rootTopic, id)) return [];
-  t.title = noteText(t);
-  delete t.notes;
-  delete t[NOTE_FLAG];
+  const [title, note] = titleAndNote(noteText(t));
+  t.title = title;
+  // Left alone when it is already split so: a rich copy of the note (realHTML) stays.
+  if (note !== noteOf(t)) setNote(t, note);
+  t[NOTE_FLAG] = false; // a Node that has a note, not a note box (isNoteBox)
   return [t.id];
+}
+
+/** [text] as a Node's title and note: the first line, or the whole table or code block it starts, and the rest. */
+function titleAndNote(text: string): [string, string] {
+  const s = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
+  const first = readMarkdown(s).blocks[0];
+  const count = first && (first.type === 'table' || first.type === 'code') ? first.src!.raw.split('\n').length : 1;
+  const lines = s.split('\n');
+  return [lines.slice(0, count).join('\n'), lines.slice(count).join('\n')];
 }
 
 /**
