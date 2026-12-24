@@ -719,6 +719,38 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same([await m(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable), await m(() => map.tree())], [false, tree], 'Enter and Tab open nothing on the board');
   });
 
+  // (With no Sprint box in the map, the Daywheel box is the only one to read the files behind doors.)
+  await scenario('levels: a change behind a door shows, with no Sprint box', async ({ page, m, box }) => {
+    const RA = 'Areas/RA.forma';
+    await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));
+    await m(([p]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'plan', title: 'Plan' }]);
+      map.editFile(p, 'drj', { formaDate: { start: '2027-08-09' } });
+      map.editFile(p, 'plan', { formaKanban: { open: true }, formaDoc: { file: 'Areas/Plan.md', view: 'board' } });
+      map.putText('Areas/Plan.md', '## Writing\n- [ ] Slides\n');
+      map.makeDoor('b', p, `root-${p}`);
+      map.addDaywheel(0, 200);
+      map.look(-160, 130, 1);
+    }, [RA]);
+    await settle(page); await settle(page);
+    const title = page.locator('.fdw .ft-card[data-tcard=drj] .fs-title');
+    same(await title.textContent(), 'Dr J', 'the task in the file behind the door is there');
+    // Another tab or device changes that file, and the vault says so (the others are read again a moment later).
+    await m(([p]) => map.editFile(p, 'drj', { title: 'Dr J, PhD' }), [RA]);
+    await settle(page); await settle(page); await settle(page);
+    same(await title.textContent(), 'Dr J, PhD', 'a change in the file behind the door shows');
+    // And the .md whose cards that file shows (EM7).
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    await page.locator('.fpl-add').click();
+    await settle(page);
+    const offered = () => box().locator('.fsb-add .fs-title, [data-list=add] .fs-title').allTextContents();
+    ok((await offered()).includes('Slides'), `Add cards offers the card of the .md (${await offered()})`);
+    await m(() => map.putText('Areas/Plan.md', '## Writing\n- [ ] Ten slides\n'));
+    await settle(page); await settle(page); await settle(page);
+    ok((await offered()).includes('Ten slides'), `a change in the .md behind the door shows (${await offered()})`);
+  });
+
   await scenario('levels: a file behind a door', async ({ page, m }) => {
     const RA = 'Areas/RA.forma';
     await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));

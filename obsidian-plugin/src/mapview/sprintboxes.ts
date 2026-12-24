@@ -1294,10 +1294,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return j ? goneNotice(cardsBehindDoors(j, ids)) : null;
   }
 
-  /** Other files changed (the vault told): the files behind the doors of the master map are looked at again; the map is drawn again when one changed. */
+  /**
+   * Other files changed (the vault told): the files behind the doors of the master map are looked at again; the map is
+   * drawn again when one changed. With no Sprint box too: the Daywheel boxes read them from here.
+   */
   refreshDoors(): void {
     const file = this.host.doc?.sheets[0];
-    if (!file || !this.fx.master() || this.boxes.size === 0 || !this.fx.doors) return;
+    if (!file || !this.fx.master() || !this.fx.doors) return;
     void this.fx.doors.refresh({ path: masterMapPath(), sheet: file });
   }
 
