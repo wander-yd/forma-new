@@ -428,7 +428,7 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     same(await bar(m), null, 'no buttons before a picture is selected');
     await pick(ctx);
     const b = await bar(m);
-    same(b?.ids, ['full', 'copy', 'reset', 'out', 'more'], 'a selected picture has its row of buttons');
+    same(b?.ids, ['crop', 'full', 'copy', 'reset', 'out', 'more'], 'a selected picture has its row of buttons');
     ok(b?.above, 'the row is above the picture');
     await m(() => map.look(500, 270, 2));
     await page.waitForTimeout(450);
@@ -524,5 +524,93 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     await press(tagged, 'out');
     same([await tagged.m(([i]) => map.noteIds().includes(i), [tagged.id]), (await free(tagged.m)).map((p) => p.title)], [true, ['![[pic.png|200x100]]']], 'a tagged box stays when its picture is taken out');
     await tagged.page.close();
+  });
+
+  // Crop (P3): the button, the frame over the whole picture, Done, Cancel and Whole picture.
+  const frame = (m) => m(() => {
+    const f = document.querySelector('.fn-cropframe');
+    if (!f) return null;
+    const b = (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
+    return {
+      whole: b(f), keep: b(f.querySelector('.fn-cropframe-keep')), ids: [...document.querySelectorAll('.fn-pic-bar:not([hidden]) .fn-pic-row button')].map((x) => x.dataset.pic),
+      handles: Object.fromEntries([...f.querySelectorAll('.fn-crophandle')].map((h) => { const r = h.getBoundingClientRect(); return [h.dataset.handle, { x: r.left + r.width / 2, y: r.top + r.height / 2 }]; })),
+    };
+  });
+  const drag = async (ctx, name, dx, dy) => {
+    const h = (await frame(ctx.m)).handles[name];
+    await ctx.page.mouse.move(h.x, h.y);
+    await ctx.page.mouse.down();
+    await ctx.page.mouse.move(h.x + dx, h.y + dy, { steps: 5 });
+    await ctx.page.mouse.up();
+  };
+  const noteBox = (ctx) => ctx.m(([i]) => map.note(i).box, [ctx.id]);
+
+  await part('pictures desktop crop', async () => {
+    const ctx = await begin('Trip\n![[pic.png|400x200]]\nafter');
+    const { page, m } = ctx;
+    await pick(ctx);
+    const view0 = await m(() => map.viewport()), box0 = await noteBox(ctx);
+    await press(ctx, 'crop');
+    const f = await frame(m);
+    same([f.ids, f.whole.w, f.whole.h], [['done', 'cancel', 'whole'], 400, 200], 'Crop: the frame over the picture, and Done, Cancel, Whole picture');
+    await drag(ctx, 'left', 100, 0);
+    await drag(ctx, 'br', -40, -50);
+    same((await frame(m)).keep, { x: f.whole.x + 100, y: f.whole.y, w: 260, h: 150 }, 'a side and a corner were dragged');
+    await page.keyboard.type('zz');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Tab');
+    ok(await frame(m) !== null, 'keys do not end crop mode or reach the note');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(450);
+    const done = 'Trip\n![[pic.png|400x200]]<!--crop:0.25,0,0.1,0.25-->\nafter';
+    same([await m(() => map.editing()), await frame(m)], [done, null], 'Enter: Done');
+    same(await m(() => map.viewport()), view0, 'the view stays');
+    const box1 = await noteBox(ctx);
+    ok(box1.x === box0.x && box1.y === box0.y && box1.h < box0.h, `the box keeps its corner and gets smaller (${box0.h} to ${box1.h})`);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+    same(await m(() => map.editing()), 'Trip\n![[pic.png|400x200]]\nafter', 'one undo takes the crop back');
+    await page.keyboard.press('Control+y');
+    await page.waitForTimeout(300);
+    same(await m(() => map.editing()), done);
+
+    // Again on the cut picture: the whole of it shows, the box grows to hold it, and Escape or Cancel changes nothing.
+    await press(ctx, 'crop');
+    const again = await frame(m);
+    same([again.whole.w, again.whole.h, again.keep.w, again.keep.h], [400, 200, 260, 150], 'the whole picture shows again, the kept part marked');
+    ok((await noteBox(ctx)).h === box0.h, 'the box has grown to hold the whole picture');
+    await drag(ctx, 'top', 0, 40);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(450);
+    same([await m(() => map.editing()), await frame(m), await m(() => map.noteEditor() !== null)], [done, null, true], 'Escape: as it was, and the note stays open');
+    same((await noteBox(ctx)).h, box1.h);
+    await press(ctx, 'crop');
+    await drag(ctx, 'top', 0, 40);
+    await press(ctx, 'cancel');
+    same(await m(() => map.editing()), done, 'Cancel: as it was');
+    // Whole picture, then the Done button.
+    await press(ctx, 'crop');
+    await press(ctx, 'whole');
+    same((await frame(m)).keep.w, 400, 'Whole picture keeps all of it');
+    await press(ctx, 'done');
+    same([await m(() => map.editing()), await frame(m)], ['Trip\n![[pic.png|400x200]]\nafter', null], '…and Done takes the mark off');
+    await page.close();
+  });
+
+  await part('pictures desktop crop click away', async () => {
+    const ctx = await begin('Trip\n![[pic.png|200x100]]');
+    const { page, m, id } = ctx;
+    await m(() => map.look(400, 200, 1.5));
+    await page.waitForTimeout(450);
+    await pick(ctx);
+    await press(ctx, 'crop');
+    await drag(ctx, 'right', -75, 0); // 50 of the note's px at 150 %
+    await page.mouse.click(100, 600); // the empty space of the map
+    await page.waitForTimeout(450);
+    same([await m(() => map.noteEditor() !== null), await frame(m), await m(([i]) => map.noteTextOf(i), [id])], [false, null, 'Trip\n![[pic.png|200x100]]<!--crop:0,0,0.25,0-->'], 'a click on the space: Done, and the note is closed');
+    await m(() => map.undo());
+    await page.waitForTimeout(450);
+    same(await m(([i]) => map.noteTextOf(i), [id]), 'Trip\n![[pic.png|200x100]]', 'one undo of the space takes it back');
+    await page.close();
   });
 }

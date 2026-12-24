@@ -78,6 +78,30 @@ export function cropEdge(r: Rect, c: Crop, edge: CropEdge, d: number): { rect: R
   return moved === 0 ? { rect: r, crop: c } : { rect, crop: cleanCrop(crop) };
 }
 
+/** What a crop frame is dragged by: a side, or a corner (two sides at once). */
+export type CropHandle = CropEdge | 'tl' | 'tr' | 'bl' | 'br';
+const SIDES: Record<CropHandle, CropEdge[]> = {
+  left: ['left'], right: ['right'], top: ['top'], bottom: ['bottom'],
+  tl: ['left', 'top'], tr: ['right', 'top'], bl: ['left', 'bottom'], br: ['right', 'bottom'],
+};
+
+/**
+ * Crop [c] of a picture drawn [whole] big, with [handle] dragged by [dx], [dy] (the same units): each side it holds moves
+ * as cropEdge says. A side dragged all the way out is exactly uncut again.
+ */
+export function dragCrop(whole: Size, c: Crop, handle: CropHandle, dx: number, dy: number): Crop {
+  return SIDES[handle].reduce((crop, edge) => {
+    const across = edge === 'left' || edge === 'right';
+    const d = across ? dx : dy;
+    if (d === 0) return crop;
+    const shown = { x: 0, y: 0, w: whole.w * (1 - crop.l - crop.r), h: whole.h * (1 - crop.t - crop.b) };
+    const next = cropEdge(shown, crop, edge, d).crop;
+    const side = edge === 'left' ? 'l' : edge === 'right' ? 'r' : edge === 'top' ? 't' : 'b';
+    // (Less than half a unit left cut is nothing: what rounding leaves of a side dragged back.)
+    return next[side] * (across ? whole.w : whole.h) < 0.5 ? { ...next, [side]: 0 } : next;
+  }, c);
+}
+
 const fourPlaces = (n: number): number => Math.round(n * 10000) / 10000;
 export const cleanCrop = (c: Crop): Crop => ({ l: fourPlaces(c.l), t: fourPlaces(c.t), r: fourPlaces(c.r), b: fourPlaces(c.b) });
 

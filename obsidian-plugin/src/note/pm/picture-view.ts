@@ -55,6 +55,8 @@ export class EmbedView implements NodeView {
   private cancel: (() => void) | null = null;
   /** When a finger last pressed a handle: the mouse events a phone sends after a tap are not a new press. */
   private touchedAt = -1e9;
+  /** The whole picture is shown in place of the cut one (crop mode). */
+  private whole = false;
   /** The link field, while it is open; its button, while the attachment is selected on a phone. */
   private field: HTMLTextAreaElement | null = null;
   private button: HTMLButtonElement | null = null;
@@ -86,7 +88,9 @@ export class EmbedView implements NodeView {
   update(node: Node): boolean {
     if (node.type !== this.node.type) return false;
     if (node.attrs.width === this.node.attrs.width && node.attrs.height === this.node.attrs.height && node.attrs.target === this.node.attrs.target
-      && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth) { this.node = node; return true; }
+      && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth
+      && JSON.stringify(node.attrs.crop) === JSON.stringify(this.node.attrs.crop)) { this.node = node; return true; }
+    if (this.whole) return false; // changed under a crop mode: it is drawn anew
     if (this.field) return false; // the file changed under an open field: it is drawn anew
     const next = this.draw(node, false);
     const img = firstPictureBox(this.dom), nextImg = firstPictureBox(next);
@@ -100,9 +104,29 @@ export class EmbedView implements NodeView {
     return true;
   }
 
+  /**
+   * Crop mode: the whole picture, [size] big, in place of the part the line keeps, and no handles of its own; null draws
+   * the line as it is again. The document does not change. Returns what is drawn now.
+   */
+  showWhole(size: { w: number; h: number } | null): HTMLElement | null {
+    const now = firstPictureBox(this.dom);
+    if (!now) return null;
+    const node = size ? this.node.type.create({ ...this.node.attrs, width: size.w, height: size.h, crop: null }, null, this.node.marks) : this.node;
+    const next = this.draw(node);
+    const box = firstPictureBox(next);
+    if (!box) return null;
+    this.whole = size !== null;
+    this.removeHandles();
+    now.replaceWith(box);
+    this.dom.classList.toggle('fn-sized', next.classList.contains('fn-sized'));
+    this.dom.style.cssText = next.style.cssText;
+    if (!size && this.dom.classList.contains('ProseMirror-selectednode')) this.selectNode();
+    return box;
+  }
+
   selectNode(): void {
     this.dom.classList.add('ProseMirror-selectednode');
-    if (this.field) return; // the field is up: no handles under it
+    if (this.field || this.whole) return; // the field or the crop frame is up: no handles under it
     if (this.source?.button) this.addButton();
     const img = firstPictureBox(this.dom);
     if (!img || this.handles.length) return;
