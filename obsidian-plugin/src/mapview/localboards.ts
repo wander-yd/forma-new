@@ -458,7 +458,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!b?.panel || !root) return null;
     const view = this.views.has(b.id) ? b.id : undefined;
-    if (view !== undefined ? this.views.isGantt(view) : isViewBox(findTopic(root, b.id))) return null; // (their own kinds)
+    if (view !== undefined ? this.views.drawnElsewhere(view) : isViewBox(findTopic(root, b.id))) return null; // (their own kinds)
     const card = this.cardAt(x, y);
     const lane = card ? null : this.laneAt(x, y);
     const at = card ?? lane;

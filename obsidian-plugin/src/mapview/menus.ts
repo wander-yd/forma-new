@@ -51,8 +51,8 @@ function inPlaceForms(root: RawTopic, t: RawTopic | null, box: Box | undefined):
 }
 
 /** Add view ▸: the looks Node [id] can have beside it. */
-const viewItems = (root: RawTopic, id: string): MenuEntry[] =>
-  (['kanban', 'gantt'] as const).filter((as) => canAddView(root, id, as)).map((as) => addViewItem(id, as));
+const viewItems = (root: RawTopic, id: string, daywheel: boolean): MenuEntry[] =>
+  (['kanban', 'gantt', ...(daywheel ? ['daywheel' as const] : [])] as const).filter((as) => canAddView(root, id, as)).map((as) => addViewItem(id, as));
 
 /** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
@@ -145,7 +145,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
  * "Desktop Xmind") that this plugin supports, and its own, in the owner's order. [selectedIds] already holds the
  * right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null, daywheel = false): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -211,7 +211,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (!file) into.push(...noteConversions(root, box.id));
   if (one && canMakeFile(root, t)) into.push(makeFileItem(box.id));
   // Add view: another look at this branch, beside it. A board in place has one too: the branch then shows twice.
-  const views: MenuEntry[] = one ? viewItems(root, box.id) : [];
+  const views: MenuEntry[] = one ? viewItems(root, box.id, daywheel) : [];
   const ref = isRoot ? null : referenceItem(root, selectedIds);
   // The rest, under More: rare, or done by key.
   const rest: MenuEntry[] = [...noteTakeOut(root, box.id)];
@@ -323,7 +323,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null, selectedIds: string[] = [t.id]): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null, selectedIds: string[] = [t.id], daywheel = false): MenuEntry[] {
   if (t.id === root.id && isPage(root)) return pageTitleMenu();
   const m: MenuEntry[] = [...showNote(root, t)];
   const door = doorOf(t) !== null;
@@ -353,7 +353,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
   else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
   else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
-  const views = !multiMode && box ? viewItems(root, t.id) : [];
+  const views = !multiMode && box ? viewItems(root, t.id, daywheel) : [];
   if (views.length > 0) m.push({ ...ADD_VIEW_HEAD, sub: views });
   if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
   if (!multiMode && canMakeFile(root, t)) m.push(makeFileItem(t.id));

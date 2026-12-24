@@ -8,7 +8,8 @@ import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
 import { ganttOf } from './ganttkey';
-import { viewLook, viewSource } from './board/branchview';
+import { viewDaywheel, viewLook, viewSource } from './board/branchview';
+import { daywheelBoxInfo } from './planner/box';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -90,8 +91,11 @@ function guessHeight(t: RawTopic, root: RawTopic): number {
   // (A Gantt: a row for every Node, at a phone's row height, which is the taller one; in place, or in a box beside its branch.)
   const gantt = (n: RawTopic): number => { const all = (m: RawTopic): number => attached(m).reduce((s, c) => s + all(c), 1); return 160 + all(n) * 44; };
   if (kind === 'view' && viewLook(t) === 'gantt') { const source = findTopic(root, viewSource(t)!); if (source) return 2 * gantt(source); } // (its position is its top, which is taken for its middle)
+  // (A Daywheel box keeps its top too, and says how tall it is.)
+  const daywheel = kind === 'view' && viewLook(t) === 'daywheel' ? viewDaywheel(t) : daywheelBoxInfo(t);
+  if (daywheel) return 2 * daywheel.height;
   if (kind === 'note') return 200;
-  if (kind === 'board' || kind === 'sprint' || kind === 'view' || kind === 'daywheel') return 480;
+  if (kind === 'board' || kind === 'sprint' || kind === 'view') return 480;
   if (kind === 'picture') return 320;
   if (ganttOf(t).open) return gantt(t);
   const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
