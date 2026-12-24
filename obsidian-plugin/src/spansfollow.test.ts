@@ -48,7 +48,7 @@ function round(root: RawTopic): string[] {
         const ids = attached(t).slice(from, to + 1).map((c) => c.id);
         assert.equal(ids.length, to - from + 1, `the numbers of ${label} are of Nodes that are there`);
         if (e.formaIds !== undefined) assert.deepEqual(e.formaIds, ids, `the ids of ${label} are the Nodes its numbers say`);
-        out.push(`${t.id} ${label}: ${ids.map((id) => (/^[a-z]\d?$/.test(id) ? id : '+')).join(' ')}`);
+        out.push(`${t.id} ${label}: ${ids.map((id) => (/^([a-z]\d?|n\d+x\d+)$/.test(id) ? id : '+')).join(' ')}`);
       }
     }
   }
@@ -533,20 +533,42 @@ for (const how of ['bring back', 'typed again', 'copied'] as const) {
   assert.deepEqual(round(sheet.rootTopic), START);
 }
 
-// The lines a summary was about are gone from the .md: its words stay in the map, whatever else is left there.
-for (const more of [false, true]) {
-  for (const text of ['', '1. A\n2. B\n3. E']) {
+// Lines cut out of an .md in another editor and pasted back a moment later: what was round them waits with them, whether a
+// line has a status or not, through a save in between, and none of a summary's words is written into the file.
+for (const done of [false, true]) {
+  for (const [gone, more] of [['', false], ['', true], ['1. A\n2. E', false], ['1. A\n2. E', true]] as const) {
     const sheet = sheetOf(), p = findTopic(sheet.rootTopic, 'p')!;
     Object.assign(p, { formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } });
-    foldSheets([sheet]);
+    if (done) Object.assign(findTopic(p, 'c')!, { formaTask: { status: 'done' } });
+    const { text } = foldSheets([sheet])[0];
     if (more) p.children = { ...p.children, attached: [node('z')] };
-    expandDoc(sheet, p, text, 2);
-    assert.ok(attached(p).some((t) => t.title === 'S'), `the summary's words, text ${JSON.stringify(text)}, more ${more}`);
-    assert.equal(attached(p).some((t) => t.id === 'z'), more);
-    const [doc] = foldSheets([sheet]); // saved, and read again
-    expandDoc(sheet, p, doc.text, 3);
-    assert.ok(every(p).some((t) => t.title === 'S1') && attached(p).some((t) => t.title === 'S'), 'also after a save');
+    expandDoc(sheet, p, gone, 2);
+    assert.deepEqual(attached(p).map((t) => t.title), [...(gone ? ['A', 'E'] : []), ...(more ? ['Z'] : [])]);
+    for (let rev = 3; rev < 5; rev++) {
+      const [doc] = foldSheets([sheet]);
+      assert.ok(!/S/.test(doc.text), doc.text);
+      expandDoc(sheet, p, doc.text, rev);
+    }
+    foldSheets([sheet]);
+    expandDoc(sheet, p, text, 5);
+    assert.deepEqual(round(sheet.rootTopic), START, `${done} ${JSON.stringify(gone)} ${more}`);
+    assert.ok(every(p).some((t) => t.title === 'S1'), 'with what is under the summary');
+    assert.equal(every(p).find((t) => t.id === 's')!.formaTask, undefined);
   }
+}
+
+// The same further down in the .md's branch, and the lines stay as somebody else wrote them.
+for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
+  const c = node('c', node('c1'), node('c2'));
+  c.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
+  c.children!.summary = [{ id: 's', title: 'Sum' }];
+  const p: RawTopic = { ...node('p', node('a'), c), formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
+  const { text } = foldSheets([sheet])[0];
+  expandDoc(sheet, p, theirs, 2);
+  assert.equal(foldSheets([sheet])[0].text, theirs);
+  expandDoc(sheet, p, text, 3);
+  assert.deepEqual(round(sheet.rootTopic), ['c Sum: c1 c2'], theirs);
 }
 
 // Nodes with a frame and a summary put under it while its .md is not there: they are still in them when the file is back.
@@ -568,32 +590,42 @@ for (const more of [false, true]) {
   assert.deepEqual(s.at().sort(), ['p F: x y', 'p O: a', 'p S: y', 'p T: b']);
 }
 
-// Only those words are written into the .md: the lines somebody else wrote stay as they wrote them.
+// Random trees in an .md, random lines cut out in another editor and pasted back: every frame and summary is there again,
+// round the same Nodes when all of its lines were gone or none was, and no words of a summary went into the file.
 {
-  const p: RawTopic = { ...node('p', node('a'), node('b')), formaDoc: { file: 'T.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
-  p.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
-  p.children!.summary = [{ id: 's', title: 'Sum' }];
-  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
-  foldSheets([sheet]);
-  const theirs = ['*  c1', '\t-  z', '', '5) q'];
-  expandDoc(sheet, p, theirs.join('\n'), 2);
-  const lines = foldSheets([sheet])[0].text.split('\n');
-  assert.ok(lines.some((l) => l.includes('Sum')));
-  assert.deepEqual(lines.filter((l) => !l.includes('Sum')), theirs);
-}
-
-// The same for a summary further down in the .md's branch.
-{
-  const c = node('c', node('c1'), node('c2'));
-  c.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
-  c.children!.summary = [{ id: 's', title: 'S' }];
-  const p: RawTopic = { ...node('p', node('a'), c), formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
-  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
-  foldSheets([sheet]);
-  expandDoc(sheet, p, '1. A\n2. C', 2);
-  const [doc] = foldSheets([sheet]);
-  expandDoc(sheet, p, doc.text, 3);
-  assert.ok(every(p).some((t) => t.title === 'S'), doc.text);
+  let seed = 7;
+  const rand = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let run = 0; run < 200; run++) {
+    let n = 0;
+    const grow = (depth: number): RawTopic => {
+      const t = node(`n${run}x${n++}`, ...(depth < 3 ? Array.from({ length: rand(4) }, () => grow(depth + 1)) : []));
+      if (rand(4) === 0) t.formaTask = { status: 'done' };
+      const kids = attached(t).length;
+      if (kids && rand(2)) { const from = rand(kids); t.boundaries = [{ id: `f${t.id}`, range: `(${from},${from + rand(kids - from)})`, title: `frame ${t.id}` }]; }
+      if (kids && rand(3) === 0) {
+        const from = rand(kids);
+        t.summaries = [{ id: `g${t.id}`, range: `(${from},${from + rand(kids - from)})`, topicId: `s${t.id}` }];
+        t.children!.summary = [{ id: `s${t.id}`, title: `sum ${t.id}` }];
+      }
+      return t;
+    };
+    const p = Object.assign(node('p', ...Array.from({ length: 1 + rand(3) }, () => grow(1))), { formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } });
+    const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
+    const start = round(sheet.rootTopic), { text } = foldSheets([sheet])[0], lines = text.split('\n');
+    const from = rand(lines.length), cut = lines.slice(from, from + 1 + rand(lines.length - from));
+    const gone = new Set(cut.map((l) => l.replace(/^\s*\S+\s+(\[.\]\s+)?/, '').toLowerCase()));
+    expandDoc(sheet, p, lines.filter((l) => !cut.includes(l)).join('\n'), 2);
+    for (let rev = 3, more = rand(3); more > 0; more--) { const [d] = foldSheets([sheet]); assert.ok(!d.text.includes('sum ')); expandDoc(sheet, p, d.text, rev++); }
+    foldSheets([sheet]);
+    expandDoc(sheet, p, text, 9);
+    const back = round(sheet.rootTopic), what = `run ${run}\n${text}\ncut ${[...gone].join(' ')}\n`;
+    const label = (l: string): string => l.slice(0, l.indexOf(':'));
+    assert.deepEqual(back.map(label).sort(), start.map(label).sort(), what);
+    for (const l of start) {
+      const ids = l.slice(l.indexOf(':') + 2).split(' '), out = ids.filter((id) => gone.has(id)).length;
+      if (out === 0 || out === ids.length) assert.ok(back.includes(l), `${what}${l}\n${back.join('\n')}`);
+    }
+  }
 }
 
 // Undo past a change of an .md made elsewhere: a Node that is in that file's text now does not come back into the map, and
@@ -698,6 +730,14 @@ for (const more of [false, true]) {
     s.host.change(() => paste(s.sheet(), ['q'], clip)[0]);
     const r = mergeMaps(clone(base), { entries: {}, sheets: [clone(s.sheet())] }, side((x) => { frame(x).title = 'New'; }), later);
     assert.deepEqual(round(r.doc.sheets[0].rootTopic), ['p New: b c d', 'p S: c d']);
+  }
+  // A frame whose Nodes an older Forma deleted points at nothing: a merge of changes elsewhere leaves it, as any edit does.
+  {
+    const old = docWith({ id: 'sheet', rootTopic: node('root', { ...node('p', node('a'), node('b')), boundaries: [{ id: 'f', range: '(5,6)', title: 'F', formaIds: ['x', 'y'] }] }) });
+    const by = (id: string): XmindDoc => { const d = clone(old); findTopic(d.sheets[0].rootTopic, id)!.title = 'new'; return d; };
+    const r = mergeMaps(clone(old), by('root'), by('a'), 'mine');
+    assert.equal((findTopic(r.doc.sheets[0].rootTopic, 'p')!.boundaries as Json[] | undefined)?.[0].title, 'F');
+    assert.equal(r.clashes.length, 0);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');

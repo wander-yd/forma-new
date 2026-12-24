@@ -220,13 +220,6 @@ function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet
 /** The words [t] shows now, as text ([known]: see linesOf). */
 const bodyOf = (t: RawTopic, view: DocRef['view'], known?: string): string => (view === 'note' ? noteText(t) : linesOf(t, known).text);
 
-/** The Nodes that stand under [t] (not the ones of summaries: those are no lines of a text). */
-const nodesUnder = (t: RawTopic): RawTopic[] => attached(t).flatMap((c) => [c, ...nodesUnder(c)]);
-
-/** [t] with only the Nodes [these] under it: a copy as far down as needed. */
-const withOnly = (t: RawTopic, these: ReadonlySet<RawTopic>): RawTopic =>
-  (t.children?.attached ? { ...t, children: { ...t.children, attached: attached(t).filter((c) => these.has(c)).map((c) => withOnly(c, these)) } } : t);
-
 /**
  * Unfolds [text], what its .md holds, into [t] (a folded topic of [sheet] that shows an .md): a note box gets it as its
  * text, a Node or board as Nodes under it, each with the id, status and the rest that was kept for its line. Nodes that
@@ -249,29 +242,22 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     // While the kept data goes back, the Node is the root that is no line of the text (note/source.ts isMadeRoot).
     t[SRC_KEY] = { n: -1, up: -1, k: 0, line: '', title: t.title ?? '', indent: '', head: '' } satisfies LineSrc;
     const kept = keptOf(t);
-    const read = new Set(nodesUnder(t));
-    const remembered = kept ? unfoldKept(sheet, t, kept, [t]) : undefined;
+    const remembered = kept ? unfoldKept(sheet, t, kept, [t], true) : undefined;
     readBoxes(parts, remembered, day);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
-    const now = attached(t); // the text's Nodes, and the words of a summary whose lines are gone (spans.ts)
     if (extra.length) {
       const used = idsUnder(t);
       const renamed = new Map<string, string>();
       for (const x of [...extra, ...framed!.topics]) if (used.has(x.id)) { const id = newId(); renamed.set(x.id, id); x.id = id; }
-      t.children.attached = [...now, ...extra];
+      t.children.attached = [...parts, ...extra];
       giveSpans(t, framed!, renamed);
       t[OPEN_KEY] = openFor(rev, head, tail, eol);
       return;
     }
-    if (now.length === 0) {
+    if (parts.length === 0) {
       delete t.children.attached;
       if (Object.keys(t.children).length === 0) delete t.children;
-    }
-    if (nodesUnder(t).some((x) => !read.has(x))) {
-      // Words the text does not have: they are a change to write into it, and nothing else of it is.
-      t[OPEN_KEY] = { ...openFor(rev, head, tail, eol), raw: body, plain: bodyOf(withOnly(t, read), view, body) };
-      return;
     }
   }
   const open = openFor(rev, head, tail, eol);

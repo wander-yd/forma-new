@@ -17,7 +17,7 @@ import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
-import { closeSpans, copySpans, dropSpan, framesWithout, isSpanList, ownFrames, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
+import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, renameInSpans, settleSpans, spansOf, spansToKeep, spansWithout } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -49,7 +49,7 @@ export interface KeptLine {
   fold?: KeptFold;
   /** A line of the note of a topic that was folded itself: that topic's id. */
   of?: string;
-  /** It waits, and so do the others of a frame round it: the frame, as on the topic they are under (`boundaries`), by their ids. */
+  /** It waits, and so do the others of a frame or summary round it: those, as on the topic they are under (`boundaries`, `summaries`, `children.summary`), by their ids. On the others of them it is {}. */
   round?: Json;
 }
 
@@ -92,7 +92,7 @@ function validLine(v: unknown): v is KeptLine {
   return isObject(v) && typeof v.n === 'number' && Number.isInteger(v.n) && typeof v.h === 'string' && typeof v.id === 'string'
     && (v.title === undefined || typeof v.title === 'string') && (v.task === undefined || isObject(v.task))
     && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1)) && (v.nt === undefined || typeof v.nt === 'string')
-    && (v.at === undefined || isPoint(v.at)) && (v.fold === undefined || validFold(v.fold)) && (v.of === undefined || typeof v.of === 'string');
+    && (v.at === undefined || isPoint(v.at)) && (v.round === undefined || isObject(v.round)) && (v.fold === undefined || validFold(v.fold)) && (v.of === undefined || typeof v.of === 'string');
 }
 
 const validLink = (v: unknown): v is Json => isObject(v) && typeof v.end1Id === 'string' && typeof v.end2Id === 'string';
@@ -266,7 +266,7 @@ function moreOf(x: RawTopic, stays: boolean, whole: boolean): Json | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold || r.nt !== undefined;
+const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold || !!r.round || r.nt !== undefined;
 
 /**
  * The task fields a topic has once it is a parent again. [live] is what it carries now, folded; [shown] the status
@@ -312,7 +312,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
   const taken = new Set(at.values());
   const textLines = text.split('\n');
 
-  const record = (x: RawTopic, top: boolean): void => {
+  // [round]: a frame or summary is round it. Its record can come to wait with that, so it has the title.
+  const record = (x: RawTopic, top: boolean, round = false): void => {
     const stays = x === keep;
     if (!stays) gone.add(x.id);
     const n = at.get(x.id) ?? -1;
@@ -353,9 +354,10 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     if (more) rec.more = more;
     if (titleLines(x.title) > 1) rec.tl = titleLines(x.title);
     if (silent?.has(x.id)) rec.nt = noteOf(x);
-    if (hasData(rec) || rec.tl) rec.title = x.title ?? '';
+    if (hasData(rec) || rec.tl || round) rec.title = x.title ?? '';
     lines.push(rec);
-    for (const c of attached(x)) record(c, false);
+    const spanned = new Set(spansOf(x).flatMap((s) => s.ids));
+    for (const c of attached(x)) record(c, false, spanned.has(c.id));
   };
   for (const p of parts) record(p, true);
   // What is under the parts in other lists (summary topics, callouts) goes with them too.
@@ -480,10 +482,11 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
  * The other half of foldKept: [t] was a note holding [kept] and has just become a map again ([tops]: the
  * top-level parts it became, t first, already in the sheet). Every record goes back to its line's topic: id,
  * task fields and the rest. Records with something on them that found no line stay on t, with the relationships
- * that still miss an end. Returns the topics whose kept status was given while their "[/]" was still read as words
+ * that still miss an end. [doc]: the text is an .md's, where a line can be gone for a moment: a summary whose lines all
+ * are gone waits with them (in a note its words become a Node). Returns the topics whose kept status was given while their "[/]" was still read as words
  * of the title: it wins over the box (checkbox.ts).
  */
-export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTopic[]): Set<RawTopic> {
+export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTopic[], doc = false): Set<RawTopic> {
   const now: { topic: RawTopic; n: number; h: string }[] = [];
   // Before "[/]" was a box it was part of the title, and so of the record's fingerprint: that one -> the one now.
   const worded = new Map<string, string>();
@@ -614,24 +617,35 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   }
   const framed = new Set(pairs.map(([, topic]) => topic));
   for (const [rec, topic] of pairs) {
-    const waited = roundOf(rec);
-    const at = waited.length ? parentOf(sheet.rootTopic, topic.id) : null;
+    const at = rec.round ? parentOf(sheet.rootTopic, topic.id) : null;
     if (!at) continue;
-    // It waited with this line. A line that is a floating part now has it as its own.
-    if (at.list === 'attached') { putSpansBack(at.parent, 'boundaries', clone(waited)); framed.add(at.parent); }
-    else putSpansBack(topic, 'boundaries', ownFrames(waited));
+    // It waited with this line. A line that is a floating part now has a frame as its own; a summary's words stay with the note.
+    const inTree = at.list === 'attached', { boundaries, ...summed } = clone(rec.round!);
+    if (inTree) putSpansBack(at.parent, 'boundaries', boundaries);
+    else putSpansBack(topic, 'boundaries', ownFrames(boundaries));
+    giveRound(inTree ? at.parent : t, summed);
+    framed.add(inTree ? at.parent : t);
   }
   for (const topic of framed) renameInSpans(topic, renamed);
-  // A frame whose lines all are gone, but wait, waits with the first of them.
+  // A frame whose lines all are gone waits with them, on the record of the first. All of them wait, also those with nothing
+  // else to keep: they come back as the Nodes it names. So do the lines under one that is gone with the frames round them.
   const there = everyId(sheet.rootTopic);
+  const waitFor = (ids: readonly string[]): void => {
+    for (const id of ids) {
+      const one = waiting.find((r) => r.id === id);
+      if (one) { one.round ??= {}; continue; }
+      const { of: _of, at: _at, ...gone } = left.find((r) => r.id === id) ?? { n: -1, h: '', id };
+      waiting.push({ ...gone, title: gone.title ?? '', n: -1, round: {} });
+    }
+  };
   for (const topic of framed) {
-    for (const { entry, ids } of framesWithout(topic, there)) {
-      const first = waiting.find((r) => ids.includes(r.id));
-      if (!first) continue;
-      first.round = { boundaries: [...roundOf(first), clone(entry)] };
-      dropSpan(topic, entry);
+    for (const { kind, entry, ids } of spansWithout(topic, there)) {
+      if (kind === 'summaries' && !doc) continue;
+      waitFor(ids);
+      moveSpan(topic, waiting.find((r) => ids.includes(r.id))!.round as unknown as RawTopic, kind, entry);
     }
   }
+  for (const r of waiting) for (const { ids } of spansWithout((r.more ?? {}) as unknown as RawTopic, there)) waitFor(ids);
   for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
@@ -664,14 +678,13 @@ export function relink(sheet: RawSheet, t: RawTopic): void {
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
-/** The frames that wait with a record; damaged data is none. */
-const roundOf = (r: KeptLine): Json[] => (isObject(r.round) && Array.isArray(r.round.boundaries) ? r.round.boundaries.filter(isObject) : []);
-
-/** The frames that waited with a record, for Nodes that came back with other ids ([renamed]). */
-function renamedFrames(boundaries: Json[], renamed: ReadonlyMap<string, string>): unknown {
-  const holder = { id: '', boundaries: clone(boundaries) } as RawTopic;
-  renameInSpans(holder, renamed);
-  return holder.boundaries;
+/** The frames and summaries [round] that waited with a record come to [t]. */
+function giveRound(t: RawTopic, round: Json): void {
+  putSpansBack(t, 'boundaries', round.boundaries);
+  putSpansBack(t, 'summaries', round.summaries);
+  const have = new Set(everyChild(t).map((c) => c.id));
+  const words = everyChild(round as unknown as RawTopic).filter((c) => !have.has(c.id));
+  if (words.length > 0) t.children = { ...t.children, summary: [...((t.children?.summary as RawTopic[] | undefined) ?? []), ...words] };
 }
 
 /**
@@ -696,7 +709,12 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
     made.push(topic);
   }
   t.children = { ...(t.children ?? {}), attached: [...attached(t), ...made] };
-  for (const rec of kept.orphans) putSpansBack(t, 'boundaries', renamedFrames(roundOf(rec), renamed));
+  for (const rec of kept.orphans) {
+    if (!rec.round) continue;
+    const round = clone(rec.round);
+    renameInSpans(round as unknown as RawTopic, renamed);
+    giveRound(t, round);
+  }
   for (const topic of made) renameInSpans(topic, renamed);
   putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
   return made.map((m) => m.id);

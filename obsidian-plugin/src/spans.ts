@@ -455,12 +455,19 @@ export function closeSpans(t: RawTopic): void {
   });
 }
 
-/** The frames over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
-export const framesWithout = (t: RawTopic, there: ReadonlySet<string>): { entry: Json; ids: string[] }[] =>
-  entriesOf(t, 'boundaries').flatMap((entry) => { const ids = overChildren(entry) ? idsOf(entry) ?? [] : []; return ids.length > 0 && !ids.some((id) => there.has(id)) ? [{ entry, ids }] : []; });
+/** The spans over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
+export const spansWithout = (t: RawTopic, there: ReadonlySet<string>): { kind: Kind; entry: Json; ids: string[] }[] =>
+  KINDS.flatMap((kind) => entriesOf(t, kind).flatMap((entry) => { const ids = overChildren(entry) ? idsOf(entry) ?? [] : []; return ids.length > 0 && !ids.some((id) => there.has(id)) ? [{ kind, entry, ids }] : []; }));
 
-/** Takes [entry] off [t]. */
-export function dropSpan(t: RawTopic, entry: Json): void { each(t, (e) => (e === entry ? null : e)); }
+/** The span [entry] of [from] goes to [to], with the Node of a summary. */
+export function moveSpan(from: RawTopic, to: RawTopic, kind: Kind, entry: Json): void {
+  each(from, (e) => (e === entry ? null : e));
+  put(to, kind, [...((to[kind] as Json[] | undefined) ?? []), entry]);
+  const topic = kind === 'summaries' ? summariesOf(from).find((s) => s.id === entry.topicId) : undefined;
+  if (!topic) return;
+  takeSummary(from, topic);
+  to.children = { ...to.children, summary: [...summariesOf(to), topic] };
+}
 
 /** The spans over children of [t] with the Nodes of its summaries, taken off it while its children are others for a moment (giveSpans puts them back). */
 export interface TakenSpans { boundaries?: unknown[]; summaries?: unknown[]; topics: RawTopic[] }
@@ -509,6 +516,10 @@ export function comparable<T extends { rootTopic: RawTopic }>(sheet: T): T {
   if (!anySpans(sheet.rootTopic)) return sheet;
   const copy = JSON.parse(JSON.stringify(sheet)) as T;
   keepAllSpans(copy.rootTopic);
+  // One whose Nodes are nowhere any more (an older Forma deleted them) points at nothing, as after any edit: it stays as it is.
+  const there = new Set<string>();
+  walk(copy.rootTopic, (t) => there.add(t.id));
+  walk(copy.rootTopic, (t) => { for (const { entry } of spansWithout(t, there)) entry[IDS_KEY] = []; });
   return copy;
 }
 
