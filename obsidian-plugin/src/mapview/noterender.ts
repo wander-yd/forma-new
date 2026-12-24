@@ -90,7 +90,7 @@ export interface Drawing {
 /** What is drawn in box [b]: its title when the notes draw it, else its note. */
 function drawingOf(b: Box): Drawing {
   if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check, asNote: b.rich.asNote } };
-  return { text: b.noteText ?? '', customWidth: b.customWidth };
+  return { text: b.noteText ?? '', customWidth: b.customWidth, ...(b.doc ? { from: b.doc.file } : {}) };
 }
 
 /** What a picture learns about its file: called when a picture that has no stored size has loaded. [from]: the file its text is in (Drawing.from). */
@@ -319,12 +319,12 @@ export class NoteRenderer {
   constructor(private plain: MeasureNote, private doc: () => Document = () => activeDocument) {}
 
   /** Measures a note as drawn: the size of its HTML, the plain lines, and the plain size as its anchor. */
-  readonly measure: MeasureNote = (text, customWidth, id) => {
-    const k = this.keyOf({ text, customWidth });
+  readonly measure: MeasureNote = (text, customWidth, id, doc) => {
+    const what: Drawing = { text, customWidth, from: doc?.file }, k = this.keyOf(what);
     let m = this.measured.get(k);
     if (!m) {
       const p = this.plain(text, customWidth, id);
-      const s = this.size(text, customWidth);
+      const s = this.sizeKept(what);
       m = { w: s.w, h: s.h, lines: p.lines, anchor: { w: p.w, h: p.h } };
       if (this.measured.size >= MAX_SIZES) this.measured.clear();
       this.measured.set(k, m);
@@ -442,9 +442,11 @@ export class NoteRenderer {
   }
 
   /** Formatted bounds without the legacy position calculation needed by note boxes. */
-  size(text: string, customWidth: number | undefined): Size {
-    const k = this.keyOf({ text, customWidth });
-    if (!this.sizes.has(k)) this.prewarm([{ text, customWidth }]);
+  size(text: string, customWidth: number | undefined): Size { return this.sizeKept({ text, customWidth }); }
+
+  private sizeKept(what: Drawing): Size {
+    const k = this.keyOf(what);
+    if (!this.sizes.has(k)) this.prewarm([what]);
     return this.sizes.get(k)!;
   }
 
@@ -486,7 +488,7 @@ export class NoteRenderer {
     const f = b.rich ? font(b.depth) : NOTE;
     // A title's box is a little taller than its words, so that nothing of the last line is cut off.
     const at = b.rich ? { x: textLeft(b, f.padX), y: b.y + f.padY, w: b.rich.w, h: Math.ceil(b.rich.h) }
-      : { x: b.x + f.padX, y: b.y + f.padY, w: Math.max(0, b.w - 2 * f.padX), h: Math.max(0, b.h - 2 * f.padY) };
+      : { x: b.x + f.padX, y: b.y + f.padY, w: Math.max(0, b.w - 2 * f.padX), h: b.doc?.textH ?? Math.max(0, b.h - 2 * f.padY) };
     return this.show(b.id, drawingOf(b), at);
   }
 
@@ -550,10 +552,10 @@ export class NoteRenderer {
   /**
    * Where each line of [text] is drawn in a note [innerWidth] px wide (Kanban 6c, the marks by the lines of a note that
    * was a board): for each source line that starts a block, its top (px below the text's top) and the height of the
-   * block's first line. Measured in the hidden place, once per text and width.
+   * block's first line. Measured in the hidden place, once per text and width. [from]: see Drawing.
    */
-  lineSpans(text: string, innerWidth: number): LineSpan[] {
-    const what: Drawing = { text, customWidth: innerWidth }, k = this.keyOf(what);
+  lineSpans(text: string, innerWidth: number, from?: string): LineSpan[] {
+    const what: Drawing = { text, customWidth: innerWidth, from }, k = this.keyOf(what);
     const hit = this.spans.get(k);
     if (hit) return hit;
     const host = this.measureHost();

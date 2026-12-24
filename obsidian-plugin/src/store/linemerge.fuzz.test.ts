@@ -1,9 +1,8 @@
 // Random three-way line merges with a fixed seed (from the review of 2026-12-23; the rules of linemerge.test.ts, with
 // both sides changing the same places). With nothing lost: no new line of either side is missing and an untouched line
 // stays. With a loser: it is the earlier side, and every new line of the other is there.
-// Known limit: in a text with empty or repeated lines the two sides can line those up differently, and then (about 1 in
-// 4,000 merges, no new line lost, no clash reported) a deleted line comes back or two lines swap. So "no deletion
-// undone" and "order holds" are checked only where every line is different. Run with `npm test`.
+// Some texts have empty or repeated lines, which the two sides can line up differently: what cannot be told apart must
+// come out as a clash, not as a wrong order. Run with `npm test`.
 import assert from 'node:assert/strict';
 import { mergeLines } from './linemerge';
 
@@ -45,7 +44,6 @@ for (let round = 0; round < 20000; round++) {
     }
     for (const side of [mine, theirs]) {
       has(side);
-      if (dup) continue; // (the known limit above)
       for (const l of base) if (/^b/.test(l) && !side.includes(l)) assert.ok(!out.includes(l), why(`the deletion of ${l} is undone`));
       const kept = side.filter((l) => l !== '' && out.includes(l));
       assert.deepEqual(out.filter((l) => kept.includes(l)), kept, why('order'));

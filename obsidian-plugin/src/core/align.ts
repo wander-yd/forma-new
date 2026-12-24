@@ -30,8 +30,11 @@ function anchors(a: string[], b: string[]): [number, number][] {
   return out.reverse();
 }
 
-/** The longest run of pairs (i of [a], j of [b]) with equal values, in order: which old line is which new line. */
-export function align(a: string[], b: string[]): { pairs: [number, number][]; whole: boolean } {
+/**
+ * The longest run of pairs (i of [a], j of [b]) with equal values, in order: which old line is which new line. With
+ * [weigh] the run whose lines weigh the most together, whole numbers.
+ */
+export function align(a: string[], b: string[], weigh?: (line: string) => number): { pairs: [number, number][]; whole: boolean } {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let ea = a.length, eb = b.length;
@@ -42,10 +45,11 @@ export function align(a: string[], b: string[]): { pairs: [number, number][]; wh
   let whole = true;
   if (n > 0 && m > 0 && n * m <= ALIGN_LIMIT) {
     const w = m + 1;
-    const len = new Uint32Array((n + 1) * w);
+    const len = weigh ? new Float64Array((n + 1) * w) : new Uint32Array((n + 1) * w); // (weights add up to more than 32 bits)
     for (let i = n - 1; i >= 0; i--) {
+      const own = weigh ? weigh(a[start + i]) : 1;
       for (let j = m - 1; j >= 0; j--) {
-        len[i * w + j] = a[start + i] === b[start + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+        len[i * w + j] = a[start + i] === b[start + j] ? len[(i + 1) * w + j + 1] + own : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
       }
     }
     for (let i = 0, j = 0; i < n && j < m;) {
@@ -61,7 +65,7 @@ export function align(a: string[], b: string[]): { pairs: [number, number][]; wh
     whole = cuts.length > 0;
     let i = start, j = start;
     for (const [ci, cj] of whole ? [...cuts, [n, m]] : []) {
-      const part = align(a.slice(i, start + ci), b.slice(j, start + cj));
+      const part = align(a.slice(i, start + ci), b.slice(j, start + cj), weigh);
       for (const [x, y] of part.pairs) pairs.push([i + x, j + y]);
       whole &&= part.whole;
       if (ci < n) pairs.push([start + ci, start + cj]);

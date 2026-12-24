@@ -15,6 +15,7 @@ import type { LocalBoards } from '../mapview/localboards';
 import type { NoteRenderer } from '../mapview/noterender';
 import type { SprintBoxes } from '../mapview/sprintboxes';
 import type { NotePictures } from '../mapview/notepictures';
+import type { NoteFilesFlow } from '../mapview/notefiles';
 import type { NotePreview } from '../mapview/notepreview';
 import type { SpaceDisplay } from '../space/display';
 import type { Editing } from '../space/editing';
@@ -77,8 +78,8 @@ export interface ScreenParts {
   readonly frames: FrameReader<VaultPictures>;
   /** Plays a video or sound over its card. */
   readonly players: PlayerLayer;
-  /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
-  openInVault(link: string, newTab: boolean): void;
+  /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
+  openInVault(link: string, newTab: boolean, from?: string | null): void;
   /** Opens the Forma file [path] and shows its note [id]. */
   openForma(path: string, id: string, newTab: boolean): void;
   /** The line ids of the file's note boxes other than [id]. */
@@ -137,6 +138,8 @@ export interface ScreenParts {
   // ---- other files (screen/otherfiles.ts)
   readonly doors: Doors;
   readonly doorFiles: DoorFiles;
+  /** Note boxes that show an .md of the vault. */
+  readonly noteFiles: NoteFilesFlow;
   readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
   readonly outside: OutsideSprints;

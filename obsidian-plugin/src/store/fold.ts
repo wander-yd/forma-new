@@ -46,6 +46,15 @@ const joinDoc = (p: Parts): string => {
   return p.eol ? s.replace(/\n/g, p.eol) : s;
 };
 
+/** The text of a new file with the words [body] (words that would read as a properties block get a blank line in front). */
+export const newDocText = (body: string): string => {
+  const words = body.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+  return joinDoc({ head: '', body: words, tail: words === '' ? '' : '\n' });
+};
+
+/** Has the file with the text [text] a properties block? */
+export const hasProperties = (text: string): boolean => PROPERTIES.test(text.replace(/\r\n/g, '\n'));
+
 /** A fingerprint of a file's text: its length and two hashes (enough to know a moved file again among a vault's). */
 export function seenOf(text: string): string {
   let a = 0x811c9dc5, b = 5381;

@@ -7,7 +7,7 @@
 // mapview/doors.ts decides what moves; this says how a file takes it. No page, no Obsidian (FS14).
 
 import type { Files } from '../core/files';
-import type { RawTopic, XmindDoc } from '../xmind';
+import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
@@ -29,6 +29,16 @@ export interface DoorFilesDeps {
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** The saves of the open map: how many failed so far, and waiting for those asked for. */
+export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void>; /** Sheets in memory as a file has them (EM2). */ asFile(sheets: RawSheet[]): RawSheet[] }
+
+/** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
+export async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
+  if (!s) return false;
+  await s.idle();
+  return s.failures <= failed;
+}
 
 /** The same map in both (the file's own names in forma.json may differ: a file opened again writes them). */
 export function sameMap(a: Uint8Array, b: Uint8Array): boolean {

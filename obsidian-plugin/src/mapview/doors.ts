@@ -5,7 +5,7 @@
 // a file operation, no undo step (the map's undo starts again; Bring back is the way back). What a door is and what is worked out of it is door.ts
 // and doormove.ts; drawing its mark is space/render.ts; a click on the mark is space/gestures.ts.
 
-import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
+import type { RawTopic, XmindDoc } from '../xmind';
 import { attached, detachedOf, findTopic } from '../xmind';
 import { isNewTitle } from '../edit';
 import { linkText } from '../note/wikilink';
@@ -13,8 +13,8 @@ import type { BranchItem } from '../branchpick';
 import type { Box } from '../layout';
 import { placeClear } from '../placement';
 import type { FormaIndex } from '../note/linkindex';
-import type { DoorFiles } from '../store/doorfiles';
-import { sameMap } from '../store/doorfiles';
+import type { DoorFiles, Saves } from '../store/doorfiles';
+import { sameMap, savedOf } from '../store/doorfiles';
 import type { MapStore } from '../store/mapstore';
 import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
@@ -75,16 +75,6 @@ const UNDO_NOTE = `${RESTART_NOTE}; Bring back into this map undoes it`;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
-/** The saves of one map file: how many failed so far, and waiting for those asked for. */
-export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void>; /** Sheets in memory as a file has them (EM2). */ asFile(sheets: RawSheet[]): RawSheet[] }
-
-/** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
-async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
-  if (!s) return false;
-  await s.idle();
-  return s.failures <= failed;
-}
-
 /** One file above this one on the way up, for the path above the space. */
 export interface DoorCrumb { path: string; door: string; label: string }
 

@@ -7,6 +7,7 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from '../note/keep';
+import { NOTE_FLAG, setNoteText } from '../note/model';
 import { today } from '../board/model';
 import { type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
 import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, idsUnder, relinkDocs } from './fold';
@@ -27,6 +28,8 @@ interface Entry {
   at: number;
   /** The person was told that the file is missing or cannot be written. */
   told: boolean;
+  /** The map shows that there is no such file (docGone). */
+  gone: boolean;
 }
 
 /** A whole text that is to be kept in a copy. */
@@ -61,6 +64,16 @@ function newRev(base: string | null): number {
   bases.set(++revs, base);
   bases.delete(revs - BASES);
   return revs;
+}
+
+/**
+ * [t] (a note box, a Node or a board of [sheet]) shows the file [file], which was just written with [text], from now on
+ * (EM3, Turn into Markdown file): its own words go and the file's are unfolded into it.
+ */
+export function showDoc(sheet: RawSheet, t: RawTopic, file: string, view: DocRef['view'], text: string): void {
+  setDoc(t, { file, view, seen: undefined, draft: undefined });
+  if (view === 'note') { const flag = t[NOTE_FLAG]; setNoteText(t, ''); if (flag !== undefined) t[NOTE_FLAG] = flag; }
+  expandDoc(sheet, t, text, newRev(text));
 }
 
 /** Are the lines [p] keeps something for all still there, in the same order, in [t] ([p] unfolded)? */
@@ -124,7 +137,7 @@ export class MapDocs implements MdUser {
       if (![...this.entries.values()].some((x) => x.md === md)) this.mds.close(md, this);
       e = undefined;
     }
-    if (!e) this.entries.set(t.id, (e = { md: this.mds.open(now, this), rev: 0, base: null, known: false, at: 0, told: false }));
+    if (!e) this.entries.set(t.id, (e = { md: this.mds.open(now, this), rev: 0, base: null, known: false, at: 0, told: false, gone: false }));
     return e;
   }
 
@@ -137,6 +150,20 @@ export class MapDocs implements MdUser {
       if (!there || (!this.entries.has(there.id) && this.entries.has(t.id))) by.set(file, t);
     }
     return all.filter((t) => by.get(docOf(t)!.file) === t);
+  }
+
+  /** Is it known that the file [t] shows is not there? */
+  docGone(t: RawTopic): boolean {
+    const ref = docOf(t), e = ref && !openOf(t) ? this.entryFor(t.id, ref.file) : undefined;
+    return !!e?.gone && e.md.text === null;
+  }
+
+  /** Topic [id] shows no file any more, and its words are saved in the map (Bring back into this map): what was known of the file goes. */
+  forget(id: string): void {
+    const e = this.entries.get(id);
+    if (!e || docTopics(this.host.sheets()).some((t) => t.id === id)) return;
+    this.entries.delete(id);
+    if (![...this.entries.values()].some((x) => x.md === e.md)) this.mds.close(e.md, this);
   }
 
   // ------------------------------------------------------------ into the map
@@ -248,7 +275,10 @@ export class MapDocs implements MdUser {
         out.changed = true;
       }
       if (mine === undefined) {
-        if (there === null) continue; // missing: it stays a name
+        if (there === null) { // missing: it stays a name, and says so
+          if (!e.gone) out.changed = e.gone = true;
+          continue;
+        }
         this.know(e, there);
         this.show(sheet, t, there, texts);
         out.changed = true;
@@ -257,7 +287,7 @@ export class MapDocs implements MdUser {
       const strange = !e.known && !this.meet(e, openOf(t)!.rev); // came with its text (from another map, or put back by an undo)
       if (there === null) {
         // Gone, and nothing here that it did not have: the name stays, until it is back. Else the words stay here.
-        if (mine === e.base) { this.dropped(this.hide(sheet, t, texts), texts); e.known = false; out.changed = true; } else this.owing = true;
+        if (mine === e.base) { this.dropped(this.hide(sheet, t, texts), texts); e.known = false; out.changed = e.gone = true; } else this.owing = true;
         continue;
       }
       if (mine === there) e.told = false;
@@ -426,7 +456,7 @@ export class MapDocs implements MdUser {
   due(again: boolean): boolean {
     return (again && this.owing) || this.copies.some((c) => again || !c.tried) || this.shown(this.host.sheets()).some((t) => {
       const e = this.entryOf(t);
-      return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base : e.md.text !== null);
+      return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base : e.md.text !== null || !e.gone);
     });
   }
 

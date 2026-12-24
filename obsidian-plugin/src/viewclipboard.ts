@@ -1,6 +1,6 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
@@ -13,6 +13,7 @@ import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
+import { docOf } from './dockey';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
 import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
@@ -141,15 +142,17 @@ export class ViewClipboard {
           break;
         case 'copy-link': void this.copyLink(); break;
         case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
-        case 'copy-picture': void this.copyPicture(c.target); break;
+        case 'copy-picture': void this.copyPicture(c.target, c.from); break;
       }
     });
   }
 
+  private fromHere(clip: Clip): Clip { return { ...clip, path: this.filePath() ?? undefined }; }
+
   private async copy(): Promise<void> {
     const { doc, selected, selectedIds } = this.host;
     if (!selected || !doc) return;
-    const clip = copyTopics(doc.sheets[0], selectedIds);
+    const clip = this.fromHere(copyTopics(doc.sheets[0], selectedIds));
     if (clip.topics.length === 0) return;
     const image = this.pictureOf(clip.topics);
     const text = clipboard.put(clip, image !== null);
@@ -164,7 +167,7 @@ export class ViewClipboard {
   private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return quiet(this.pictureFile(pic.target, this.filePath()).then(async (file) => {
+    return quiet(this.pictureFile(pic.target, docOf(topics[0])?.file ?? this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
@@ -180,11 +183,11 @@ export class ViewClipboard {
     const uses = pictureUses(clip);
     if (uses.length === 0) return copyHtml(clip);
     const loaded = new Map<string, OutPicture | null>();
-    const all = uses.map((u) => this.pictureFile(u.target, this.filePath())
+    const all = uses.map((u) => this.pictureFile(u.target, u.from ?? this.filePath())
       .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
       .catch(() => null)
-      .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
-    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop) => loaded.get(useKey(target, crop)) ?? null));
+      .then((pic) => { loaded.set(useKey(u.target, u.crop, u.from), pic); }));
+    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop, from) => loaded.get(useKey(target, crop, from)) ?? null));
   }
 
   /**
@@ -192,12 +195,12 @@ export class ViewClipboard {
    * clipboard, alone: the Node or note around it stays where it is. A picture the vault does not have or the page cannot
    * read says so and leaves the clipboard as it was.
    */
-  private async copyPicture(target: string): Promise<void> {
+  private async copyPicture(target: string, from?: string): Promise<void> {
     const failed = (): void => this.notice('Could not copy the picture');
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
     // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
     // for the picture inside the item.
-    const png = quiet(this.pictureFile(target, this.filePath()).then(async (file) => {
+    const png = quiet(this.pictureFile(target, from ?? this.filePath()).then(async (file) => {
       const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
       if (!blob) throw new Error('no picture');
       return blob;
@@ -281,7 +284,7 @@ export class ViewClipboard {
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
-      const clip = cut(doc.sheets[0], ids);
+      const clip = this.fromHere(cut(doc.sheets[0], ids));
       if (clip.topics.length === 0) return null;
       image = this.pictureOf(clip.topics);
       text = clipboard.put(clip, image !== null);
@@ -301,6 +304,25 @@ export class ViewClipboard {
   defaultMode(): TextPasteMode {
     const v = window.localStorage.getItem(DEFAULT_KEY);
     return isPasteMode(v) ? v : 'note';
+  }
+
+  /**
+   * [text], what goes into the note box [into] of this map: a copy made in Forma has each part's links and pictures as
+   * they are to be written there (it may come from, or go to, an .md in another folder).
+   */
+  forNote(text: string, into: RawTopic | null): string {
+    const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
+    const to = docOf(into)?.file ?? null;
+    if (!clip || (to === null && !clip.topics.some((t) => docOf(t)))) return text; // (from map to map: as it is written)
+    // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
+    const runs: { from: string | null; topics: RawTopic[] }[] = [];
+    for (const t of clip.topics) {
+      const from = docOf(t)?.file ?? clip.path ?? null, last = runs[runs.length - 1];
+      if (last?.from === from) last.topics.push(t);
+      else runs.push({ from, topics: [t] });
+    }
+    const words = runs.map((r) => ({ from: r.from, text: clipToText({ ...clip, topics: r.topics, relationships: [] }) }));
+    return words.map((w) => this.host.movedText(w.text, w.from, to, words.filter((x) => x.from === w.from).map((x) => x.text).join('\n'))).join('\n\n\n');
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */

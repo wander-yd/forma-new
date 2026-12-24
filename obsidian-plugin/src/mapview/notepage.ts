@@ -35,8 +35,10 @@ import { backlinkList } from '../ui/backlinklist';
 /** What the page needs of the view. */
 export interface NotePageHost {
   readonly contentEl: HTMLElement;
-  readonly pictures: Pictures & { url(target: string): string | null };
-  filePath(): string | null;
+  /** The attachments of the vault, as seen from the file the words of note [id] are in. */
+  pictures(id: string | null): Pictures;
+  /** The file the words of note [id] are in: an .md that its box shows, else the open map. */
+  filePath(id: string): string | null;
   /** The note's text, or null when there is no such note (deleted, or another file). */
   text(id: string): string | null;
   /** The note's first line, for the ‹ and › buttons. */
@@ -59,11 +61,11 @@ export interface NotePageHost {
   /** A place that links here was picked in that list. */
   openLinked(b: Backlink): void;
   /** Where a link typed in the page can lead (the link box's search). */
-  links?(): LinkSource | undefined;
+  links?(id: string): LinkSource | undefined;
   /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
-  ownFile(): string | null;
+  ownFile(id: string): string | null;
   /** Files pasted while typing: saved as attachments; their lines go in at the caret. */
-  pastePictures?(files: File[]): Promise<string[]>;
+  pastePictures?(files: File[], id: string): Promise<string[]>;
   /** A short message for the person (a toast). */
   notice(message: string): void;
   /** A real keyboard is in use (the soft keyboard is not opened for typing); a finger on the text turns it off. */
@@ -321,14 +323,15 @@ export class NotePage {
     if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
     const linked = this.host.linked(id);
     const heading = this.host.nodeTitle?.(id) ?? null;
-    const key = `${heading ?? ''}\u0002${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
+    const pics = this.host.pictures(id);
+    const key = `${heading ?? ''}\u0002${text}\u0000${pictureKey(text, pics)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
     if (!this.typer && key !== this.shown) { // while typing the editor is what shows
       const doc = sheet.ownerDocument;
       this.shown = key;
       const keep = this.body.scrollTop;
-      const tree = toDom(noteTree(text, this.host.pictures), doc) as HTMLElement;
+      const tree = toDom(noteTree(text, pics), doc) as HTMLElement;
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
-      fillVideos(tree, this.host.pictures);
+      fillVideos(tree, pics);
       // Who links here, folded at the bottom of the page.
       const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
       // A Node's note: its title as a heading above the note (the page of a note box has the note only).
@@ -336,7 +339,7 @@ export class NotePage {
       this.body.replaceChildren(...head, tree, ...more);
       this.body.scrollTop = keep;
     }
-    this.label.textContent = pageLabel(this.host.filePath());
+    this.label.textContent = pageLabel(this.host.filePath(id));
     const { prev, next } = neighbours(this.host.order(), id);
     this.fill(this.prevBtn, prev, '‹ ');
     this.fill(this.nextBtn, next, ' ›');
@@ -434,19 +437,19 @@ export class NotePage {
       changed: () => undefined, // nothing on the map follows the typing: the page covers it
       moved: () => this.typer?.bar.update(),
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
-      links: this.host.links?.(),
+      links: this.host.links?.(id),
       suggest: { parent: sheet, above: true, self: id },
-      ownFile: () => this.host.ownFile(),
+      ownFile: () => this.host.ownFile(id),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
-      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
+      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
-    }, this.host.pictures);
+    }, this.host.pictures(id));
     const bar = new FormatBar(editor.view, {
       link: () => editor.openLinkBox(),
       attach: this.host.pastePictures ? (kind) => {
-        const add = this.host.pastePictures!;
+        const add = (files: File[]): Promise<string[]> => this.host.pastePictures!(files, id);
         // What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does.
         void pickFiles(doc, kind).then((files) => (files.length > 0 ? add(files) : [])).then((lines) => {
           // The page may have closed while the files were saved: they are in the attachment folder, the note is not where the line goes.
@@ -666,7 +669,7 @@ export class NotePage {
   private play(card: HTMLElement): void {
     const target = card.getAttribute('data-play') ?? '';
     const kind = playKind(target);
-    const src = this.host.pictures.url(target);
+    const src = this.host.pictures(this.noteId).url(target);
     if (!kind || !src) return;
     const doc = card.ownerDocument;
     const media = mediaPlayer(doc, kind, src);

@@ -662,6 +662,9 @@ export class NoteEditor {
     return true;
   }
 
+  /** Saves [files] as attachments of the file this text is in; gives their lines. */
+  saveFiles(files: File[]): Promise<string[]> { return this.host.pastePictures?.(files) ?? Promise.resolve([]); }
+
   /** Puts note text (attachment lines) in at the caret, as lines of their own. */
   insertLines(text: string): void {
     if (this.closed) return;

@@ -15,7 +15,7 @@ export class ScreenReports {
   noteSizes(): string {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     if (!root) return 'No map open.';
-    const notes = this.s.boxes.filter((b) => b.noteLines).map((b) => ({ id: b.id, text: b.noteText ?? '', customWidth: b.customWidth }));
+    const notes = this.s.boxes.filter((b) => b.noteLines && (!b.doc || b.doc.state === 'open')).map((b) => ({ id: b.id, text: b.noteText ?? '', customWidth: b.customWidth, from: b.doc?.file }));
     const { notes: checks, stylesCss } = this.s.notes.check(notes);
     const win = this.s.contentEl.ownerDocument.defaultView ?? window;
     const sz = (s: { w: number; h: number } | null): string => (s ? `${s.w}x${s.h}` : '-');

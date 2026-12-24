@@ -43,6 +43,8 @@ export interface Clip {
    * undone) is a copy with new ids, as is every later one.
    */
   keepIds?: boolean;
+  /** The vault path of the map it was copied from (unset: not known). */
+  path?: string;
   /** Ids of the copied topics that were note boxes where they were copied from (unset: judge each topic as floating). */
   notes?: string[];
 }

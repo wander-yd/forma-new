@@ -15,7 +15,7 @@ import type { ScreenParts } from './parts';
 
 /** The note page over the map: opening it, typing in it, and keeping it on the note the map shows. */
 export class ScreenNotePages {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'otherLineIds' | 'pictures' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'noteFiles' | 'otherLineIds' | 'pictures' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
 
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   page = this.make();
@@ -26,8 +26,12 @@ export class ScreenNotePages {
   /** Where the view was when a card of a Sprint box opened its note's page: the view goes back there when the page closes (M5). */
   private sprintReturn: Pan | null = null;
 
+  /** Is [b] a note box with words to read (not one whose .md is missing or not read yet)? */
+  private reads(b: Box): boolean { return !!b.noteLines && (!b.doc || b.doc.state === 'open'); }
+
   private make(): NotePage {
-    const note = (id: string): Box | undefined => this.s.boxes.find((b) => b.id === id && b.noteLines);
+    const note = (id: string): Box | undefined => this.s.boxes.find((b) => b.id === id && this.reads(b));
+    const fileOf = (id: string | null): string | null => this.s.noteFiles.fileOf(id);
     // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
     const holder = (id: string): RawTopic | null => {
       const root = this.s.host.doc?.sheets[0].rootTopic;
@@ -37,12 +41,12 @@ export class ScreenNotePages {
     const editing = (): Editing => this.s.editing;
     return new NotePage({
       contentEl: this.s.contentEl,
-      pictures: this.s.pictures,
-      filePath: () => this.s.shell.file()?.path ?? null,
+      pictures: (id) => (fileOf(id) === null ? this.s.pictures : this.s.pictures.of(fileOf(id))),
+      filePath: (id) => fileOf(id) ?? this.s.shell.file()?.path ?? null,
       text: (id) => (this.s.host.doc ? note(id)?.noteText ?? (holder(id) ? noteOf(holder(id)!) : null) : null),
       title: (id) => (note(id)?.title ?? plainTitle(holder(id)?.title ?? '')).split('\n')[0].trim(),
       nodeTitle: (id) => { const t = holder(id); return t ? plainTitle(t.title ?? '').trim() : null; },
-      order: () => readingOrder(this.s.boxes.filter((b) => b.noteLines)),
+      order: () => readingOrder(this.s.boxes.filter((b) => this.reads(b))),
       show: (id) => {
         this.s.host.selected = id;
         this.s.render();
@@ -61,10 +65,10 @@ export class ScreenNotePages {
         if (next !== null) this.s.host.setNoteBody(id, next); // one undo step; the redraw updates the page
       },
       openLink: (href, id) => this.s.links.open(href, false, id),
-      links: () => this.s.linkFiles, // (asked when typing starts: the page is made before the view's link files are)
-      ownFile: () => this.s.shell.file()?.path ?? null,
+      links: (id) => { const file = fileOf(id); return file === null ? this.s.linkFiles : this.s.linkFiles.of(file); }, // (asked when typing starts: the page is made before the view's link files are)
+      ownFile: (id) => fileOf(id) ?? this.s.shell.file()?.path ?? null,
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
-      pastePictures: (files) => this.s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+      pastePictures: (files, id) => this.s.bars.attachTool?.pastedLines(files, fileOf(id) ?? undefined) ?? Promise.resolve([]),
       notice: (message) => { this.s.shell.platform.notice(message); },
       get hardwareKeyboard() { return editing().hardware; },
       set hardwareKeyboard(on: boolean) { if (on) editing().hardwareKey(); else editing().softKey(); },
@@ -121,6 +125,7 @@ export class ScreenNotePages {
     this.s.host.finishEditing?.(true);
     this.s.host.selected = id;
     this.s.render();
+    if (this.s.boxes.some((b) => b.id === id && b.noteLines && !this.reads(b))) return; // (its .md is not there)
     this.page.open(id);
   }
 
@@ -145,7 +150,7 @@ export class ScreenNotePages {
     const page = this.page;
     if (!page.isOpen) return;
     const sel = this.s.host.selected;
-    if (sel && sel !== page.id && this.s.boxes.some((b) => b.id === sel && b.noteLines)) page.showNote(sel);
+    if (sel && sel !== page.id && this.s.boxes.some((b) => b.id === sel && this.reads(b))) page.showNote(sel);
     else page.sync();
   }
 

@@ -21,6 +21,9 @@ import { Bus } from './core/bus';
 import { pinOn, priorityOn, statusOn, tagOn, whenOn } from './cardedits';
 import type { When } from './when';
 import { ViewClipboard } from './viewclipboard';
+import { settleDocs } from './docsettle';
+import { type LinkRules, moveLinks } from './note/movelinks';
+import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 
@@ -66,7 +69,7 @@ export type Command =
   | { do: 'turn'; to: 'page' | 'map' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
-  | { do: 'copy-picture'; target: string }
+  | { do: 'copy-picture'; target: string; /** The .md the picture is named in, when it is not the map (a note box that shows one). */ from?: string }
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
   | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
@@ -104,6 +107,8 @@ export type Command =
   /** Draw cards [ids] of Sprint box [box] as lanes ([on]) or as cards again (SL1). Only the box changes. */
   | { do: 'sprint-lane'; box: string; ids: string[]; on: boolean }
   | { do: 'note'; key: NoteAction['key']; id: string }
+  /** Note box [id] and the .md it shows (mapview/notefiles.ts): make one of its words, bring them back, open it, choose another for one that is gone. */
+  | { do: 'doc'; act: 'make' | 'back' | 'open' | 'choose'; id: string }
   /**
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
@@ -165,6 +170,10 @@ export interface ViewEffects {
   outsideSprints?(): readonly Sprint[] | null;
   /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
   deleting?(ids: readonly string[]): string | null;
+  /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
+  docsLeft?(files: readonly string[]): void;
+  /** How the app finds a file by a link's words, for words that move between the map and an .md (none: they stay as written). */
+  readonly linkRules?: LinkRules;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -203,6 +212,14 @@ export class ViewHost implements StoreView {
 
   /** The open file's path in the vault, or null for a file not saved yet. */
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
+
+  /** [text] of the file [from] (an .md or another map; null: this map) as it is to be written in the file [to]: its links and pictures lead where they led. [along]: other text of [from] that goes there too. */
+  movedText(text: string, from: string | null, to: string | null, along?: string): string {
+    const own = this.ownPath, rules = this.effects.linkRules;
+    if (own === null || !rules || (from ?? own) === (to ?? own)) return text;
+    const map = from !== null && !/\.md$/i.test(from) ? from : own; // (copied from another map: its places are there)
+    return moveLinks(text, from ?? own, to ?? own, map, rules, along);
+  }
 
   get doc(): XmindDoc | null { return this.store?.doc ?? null; }
   /** Moves with every change of the document (see MapStore.revision). */
@@ -560,7 +577,7 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
-      if (!t) return null;
+      if (!t || !wordsHere(t)) return null;
       setNoteText(t, text);
       applyPicked(root, t, picked); // "#waiting" typed in the note tags the whole note box
       return id;
@@ -636,6 +653,7 @@ export class ViewHost implements StoreView {
     if (next === null || this.store.snapshot() === before) return false;
     // What follows only reads the map from before (a write to it would throw: it is the undo step too).
     const previous = reading(before);
+    const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote, this.effects.linkRules);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
     const root = this.doc.sheets[0].rootTopic;
@@ -655,6 +673,7 @@ export class ViewHost implements StoreView {
     else this.selected = next;
     this.effects.render();
     this.store.changed(this);
+    if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
     return true;
   }
