@@ -89,7 +89,8 @@ void (async () => {
     assert.equal(await f.putInto('Other.forma', b), 'there', 'twice is once');
     assert.ok(await f.sameThere('Other.forma', b));
     // A frame from XMind gets the ids of its Nodes in the other file: still the same branch.
-    const framed = { topics: [{ id: 'n2', title: 'P', boundaries: [{ id: 'f', range: '(0,0)', title: 'F' }], children: { attached: [{ id: 'n3', title: 'x' }] } }], relationships: [] };
+    // So is one whose Nodes an older Forma deleted.
+    const framed = { topics: [{ id: 'n2', title: 'P', boundaries: [{ id: 'f', range: '(0,0)', title: 'F' }, { id: 'g', range: '(4,4)', title: 'G', formaIds: ['zz'] }], children: { attached: [{ id: 'n3', title: 'x' }] } }], relationships: [] };
     assert.equal(await f.putInto('Other.forma', structuredClone(framed)), 'added');
     assert.ok(await f.sameThere('Other.forma', framed));
     assert.ok(!(await f.sameThere('Other.forma', { topics: [{ id: 'n1', title: 'changed' }], relationships: [] })));

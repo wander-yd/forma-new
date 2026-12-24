@@ -524,6 +524,31 @@ export function giveSpans(t: RawTopic, taken: TakenSpans, renamed: ReadonlyMap<s
   keepSpans(t); // (the numbers, from the ids)
 }
 
+/**
+ * [back], a map an undo puts back, has Nodes as they are in the map of now ([live]): those [stays] says, with their spans,
+ * and [moved], under the parents they have now. A span there is not on another Node too, and one round moved Nodes comes with them.
+ */
+export function spansOfNow(back: RawTopic, live: RawTopic, stays: (id: string) => boolean, moved: ReadonlySet<string>): void {
+  const keys = (root: RawTopic, on: (t: RawTopic) => boolean): Set<string> => {
+    const out = new Set<string>();
+    walk(root, (t) => { if (on(t)) for (const kind of KINDS) for (const e of entriesOf(t, kind)) if (typeof e.id === 'string') out.add(`${kind} ${e.id}`); });
+    return out;
+  };
+  const now = keys(back, (t) => stays(t.id)), places = new Map<string, RawTopic>();
+  walk(back, (t) => { places.set(t.id, t); if (!stays(t.id)) each(t, (e, kind) => (typeof e.id === 'string' && now.has(`${kind} ${e.id}`) ? null : e)); });
+  if (moved.size === 0) return;
+  const have = keys(back, () => true);
+  walk(live, (t) => {
+    const to = places.get(t.id);
+    if (!to || stays(t.id)) return;
+    const kids = kidIds(to);
+    for (const kind of KINDS) {
+      const come = entriesOf(t, kind).filter((e) => typeof e.id === 'string' && !have.has(`${kind} ${e.id}`) && idsOf(e)?.some((id) => moved.has(id) && kids.includes(id)));
+      if (come.length > 0) put(to, kind, [...((to[kind] as Json[] | undefined) ?? []), ...(JSON.parse(JSON.stringify(come)) as Json[])]);
+    }
+  });
+}
+
 /** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */
 export function dropSpans(t: RawTopic, own = false): void {
   each(t, (e, kind) => (!own && kind === 'boundaries' && e.range === 'master' ? e : null));

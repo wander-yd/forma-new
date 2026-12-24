@@ -12,7 +12,7 @@ import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
 import { DOC_KEY, OPEN_KEY } from '../dockey';
-import { keepAllSpans } from '../spans';
+import { forgetGone, keepAllSpans } from '../spans';
 import { canon } from './merge';
 import type { MapStore } from './mapstore';
 
@@ -142,6 +142,7 @@ export class DoorFiles {
     const plain = (k: RawTopic): string => {
       const copy = JSON.parse(JSON.stringify(k, (key, v: unknown) => (key === OPEN_KEY ? undefined : key === DOC_KEY ? { ...(v as object), seen: undefined } : v))) as RawTopic;
       keepAllSpans(copy);
+      forgetGone(copy);
       return canon(copy);
     };
     const mine = new Map<string, string>(b.topics.map((k: RawTopic) => [k.id, plain(k)]));

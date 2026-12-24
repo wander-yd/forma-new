@@ -691,6 +691,37 @@ for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
   assert.deepEqual(round(step.rootTopic), START);
 }
 
+// The same for random moves between the map and an .md that then changed elsewhere, all taken back: every frame and summary
+// that is in both is there once, and every summary has its words and its bracket.
+{
+  let seed = 11;
+  const rand = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let run = 0; run < 300; run++) {
+    const parent = (name: string): RawTopic => {
+      const t = node(name, ...Array.from({ length: 2 + rand(4) }, (_, i) => node(`${name}${i}`))), n = attached(t).length;
+      if (rand(3)) { const from = rand(n); t.boundaries = [{ id: `f${name}`, range: `(${from},${from + rand(n - from)})`, title: `F${name}` }]; }
+      if (rand(3)) { const from = rand(n); t.summaries = [{ id: `g${name}`, range: `(${from},${from + rand(n - from)})`, topicId: `s${name}` }]; t.children!.summary = [{ id: `s${name}`, title: `S${name}` }]; }
+      return t;
+    };
+    const s = open({ id: 'sheet', rootTopic: node('root', parent('p'), parent('q'), { ...parent('m'), formaDoc: { file: 'M.md', view: 'branch' }, formaDocOpen: { rev: 1 } }) });
+    const step = clone(s.sheet());
+    for (let i = 1 + rand(3); i > 0; i--) {
+      const from = findTopic(s.root(), 'pqm'[rand(3)])!, kids = attached(from).map((t) => t.id), at = rand(kids.length);
+      if (kids.length) s.host.change(() => moveTopics(s.root(), kids.slice(at, at + 1 + rand(3)), 'pqm'[rand(3)], rand(5)));
+    }
+    const now = clone(s.sheet());
+    (findTopic(now.rootTopic, 'm')!.formaDocOpen as Json).rev = 2;
+    const back = clone(step), what = `run ${run}\n${JSON.stringify([step, now].map((x) => every(x.rootTopic).slice(1).map((t) => `${t.id}(${attached(t).map((c) => c.id).join(' ')})`).filter((l) => !l.endsWith('()')).concat(round(x.rootTopic))), null, 1)}`;
+    keepDocs([back], [now]);
+    const ids = every(back.rootTopic).map((t) => t.id);
+    assert.equal(new Set(ids).size, ids.length, what);
+    const names = (r: RawTopic): string[] => round(r).map((l) => l.slice(l.indexOf(' ') + 1, l.indexOf(':'))), there = names(back.rootTopic), mine = names(now.rootTopic);
+    assert.equal(new Set(there).size, there.length, `${what}\ntwice: ${round(back.rootTopic).join(' | ')}`);
+    for (const n of names(step.rootTopic)) if (mine.includes(n)) assert.ok(there.includes(n), `${what}\n${n} is lost: ${round(back.rootTopic).join(' | ')}`);
+    for (const t of every(back.rootTopic)) assert.deepEqual(((t.summaries as Json[] | undefined) ?? []).map((e) => e.topicId).sort(), ((t.children?.summary as RawTopic[] | undefined) ?? []).map((x) => x.id).sort(), what);
+  }
+}
+
 // Two devices changed the map since the version they share.
 {
   const base = docWith(sheetOf());
