@@ -226,6 +226,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B5：那一条上的数字只数直接在里面的东西（里面的小框算一样）。
 - B5：只看一支时不藏东西；Ctrl+A、Delete 不会碰到藏起来的东西。
 - B5：跳转自动打开框，是一个单独的撤销步骤。
+- B5：围着一个折起的框做 Boundary，或对外面的框用 Fit to contents 时，按里面那个框打开时的大小算，打开后还在里面（所以外框下面会空出一块）。
 - B5：Colour 和 Fold 只给自由的框；树里的 Boundary 还是跟分支的颜色。
 
 - B4：框里有 Sprint 框、Daywheel 框或 Add view 的框时，搬框会带着它们，复制不会（它们本来就不能复制）。

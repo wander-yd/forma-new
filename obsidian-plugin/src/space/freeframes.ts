@@ -225,7 +225,7 @@ export class FreeFrames {
     // (Each time round a frame takes in at least one thing more, or it ends.)
     for (let n = 0, grew: ReadonlySet<string> = this.grew(this.now!, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
       saveAll(root, this.now!, grew);
-      this.relay(framesAt(root).filter((f) => this.is(f.id)));
+      this.relay(framesAt(root).filter((f) => this.now!.at.has(f.id)));
     }
     this.coverHidden(root, edited);
     this.placeAsSeen(root, edited);
@@ -247,7 +247,7 @@ export class FreeFrames {
     }
     if (into.size === 0) return;
     saveAll(root, now, into);
-    this.relay(framesAt(root).filter((f) => this.is(f.id)));
+    this.relay(framesAt(root).filter((f) => this.now!.at.has(f.id)));
   }
 
   /** Did the edit change [id], or a frame it is in? */
@@ -270,7 +270,7 @@ export class FreeFrames {
       if (!sameArea(at, f.at)) saveArea(findTopic(root, f.id)!, at);
       all.set(f.id, f.holds ? barOf(at) : at);
     }
-    this.relay(framesAt(root).filter((f) => this.is(f.id)));
+    this.relay(framesAt(root).filter((f) => this.now!.at.has(f.id)));
   }
 
   /**
@@ -424,7 +424,8 @@ export class FreeFrames {
   private round(ids: readonly string[]): Area | null {
     // (No frame yet: the things are not kept.)
     const things = new Map((this.things.length > 0 ? this.things : thingsIn(this.view.drawn())).map((t) => [t.id, t.at]));
-    return frameRound(ids.flatMap((x) => this.area(x) ?? things.get(x) ?? []));
+    // (A folded frame by its full size: opened again it is still in the new one.)
+    return frameRound(ids.flatMap((x) => (this.away.has(x) ? undefined : this.now?.drawn.get(x)) ?? things.get(x) ?? []));
   }
 
   /** Puts a new frame [id] round [ids] into the file (inside an edit). */
@@ -491,15 +492,23 @@ export class FreeFrames {
   }
 
   /** Is there anything in frame [id] for it to fit? (Not of a folded one.) */
-  canFit(id: string): boolean { return !!this.now && !this.now.holds.has(id) && [...this.now.things.values()].some((t) => t.home === id); }
+  canFit(id: string): boolean {
+    const root = this.root, t = root && findTopic(root, id), at = root && this.now && !this.now.holds.has(id) ? this.fitted(root, id) : null;
+    return !!at && !!t && !sameArea(at, savedArea(t));
+  }
+
+  /** The rectangle just round what is in frame [id]; null when it is empty. A folded frame in it counts by its full size. */
+  private fitted(root: RawTopic, id: string): Area | null {
+    const now = this.full(root);
+    return frameRound([...now.things.values()].filter((x) => x.home === id).map((x) => (now.holds.has(x.id) ? x.own : x.at)));
+  }
 
   /** Frame [id] just round what is in it, larger or smaller, as one undo step. */
   fit(id: string): void {
     this.view.host.change(() => {
       const root = this.root, t = root && findTopic(root, id);
       if (!root || !t || !isFreeFrame(t) || foldedOf(t) !== null) return null;
-      const now = this.full(root);
-      const at = frameRound([...now.things.values()].filter((x) => x.home === id).map((x) => x.at));
+      const at = this.fitted(root, id);
       if (!at || sameArea(at, savedArea(t))) return null;
       saveArea(t, at);
       return id;

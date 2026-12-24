@@ -83,7 +83,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     // Its menu; a copy brings what is in it.
     const [before] = await m(() => map.freeFrames());
     await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Fit to contents', 'Cut', 'Copy', 'Duplicate', 'Remove boundary'], 'right-click on it');
+    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Cut', 'Copy', 'Duplicate', 'Remove boundary'], 'right-click on it (it fits its note already: no Fit)');
     await m(() => map.pick(['Copy'])); await settle();
     await page.mouse.click(before.right + 120, before.top + 40); await page.keyboard.press('Control+v'); await settle();
     let all = await m(() => map.freeFrames());
@@ -276,9 +276,14 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     const seen = () => page.evaluate(() => ['Hotel', 'Card one'].filter((t) => [...document.querySelectorAll('.xmind-trial *')].some((e) => !e.children.length && e.textContent === t && e.getBoundingClientRect().width > 0)));
     same(await seen(), ['Hotel', 'Card one']);
     const arrow = async () => { const b = await page.locator('path[data-fold]').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle(); };
+    // A note that is selected when its frame folds is not selected any more: Delete does not reach what is out of sight.
+    await m(() => map.select(['note:Hotel'])); await settle();
     await arrow();
     let f = await frame();
     same(await seen(), [], 'what was in it is out of sight');
+    same(await m(() => map.selectedIds()), [], 'and not selected');
+    await page.keyboard.press('Delete'); await settle();
+    ok((await m(() => map.tree())).includes('Hotel'), 'Delete left the hidden note alone');
     ok(f.bottom - f.top < 45 && close(f.left, open.left) && close(f.top, open.top), `a bar where its top was: ${JSON.stringify([open, f])}`);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/free-folded.png` });
     await arrow();

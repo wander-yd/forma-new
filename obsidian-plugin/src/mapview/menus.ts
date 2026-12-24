@@ -77,7 +77,7 @@ export interface FrameState { id: string; folded: boolean; colour: number | null
 /** The same on a free frame ([one]: it alone is selected): it can be copied with what is in it. With others: what the selection takes. */
 export const frameMenu = (one: FrameState | null): MenuEntry[] => (one
   ? [RENAME_BOUNDARY, foldBoundaryItem(one.id, one.folded), { ...COLOUR_HEAD, sub: colourItems(one.colour) }, ...(one.canFit ? [FIT_BOUNDARY] : []), '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), '-', REMOVE_BOUNDARY]
-  : [BOUNDARY, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), keyed(DELETE)]);
+  : [BOUNDARY, { ...COLOUR_HEAD, sub: colourItems(undefined) }, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), keyed(DELETE)]);
 
 /** Boundary for the selection [ids]: Nodes under another Node, or things that stand on the space by themselves. */
 const boundaryItems = (root: RawTopic, ids: string[]): MenuEntry[] => {

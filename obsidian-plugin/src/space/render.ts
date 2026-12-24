@@ -250,6 +250,8 @@ export class MapRender {
   boxes: Box[] = [];
   /** Those and the ones out of sight in a folded free frame, from the same layout. */
   private laidOut: Box[] = [];
+  /** What the last layout left out because a folded free frame holds it. */
+  private away: ReadonlySet<string> | undefined;
   /** The boundaries round them (src/treeframes.ts), from the same layout. */
   frames: FramesLaid = { frames: [], reach: new Map() };
   /** The boundaries the last draw's layout left room for. */
@@ -404,7 +406,9 @@ export class MapRender {
     if (!again) this.frames = this.layFrames(root);
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     const seen = s.objects.visibleSelection(root, host.selectedIds, byId);
-    host.selectedIds = s.freeFrames?.behind(seen) ?? seen;
+    // (What a folded frame hides is not selected: a key would act on something out of sight.)
+    const inSight = this.away?.size ? seen.filter((id) => !this.away!.has(id)) : seen;
+    host.selectedIds = s.freeFrames?.behind(inSight) ?? inSight;
     // What the objects show of the selection is set by the draw, laid out or not (I4).
     s.objects.drawing(host.selectedIds);
     const topics = new Map<string, RawTopic>();
@@ -832,7 +836,7 @@ export class MapRender {
       s.pins.apply(this.boxes, s.host.doc?.sheets);
       // What a folded free frame holds is left out of what is drawn; nothing else moves for it. (Not in a look at one branch.)
       this.laidOut = this.boxes;
-      const away = (s.shown?.(root) ?? root) === root ? s.freeFrames?.hidden(root) : undefined;
+      const away = this.away = (s.shown?.(root) ?? root) === root ? s.freeFrames?.hidden(root) : undefined;
       if (away && away.size > 0) this.boxes = this.boxes.filter((b) => !away.has(b.id));
       // Kept for a click (I4) when nothing moves the boxes after the layout: they are drawn again as the layout made them.
       this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked, hide: s.hideKey?.() ?? '', naming: this.namingKey() } : null;

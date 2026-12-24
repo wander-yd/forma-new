@@ -275,7 +275,7 @@ const one = { id: 'fr', folded: false, colour: null, canFit: true };
 assert.deepEqual(shape(frameMenu(one)), ['Rename', 'Fold', COLOURS, 'Fit to contents', '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
 assert.deepEqual(shape(frameMenu({ ...one, folded: true, canFit: false })), ['Rename', 'Unfold', COLOURS, '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
 assert.deepEqual(item(frameMenu(one), 'Fold'), { do: 'boundary-fold', id: 'fr', on: true });
-assert.deepEqual(shape(frameMenu(null)), ['Boundary', '-', 'Cut', 'Copy', 'Duplicate', 'Delete'], 'with others: what the selection takes');
+assert.deepEqual(shape(frameMenu(null)), ['Boundary', COLOURS, '-', 'Cut', 'Copy', 'Duplicate', 'Delete'], 'with others: what the selection takes');
 {
   const r = map();
   (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });

@@ -8,7 +8,7 @@ import { entersMultiSelect } from '../selection';
 import { boundariesOf } from '../spans';
 import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
-import { FRAME_KEY, FREE, foldedOver, isFreeFrame, savedArea } from '../frame';
+import { FRAME_KEY, FREE, encloses, foldedOver, isFreeFrame, savedArea } from '../frame';
 import { noteText } from '../note/model';
 import { TopicClipboard, copyTopics, paste, pasteFloating, turnIntoNote } from '../paste';
 import { placeClear } from '../placement';
@@ -818,7 +818,7 @@ for (const mobile of [false, true]) {
 // Fit to contents: just round what is in it, larger or smaller; nothing to fit in an empty or a folded one.
 {
   const v = make(), f = v.make('n1', 'n2'), a = v.saved(f);
-  assert.equal(v.free.canFit(f), true);
+  assert.equal(v.free.canFit(f), false, 'made just round them: nothing to fit');
   v.slide(v.corner(f, 'se'), { x: v.on(f).r + 150, y: v.on(f).b + 80 });
   assert.ok(v.saved(f).w > a.w + 100 && v.inside(f) === 'n1 n2');
   v.bounds.select(f);
@@ -866,6 +866,30 @@ for (const mobile of [false, true]) {
   assert.deepEqual(foldedOver(v.root(), 't2').sort(), [inner, outer].sort());
   v.free.open(foldedOver(v.root(), 't2'));
   assert.deepEqual([v.free.folded(inner), v.free.folded(outer), v.seen('t2')], [false, false, true]);
+}
+
+// A boundary made round a folded one is round all of it: opened again, the inner one is still in it. The same after Fit.
+{
+  const v = make(), inner = v.make('n1', 'n2');
+  v.bounds.fold(inner, true);
+  const outer = v.make(inner);
+  assert.ok(encloses(v.saved(outer), v.saved(inner)), 'as large as the folded one is when open');
+  v.bounds.fold(inner, false);
+  assert.equal(v.inside(outer), [inner, 'n1', 'n2'].sort().join(' '));
+  v.bounds.fold(inner, true);
+  v.free.fit(outer);
+  assert.ok(encloses(v.saved(outer), v.saved(inner)), 'Fit to contents keeps room for it');
+  v.bounds.fold(inner, false);
+  assert.equal(v.inside(outer), [inner, 'n1', 'n2'].sort().join(' '));
+}
+
+// Fit to contents is offered only while it would change something.
+{
+  const v = make(), f = v.make('n1', 'n2');
+  v.slide(v.corner(f, 'se'), { x: v.corner(f, 'se').x + 40, y: v.corner(f, 'se').y + 40 });
+  assert.equal(v.free.canFit(f), true);
+  v.free.fit(f);
+  assert.equal(v.free.canFit(f), false);
 }
 
 console.log('free frames on the map ok');

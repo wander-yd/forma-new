@@ -49,7 +49,8 @@ export const BOUNDARY_HERE = item('Boundary here', 'frame', { do: 'boundary', ac
 /** Colour ▸ Grey or one of the branch colours, in the order of core/colours.ts. */
 export const COLOUR_HEAD = { title: 'Colour', icon: 'palette' };
 const COLOUR_NAMES = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
-export const colourItems = (now: number | null): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
+/** [now]: the one that is ticked; undefined when several frames are picked. */
+export const colourItems = (now: number | null | undefined): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
   title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: 'boundary-colour', colour: n },
 }));
 
