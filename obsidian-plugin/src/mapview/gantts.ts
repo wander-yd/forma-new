@@ -2,7 +2,8 @@
 // (docs/design/planner-levels.md section 7, G1). This is its control: which ones are open, what is folded, the window of
 // time each shows, the presses and the menus. What it lists is gantt/rows.ts, its time axis gantt/axis.ts, its drawing
 // gantt/draw.ts. What a Gantt shows (its source) and what it is drawn for (its frame) are two Nodes, one and the same for
-// one in place (gantt/open.ts), as for a board. Bars are only looked at: dragging them is step G2.
+// one in place (gantt/open.ts), as for a board. On a desktop the bars are dragged (G2: gantt/hold.ts, gantt/bardrag.ts); a phone
+// only looks at them, and gives a time with When.
 //
 // Which Nodes are a Gantt and its scale are in the file (formaGantt); the window and what is folded in it are for this tab
 // and session. Its size follows from its rows, so nothing is measured on the page.
@@ -17,10 +18,13 @@ import { boardScope, holdsDoor, homeBehind } from '../board/doorboard';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { displayOf } from '../board/display';
 import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
-import { ganttRows, isLarge, rowColours, rowsDays } from '../gantt/rows';
+import { type Moved, ganttRows, isLarge, timeWith, rowColours, rowsDays } from '../gantt/rows';
 import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
-import { type GanttAct, type GanttDrawing, type GanttModel, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize } from '../gantt/draw';
+import { type GanttAct, type GanttDrawing, type GanttModel, type GanttRow, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize, metricsOf } from '../gantt/draw';
 import { MOUSE_SLOP } from '../drag';
+import type { Grip } from '../gantt/bardrag';
+import { type Axis, BarDrag } from '../gantt/hold';
+import { sameWhen, whenOf } from '../when';
 import { toggle } from '../selection';
 import { nameOf } from '../space/builtcache';
 import type { Ghost } from '../space/ghost';
@@ -84,6 +88,8 @@ interface Laid {
   source: string;
   from: number;
   drawing: GanttDrawing | null;
+  /** Its rows with the bar that is being dragged where it is now; null until they are asked for. */
+  moved: GanttRow[] | null;
 }
 
 // (Not `instanceof Element`: a pop-out window has its own Element.)
@@ -114,8 +120,10 @@ export class Gantts implements SpaceObject {
   /** That card was in a board, or the last press was in a Gantt: a Node both show is typed in the first, never in the second. */
   private pressedBoard = false;
   private pressedGantt = false;
-  /** Ends a drag of the time by the mouse, while one runs. */
+  /** Ends a press on the axis or a bar, while one runs; nothing is written. */
   private stopDrag: (() => void) | null = null;
+  /** The bar that the mouse has hold of, in Gantt [frame], and the time it has meanwhile (null: it has not moved yet). */
+  private bar: { frame: string; drag: BarDrag; moved: Moved | null } | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: GanttEffects) {
     this.text = new TextWidths(fx.container.ownerDocument);
@@ -156,26 +164,44 @@ export class Gantts implements SpaceObject {
     this.right ??= this.fx.sides();
     // The joined read (a copy of the whole map) only when an open Gantt holds a door.
     if ([...this.active.values()].some((id) => { const t = findTopic(root, id); return !!t && holdsDoor(t); })) this.join = this.fx.doors()?.of(sheet) ?? null;
-    const today = dayOf(), times = timeMarks(this.join?.sheet.rootTopic ?? root, today);
+    const today = dayOf(), rowsOf = this.rowsOf(root, today);
     return {
       right: this.right,
       measure: (t) => {
         // (The file's own Node: for one with two sides the layout asks with a copy that holds only some of its Nodes.)
         const source = this.active.get(t.id), real = source === undefined ? null : findTopic(root, source);
         if (source === undefined || !real) return undefined;
-        const session = this.session(t.id), { folded } = session, look = ganttOf(t);
+        const session = this.session(t.id), look = ganttOf(t);
         const scope = boardScope(this.join, real);
-        const large = session.large = isLarge(scope, session.large);
-        const rows = ganttRows(scope, { root: root.id, today, folded, large, colours: rowColours(root, source) }).map((r) => ({ ...r, late: times.get(r.id)?.late ?? false }));
+        session.large = isLarge(scope, session.large);
+        const rows = rowsOf(source, scope, session);
         const model: GanttModel = { frame: t.id, name: plainTitle(real.title ?? '').split('\n')[0].trim() || 'Untitled', scale: look.scale, desktop: this.fx.desktop, today, rows };
         const key = JSON.stringify(model), was = this.before.get(t.id);
         const from = this.windowOf(t.id, model);
         const same = was && was.key === key && was.source === source;
-        this.laid.set(t.id, { model, key, source, from, drawing: same ? was.drawing : null });
+        this.laid.set(t.id, { model, key, source, from, drawing: same ? was.drawing : null, moved: null });
         for (const r of rows) this.shown.set(r.id, t.id);
         return ganttSize(model);
       },
     };
+  }
+
+  /** Makes the rows of the Gantts of this map, with a bar that is being dragged where it is ([moved]). */
+  private rowsOf(root: RawTopic, today: string, moved: Moved | null = null): (source: string, scope: RawTopic, s: Pick<Session, 'folded' | 'large'>) => GanttRow[] {
+    const times = timeMarks(this.join?.sheet.rootTopic ?? root, today, timeWith(moved));
+    return (source, scope, { folded, large }) => ganttRows(scope, { root: root.id, today, folded, large: large ?? false, moved, colours: rowColours(root, source) }).map((r) => ({
+      ...r,
+      late: times.get(r.id)?.late ?? false,
+      drags: this.fx.desktop && r.timed && homeBehind(this.join, r.id) === null,
+    }));
+  }
+
+  /** The rows of Gantt [frame] while one of its bars is dragged: that bar, the spans it is in and what is red change with it. */
+  private movedRows(frame: string, l: Laid): GanttRow[] | undefined {
+    const moved = this.bar?.frame === frame ? this.bar.moved : null, root = this.host.doc?.sheets[0].rootTopic;
+    const real = moved && root ? findTopic(root, l.source) : null;
+    if (!moved || !root || !real) return undefined;
+    return l.moved ??= this.rowsOf(root, l.model.today, moved)(l.source, boardScope(this.join, real), this.session(frame));
   }
 
   private session(frame: string): Session {
@@ -211,7 +237,7 @@ export class Gantts implements SpaceObject {
     const l = this.laid.get(id)!;
     if (!l.drawing) {
       const d = l.drawing = drawGantt(l.model, this.text, this.fx.container.ownerDocument);
-      d.show(l.from);
+      d.show(l.from, this.movedRows(id, l));
       this.mark(d);
       d.el.addEventListener('pointerdown', (e) => this.press(e, id));
       d.el.addEventListener('click', (e) => this.click(e, id));
@@ -255,7 +281,7 @@ export class Gantts implements SpaceObject {
     if (!l) return;
     l.from = clampFrom(from);
     this.session(frame).time = { from: l.from, scale: l.model.scale };
-    l.drawing?.show(l.from);
+    l.drawing?.show(l.from, this.movedRows(frame, l));
   }
 
   // ------------------------------------------------------------- the selection
@@ -378,14 +404,16 @@ export class Gantts implements SpaceObject {
     this.host.finishEditing?.(true);
     const id = this.rowUnder(e.target, frame), more = e.shiftKey || e.ctrlKey || e.metaKey;
     if (id !== null && !e.ctrlKey && at(e.target, '[data-gantt-row]')) return this.pick(id, frame, more);
-    // On the bars and beside them the mouse takes hold of the time; let go where it was, it was a click on the row.
+    // On a bar the mouse takes hold of it, beside the bars of the time; let go where it was, it was a click on the row.
     this.fx.container.focus({ preventScroll: true });
     this.stopDrag?.();
     const win = this.fx.container.ownerDocument.defaultView!, k = this.fx.scale();
+    const bar = id === null || e.ctrlKey ? null : this.hold(e, frame, id, win);
     let x = e.clientX, moving = false;
     const move = (m: PointerEvent): void => {
       if (m.pointerId !== e.pointerId || (!moving && Math.abs(m.clientX - x) <= MOUSE_SLOP)) return;
       moving = true;
+      if (bar) return bar.to(m.clientX);
       this.drag(frame, (m.clientX - x) / k);
       x = m.clientX;
     };
@@ -396,11 +424,13 @@ export class Gantts implements SpaceObject {
       win.removeEventListener('pointercancel', stop);
       win.removeEventListener('contextmenu', menu, true);
       this.stopDrag = null;
+      this.letGo();
     };
     const up = (p: PointerEvent): void => {
       if (p.pointerId !== e.pointerId) return;
       stop();
-      if (!moving && id !== null) this.pick(id, frame, more);
+      if (moving && bar) this.write(bar);
+      else if (!moving && id !== null) this.pick(id, frame, more);
     };
     // Mac: Ctrl+click is a right-click, and the system asks for the menu on the press. It is then no click and no drag.
     const menu = (m: MouseEvent): void => {
@@ -414,6 +444,65 @@ export class Gantts implements SpaceObject {
     win.addEventListener('pointermove', move);
     win.addEventListener('pointerup', up);
     win.addEventListener('pointercancel', stop);
+  }
+
+  // ------------------------------------------------------------- a bar in the mouse's hand (G2)
+
+  /** The mouse takes hold of the bar of row [id] at [e], or of its empty time; null for what is not dragged (a span, a row behind a door). */
+  private hold(e: PointerEvent, frame: string, id: string, win: Window): BarDrag | null {
+    const l = this.laid.get(frame), row = l?.model.rows.find((r) => r.id === id), root = this.host.doc?.sheets[0].rootTopic;
+    const t = root && row?.drags ? findTopic(root, id) : null;
+    if (!l || !row || !t) return null;
+    const edge = at(e.target, '[data-edge]')?.dataset.edge;
+    const grip: Grip | null = !row.bar ? 'draw' : row.bar.kind === 'span' || !at(e.target, '[data-bar]') ? null : edge === 'start' || edge === 'end' ? edge : 'move';
+    if (grip === null) return null;
+    const drag = new BarDrag(id, whenOf(t), grip, e.clientX, win, {
+      axis: () => this.axis(frame),
+      scroll: (dx) => this.drag(frame, dx / this.fx.scale()),
+      show: (when) => {
+        const now = this.laid.get(frame);
+        if (!now || this.bar?.drag !== drag) return;
+        this.bar.moved = { id, when };
+        now.moved = null;
+        this.showFrom(frame, now.from); // (its window stays from now on, also for the first bar of a Gantt that had none)
+      },
+    });
+    this.bar = { frame, drag, moved: null };
+    return drag;
+  }
+
+  /** The time axis of Gantt [frame] on the screen: as much of it as the map shows. */
+  private axis(frame: string): Axis | null {
+    const l = this.laid.get(frame), paper = l?.drawing?.el.querySelector('.fg-paper')?.getBoundingClientRect();
+    if (!l || !paper?.width) return null;
+    const { names, width } = metricsOf(l.model.desktop), k = paper.width / width, left = paper.left + names * k, map = this.fx.container.getBoundingClientRect();
+    return { left: Math.max(left, map.left), right: Math.min(paper.right, map.right), day: (x) => l.from + (x - left) / k / DAY_WIDTH[l.model.scale] };
+  }
+
+  /** The bar goes back to where the file has it. */
+  private letGo(): void {
+    const { bar } = this;
+    if (!bar) return;
+    bar.drag.end();
+    this.bar = null;
+    const l = this.laid.get(bar.frame);
+    if (l && bar.moved) this.showFrom(bar.frame, l.from);
+  }
+
+  /** A bar was let go: its Node gets that time, as one undo step, and is selected. Not when its time was changed meanwhile (another device, Ctrl+Z). */
+  private write({ id, was, when }: BarDrag): void {
+    const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
+    if (!t || !sameWhen(whenOf(t), was)) return;
+    this.host.selected = id;
+    this.fx.settle();
+    if (sameWhen(when, was)) this.fx.redraw(); else this.host.setWhenOf([id], when);
+  }
+
+  /** Escape: the bar in the mouse's hand goes back. */
+  cancelDrag(): boolean {
+    if (!this.bar) return false;
+    this.stopDrag?.();
+    return true;
   }
 
   /**
@@ -508,7 +597,7 @@ export class Gantts implements SpaceObject {
     return (this.laid.has(id) || this.isRow(id)) && !(this.pressedBoard && this.fx.onBoard(id));
   }
 
-  /** Nodes are not let go on a Gantt yet (G2): over one they go nowhere. */
+  /** Nodes are not let go on a Gantt: over one they go nowhere. */
   dropAt(ids: string[], x: number, y: number): null | undefined {
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y), frame = frameOf(hit);
     const root = this.host.doc?.sheets[0].rootTopic;

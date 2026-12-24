@@ -32,9 +32,14 @@ export interface Row {
   folded: boolean;
   done: boolean;
   bar: Bar | null;
+  /** It is a Node that can have a time (not the central Node, nor a picture). */
+  timed: boolean;
   /** Its colour on the map (its branch's). */
   colour: string;
 }
+
+/** Node [id] with the time [when] it would get. */
+export interface Moved { id: string; when: When | null }
 
 export interface RowInput {
   /** The central Node of the map: it takes no time. */
@@ -44,6 +49,8 @@ export interface RowInput {
   folded: ReadonlyMap<string, boolean>;
   /** Only the first level is open, but for what [folded] says (isLarge). */
   large?: boolean;
+  /** A bar that is being dragged: the time it has meanwhile. */
+  moved?: Moved | null;
   colours: RowColours;
 }
 
@@ -67,18 +74,21 @@ const count = (t: RawTopic): number => listed(t).reduce((n, c) => n + 1 + count(
  */
 export const isLarge = (scope: RawTopic, was: boolean | null): boolean => was === true || count(scope) > (was === null ? MANY_ROWS : 2 * MANY_ROWS);
 
-/** The time of Node [t] that counts in a Gantt (as whenmarks.ts takesWhen says it): not of the central Node, Reference material or a picture. */
-const timeIn = (root: string) => (t: RawTopic): When | null =>
-  (t.id === root || isReference(t) || hasFileKey(t) || childPicture(t) !== null ? null : whenOf(t));
+/** Can Node [t] have a time in a Gantt (as whenmarks.ts takesWhen says it)? Not the central Node, Reference material or a picture. */
+const takesTime = (root: string, t: RawTopic): boolean => t.id !== root && !isReference(t) && !hasFileKey(t) && childPicture(t) === null;
+
+/** The time of a Node as it is, but for the one that is being dragged. */
+export const timeWith = (moved: Moved | null | undefined) => (t: RawTopic): When | null => (moved?.id === t.id ? moved.when : whenOf(t));
 
 /** The rows of the Gantt that shows [scope]. */
 export function ganttRows(scope: RawTopic, input: RowInput): Row[] {
-  const time = timeIn(input.root), large = input.large ?? false;
+  const timeOf = timeWith(input.moved), large = input.large ?? false;
+  const time = (t: RawTopic): When | null => (takesTime(input.root, t) ? timeOf(t) : null);
   const out: Row[] = [];
   const add = (t: RawTopic, depth: number, colour: string): void => {
     const under = listed(t);
     const folded = under.length > 0 && (input.folded.get(t.id) ?? (depth > 0 && (large || t.branch === 'folded')));
-    out.push({ id: t.id, depth, name: nameOf(t), parent: under.length > 0, folded, done: t.id !== input.root && rolledStatus(t) === 'done', bar: barOf(t, time, input.today), colour });
+    out.push({ id: t.id, depth, name: nameOf(t), parent: under.length > 0, folded, done: t.id !== input.root && rolledStatus(t) === 'done', bar: barOf(t, time, input.today), timed: takesTime(input.root, t), colour });
     if (!folded) for (const c of under) add(c, depth + 1, (depth === 0 ? input.colours.each?.get(c.id) : null) ?? colour);
   };
   add(scope, 0, input.colours.own);

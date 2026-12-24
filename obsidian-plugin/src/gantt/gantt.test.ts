@@ -2,7 +2,9 @@
 // its time axis. Run with `npm test`.
 import assert from 'node:assert/strict';
 import { type RawTopic, detachedOf } from '../xmind';
-import { DATE_KEY, daysOf } from '../when';
+import { DATE_KEY, type When, daysOf, nextTo, spanOf } from '../when';
+import { timeMarks, takesWhen } from '../whenmarks';
+import { dragged } from './bardrag';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/display';
 import { changeLevel } from '../board/level';
@@ -13,7 +15,7 @@ import { isReference } from '../board/model';
 import { turnIntoNote } from '../note';
 import { BRANCH_COLOURS, DIRECT_COLOUR } from '../core/colours';
 import { canShowGantt, canTurnIntoGantt, openGantt, openGantts } from './open';
-import { MANY_ROWS, type RowInput, ganttRows, isLarge, rowColours, rowsDays } from './rows';
+import { MANY_ROWS, type RowInput, ganttRows, isLarge, rowColours, rowsDays, timeWith } from './rows';
 import { DAY_WIDTH, aroundToday, columns, dayAt, dayNo, openAt, place, rescaled, showing, stepFrom, todayX } from './axis';
 
 const T = (id: string, kids: RawTopic[] = [], more: Record<string, unknown> = {}): RawTopic => ({ id, title: id, ...more, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -247,6 +249,59 @@ const input = (over: Partial<RowInput> = {}): RowInput => ({ root: 'root', today
   let far = dayNo('7999-12-01');
   for (let i = 0; i < 40; i++) far = stepFrom(far, 'quarters', 1);
   assert.ok(columns('quarters', far, 620, TODAY).top.length > 0);
+}
+
+// ------------------------------------------------------------------ a bar is dragged (G2)
+
+{
+  const d = dayNo, drag = (was: When | null, grip: Parameters<typeof dragged>[1], from: number, to: number) => dragged(was, grip, from, to);
+  const talk = { start: '2027-08-09', end: '2027-08-20' };
+  // Exact days: the whole bar goes by whole days and stays as long; back where it was, it is as before.
+  assert.deepEqual(drag(talk, 'move', d('2027-08-12') + 0.3, d('2027-08-15') + 0.6), { start: '2027-08-12', end: '2027-08-23' });
+  assert.deepEqual(drag(talk, 'move', d('2027-08-12') + 0.9, d('2027-07-29') + 0.9), { start: '2027-07-26', end: '2027-08-06' });
+  assert.deepEqual(drag(talk, 'move', d('2027-08-12') + 0.3, d('2027-08-12') + 0.7), talk);
+  // Over a year's end, and the day summer time begins.
+  assert.deepEqual(drag({ start: '2027-12-30', end: '2028-01-02' }, 'move', 0, 1), { start: '2027-12-31', end: '2028-01-03' });
+  assert.deepEqual(drag({ start: '2027-03-27', end: '2027-03-29' }, 'move', 0, 1), { start: '2027-03-28', end: '2027-03-30' });
+  // One end: the other one stays, and it cannot go past it.
+  assert.deepEqual(drag(talk, 'end', d('2027-08-21'), d('2027-08-24')), { start: '2027-08-09', end: '2027-08-23' });
+  assert.deepEqual(drag(talk, 'start', d('2027-08-09'), d('2027-08-01')), { start: '2027-08-01', end: '2027-08-20' });
+  assert.deepEqual(drag(talk, 'end', d('2027-08-21'), d('2027-07-01')), { start: '2027-08-09', end: '2027-08-09' });
+  assert.deepEqual(drag(talk, 'start', d('2027-08-09'), d('2027-12-01')), { start: '2027-08-20', end: '2027-08-20' });
+
+  // "Some time in": to the period the mouse is in, of its own level, whatever its length; an end makes it exact days.
+  for (const key of ['2027', '2027-Q3', '2027-08', '2027-W32']) {
+    const { start, end } = spanOf(key), grab = d(end) + 0.5;
+    assert.deepEqual(drag({ in: key }, 'move', grab, d(start) + 0.1), { in: key }, 'anywhere in it, it stays');
+    assert.deepEqual(drag({ in: key }, 'move', grab, d(end) + 1.1), { in: nextTo(key, 1) });
+    assert.deepEqual(drag({ in: key }, 'move', grab, d(start) - 0.1), { in: nextTo(key, -1) });
+    assert.deepEqual(drag({ in: key }, 'end', grab, grab + 0.4), { in: key }, 'an end that has not moved a day changes nothing');
+    assert.deepEqual(drag({ in: key }, 'end', grab, grab + 2), { start, end: dayAt(d(end) + 2) });
+    assert.deepEqual(drag({ in: key }, 'start', d(start), d(start) - 3), { start: dayAt(d(start) - 3), end });
+  }
+
+  // An empty row: the days the mouse went over, either way.
+  const drawn = { start: '2027-08-10', end: '2027-08-13' };
+  assert.deepEqual(drag(null, 'draw', d('2027-08-10') + 0.9, d('2027-08-13') + 0.1), drawn);
+  assert.deepEqual(drag(null, 'draw', d('2027-08-13') + 0.1, d('2027-08-10') + 0.9), drawn);
+  assert.deepEqual(drag(null, 'draw', d('2027-08-10') + 0.2, d('2027-08-10') + 0.8), { start: '2027-08-10', end: '2027-08-10' });
+}
+{
+  // While a bar is dragged the spans it is in and the red ones go with it, and nothing is written.
+  const p = T('p', [T('q', [T('x', [], at({ start: '2027-08-09' })), T('y')], {}), T('z', [T('z1', [], at({ start: '2027-08-10' }))], at({ in: '2027-W32' }))]);
+  const root = T('root', [p]), was = JSON.stringify(root), days = { start: '2027-09-01', end: '2027-09-02' };
+  const rows = ganttRows(p, input({ moved: { id: 'x', when: days } }));
+  assert.deepEqual(rows.filter((r) => ['q', 'x'].includes(r.id)).map((r) => [r.bar!.kind, r.bar!.days]), [['span', days], ['exact', days]]);
+  assert.deepEqual(ganttRows(p, input({ moved: { id: 'y', when: days } })).find((r) => r.id === 'y')!.bar!.days, days, 'an empty row too');
+  assert.equal(timeMarks(root, TODAY).get('z1')!.late, false);
+  assert.equal(timeMarks(root, TODAY, timeWith({ id: 'z1', when: days })).get('z1')!.late, true);
+  assert.equal(JSON.stringify(root), was);
+}
+{
+  // What a bar can be drawn for is what When is offered for.
+  const root = T('root', [T('a'), T('pic', [], { image: { src: 'xap:x.png' }, title: '' }), T('door', [], { formaDoor: 'Other.forma' }), T('box', [], { formaSprintBox: { sprint: 'q' } })]);
+  const all = [root, ...root.children!.attached!];
+  for (const r of ganttRows(root, input())) assert.equal(r.timed, takesWhen(root, all.find((t) => t.id === r.id)!), r.id);
 }
 
 console.log('gantt: ok');

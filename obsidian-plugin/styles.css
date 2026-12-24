@@ -1184,6 +1184,9 @@ body {
 .fg-fold text { fill: var(--forma-text-muted); }
 .fg-row.fg-done text.fg-rowname, .fg-gantt text.fg-beside, .fg-off text { fill: var(--forma-text-muted); }
 .fg-off, .fg-bar { cursor: pointer; }
+.fg-bar.fg-drags { cursor: move; }
+.fg-edge { cursor: ew-resize; }
+.fg-free { cursor: crosshair; }
 /* Words over the grid keep a rim of paper round them. */
 .fg-gantt text.fg-beside, .fg-off text { paint-order: stroke; stroke: var(--forma-background-primary); stroke-width: 4px; stroke-linejoin: round; }
 .fg-off:hover text { fill: var(--forma-text-normal); }
