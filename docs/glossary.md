@@ -64,7 +64,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Sprint | A planned stretch of work with a name, start and end dates (default Monday to Sunday) and cards. Shown as a box on the master map. |
 | Add to Sprint | The pin that puts a Node in a Sprint. |
 | End Sprint | Closes the current Sprint by hand; each unfinished card goes to the next Sprint, Backlog or stays. |
-| Someday | What is not planned for a Sprint soon: the P3 Nodes, a folded group in Add cards (designed 2026-12-24, not built). |
+| Someday | What is not planned for a Sprint soon: the P3 Nodes, a folded group in Add cards (2026-12-24). |
 
 ## Select and organise
 

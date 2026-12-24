@@ -376,7 +376,6 @@ export class LevelScreen {
     const { side, list } = drawAddCards(parent, sheet, this.filter, {
       cards: () => untimed.map((c) => c.card),
       list: (into, _cards, add) => this.cards(into, untimed, ADD, MOST, null, undefined, (id) => add([id])),
-      all: false,
       filter: (next) => { this.filter = next; this.whole.delete(ADD); this.hooks.giveKeys(); this.redo(); },
       add: (ids) => this.hooks.setTimes(new Map(ids.map((id) => [id, movedTo(null, this.at, true)!]))),
     });

@@ -42,9 +42,9 @@ export interface SubContext {
 
 /**
  * Draws card [c] in [parent]. A card of the Sprint carries its Node's id in data-scard; a card that can be added
- * ([add] given) carries it in data-cand and has a + that adds it.
+ * ([add] given) carries it in data-cand and has a + that adds it. [when]: a time label to show on a card with no [subs].
  */
-export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext): HTMLElement {
+export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext, when?: TimeMark): HTMLElement {
   const card = part(parent, add ? 'fs-card fs-cand' : 'fs-card');
   const shows = (f: 'subtasks' | 'priority' | 'progress' | 'tags' | 'when'): boolean => !subs || fieldShown(subs.display, f);
   if (subs?.display.compact) card.classList.add('fs-compact');
@@ -78,7 +78,7 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   if (subs && listed) drawSubs(card, c, subs);
   const foot = part(card, 'fs-foot');
   if (c.priority && shows('priority')) priorityBadge(foot, c.priority);
-  const time = !c.folded && shows('when') ? subs?.time?.(c.topic.id) : undefined;
+  const time = when ?? (!c.folded && shows('when') ? subs?.time?.(c.topic.id) : undefined);
   if (time) timeBadge(foot, time, 'fs-when');
   const where = [c.path, c.progress && shows('progress') ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
   if (where) part(foot, 'fs-path', where).title = c.path;

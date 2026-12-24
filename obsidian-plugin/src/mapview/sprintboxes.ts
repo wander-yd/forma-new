@@ -30,7 +30,7 @@ import { type TimeMark, timeMarks } from '../whenmarks';
 import { type When, whenLabel } from '../when';
 import { dayOf } from '../core/days';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidateGroups, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -317,6 +317,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly adding = new Set<string>();
   private readonly filters = new Map<string, CandidateFilter>();
   private readonly listTop = new Map<string, number>();
+  /** The boxes whose Someday group of Add cards was opened by hand. */
+  private readonly somedayOpen = new Set<string>();
   /** A phone: the boxes whose Done group is open. */
   private readonly doneOpen = new Set<string>();
   /** The tasks folded or opened by hand (this session only, like the filters). Whether a list's "N done" line is open is in the file (Display). */
@@ -410,6 +412,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.adding.clear();
     this.filters.clear();
     this.listTop.clear();
+    this.somedayOpen.clear();
     this.doneOpen.clear();
     this.subOpen.clear();
     this.subAll.clear();
@@ -1391,7 +1394,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const sheet = this.readSheet(file);
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
-    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen, ...this.finds.keys(), ...this.addFinds.keys()]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); this.finds.delete(id); this.addFinds.delete(id); }
+    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen, ...this.finds.keys(), ...this.addFinds.keys(), ...this.somedayOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); this.finds.delete(id); this.addFinds.delete(id); this.somedayOpen.delete(id); }
     if (this.finder && !this.boxes.has(this.finder.box)) this.finder.close();
     if (this.boxes.size === 0) {
       this.built.clear();
@@ -1506,7 +1509,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Has nothing been opened, folded, filtered or shown in box [box] this session (a box as a file opens it)? */
   private untouched(box: SprintBox): boolean {
     const id = box.topic.id;
-    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && !this.finds.has(id) && !this.addFinds.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
+    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && !this.finds.has(id) && !this.addFinds.has(id) && !this.somedayOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
   }
 
   /** A box built by an earlier layout, used again: what it draws is told again (what is selected: by the draw, drawing). */
@@ -1558,7 +1561,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     return JSON.stringify([
       this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
-      this.finds.get(id) ?? null, this.addFinds.get(id) ?? null,
+      this.finds.get(id) ?? null, this.addFinds.get(id) ?? null, this.somedayOpen.has(id),
       [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(), this.notes,
     ]);
   }
@@ -1886,13 +1889,30 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.fx.redraw();
   }
 
-  /** The Add cards column, left of the columns: the candidates of this Sprint, with this box's filter. */
+  /** The Add cards column, left of the columns: the candidates of this Sprint, with this box's filter, grouped by priority. */
   private drawAdd(body: HTMLElement, sheet: RawSheet, box: SprintBox): void {
     const id = box.topic.id;
+    // The cards whose When has no day in this Sprint: they show their time, which is why they are last in their group.
+    const outside = new Set<string>();
     const { side, list } = drawAddCards(body, sheet, this.filters.get(id) ?? NO_FILTER, {
       cards: (filter) => findCards(candidates(sheet, box.sprint.id, filter), this.terms(this.addFinds, id)),
-      list: (into, cards, add) => { for (const card of cards) drawSprintCard(into, card, this.fx.colours, () => add([card.topic.id])); },
-      all: true,
+      list: (into, cards, add) => {
+        for (const card of cards) {
+          const time = outside.has(card.topic.id) ? (this.times ??= timeMarks(sheet.rootTopic, dayOf())).get(card.topic.id) : undefined;
+          drawSprintCard(into, card, this.fx.colours, () => add([card.topic.id]), undefined, time);
+        }
+      },
+      // Someday (P3) is folded until opened, and open while P3 is filtered for or words are typed: what is found shows.
+      groups: (cards) => candidateGroups(sheet, box.sprint.id, cards).map((g) => {
+        for (const card of g.outside) outside.add(card);
+        const asked = !!this.filters.get(id)?.priorities.includes(3) || this.terms(this.addFinds, id).length > 0;
+        const folds = g.priority === 3 && !asked;
+        const toggle = () => {
+          if (!this.somedayOpen.delete(id)) this.somedayOpen.add(id);
+          this.fx.redraw();
+        };
+        return { priority: g.priority, name: g.name, cards: g.cards, add: g.add, open: !folds || this.somedayOpen.has(id), toggle: folds ? toggle : undefined };
+      }),
       find: (parent) => this.findLine(parent, id, true),
       filter: (next) => {
         this.filters.set(id, next);
