@@ -19,6 +19,7 @@ export interface MapTarget {
   speedReport(): string;
   moveTo(): void;
   openTags(): void;
+  openWhen(): void;
   searchSpace(): void;
   recentre(): void;
   /** The space is a page (src/page.ts): Recentre is "Back to top" there. */
@@ -135,6 +136,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
+    { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     // Works from anywhere, a Markdown note too. Ctrl/Cmd+Shift+O: beside Obsidian's quick switcher (Ctrl+O), a key neither Obsidian nor Forma uses.
     { id: 'quick-switch', name: 'Quick switch', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'o' }], run: () => host.quickSwitch() },

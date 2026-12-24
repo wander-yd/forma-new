@@ -14,7 +14,7 @@ import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
 import { MAP_EXTENSIONS } from './forma';
 import { contentBounds } from './space/minimap';
-import { ViewHost } from './viewhost';
+import { type Command, ViewHost } from './viewhost';
 import { tabsOff } from './mapview/branchtabs';
 import { FarCanvas } from './space/farcanvas';
 import { FLOATING_ID } from './floating';
@@ -47,6 +47,7 @@ import { LinkFiles } from './vault/linkfiles';
 import { noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { pageHint } from './page';
+import { lookOn } from './space/hide';
 import { SpaceDisplay } from './space/display';
 import { ScreenBacklinks } from './screen/backlinks';
 import { ScreenPlaces } from './screen/places';
@@ -157,7 +158,7 @@ export class MapScreen {
     fileUp: () => { void this.otherFiles.doors.up(); },
     panel: (id) => this.boxes.some((b) => b.id === id && b.panel),
     label: (title) => branchLabel(plainTitle(title)),
-    tabsOff: () => tabsOff() && !this.display.on, // an option that is on keeps the bar, so that its way back is in sight
+    tabsOff: () => tabsOff() && !lookOn(this.display.options), // an option that is on keeps the bar, so that its way back is in sight
   });
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
   private pictures = new VaultPictures(this.vaultPlatform, () => this.shell.file()?.path ?? '');
@@ -724,6 +725,7 @@ export class MapScreen {
     this.where.forget();
     this.look.startFile(file.path);
     this.bars.displayPanel?.close(); // (another file: its rows belong to the last one)
+    this.filing.closeWhen();
     this.cancelReveal();
     this.notePages.forgetReturn();
     this.gestures.reset();
@@ -783,6 +785,11 @@ export class MapScreen {
     this.host.finishEditing?.(true);
   }
 
+  /** A command from outside the screen (the command palette), taken as a menu's is. */
+  send(command: Command): void {
+    this.host.send(command);
+  }
+
   /** The shell stops showing the file. */
   unload(): void {
     // Text still being typed is saved with the file, whichever editor holds it.
@@ -791,6 +798,7 @@ export class MapScreen {
     this.cancelReveal();
     this.players.close();
     this.notePages.leave();
+    this.filing.closeWhen();
     this.preview.destroy();
     this.kinds.viewer.close();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
@@ -818,6 +826,7 @@ export class MapScreen {
     scale: () => this.scale,
     pictures: this.pictures,
     hint: () => pageHint(this.host.ownPath),
+    times: () => !this.display.options.hideTimes,
   });
 
   /**

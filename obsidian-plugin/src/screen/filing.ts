@@ -1,4 +1,4 @@
-// Tags…, Move to… and quick capture into the open map (docs/design/tags.md, src/capture.ts). Part of the map screen
+// Tags…, When…, Move to… and quick capture into the open map (docs/design/tags.md, src/capture.ts). Part of the map screen
 // (src/mapscreen.ts).
 import { type RawTopic, findTopic } from '../xmind';
 import { belowPage } from '../placement';
@@ -10,10 +10,16 @@ import { openTagBox } from '../mapview/tagbox';
 import { tagRows } from '../tagpick';
 import { vaultNames } from '../tags';
 import { takesTags } from '../viewmenu';
+import { takesWhen } from '../whenmarks';
+import { type When, sameWhen, whenOf } from '../when';
+import { dayOf } from '../core/days';
+import { plainTitle } from '../note/words';
+import { drawWhenPicker, type WhenPickerOptions } from '../ui/whenpicker';
+import { WhenSheet } from '../mapview/whensheet';
 import { isPage } from '../page';
 import type { ScreenParts } from './parts';
 
-/** Putting things where they belong: the tag box, Move to…, and what quick capture adds. */
+/** Putting things where they belong: the tag box, the time, Move to…, and what quick capture adds. */
 export class ScreenFiling {
   constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'host' | 'linkFiles' | 'render' | 'shell' | 'where'>) {}
 
@@ -49,6 +55,50 @@ export class ScreenFiling {
       },
       onClose: () => this.s.contentEl.focus({ preventScroll: true }),
     });
+  }
+
+  private whenSheet: WhenSheet | null = null;
+
+  /** When… (a phone's ⋮ and card menu, the command of that name): the picker over the selected Nodes that take a time (planner A2). */
+  openWhen(from: readonly string[] = this.s.host.selectedIds): void {
+    if (!this.s.host.doc) return;
+    const ids = [...from];
+    this.whenBox(() => this.s.host.doc?.sheets[0].rootTopic ?? null, ids, (when) => this.s.host.setWhenOf(ids, when));
+  }
+
+  /**
+   * The picker over the Nodes [from] of the tree [read] gives now (this map, or a Sprint box's joined read for cards behind
+   * doors) that take a time; [apply] writes what was picked. A sheet from the bottom on a phone, a window on a desktop.
+   */
+  whenBox(read: () => RawTopic | null, from: readonly string[], apply: (when: When | null) => void): void {
+    this.s.host.finishEditing?.(true);
+    const root = read();
+    const picked = root ? from.map((x) => findTopic(root, x)).filter((t): t is RawTopic => takesWhen(root, t ?? null)) : [];
+    if (picked.length === 0) { this.s.shell.platform.notice('Select a node to give it a time'); return; }
+    const first = whenOf(picked[0]);
+    const title = 'When · ' + (picked.length === 1 ? plainTitle(picked[0].title ?? '').split('\n')[0] || 'Untitled' : `${picked.length} Nodes`);
+    const options: WhenPickerOptions = {
+      current: picked.every((t) => sameWhen(whenOf(t), first)) ? first : null,
+      timed: picked.some((t) => whenOf(t) !== null),
+      today: dayOf(),
+      pick: apply,
+    };
+    if (this.s.shell.platform.isPhone) {
+      (this.whenSheet ??= new WhenSheet(this.s.contentEl)).open(title, options);
+      return;
+    }
+    void this.s.dialogs.open({
+      title,
+      build: (el, close) => {
+        drawWhenPicker(el, { ...options, pick: (when) => { close(); apply(when); } });
+        return () => this.s.contentEl.focus({ preventScroll: true });
+      },
+    });
+  }
+
+  /** The phone's sheet goes when its file does. */
+  closeWhen(): void {
+    this.whenSheet?.close();
   }
 
   /** The tags of the other Forma files (the list after "#" offers them too). */

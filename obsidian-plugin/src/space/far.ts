@@ -8,7 +8,7 @@
 // note box, picture and table: nothing changes at a readable zoom. A board or a Sprint box whose cards (13 px, like an
 // ordinary Node's words) cannot be read is painted as its grey outline (space/ghost.ts, G3 of docs/design/grey-boards.md).
 
-import { textLeft, type Box } from '../layout';
+import { textLeft, whenRoom, type Box } from '../layout';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { font } from './font';
@@ -82,7 +82,7 @@ export function curveOf(b: Pick<Box, 'x' | 'y' | 'w' | 'h' | 'side'>, p: Pick<Bo
  */
 export function barsOf(b: Box, widthOf: (depth: number, line: string) => number): Rect[] {
   const f = font(b.depth), rowH = f.size * 1.3;
-  const inner = b.rich ? b.rich.w : Math.max(0, b.w - 2 * f.padX - (b.num?.w ?? 0));
+  const inner = b.rich ? b.rich.w : Math.max(0, b.w - 2 * f.padX - (b.num?.w ?? 0) - whenRoom(b));
   const out: Rect[] = [];
   let row = 0;
   const rows = b.rich ? Math.round(b.rich.h / rowH) : Infinity;

@@ -7,7 +7,7 @@
 // picture is made wider than the width it has; it never narrows. Escape puts everything back. The sizes are worked out in
 // space/titlescale.ts, the drag rules are the shared ones of ui/resize-drag.ts. A drag never moves the map.
 
-import { textLeft, type Box } from '../layout';
+import { textLeft, whenRoom, type Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
 import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
@@ -198,7 +198,7 @@ export class TitlePictures {
           widest = Math.max(widest, size.w);
         }
         const own = members.find((m) => m.box.id === id)!.box;
-        const pad = font(own.depth).padX + (own.num?.w ?? 0) / 2; // a numbered Node's number takes room too
+        const pad = font(own.depth).padX + ((own.num?.w ?? 0) + whenRoom(own)) / 2; // a number and a time label take room too
         const need = titleWidthFor(widest, pad, was.width, DEFAULT_WRAP);
         out.set(id, { title: resizeTitlePictures(was.title, mine), width: need !== null ? need : was.width });
       }

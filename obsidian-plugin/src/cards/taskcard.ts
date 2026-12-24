@@ -9,7 +9,8 @@ import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/dis
 import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
-import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
+import { noteIcon, priorityBadge, progressText, tagChips, timeBadge } from './badges';
+import type { TimeMark } from '../whenmarks';
 import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
 import { drawTitle } from './title';
@@ -30,6 +31,8 @@ export interface CardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Is the Node [id] pinned to an open Sprint? It wears a pin. */
   pinned(id: string): boolean;
+  /** The time label of the Node [id], when it has a time (planner A2). */
+  time(id: string): TimeMark | undefined;
   /** Where the file of picture card [t] is loaded from (F3b): it may live in another file, behind a door. Without it the card shows its name. */
   pictures?(t: RawTopic): Pictures;
 }
@@ -161,6 +164,8 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   if (hooks.pinned(t.id)) fk(line, 'pin fb-pin').title = 'In a Sprint';
   const priority = fieldShown(display, 'priority') ? priorityOf(t) : 0;
   if (priority) priorityBadge(line, priority, 'fk-priority');
+  const time = fieldShown(display, 'when') ? hooks.time(t.id) : undefined;
+  if (time) timeBadge(line, time, 'fk-when');
   if (fieldShown(display, 'tags')) tagChips(row, tagsOf(t), 'fk-tags');
   if (!depth && noteOf(t) && fieldShown(display, 'note')) fk(row, 'preview', noteOf(t));
   if (open && children.length) {
