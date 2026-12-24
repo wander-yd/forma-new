@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）和 B1（Daywheel 框，只有天这一层）写好了；其余还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）和 B2（框里的年、季、月、周，只看）写好了；其余还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -180,6 +180,19 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 **和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box”。
 
+### B2 做了什么，后面的步骤怎么用
+
+- **每一层有哪些列、哪些卡片：`planner/levels.ts`**（只计算）：`levelPage(sheet, 段, 今天)` 给一页的列和卡片（名字、标签、图钉、浅色的影子），`dayTasks(sheet, 天, 今天)` 给那一天的任务和“这周随便哪天”的。卡片从 `sprint/cards.ts` 的 `cardsOf` 来，和 Sprint 框的卡片是同一种。Add view V5 只要先把 `cardsOf` 的结果限在一个分支里。
+- **画：`planner/levelscreen.ts`**（`LevelScreen`）：三块，`head`（路径、‹ Today ›，放进 Daywheel 自己的顶栏）、`page`（一页的列）、`tasks`（天那一层，小时清单上面）。它不认识导图，要什么都问 `LevelHooks`；B4 的标签页可以用同一个。一张卡片：`cards/timecard.ts`。
+- **`DaywheelApp` 多了三样**：`levels`（上面三块放在哪里；没有的话就是原来的日期和箭头）、`go(哪一天)`、`today()`。框一直带着它的 Daywheel，看别的层时只是藏起来。
+- **读和写都走 Sprint 框的路**：`SprintBoxes.readNow()`（主图加上门后面的文件，没有 Sprint 框也读）、`setStatus`；菜单的命令照旧（选中的卡片在门后面，`runBehind` 写到它自己的文件）。
+- **看哪一层**记在这台设备上（`planner/levelkeep.ts`，每个框一条，最多 30 个）；看哪一段不记，打开时总是今天那一段。跨到下一段时，正显示今天的那一页自己跟过去。
+- **键盘归导图**：层级页面和任务卡片上的按下，选中的是导图上的 Node，Ctrl+Z 是导图的。只有转盘、小时清单和画笔的键盘是那一天的。卡片上的 Enter 和 Tab 不做事（不然会在很远的地方多出一个 Node）。
+- **什么时候重画**：导图每画一次就问一次，文件的版本、页、今天都没变就不算；算出来的卡片一样就不动页面，滚动的位置留着。
+- **B3 要接的地方**：卡片的按下在 `LevelHooks.press`（现在只选中），列有 `data-col`（段的文字），“没做完”那一行和 Add cards 还没有。
+
+**和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box, step B2”。
+
 ## 11. 分步计划（已同意，按顺序做）
 
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
@@ -187,7 +200,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | **A1** ✓ | 时间的计算和存法（`when.ts`），四份日期算法合成一份 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
 | **A2** ✓ | When 菜单、手机的 When 表、Node 和卡片上的时间标签 | 能给时间 | Sonnet 5.6 high | 合并卡 |
 | **B1** ✓ | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
-| **B2** | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
+| **B2** ✓ | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
 | **B3** | 拖卡片换时间，Add cards，“没做完”那一行 | 能安排 | Opus 5.6 high | 自己合并 |
 | **B3w** | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |
 | **B4** | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 自己合并 |
