@@ -41,6 +41,8 @@ export interface ScreenShell {
   menu(items: MenuItem[], at: MenuPoint | MouseEvent, hidden?: () => void): void;
   /** How far the bars at the bottom keep above the edge of the screen (CSS length): an app's own bar may cover it. */
   readonly liftBottom: string;
+  /** The .md files being dragged now from the app's own lists (a drop puts them in the space, EM5). Left out: the app has none. */
+  draggedNotes?(): string[];
   /** Tells [f] when the app's look changes (theme, font): notes are measured again. Returns the way to stop. */
   onRestyle(f: () => void): () => void;
   /** Tells [f] when the screen comes to the front again (its tab is picked). Returns the way to stop. */

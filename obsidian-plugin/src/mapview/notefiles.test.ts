@@ -6,7 +6,8 @@ import type { Files } from '../core/files';
 import type { BranchItem } from '../branchpick';
 import { docOf, openOf } from '../dockey';
 import { newForma, readMap, writeMap } from '../forma';
-import type { MeasureNote } from '../layout';
+import { layoutTree, type MeasureNote } from '../layout';
+import { KEEP_KEY } from '../note/keep';
 import { noteText, setNoteText } from '../note/model';
 import type { LinkRules } from '../note/movelinks';
 import type { MapStore } from '../store/mapstore';
@@ -36,7 +37,7 @@ const plain: MeasureNote = (text, width) => ({ w: width ?? 100, h: text.split('\
 const MAP = 'Plans/Life.forma';
 const TEXT = 'Trip to Japan\n- [ ] Book the flight\nsee [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]]';
 
-interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[] }
+interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[]; showed: string[]; bottom: number | undefined }
 async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promise<World> {
   if (!disk.data.has(MAP)) {
     const doc = readMap(newForma());
@@ -50,7 +51,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
   const stores = new MapStores(disk, (_p, m) => notices.push(m));
   const store = await stores.open(MAP);
   await stores.settled();
-  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[] } as unknown as World;
+  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[], showed: [] as string[] } as unknown as World;
   const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p, exists: (p) => disk.data.has(p) };
   const host = new ViewHost({ linkRules, render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
   host.attach(store);
@@ -60,7 +61,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
   const mds = (): string[] => [...disk.data.keys()].filter((p) => p.endsWith('.md'));
   w.flow = new NoteFilesFlow({
     doc: () => store.doc, path: () => MAP,
-    change: (e) => host.change(e, false, true),
+    change: (e, select) => host.change(e, false, !select),
     derive: (e) => host.change(e, false, true, true, true),
     saves: () => ({ get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => stores.settled(), asFile: (s) => s }),
     restartUndo: () => store.restartUndo(),
@@ -79,6 +80,10 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
     ask: async (q) => { w.asked.push(q); return w.answer; },
     pick: (items, onPick) => { w.picks = items; const i = items.find((x) => x.id === w.pickIt); if (i) onPick(i); },
     notice: (m) => notices.push(m),
+    layout: () => layoutTree(store.doc.sheets[0].rootTopic, (t) => ({ w: 100, h: 30, lines: [t] }), plain),
+    viewBottom: () => w.bottom,
+    show: (id) => { w.showed.push(id); },
+    spot: () => ({ x: 0, y: 900 }),
   });
   return w;
 }
@@ -462,6 +467,173 @@ void (async () => {
     q.flow.choose('p');
     await q.stores.settled();
     assert.deepEqual([q.t('p').title, (q.t('p').children!.attached as RawTopic[]).map((t) => t.title), docOf(q.t('p'))?.view], [own ? 'My plan' : 'Other', ['z'], 'branch']);
+  }
+  // ------------------------------------------------------------------ an .md that is there already (EM5)
+
+  // The owner's own notes: putting one into a space, taking it out, undo, redo and opening the space again write no byte
+  // of it, whatever it holds.
+  {
+    const MINE = 'Notes/Mine.md';
+    const notes = [
+      'plain words', '# Title\n\nSome words.\n\n- one\n- two\n', 'ends with blanks\n\n\n', '\n\nstarts with blank lines\n',
+      'windows\r\nlines\r\n\r\n', 'mixed\r\nends\nhere\r\n', '\uFEFFwith a mark in front\n', '---\ntags: [a]\naliases: x\n---\n\nbody\n',
+      '---\nonly: properties\n---\n', '', '\n\n', '   \n', '\t- indented first\n\t\t- deeper\n',
+      '> [!note] Callout\n> body\n\n$$\nx^2\n$$\n\n```js\nconst a = 1;\n```\n', '* star\n+ plus\n1) one\n_italic_ and __bold__\n',
+      'two spaces  \nbreak\n\n\n\nmany blank lines\n', '| a | b |\n|:--|--:|\n| 1 | 2 |\n', 'Setext\n===\n\n<!-- a comment -->\n%% kanban:settings\n```\n{}\n```\n%%\n',
+      '![[pic.png]] and ![alt](../x.png) [[Link#^abc|x]] ^blockid\n', '中文笔记\n- [ ] 任务\n- [/] 进行中\n- [x] 完成\n', '```\nunclosed fence\n', 'trailing spaces   \n   \n',
+    ];
+    for (const text of notes) {
+      const label = JSON.stringify(text);
+      const q = await world();
+      q.disk.put(MINE, text);
+      const bytes = q.disk.data.get(MINE)!;
+      const untouched = (when: string): void => {
+        assert.ok(q.disk.data.get(MINE) === bytes, `${label}: not written ${when}`);
+        assert.deepEqual([q.disk.trashed, q.disk.writes.filter((f) => f.endsWith('.md'))], [[], []], `${label}: ${when}`);
+      };
+      const root = (): RawTopic => q.store.doc.sheets[0].rootTopic;
+      const boxOf = (): RawTopic | undefined => detachedOf(root()).find((t) => docOf(t)?.file === MINE);
+      await q.flow.add([MINE], { x: 500, y: 300 });
+      await q.stores.settled();
+      untouched('put into the space');
+      const box = boxOf()!;
+      assert.ok(openOf(box), `${label}: its words are shown`);
+      assert.deepEqual([docOf(box)!.view, docOf(box)!.added], ['note', true], label);
+      const saved = findTopic(readMap(q.disk.data.get(MAP)!).sheets[0].rootTopic, box.id)!;
+      assert.deepEqual([saved.title, saved.notes, docOf(saved)!.file, docOf(saved)!.draft], ['Mine', undefined, MINE, undefined], `${label}: the map has the name only`);
+      // Something else of the map is changed, then everything is taken back and done again.
+      q.host.change(() => { findTopic(root(), '01HAAAAAAAAAAAAAAAAAAAAAAA')!.title = 'B'; return 'root'; });
+      await q.stores.settled();
+      untouched('when the map is saved again');
+      q.host.undo(); q.host.undo();
+      await q.stores.settled();
+      assert.equal(boxOf(), undefined, `${label}: one undo step takes the box away`);
+      untouched('by undo');
+      q.host.redo();
+      await q.stores.settled();
+      assert.ok(openOf(boxOf()), `${label}: redo`);
+      untouched('by redo');
+      q.host.selected = boxOf()!.id;
+      q.host.deleteSelected();
+      await q.stores.settled();
+      assert.equal(boxOf(), undefined);
+      assert.match(q.notices[q.notices.length - 1], /Mine\.md is still in the vault/, label);
+      untouched('when the box is deleted');
+      q.host.undo();
+      await q.stores.settled();
+      assert.ok(openOf(boxOf()), `${label}: undo of delete`);
+      untouched('by undo of delete');
+      // The space opened again.
+      const again = await world(undefined, q.disk);
+      assert.ok(openOf(detachedOf(again.store.doc.sheets[0].rootTopic).find((t) => docOf(t)?.file === MINE)), `${label}: opened again`);
+      untouched('when the space is opened again');
+      // Bring back into this map: the file was the owner's before, so it is asked first; closed and Keep leave it.
+      const id = detachedOf(again.store.doc.sheets[0].rootTopic).find((t) => docOf(t)?.file === MINE)!.id;
+      for (const answer of text.includes('![') ? ['keep' as const] : [null, 'keep' as const]) {
+        again.answer = answer;
+        await again.flow.bringBack(id);
+        await again.stores.settled();
+        untouched(`by Bring back (${answer})`);
+      }
+      // (A file with attachments is never taken to the trash, so there is nothing to ask.)
+      const asks = !text.includes('![');
+      assert.equal(again.asked.length, asks ? 2 : 0, `${label}: asked before the file could go`);
+      if (asks) assert.match(again.asked[0].why.join(' '), /in your vault before/);
+      assert.equal(docOf(again.t(id)), null, `${label}: kept, the map has its own words`);
+    }
+  }
+
+  // Typed in: only what was typed changes.
+  {
+    const q = await world();
+    q.disk.put('Notes/Mine.md', '---\nk: v\n---\n\n* one\n* _two_\n\n\n');
+    await q.flow.add(['Notes/Mine.md'], { x: 500, y: 300 });
+    await q.stores.settled();
+    const id = detachedOf(q.store.doc.sheets[0].rootTopic).find((t) => docOf(t)?.file === 'Notes/Mine.md')!.id;
+    q.host.setNoteBody(id, noteText(q.t(id)).replace('one', 'won'));
+    await q.stores.settled();
+    assert.equal(q.disk.text('Notes/Mine.md'), '---\nk: v\n---\n\n* won\n* _two_\n\n\n');
+  }
+
+  // The same file once in a space; several at once; what cannot be added.
+  {
+    const q = await world();
+    q.disk.put('Notes/One.md', 'one\n');
+    q.disk.put('Notes/Two.md', 'two\nlines\n');
+    q.disk.put('Forma search copies/Life.md', 'copy\n');
+    const boxes = (): RawTopic[] => detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t));
+    await q.flow.add(['Notes/One.md', 'Notes/Two.md', 'Notes/One.md'], { x: 500, y: 300 });
+    await q.stores.settled();
+    assert.deepEqual(boxes().map((t) => docOf(t)!.file), ['Notes/One.md', 'Notes/Two.md']);
+    const laid = layoutTree(q.store.doc.sheets[0].rootTopic, (t) => ({ w: 100, h: 30, lines: [t] }), plain);
+    const [a, b] = boxes().map((t) => laid.find((x) => x.id === t.id)!);
+    const centre = { x: laid[0].x + laid[0].w / 2, y: laid[0].y + laid[0].h / 2 };
+    assert.deepEqual([Math.round(a.x - centre.x), Math.round(a.y - centre.y)], [500, 300], 'the first one starts where it was put');
+    assert.ok(b.y >= a.y + a.h, 'the next is clear of it');
+    // Again, also by two asks at once: it goes to the box that is there.
+    await Promise.all([q.flow.add(['Notes/One.md'], { x: 0, y: 900 }), q.flow.add(['Notes/One.md'], { x: 0, y: 900 })]);
+    assert.equal(boxes().length, 2);
+    assert.deepEqual(q.showed, [boxes()[0].id, boxes()[0].id]);
+    assert.match(q.notices[q.notices.length - 1], /One\.md is in this space already/);
+    // A search copy is Forma's own writing; a file that is not there.
+    await q.flow.add(['Forma search copies/Life.md', 'Notes/None.md'], { x: 0, y: 900 });
+    assert.equal(boxes().length, 2);
+    assert.match(q.notices.slice(-2).join('\n'), /search copy[\s\S]*cannot read None\.md/);
+    q.host.undo();
+    assert.equal(boxes().length, 0, 'the files of one add are one undo step');
+  }
+
+  // Several let go low in the view, where there is no room below: still not on top of one another.
+  {
+    const q = await world();
+    for (const f of ['A', 'B', 'C']) q.disk.put(`${f}.md`, `${f}\none\ntwo\n`);
+    q.bottom = 910;
+    await q.flow.add(['A.md', 'B.md', 'C.md'], { x: 0, y: 900 });
+    await q.stores.settled();
+    const laid = layoutTree(q.store.doc.sheets[0].rootTopic, (t) => ({ w: 100, h: 30, lines: [t] }), plain);
+    const boxes = detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).map((t) => laid.find((x) => x.id === t.id)!);
+    assert.ok(boxes[1].y >= boxes[0].y + boxes[0].h && boxes[2].y >= boxes[1].y + boxes[1].h, `one below the other (${boxes.map((b) => b.y)})`);
+    // One that is here already, with a new one: the new one is added, and the other is said.
+    q.disk.put('D.md', 'D\n');
+    await q.flow.add(['A.md', 'D.md'], { x: 500, y: 900 });
+    await q.stores.settled();
+    assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 4);
+    assert.match(q.notices[q.notices.length - 1], /A\.md is in this space already/);
+  }
+
+  // A file that is shown inside an .md that is not here now is in the space too.
+  {
+    const q = await world();
+    q.disk.put('Inner.md', 'inner\n');
+    q.disk.put('Outer.md', 'outer\n');
+    await q.flow.add(['Outer.md'], { x: 0, y: 900 });
+    await q.stores.settled();
+    const outer = detachedOf(q.store.doc.sheets[0].rootTopic).find((t) => docOf(t))!;
+    q.host.change(() => { outer[KEEP_KEY] = { orphans: [{ id: 'x1', h: 'h', more: { formaDoc: { file: 'Inner.md', view: 'note' } } }] }; return outer.id; });
+    delete outer['formaDocOpen']; // as it is while Outer.md is away
+    q.showed.length = 0;
+    await q.flow.add(['Inner.md'], { x: 0, y: 1900 });
+    assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 1);
+    assert.deepEqual(q.showed, [outer.id]);
+  }
+
+  // Two asked at once before either is in the map: one box.
+  {
+    const q = await world();
+    q.disk.put('Notes/One.md', 'one\n');
+    await Promise.all([q.flow.add(['Notes/One.md'], { x: 0, y: 900 }), q.flow.add(['Notes/One.md'], { x: 0, y: 900 })]);
+    assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 1);
+  }
+
+  // Add note…: every note of the vault but search copies and conflict copies, by name.
+  {
+    const q = await world();
+    for (const f of ['b/Zed.md', 'a/Alpha.md', 'a/Alpha.sync-conflict-20261224-101010-ABC.md', 'Forma search copies/Life.md']) q.disk.put(f, 'x\n');
+    q.pickIt = 'b/Zed.md';
+    q.flow.pickAdd();
+    await q.flow.idle();
+    assert.deepEqual(q.picks.map((i) => [i.title, i.path]), [['Alpha', 'a/Alpha.md'], ['Zed', 'b/Zed.md']]);
+    assert.deepEqual(detachedOf(q.store.doc.sheets[0].rootTopic).map((t) => docOf(t)?.file).filter(Boolean), ['b/Zed.md']);
   }
   console.log('notefiles.test.ts: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

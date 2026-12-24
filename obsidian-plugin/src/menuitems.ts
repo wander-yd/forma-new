@@ -11,6 +11,8 @@ const item = (title: string, icon: string, cmd: Command): MenuItem => ({ title, 
 export const CUT = item('Cut', 'scissors', { do: 'cut' });
 export const COPY = item('Copy', 'copy', { do: 'copy' });
 export const PASTE = item('Paste', 'clipboard-paste', { do: 'paste' });
+/** An .md of the vault that is there already, shown in a note box (EM5). */
+export const ADD_NOTE = item('Add note…', 'file-plus', { do: 'add-note' });
 export const DUPLICATE = item('Duplicate', 'copy-plus', { do: 'duplicate' });
 export const DELETE = item('Delete', 'trash-2', { do: 'delete' });
 export const EDIT = item('Edit', 'pencil', { do: 'edit' });

@@ -38,6 +38,8 @@ export interface RichTitle {
   files?: true;
   /** Drawn as a note box draws its text (note/model.ts drawnAsNote): typed in the note editor as a note is. */
   asNote?: true;
+  /** The .md the title is unfolded from: its files are looked for from there, not from the map's folder. */
+  from?: string;
 }
 
 /** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */

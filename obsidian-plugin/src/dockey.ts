@@ -30,6 +30,8 @@ export interface DocRef {
   seen?: string;
   /** While it is shown as a note box: what the Node was called, when that is not the file's name. */
   title?: string;
+  /** The file was in the vault before Forma was asked to show it (Add note…, a drag from the file list): it never goes to the trash unasked. */
+  added?: boolean;
   draft?: DocDraft;
 }
 
@@ -62,6 +64,7 @@ export function docOf(t: RawTopic | null | undefined): DocRef | null {
   const out: DocRef = { file: d.file, view: d.view };
   if (typeof d.seen === 'string') out.seen = d.seen;
   if (typeof d.title === 'string') out.title = d.title;
+  if (d.added === true) out.added = true;
   if (isObject(d.draft) && typeof d.draft.text === 'string') {
     out.draft = { text: d.draft.text };
     if (typeof d.draft.base === 'string') out.draft.base = d.draft.base;

@@ -10,6 +10,7 @@ import { restAWhile, sharedVaultIndex } from './vault/linkfiles';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu, obsidianFetch } from './obsidian/platform';
+import { draggedNotes } from './obsidian/dragged';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen } from './mapscreen';
 import type { ScreenShell } from './screen/shell';
@@ -68,6 +69,7 @@ export class XmindView extends FileView {
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
       file: () => this.file,
+      draggedNotes: () => draggedNotes((this.app as { dragManager?: unknown }).dragManager),
       menu: (items, at, hidden) => {
         const m = new Menu();
         fillMenu(m, items);
@@ -213,6 +215,7 @@ export class XmindView extends FileView {
   showSprint(id?: string): void { this.screen.showSprint(id); }
   moveTo(): void { this.screen.filing.moveTo(); }
   openTags(): void { this.screen.filing.openTags(); }
+  addNote(): void { this.screen.send({ do: 'add-note' }); }
   addBoundary(): void { this.screen.boundaries.make(); }
   addSummary(): void { this.screen.boundaries.makeSummary(); }
   // (Sent as the menu's Pick… is, so cards behind doors in a Sprint box take it too.)

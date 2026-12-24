@@ -6,6 +6,7 @@ import { MAP_EXTENSIONS, newFormaPage } from '../forma';
 import type { MapHost, MapPlatform } from '../mapview/host';
 import { contextItems } from '../mapview/menus';
 import { Toolbar } from '../mapview/toolbar';
+import { NoteDrop } from '../mapview/notedrop';
 import { TopBar } from '../mapview/topbar';
 import { BranchTabs, type PathBar } from '../mapview/branchtabs';
 import { dropItems, insideCount, sameLevel } from '../space/pathbar';
@@ -32,7 +33,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -116,6 +117,8 @@ export class ScreenBars {
       save: saverFor(this.s.vaultPlatform, this.s.pictures),
       askLarge: (files) => askLargeFiles(this.s.dialogs, files),
     });
+    const dragged = this.s.shell.draggedNotes;
+    if (dragged) new NoteDrop(host, () => dragged.call(this.s.shell), (paths, at) => void this.s.noteFiles.add(paths, at));
     // A phone has no bar at the top (its format bar is above the keyboard): none is made.
     if (!this.s.shell.platform.isPhone) {
       this.topBar = new TopBar(host, {
