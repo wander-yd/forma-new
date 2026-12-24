@@ -44,7 +44,7 @@ export function clashNote(clashes: Clash[], copies: Copies, later: Side): string
   for (const c of clashes) {
     if (c.what !== 'unfiled') continue;
     const copy = copies[c.side!];
-    out += ` ${nameOf(c.file!)} is not shown any more: its box was made into Nodes on one of the devices.${copy ? ` The version with the file is in ${nameOf(copy)}.` : ''}`;
+    out += ` ${nameOf(c.file!)} is not shown any more: its words are Nodes of the map now, on one of the devices.${copy ? ` The version with the file is in ${nameOf(copy)}.` : ''}`;
   }
   return out;
 }

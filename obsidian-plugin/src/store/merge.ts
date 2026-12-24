@@ -15,7 +15,9 @@ import { doorOf } from '../doorkey';
 import { DOC_KEY, docOf } from '../dockey';
 import { NOTE_FLAG, isNoteBox } from '../note/model';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
-import { setReference } from '../board/model';
+import { TASK_KEY, setReference } from '../board/model';
+import { KANBAN_KEY } from '../board/display';
+import { KEEP_KEY, keptRecords } from '../note/keep';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -92,6 +94,9 @@ function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, c
 
 /** The words of a Node and what they are shown as: with a file they are its name only (fold.ts foldDoc). */
 const WORDS = ['title', 'notes', NOTE_FLAG];
+/** The same for one shown as Nodes or as a board: its title is its own. And what goes into the file, or stays, with its Nodes. */
+const TREE_WORDS = ['notes', NOTE_FLAG];
+const TREE_LISTS = ['branch', 'boundaries', 'summaries'];
 
 /** One Node, flat: its own fields, where it hangs, and its children's ids per list ('attached', 'detached', ...). */
 interface Flat {
@@ -184,19 +189,22 @@ function subtree(tree: Tree, id: string): string[] {
   return out;
 }
 
+/** The .md a Node shows; null for none. */
+const docIn = (f: Flat | undefined): ReturnType<typeof docOf> => (f ? docOf(f.fields as unknown as RawTopic) : null);
+
 /**
  * A Node that shows an .md on one side ([filed]) and has its words in the map on the other: they must not end up in both.
- * [unfiled]: the other side made it, or its words, into Nodes, so it is no note box any more. [rootId]: the root, right
- * under which a Node floats.
+ * [unfiled]: the other side made it, or its words, into Nodes, so it is no note box any more; or it brought the Nodes of
+ * [base]'s file back. [tree]: they are Nodes under it. [rootId]: the root, right under which a Node floats.
  */
-function filedOnOne(m: Flat, t: Flat, rootId: string): { filed: Side; file: string; unfiled: boolean } | null {
-  const doc = (f: Flat): ReturnType<typeof docOf> => docOf(f.fields as unknown as RawTopic);
-  const inM = doc(m), inT = doc(t);
+function filedOnOne(base: Flat | undefined, m: Flat, t: Flat, rootId: string): { filed: Side; file: string; unfiled: boolean; tree: boolean } | null {
+  const inM = docIn(m), inT = docIn(t);
   if ((inM === null) === (inT === null)) return null;
   const { file, view } = (inM ?? inT)!, plain = inM ? t : m;
+  if (view !== 'note') return { filed: inM ? 'mine' : 'theirs', file, unfiled: docIn(base) !== null, tree: true };
   const floats = plain.parent === rootId && plain.list === 'detached';
   const box = floats && isNoteBox({ ...plain.fields, children: { attached: (plain.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
-  return { filed: inM ? 'mine' : 'theirs', file, unfiled: view === 'note' && !box };
+  return { filed: inM ? 'mine' : 'theirs', file, unfiled: !box, tree: false };
 }
 
 /** The ids of a list as [side] orders it, keeping only [keep]. */
@@ -207,13 +215,20 @@ const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): st
  * The Nodes one side took to a door's file since the base: under a Node that is a door on that side and was none in
  * the base ("Move to its own file", or a door made to a file that exists: the Node's branches go there), and gone from
  * that side. Each with the door's file and the side that took it. A door both versions already had takes nothing: its
- * children are its own (LV2).
+ * children are its own (LV2). The same for the Nodes under one that was turned into an .md (EM4): the ones it had in the
+ * base, or that are kept for the lines of the file.
  */
 function movedOut(B: Tree, M: Tree, T: Tree): Map<string, { file: string; by: Side }> {
   const out = new Map<string, { file: string; by: Side }>();
   const doorIn = (f: Flat | undefined, id: string) => (f ? doorOf({ ...f.fields, id } as RawTopic) : null);
   for (const [by, S] of [['mine', M], ['theirs', T]] as const) {
     for (const [id, f] of S) {
+      const doc = docIn(f);
+      if (doc && doc.view !== 'note' && !docIn(B.get(id))) {
+        const lines = keptRecords(f.fields as unknown as RawTopic).map((r) => String(r.id));
+        for (const x of [...subtree(B, id), ...lines]) if (x !== id && !S.has(x)) out.set(x, { file: doc.file, by });
+        continue;
+      }
       const door = doorIn(f, id);
       if (!door || !B.has(id) || doorIn(B.get(id), id)) continue;
       for (const x of subtree(B, id)) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
@@ -285,24 +300,37 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     } else {
       const keys = new Set([...Object.keys(m!.fields), ...Object.keys(t!.fields)]);
       const out: Record<string, unknown> = {};
-      const one = filedOnOne(m!, t!, rootId);
+      let words: readonly string[] = []; // the fields that are chosen together
+      const one = filedOnOne(b, m!, t!, rootId);
       const doc = one?.unfiled ? undefined : pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
       if (one) {
         // Its words are the ones of the side whose file, or no file, it takes.
         const [withFile, plain, side] = one.filed === 'mine' ? [m!, t!, 'theirs' as const] : [t!, m!, 'mine' as const];
         const from = doc === undefined ? plain : withFile;
-        for (const k of WORDS) if (from.fields[k] !== undefined) out[k] = from.fields[k];
+        // (One that the other side made a note box meanwhile has a note's title there, not its own.)
+        words = !one.tree || (!one.unfiled && canon(plain.fields[NOTE_FLAG]) !== canon(b?.fields[NOTE_FLAG])) ? WORDS : TREE_WORDS;
+        const lists = one.tree ? [...TREE_LISTS, ...(one.unfiled ? [KEEP_KEY] : [])] : [];
+        const changedIn = (f: Flat, keys: readonly string[]): boolean => keys.some((k) => canon(f.fields[k]) !== canon(b?.fields[k]));
+        words = [...words, ...lists];
+        for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
         const was = b?.fields[DOC_KEY], now = withFile.fields[DOC_KEY];
-        if (one.unfiled && canon(unseen(now)) !== canon(unseen(was))) {
+        if (one.unfiled && (canon(unseen(now)) !== canon(unseen(was)) || (one.tree && changedIn(withFile, [KEEP_KEY])))) {
           clashes.push({ id, title: String(withFile.fields.title ?? ''), what: 'unfiled', file: one.file, side: one.filed });
-          if (docOf(withFile.fields as unknown as RawTopic)?.draft) left.sides.add(one.filed); // (words that are in no file yet)
-        } else if (!one.unfiled && was === undefined && WORDS.some((k) => canon(plain.fields[k]) !== canon(b?.fields[k]))) {
+          if (one.tree || docIn(withFile)?.draft) left.sides.add(one.filed); // (words that are in no file yet)
+        } else if (!one.unfiled && was === undefined && changedIn(plain, words)) {
           left.sides.add(side);
           clashes.push({ id, title: String(withFile.fields.title ?? ''), what: 'moved', file: one.file, side });
         }
       }
+      // The same file shown another way on the two: it is as the side has it whose way is taken.
+      const [wayM, wayT] = [docIn(m!)?.view, docIn(t!)?.view];
+      if (wayM && wayT && (wayM === 'note') !== (wayT === 'note')) {
+        const way = docIn({ ...m!, fields: { [DOC_KEY]: doc } })?.view, from = (way === 'note') === (wayM === 'note') ? m! : t!;
+        words = [...WORDS, KEEP_KEY, KANBAN_KEY, TASK_KEY];
+        for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
+      }
       for (const k of keys) {
-        if (one && WORDS.includes(k)) continue;
+        if (words.includes(k)) continue;
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
         const v = isSpanList(k)
@@ -537,6 +565,7 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
       if (sums) parent.summaries = JSON.parse(JSON.stringify(sums));
     }
     if (here && doorOf(here) && !doorOf(t)) return;
+    if (here && (docOf(here)?.view ?? 'note') !== 'note' && !docOf(t)) return; // (they are in its .md)
     for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached', t);
   };
   walk(from, null, '');
