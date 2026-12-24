@@ -1,6 +1,6 @@
 # 像 Todoist 那样打字，像 Todoist 那样看任务
 
-**状态（2026-12-24）：只有设计，还没有写代码。第 9 节的用法问题正在一个一个问 Andrew；每一步要等他说 go。**
+**状态（2026-12-24）：设计已定，还没有写代码。第 9 节的两个用法问题 Andrew 都选好了；TD1 到 TD6 要等他说 go。**
 
 > 仓库里的这份是正本。相关：[typing-tags-priority.md](typing-tags-priority.md)（打 `#` 和 `!1`）、[planner-levels.md](planner-levels.md)（When、五层时间、任务放进小时）、[priority-as-time.md](priority-as-time.md)（PP4：速记里打 `!1`）、[search.md](search.md)（筛选条）、`google-calendar.md`（另一条线在写，约会怎样显示由它决定）。读的代码：`main` 9c8c989。图在 [todoist-style/](todoist-style/)：速记那两张是真的窗口加上这次要做的；Tasks 的图是示意图。
 
@@ -63,15 +63,15 @@
 - 一行里有两个日子：用后面那个。
 - `!1`、`#`、`@` 照旧，可以混着打，次序随便。
 
-### 几点放在哪里（第 9 节问题 2）
+### 几点放在哪里（第 9 节问题 2，已定）
 
-推荐：**放进 Daywheel 那一天的 15:00**，Node 上只写 Fri 25 Dec。和现在把任务拖进小时是同一件事：小时里有任务的名字和 ↗，打勾时问一次要不要一起 Done。
+**放进 Daywheel 那一天的 15:00**，Node 上只写 Fri 25 Dec。和现在把任务拖进小时是同一件事：小时里有任务的名字和 ↗，打勾时问一次要不要一起 Done。
 
 - 3 点半放在 15:00 那一格。Daywheel 一格是一个小时；速记的标签写 15:30，存好后的通知写“15:00 – 16:00”，免得以为会准时提醒。
 - 那个小时已经有字：**不盖掉**。Node 只有日子，通知写“15:00 has Gym”，旁边一个按钮 Put here。
 - 通知上的 Undo 把 Node 和小时一起拿掉；其中一个后来改过，就都不动并说明。
 
-## 4. 看任务：Tasks 标签页（第 9 节问题 1）
+## 4. 看任务：Tasks 标签页（第 9 节问题 1，已定）
 
 ![Tasks：Today](todoist-style/tasks-tab.png)
 
@@ -178,8 +178,8 @@
 
 | # | 问题 | 决定 |
 |---|---|---|
-| 1 | 怎么看任务：新的 Tasks 标签页，还是放进 Daywheel（[图](todoist-style/in-daywheel.png)） | 等 Andrew。推荐新的标签页 |
-| 2 | “下午 3 点”放在哪里：[进 Daywheel 的 15:00](todoist-style/hour-in-daywheel.png)，还是[只写在 Node 上](todoist-style/hour-on-node.png) | 等 Andrew。推荐进 Daywheel |
+| 1 | 怎么看任务：新的 Tasks 标签页，还是放进 Daywheel（[图](todoist-style/in-daywheel.png)） | **新的 Tasks 标签页**（Andrew，2026-12-24） |
+| 2 | “下午 3 点”放在哪里：[进 Daywheel 的 15:00](todoist-style/hour-in-daywheel.png)，还是[只写在 Node 上](todoist-style/hour-on-node.png) | **进 Daywheel 的 15:00**（Andrew，2026-12-24） |
 
 第 3 到第 6 节其余的是我定的，都能改。
 
