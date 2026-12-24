@@ -12,6 +12,7 @@ import { floatKind, floatingFallback, positionOf } from './floating';
 import type { Box } from './layout';
 import { BALANCE_KEY, RIGHT_ONLY } from './sides';
 import { newId } from './edit';
+import { moveSpans } from './spans';
 
 /** The field on a floating Node of a page: it was the central Node of a mind map (kept so the map can be turned back). */
 export const CENTRE_KEY = 'formaCentre';
@@ -110,6 +111,7 @@ export function turnBack(root: RawTopic, drawn?: (t: RawTopic) => { x: number; y
     if (t.growSide === 'left' && x < 0) delete t.growSide;
   }
   const oldBranches = attached(root);
+  moveSpans(root, centre); // (frames round those old branches)
   const { id: _id, position: _p, children, growSide: _g, ...own } = centre;
   delete own[CENTRE_KEY];
   delete own[BALANCE_KEY];
