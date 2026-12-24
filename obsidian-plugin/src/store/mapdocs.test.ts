@@ -480,6 +480,13 @@ async function run(): Promise<void> {
     assert.deepEqual(all(phone.store), want, `${first} first, back on the phone`);
   }
   // The .md of the phone comes first, so this device makes records from its new lines alone; then its .forma, beside the one saved here.
+  const copyIn = async (w: World, from: Disk, p: string): Promise<void> => {
+    const to = 'Life.sync-conflict-20261224-131300-ABCDEFG.forma';
+    w.disk.data.set(to, from.data.get(p)!);
+    w.disk.times.set(to, clock + 1);
+    w.stores.changedOutside(to);
+    await w.stores.settled();
+  };
   const mdFirst = async (phoneDid: (s: MapStore) => void, thisDid: (s: MapStore) => void, between?: (s: MapStore) => void): Promise<World> => {
     const w = await world();
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
@@ -523,6 +530,53 @@ const tied = await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, 
     assert.deepEqual((tied.store.doc.sheets[0].relationships as { end1Id: string }[]).map((r) => r.end1Id), [titled(tied.store, 'Buy milk').id], 'a connection to a line just read');
     // Dragged onto the map here, and its line back with the phone's text.
     copied(await mdFirst((s) => { titled(s, 'Papers').labels = ['p']; titled(s, 'Outline').title = 'Plan'; }, (s) => { at(s, 'a').children = { attached: [out(s, 'Book')] }; }), 'dragged out and read again');
+  }
+  // A Boundary renamed on the phone, whose cards were taken out of the lane here: it is in two places, or nowhere, and that is said.
+  for (const away of ['a', '']) {
+    const w = await world(), take = (s: MapStore): void => {
+      const lane = titled(s, 'Writing'), two = attached(lane).filter((x) => x.title !== 'Papers');
+      lane.children!.attached = attached(lane).filter((x) => !two.includes(x));
+      delete lane.boundaries;
+      if (away) Object.assign(at(s, away), { children: { attached: two }, boundaries: [{ id: 'f', title: 'F', range: '(0,1)', formaIds: two.map((x) => x.id) }] });
+    };
+    w.store.edit(() => { const lane = titled(w.store, 'Writing'); lane.boundaries = [{ id: 'f', title: 'F', range: '(1,2)', formaIds: attached(lane).slice(1).map((x) => x.id) }]; return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    phone.store.edit(() => { (titled(phone.store, 'Writing').boundaries as { title: string }[])[0].title = 'G'; return true; });
+    await phone.stores.settled();
+    w.store.edit(() => { take(w.store); return true; });
+    await w.stores.settled();
+    await copyIn(w, other, 'Life.forma');
+    assert.ok(w.told.join().includes('Both changed'), `${away || 'nowhere'}: ${w.told.join()}`);
+  }
+  // Deleted on the phone, made WIP here and not saved yet: the line stays, and its tag with it, or it waits.
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    phone.store.edit(() => { const l = titled(phone.store, 'Lab'); l.children!.attached = []; at(phone.store, 'b').title = 'B2'; return true; });
+    await phone.stores.settled();
+    w.store.edit(() => { setStatus(titled(w.store, 'Book'), 'wip', '2026-12-24'); at(w.store, 'a').title = 'A2'; return true; });
+    for (const p of ['Life.forma', 'Board.md']) { w.disk.data.set(p, other.data.get(p)!); w.disk.times.set(p, clock - 1); }
+    w.stores.changedOutside('Life.forma');
+    w.stores.changedOutside('Board.md');
+    await w.stores.settled();
+    assert.ok(JSON.stringify(root(w.store)).includes('food'), w.told.join());
+  }
+  // A card deleted outside Forma, a new line in its place and the one after it moved: the new one is not the old one reworded.
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Papers').labels = ['p']; return true; });
+    await w.stores.settled();
+    await outside(w, 'Board.md', '## Writing\n- [ ] Buy milk\n- [/] Outline\n\n## Lab\n- [ ] Book\n- [x] Topic\n');
+    assert.deepEqual(titled(w.store, 'Buy milk').labels, ['p']); // (one line for one line: reworded, as ever)
+    await outside(w, 'Board.md', '## Writing\n- [ ] Call\n\n## Lab\n- [ ] Book\n- [x] Topic\n- [/] Outline\n');
+    assert.deepEqual([titled(w.store, 'Call').labels, at(w.store, 'board').formaKeep !== undefined], [undefined, true]);
   }
   // Two cards that changed places outside Forma: each keeps its own time (each was taken for the other, reworded).
   {

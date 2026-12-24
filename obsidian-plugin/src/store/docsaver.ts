@@ -210,13 +210,14 @@ export class DocSaver {
     }
   }
 
-  /** A copy of the map as a file has it (the .md files folded away), and their texts as the map has them. */
+  /**
+   * A copy of the map for a merge: the .md files folded away, and their texts as the map has them. What is kept for their lines
+   * goes with those texts, not with the ones the .forma on disk was written for (steady): a merge asks whether they were changed here.
+   */
   folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string> } {
     const out = copyDoc(doc);
     if (!this.docs?.any()) return { doc: out, texts: new Map() };
     const docs = this.docs.fold(out.sheets);
-    const disk = this.file.doc();
-    if (disk) out.sheets = this.docs.steady(out.sheets, docs, disk.sheets);
     return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])) };
   }
 

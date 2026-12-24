@@ -10,6 +10,7 @@ import { DOC_KEY, docOf } from '../dockey';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { NOTE_FLAG } from '../note/model';
 import type { RawSheet, RawTopic } from '../xmind';
+import { plain as plainSpan } from '../spans';
 import { isLineId } from './fold';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
 
@@ -174,6 +175,10 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
     const v = pickField(k, mb[k], mm[k], mt[k], later, clash(k), has);
     if (v !== undefined) all[k] = v;
   }
+  // A Boundary that is gone from here on one side, with its cards, and was changed on the other: it is nowhere, or in two places.
+  const frames = (x: Json): Map<unknown, unknown> => new Map((Array.isArray(x.boundaries) ? x.boundaries.filter(isObject) : []).map((e) => [e.id, plainSpan(e)]));
+  const [fb, fm, ft] = [mb, mm, mt].map(frames);
+  if (!skip.has('boundaries')) for (const [x, was] of fb) if (fm.has(x) !== ft.has(x) && canon(fm.get(x) ?? ft.get(x)) !== canon(was)) { clash('boundaries')(); break; }
   if (Object.keys(all).length > 0) out.more = all;
   for (const k of new Set([...Object.keys(m), ...Object.keys(t)])) {
     if (done.has(k)) continue;

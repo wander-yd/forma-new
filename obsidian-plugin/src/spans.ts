@@ -836,7 +836,7 @@ export function withoutLeft(fields: Json, kids: readonly string[]): Json {
   }
   return out;
 }
-const plain = (e: unknown): unknown => {
+export const plain = (e: unknown): unknown => {
   if (!isObject(e) || !overChildren(e)) return e;
   const { range: _range, [IDS_KEY]: _ids, ...rest } = e;
   return rest;

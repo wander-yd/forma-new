@@ -446,7 +446,8 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   let pi = 0, pj = 0;
   for (const [i, j] of stops) {
     const rs = between(pi, i, usedRec), ls = between(pj, j, usedNow);
-    if (rs.length === ls.length) rs.forEach((r, k) => take(r, ls[k]));
+    // (As many as each other from the start: one that is gone is not the new line where another was moved away.)
+    if (i - pi === j - pj && rs.length === ls.length) rs.forEach((r, k) => take(r, ls[k]));
     pi = i + 1;
     pj = j + 1;
   }
