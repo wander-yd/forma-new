@@ -6,7 +6,7 @@ import type { MenuEntry } from '../viewhost';
 import { priorityMenu, statusMenu, tagsItem } from '../viewmenu';
 import { type Sprint, canPin, sprintOf } from './model';
 import { boxInfo } from './box';
-import { ADD_SUBTASK, DELETE } from '../menuitems';
+import { ADD_SUBTASK, DELETE, openInMapItem } from '../menuitems';
 
 /**
  * The entries for the selected Nodes [ids] of the tree under [root]. [open] are the Sprints open in this file, current
@@ -44,7 +44,7 @@ export function sprintCardMenu(root: RawTopic, ids: string[], opts: { add?: bool
   // Show as lane / Show as card: only how the box draws these cards (SL1); the map and the boards stay as they are.
   if (opts.lane) m.push({ title: opts.lane.on ? 'Show as lane' : 'Show as card', icon: opts.lane.on ? 'rows' : 'square', cmd: { do: 'sprint-lane', ...opts.lane } });
   if (!opts.subtask) m.push({ title: 'Remove from Sprint', icon: 'pin-off', cmd: { do: 'sprint-pin', sprint: null } });
-  if (ids.length === 1) m.push({ title: 'Open in map', icon: 'map', cmd: { do: 'board-open', id: ids[0] } });
+  if (ids.length === 1) m.push(openInMapItem(ids[0]));
   return m;
 }
 

@@ -862,7 +862,7 @@ export class MapRender {
     const sel = s.host.selectedIds.includes(b.id);
     const linked = c.links.get(b.id);
     // (A phone's count of who links takes no tap: see linkCount.)
-    const common = [c.colourOf(b), sel, faded, linked && c.scale >= LINK_BADGE_MIN_SCALE ? linked : 0, s.mobile()];
+    const common = [c.colourOf(b), sel && s.objects.pickedInside(b.id) ? 'other' : sel, faded, linked && c.scale >= LINK_BADGE_MIN_SCALE ? linked : 0, s.mobile()];
     const object = s.objects.draws(b);
     if (b.panel || object) {
       // Around a space object the drawing itself reads only the box's place, size, level and tags; what the object reads
@@ -1092,6 +1092,8 @@ export class MapRender {
     rect.setAttribute('fill', b.depth === 0 ? '#2b3a4e' : b.depth === 1 ? colour + '22' : 'transparent');
     const sel = s.host.selectedIds.includes(b.id);
     rect.setAttribute('stroke', sel ? '#2f80ed' : b.depth === 1 ? colour : 'transparent');
+    // Selected as a card of a box beside its branch: that card has the edge, this one a pale one.
+    if (sel && s.objects.pickedInside(b.id)) rect.setAttribute('stroke-opacity', '.4');
     rect.setAttribute('stroke-width', sel ? '3' : '1.5');
     g.appendChild(rect);
     if (b.page) {

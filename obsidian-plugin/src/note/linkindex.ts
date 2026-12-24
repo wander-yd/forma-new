@@ -20,6 +20,7 @@ import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
 import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
+import { isViewFrame } from '../viewkey';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -53,6 +54,7 @@ function linesOf(t: RawTopic, trail: string, all: boolean, out: LinkPlace[]): vo
 export function placesIn(root: RawTopic, allLines = false): LinkPlace[] {
   const out: LinkPlace[] = [];
   const visit = (t: RawTopic, trail: string, floating: boolean): void => {
+    if (isViewFrame(t)) return; // it shows Nodes that are listed where they are
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
     const title = note ? linkTitle(t) : linkText(words);

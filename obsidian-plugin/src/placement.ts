@@ -86,7 +86,7 @@ const BELOW_GAP = 32;
 function guessHeight(t: RawTopic): number {
   const kind = floatKind(t);
   if (kind === 'note') return 200;
-  if (kind === 'board' || kind === 'sprint') return 480;
+  if (kind === 'board' || kind === 'sprint' || kind === 'view') return 480;
   if (kind === 'picture') return 320;
   const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
   return Math.max(60, rows(t) * 44);

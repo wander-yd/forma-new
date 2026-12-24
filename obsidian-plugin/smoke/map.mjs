@@ -232,13 +232,13 @@ await part('desktop', async () => {
   const PRIORITY = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']];
   const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
   const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
-  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban']], '---',
+  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban']], ['Add view', ['Kanban']], '---',
     ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', 'Reference', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], ['Add view', ['Kanban']], '---', 'Reference', '---',
     ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
@@ -250,7 +250,7 @@ await part('desktop', async () => {
   same(Object.fromEntries(rows(await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', 'Reference', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], ['Add view', ['Kanban']], '---', 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();

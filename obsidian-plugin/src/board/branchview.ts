@@ -1,0 +1,170 @@
+// A view box (docs/design/add-view.md, V3): a branch shown a second time, beside it, as a Kanban board. The box is a
+// floating Node of the central Node with one field, formaView { of, as, width?, height?, display? }. It holds no tasks:
+// it lists the Nodes of the branch [of] names, the very same ones. What is its own is its place, its size and its Display
+// choices (the names of formaKanban, only what differs from the default). Deleting it leaves the branch as it is.
+//
+// The box's position is its top-left corner, as a Sprint box's is: it grows down and to the right, and never moves.
+// Its title ("Thesis · Kanban view") is for a Forma that does not know the field, which shows it as an empty Node; it
+// follows the branch's name (settleViews), so it also says which branch it was once that is deleted. Only calculates.
+
+import type { Box } from '../layout';
+import { type RawSheet, type RawTopic, detachedOf, findTopic } from '../xmind';
+import { newId } from '../edit';
+import { isNoteAt } from '../note/model';
+import { plainTitle } from '../note/words';
+import { VIEW_KEY, isBranchView, isViewFrame } from '../viewkey';
+import { type Display, readDisplay, writeDisplay } from './display';
+import { canBeBoard, isReference } from './model';
+
+/** The looks a box can have. The file may name one a newer Forma has. */
+export type ViewLook = 'kanban';
+
+/** The words of each look: the grey ones after the branch's name, and the menu's. */
+export const LOOK_WORDS: Record<ViewLook, { menu: string; box: string }> = { kanban: { menu: 'Kanban', box: 'Kanban view' } };
+
+const SEP = ' · ';
+
+const fieldOf = (t: RawTopic): Record<string, unknown> => t[VIEW_KEY] as Record<string, unknown>;
+
+/** The id of the Node whose branch view box [t] shows ('' when its field names none); null when [t] is no view box. */
+export function viewSource(t: RawTopic): string | null {
+  if (!isBranchView(t)) return null;
+  const of = fieldOf(t).of;
+  return typeof of === 'string' ? of : '';
+}
+
+/** Why a view box has no board to show. */
+export type ViewProblem =
+  /** The branch is not in this file (deleted, or moved to another file). */
+  | 'gone'
+  /** The branch is there but holds no tasks now: it is a note box, a picture, or Reference material. */
+  | 'empty'
+  /** The field names another file: a later Forma may write that. */
+  | 'elsewhere'
+  /** A look this Forma does not have. */
+  | 'newer';
+
+/** What keeps view box [t] of the map under [root] from showing its board, or null when it can. */
+export function viewProblem(root: RawTopic, t: RawTopic): ViewProblem | null {
+  const v = fieldOf(t);
+  if (v.file !== undefined && v.file !== null) return 'elsewhere';
+  if (v.as !== 'kanban') return 'newer';
+  const source = findTopic(root, viewSource(t) ?? '');
+  if (!source) return 'gone';
+  return isNoteAt(root, source.id) || !canBeBoard(root, source) ? 'empty' : null;
+}
+
+/** What the box says in place of its board. */
+export function problemWords(root: RawTopic, t: RawTopic, why: ViewProblem): string {
+  switch (why) {
+    case 'gone': return `${sourceName(root, t)} was deleted`;
+    case 'elsewhere': return 'This view is in another Forma space';
+    case 'newer': return 'Update Forma to see this view';
+    case 'empty': {
+      const source = findTopic(root, viewSource(t) ?? '');
+      return source && isReference(source) ? `${sourceName(root, t)} is Reference: no tasks here` : 'No tasks here';
+    }
+  }
+}
+
+const words = (title: string): string => plainTitle(title).split('\n')[0].trim() || 'Untitled';
+
+/** The name of the branch that view box [t] shows; once it is gone, the name it had. */
+export function sourceName(root: RawTopic, t: RawTopic): string {
+  const source = findTopic(root, viewSource(t) ?? '');
+  if (source) return words(source.title ?? '');
+  const title = t.title ?? '', at = title.lastIndexOf(SEP);
+  return words(at < 0 ? title : title.slice(0, at));
+}
+
+/** The view boxes of the map under [root]: only a Node floating on the central Node, with nothing under it, is drawn as one. */
+export function viewBoxes(root: RawTopic): RawTopic[] {
+  return detachedOf(root).filter(isViewFrame);
+}
+
+const titleOf = (name: string, look: ViewLook): string => `${name}${SEP}${LOOK_WORDS[look].box}`;
+
+/** After an edit: each view box is named after its branch as it is called now. One whose branch is gone keeps its name. */
+export function settleViews(root: RawTopic): void {
+  for (const t of viewBoxes(root)) {
+    if (viewProblem(root, t) === 'gone' || fieldOf(t).as !== 'kanban' || fieldOf(t).file) continue;
+    const title = titleOf(sourceName(root, t), 'kanban');
+    if (t.title !== title) t.title = title;
+  }
+}
+
+/** Can Node [id] of the map under [root] have a view beside it? What can be a board, and is no note box. */
+export function canAddView(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  return canBeBoard(root, t) && !isNoteAt(root, id);
+}
+
+/**
+ * Puts a view box of Node [of] in [sheet] with its top-left corner at [corner]. A new one starts as a new board does:
+ * Lanes All, Top bar. Null, and nothing written, when that Node can have none.
+ */
+export function addView(sheet: RawSheet, of: string, look: ViewLook, corner: { x: number; y: number }, id: string = newId()): RawTopic | null {
+  const root = sheet.rootTopic;
+  if (!canAddView(root, of)) return null;
+  const t: RawTopic = {
+    id, title: titleOf(words(findTopic(root, of)!.title ?? ''), look),
+    position: tenths(corner),
+    [VIEW_KEY]: { of, as: look, display: { grouping: 'all', style: 'top' } },
+  };
+  (root.children ??= {}).detached = [...detachedOf(root), t];
+  return t;
+}
+
+const tenths = (p: { x: number; y: number }): { x: number; y: number } => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+
+/** Moves view box [t] to [corner] (its top left). */
+export function placeView(t: RawTopic, corner: { x: number; y: number }): void {
+  t.position = tenths(corner);
+}
+
+/** The Display choices of view box [t]; its size is beside them in the field. */
+export function viewDisplay(t: RawTopic): Display {
+  const v = fieldOf(t);
+  const own = v.display !== null && typeof v.display === 'object' && !Array.isArray(v.display) ? v.display as Record<string, unknown> : {};
+  // The board is always open: the box is there to show it. (Split reads a note's text, which is the branch's own.)
+  return { ...readDisplay({ ...own, width: v.width, height: v.height }), open: true, split: false };
+}
+
+/** Writes [change] over the Display choices and the size of view box [t]. Returns whether the file's data changed. */
+export function setViewDisplay(t: RawTopic, change: Partial<Display>): boolean {
+  const v = fieldOf(t), before = JSON.stringify(v);
+  const own = v.display !== null && typeof v.display === 'object' && !Array.isArray(v.display) ? v.display as Record<string, unknown> : {};
+  const { width, height, ...display } = writeDisplay(own, { ...viewDisplay(t), ...change, open: false, split: false });
+  const next: Record<string, unknown> = { ...v };
+  for (const [k, value] of [['width', width], ['height', height]] as const) if (value === undefined) delete next[k]; else next[k] = value;
+  if (Object.keys(display).length > 0) next.display = display; else delete next.display;
+  if (JSON.stringify(next) === before) return false;
+  t[VIEW_KEY] = next;
+  return true;
+}
+
+/** Space kept between a branch and the view made beside it, and between that and what is around it (map units). */
+export const VIEW_GAP = 40;
+
+/**
+ * Where a view box [size] big goes beside the branch of Node [source] in the map drawn as [boxes]: level with the top of
+ * the branch, on the side it grows to, and as far out as it takes to touch nothing. On a page ([page]) always on the
+ * right, since the left is the page's edge.
+ */
+export function besideBranch(boxes: readonly Box[], source: string, size: { w: number; h: number }, page = false): { x: number; y: number } {
+  const own = boxes.find((b) => b.id === source);
+  if (!own) return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + VIEW_GAP), 0), y: 0 };
+  const under = new Set([source]);
+  // A child comes after its parent in a layout, but not always: go on until none is added.
+  for (let n = 0; n !== under.size;) { n = under.size; for (const b of boxes) if (b.parentId && under.has(b.parentId)) under.add(b.id); }
+  const branch = boxes.filter((b) => under.has(b.id));
+  const y = Math.min(...branch.map((b) => b.y));
+  const left = !page && own.side === -1 && own.depth > 0;
+  let x = left ? Math.min(...branch.map((b) => b.x)) - VIEW_GAP - size.w : Math.max(...branch.map((b) => b.x + b.w)) + VIEW_GAP;
+  for (let tries = 0; tries <= boxes.length; tries++) {
+    const hit = boxes.filter((b) => b.x < x + size.w + VIEW_GAP && x - VIEW_GAP < b.x + b.w && b.y < y + size.h + VIEW_GAP && y - VIEW_GAP < b.y + b.h);
+    if (hit.length === 0) break;
+    x = left ? Math.min(...hit.map((b) => b.x)) - VIEW_GAP - size.w : Math.max(...hit.map((b) => b.x + b.w)) + VIEW_GAP;
+  }
+  return { x, y };
+}

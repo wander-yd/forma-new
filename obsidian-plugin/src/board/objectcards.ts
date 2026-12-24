@@ -199,21 +199,24 @@ export function dragOutLane(
  * while lanes are shown, not a Node with tasks into Direct tasks (it would be a new lane). A note box only with
  * [notes]: it is judged as the card dropNodesIntoBoard makes of it, with what Back to note kept, on a copy. A picture
  * (a free one, or a Node that is only a picture) may go in and is a picture card there; another file card may not (F3b).
+ * [within]: the board is in a box beside its branch, so the map draws its Nodes too: one of them may be let go in it, which
+ * moves it there as a card drag would.
  */
 export function canDropIntoBoard(
   root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], rowId: string, subtasks: Subtasks = 'inside',
-  notes = false,
+  notes = false, within = false,
 ): boolean {
   if (notes && ids.some(id => isNoteAt(root, id))) {
     const copy = { id: '', title: '', rootTopic: clone(root) } as RawSheet;
     if (!ids.every(id => !isNoteAt(copy.rootTopic, id) || turnIntoCard(copy, id).length > 0)) return false;
-    return canDropIntoBoard(copy.rootTopic, scopeId, grouping, ids, rowId, subtasks);
+    return canDropIntoBoard(copy.rootTopic, scopeId, grouping, ids, rowId, subtasks, false, within);
   }
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0 || !rowsOf(root, scopeId, grouping, subtasks)?.has(rowId)) return false;
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && comesIn(root, scope, t) && !wouldBeLane(t, rowId, grouping);
+    // (A lane let go in its own row would go under itself.)
+    return !!t && comesIn(root, scope, t, false, within) && !wouldBeLane(t, rowId, grouping) && !contains(t, rowId);
   });
 }
 
@@ -222,11 +225,11 @@ export function canDropIntoBoard(
  * it, not a card already on the board (that is a card drag), not a note box (only through dropNodesIntoBoard), a Sprint
  * box, reference material or a hidden Node (no board draws them), not a file card but a picture. A board may come in,
  * and stops being one (owner's answer 2026-12-15), but not one that holds another board under it: a board inside a
- * board is not drawn as one.
+ * board is not drawn as one. [within]: a Node of the board may come too (canDropIntoBoard).
  */
-function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false): boolean {
+function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false, within = false): boolean {
   const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
-  return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isViewBox(t)
+  return t !== root && !contains(t, scope.id) && (within || !contains(scope, t.id)) && !isNoteAt(root, t.id) && !isViewBox(t)
     && (!hasFileKey(t) || childPicture(t) !== null) && (reference || !isReference(t)) && !taskOf(t).hidden
     && !attached(t).some(holdsBoard);
 }
@@ -237,13 +240,13 @@ function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false
  * Node stays Reference there (owner's answer 2026-12-15). The card takes subtasks as for a card dropped on it
  * (cardTakesSubtask: drawn by this board, not a lane, not a Direct card while lanes are shown, not reference material, a
  * picture, a note box, a Sprint box or a board). A note box only with [notes] (K2): it is judged as the card
- * dropNodesOnCard makes of it, on a copy, as for a cell.
+ * dropNodesOnCard makes of it, on a copy, as for a cell. [within] as for a cell.
  */
-export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string, notes = false): boolean {
+export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string, notes = false, within = false): boolean {
   if (notes && ids.some(id => isNoteAt(root, id))) {
     const copy = { id: '', title: '', rootTopic: clone(root) } as RawSheet;
     if (!ids.every(id => !isNoteAt(copy.rootTopic, id) || turnIntoCard(copy, id).length > 0)) return false;
-    return canDropOnCard(copy.rootTopic, scopeId, grouping, ids, cardId);
+    return canDropOnCard(copy.rootTopic, scopeId, grouping, ids, cardId, false, within);
   }
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0) return false;
@@ -251,7 +254,7 @@ export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Groupin
   const board: BoardScope = { id: scopeId, grouping, subtasks: 'inside' };
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && comesIn(root, scope, t, true) && cardTakesSubtask(root, board, t, cardId);
+    return !!t && comesIn(root, scope, t, true, within) && cardTakesSubtask(root, board, t, cardId);
   });
 }
 
@@ -262,8 +265,8 @@ export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Groupin
  * then shows what its tasks show, as with Add subtask (ViewHost.change settles it). Every check is made before the first
  * move; the caller wraps it in one change. Returns the last id.
  */
-export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
-  if (!canDropOnCard(root, scopeId, grouping, ids, cardId)) return null;
+export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string, within = false): string | null {
+  if (!canDropOnCard(root, scopeId, grouping, ids, cardId, false, within)) return null;
   const scope: BoardScope = { id: scopeId, grouping, subtasks: 'inside' };
   let previous: string | null = null;
   for (const id of ids) {
@@ -278,11 +281,11 @@ export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, 
  * (turnIntoCard, as for a cell), then all go under the card as dropOnCard puts them. If anything is refused the sheet is
  * left as it was. The caller wraps it in one change. Returns the last id.
  */
-export function dropNodesOnCard(sheet: RawSheet, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
-  if (!canDropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId, true)) return null;
+export function dropNodesOnCard(sheet: RawSheet, scopeId: string, grouping: Grouping, ids: string[], cardId: string, within = false): string | null {
+  if (!canDropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId, true, within)) return null;
   const before = JSON.stringify(sheet);
   for (const id of ids) if (isNoteAt(sheet.rootTopic, id)) turnIntoCard(sheet, id);
-  const next = dropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId);
+  const next = dropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId, within);
   if (next === null) restoreSheet(sheet, before);
   return next;
 }
@@ -326,6 +329,11 @@ export function dropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping,
   return previous;
 }
 
+/** Is Node [id] a card of a row of board [scope] (not a lane, nor a subtask inside a card)? */
+function isCardOf(root: RawTopic, scope: BoardScope, id: string): boolean {
+  return [...rowsOf(root, scope.id, scope.grouping, scope.subtasks)?.values() ?? []].some(r => STATUSES.some(s => r.columns[s].some(c => c.topic.id === id)));
+}
+
 /**
  * Map Nodes dragged into a board (owner's answer 2026-12-14): they go under row [rowId]'s Node, in column [status]
  * before card [beforeId] (null: at the end), in their order, and take that column's status (a Node with tasks of its
@@ -334,12 +342,18 @@ export function dropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping,
  */
 export function dropIntoBoard(
   root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], rowId: string, status: Status,
-  beforeId: string | null, subtasks: Subtasks = 'inside',
+  beforeId: string | null, subtasks: Subtasks = 'inside', within = false,
 ): string | null {
-  if (!canDropIntoBoard(root, scopeId, grouping, ids, rowId, subtasks)) return null;
+  if (!canDropIntoBoard(root, scopeId, grouping, ids, rowId, subtasks, false, within)) return null;
   const scope = { id: scopeId, grouping, subtasks };
   let previous: string | null = null;
   for (const id of ids) {
+    // A Node the board draws as a card already changes column, order or row, as a drag of that card does (it may be where
+    // it was let go: nothing changes then).
+    if (within && isCardOf(root, scope, id)) {
+      if (moveObjectCard(root, scopeId, grouping, id, rowId, status, beforeId, subtasks) !== null) previous = id;
+      continue;
+    }
     // Checked above, so this holds; if not, what moved so far is still one change to record.
     if (changeLevel(root, scope, id, { to: 'cell', row: rowId, status, before: beforeId, after: previous }) === null) return previous;
     previous = id;
@@ -353,14 +367,14 @@ export function dropIntoBoard(
  */
 export function dropNodesIntoBoard(
   sheet: RawSheet, scopeId: string, grouping: Grouping, ids: string[], rowId: string, status: Status,
-  beforeId: string | null, subtasks: Subtasks = 'inside',
+  beforeId: string | null, subtasks: Subtasks = 'inside', within = false,
 ): string | null {
   // The check ran the same conversion on a copy, so what follows holds; were it ever refused, the sheet is put back
   // in place (same objects at the top), so the caller's view of it stays true.
-  if (!canDropIntoBoard(sheet.rootTopic, scopeId, grouping, ids, rowId, subtasks, true)) return null;
+  if (!canDropIntoBoard(sheet.rootTopic, scopeId, grouping, ids, rowId, subtasks, true, within)) return null;
   const before = JSON.stringify(sheet);
   for (const id of ids) if (isNoteAt(sheet.rootTopic, id)) turnIntoCard(sheet, id);
-  const next = dropIntoBoard(sheet.rootTopic, scopeId, grouping, ids, rowId, status, beforeId, subtasks);
+  const next = dropIntoBoard(sheet.rootTopic, scopeId, grouping, ids, rowId, status, beforeId, subtasks, within);
   if (next === null) restoreSheet(sheet, before);
   return next;
 }
