@@ -330,7 +330,7 @@ export class Gestures {
       // (A Node beside it stays as easy to press as ever: there only the drawn circle is the handle.)
       if (onBound?.handle && (!over || Math.hypot(w.x - onBound.handle.x, w.y - onBound.handle.y) <= FRAME.handle)) {
         this.downAt = null;
-        v.boundaries!.startPull(onBound.frame, onBound.handle, p);
+        v.boundaries!.startPull(onBound.frame, onBound.handle, p, finger);
         return;
       }
       this.downAt = { ...p, t: e.timeStamp };

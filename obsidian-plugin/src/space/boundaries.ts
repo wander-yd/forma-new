@@ -26,6 +26,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** How near (px on screen) an edge has to be to be touched, with a mouse and with a finger; a finger's name and handles are at least 44 px. */
 const NEAR = { mouse: 5, touch: 14, least: 44 };
+/** How far a press on a corner may slip, in view px, before it pulls. */
+const SLIP = { mouse: 3, touch: 8 };
 
 /** What the boundaries ask of the view. */
 export interface BoundariesSurface {
@@ -76,7 +78,7 @@ export class Boundaries {
   /** The one whose name is being typed, and its text so far. */
   private typing: { key: string; text: string; box: ReturnType<typeof openNameBox> | null } | null = null;
   /** An end being pulled: what was drawn when it began, and the child it is at now. */
-  private pull: { frame: TreeFrame; handle: FrameHandle; boxes: readonly Box[]; laid: FramesLaid; /** From the pointer to the end's edge (a free frame: its corner), in map px. */ off: Pt; id: string | null; /** Of a free frame: where it would be. */ at: Area | null } | null = null;
+  private pull: { frame: TreeFrame; handle: FrameHandle; boxes: readonly Box[]; laid: FramesLaid; /** From the pointer to the end's edge (a free frame: its corner), in map px. */ off: Pt; /** The press, in view px: a corner follows once the pointer went [slop] from it. */ from: Pt | null; slop: number; id: string | null; /** Of a free frame: where it would be. */ at: Area | null } | null = null;
 
   constructor(private readonly view: BoundariesSurface) {}
 
@@ -319,10 +321,10 @@ export class Boundaries {
   get pulling(): boolean { return this.pull !== null; }
 
   /** A press at view point [p] on [handle] of [frame]: its end follows the pointer. The map stays as it was drawn until it is let go. */
-  startPull(frame: TreeFrame, handle: FrameHandle, p: Pt): void {
+  startPull(frame: TreeFrame, handle: FrameHandle, p: Pt, finger = false): void {
     this.view.host.finishEditing?.(true);
     const at = this.view.viewport.toWorld(p);
-    this.pull = { frame, handle, boxes: this.view.boxes(), laid: this.view.laid(), off: { x: handle.x - at.x, y: handle.y - at.y }, id: null, at: null };
+    this.pull = { frame, handle, boxes: this.view.boxes(), laid: this.view.laid(), off: { x: handle.x - at.x, y: handle.y - at.y }, from: p, slop: finger ? SLIP.touch : SLIP.mouse, id: null, at: null };
     this.view.cursor(pullCursor(handle));
     this.view.updateChrome();
   }
@@ -333,6 +335,8 @@ export class Boundaries {
     if (!d) return;
     const at = this.view.viewport.toWorld(p);
     if (d.handle.corner) {
+      if (d.from && Math.hypot(p.x - d.from.x, p.y - d.from.y) < d.slop) return;
+      d.from = null;
       d.at = this.view.free?.is(d.frame.key) ? this.view.free.pulled(d.frame.key, d.handle.corner, { x: at.x + d.off.x, y: at.y + d.off.y }) : null;
       this.outline(d.at);
       return;

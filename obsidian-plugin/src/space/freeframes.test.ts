@@ -192,6 +192,18 @@ function make(mobile = false) {
   assert.equal(v.text(), was);
 }
 
+// A press on a corner that slips a little, with a mouse or a finger, is no pull: nothing is saved, and what was undone can still be redone.
+for (const mobile of [false, true]) {
+  const v = make(mobile), f = v.make('n1');
+  v.host.change(() => { findTopic(v.root(), 'n2')!.title = 'y'; return 'n2'; });
+  v.host.undo();
+  v.bounds.select(f);
+  const was = v.saved(f), at = v.corner(f, 'se');
+  v.slide(at, { x: at.x + 2, y: at.y + 1 });
+  v.host.redo();
+  assert.deepEqual([v.saved(f), findTopic(v.root(), 'n2')!.title], [was, 'y']);
+}
+
 // Its corners: covering a thing takes it in, letting it go leaves it where it is. The least size holds; one undo step.
 {
   const v = make();

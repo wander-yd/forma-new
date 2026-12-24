@@ -262,8 +262,12 @@ export interface FrameHit { frame: TreeFrame; part: 'name' | 'edge' | 'handle'; 
 export function frameHit(frames: readonly TreeFrame[], boxes: readonly Box[], p: Pt, selected: string | null, reach: number, least = 0): FrameHit | null {
   const sel = selected === null ? undefined : frames.find((f) => f.key === selected);
   if (sel) {
+    const at = sel.pieces[0], name = nameArea(sel, at);
     const near = handlesOf(sel, boxes).map((handle) => ({ handle, d: Math.hypot(p.x - handle.x, p.y - handle.y) })).sort((a, b) => a.d - b.d)[0];
-    if (near && near.d <= Math.max(reach * 1.5, least / 2)) return { frame: sel, part: 'handle', handle: near.handle };
+    // (The corners of a small frame leave some of its line to touch, and on its name the nearer of the two counts: outside the circle that is the name.)
+    const far = Math.max(reach * 1.5, least / 2), most = sel.free ? Math.min(far, Math.max(FRAME.handle, Math.min(at.w, at.h) / 3)) : far;
+    const onName = sel.free && sel.line && near && near.d > FRAME.handle && inside(p, name, near.d);
+    if (near && near.d <= most && !onName) return { frame: sel, part: 'handle', handle: near.handle };
   }
   let edge: FrameHit | null = null;
   for (let i = frames.length - 1; i >= 0; i--) {
