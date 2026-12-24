@@ -148,6 +148,8 @@ interface Ctx {
   how?: ListHow;
   /** These children are written evenly (how.even). */
   evenly?: boolean;
+  /** The line ids that one topic alone has, in an .md: such a topic keeps its own wherever it is moved to. */
+  lids?: ReadonlySet<string>;
   /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
   numbered?: boolean;
 }
@@ -282,6 +284,25 @@ function placed(tpls: Tpl[], sibs: RawTopic[], ctx: Ctx): void {
   }
 }
 
+/** The line id of a topic that was moved to another parent: links to its line still lead to it. */
+function movedId(t: RawTopic, ctx: Ctx): string | undefined {
+  const lid = srcOf(t)?.lid;
+  return lid !== undefined && ctx.lids?.has(lid) ? lid : undefined;
+}
+
+/** The line ids that one topic of [tops] and all under them has, and no other (a copy has them too). */
+function ownLids(tops: RawTopic[]): Set<string> {
+  const once = new Set<string>(), twice = new Set<string>();
+  const walk = (t: RawTopic): void => {
+    const lid = srcOf(t)?.lid;
+    if (lid !== undefined) (once.has(lid) ? twice : once).add(lid);
+    attached(t).forEach(walk);
+  };
+  tops.forEach(walk);
+  for (const lid of twice) once.delete(lid);
+  return once;
+}
+
 function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
   const tpls = templates(sibs, ctx);
   const shown = ctx.above !== undefined; // (every box will be read as a status)
@@ -305,7 +326,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     } else if (!fence && s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid); // an edited title keeps the line's id
+      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid ?? movedId(t, ctx)); // an edited title keeps the line's id
     }
     out.push({ gap: s ? s.gap ?? [] : shown && isHead(tp.head) && out.length > 0 ? [''] : [], line, id: t.id });
     const own = srcOf(t);
@@ -313,7 +334,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
-      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, how: ctx.how?.board && isReference(t) ? { ...ctx.how, board: undefined } : ctx.how, evenly: ctx.how?.even.has(t.id) }),
+      ...(ctx.above === undefined ? {} : { lids: ctx.lids, above: hashes(tp) || ctx.above, how: ctx.how?.board && isReference(t) ? { ...ctx.how, board: undefined } : ctx.how, evenly: ctx.how?.even.has(t.id) }),
     }, out);
   });
 }
@@ -364,7 +385,7 @@ export function branchLines(all: RawTopic[], list = false, how?: ListHow): { tex
   if (plain) {
     out = plainBranch(t);
   } else if (list || parts.length > 1 || s?.up === -1) {
-    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, how, evenly: how?.even.has(''), numbered: how?.numbered } : {}) }, out);
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, lids: ownLids(parts), how, evenly: how?.even.has(''), numbered: how?.numbered } : {}) }, out);
   } else {
     const { title, note } = lead(t);
     out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });

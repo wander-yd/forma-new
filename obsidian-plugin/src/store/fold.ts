@@ -14,6 +14,7 @@ import { NUMBERS_KEY, SRC_KEY, type LineSrc, srcOf } from '../note/source';
 import { branchLines, lead, plainTitle } from '../note/write';
 import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept } from '../note/keep';
 import { boxOf, readBoxes } from '../note/checkbox';
+import { markNumbered } from '../note/numbers';
 import { displayOf } from '../board/display';
 import { TASK_KEY, taskOf } from '../board/model';
 import { type DocOpen, type DocRef, DOC_KEY, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
@@ -186,21 +187,24 @@ function leads(own: string): boolean {
  * The note of [t] and the Nodes under it as text, which reads back as the same tree: Nodes that were dragged about keep the markers they had,
  * and where those would be read as another tree (a bullet beside a number at the same indent) the ones around get plain
  * bullets. A note that would be read as Nodes is left out, and kept in the .forma. [known]: a text that is known to read
- * as [t] does.
+ * as [t] does. [box]: it is to be shown as a note box, whose text holds every note as it is.
  */
-function linesOf(t: RawTopic, known?: string): Lines {
+function linesOf(t: RawTopic, known?: string, box = false): Lines {
   const kids = attached(t);
   const even = new Set<string>(), silent = new Set<string>();
   const split = splits(t), own = ownNote(t);
   const lead = !split && (own === '' || leads(own));
   if (own !== '' && !lead) silent.add(t.id);
   const board = docOf(t)!.view !== 'board' ? undefined : displayOf(t).grouping === 'all' ? 'lanes' : 'cards';
+  const written = (left: ReadonlySet<string>): Lines => {
+    const made = branchLines(kids, true, { even, silent: left, board, numbered: t[NUMBERS_KEY] !== undefined });
+    return { ...(own !== '' && !left.has(t.id) ? below(own, made) : made), silent: left, how: { split, lead } };
+  };
   for (;;) {
-    const made = branchLines(kids, true, { even, silent, board, numbered: t[NUMBERS_KEY] !== undefined });
-    const out: Lines = { ...(lead && own !== '' ? below(own, made) : made), silent, how: { split, lead } };
+    const out = written(silent);
     if (out.text === known) return out;
     const wrong = misread(kids, out, lead ? own : '', even);
-    if (wrong.ids.length === 0) return out;
+    if (wrong.ids.length === 0) return box && silent.size > 0 ? written(new Set()) : out;
     for (const id of wrong.ids) (wrong.note ? silent : even).add(id);
   }
 }
@@ -212,8 +216,11 @@ function below(own: string, made: Pick<Lines, 'text' | 'at'>): Pick<Lines, 'text
   return { text: `${own}\n\n${made.text}`, at: new Map([...made.at].map(([id, n]) => [id, n + down])) };
 }
 
+/** Is [text] read as Nodes: has it a heading or a list? */
+export const readsAsNodes = (text: string): boolean => readNodes(text, { split: false, lead: true }).parts.length > 0;
+
 /** Words as a note's lines are read: without blank lines and the spaces around it all; how far a line is in from the others counts. */
-function wordsOf(note: string): string {
+export function wordsOf(note: string): string {
   const lines = note.split('\n').map((l) => l.trimEnd()).filter((l) => l);
   const inBy = (l: string): number => /^[\s\u3000]*/.exec(l)![0].length;
   const least = lines.reduce((n, l) => Math.min(n, inBy(l)), Infinity);
@@ -288,6 +295,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     const kept = keptOf(t);
     const remembered = kept ? unfoldKept(sheet, t, kept, [t], true) : undefined;
     readBoxes(parts, remembered, day);
+    markNumbered(parts);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
     if (added && !extra.length) { noKids(t); t[OPEN_KEY] = openFor(rev, head, tail, eol); return; }
@@ -375,9 +383,10 @@ function fullText(open: DocOpen, now: string, how: Reading | null): string {
 
 /**
  * Folds the .md out of [t] (the ones under it must be folded already): the topic as the .forma keeps it. Returns the
- * text, and the Nodes whose note the text cannot hold: the .forma has it.
+ * text, and the Nodes whose note the text cannot hold: the .forma has it. [box]: a Node or board that is to be a note
+ * box, which has no status and holds every word in its text.
  */
-export function foldDoc(sheet: RawSheet, t: RawTopic): { text: string; silent: string[] } {
+export function foldDoc(sheet: RawSheet, t: RawTopic, box = false): { text: string; silent: string[] } {
   const { file, view } = docOf(t)!;
   let left: string[] = [];
   let text: string;
@@ -387,10 +396,10 @@ export function foldDoc(sheet: RawSheet, t: RawTopic): { text: string; silent: s
     delete t.notes;
     t[NOTE_FLAG] = true;
   } else {
-    const { text: now, at, silent, how } = linesOf(t);
+    const { text: now, at, silent, how } = linesOf(t, undefined, box);
     text = fullText(openOf(t)!, now, how);
     left = [...silent];
-    const kept = foldKept(sheet, [t], t, now, at, false, silent);
+    const kept = foldKept(sheet, [t], t, now, at, box, silent);
     if (!silent.has(t.id)) delete t.notes; // it is in the text
     for (const r of kept.lines ?? []) if (r.id === t.id) delete r.tl; // its title is no line of the text
     const done = lastDone(t);

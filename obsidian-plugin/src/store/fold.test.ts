@@ -373,6 +373,10 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   assert.equal(made('- [ ] a\n', 'board', (d) => add(d, card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r\n');
   assert.equal(made('', 'branch', (d) => add(d, card('a'), card('b'))), '- a\n- b');
   assert.equal(made('- [ ] a\n\t- [ ] b\n\t- [ ] c\n', 'board', (d) => setStatus(titled(d, 'b'), 'done', '2026-12-01')), '- [/] a\n\t- [x] b\n\t- [ ] c\n');
+  // A card that is dragged to another lane keeps the id that links go by; a copy of it gets none.
+  const lids = '## L\n- [ ] a ^abc123\n- [ ] b\n\n## M\n- [ ] c\n';
+  assert.equal(made(lids, 'board', (d) => { const [l, m] = attached(d); add(m, attached(l)[0]); l.children!.attached = attached(l).slice(1); }), '## L\n- [ ] b\n\n## M\n- [ ] c\n- [ ] a ^abc123\n');
+  assert.equal(made(lids, 'board', (d) => { const [l, m] = attached(d); add(m, { ...clone(attached(l)[0]), id: 'copy' }); }).match(/\^abc123/g)!.length, 1);
   // A box that another program ticked on such a card is no status here, and stays as it is until its subtasks change.
   assert.equal(made('- [x] a\n\t- [ ] b\n- [ ] c\n', 'board', (d) => setStatus(titled(d, 'c'), 'done', '2026-12-01')), '- [x] a\n\t- [ ] b\n- [x] c\n');
 }
