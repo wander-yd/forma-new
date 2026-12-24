@@ -67,4 +67,4 @@
 .gc-prow { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 5px; padding: 0 12px; border-radius: 7px; border-left: 4px solid var(--gc); background: color-mix(in srgb, var(--gc) 11%, transparent); font-size: 15px; box-sizing: border-box; }
 .gc-prow b { min-width: 46px; color: var(--gc); font-weight: 600; }
 .gc-ptask { border: 1px solid var(--fb-line); border-left: 4px solid #e05a47; background: var(--fb-base); } .gc-ptask i { width: 16px; height: 16px; border: 2px solid #9aa0aa; box-sizing: border-box; } .gc-ptask i.is-wip { background: #e8a13c; border-color: #e8a13c; }
-.pl-phone .gc-dayline { display: flex; align-items: center; min-height: 44px; font-size: 14px; } .pl-phone .gc-dayline b { min-width: 104px; }
+.pl-phone .gc-dayline { display: flex; align-items: center; min-height: 44px; font-size: 14px; } .pl-phone .gc-dayline b { margin-right: 10px; min-width: 0; } .pl-phone .gc-dayline em { margin-left: auto; padding-right: 8px; font-style: normal; }

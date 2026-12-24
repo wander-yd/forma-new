@@ -102,7 +102,8 @@ const dayEvents = (page) => page.evaluate(([day, col]) => {
     root.querySelector(`input[data-key="h${Math.floor(from)}"]`).insertAdjacentHTML('afterend', `<span class="gc-chip" style="--gc:${col[c]}"><b>${when}</b> ${name}</span>`);
   }
   const lines = day.map(([, , name, c, when]) => `<div class="gc-ev gc-wide gc-dayline" style="--gc:${col[c]}"><b>${when}</b> ${name}</div>`).join('');
-  root.querySelector('.fpl-tasks').insertAdjacentHTML('afterbegin', `<div class="gc-list gc-daylist">${lines}</div>`);
+  const phone = root.classList.contains('pl-phone'); // (little room there: one row, opened by a tap)
+  root.querySelector('.fpl-tasks').insertAdjacentHTML('afterbegin', `<div class="gc-list gc-daylist">${phone ? `<div class="gc-ev gc-wide gc-dayline" style="--gc:${col.w}"><b>3 events</b> next 14:00 Dr Tan<em>▾</em></div>` : lines}</div>`);
   root.querySelector('.fpl-tasks').scrollTop = 0;
   root.querySelector('input[data-key="h11"]').scrollIntoView({ block: 'center' });
 }, [DAY, COL]);

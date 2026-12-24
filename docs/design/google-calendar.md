@@ -1,6 +1,6 @@
 # 月历，和 Google Calendar 的约会
 
-**状态（2026-12-24）：设计，还没写代码。** 怎么接 Google Calendar 正在等 Andrew 选（第 8 节），下面先按推荐的“贴私人地址”写。写代码要等 Andrew 看过再回 go（第 9 节）。
+**状态（2026-12-24）：设计决定好了，还没写代码。** Andrew 选了**贴私人地址**（第 8 节）。写代码要等 Andrew 回 go（第 9 节）。
 
 > 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（`todoist-style.md`，正在写）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
 
@@ -62,7 +62,8 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 - 月历里一格太小，写不下名字，所以用彩色的点，空心的点是任务。点一天，下面就列出那一天的全部。再点 `Wed 11 ›` 进那一天。
 - 每一行 44 px。点约会，小窗口从底下拉出来。
 - 不拖。换日子还是长按任务 → When。
-- Week 的清单和 Day 一样，约会在任务上面。
+- Day 那一页地方小，约会先收成一行：`3 events · next 14:00 Dr Tan`，点一下全部打开，免得把任务挤下去。转盘上的弧线和小时里的名字照样有。
+- Week 的清单里，约会在那一天的任务上面。
 
 ### 第一次设置（贴私人地址）
 
@@ -76,7 +77,7 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 
 2026-12-24 查的。我没有碰你的 Google Calendar，也没有从 Google 真的读过一次（我的机器连不上它）。
 
-| | **贴私人地址**（推荐） | 登录 Google | 用现成的 Obsidian 插件 |
+| | **贴私人地址**（选了这个） | 登录 Google | 用现成的 Obsidian 插件 |
 |---|---|---|---|
 | 设置 | 每个日历复制一次，每台设备贴一次 | 先开一个 Google 开发者项目，再每台设备登录 | 装插件，再照它的方法设置 |
 | 会不会过期 | 不会，除非你按 Reset | 测试状态的项目[每 7 天过期](https://support.google.com/cloud/answer/15549945?authuser=7)。转成正式的按钮，10 月有[几个人说按不了](https://discuss.google.dev/t/google-auth-platform-publish-app-disabled-for-external-testing-personal-use-oauth-app/402925)，没有官方回答 | 看插件 |
@@ -172,7 +173,7 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 
 ## 8. 你的选择
 
-1. **怎么接 Google Calendar？** 正在问（2026-12-24）：贴私人地址（推荐），还是登录 Google。
+1. **怎么接 Google Calendar？** Andrew 选了：**贴私人地址**（2026-12-24），不是登录 Google。新的约会可能晚一点才出现；C4 量过以后太慢，再问要不要换。
 
 我自己定的，不对就说：
 
