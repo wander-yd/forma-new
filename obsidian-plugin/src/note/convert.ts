@@ -248,10 +248,10 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   delete keep.branch;
   if (keep[NUMBERS_KEY] === true) delete keep[NUMBERS_KEY]; // the note's lines carry the numbers; "off" is remembered
   const gone = new Set(parts.filter((p) => p !== keep).map((p) => p.id));
-  if (place && place.list === 'attached') foldSpans(place.parent, gone, keep.id);
   for (const p of parts) {
     if (p === keep) continue;
     const at = parentOf(root, p.id);
+    if (at?.list === 'attached') foldSpans(at.parent, gone, keep);
     if (at) at.parent.children![at.list] = siblingsOf(at).filter((x) => !gone.has(x.id));
   }
   if (kept) settleFolded(keep, kept);

@@ -266,6 +266,19 @@ for (const after of [false, true]) {
   assert.deepEqual(s.at(), ['p F: b', 'p S: b']);
 }
 
+// The same when the note is elsewhere (another Node's child, or floating): the frame is that note's own then.
+for (const floats of [false, true]) {
+  const p = node('p', node('a', node('a1')), node('b', node('b1')), node('c'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const z = { ...node('z', node('z1')), ...(floats ? { position: { x: 0, y: -900 } } : {}) };
+  const root = node('root', ...(floats ? [p] : [node('q', z), p]));
+  if (floats) root.children!.detached = [z];
+  const s = open({ id: 'sheet', rootTopic: root });
+  s.host.change(() => turnIntoNote(s.sheet(), ['z', 'a', 'b'])[0] ?? null);
+  assert.equal(s.at().length, 1);
+  assert.match(s.at()[0], /^\S+ F: itself$/);
+}
+
 // A finished Node whose tasks are deleted stays finished: the words of a summary of them are no task.
 {
   const p = node('p', node('a'), node('b'));
@@ -438,6 +451,20 @@ for (const more of [false, true]) {
   }
 }
 
+// Only those words are written into the .md: the lines somebody else wrote stay as they wrote them.
+{
+  const p: RawTopic = { ...node('p', node('a'), node('b')), formaDoc: { file: 'T.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  p.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'Sum' }];
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
+  foldSheets([sheet]);
+  const theirs = ['*  c1', '\t-  z', '', '5) q'];
+  expandDoc(sheet, p, theirs.join('\n'), 2);
+  const lines = foldSheets([sheet])[0].text.split('\n');
+  assert.ok(lines.some((l) => l.includes('Sum')));
+  assert.deepEqual(lines.filter((l) => !l.includes('Sum')), theirs);
+}
+
 // The same for a summary further down in the .md's branch.
 {
   const c = node('c', node('c1'), node('c2'));
@@ -523,6 +550,17 @@ for (const more of [false, true]) {
     assert.deepEqual(both(unframe, go, later).at, ['q S: c d']);
     assert.deepEqual(both(go, unframe, later).at, ['q S: c d']);
     assert.deepEqual(both(unframe, (r) => { frame(r).title = 'New'; go(r); }, later).at, ['q New: b c d', 'q S: c d']);
+  }
+  // The one Node of a frame: floated on one side, put under another Node on the other. There is still one frame, round it.
+  for (const later of ['mine', 'theirs'] as const) {
+    const one = docWith({ id: 'sheet', rootTopic: node('root', { ...node('p', node('a'), node('b'), node('e')), boundaries: [{ id: 'f', range: '(1,1)', title: 'F' }] }) });
+    const by = (edit: (root: RawTopic) => unknown): XmindDoc => {
+      const s = open(clone(one.sheets[0]));
+      s.host.change(() => { edit(s.root()); return 'root'; });
+      return { entries: {}, sheets: [clone(s.sheet())] };
+    };
+    const r = mergeMaps(clone(one), by((x) => floatTopics(x, ['b'], [{ x: 0, y: 900 }])), by((x) => moveTopics(x, ['b'], 'e', 0)), later);
+    assert.deepEqual(round(r.doc.sheets[0].rootTopic), [later === 'mine' ? 'b F: itself' : 'e F: b']);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');

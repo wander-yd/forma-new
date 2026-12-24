@@ -423,10 +423,24 @@ export function putSpansBack(t: RawTopic, kind: Kind, kept: unknown): void {
   put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && have.has(e.id as string)))]);
 }
 
-/** Children [gone] of [t] are about to fold into child [into]: a span that was only round some of them is round that one. */
-export function foldSpans(t: RawTopic, gone: ReadonlySet<string>, into: string): void {
+/**
+ * Children [gone] of [t] are about to fold into Node [into]: a span that was only round some of them is round that one,
+ * or, when [into] is no child of [t], a frame becomes its own.
+ */
+export function foldSpans(t: RawTopic, gone: ReadonlySet<string>, into: RawTopic): void {
+  if (!hasSpans(t)) return;
   keepSpans(t);
-  each(t, (e) => { const ids = overChildren(e) ? idsOf(e) : null; return ids?.length && ids.every((id) => gone.has(id)) ? { ...e, [IDS_KEY]: [into] } : e; });
+  const beside = attached(t).includes(into), own: Json[] = [];
+  each(t, (e, kind) => {
+    const ids = overChildren(e) ? idsOf(e) : null;
+    if (!ids?.length || !ids.every((id) => gone.has(id))) return e;
+    if (beside) return { ...e, [IDS_KEY]: [into.id] };
+    if (kind === 'summaries') return e; // (its words become a Node where they are: settleSpans)
+    const { [IDS_KEY]: _ids, ...rest } = e;
+    own.push({ ...rest, range: 'master' });
+    return null;
+  });
+  if (own.length > 0) put(into, 'boundaries', [...((into.boundaries as Json[] | undefined) ?? []), ...own]);
 }
 
 /** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */
@@ -520,31 +534,41 @@ export function mergeSpans(
 }
 
 /**
- * After a merge settled: a span one side's Nodes took along to another parent and the other side changed is there twice.
- * It is one again, its fields chosen by [pick] from the three versions ([base], [mine], [theirs]: central Nodes).
+ * After a merge settled: a span one side's Nodes took along and the other side changed or took elsewhere is there twice.
+ * It is one again, where most of its Nodes are, its fields chosen by [pick] from the three versions ([base], [mine],
+ * [theirs]: central Nodes).
  */
 export function joinTwins(
   root: RawTopic, base: RawTopic | undefined, mine: RawTopic, theirs: RawTopic, pick: (holder: RawTopic, kind: Kind, base: unknown, mine: unknown, theirs: unknown) => unknown,
 ): void {
-  walk(root, (t) => {
-    for (const kind of KINDS) {
-      const list = entriesOf(t, kind), twice = new Set(list.map((e) => e.id).filter((id, i, all) => typeof id === 'string' && all.indexOf(id) !== i));
-      for (const id of twice) {
-        const [b, m, th] = [base, mine, theirs].map((side) => {
-          const found: Json[] = [];
-          if (side) walk(side, (x) => found.push(...entriesOf(x, kind).filter((e) => e.id === id)));
-          return found;
-        });
-        if (m.length !== 1 || th.length !== 1) continue; // (the file itself has two: not for a merge to choose)
-        const twins = entriesOf(t, kind).filter((e) => e.id === id), one: Json = {};
-        for (const k of new Set([...Object.keys(m[0]), ...Object.keys(th[0])])) {
-          const v = k === IDS_KEY || k === 'range' ? twins[0][k] : pick(t, kind, b[0]?.[k], m[0][k], th[0][k]);
-          if (v !== undefined) one[k] = v;
+  /** Every span of a map by its kind and id; [size]: how much says that it belongs there. */
+  const read = (side: RawTopic): Map<string, { t: RawTopic; kind: Kind; e: Json; size: number }[]> => {
+    const all = new Map<string, { t: RawTopic; kind: Kind; e: Json; size: number }[]>();
+    walk(side, (t, _parent, list) => {
+      for (const kind of KINDS) {
+        for (const e of entriesOf(t, kind)) {
+          if (typeof e.id !== 'string') continue;
+          // (A Node's own frame, once round it as a child, is right while the Node floats.)
+          const size = e.range === 'master' ? (list === 'detached' ? 1 : 0) : idsOf(e)?.length ?? 0, key = `${kind} ${e.id}`;
+          all.set(key, [...(all.get(key) ?? []), { t, kind, e, size }]);
         }
-        put(t, kind, (t[kind] as Json[]).flatMap((e) => (e === twins[0] ? [one] : twins.includes(e) ? [] : [e])));
       }
+    });
+    return all;
+  };
+  const twins = [...read(root)].filter(([, list]) => list.length > 1);
+  if (twins.length === 0) return;
+  const [B, M, T] = [base, mine, theirs].map((side) => (side ? read(side) : new Map<string, { e: Json }[]>()));
+  for (const [key, list] of twins) {
+    const m = M.get(key), th = T.get(key), b = B.get(key)?.[0].e;
+    if (m?.length !== 1 || th?.length !== 1) continue; // (the file itself has two: not for a merge to choose)
+    const at = list.reduce((x, y) => (y.size > x.size ? y : x)), one: Json = {};
+    for (const k of new Set([...Object.keys(at.e), ...Object.keys(m[0].e), ...Object.keys(th[0].e)])) {
+      const v = k === IDS_KEY || k === 'range' ? at.e[k] : pick(at.t, at.kind, b?.[k], m[0].e[k], th[0].e[k]);
+      if (v !== undefined) one[k] = v;
     }
-  });
+    for (const t of new Set(list.map((x) => x.t))) each(t, (e) => (e === at.e ? one : list.some((x) => x.e === e) ? null : e));
+  }
 }
 
 /**
