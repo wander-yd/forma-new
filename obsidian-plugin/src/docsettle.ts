@@ -170,6 +170,11 @@ function named(text: string, own: string, is: (id: string) => boolean): string {
   });
 }
 
+/** The new Node [t], made for the map [own] and put into an .md it shows: its links to places of the map name the map ("#^id" alone would mean the .md). */
+export function namesMap(t: RawTopic, own: string): void {
+  wordsOfCopies([t], (text) => { const ids = here(text); return ids.size === 0 ? text : named(text, own, (id) => ids.has(id)); });
+}
+
 /**
  * Puts [after] (the sheet just edited; [before]: as it was) right. [own]: the open map's path (null: none yet); [plain]:
  * a note box's size as plain text, which says where one with no file is placed (layout.ts); [rules]: how the app finds a

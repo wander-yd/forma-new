@@ -26,7 +26,7 @@ class Fake implements DoorSource {
   put(path: string, id: string, kids: RawTopic[] = []): void { this.files.set(path, { id, version: '1', bytes: bytesOf(id, kids) }); }
   async fileOf(file: string, id: string): Promise<string | null> { return this.files.get(file)?.id === id ? file : null; }
   versionOf(path: string): string | null { return this.files.get(path)?.version ?? null; }
-  async bytesOf(path: string): Promise<Uint8Array> { return this.files.get(path)!.bytes; }
+  async sheetOf(path: string): Promise<RawSheet> { return readMap(this.files.get(path)!.bytes).sheets[0]; }
 }
 
 void (async () => {

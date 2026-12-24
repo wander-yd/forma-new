@@ -51,7 +51,7 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
 import { sprintReads } from '../sprint/reads';
-import { type Joined, joinDoors, joinNotes } from '../joined';
+import { type Joined, fileUnder, joinDoors, joinNotes } from '../joined';
 import { fileWith } from '../store/fold';
 import type { DoorSheets } from '../doorsheets';
 import type { DoorWrites } from '../doorwrite';
@@ -813,7 +813,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, null), // a new subtask: no Node yet
       lands: this.behindDoor(id) ? this.through!.home.get(id) : undefined,
-      file: fileWith(this.host.doc!.sheets[0].rootTopic, id),
+      file: this.behindDoor(id) ? fileUnder(this.through!, id) : fileWith(this.host.doc!.sheets[0].rootTopic, id),
       under: id,
       save: (text, picked) => {
         const root = this.host.doc?.sheets[0].rootTopic;
@@ -1310,6 +1310,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** The file Node [id] lives in, when files are joined through doors. */
   homeOf(id: string): string | undefined { return this.through?.home.get(id); }
+
+  /** The .md the title of Node [id] is in ([under]: its note and what is under it), as the boxes read it; null when that is no .md. */
+  mdOf(id: string, under = false): string | null {
+    const j = this.through;
+    return j && (under ? fileUnder(j, id) : j.words.get(id) ?? null);
+  }
 
   /** The sheet the boxes read now: the joined read when files are joined through doors, else this file's (only read here). */
   readNow(): RawSheet | undefined {

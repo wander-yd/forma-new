@@ -208,6 +208,45 @@ function partsOf(body: string, split: boolean, whole: Whole = []): RawTopic[] {
   return parts;
 }
 
+/** An id made of [words]: the same one wherever and whenever it is made. */
+function idOf(words: string): string {
+  const parts = [0x811c9dc5, 0x9e3779b9, 0x243f6a88, 0xb7e15162].map((seed, k) => {
+    let h = seed;
+    for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 0x01000193 + 2 * k);
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0).toString(16).padStart(8, '0');
+  });
+  return parts.join('');
+}
+
+/**
+ * Gives the Nodes [parts], just read from the file that [t] of [sheet] shows, ids that come from their words, not from chance: a line
+ * nobody has a record of yet (written in the file outside Forma) is the same Node each time the file is read, here or on
+ * another device, so a card seen in a Sprint box or a day is the one its map has when it is opened. A Node with a
+ * record gets its own id back after this (note/keep.ts). An id that is in the map already, or kept for a line, is not given again.
+ */
+function steadyIds(sheet: RawSheet, t: RawTopic, parts: RawTopic[]): void {
+  if (parts.length === 0) return;
+  const used = new Set<string>(), next = new Map<string, number>();
+  const taken = (x: RawTopic): void => {
+    used.add(x.id);
+    for (const r of keptRecords(x)) { used.add(r.id as string); if (r.more) taken({ ...(r.more as RawTopic), id: r.id as string }); }
+    under(x).forEach(taken);
+  };
+  if (sheet.rootTopic) taken(sheet.rootTopic);
+  const give = (x: RawTopic): void => {
+    const words = (x.title ?? '').trim();
+    let n = next.get(words) ?? 0, id: string;
+    do id = idOf(`${t.id}\n${n++}\n${words}`); while (used.has(id));
+    next.set(words, n);
+    used.add(id);
+    x.id = id;
+    attached(x).forEach(give);
+  };
+  parts.forEach(give);
+}
+
 /** Reads [t]'s file as lanes of single lines (a board split by line). */
 const splits = (t: RawTopic): boolean => docOf(t)!.view === 'board' && displayOf(t).split;
 
@@ -325,6 +364,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     // (A note that the .forma has stays there while the text cannot hold it; one that it can is written below the file's.)
     const split = splits(t), old = ownNote(t);
     const { lead, parts } = readNodes(body, { split, lead: !split && (old === '' || leads(old)), whole });
+    steadyIds(sheet, t, parts);
     beside = old !== '';
     const added = old !== '' && !split && leads(old);
     if (lead !== '') setNote(t, old === '' ? lead : `${lead}\n\n${old}`);

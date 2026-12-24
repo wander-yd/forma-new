@@ -129,7 +129,7 @@ export class DaywheelTabLevels {
       pick: (node) => this.pick(node),
       giveKeys: () => d.root.focus({ preventScroll: true }),
       open: (node) => this.openNode(node),
-      link: (href, node) => d.link(href, (node && this.homeOf(node)) || d.master()),
+      link: (href, node) => d.link(href, (node && (this.joined()?.words.get(node) ?? this.homeOf(node))) || d.master()),
       selected: () => (this.selected ? [this.selected] : []),
       colours: d.colours,
     });

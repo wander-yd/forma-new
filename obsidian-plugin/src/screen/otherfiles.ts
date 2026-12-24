@@ -14,14 +14,14 @@ import { DoorFiles, type Saves } from '../store/doorfiles';
 import { PageMarks } from '../store/pagemarks';
 import { masterMapPath } from '../sprint/master';
 import { OutsideSprints } from '../sprint/outside';
-import { readMap } from '../forma';
+import { settleDocs } from '../docsettle';
 import { today as todayDay } from '../board/model';
 import type { MapStore } from '../store/mapstore';
 import type { ScreenParts } from './parts';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -137,7 +137,7 @@ export class ScreenOtherFiles {
     master: () => masterMapPath(),
     own: () => this.s.shell.file()?.path ?? null,
     readMaster: async (path) => {
-      try { return readMap(await this.s.linkFiles.index.bytesOf(path)).sheets[0]; } catch { return null; }
+      try { return await this.s.linkFiles.index.sheetOf(path); } catch { return null; }
     },
     sheets: this.doorSheets,
     changed: () => this.s.render(),
@@ -153,6 +153,7 @@ export class ScreenOtherFiles {
       if (p.undoNotice) p.undoNotice(message, undo);
       else p.notice(message);
     },
+    settle: (before, after, path) => { settleDocs(before, after, path, this.s.plainNote, this.s.linkFiles.rules); },
     wrote: (path, sheet) => { this.doorSheets.wrote(path, sheet); this.joinSheets.wrote(path, sheet); },
     day: () => todayDay(),
     restartUndo: () => this.s.store?.restartUndo(),

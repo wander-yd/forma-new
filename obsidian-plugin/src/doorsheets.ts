@@ -10,16 +10,15 @@
 import type { RawSheet } from './xmind';
 import type { DoorRef } from './doorkey';
 import { type DoorFile, type ReadDoor, joinDoors } from './joined';
-import { readMap } from './forma';
 
 /** What the plugin tells about the vault's Forma files (note/linkindex.ts FormaIndex does). */
 export interface DoorSource {
   /** Where the file of a door is now (see FormaIndex.fileOf); null when it is lost. */
   fileOf(file: string, id: string, here: string): Promise<string | null>;
-  /** The file's version as the vault has it now; null when it is not there. */
+  /** The file's version as the vault has it now, with that of the .md files it shows; null when it is not there. */
   versionOf(path: string): string | null;
-  /** What the file holds now. */
-  bytesOf(path: string): Promise<Uint8Array>;
+  /** What the file holds now: its first sheet, with the words of the .md files it shows in it (store/unfold.ts, EM7). */
+  sheetOf(path: string): Promise<RawSheet>;
 }
 
 interface Entry {
@@ -116,7 +115,7 @@ export class DoorSheets {
           // Not read again: the same file, the same version (a read that failed is tried again).
           if (had && !had.failed && had.path === path && had.version === version) continue;
           if (path !== null && version !== null) {
-            try { file = { path, sheet: readMap(await this.src.bytesOf(path)).sheets[0] }; } catch { failed = true; }
+            try { file = { path, sheet: await this.src.sheetOf(path) }; } catch { failed = true; }
           }
         } catch { failed = true; }
         const had = this.entries.get(k);

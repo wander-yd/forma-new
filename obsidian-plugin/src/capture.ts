@@ -16,6 +16,10 @@ import { type DoorFile, type ReadDoor, joinDoors } from './joined';
 import { type DoorSource, DoorSheets } from './doorsheets';
 import { parseEmbedLine } from './note/syntax/embed';
 import { baseName } from './attach/embed';
+import { SRC_KEY } from './note/source';
+import { canon } from './store/merge';
+import { fileWith } from './store/fold';
+import { namesMap } from './docsettle';
 import type { MapStores } from './store/registry';
 import type { MapStore } from './store/mapstore';
 
@@ -107,8 +111,14 @@ export function capture(root: RawTopic, text: string, branchId: string | null, a
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
   unfoldTo(root, target.id);
-  return { id: t.id, branchId: target.id, made, snapshot: JSON.stringify(t) };
+  return { id: t.id, branchId: target.id, made, snapshot: asCaptured(t) };
 }
+
+/** What a captured topic says, as text. (One that went into an .md is read back from there: which line it stands on is not part of it.) */
+const asCaptured = (t: RawTopic): string => {
+  const { [SRC_KEY]: _line, ...said } = t;
+  return canon(said);
+};
 
 /**
  * Takes capture [c] back out of [root]: the topic, and the Inbox the capture made if it is empty then. False (and
@@ -116,7 +126,7 @@ export function capture(root: RawTopic, text: string, branchId: string | null, a
  */
 export function uncapture(root: RawTopic, c: MapCapture): boolean {
   const t = findTopic(root, c.id);
-  if (!t || JSON.stringify(t) !== c.snapshot) return false;
+  if (!t || asCaptured(t) !== c.snapshot) return false;
   const drop = (parent: RawTopic, id: string): void => {
     parent.children = { ...parent.children, attached: attached(parent).filter((x) => x.id !== id) };
   };
@@ -213,7 +223,14 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
     // A branch of a file behind a door that is not there any more: not into that file's Inbox, which the person did not pick.
     if (mustFind && branchId !== null && !findTopic(store.doc.sheets[0].rootTopic, branchId)) throw new Error(`that branch is not in ${baseName(path)} any more`);
     const failed = store.saver.failures;
-    store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId, undefined, tags)) !== null);
+    store.edit((doc) => {
+      const root = doc.sheets[0].rootTopic;
+      r = capture(root, text, branchId, undefined, tags);
+      // Into an .md that the map shows: written for there.
+      const t = r && fileWith(root, r.branchId) !== null ? findTopic(root, r.id) : null;
+      if (r && t) { namesMap(t, path); r.snapshot = asCaptured(t); }
+      return r !== null;
+    });
     const done = r as MapCapture | null;
     if (!done) return null;
     await saved(store, failed);

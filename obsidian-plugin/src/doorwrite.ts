@@ -36,6 +36,11 @@ export interface DoorWriteDeps {
   undoNotice(message: string, undo: () => void): void;
   /** File [path] was written: its sheet as it is now (the joined read takes it at once). */
   wrote(path: string, sheet: RawSheet): void;
+  /**
+   * Puts [after], the sheet of file [path] just changed from [before], right about the .md files it shows (docsettle.ts):
+   * a card that went into one or out of it has its links written for where it is. Left out where no Node changes its place.
+   */
+  settle?(before: RawSheet, after: RawSheet, path: string): void;
   /** Today, YYYY-MM-DD. */
   day(): string;
   /** The master map's undo starts again from here (End Sprint touched other files: no undo step, owner 2026-12-19). */
@@ -155,6 +160,7 @@ export class DoorWrites {
     const ok = store.edit((doc) => {
       const root = doc.sheets[0].rootTopic;
       if (!applySteps(root, steps)) return false;
+      this.d.settle?.(reading(prev)[0], doc.sheets[0], path);
       // As every change of a map does (viewhost.ts apply): a Node that lost its child tasks keeps the status it showed.
       settleTasks(reading(prev)[0].rootTopic, root, this.d.day(), (id) => isNoteAt(root, id));
       return true;
@@ -187,7 +193,11 @@ export class DoorWrites {
       others.push({ path, steps, store });
       if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
       store.settle(null); // what a tab of it is typing goes in first
-      if (!canApply(store.doc.sheets[0].rootTopic, steps)) { this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`); return false; }
+      if (!canApply(store.doc.sheets[0].rootTopic, steps)) {
+        this.d.wrote(path, store.doc.sheets[0]); // what it has now is what "Try again" is made on
+        this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`);
+        return false;
+      }
     }
     return true;
   }
