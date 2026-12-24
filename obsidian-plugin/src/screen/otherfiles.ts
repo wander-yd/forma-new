@@ -6,7 +6,10 @@ import { DoorWrites } from '../doorwrite';
 import { DoorJoin } from '../doorjoin';
 import { pickBranch } from '../mapview/branchpicker';
 import { Doors } from '../mapview/doors';
-import { DoorFiles } from '../store/doorfiles';
+import { NoteFilesFlow } from '../mapview/notefiles';
+import { askKeepFile } from '../ui/keepfile';
+import { NoteFiles } from '../store/notefile';
+import { DoorFiles, type Saves } from '../store/doorfiles';
 import { PageMarks } from '../store/pagemarks';
 import { masterMapPath } from '../sprint/master';
 import { OutsideSprints } from '../sprint/outside';
@@ -43,6 +46,12 @@ export class ScreenOtherFiles {
     notice: (message) => { this.s.shell.platform.notice(message); },
   });
 
+  /** How the open file's saves are going. */
+  private saves(): Saves | null {
+    const store = this.s.store;
+    return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle(), asFile: (sheets) => store.saver.asFile?.(sheets) ?? sheets } : null;
+  }
+
   /** Doors to other Forma files (map-levels.md, LV2): how they look, opening one in this tab, the way back up. */
   readonly doors = new Doors({
     doc: () => this.s.host.doc,
@@ -58,16 +67,41 @@ export class ScreenOtherFiles {
     pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-doors', items, onPick, placeholder); },
     files: this.doorFiles,
     stores: this.stores,
-    saves: () => {
-      const store = this.s.store;
-      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle(), asFile: (sheets) => store.saver.asFile?.(sheets) ?? sheets } : null;
-    },
+    saves: () => this.saves(),
     restartUndo: () => this.s.store?.restartUndo(),
     removing: (id) => this.s.sprintBoxes.doorsGoing([id]),
     named: (name) => this.s.linkFiles.named(name),
     typedIn: () => this.s.editing.preview?.id ?? null,
     revealTyping: () => this.s.revealSoon('editor'),
     layout: (root) => this.s.mapLayout(root),
+  });
+
+  /** Note boxes that show an .md of the vault (docs/design/embedded-markdown.md, EM3). */
+  readonly noteFiles: NoteFilesFlow = new NoteFilesFlow({
+    doc: () => this.s.host.doc,
+    path: () => this.s.shell.file()?.path ?? '',
+    change: (edit) => this.s.host.change(edit, false, true),
+    derive: (edit) => this.s.host.change(edit, false, true, true, true),
+    saves: () => this.saves(),
+    restartUndo: () => this.s.store?.restartUndo(),
+    files: new NoteFiles({ files: this.s.vaultPlatform.files, notes: () => this.s.vaultPlatform.vault.list(['md']) }),
+    links: this.s.linkFiles.rules,
+    naming: (path) => this.s.linkFiles.naming(path),
+    notes: () => this.s.vaultPlatform.vault.list(['md']).map((f) => f.path),
+    linkedFrom: (path) => this.s.vaultPlatform.links.linksTo?.(path) ?? null,
+    showing: async (path) => {
+      const { index } = this.s.linkFiles;
+      await index.readAll();
+      return index.showing(path, this.s.shell.file()?.path ?? '');
+    },
+    gone: (t) => this.s.store?.saver.docGone?.(t) ?? false,
+    foundMoved: (from, to) => this.s.stores.foundMoved(from, to),
+    check: () => this.s.store?.check(),
+    forget: (id) => this.s.store?.saver.forgetDoc?.(id),
+    openNote: (path) => this.s.vaultPlatform.links.open({ path }, true),
+    ask: (q) => askKeepFile(this.s.dialogs, q),
+    pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-notes', items, onPick, placeholder); },
+    notice: (message) => { this.s.shell.platform.notice(message); },
   });
 
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */

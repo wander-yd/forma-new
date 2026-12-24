@@ -28,6 +28,8 @@ import { pictureMime } from './attach/copyout';
 import type { Dialogs, VaultPlatform } from './core/platform';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
+import { openOf } from './dockey';
+import { docTopics } from './store/fold';
 import { PlayerLayer } from './mapview/playerlayer';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
@@ -163,7 +165,7 @@ export class MapScreen {
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
   private pictures = new VaultPictures(this.vaultPlatform, () => this.shell.file()?.path ?? '');
   /** Plays a note's video or audio over its card (mapview/playerlayer.ts). */
-  private players = new PlayerLayer(this.contentEl, (t) => this.pictures.url(t));
+  private players = new PlayerLayer(this.contentEl, (t, id) => this.pictures.of(this.otherFiles.noteFiles.fileOf(id)).url(t));
   /** The first frames of videos, on the space and in notes and titles (attach/draw.ts). */
   private readonly frames = new FrameReader<VaultPictures>(this.pictures,
     (target, pics) => { const path = pics.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
@@ -212,6 +214,7 @@ export class MapScreen {
     get doorSheets() { return screen.otherFiles.doorSheets; },
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
+    get noteFiles() { return screen.otherFiles.noteFiles; },
     get pageMarks() { return screen.otherFiles.pageMarks; },
     get doorJoin() { return screen.otherFiles.doorJoin; },
     get outside() { return screen.otherFiles.outside; },
@@ -227,7 +230,7 @@ export class MapScreen {
     get pageTurn() { return screen.pageTurn; },
     get places() { return screen.places; },
     drawSoon: () => screen.drawSoon(),
-    openInVault: (link, newTab) => screen.openInVault(link, newTab),
+    openInVault: (link, newTab, from) => screen.openInVault(link, newTab, from),
     openForma: (path, id, newTab) => screen.openForma(path, id, newTab),
     otherLineIds: (id) => screen.otherLineIds(id),
     mapSpace: () => screen.mapSpace(),
@@ -263,7 +266,9 @@ export class MapScreen {
     newSprint: (pin, here) => this.kinds.sprintBoxes.askNew(pin, here),
     undoElsewhere: () => this.otherFiles.doorWrites.undoKey(),
     outsideSprints: () => this.otherFiles.outside.open,
-    deleting: (ids) => this.kinds.sprintBoxes.doorsGoing(ids),
+    deleting: (ids) => [this.kinds.sprintBoxes.doorsGoing(ids), this.otherFiles.noteFiles.going(ids)].filter((x) => x !== null).join('\n') || null,
+    linkRules: { resolve: (name, from) => this.linkFiles.rules.resolve(name, from), textFor: (path, from) => this.linkFiles.rules.textFor(path, from), exists: (path) => this.linkFiles.rules.exists!(path) },
+    docsLeft: (files) => this.otherFiles.noteFiles.left(files),
     titled: (id, was) => { void this.otherFiles.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
@@ -299,6 +304,7 @@ export class MapScreen {
     pan: () => this.viewport.pan,
     jumpTo: (pan) => this.viewport.jumpTo(pan),
     fitted: () => this.viewport.fitted,
+    wordsComing: () => !!this.host.doc && docTopics(this.host.doc.sheets).some((t) => !openOf(t) && !this.otherFiles.noteFiles.box(t.id).gone),
     render: () => this.render(),
     updateChrome: () => this.bars.update(),
     revealSoon: () => this.revealSoon('navigate'),
@@ -313,7 +319,8 @@ export class MapScreen {
     showLine: (id, index) => this.notePages.showLine(id, index),
     visited: (id) => this.places.visited(id),
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
-    openInVault: (link, newTab) => this.openInVault(link, newTab),
+    openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),
+    textFile: (id) => this.otherFiles.noteFiles.fileOf(id),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -351,7 +358,7 @@ export class MapScreen {
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
-    pastePictures: (files) => this.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    pastePictures: (files, from) => this.bars.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),
@@ -591,6 +598,10 @@ export class MapScreen {
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.drawSoon(); }
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
+      if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
+        this.otherFiles.noteFiles.noteCame(f.path);
+        if (this.boxes.some((b) => b.doc?.state === 'gone')) this.drawSoon(); // (it may be the file one of them shows, moved)
+      }
       // This file's own save changes nothing about the other files, so it does not read them again.
       const own = f?.path !== undefined && f.path === this.shell.file()?.path;
       if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.backlinks.refresh();
@@ -767,6 +778,7 @@ export class MapScreen {
     this.backlinks.forget();
     this.links.opened();
     this.otherFiles.doors.loaded(file.path);
+    this.otherFiles.noteFiles.loaded();
     this.otherFiles.outside.reset();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
@@ -831,6 +843,7 @@ export class MapScreen {
     editor: () => this.editing.editor,
     scale: () => this.scale,
     pictures: this.pictures,
+    docBox: (id) => this.otherFiles.noteFiles.box(id),
     hint: () => pageHint(this.host.ownPath),
     times: () => !this.display.options.hideTimes,
   });
@@ -881,13 +894,16 @@ export class MapScreen {
       this.applyTransform();
       this.notePages.sync();
       this.bars.update();
+      this.otherFiles.noteFiles.missing(this.boxes.filter((b) => b.doc?.state === 'gone').map((b) => b.id));
     },
   });
   /** Where block [index] of the note drawn as [b] is, in map units (the box's width, the block's height); null when the note is not measured. */
   private lineRect(b: Box, index: number): Rect | null {
     if (b.noteText === undefined) return null;
-    const s = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX))[index];
-    return s ? { x: b.x, y: b.y + NOTE.padY + s.y, w: b.w, h: s.full } : null;
+    const s = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file)[index];
+    // (A line behind Show all: the foot of what is shown.)
+    const y = s && Math.min(s.y, b.doc?.textH ?? s.y);
+    return s ? { x: b.x, y: b.y + NOTE.padY + y!, w: b.w, h: s.full } : null;
   }
 
   /** The Nodes, notes and panels as drawn now. */
@@ -900,6 +916,7 @@ export class MapScreen {
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
     this.where.drawn(); // back at all branches the view went where they were seen: that was used by this draw
     this.outline.changed();
+    this.links.drawn();
   }
 
   /** The picture file [target] means in a text of the file at [from] (null: the open one), for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
@@ -957,9 +974,9 @@ export class MapScreen {
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
   nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
 
-  /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
-  private openInVault(link: string, newTab: boolean): void {
-    this.vaultPlatform.links.follow(link, this.shell.file()?.path ?? '', newTab);
+  /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
+  private openInVault(link: string, newTab: boolean, from: string | null = null): void {
+    this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
   }
 
   /** Opens the Forma file [path] and shows its note [id] (in a new tab, or in this one). */

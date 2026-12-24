@@ -2,6 +2,7 @@
 // "Back to note", and pasting into a selected note.
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
+import { wordsHere } from '../dockey';
 import { parentOf, siblingsOf } from '../edit';
 import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
 import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './parse';
@@ -289,6 +290,7 @@ export function turnIntoTopic(sheet: RawSheet, id: string): string[] {
 export function pasteIntoNote(sheet: RawSheet, id: string, text: string): boolean {
   if (!isNoteAt(sheet.rootTopic, id)) return false;
   const t = findTopic(sheet.rootTopic, id)!;
+  if (!wordsHere(t)) return false;
   const add = text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
   if (add === '') return false;
   const now = noteText(t);

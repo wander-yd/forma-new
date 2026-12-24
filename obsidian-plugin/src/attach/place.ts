@@ -4,7 +4,8 @@
 // beside it (a picture on the node itself comes with attachments step A5). On empty space: a new note there.
 
 import type { Box } from '../layout';
-import { RawTopic } from '../xmind';
+import { type RawTopic, findTopic } from '../xmind';
+import { wordsHere } from '../dockey';
 import { isNoteAt } from '../note/model';
 
 export interface Point { x: number; y: number }
@@ -36,7 +37,7 @@ export function sheetPoint(boxes: Box[], view: { tx: number; ty: number; scale: 
 export function whereTo(root: RawTopic, boxes: Box[], id: string | null, point: Point): Where {
   const b = id === null ? undefined : boxes.find((x) => x.id === id);
   if (id === null || !b) return { kind: 'new-note', at: point };
-  if (isNoteAt(root, id)) return { kind: 'into-note', id };
+  if (isNoteAt(root, id) && wordsHere(findTopic(root, id))) return { kind: 'into-note', id };
   const r = boxes[0];
   const cx = r ? r.x + r.w / 2 : 0, cy = r ? r.y + r.h / 2 : 0;
   return { kind: 'beside', id, at: { x: Math.round(b.x + b.w + BESIDE_GAP - cx), y: Math.round(b.y - cy) } };

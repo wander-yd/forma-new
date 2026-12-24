@@ -54,6 +54,8 @@ export interface Links {
   textFor(path: string, from: string): string;
   /** The links of the notes that name a place in a file ("Trip.forma#^id", with their own path): from the app's own link index. */
   placeLinks(): { path: string; link: string }[];
+  /** The notes that link to the file `path`, from the app's own link index; absent where the app has none. */
+  linksTo?(path: string): string[];
   /** The tags used in the vault's notes, as the app lists them ("#idea"); empty when the app has none. */
   tags(): string[];
 }

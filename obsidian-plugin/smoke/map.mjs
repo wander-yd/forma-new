@@ -23,6 +23,7 @@ import { pageListChecks } from './pagelist.mjs';
 import { focusChecks } from './focus.mjs';
 import { hideChecks } from './hide.mjs';
 import { doorChecks } from './doors.mjs';
+import { noteFileChecks } from './note-file.mjs';
 import { pathBarChecks } from './pathbar.mjs';
 import { outlineChecks } from './outline.mjs';
 import { minimapChecks } from './minimap.mjs';
@@ -257,7 +258,7 @@ await part('desktop', async () => {
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('note:Shopping')), ['Copy link', '---', 'Copy as outline', 'Move to…',
-    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']], '---',
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
     ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
@@ -670,7 +671,7 @@ await part('phone', async () => {
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -3258,6 +3259,7 @@ await pageListChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
 await hideChecks({ part, open, ok, same });
 await doorChecks({ part, open, ok, same });
+await noteFileChecks({ part, open, ok, same });
 await pathBarChecks({ part, open, ok, same });
 await outlineChecks({ part, open, ok, same });
 await minimapChecks({ part, open, ok, same });

@@ -6,6 +6,7 @@
 
 import type { RawTopic } from '../xmind';
 import { attached } from '../xmind';
+import { docOf } from '../dockey';
 import { noteText } from '../note/model';
 import { type Clip, clipHtml, clipNote, clipToPlain, clipToText } from '../paste';
 import { readInline, readMarkdown } from '../note/markdown';
@@ -18,11 +19,12 @@ export { outSize } from '../note/tohtml';
 export type { OutPicture } from '../note/tohtml';
 
 /** One picture a copy needs: the file [target] means, cut as [crop] says (a Node that is only the picture keeps its crop). */
-export interface PictureUse { target: string; crop: Crop }
+export interface PictureUse { target: string; crop: Crop; /** The .md the text is in (a note box that shows one), when it is not the map. */ from?: string }
 
 /** The key a picture is kept by while the copy is made (the same file cut two ways is two pictures). */
-export function useKey(target: string, crop: Crop): string {
-  return isCropped(crop) ? `${target}\0${crop.l},${crop.t},${crop.r},${crop.b}` : target;
+export function useKey(target: string, crop: Crop, from?: string): string {
+  const key = from === undefined ? target : `${from}\0\0${target}`;
+  return isCropped(crop) ? `${key}\0${crop.l},${crop.t},${crop.r},${crop.b}` : key;
 }
 
 /** The crop that goes with the picture [target] written in [t]'s title: its own only when the title is that picture alone. */
@@ -35,7 +37,7 @@ const titleOf = (t: RawTopic): string => (t.title ?? '').replace(/\n/g, ' ');
 /** Each picture of the copy, once: those written in a Node's title (or its children's) and those in a note box's text. */
 export function pictureUses(clip: Clip): PictureUse[] {
   const out = new Map<string, PictureUse>();
-  const add = (target: string, crop: Crop): void => { const k = useKey(target, crop); if (!out.has(k)) out.set(k, { target, crop }); };
+  const add = (target: string, crop: Crop, from?: string): void => { const k = useKey(target, crop, from); if (!out.has(k)) out.set(k, { target, crop, ...(from === undefined ? {} : { from }) }); };
   const walk = (t: RawTopic): void => {
     const title = titleOf(t);
     for (const p of titlePieces(title) ?? []) if ('picture' in p) add(p.picture.target, cropFor(t, title));
@@ -43,7 +45,7 @@ export function pictureUses(clip: Clip): PictureUse[] {
   };
   for (const t of clip.topics) {
     if (clipNote(clip, t)) {
-      for (const b of readMarkdown(noteText(t)).blocks) if (b.type === 'embed' && fileKind(b.target) === 'image') add(b.target, NO_CROP);
+      for (const b of readMarkdown(noteText(t)).blocks) if (b.type === 'embed' && fileKind(b.target) === 'image') add(b.target, NO_CROP, docOf(t)?.file);
     } else walk(t);
   }
   return [...out.values()];
@@ -52,9 +54,9 @@ export function pictureUses(clip: Clip): PictureUse[] {
 /**
  * The copy as HTML with its pictures in: a note box as its formatted blocks (note/tohtml.ts), a Node as a paragraph (its
  * words with the formatting they have on the map, the pictures where they are written), each child indented under it.
- * [pic] gives the picture for a file and crop (null: a picture the copy could not read shows as its name).
+ * [pic] gives the picture for a file (named in the text of the .md [from], or of the map) and crop (null: a picture the copy could not read shows as its name).
  */
-export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => OutPicture | null): string {
+export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop, from?: string) => OutPicture | null): string {
   const parts: string[] = [];
   const write = (t: RawTopic, depth: number): void => {
     const title = titleOf(t);
@@ -75,7 +77,7 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => Ou
     if (i > 0 && clipNote(clip, t) !== clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p>');
     if (clipNote(clip, t)) {
       if (i > 0 && clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p><p>&nbsp;</p>');
-      parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target) => pic(target, NO_CROP)));
+      parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target) => pic(target, NO_CROP, docOf(t)?.file)));
     } else write(t, 0);
   });
   // The text as written rides on the wrapper: a paste where Forma has no memory of this copy (another window or vault, after

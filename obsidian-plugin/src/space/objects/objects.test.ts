@@ -260,7 +260,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   };
   let point: { box: Box; y: number } | null = { box: note, y: 20 };
   const notes = new NoteBoxes(surface, {
-    host: { doc, change: (edit: () => string | null) => { changes++; edit(); return true; } },
+    host: { doc, change: (edit: () => string | null) => { changes++; edit(); return true; }, movedText: (t: string) => t },
     noteAt: () => point,
     spans: () => [{ line: 0, y: 0, h: 18 }, { line: 1, y: 18, h: 18 }, { line: 2, y: 36, h: 18 }],
     mark: (at) => { marks.push(at); },
@@ -278,7 +278,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.equal(topics.length, 1, 'the picture Node is gone');
   assert.equal(topics[0].title + '|' + (topics[0].notes as { plain: { content: string } }).plain.content, 'Hello|![[a.png|10x10]]\nthere\nfriend');
   // A note typed in takes none from here; one with no surface asks nothing.
-  const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => false }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
+  const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => false, movedText: (t: string) => t }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
   assert.equal(typing.pictureDropAt(['p'], 0, 0), null);
   assert.equal(new NoteBoxes(surface).pictureDropAt(['p'], 0, 0), undefined);
   // A cropped picture cannot go into a note: over a note it only moves (null), elsewhere it is like any picture (undefined),

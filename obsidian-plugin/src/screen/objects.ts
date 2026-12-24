@@ -24,7 +24,7 @@ import type { ScreenParts } from './parts';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
 
   /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
   private readonly cardEditing: CardEditorEffects = {
@@ -167,7 +167,7 @@ export class ScreenObjects {
     world: () => this.s.world,
     viewRect: () => this.s.svg.getBoundingClientRect(),
     scale: () => this.s.scale,
-    lineSpans: (text, width) => this.s.notes.lineSpans(text, width),
+    lineSpans: (text, width, from) => this.s.notes.lineSpans(text, width, from),
     plain: (text, width, id) => this.s.plainNote(text, width, id),
     contentEl: this.s.contentEl,
     draggingPicture: () => this.s.editing.draggingPicture,
@@ -197,6 +197,7 @@ export class ScreenObjects {
       pageTyping: () => this.s.notePages.page.isTyping,
       progress: (id) => this.noteProgress(id),
       marks: (b) => this.noteMarks(b),
+      docTap: (id, act) => this.docTap(id, act),
     }, this.notePictures.surface),
   ]);
 
@@ -208,9 +209,20 @@ export class ScreenObjects {
     const floating = (this.s.host.doc?.sheets[0].rootTopic.children?.detached ?? []) as RawTopic[];
     const t = floating.find((x) => x.id === b.id);
     const status = t ? lineStatuses(t) : null;
-    if (!status || b.noteText === undefined) return [];
-    const spans = this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
-    return spans.flatMap((s) => (status.has(s.line) ? [{ y: s.y, h: s.h, status: status.get(s.line)! }] : []));
+    if (!status || b.noteText === undefined || (b.doc && b.doc.state !== 'open')) return [];
+    const spans = this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file);
+    return spans.flatMap((s) => (status.has(s.line) && s.y + s.h <= (b.doc?.textH ?? Infinity) ? [{ y: s.y, h: s.h, status: status.get(s.line)! }] : []));
+  }
+
+  /** A tap on the page mark or the bottom row of note box [id], which shows an .md. */
+  private docTap(id: string, act: 'open' | 'more' | 'less' | 'choose'): void {
+    if (act === 'open' || act === 'choose') { this.s.host.send({ do: 'doc', act, id }); return; }
+    this.s.host.finishEditing?.(true);
+    this.s.noteFiles.showAll(id, act === 'more');
+    this.s.host.selected = id;
+    this.s.render();
+    // Its end was on screen: the box, small again, may be far above.
+    if (act === 'less') this.s.revealSoon('navigate');
   }
 
   /** The Progress a note that was a board keeps (Kanban 6b), shown on a phone too. */

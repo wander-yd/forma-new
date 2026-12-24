@@ -2,8 +2,10 @@
 // would stop this run). Run with `npm test`.
 import assert from 'node:assert/strict';
 import { Bus } from './core/bus';
+import { clipToText } from './paste';
 import { ViewClipboard } from './viewclipboard';
-import type { ViewHost } from './viewhost';
+import { ViewHost } from './viewhost';
+import type { RawTopic } from './xmind';
 
 const LINE = '![[gone.png]]';
 
@@ -38,4 +40,42 @@ void (async () => {
     assert.equal((await run('cut', rich)).text, LINE);
     assert.deepEqual(await run('copy-picture', rich), { text: '', said: ['Could not copy the picture'] });
   }
+
+  // A copy made in Forma, pasted into a note box that shows an .md: its links as they are to be written there, and as
+  // the map has them on the way out.
+  const map = 'Plans/Life.forma', md = 'Notes/Trip.md', id = '01HAAAAAAAAAAAAAAAAAAAAAAA';
+  const box: RawTopic = { id: 'n', title: `see [[${map}#^${id}|A]]`, formaNote: true, formaDoc: { file: md, view: 'note' }, formaDocOpen: { rev: 1 } };
+  const own: RawTopic = { id: 'o', title: `to [[#^${id}|A]]`, formaNote: true };
+  const sheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [], detached: [box, own] } } };
+  const host = {
+    bus: new Bus(), doc: { sheets: [sheet], entries: {} }, selected: '', selectedIds: [] as string[],
+    ownPath: map, effects: { linkRules: { resolve: (name: string) => (name === map ? map : null), textFor: (path: string) => path } },
+    movedText: ViewHost.prototype.movedText,
+  };
+  let copiedIn = map;
+  const view = new ViewClipboard(host as unknown as ViewHost, () => {}, () => copiedIn);
+  const copied = (t: RawTopic): string => {
+    host.selectedIds = [host.selected = t.id];
+    (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' });
+    return clipToText(view.decode(null, false, false, 'note').clip!);
+  };
+  assert.equal(view.forNote(copied(own), box), `to [[${map}#^${id}|A]]`);
+  assert.equal(view.forNote(copied(box), own), `see [[#^${id}|A]]`);
+  assert.equal(view.forNote(copied(own), own), own.title);
+  // Several at once: written as one copy is (a line each), and a link to a line that comes along stays a link inside the text.
+  const lid = 'k3x9ab';
+  (sheet.rootTopic.children.attached as RawTopic[]).push({ id: 'a', title: 'A' }, { id: 'b', title: 'B' });
+  (sheet.rootTopic.children.detached as RawTopic[]).push({ id: 'l1', title: `see [[#^${lid}|line]]`, formaNote: true }, { id: 'l2', title: `x ^${lid}`, formaNote: true });
+  const both = (...ids: string[]): string => { host.selectedIds = ids; host.selected = ids[0]; (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' }); return clipToText(view.decode(null, false, false, 'note').clip!); };
+  assert.equal(view.forNote(both('a', 'b'), box), 'A\nB');
+  assert.equal(view.forNote(both('l1', 'l2'), box), `see [[#^${lid}|line]]\n\n\nx ^${lid}`);
+  const other = { file: 'Other.md' }, shown = { ...box, formaDoc: { ...(box.formaDoc as object), ...other } };
+  (sheet.rootTopic.children.detached as RawTopic[]).splice(3, 0, { ...shown, id: 'mid', title: 'M' });
+  assert.equal(view.forNote(both('l1', 'mid', 'l2'), box), `see [[#^${lid}|line]]\n\n\nM\n\n\nx ^${lid}`, 'also with a box of another file between them');
+  // Copied in another map: its links and pictures are that map's.
+  copiedIn = 'Notes/A.forma';
+  const pic: RawTopic = { id: 'p', title: `![](./pic.png) [[#^${id}|A]]`, formaNote: true };
+  (sheet.rootTopic.children.detached as RawTopic[]).push(pic);
+  assert.equal(view.forNote(copied(pic), { ...box, formaDoc: { file: 'Plans/Trip.md', view: 'note' } }), `![](Notes/pic.png) [[Notes/A.forma#^${id}|A]]`);
+  assert.equal(view.forNote('from elsewhere [[#^x]]', box), 'from elsewhere [[#^x]]');
 })();

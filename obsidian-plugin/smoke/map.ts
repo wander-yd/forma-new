@@ -139,6 +139,7 @@ const openedFiles: { path: string; sub: string | null; newTab: boolean }[] = [];
 async function openFileFromLink(file: TFile, state: { eState?: unknown } | undefined, newTab: boolean): Promise<void> {
   const sub = (state?.eState as { subpath?: string } | undefined)?.subpath ?? null;
   openedFiles.push({ path: file.path, sub, newTab });
+  if (isMd(file)) return; // (Obsidian's own view shows it, in another tab)
   v.file = file as never;
   await view.onLoadFile(file as never);
   await frames();
@@ -160,6 +161,10 @@ const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileMana
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 const looks = new LookMemory(localStore(leaf.app as never));
 vault.on('rename', ((f: TFile, old: string) => { stores.rename(old, f.path); looks.renamed(old, f.path); }) as never);
+// main.ts: an .md that a note box shows (EM3) is looked at again when it changes, comes or goes.
+const isMd = (f: TFile): boolean => f.path.endsWith('.md');
+for (const event of ['modify', 'create'] as const) vault.on(event, ((f: TFile) => { if (isMd(f)) stores.changedOutside(f.path); }) as never);
+vault.on('delete', ((f: TFile) => { if (isMd(f)) stores.deleted(f.path); }) as never);
 /** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
 const stored = new Map<string, SizeRecord>();
 const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
@@ -352,6 +357,28 @@ const map = {
   /** The open map as stored (to compare a round trip). */
   mapText: (): string => JSON.stringify(host.doc!.sheets),
   /** Waits for the file work of doors (a move to a file, a bring-back, an undo of one: map-levels.md LV3). */
+  /** Puts the text file [p] in the vault as another app or device would, or takes it away (null); the vault says so. */
+  putText(p: string, text: string | null): void {
+    const had = vault.files.has(p), f = new TFile(p);
+    if (text === null) { vault.files.delete(p); vault.emit('delete', f); return; }
+    vault.files.set(p, new TextEncoder().encode(text));
+    vault.emit(had ? 'modify' : 'create', f);
+  },
+  /** The text of file [p] (UTF-8), null when there is none. */
+  textOf: (p: string): string | null => { const b = vault.files.get(p); return b ? new TextDecoder().decode(b) : null; },
+  /** Note box [id]: the .md it shows in the map and in the saved .forma, how it is drawn, and its text. */
+  noteFile(id: string): { file: string | null; saved: Record<string, unknown> | null; state: string | null; row: string | null; h: number; w: number; text: string } | null {
+    const t = findTopic(root(), id), b = (sc.boxes as Box[]).find((x) => x.id === id);
+    if (!t || !b) return null;
+    const s = findTopic(readMap(vault.files.get(v.file!.path)!).sheets[0].rootTopic, id);
+    return { file: (t.formaDoc as { file: string } | undefined)?.file ?? null, saved: s ? { title: s.title, doc: (s.formaDoc as { file: string } | undefined)?.file ?? null } : null, state: b.doc?.state ?? null, row: b.doc?.row ?? null, h: b.h, w: b.w, text: noteText(t) };
+  },
+  /** The middle of the page mark ('open') or the bottom row of note box [id], on screen. */
+  noteFilePoint(id: string, act: string): { x: number; y: number; w: number; h: number } | null {
+    const r = document.querySelector(`[data-forma="note-doc"][data-id="${CSS.escape(id)}"][data-act="${act}"] rect`)?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  },
+  noteFilesIdle: async (): Promise<void> => { await (otherFiles.noteFiles as { idle(): Promise<void> }).idle(); await stores.settled(); },
   doorsIdle: (): Promise<void> => (otherFiles.doors as { idle(): Promise<void> }).idle(),
   /** Waits for the Sprint box's writes to files behind doors (LV4c) and their saves. */
   doorWritesIdle: (): Promise<void> => (otherFiles.doorWrites as { idle(): Promise<void> }).idle().then(() => stores.settled()),

@@ -243,6 +243,56 @@ const base = life();
   }
 }
 
+// One device turned a note box into a file (EM3), the other typed in it: the words are never in the map as well as in the
+// file. What was typed is left out, and that side's whole map is kept. Bringing a file back is the same the other way.
+{
+  const words = (d: XmindDoc, text: string): void => { t(d, 'n').formaNote = true; t(d, 'n').title = ''; t(d, 'n').notes = { plain: { content: text } }; };
+  const box = edit((d) => words(d, 'one\ntwo'));
+  const from = (b: XmindDoc, f: (n: RawTopic) => void): XmindDoc => { const d = copy(b); f(t(d, 'n')); return d; };
+  const intoFile = (n: RawTopic): void => { n.title = 'one'; delete n.notes; n.formaDoc = { file: 'one.md', view: 'note', seen: '1' }; };
+  const shown = (d: XmindDoc): unknown[] => { const n = t(d, 'n'); return [n.title, n.notes, (n.formaDoc as { file?: string } | undefined)?.file]; };
+  const file = from(box, intoFile);
+  const typed = from(box, (n) => { n.notes = { plain: { content: 'one\ntwo\nthree' } }; n.position = { x: 5, y: 5 }; });
+  for (const later of ['mine', 'theirs'] as const) {
+    let r = mergeMaps(box, file, typed, later);
+    assert.deepEqual([shown(r.doc), t(r.doc, 'n').position], [['one', undefined, 'one.md'], { x: 5, y: 5 }], 'the file has the words');
+    assert.deepEqual([r.clashes, r.keep], [[{ id: 'n', title: 'one', what: 'moved', file: 'one.md', side: 'theirs' }], ['theirs']]);
+    r = mergeMaps(box, typed, file, later);
+    assert.deepEqual([shown(r.doc), r.keep], [['one', undefined, 'one.md'], ['mine']]);
+    r = mergeMaps(box, file, from(box, (n) => { n.position = { x: 5, y: 5 }; }), later);
+    assert.deepEqual([shown(r.doc), r.clashes, r.keep], [['one', undefined, 'one.md'], [], []], 'only its place changed: no clash');
+    // Turned into a mind map there: the Nodes stay, all of them, and the box lets go of the file (it is still in the vault).
+    const asMap = from(box, (n) => { n.title = 'one'; delete n.notes; delete n.formaNote; n.children = { attached: [{ id: 'k', title: 'two' }] }; });
+    (root(asMap).children!.detached as RawTopic[]).push({ id: 'k2', title: 'three' });
+    r = mergeMaps(box, file, asMap, later);
+    assert.deepEqual([shown(r.doc), tree(r.doc), t(r.doc, 'n').formaNote], [['one', undefined, undefined], 'Life(A(A1,A2),B) [one(two)] [three]', undefined]);
+    assert.deepEqual([r.clashes, r.keep], [[{ id: 'n', title: 'one', what: 'unfiled', file: 'one.md', side: 'mine' }], []]);
+    // The same for a file brought back and made into Nodes, with words kept for the file on the other side: those are in a copy.
+    const draft = from(file, (n) => { n.formaDoc = { file: 'one.md', view: 'note', seen: '1', draft: { text: 'x' } }; });
+    r = mergeMaps(file, draft, asMap, later);
+    assert.deepEqual([shown(r.doc), r.clashes.map((c) => c.what), r.keep], [['one', undefined, undefined], ['unfiled'], ['mine']]);
+    r = mergeMaps(file, file, asMap, later);
+    assert.deepEqual([shown(r.doc), r.clashes, r.keep], [['one', undefined, undefined], [], []]);
+    // Turned into one Node there, or put under a Node: no note box any more either.
+    const asOne = from(box, (n) => { n.formaNote = false; });
+    r = mergeMaps(box, file, asOne, later);
+    assert.deepEqual([shown(r.doc), t(r.doc, 'n').formaNote, r.clashes.map((c) => c.what)], [['', { plain: { content: 'one\ntwo' } }, undefined], false, ['unfiled']]);
+    const under = copy(box);
+    attached(root(under)).push((root(under).children!.detached as RawTopic[]).pop()!);
+    r = mergeMaps(box, under, file, later);
+    assert.deepEqual([shown(r.doc), r.clashes.map((c) => [c.what, c.side])], [['', { plain: { content: 'one\ntwo' } }, undefined], [['unfiled', 'theirs']]]);
+    // What hangs under the box on both sides (a callout of XMind's) is not touched.
+    const callout = (n: RawTopic): void => { n.children = { callout: [{ id: 'c', title: 'C' }] } as RawTopic['children']; };
+    r = mergeMaps(from(box, callout), from(from(box, callout), intoFile), from(box, callout), later);
+    assert.deepEqual([shown(r.doc), findTopic(root(r.doc), 'n')!.children, r.clashes], [['one', undefined, 'one.md'], { callout: [{ id: 'c', title: 'C' }] }, []]);
+    // Brought back here, words kept for the file there (or another file chosen): one side whole, the other in a copy.
+    const kept = from(file, (n) => { n.formaDoc = { file: 'one.md', view: 'note', seen: '1', draft: { text: 'x' } }; });
+    r = mergeMaps(file, typed, kept, later);
+    assert.deepEqual([shown(r.doc), r.keep], later === 'mine'
+      ? [['', { plain: { content: 'one\ntwo\nthree' } }, undefined], ['theirs']] : [['one', undefined, 'one.md'], ['mine']]);
+  }
+}
+
 // Tags (T1) are the `labels` list: two devices that each added a tag keep both, and "Waiting" / "waiting" is one tag.
 {
   const withLabels = (d: XmindDoc, id: string, labels: string[] | undefined): void => { if (labels) t(d, id).labels = labels; else delete t(d, id).labels; };
