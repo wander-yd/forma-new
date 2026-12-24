@@ -1399,6 +1399,10 @@ function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
     const what = named.length ? `${someTitles(named)} ${named.length === 1 ? 'is' : 'are'}${where}` : `Some Nodes are${where}`;
     out += ` ${what} (moved out of this map), so the change ${side === 'mine' ? 'made here' : 'from the other version'} is not merged in; that version is in ${nameOf(copy)}.`;
   }
-  for (const c of clashes) if (c.what === 'unfiled') out += ` ${nameOf(c.file!)} is not shown any more: its words were made into Nodes on one of the devices; the file is still in the vault.`;
+  for (const c of clashes) {
+    if (c.what !== 'unfiled') continue;
+    const copy = copies[c.side!];
+    out += ` ${nameOf(c.file!)} is not shown any more: its box was made into Nodes on one of the devices.${copy ? ` The version with the file is in ${nameOf(copy)}.` : ''}`;
+  }
   return out;
 }

@@ -2,10 +2,9 @@
 // would stop this run). Run with `npm test`.
 import assert from 'node:assert/strict';
 import { Bus } from './core/bus';
-import { moveLinks } from './note/movelinks';
 import { clipToText } from './paste';
 import { ViewClipboard } from './viewclipboard';
-import type { ViewHost } from './viewhost';
+import { ViewHost } from './viewhost';
 import type { RawTopic } from './xmind';
 
 const LINE = '![[gone.png]]';
@@ -50,9 +49,11 @@ void (async () => {
   const sheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [], detached: [box, own] } } };
   const host = {
     bus: new Bus(), doc: { sheets: [sheet], entries: {} }, selected: '', selectedIds: [] as string[],
-    movedText: (text: string, from: string | null, to: string | null, along?: string) => (from === to ? text : moveLinks(text, from ?? map, to ?? map, map, { resolve: (name) => (name === map ? map : null), textFor: (path) => path }, along)),
+    ownPath: map, effects: { linkRules: { resolve: (name: string) => (name === map ? map : null), textFor: (path: string) => path } },
+    movedText: ViewHost.prototype.movedText,
   };
-  const view = new ViewClipboard(host as unknown as ViewHost, () => {});
+  let copiedIn = map;
+  const view = new ViewClipboard(host as unknown as ViewHost, () => {}, () => copiedIn);
   const copied = (t: RawTopic): string => {
     host.selectedIds = [host.selected = t.id];
     (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' });
@@ -71,5 +72,10 @@ void (async () => {
   const other = { file: 'Other.md' }, shown = { ...box, formaDoc: { ...(box.formaDoc as object), ...other } };
   (sheet.rootTopic.children.detached as RawTopic[]).splice(3, 0, { ...shown, id: 'mid', title: 'M' });
   assert.equal(view.forNote(both('l1', 'mid', 'l2'), box), `see [[#^${lid}|line]]\n\n\nM\n\n\nx ^${lid}`, 'also with a box of another file between them');
+  // Copied in another map: its links and pictures are that map's.
+  copiedIn = 'Notes/A.forma';
+  const pic: RawTopic = { id: 'p', title: `![](./pic.png) [[#^${id}|A]]`, formaNote: true };
+  (sheet.rootTopic.children.detached as RawTopic[]).push(pic);
+  assert.equal(view.forNote(copied(pic), { ...box, formaDoc: { file: 'Plans/Trip.md', view: 'note' } }), `![](Notes/pic.png) [[Notes/A.forma#^${id}|A]]`);
   assert.equal(view.forNote('from elsewhere [[#^x]]', box), 'from elsewhere [[#^x]]');
 })();

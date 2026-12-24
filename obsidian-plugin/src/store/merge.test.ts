@@ -273,6 +273,14 @@ const base = life();
     assert.deepEqual([shown(r.doc), r.clashes.map((c) => c.what), r.keep], [['one', undefined, undefined], ['unfiled'], ['mine']]);
     r = mergeMaps(file, file, asMap, later);
     assert.deepEqual([shown(r.doc), r.clashes, r.keep], [['one', undefined, undefined], [], []]);
+    // Turned into one Node there, or put under a Node: no note box any more either.
+    const asOne = from(box, (n) => { n.formaNote = false; });
+    r = mergeMaps(box, file, asOne, later);
+    assert.deepEqual([shown(r.doc), t(r.doc, 'n').formaNote, r.clashes.map((c) => c.what)], [['', { plain: { content: 'one\ntwo' } }, undefined], false, ['unfiled']]);
+    const under = copy(box);
+    attached(root(under)).push((root(under).children!.detached as RawTopic[]).pop()!);
+    r = mergeMaps(box, under, file, later);
+    assert.deepEqual([shown(r.doc), r.clashes.map((c) => [c.what, c.side])], [['', { plain: { content: 'one\ntwo' } }, undefined], [['unfiled', 'theirs']]]);
     // What hangs under the box on both sides (a callout of XMind's) is not touched.
     const callout = (n: RawTopic): void => { n.children = { callout: [{ id: 'c', title: 'C' }] } as RawTopic['children']; };
     r = mergeMaps(from(box, callout), from(from(box, callout), intoFile), from(box, callout), later);

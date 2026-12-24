@@ -208,10 +208,12 @@ export class ViewHost implements StoreView {
   /** The open file's path in the vault, or null for a file not saved yet. */
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
 
-  /** [text] of the file [from] (null: this map) as it is to be written in the file [to]: its links and pictures lead where they led. [along]: other text of [from] that goes there too. */
+  /** [text] of the file [from] (an .md or another map; null: this map) as it is to be written in the file [to]: its links and pictures lead where they led. [along]: other text of [from] that goes there too. */
   movedText(text: string, from: string | null, to: string | null, along?: string): string {
     const own = this.ownPath, rules = this.effects.linkRules;
-    return own === null || !rules || from === to ? text : moveLinks(text, from ?? own, to ?? own, own, rules, along);
+    if (own === null || !rules || (from ?? own) === (to ?? own)) return text;
+    const map = from !== null && !/\.md$/i.test(from) ? from : own; // (copied from another map: its places are there)
+    return moveLinks(text, from ?? own, to ?? own, map, rules, along);
   }
 
   get doc(): XmindDoc | null { return this.store?.doc ?? null; }

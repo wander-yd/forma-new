@@ -13,7 +13,7 @@
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY, docOf } from '../dockey';
-import { NOTE_FLAG } from '../note/model';
+import { NOTE_FLAG, isNoteBox } from '../note/model';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -142,15 +142,17 @@ function subtree(tree: Tree, id: string): string[] {
 
 /**
  * A Node that shows an .md on one side ([filed]) and has its words in the map on the other: they must not end up in both.
- * [unfiled]: the other side made Nodes of a note box's words, so it is no note box any more.
+ * [unfiled]: the other side made it, or its words, into Nodes, so it is no note box any more. [rootId]: the root, right
+ * under which a Node floats.
  */
-function filedOnOne(b: Flat | undefined, m: Flat, t: Flat): { filed: Side; file: string; unfiled: boolean } | null {
+function filedOnOne(m: Flat, t: Flat, rootId: string): { filed: Side; file: string; unfiled: boolean } | null {
   const doc = (f: Flat): ReturnType<typeof docOf> => docOf(f.fields as unknown as RawTopic);
   const inM = doc(m), inT = doc(t);
   if ((inM === null) === (inT === null)) return null;
   const { file, view } = (inM ?? inT)!, plain = inM ? t : m;
-  const nodes = (plain.kids.attached?.length ?? 0) > 0 || (b?.fields[NOTE_FLAG] !== undefined && plain.fields[NOTE_FLAG] === undefined);
-  return { filed: inM ? 'mine' : 'theirs', file, unfiled: view === 'note' && nodes };
+  const floats = plain.parent === rootId && plain.list === 'detached';
+  const box = floats && isNoteBox({ ...plain.fields, children: { attached: (plain.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
+  return { filed: inM ? 'mine' : 'theirs', file, unfiled: view === 'note' && !box };
 }
 
 /** The ids of a list as [side] orders it, keeping only [keep]. */
@@ -237,7 +239,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     } else {
       const keys = new Set([...Object.keys(m!.fields), ...Object.keys(t!.fields)]);
       const out: Record<string, unknown> = {};
-      const one = filedOnOne(b, m!, t!);
+      const one = filedOnOne(m!, t!, rootId);
       const doc = one?.unfiled ? undefined : pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
       if (one) {
         // Its words are the ones of the side whose file, or no file, it takes.

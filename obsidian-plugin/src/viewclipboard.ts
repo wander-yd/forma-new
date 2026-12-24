@@ -147,10 +147,12 @@ export class ViewClipboard {
     });
   }
 
+  private fromHere(clip: Clip): Clip { return { ...clip, path: this.filePath() ?? undefined }; }
+
   private async copy(): Promise<void> {
     const { doc, selected, selectedIds } = this.host;
     if (!selected || !doc) return;
-    const clip = copyTopics(doc.sheets[0], selectedIds);
+    const clip = this.fromHere(copyTopics(doc.sheets[0], selectedIds));
     if (clip.topics.length === 0) return;
     const image = this.pictureOf(clip.topics);
     const text = clipboard.put(clip, image !== null);
@@ -282,7 +284,7 @@ export class ViewClipboard {
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
-      const clip = cut(doc.sheets[0], ids);
+      const clip = this.fromHere(cut(doc.sheets[0], ids));
       if (clip.topics.length === 0) return null;
       image = this.pictureOf(clip.topics);
       text = clipboard.put(clip, image !== null);
@@ -311,11 +313,11 @@ export class ViewClipboard {
   forNote(text: string, into: RawTopic | null): string {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
-    if (!clip || clip.topics.every((t) => (docOf(t)?.file ?? null) === to)) return text;
+    if (!clip || (to === null && !clip.topics.some((t) => docOf(t)))) return text; // (from map to map: as it is written)
     // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
     const runs: { from: string | null; topics: RawTopic[] }[] = [];
     for (const t of clip.topics) {
-      const from = docOf(t)?.file ?? null, last = runs[runs.length - 1];
+      const from = docOf(t)?.file ?? clip.path ?? null, last = runs[runs.length - 1];
       if (last?.from === from) last.topics.push(t);
       else runs.push({ from, topics: [t] });
     }
