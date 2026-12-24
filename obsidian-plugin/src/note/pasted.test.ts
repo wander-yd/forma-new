@@ -327,4 +327,7 @@ console.log('ok - pasted HTML');
   assert.equal(md(onenote(`<ul><p>${ONENOTE_TODO_ICON}&nbsp;a</p><ul><p>${ONENOTE_TICKED_ICON}&nbsp;b</p></ul></ul>`)), '- [ ] a\n\t- [x] b');
   // A To Do picture that is neither of the two known ones is read as not ticked: never done by mistake.
   assert.equal(md(onenote('<p><img src="data:image/png;base64,AAAA" width="16" height="16" alt="To Do">&nbsp;x</p>')), '- [ ] x');
+  // Only the outermost of the item-less lists is no level: an indented tagged line stays under its parent.
+  assert.equal(md(onenote(`<p>x</p><ul><p>parent</p><ul><p>${ONENOTE_TODO_ICON}&nbsp;child</p></ul></ul>`)), 'x\nparent\n\t- [ ] child');
+  assert.equal(md(onenote(`<ul><p>p</p><ul><p>${ONENOTE_TODO_ICON}&nbsp;r</p></ul><ul><p>q</p></ul></ul>`)), 'p\n\t- [ ] r\n\tq');
 }

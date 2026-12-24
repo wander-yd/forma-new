@@ -334,10 +334,14 @@ const TICKED_PICTURE =
   'H9YVIKiOkAfiAAAAAElFTkSuQmCC';
 const isTicked = (el: HEl): boolean => (el.attrs.src ?? '').replace(/\s/g, '').endsWith(`base64,${TICKED_PICTURE}`);
 
-/** A OneNote list with no item of its own that holds tagged lines: what it holds is not a level deeper. */
+/**
+ * A OneNote list with no item of its own that holds tagged lines, itself or in such lists inside it. The outermost one
+ * is no level; the ones inside it are (an indented line).
+ */
 function isTagWrapper(el: HEl): boolean {
   const kids = el.kids.filter((k): k is HEl => typeof k !== 'string');
-  return !kids.some((k) => k.tag === 'li') && kids.some((k) => k.tag === 'p' && k.kids.some((i) => typeof i !== 'string' && isToDo(i)));
+  if (kids.some((k) => k.tag === 'li')) return false;
+  return kids.some((k) => (k.tag === 'p' && k.kids.some((i) => typeof i !== 'string' && isToDo(i))) || (k.tag === 'ul' && isTagWrapper(k)));
 }
 
 /** A line being gathered: a paragraph (at a depth), a heading, or a list item. [box]: it has OneNote's To Do tag. */
