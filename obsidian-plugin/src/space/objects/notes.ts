@@ -59,7 +59,7 @@ export interface NoteBoxSurface {
   /** The status marks by the lines of note [b] when it was a board (Kanban 6c); none for any other note. */
   marks?(b: Box): { y: number; h: number; status: Status }[];
   /** A tap on something of a note box that shows an .md (EM3): opens the file, shows all of a long text or less of it, chooses another file. */
-  docTap?(id: string, act: 'open' | 'more' | 'less' | 'choose'): void;
+  docTap?(id: string, act: 'open' | 'more' | 'less' | 'choose' | 'props'): void;
 }
 
 /** Where free pictures would land in a note box: its id and the source line they take. */
@@ -99,7 +99,7 @@ export class NoteBoxes implements SpaceObject {
   /** The mark and the row of a note box that shows an .md (mapview/notebox.ts draws them). */
   tapAt(target: EventTarget | null): (() => void) | null {
     const el = (target as Element | null)?.closest?.<SVGElement>('[data-forma="note-doc"]'), tap = this.s.docTap;
-    const id = el?.dataset.id, act = el?.dataset.act as 'open' | 'more' | 'less' | 'choose' | undefined;
+    const id = el?.dataset.id, act = el?.dataset.act as 'open' | 'more' | 'less' | 'choose' | 'props' | undefined;
     return tap && id && act ? () => tap(id, act) : null;
   }
 

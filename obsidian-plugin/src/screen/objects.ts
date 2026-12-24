@@ -285,8 +285,8 @@ export class ScreenObjects {
   }
 
   /** A tap on the page mark or the bottom row of note box [id], which shows an .md. */
-  private docTap(id: string, act: 'open' | 'more' | 'less' | 'choose'): void {
-    if (act === 'open' || act === 'choose') { this.s.host.send({ do: 'doc', act, id }); return; }
+  private docTap(id: string, act: 'open' | 'more' | 'less' | 'choose' | 'props'): void {
+    if (act === 'open' || act === 'choose' || act === 'props') { this.s.host.send({ do: 'doc', act, id }); return; }
     this.s.host.finishEditing?.(true);
     this.s.noteFiles.showAll(id, act === 'more');
     this.s.host.selected = id;

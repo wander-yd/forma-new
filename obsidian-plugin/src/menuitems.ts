@@ -57,6 +57,8 @@ export const makeFileItem = (id: string): MenuItem => item('Turn into Markdown f
 export const fileBackItem = (id: string): MenuItem => item('Bring back into this map', 'map', { do: 'doc', act: 'back', id });
 export const openNoteItem = (id: string): MenuItem => item('Open in Obsidian', 'external-link', { do: 'doc', act: 'open', id });
 export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', 'search', { do: 'doc', act: 'choose', id });
+/** The panel of a shown file's properties (EM6): [has], it has some. */
+export const propertiesItem = (id: string, has: boolean): MenuItem => item(has ? 'Properties…' : 'Add property…', 'list-plus', { do: 'doc', act: 'props', id });
 
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });
