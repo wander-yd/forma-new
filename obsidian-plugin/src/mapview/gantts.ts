@@ -294,10 +294,16 @@ export class Gantts implements SpaceObject {
     if (!this.active.size) return false;
     let changed = false;
     for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
-      if (this.active.delete(up.parent.id)) changed = true;
+      if (!this.active.delete(up.parent.id)) continue;
       this.hidden.add(up.parent.id);
+      changed = true;
     }
     return changed;
+  }
+
+  /** Was Gantt [id] closed by that, so that its Nodes are drawn on the map for now? */
+  closedNow(id: string): boolean {
+    return this.hidden.has(id);
   }
 
   // ------------------------------------------------------------- presses
@@ -325,7 +331,11 @@ export class Gantts implements SpaceObject {
     const id = this.rowUnder(target, frame);
     if (id === null || id === frame) return null;
     if (homeBehind(this.join, id)) return () => { this.openBehind(id); };
-    return () => this.fx.openCard(id, frame);
+    // (In Multi-select the row is added to what is picked; not to the Gantt's own Node, which holds it: Delete would take the branch.)
+    return () => {
+      if (this.host.multiMode && this.host.selectedIds.includes(frame)) this.host.selectedIds = this.host.selectedIds.filter((x) => x !== frame);
+      this.fx.openCard(id, frame);
+    };
   }
 
   /** A finger that moves sideways over the axis or the bars moves the time. */
@@ -369,14 +379,16 @@ export class Gantts implements SpaceObject {
       this.drag(frame, (m.clientX - x) / k);
       x = m.clientX;
     };
-    const stop = (): void => {
+    const stop = (p?: PointerEvent): void => {
+      if (p && p.pointerId !== e.pointerId) return; // (another finger on a touch screen)
       win.removeEventListener('pointermove', move);
       win.removeEventListener('pointerup', up);
       win.removeEventListener('pointercancel', stop);
       win.removeEventListener('contextmenu', menu, true);
       this.stopDrag = null;
     };
-    const up = (): void => {
+    const up = (p: PointerEvent): void => {
+      if (p.pointerId !== e.pointerId) return;
       stop();
       if (!moving && id !== null) this.pick(id, frame, more);
     };
@@ -415,6 +427,7 @@ export class Gantts implements SpaceObject {
   }
 
   private act(frame: string, act: GanttAct, button: Element): void {
+    if (this.laid.get(frame)?.model.today !== dayOf()) this.fx.redraw(); // (left open past midnight)
     const l = this.laid.get(frame);
     if (!l) return;
     if (act === 'more') {

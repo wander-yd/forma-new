@@ -568,6 +568,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return changed;
   }
 
+  /** Was board [id] closed by that, so that its Nodes are drawn on the map for now? */
+  closedNow(id: string): boolean {
+    return this.hidden.has(id);
+  }
+
   // The file Board, undo and arrow keys can select a child hidden inside a panel.
   // Keep subsequent map commands on what is visible: its card, or else the board that owns it.
   // Detached branches are independent.

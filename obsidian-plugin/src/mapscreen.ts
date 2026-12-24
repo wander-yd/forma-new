@@ -873,7 +873,7 @@ export class MapScreen {
     remembered: () => this.place.remembered(),
     topInset: () => this.bars.topCover,
     shown: (root) => this.where.shown(root),
-    hide: (shown, root) => this.display.hide(shown, root, this.look.keptInSight(), this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
+    hide: (shown, root) => this.display.hide(shown, root, this.look.keptInSight(), this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined, (id) => this.kinds.registry.closedNow(id)),
     hideKey: () => this.display.key(this.host.selectedIds),
     mainBranches: (root) => this.where.mainBranches(root),
     floatingTops: (root) => this.where.floatingTops(root),

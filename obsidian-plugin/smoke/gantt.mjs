@@ -220,6 +220,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     await gantt.locator('[data-fold="field"]').click();
     await settle();
 
+    // The next day: Today is that day, though nothing was edited since.
+    const line = async () => (await gantt.locator('.fg-today').first().boundingBox()).x - (await bar('ethics')).x;
+    const before = await line();
+    await page.clock.runFor(26 * 3600 * 1000);
+    await gantt.getByRole('button', { name: 'Today' }).click();
+    await settle();
+    ok(await line() > before + 5, 'past midnight the red line is on the new day');
+
     // Nor does a card dragged off a board, let go on the names or the title bar.
     await m(() => { map.addFloating([{ id: 'plan', title: 'Plan', position: { x: 1900, y: 1300 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [{ id: 'card', title: 'Card' }] } }]); return null; });
     await settle();
@@ -259,6 +267,20 @@ export async function ganttChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle();
     same((await file('thesis')).formaBalanced, 1, 'it is balanced again after Undo');
+    await page.close();
+  });
+
+  await part('Hide Done after going into a Gantt (desktop)', async () => {
+    const { page, m, gantt, settle } = await session(false);
+    await m((p) => { map.addFloating([p]); map.look(1100, 640, 1); map.select([]); }, plan({ formaGantt: { open: true } }));
+    await settle();
+    await m(() => map.showTopic('Interviews'));
+    await settle();
+    same(await gantt.count(), 0, 'going to a Node inside shows the branch as a map');
+    await m(() => map.command('toggle-hide-done'));
+    await settle();
+    const shown = await page.locator('g[data-id]').evaluateAll((es) => es.map((e) => e.dataset.id));
+    ok(shown.includes('talk') && !shown.includes('read'), `Hide Done works on it (${shown})`);
     await page.close();
   });
 
@@ -380,6 +402,11 @@ export async function ganttChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['Ethics form'], 'a tap on a row selects it');
     const menu = words(await m(() => map.menu()));
     ok(menu.includes('When…') && !menu.includes('Edit'), `and opens its menu (${menu})`);
+    // Multi-select begun on the Gantt itself: a tap on a row picks the row alone, so Delete cannot take the branch.
+    await m(() => { map.selectIds(['thesis']); map.send({ do: 'multi-select' }); });
+    await settle();
+    await tap(gantt.locator('[data-gantt-row="ethics"] .fg-rowname'));
+    same(await m(() => map.selected()), ['Ethics form'], 'in Multi-select a row is picked without the branch it is in');
     await page.close();
   });
 }
