@@ -44,6 +44,7 @@ export class ScreenCommands {
       case 'reset-width': this.resetWidth(); break;
       case 'move-to': this.s.filing.moveTo(); break;
       case 'tags': this.s.filing.openTags(); break;
+      case 'when-pick': this.s.filing.openWhen(); break;
       case 'more': this.s.menus.more(c.event); break;
       case 'doc': this.noteFile(c.act, c.id); break;
       case 'note': {

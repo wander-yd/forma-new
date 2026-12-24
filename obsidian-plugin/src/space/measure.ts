@@ -1,8 +1,10 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { DOC, NOTE, withNumbers, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
+import { DOC, NOTE, WHEN_MARK, withNumbers, withTimes, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
 import { numberLabels } from '../note';
+import { timeMarks } from '../whenmarks';
+import { dayOf } from '../core/days';
 import type { RawTopic } from '../xmind';
 import { TAG, layoutTagRow } from '../tagrow';
 import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapWithTails } from '../wrap';
@@ -49,6 +51,8 @@ export interface MeasureSurface {
   pictures?: Pictures;
   /** What is known of note box [id] that shows an .md: the file is not there, and whether all of a long text is shown. */
   docBox?: (id: string) => { gone: boolean; all: boolean };
+  /** Are the labels of Nodes' times shown (the tab's Display panel)? Absent: they are. */
+  times?: () => boolean;
   /** The words shown in grey in a page's empty title (the file's name, src/page.ts): measured in its place. */
   hint?: () => string;
 }
@@ -134,12 +138,22 @@ export class Measuring {
   }
 
   /**
-   * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists.
+   * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists and
+   * for the labels of its Nodes' times.
    * Numbers are counted over the whole file, so a hidden or unshown sibling keeps its number.
    */
   titles(root: RawTopic): Measure {
     const labels = numberLabels(root);
-    return labels.size ? withNumbers(this.title, labels, (depth, text) => this.numberWidth(depth, text)) : this.title;
+    const numbered = labels.size ? withNumbers(this.title, labels, (depth, text) => this.numberWidth(depth, text)) : this.title;
+    const times = this.s.times?.() === false ? null : timeMarks(root, dayOf());
+    return times?.size ? withTimes(numbered, times, (text) => this.timeWidth(text)) : numbered;
+  }
+
+  /** The width of a time label's pill. */
+  private timeWidth(text: string): number {
+    const ctx = this.s.ctx;
+    ctx.font = `500 ${WHEN_MARK.size}px sans-serif`;
+    return Math.ceil(ctx.measureText(text).width) + 2 * WHEN_MARK.padX;
   }
 
   /** A note measured as drawn (the finished note). One that shows an .md: see docNote. */

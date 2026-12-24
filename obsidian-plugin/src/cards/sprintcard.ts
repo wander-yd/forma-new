@@ -4,7 +4,8 @@ import { type Display, fieldShown } from '../board/display';
 import { type Status, STATUS_TITLES } from '../board/model';
 import type { SprintRecord } from '../sprint/end';
 import { button, part } from './dom';
-import { SUB_TAGS, noteIcon, priorityBadge, progressText, tagChips } from './badges';
+import { SUB_TAGS, noteIcon, priorityBadge, progressText, tagChips, timeBadge } from './badges';
+import type { TimeMark } from '../whenmarks';
 import { noteOf } from '../note';
 import { tagsOf } from '../tags';
 import { drawTitle } from './title';
@@ -23,6 +24,8 @@ export interface SubContext {
   allShown: ReadonlySet<string>;
   /** The list shows what a search found (docs/design/search.md, "Inside a Sprint box"): the card has no fold button, its arrows wait. */
   locked?: boolean;
+  /** The time label of a Node, when it has a time (planner A2). */
+  time?(id: string): TimeMark | undefined;
   hooks: {
     /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
     tick(id: string, status: Status): void;
@@ -43,7 +46,7 @@ export interface SubContext {
  */
 export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext): HTMLElement {
   const card = part(parent, add ? 'fs-card fs-cand' : 'fs-card');
-  const shows = (f: 'subtasks' | 'priority' | 'progress' | 'tags'): boolean => !subs || fieldShown(subs.display, f);
+  const shows = (f: 'subtasks' | 'priority' | 'progress' | 'tags' | 'when'): boolean => !subs || fieldShown(subs.display, f);
   if (subs?.display.compact) card.classList.add('fs-compact');
   card.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
   // A card folded into a note has no Node to select, drag or open: it is shown, and End Sprint moves it.
@@ -75,6 +78,8 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   if (subs && listed) drawSubs(card, c, subs);
   const foot = part(card, 'fs-foot');
   if (c.priority && shows('priority')) priorityBadge(foot, c.priority);
+  const time = !c.folded && shows('when') ? subs?.time?.(c.topic.id) : undefined;
+  if (time) timeBadge(foot, time, 'fs-when');
   const where = [c.path, c.progress && shows('progress') ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
   if (where) part(foot, 'fs-path', where).title = c.path;
   if (c.carried > 0) part(foot, 'fs-carried', `carried ${c.carried}×`);
@@ -137,6 +142,8 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     drawTitle(name, sub.written ?? sub.title, true);
     name.title = sub.title;
     if (sub.note) noteIcon(line, sub.id, 'fs-noteicon fs-subnote');
+    const time = fieldShown(ctx.display, 'when') ? ctx.time?.(sub.id) : undefined;
+    if (time) timeBadge(line, time, 'fs-subwhen');
     if (fieldShown(ctx.display, 'tags')) tagChips(line, sub.tags, 'fs-subtags', SUB_TAGS);
   }
 }

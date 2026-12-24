@@ -16,14 +16,15 @@ import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
-import { laneItem, noteConversions, noteExtras, noteTakeOut, numbersItem, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { laneItem, noteConversions, noteExtras, noteTakeOut, numbersItem, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink, whenMenu } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
+import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
-  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, WHEN_PICK, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
 
@@ -130,8 +131,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const one = selectedIds.length === 1;
   const t = findTopic(root, box.id);
   // The owner's order (2026-12-23): what is right-clicked for stays on the menu, in groups that are easy to keep in mind
-  // (links; move or change form; marks; the rest); what has a key (Edit, add, clipboard, status, priority, tags) is under
-  // More. Empty groups leave no separator.
+  // (links; move or change form; marks, a time among them; the rest); what has a key (Edit, add, clipboard, status,
+  // priority, tags) is under More. Empty groups leave no separator.
   // First, what is about the very thing under the pointer: a door's file, a picture inside a Node.
   const first: MenuEntry[] = [];
   if (one && !box.panel && doorOf(t)) first.push(openDoorItem(box.id));
@@ -207,7 +208,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
     [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
-    [...pins, ref, !box.panel && numbersItem(root, selectedIds)],
+    [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
 }
@@ -240,13 +241,15 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const ref = referenceItem(root, selectedIds);
   const lane = laneItem(root, selectedIds);
   const pins = sprintItems(root, selectedIds, sprints);
+  const timed = selectedIds.some((id) => takesWhen(root, findTopic(root, id)));
+  const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
-  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, ref, lane, tags], pins, [linkedHere]);
+  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
     [link, linkedHere, move],
-    [...pins, ref, lane],
+    [when, ...pins, ref, lane],
     [{ ...MORE_HEAD, sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
   );
 }
@@ -291,6 +294,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (st) m.push(st);
   const pr = priorityMenu(root, [t.id]);
   if (pr) m.push(pr);
+  // A phone picks a time on a sheet (planner-levels.md §5).
+  if (takesWhen(root, t)) m.push(WHEN_PICK);
   const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
   if (ref) m.push(ref);
   const numbers = box?.panel ? null : numbersItem(root, [t.id]);

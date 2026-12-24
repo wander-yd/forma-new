@@ -222,3 +222,52 @@ export function whenLabel(when: When, today: string): string {
   const sameYear = year(start) === year(end);
   return `${+start.slice(8)}${sameYear && month(start) === month(end) ? '' : month(start)}${sameYear ? '' : ` ${year(start)}`} – ${last}`;
 }
+
+// ------------------------------------------------------------------ what the When menu and its picker offer (A2)
+
+export const sameWhen = (a: When | null, b: When | null): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** One day, as a Node's time. */
+export const oneDay = (day: string): When => ({ start: day, end: day });
+
+/** A quick choice of the When menu (desktop) and the When sheet (phone): its words, the time it gives, and that time in short. */
+export interface WhenChoice { key: 'today' | 'tomorrow' | 'week' | 'next-week' | 'month' | 'quarter' | 'year'; title: string; when: When; hint: string }
+
+/** The quick choices on day [today], in the menu's order (the year is on the phone's sheet only). */
+export function whenChoices(today: string): WhenChoice[] {
+  const week = periodAt('week', today), month = periodAt('month', today), quarter = periodAt('quarter', today), year = periodAt('year', today);
+  const next = nextTo(week, 1);
+  // "W3" says which week only inside this month: one of the next month says the month too.
+  const weekHint = (w: string): string => (parentOf(w) === month ? periodLabel(w) : `${monthShort(+parentOf(w)!.slice(5))} ${periodLabel(w)}`);
+  const tomorrow = addDays(today, 1);
+  return [
+    { key: 'today', title: 'Today', when: oneDay(today), hint: periodLabel(today) },
+    { key: 'tomorrow', title: 'Tomorrow', when: oneDay(tomorrow), hint: periodLabel(tomorrow) },
+    { key: 'week', title: 'This week', when: { in: week }, hint: weekHint(week) },
+    { key: 'next-week', title: 'Next week', when: { in: next }, hint: weekHint(next) },
+    { key: 'month', title: 'This month', when: { in: month }, hint: monthShort(+month.slice(5)) },
+    { key: 'quarter', title: 'This quarter', when: { in: quarter }, hint: whenLabel({ in: quarter }, today) },
+    { key: 'year', title: 'This year', when: { in: year }, hint: year },
+  ];
+}
+
+/** Period [key] as a title of the picker's path: a quarter says its months ("Q3 Jul – Sep"), so it is not the Daywheel's Q3. */
+export function pathLabel(key: string): string {
+  if (levelOf(key) !== 'quarter') return periodLabel(key);
+  const q = +key.slice(-1);
+  return `${periodLabel(key)} ${monthShort(q * 3 - 2)} – ${monthShort(q * 3)}`;
+}
+
+/** The days of period [key], short: "9 – 15", "28 Jun – 4 Jul". */
+export function daysLabel(key: string): string {
+  const { start, end } = spanOf(key);
+  const month = (d: string): string => ` ${monthShort(+d.slice(5, 7))}`;
+  if (start === end) return `${+start.slice(8)}${month(start)}`;
+  return `${+start.slice(8)}${month(start) === month(end) ? '' : month(start)} – ${+end.slice(8)}${month(end)}`;
+}
+
+/** The periods above [key] and [key] itself, the year first: the picker's path. */
+export function pathTo(key: string): string[] {
+  const up = parentOf(key);
+  return up ? [...pathTo(up), key] : [key];
+}

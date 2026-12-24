@@ -3,6 +3,7 @@
 // (a phone: rows of 48 px). The options are the tab's, never the file's. Plain DOM over the space; the map hears none of it.
 
 import { type LookOptions, NO_LOOK, lookCount } from '../space/hide';
+import { filtering } from '../search/match';
 import { FILTER_KINDS, FILTER_TITLES, type FilterKind, PRIORITY_CHOICES, chosen, filterSummary, priorityTitle, tagChoices, togglePriority, toggleStatus, toggleTag } from '../space/lookedit';
 import { STATUSES, STATUS_TITLES } from '../board/model';
 import type { TagUse } from '../tags';
@@ -157,12 +158,31 @@ export class DisplayPanel {
     const detail = doc.createElement('span');
     detail.className = 'fn-ddetail';
     // With a filter on too, the corner hint has the total: a count here would not say which option hid them.
-    detail.textContent = look.hideDone && lookCount(look) === 1 ? `${n} hidden` : '';
+    detail.textContent = look.hideDone && !filtering(look.filter) ? `${n} hidden` : '';
     const sw = doc.createElement('span');
     sw.className = 'fn-dswitch' + (look.hideDone ? ' fn-on' : '');
     sw.setAttribute('aria-hidden', 'true');
     row.append(words, detail, sw);
     row.addEventListener('click', () => { this.deps.set({ ...this.deps.look(), hideDone: !this.deps.look().hideDone }); this.refresh(); });
+    // The labels of Nodes' times (planner-levels.md §8): on unless switched off.
+    const times = doc.createElement('button');
+    times.type = 'button';
+    times.className = 'fn-drow';
+    times.setAttribute('role', 'switch');
+    times.setAttribute('aria-checked', String(!look.hideTimes));
+    times.dataset.option = 'times';
+    const timeWords = doc.createElement('span');
+    timeWords.className = 'fn-dwords';
+    timeWords.textContent = 'Time labels';
+    const timeSwitch = doc.createElement('span');
+    timeSwitch.className = 'fn-dswitch' + (look.hideTimes ? '' : ' fn-on');
+    timeSwitch.setAttribute('aria-hidden', 'true');
+    times.append(timeWords, timeSwitch);
+    times.addEventListener('click', () => {
+      const { hideTimes, ...rest } = this.deps.look();
+      this.deps.set(hideTimes ? rest : { ...rest, hideTimes: true });
+      this.refresh();
+    });
     const reset = doc.createElement('button');
     reset.type = 'button';
     reset.className = 'fn-dreset';
@@ -173,7 +193,7 @@ export class DisplayPanel {
     const filter = doc.createElement('div');
     filter.className = 'fn-dfilter';
     filter.textContent = 'Filter';
-    panel.replaceChildren(head, row, filter, ...FILTER_KINDS.flatMap((k) => this.section(k, look, tags)), reset);
+    panel.replaceChildren(head, row, times, filter, ...FILTER_KINDS.flatMap((k) => this.section(k, look, tags)), reset);
     // (compared, not put in a selector: a tag's name may hold any character)
     const rows = [...panel.querySelectorAll<HTMLElement>('[data-option]')];
     // A row that went with its list (the list was shut from the keyboard): focus goes to the row that shut it.

@@ -62,6 +62,9 @@ export const resetSizeItem = (id: string): MenuItem => item('Reset size', 'move-
 /** The headings that open a list: Status ▸, Priority ▸, Branch ▸, More ▸ (the top bar's buttons of the same names too). */
 export const STATUS_HEAD = { title: 'Status', icon: 'circle-dot' };
 export const PRIORITY_HEAD = { title: 'Priority', icon: 'flag' };
+export const WHEN_HEAD = { title: 'When', icon: 'calendar' };
+/** The phone's and a bar's way to the When sheet or window. */
+export const WHEN_PICK = item('When…', 'calendar', { do: 'when-pick' });
 export const BRANCH_HEAD = { title: 'Branch', icon: 'list-tree' };
 export const MORE_HEAD = { title: 'More', icon: 'more-horizontal' };
 

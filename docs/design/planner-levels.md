@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）写好了，看不到；其余还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）和 A2（When 菜单、窗口、标签）写好了；其余还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -163,6 +163,12 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - **折进 note box 或 `.md` 的 Node**：时间跟着它的记录存在 `.forma` 里（`formaKeep` 的 `more.formaDate`），`.md` 里没有时间。Sprint 框给折起来的卡片做的替身 Node 只带 `formaTask`；B2 要显示它们的时间，得从 `line.more` 读。
 - **A2 要决定谁没有时间**：中心 Node 不要给（和状态、Sprint 一样），因为 Bring back into this map 会丢掉那个文件中心 Node 的字段；Sprint 框、图片和文件也不要。
 - 今天是哪一天：画 Node 标签用 `dayOf()`；Daywheel 框里用它自己的 `planNow`（☀ / ☾ 时一天从 6 点开始，第 8 节）。
+
+### A2 做了什么，后面的步骤怎么用
+
+- 谁能有时间：`whenmarks.ts` 的 `takesWhen`（和状态一样，再去掉图片 Node）。一次写几个 Node 用 `cardedits.ts` 的 `whenOn`。
+- 标签：`timeMarks(root, 今天)` 一次走完整张图，给每个有时间的 Node 一个字和“红不红”。导图上在 `layout.ts` 的 `withTimes`（给标签留位置）和 `space/whenmark.ts`（画在哪里）；卡片上在 `cards/badges.ts` 的 `timeBadge`。
+- 选时间的窗口：`ui/whenpicker.ts`（只画，选了什么交给调用的人），桌面放在对话框里，手机放在 `mapview/whensheet.ts`；`screen/filing.ts` 的 `whenBox` 打开它。B2、B3 要让人选时间时用同一个。
 
 ## 11. 分步计划（已同意，按顺序做）
 
