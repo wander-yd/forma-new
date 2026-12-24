@@ -1,6 +1,6 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
@@ -302,6 +302,21 @@ export class ViewClipboard {
   defaultMode(): TextPasteMode {
     const v = window.localStorage.getItem(DEFAULT_KEY);
     return isPasteMode(v) ? v : 'note';
+  }
+
+  /**
+   * [text], what goes into the note box [into] of this map: a copy made in Forma has each part's links and pictures as
+   * they are to be written there (it may come from, or go to, an .md in another folder).
+   */
+  forNote(text: string, into: RawTopic | null): string {
+    const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
+    const to = docOf(into)?.file ?? null;
+    if (!clip || clip.topics.every((t) => (docOf(t)?.file ?? null) === to)) return text;
+    const moved = clip.topics.map((t) => {
+      const one = clipToText({ ...clip, topics: [t], relationships: [] });
+      return this.host.movedText(one, docOf(t)?.file ?? null, to);
+    });
+    return moved.join('\n\n\n');
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */

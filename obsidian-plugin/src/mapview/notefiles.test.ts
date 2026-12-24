@@ -51,7 +51,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
   const store = await stores.open(MAP);
   await stores.settled();
   const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[] } as unknown as World;
-  const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p };
+  const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p, exists: (p) => disk.data.has(p) };
   const host = new ViewHost({ linkRules, render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
   host.attach(store);
   w.host = host;
@@ -203,6 +203,13 @@ void (async () => {
     assert.match(p.notices[p.notices.length - 1], /not saved yet/);
     await p.stores.settled();
     assert.equal(noteText(p.t()), 'other words');
+    // There, but it cannot be read just now: that is not "gone", so nothing is done either.
+    const read = p.disk.read;
+    p.disk.read = async () => { throw new Error('busy'); };
+    await p.flow.bringBack('n');
+    assert.ok(docOf(p.t()) && p.disk.data.has(MD));
+    assert.match(p.notices[p.notices.length - 1], /cannot be read now/);
+    p.disk.read = read;
   }
 
   // Not there: the name only, known as gone, nothing written; back when it is back.
@@ -261,6 +268,18 @@ void (async () => {
     q.flow.noteCame('Diary (conflict 2026-12-23 1312).md'); // Forma's own: said when it was made
     q.flow.noteCame('Other.sync-conflict-20261223-101010-ABC1234.md');
     assert.deepEqual(q.notices.slice(before), ['Forma: Diary.md was changed on two devices; the other version is in Diary.sync-conflict-20261223-101010-ABC1234.md']);
+  }
+
+  // Deleted while its file is not there: nothing says that it is still in the vault.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    p.disk.data.delete(MD);
+    const said = p.notices.length;
+    assert.equal(p.flow.going(['n']), null);
+    p.flow.left([MD]);
+    assert.equal(p.notices.length, said);
   }
 
   // The box is deleted, or becomes a Node: the file stays, and that is said.

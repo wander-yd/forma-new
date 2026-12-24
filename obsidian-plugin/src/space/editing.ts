@@ -63,7 +63,7 @@ export interface EditPreview {
 /** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {

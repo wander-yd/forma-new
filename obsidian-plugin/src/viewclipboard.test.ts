@@ -2,8 +2,11 @@
 // would stop this run). Run with `npm test`.
 import assert from 'node:assert/strict';
 import { Bus } from './core/bus';
+import { moveLinks } from './note/movelinks';
+import { clipToText } from './paste';
 import { ViewClipboard } from './viewclipboard';
 import type { ViewHost } from './viewhost';
+import type { RawTopic } from './xmind';
 
 const LINE = '![[gone.png]]';
 
@@ -38,4 +41,25 @@ void (async () => {
     assert.equal((await run('cut', rich)).text, LINE);
     assert.deepEqual(await run('copy-picture', rich), { text: '', said: ['Could not copy the picture'] });
   }
+
+  // A copy made in Forma, pasted into a note box that shows an .md: its links as they are to be written there, and as
+  // the map has them on the way out.
+  const map = 'Plans/Life.forma', md = 'Notes/Trip.md', id = '01HAAAAAAAAAAAAAAAAAAAAAAA';
+  const box: RawTopic = { id: 'n', title: `see [[${map}#^${id}|A]]`, formaNote: true, formaDoc: { file: md, view: 'note' }, formaDocOpen: { rev: 1 } };
+  const own: RawTopic = { id: 'o', title: `to [[#^${id}|A]]`, formaNote: true };
+  const sheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [], detached: [box, own] } } };
+  const host = {
+    bus: new Bus(), doc: { sheets: [sheet], entries: {} }, selected: '', selectedIds: [] as string[],
+    movedText: (text: string, from: string | null, to: string | null) => (from === to ? text : moveLinks(text, from ?? map, to ?? map, map, { resolve: (name) => (name === map ? map : null), textFor: (path) => path })),
+  };
+  const view = new ViewClipboard(host as unknown as ViewHost, () => {});
+  const copied = (t: RawTopic): string => {
+    host.selectedIds = [host.selected = t.id];
+    (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' });
+    return clipToText(view.decode(null, false, false, 'note').clip!);
+  };
+  assert.equal(view.forNote(copied(own), box), `to [[${map}#^${id}|A]]`);
+  assert.equal(view.forNote(copied(box), own), `see [[#^${id}|A]]`);
+  assert.equal(view.forNote(copied(own), own), own.title);
+  assert.equal(view.forNote('from elsewhere [[#^x]]', box), 'from elsewhere [[#^x]]');
 })();

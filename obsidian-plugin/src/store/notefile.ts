@@ -30,11 +30,14 @@ const ENOUGH = 20;
 export class NoteFiles {
   constructor(private readonly d: NoteFilesDeps) {}
 
-  /** A free path beside the map [near] for the words [text]: named after its first line that has words, "Untitled" without one. */
+  /**
+   * A free path beside the map [near] for the words [text]: named after its first line that has words, "Untitled" without
+   * one. A name another note of the vault has, in any folder, is not free: links by that name could lead here from then on.
+   */
   async freePath(near: string, text: string): Promise<string> {
     const dir = folderOf(near);
-    const known = new Set(this.d.notes().map((f) => f.path.toLowerCase()));
-    const taken = (name: string): boolean => known.has(`${dir}${name}.md`.toLowerCase());
+    const known = new Set(this.d.notes().map((f) => docName(f.path).toLowerCase()));
+    const taken = (name: string): boolean => known.has(name.toLowerCase());
     const words = readMarkdown(text).blocks.map((b) => wordsOf(b).split('\n')[0]).find((w) => cleanName(w, true) !== '') ?? '';
     const passed = new Set<string>();
     for (;;) {
@@ -50,6 +53,9 @@ export class NoteFiles {
   async read(path: string): Promise<string | null> {
     try { return await this.d.files.read(path); } catch { return null; }
   }
+
+  /** Is there a file at [path] (one that cannot be read too)? */
+  there(path: string): Promise<boolean> { return this.d.files.exists(path); }
 
   /** Writes the new file [path] with [text] and reads it back: throws when it is not there afterwards, or a file was there. */
   async create(path: string, text: string): Promise<void> {

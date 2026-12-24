@@ -24,6 +24,7 @@ void (async () => {
   {
     const { nf } = vault({ 'Plans/Trip.md': 'x', 'Plans/untitled.md': '' });
     assert.equal(await nf.freePath('Plans/Life.forma', 'Trip\nmore'), 'Plans/Trip 1.md', 'a taken name gets a number');
+    assert.equal(await nf.freePath('Life.forma', '[[trip]]\nmore'), 'trip 1.md', 'nor one a note in another folder has: links by that name lead there');
     assert.equal(await nf.freePath('Life.forma', '# What / **why**: now?\nmore'), 'What why now.md');
     assert.equal(await nf.freePath('Life.forma', '\n![[cat.png]]\n- [ ] Buy milk ^a1b2c3\n'), 'Buy milk.md');
     assert.equal(await nf.freePath('Plans/Life.forma', '![[cat.png]]'), 'Plans/Untitled 1.md', 'no words: Untitled, any case counts as taken');

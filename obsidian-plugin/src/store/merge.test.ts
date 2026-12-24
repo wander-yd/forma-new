@@ -243,6 +243,32 @@ const base = life();
   }
 }
 
+// One device turned a note box into a file (EM3), the other typed in it: the words are never in the map as well as in the
+// file. What was typed is left out, and that side's whole map is kept. Bringing a file back is the same the other way.
+{
+  const words = (d: XmindDoc, text: string): void => { t(d, 'n').title = ''; t(d, 'n').notes = { plain: { content: text } }; };
+  const box = edit((d) => words(d, 'one\ntwo'));
+  const from = (b: XmindDoc, f: (n: RawTopic) => void): XmindDoc => { const d = copy(b); f(t(d, 'n')); return d; };
+  const intoFile = (n: RawTopic): void => { n.title = 'one'; delete n.notes; n.formaDoc = { file: 'one.md', view: 'note', seen: '1' }; };
+  const shown = (d: XmindDoc): unknown[] => { const n = t(d, 'n'); return [n.title, n.notes, (n.formaDoc as { file?: string } | undefined)?.file]; };
+  const file = from(box, intoFile);
+  const typed = from(box, (n) => { n.notes = { plain: { content: 'one\ntwo\nthree' } }; n.position = { x: 5, y: 5 }; });
+  for (const later of ['mine', 'theirs'] as const) {
+    let r = mergeMaps(box, file, typed, later);
+    assert.deepEqual([shown(r.doc), t(r.doc, 'n').position], [['one', undefined, 'one.md'], { x: 5, y: 5 }], 'the file has the words');
+    assert.deepEqual([r.clashes, r.keep], [[{ id: 'n', title: 'one', what: 'moved', file: 'one.md', side: 'theirs' }], ['theirs']]);
+    r = mergeMaps(box, typed, file, later);
+    assert.deepEqual([shown(r.doc), r.keep], [['one', undefined, 'one.md'], ['mine']]);
+    r = mergeMaps(box, file, from(box, (n) => { n.position = { x: 5, y: 5 }; }), later);
+    assert.deepEqual([shown(r.doc), r.clashes, r.keep], [['one', undefined, 'one.md'], [], []], 'only its place changed: no clash');
+    // Brought back here, words kept for the file there (or another file chosen): one side whole, the other in a copy.
+    const kept = from(file, (n) => { n.formaDoc = { file: 'one.md', view: 'note', seen: '1', draft: { text: 'x' } }; });
+    r = mergeMaps(file, typed, kept, later);
+    assert.deepEqual([shown(r.doc), r.keep], later === 'mine'
+      ? [['', { plain: { content: 'one\ntwo\nthree' } }, undefined], ['theirs']] : [['one', undefined, 'one.md'], ['mine']]);
+  }
+}
+
 // Tags (T1) are the `labels` list: two devices that each added a tag keep both, and "Waiting" / "waiting" is one tag.
 {
   const withLabels = (d: XmindDoc, id: string, labels: string[] | undefined): void => { if (labels) t(d, id).labels = labels; else delete t(d, id).labels; };

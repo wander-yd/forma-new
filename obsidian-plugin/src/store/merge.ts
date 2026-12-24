@@ -7,10 +7,11 @@
 // LV3), those Nodes live in the door's file now. The merge never puts them back in this map, even when the other side
 // changed them (the usual rule would keep a Node deleted on one side and changed on the other): that would hold the same
 // Node in two files. What the other side changed there is left out and that side's whole map is kept in a copy.
+// The words of a note box that one side turned into an .md (EM3) go the same way: they are in that file.
 
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
-import { DOC_KEY } from '../dockey';
+import { DOC_KEY, docOf } from '../dockey';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -21,10 +22,11 @@ export interface Clash {
   title: string;
   /**
    * What clashed: a field name, 'place' (moved on both sides), 'deleted' (deleted on one side, changed on the other),
-   * 'moved' (changed on one side, taken to a door's file on the other: the change is left out, see [file]).
+   * 'moved' (changed on one side, taken to a door's file or turned into an .md on the other: the change is left out,
+   * see [file]).
    */
   what: string;
-  /** For 'moved': the vault path of the door's file that holds the Node now. */
+  /** For 'moved': the vault path of the file that holds the Node, or its words, now. */
   file?: string;
   /** For 'moved': the side whose change was left out. */
   side?: Side;
@@ -74,6 +76,24 @@ function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, cla
   clash();
   return later === 'mine' ? mine : theirs;
 }
+
+/** The words of a Node: with a file they are its name only (fold.ts foldDoc). */
+const WORDS = ['title', 'notes'];
+
+/**
+ * A Node that shows a file on one side and has its words in the map on the other: whose words it takes ([side]), so they
+ * never end up in the map and in the file both. One that was turned into a file has them there whatever the other side
+ * typed; one brought back goes with what became of its file ([doc], pickDoc). Null: the usual way. [file]: the file the
+ * other side's change is left out for.
+ */
+function wordsFrom(b: Fields | undefined, m: Fields, t: Fields, doc: unknown): { side: Side; file?: string } | null {
+  const file = (f: Fields | undefined): string | undefined => docOf(f as RawTopic | undefined)?.file;
+  const inM = file(m), inT = file(t);
+  if ((inM === undefined) === (inT === undefined)) return null;
+  if (file(b) === undefined) return inM !== undefined ? { side: 'mine', file: inM } : { side: 'theirs', file: inT };
+  return { side: canon(doc) === canon(m[DOC_KEY]) ? 'mine' : 'theirs' };
+}
+type Fields = Record<string, unknown>;
 
 /** One Node, flat: its own fields, where it hangs, and its children's ids per list ('attached', 'detached', ...). */
 interface Flat {
@@ -217,11 +237,22 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     } else {
       const keys = new Set([...Object.keys(m!.fields), ...Object.keys(t!.fields)]);
       const out: Record<string, unknown> = {};
+      const doc = pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
+      const words = wordsFrom(b?.fields, m!.fields, t!.fields, doc);
+      if (words) {
+        const [from, side, lost] = words.side === 'mine' ? [m!, 'theirs' as const, t!] : [t!, 'mine' as const, m!];
+        for (const k of WORDS) if (from.fields[k] !== undefined) out[k] = from.fields[k];
+        if (words.file !== undefined && WORDS.some((k) => canon(lost.fields[k]) !== canon(b?.fields[k]))) {
+          left.sides.add(side);
+          clashes.push({ id, title: String(from.fields.title ?? ''), what: 'moved', file: words.file, side });
+        }
+      }
       for (const k of keys) {
+        if (words && WORDS.includes(k)) continue;
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
         const v = k === DOC_KEY
-          ? pickDoc(bl, ml, tl, later, () => note(id, k))
+          ? doc
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
           : pick(bl, ml, tl, later, () => note(id, k));

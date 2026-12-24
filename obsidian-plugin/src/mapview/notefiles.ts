@@ -155,7 +155,7 @@ export class NoteFilesFlow {
     if (!openOf(t)) { this.d.notice(`Forma: cannot find ${nameOf(file)}; its words are not here`); return; }
     const text = docText(t);
     const disk = await this.d.files.read(file);
-    if (disk !== null && !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet; try again in a moment`); return; }
+    if (disk === null ? await this.d.files.there(file) : !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet, or cannot be read now; try again in a moment`); return; }
     // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
     const files = this.holds(text, file);
     let trash = disk !== null && !files;
@@ -293,15 +293,19 @@ export class NoteFilesFlow {
     this.d.notice(`Forma: ${nameOf(original)} was changed on two devices; the other version is in ${nameOf(path)}`);
   }
 
-  /** Boxes with the files [files] became something else (docsettle.ts). */
-  left(files: readonly string[]): void {
+  /** The ones of [files] that are not known to be gone. */
+  private inVault(files: readonly string[]): string[] { return files.filter((f) => this.d.links.exists?.(f) !== false); }
+
+  /** Boxes with the files [all] became something else (docsettle.ts). */
+  left(all: readonly string[]): void {
+    const files = this.inVault(all);
     if (this.bringing || files.length === 0) return;
-    this.d.notice(`Forma: ${list([...files])} ${files.length === 1 ? 'is' : 'are'} still in the vault, but not shown here any more`);
+    this.d.notice(`Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} still in the vault, but not shown here any more`);
   }
 
-  /** What deleting the Nodes [ids] leaves, as a notice to show (null: they show no file). */
+  /** What deleting the Nodes [ids] leaves, as a notice to show (null: they show no file that is there). */
   going(ids: readonly string[]): string | null {
-    const files = ids.flatMap((id) => { const t = this.topic(id); return t ? docTopics([{ id: '', rootTopic: t } as never]).map((x) => docOf(x)!.file) : []; });
+    const files = this.inVault(ids.flatMap((id) => { const t = this.topic(id); return t ? docTopics([{ id: '', rootTopic: t } as never]).map((x) => docOf(x)!.file) : []; }));
     return files.length === 0 ? null : `Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} still in the vault; only the box is gone`;
   }
 }
