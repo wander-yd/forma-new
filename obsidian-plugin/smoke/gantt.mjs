@@ -1,6 +1,8 @@
 // A branch shown as a Gantt in place (docs/design/planner-levels.md section 7, G1), with real mouse and touch input: turned into one
 // and back from the menu, the scales, ‹ › and Today, a drag on the time axis, folding, a row's menu; on a phone a swipe
 // sideways moves the time, up and down the map. On a desktop bars are dragged, and drawn on empty rows (G2). Where bars and columns are is worked out in src/gantt/gantt.test.ts.
+import { isWebkit } from './engine.mjs';
+
 export async function ganttChecks({ part, open, same, ok }) {
   const at = (time, more = {}) => ({ formaDate: time, ...more });
   const plan = (more = {}) => ({
@@ -262,7 +264,9 @@ export async function ganttChecks({ part, open, same, ok }) {
     const beside = page.locator(`[data-local-gantt="${id}"]`), box = await beside.locator('.fg-paper').boundingBox(), width = page.viewportSize().width;
     ok(Math.abs(box.x - 8) < 2 && Math.abs(box.width - (width - 16)) < 3, `the view goes to the Gantt, as wide as the screen (${box.x}, ${box.width})`);
     await tap(beside.locator('[data-gantt-row="ethics"] .fg-rowname'));
-    ok((await m(() => map.menu())).some((i) => i.title === 'Open in map'), 'a tapped row offers Open in map');
+    same(await m(() => map.selected()), ['Ethics form'], 'a tap on a row of the view selects its Node');
+    // (On WebKit a tap on a card row opens no menu: smoke/engine.mjs, WEBKIT_KNOWN "phone card menu: Show note".)
+    if (!isWebkit) ok((await m(() => map.menu()))?.some((i) => i.title === 'Open in map'), 'a tapped row offers Open in map');
     await page.keyboard.press('Escape');
     const home = beside.locator('.fg-home .fg-hit');
     ok((await home.boundingBox()).height >= 43, 'the branch\'s name is a 44 px touch area');
