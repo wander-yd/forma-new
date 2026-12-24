@@ -1,0 +1,215 @@
+# 月历，和 Google Calendar 的约会
+
+**状态（2026-12-24）：设计，还没写代码。** 怎么接 Google Calendar 正在等 Andrew 选（第 8 节），下面先按推荐的“贴私人地址”写。写代码要等 Andrew 看过再回 go（第 9 节）。
+
+> 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（`todoist-style.md`，正在写）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
+
+![月历](google-calendar/month.png)
+
+## 1. 一句话
+
+Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务和 Google Calendar 的约会放在一起。周和天那两层也看得到约会。约会只能看，Forma 不会改你的 Google Calendar。
+
+## 2. 现在的 Month 已经有什么
+
+![现在的 Month](google-calendar/now.png)
+
+现在点进 August，看到的是**一周一列**，不是一天一格。
+
+| 想知道的 | 现在 | 加了 Calendar |
+|---|---|---|
+| 这个月有哪些任务 | 能 | 能 |
+| 哪一天有什么 | 要看卡片上的小字 `Sat 14`，或者点进那一周 | 直接在那一格 |
+| 哪几天是空的 | **看不出来** | 看得出来 |
+| 一件事从哪天到哪天 | 只写 `to 13 Aug` | 一条横条，横跨那几天 |
+| 8 月 1 日、30 日、31 日 | **不在 August 这一页**，因为一周只算在一个月里 | 都在，那几行颜色淡一点 |
+| Google Calendar 的约会 | **没有** | 有 |
+
+所以月历值得做，但是它只是同一页的第三种样子，不是新的地方。任务、路径、`+ Add cards`、拖卡片换日子都用现在的。
+
+## 3. 怎么用
+
+### Month：Calendar
+
+- 顶上 **Columns / Wheel / Calendar**。选了以后记住。年、季、周没有 Calendar 这个按钮，选了 Calendar 的框在那几层用 Columns。
+- 每一行是一周，左边写 `W1`、`W2`，点它就进那一周。点日期就进那一天。
+- **约会**是浅色底，先写时间，左边的颜色是哪一个日历。**任务**是白底，有圆圈可以打勾。整天的在最上面，再按时间排，任务在约会下面。
+- 一格放不下就写 `+ 3 more`，点它进那一天。
+- 只给了“这个月”或“这一周”的任务没有日子，放在月历上面那一行。
+- 电脑上把任务拖到一格 = 换到那一天。约会不能拖。
+
+### Week 和 Day
+
+![周](google-calendar/week.png)
+
+![天](google-calendar/day.png)
+
+- **Week**：约会在那一天那一列的最上面。
+- **Day**：约会在当天任务的上面；转盘上是一条细的彩色弧线，从几点到几点；小时清单里，名字写在它开始的那一小时。
+- **约会不会填掉你的小时。** 那一格仍然是空的，你照样写自己要做的事。小时是你自己的记录，会存进 vault，约会不能跑进去。
+- 年和季不显示约会，太多了。
+
+### 点一下约会
+
+![约会的窗口和设置](google-calendar/windows.png)
+
+打开一个小窗口：时间、地点、说明、哪一个日历。**Open Google Calendar** 去 Google 那里改。
+
+### 手机（直向）
+
+![手机](google-calendar/phone.png)
+
+- 月历里一格太小，写不下名字，所以用彩色的点，空心的点是任务。点一天，下面就列出那一天的全部。再点 `Wed 11 ›` 进那一天。
+- 每一行 44 px。点约会，小窗口从底下拉出来。
+- 不拖。换日子还是长按任务 → When。
+- Week 的清单和 Day 一样，约会在任务上面。
+
+### 第一次设置（贴私人地址）
+
+1. 在电脑的浏览器打开 Google Calendar → Settings → 选一个日历 → **Integrate calendar** → 复制 **Secret address in iCal format**。
+2. 在 Forma 的设置里贴上，按 **Add**。每个想看的日历做一次。
+3. 电脑按 **Copy for my other device**，手机的 Forma 设置里贴上，全部日历一次过去。
+
+不用登录，不会过期。学校或公司的账号，管理员可能把这条地址关掉；那样就看不到这一项。
+
+## 4. 怎么拿到约会：比较
+
+2026-12-24 查的。我没有碰你的 Google Calendar，也没有从 Google 真的读过一次（我的机器连不上它）。
+
+| | **贴私人地址**（推荐） | 登录 Google | 用现成的 Obsidian 插件 |
+|---|---|---|---|
+| 设置 | 每个日历复制一次，每台设备贴一次 | 先开一个 Google 开发者项目，再每台设备登录 | 装插件，再照它的方法设置 |
+| 会不会过期 | 不会，除非你按 Reset | 测试状态的项目[每 7 天过期](https://support.google.com/cloud/answer/15549945?authuser=7)。转成正式的按钮，10 月有[几个人说按不了](https://discuss.google.dev/t/google-auth-platform-publish-app-disabled-for-external-testing-personal-use-oauth-app/402925)，没有官方回答 | 看插件 |
+| 多快看到新约会 | Forma 每 15 分钟读一次。**Google 自己多久更新这条地址，没有写**；第 9 节 C4 会先量 | 直接问 Google，应该几分钟内 | Full Calendar Remastered 每 5 分钟 |
+| 重复的约会 | Forma 自己算 | Google 算好 | 插件算 |
+| 时区 | Forma 自己换算 | Google 给得很清楚 | 有插件[差 5 小时](https://forum.obsidian.md/t/some-google-full-calendar-events-are-5-hours-off/57342)的报告 |
+| 手机 | 一样，只要能贴字 | 麻烦：Full Calendar Remastered 自己写着手机登录[常常失败](https://obsidian-full-calendar-remastered.github.io/plugin-full-calendar/user/guides/troubleshooting/)，要先在电脑登录再同步过去。用代码登录的方法[不给日历用](https://developers.google.com/identity/protocols/oauth2/limited-input-device?authuser=6) | 看插件 |
+| 没有网 | 显示上次读到的 | 一样 | 看插件 |
+| 会不会改到 Google | 不可能，地址[只能读](https://support.google.com/calendar/answer/37648?hl=en) | 看要了什么权限 | 有些会 |
+| 漏出去会怎样 | 拿到的人看得到那一个日历，直到你按 Reset | 拿到的人看得到权限里的全部日历 | 一样 |
+
+**为什么不靠现成的插件：** 约会要和任务画在同一格里，Forma 就得读别的插件里面的资料，它一改就坏。地址或登录资料放在哪里，也由它决定：Full Calendar Remastered 有一个选项会把登录资料用明文写进 `data.json`，那个文件在 vault 里，会跟着同步。
+
+**以后想换成登录：** 只换“怎么拿到”那一块，画面不用重做（第 6 节）。
+
+## 5. 秘密放在哪里
+
+私人地址等于钥匙，谁拿到就看得到那个日历。约会本身也是私人的。
+
+| 东西 | 放哪里 | 不会去哪里 |
+|---|---|---|
+| 私人地址 | 这台设备上 Obsidian 自己存秘密的地方（`app.secretStorage`，Obsidian 1.11.4 起）。它[存在本机，按 vault 分开](https://docs.obsidian.md/plugins/guides/secret-storage)，不在 vault 文件夹里 | `.forma`、`data.json`、每天的记录、Syncthing |
+| 读到的约会 | 这台设备的 IndexedDB，和现在记住框大小的地方一样 | 同上；Obsidian 的搜索也找不到 |
+| 日历的名字、颜色、开或关 | 和约会放在一起 | 同上 |
+
+- **分享链接**：Daywheel 框在朋友那边本来就只是一个灰框（[share-link.md](share-link.md) 第 3 节）。约会也不在 `.forma` 里，所以没有东西可以漏。再加一个测试守住。
+- **Pitch**：全屏放给别人看时，Daywheel 里不画约会。
+- **复制当天的 checkpoint 文字**：不带约会。
+- **出错的提示和记录**里不写地址，只写日历的名字。设置里加过以后也不再显示整条地址。
+- 参加的人的名字和邮箱读到就丢掉，不存。
+- **Remove** 把地址和那个日历的约会一起从这台设备删掉。漏了的话，去 Google 按 **Reset**，旧地址马上没用，再贴新的。
+- **Copy for my other device** 会把钥匙放进剪贴板。按之前提醒一句：不要用聊天 app 传，用密码管理器。
+
+要老实说的：
+
+- Obsidian 没有写 `secretStorage` 有没有加密。同一台设备上的其他插件也读得到它。
+- 论坛上有人说手机上几个 vault [共用同一份](https://forum.obsidian.md/t/secretstorage-appears-to-be-shared-across-vaults-on-mobile-but-vault-scoped-on-desktop/117793.md)，还没有确定的回答。所以存的时候用 vault 自己的名字分开。
+
+## 6. 怎么做
+
+| 部分 | 放哪里 | 做什么 |
+|---|---|---|
+| 月历的一页 | `planner/levels.ts` 旁边 | 只计算：哪几周、每天有哪些任务、横条从哪里到哪里。日子只用 `core/days.ts` 数 |
+| 画月历 | `planner/levelscreen.ts` 的第三种 `look` | 每一格有 `data-col`（日子），所以拖放走现在的 `dropAt` |
+| 读 iCal | `src/calendar/ical.ts` | 只计算：一段文字进来，出去的是某几天的约会 |
+| 拿和存 | `src/calendar/source.ts`、`src/obsidian/calendar.ts` | 什么时候读、失败怎么办、存在哪里。换成登录时只换这里 |
+| 问约会 | `src/calendar/events.ts` | “这几天有哪些约会”，马上从本机回答，从不等网络。Daywheel、Today、Upcoming 都问它 |
+| 一行约会、小窗口 | `cards/` 里一份 | 三个地方共用。没有接日历时什么都不画 |
+
+- **`.forma` 的改动只有一个字**：`formaDaywheel.look` 可以是 `"calendar"`。旧版本读到会当成 Columns，不会坏。标签页的选择照旧记在设备上。约会从来不写进任何文件。
+- **月历显示的周**：碰到这个月的每一周，所以是 4 到 6 行。属于上个月或下个月的周写 `Jul W5`、`Sep W1`。“一周只属于一个月”的规则不变，任务放在 `Aug W2` 还是同一周。
+- **读 iCal 用 [ical.js](https://github.com/kewisch/ical.js)**（MPL-2.0，可以放进 MIT 的插件，要附上它的说明）。打包后多 76 KB，现在 `main.js` 是 1.7 MB。自己写重复和时区的规则容易错，不划算。
+- **什么时候读**：打开 Daywheel 时，回到 Obsidian 时，还有看着它的时候每 15 分钟。15 分钟内读过就不再读。设置里有 **Read now**。没有接日历的人，Forma 不连任何地方；README 要写明会连 `calendar.google.com`。
+- **只收** `https://calendar.google.com/calendar/ical/` 开头的地址。回来的不是日历（例如登录页），就当作失败，不盖掉上次读到的。
+- **只看一个分支的 Daywheel**（Add view）不显示约会，因为约会不属于任何分支。
+- **几点**：任务仍然只有日子，没有时间。几点做由 Daywheel 的小时记住（B5）。
+
+### 试过的
+
+用编的日历试了 ical.js 2.2.1，电脑的时区设成新加坡和芝加哥各一次：
+
+| 试什么 | 结果 |
+|---|---|
+| 纽约每星期一 09:00 | 对。纽约换夏令时以后，新加坡从 22:00 变成 21:00 |
+| 其中一次取消，一次改到星期二 | 对 |
+| 整天、连续三天 | 对，不会差一天 |
+| 写了时区的名字，但文件里没有附上那个时区的规则 | **错**：伦敦 09:00 在新加坡也显示 09:00。要自己补：用浏览器自带的时区资料换算；还是不认识的，写明 `time zone unknown` |
+| 5,000 个约会，1.4 MB，其中 200 个每周重复了很多年 | 0.7 – 1.0 秒（云端电脑）。时间几乎都花在从第一次开始数重复。手机会更慢，没量过 |
+
+所以：读完只算一次，分小段算，不挡住画面；算好的结果按月记住。
+
+## 7. 盲点检查
+
+| 风险 | 会怎样 | 怎样处理 |
+|---|---|---|
+| Google 更新私人地址很慢 | 刚加的约会很久才出现，你以为坏了 | C4 先在你的设备上量。小窗口写着 `read 5 minutes ago`。太慢就改用登录 |
+| 你以为在 Forma 能改约会 | 拖不动，觉得坏了 | 约会没有圆圈，不能拖，点开有 Open Google Calendar |
+| 地址跟着 vault 同步或分享出去 | 别人看得到你的日历 | 第 5 节；加测试：把一条假地址放进去，再查 vault 里每个文件都没有它 |
+| 离线，或地址被重设了 | 约会突然全部不见 | 留着上次的，写明 `Not reached since …`。地址没用了，就请你贴新的 |
+| 时区、夏令时 | 差几小时，或整天的约会跑到前一天 | 上面的试验全部变成测试。整天的约会只用日子，不碰时区 |
+| 约会过了半夜 | 只显示在第一天，或两天都有整条 | 月历写在开始那天；天那一层画到那一天结束，第二天接着画 |
+| ☀ / ☾ 时一天从早上 6 点开始 | 凌晨 1 点的约会，Daywheel 说是昨天，月历说是今天 | Day 跟着转盘上的小时；Month 和 Week 用真的日子 |
+| 同一件事两边都有（约会 Dr Tan，任务 Prepare for Dr Tan） | 看起来重复 | 不自动合并，猜错更糟 |
+| 两个日历里有同一个约会 | 出现两次 | 同一个编号、同一个时间，只画一次 |
+| 你拒绝了的邀请 | 可能还在地址里 | 没查到，C4 用真的地址看 |
+| 月历很挤 | 看不清 | 每格最多三行，再写 `+ 3 more`；每个日历能在设置里关 |
+| 框很小 | 七格挤在一起 | 窄的框用手机那种点 |
+| 每 15 分钟读一次让导图重画 | 卡，或打断打字 | 约会没有变就不通知；只重画 Daywheel |
+| iPhone 上框是一个普通 Node | 看不到月历 | 用 Daywheel 标签页，和现在一样 |
+| 网页版 | 浏览器不让网页读 Google 的地址 | 网页版没有约会，月历照样能用 |
+
+别的 app：Google Calendar 和 Apple Calendar 的手机月历也是点一天看下面的清单（我知道的，这次没有重新查）。Day Planner 插件也是贴 iCal 地址，电脑和手机都能用；ICS 插件能把约会给别的插件读。
+
+## 8. 你的选择
+
+1. **怎么接 Google Calendar？** 正在问（2026-12-24）：贴私人地址（推荐），还是登录 Google。
+
+我自己定的，不对就说：
+
+- 约会不会填掉 Daywheel 的小时，只画在旁边。
+- Month 打开时先是 Columns，按一次 Calendar 就记住。
+- 年和季不显示约会。
+- 第一版只有 Google Calendar。
+
+## 9. 分步
+
+每一步一个 PR，**都还没有 go**。C1、C2 不需要 Google，可以先用。
+
+| 步 | 做什么 | 看得到吗 | 模型和 effort | 合并 |
+|---|---|---|---|---|
+| C1 | 电脑：Month 的 Calendar，只有任务，能拖 | 看得到 | Sonnet 5.6 high | 合并卡（`look` 多一个值） |
+| C2 | 手机和标签页的月历：点，和下面那一天的清单 | 看得到 | Sonnet 5.6 high | 自己合并 |
+| C3 | 读 iCal：重复、例外、时区、整天。先写测试 | 不 | Opus 5.6 high | 自己合并 |
+| C4 | 设置：加、关、移除日历；存秘密；什么时候读；离线。量 Google 多久更新 | 看得到，只在设置里 | Opus 5.6 high | 合并卡（第一次存秘密） |
+| C5 | 约会画进 Month、Week、Day，小窗口，电脑和手机 | 看得到 | Sonnet 5.6 high | 自己合并 |
+
+- **C4 发版后请你做一次**：贴一个日历，在 Google Calendar 加一个约会，看 Forma 多久才数到它。电脑和手机各一次。太慢的话，先停下来问你要不要改成登录，再做 C5。
+- **C1 最该试的**：把任务拖到 8 月 30 日这种“属于下个月的周”的格子。
+- **C5 最该试的**：别的时区的重复约会，和关掉网络再打开。
+
+## 10. 这次不做
+
+- 在 Forma 加、改或删 Google 的约会；把任务送去 Google Calendar。
+- 把约会变成 Node，或一按就放进小时。
+- Outlook、iCloud 的日历（同一种地址，以后要的话不难）。
+- 约会的提醒。
+
+## 11. 还没确定的
+
+- 私人地址多久更新一次。网上写的 8 到 24 小时，说的是 Google **读别人的**日历，不是别人读 Google 的，不能拿来用。
+- 真的地址里有没有拒绝了的邀请，文件有多大。
+- 手机算一个大日历要多久。
+
+## 来源
+
+[Google：私人地址](https://support.google.com/calendar/answer/37648?hl=en) · [Google：测试状态和 7 天](https://support.google.com/cloud/answer/15549945?authuser=7) · [Google 论坛：正式的按钮按不了](https://discuss.google.dev/t/google-auth-platform-publish-app-disabled-for-external-testing-personal-use-oauth-app/402925) · [Google：用代码登录能用的权限](https://developers.google.com/identity/protocols/oauth2/limited-input-device?authuser=6) · [Obsidian：存秘密](https://docs.obsidian.md/plugins/guides/secret-storage)、[API](https://docs.obsidian.md/Reference/TypeScript+API/SecretStorage) · [论坛：手机上几个 vault 共用](https://forum.obsidian.md/t/secretstorage-appears-to-be-shared-across-vaults-on-mobile-but-vault-scoped-on-desktop/117793.md) · [Full Calendar Remastered](https://obsidian-full-calendar-remastered.github.io/plugin-full-calendar/user/calendars/gcal/)、[它的疑难排解](https://obsidian-full-calendar-remastered.github.io/plugin-full-calendar/user/guides/troubleshooting/) · [Day Planner](https://community.obsidian.md/plugins/obsidian-day-planner) · [ICS 插件](https://www.github.com/cloud-atlas-ai/obsidian-ics) · [差 5 小时](https://forum.obsidian.md/t/some-google-full-calendar-events-are-5-hours-off/57342) · [ical.js](https://github.com/kewisch/ical.js)。Google 的 7 天规则对“个人模式”的项目写了例外，但没有查到怎样开。
