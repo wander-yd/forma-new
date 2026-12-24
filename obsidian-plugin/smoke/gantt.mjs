@@ -263,14 +263,27 @@ export async function ganttChecks({ part, open, same, ok }) {
     const id = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find((t) => t.formaView).id;
     const beside = page.locator(`[data-local-gantt="${id}"]`), box = await beside.locator('.fg-paper').boundingBox(), width = page.viewportSize().width;
     ok(Math.abs(box.x - 8) < 2 && Math.abs(box.width - (width - 16)) < 3, `the view goes to the Gantt, as wide as the screen (${box.x}, ${box.width})`);
-    await tap(beside.locator('[data-gantt-row="ethics"] .fg-rowname'));
+    // TEMPORARY diagnostics for the WebKit failure; removed before merge.
+    const diag = async (what, target) => {
+      const b = await target.boundingBox(), x = b.x + Math.min(20, b.width / 2), y = b.y + b.height / 2;
+      const at = await page.evaluate(([x, y]) => {
+        window.__ev = [];
+        const say = (e) => window.__ev.push([e.type, e.target?.getAttribute?.('class') ?? e.target?.tagName, e.pointerType ?? '', e.button ?? '', e.defaultPrevented, Math.round(e.clientX ?? e.changedTouches?.[0]?.clientX ?? -1), Math.round(e.clientY ?? e.changedTouches?.[0]?.clientY ?? -1)]);
+        if (!window.__heard) { window.__heard = true; for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'pointercancel', 'click']) window.addEventListener(t, say, true); }
+        return document.elementsFromPoint(x, y).slice(0, 4).map((e) => `${e.tagName}.${e.getAttribute('class')}`);
+      }, [x, y]);
+      console.log('DIAG', what, JSON.stringify({ b, x, y, at, sel: await m(() => map.selected()), menu: (await m(() => map.menu()))?.map((i) => i.title ?? i) ?? null, vp: await m(() => map.viewport()) }));
+      await tap(target);
+      console.log('DIAG', what, 'after', JSON.stringify({ ev: await page.evaluate(() => window.__ev), sel: await m(() => map.selected()) }));
+    };
+    await diag('row', beside.locator('[data-gantt-row="ethics"] .fg-rowname'));
     same(await m(() => map.selected()), ['Ethics form'], 'a tap on a row of the view selects its Node');
     // (On WebKit a tap on a card row opens no menu: smoke/engine.mjs, WEBKIT_KNOWN "phone card menu: Show note".)
     if (!isWebkit) ok((await m(() => map.menu()))?.some((i) => i.title === 'Open in map'), 'a tapped row offers Open in map');
     await page.keyboard.press('Escape');
     const home = beside.locator('.fg-home .fg-hit');
     ok((await home.boundingBox()).height >= 43, 'the branch\'s name is a 44 px touch area');
-    await tap(home);
+    await diag('home', home);
     same(await m(() => map.selected()), ['Thesis'], 'and goes to the branch');
     await m(([box]) => { map.selectIds([box]); map.clickButton('⋮'); }, [id]);
     same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view'], '⋮ on the box');
