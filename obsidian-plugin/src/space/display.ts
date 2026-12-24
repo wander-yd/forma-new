@@ -7,7 +7,7 @@
 import type { RawTopic } from '../xmind';
 import type { HungOf, Status } from '../board/model';
 import type { Priority } from '../board/priority';
-import { type HideResult, type LookFilter, type LookOptions, NO_LOOK, hideView, lookOn } from './hide';
+import { type HideResult, type LookFilter, type LookOptions, NO_LOOK, hideView, hidesNodes, lookOn } from './hide';
 
 /** The key the Display options are kept under in the tab's state. */
 export const LOOK_KEY = 'formaDisplay';
@@ -33,12 +33,12 @@ export function readLook(state: unknown): LookOptions {
   if (statuses) filter.statuses = statuses;
   if (priorities) filter.priorities = priorities;
   if (tags) filter.tags = tags;
-  return { hideDone: r.hideDone === true, filter };
+  return { hideDone: r.hideDone === true, filter, ...(r.hideTimes === true ? { hideTimes: true as const } : {}) };
 }
 
 /** What a tab saves for [o]: null when nothing is on (the tab's state then has no key at all). */
 export function lookState(o: LookOptions): Record<string, unknown> | null {
-  return lookOn(o) ? { hideDone: o.hideDone, filter: o.filter } : null;
+  return lookOn(o) ? { hideDone: o.hideDone, filter: o.filter, ...(o.hideTimes ? { hideTimes: true } : {}) } : null;
 }
 
 const same = (a: LookOptions, b: LookOptions): boolean => JSON.stringify(lookState(a)) === JSON.stringify(lookState(b));
@@ -55,8 +55,8 @@ export class SpaceDisplay {
   /** The options on now. */
   get options(): LookOptions { return this.now; }
 
-  /** Is anything on (Hide Done or a filter)? */
-  get on(): boolean { return lookOn(this.now); }
+  /** Are Nodes hidden (Hide Done or a filter)? */
+  get on(): boolean { return hidesNodes(this.now); }
 
   /** What the last layout hid, or null. */
   get result(): HideResult | null { return this.last; }
@@ -112,7 +112,7 @@ export class SpaceDisplay {
    * use the last layout again (I4); a click that moves the selection off a Done Node lays out again, and it hides (rule 8).
    */
   key(selected: readonly string[]): string {
-    if (!this.on) return '';
+    if (!this.on) return this.now.hideTimes ? 'no time labels' : '';
     const l = this.last;
     const leaning = l ? selected.filter((id) => l.forced.has(id) || l.hidden.has(id)) : [...selected];
     return JSON.stringify([lookState(this.now), [...this.revealed], [...this.opened], leaning]);

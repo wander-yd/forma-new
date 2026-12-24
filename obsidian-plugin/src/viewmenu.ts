@@ -17,7 +17,10 @@ import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
 import { readMarkdown } from './note/markdown';
-import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, lineLinkItem } from './menuitems';
+import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem } from './menuitems';
+import { type WhenChoice, sameWhen, whenChoices, whenOf } from './when';
+import { takesWhen } from './whenmarks';
+import { dayOf } from './core/days';
 
 /** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
 export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
@@ -68,6 +71,26 @@ export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
     sub.push('-', { title: 'Auto', checked: ts.every((t) => (isLeafTask(t) && !isLeafDoor(t)) || manualOf(t) === null), cmd: { do: 'auto' } });
   }
   return { ...STATUS_HEAD, sub };
+}
+
+/**
+ * When ▸ Today … This quarter, Pick…, No time, for the selected topics [ids] that take a time (whenmarks.ts takesWhen);
+ * null when none does. A choice is ticked when every one of them has that time; [today] is shown beside it.
+ */
+export function whenMenu(root: RawTopic, ids: string[], today: string = dayOf()): MenuEntry | null {
+  const ts = takers(root, ids, takesWhen);
+  if (ts.length === 0) return null;
+  const item = (c: WhenChoice): MenuEntry => ({ title: c.title, checked: ts.every((t) => sameWhen(whenOf(t), c.when)), hint: c.hint, cmd: { do: 'when', when: c.when } });
+  return {
+    ...WHEN_HEAD,
+    sub: [
+      // (The year is a choice of the phone's sheet and of Pick….)
+      ...whenChoices(today).filter((c) => c.key !== 'year').map(item),
+      '-',
+      { title: 'Pick…', cmd: { do: 'when-pick' } },
+      { title: 'No time', checked: ts.every((t) => whenOf(t) === null), cmd: { do: 'when', when: null } },
+    ],
+  };
 }
 
 /** "Show numbers" on the parent of a numbered list (note/numbers.ts): for one Node at a time. */

@@ -6,7 +6,7 @@
 // The gestures (space/gestures.ts) say when a press is on a border and feed this the pointer; the rules of a resize
 // drag (the tap threshold, the one end) are the shared ones of ui/resize-drag.ts. A width drag never moves the map.
 
-import { Box, NOTE } from '../layout';
+import { Box, NOTE, whenRoom } from '../layout';
 import { setWidth } from '../edit';
 import { resizeEdgeAt, resizedWidth } from '../drag';
 import { resizeGesture, ResizeGesture } from '../ui/resize-drag';
@@ -65,7 +65,7 @@ export class WidthDrag {
     if (!t) return;
     host.finishEditing?.(true);
     const f = font(box.depth);
-    const min = box.noteLines ? NOTE.minW : 2 * f.padX + f.size + (box.num?.w ?? 0); // Xmind: the text's minimum width plus paddings; here about one letter.
+    const min = box.noteLines ? NOTE.minW : 2 * f.padX + f.size + (box.num?.w ?? 0) + whenRoom(box); // Xmind: the text's minimum width plus paddings; here about one letter.
     const drag = resizeGesture(at, {
       zoom: this.view.scale(), threshold: 2, along: (dx) => dx, // a tap cancels (Xmind)
       move: ({ dx }) => {

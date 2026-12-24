@@ -176,7 +176,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     await card('contact').click({ button: 'right' });
     same(await m(() => map.selected()), ['Contact Dr J'], 'a right click selects the card');
     const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
-    same(titles, ['Copy link', 'Move to…', '---', 'Reference', 'Make lane', '---', 'More'], 'the card menu uses the shared items, what has a key under More');
+    same(titles, ['Copy link', 'Move to…', '---', 'When', 'Reference', 'Make lane', '---', 'More'], 'the card menu uses the shared items, what has a key under More');
     await m(() => map.pick(['Status', 'Done']));
     same(await cards('project', 'direct', 'done'), ['contact', (await topic('project')).children.attached[3].id], 'the menu changes the column, in map order');
     await card('contact').click({ button: 'right' });

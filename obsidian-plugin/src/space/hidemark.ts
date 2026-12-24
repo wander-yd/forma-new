@@ -5,7 +5,8 @@
 // space/render.ts draws the mark and mapview/hiddenhint.ts the hint.
 
 import type { Box } from '../layout';
-import { type LookOptions, lookCount, lookOn } from './hide';
+import { type LookOptions, lookOn } from './hide';
+import { filtering } from '../search/match';
 
 /** One rectangle of the world. */
 export interface MarkRect { x: number; y: number; w: number; h: number }
@@ -58,5 +59,5 @@ export function hiddenMarkAt(boxes: readonly Box[], x: number, y: number, scale:
 /** The corner hint's words for [n] Nodes hidden: "6 Done hidden" when only Hide Done is on, else "6 hidden"; '' when none. */
 export function hintText(o: LookOptions, n: number): string {
   if (n <= 0 || !lookOn(o)) return '';
-  return o.hideDone && lookCount(o) === 1 ? `${n} Done hidden` : `${n} hidden`;
+  return o.hideDone && !filtering(o.filter) ? `${n} Done hidden` : `${n} hidden`;
 }

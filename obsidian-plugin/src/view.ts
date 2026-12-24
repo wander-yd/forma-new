@@ -209,6 +209,7 @@ export class XmindView extends FileView {
   showSprint(id?: string): void { this.screen.showSprint(id); }
   moveTo(): void { this.screen.filing.moveTo(); }
   openTags(): void { this.screen.filing.openTags(); }
+  openWhen(): void { this.screen.filing.openWhen(); }
   searchSpace(): void { this.screen.places.search(); }
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }
   goToPlace(id: string): void { this.screen.places.goTo(id); }

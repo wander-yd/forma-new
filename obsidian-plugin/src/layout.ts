@@ -114,11 +114,15 @@ export interface Box {
   page?: { created: string; textH: number };
   /** The number of a numbered list (note/numbers.ts), drawn before the title; [w] is the room it takes, part of the box. */
   num?: TitleNumber;
+  /** The label of the Node's time (A2), at the end of its title's first line before the marks; [w] is its width (space/whenmark.ts). */
+  when?: TimeLabel;
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
 }
 
 export interface TitleNumber { text: string; w: number }
+
+export interface TimeLabel { text: string; late: boolean; w: number }
 
 /** Where the words of a title start in box [b]: after its padding and its number. */
 export const textLeft = (b: Pick<Box, 'x' | 'num'>, padX: number): number => b.x + padX + (b.num?.w ?? 0);
@@ -137,6 +141,29 @@ export function withNumbers(measure: Measure, labels: ReadonlyMap<string, string
     // (A Node drawn as a note grows past its set width for a wider picture.)
     const w = m.rich?.asNote ? Math.max(customWidth ?? 0, m.w + room) : customWidth ?? m.w + room;
     return { ...m, w, num: { text: label, w: room } };
+  };
+}
+
+/** The label of a Node's time: a small pill [h] px high, its words at [size] px with [padX] on each side, [gap] px after the title. */
+export const WHEN_MARK = { h: 16, size: 11, padX: 6, gap: 6 };
+
+/** The room box [b]'s time label takes from the width of its words. */
+export const whenRoom = (b: Pick<Box, 'when'>): number => (b.when ? b.when.w + WHEN_MARK.gap : 0);
+
+/**
+ * [measure] with room for the time labels of [marks] (by Node id), as [withNumbers] does for numbers: the words of a
+ * Node with a set width wrap that much earlier. [widthOf]: the pill's width for its words. A table title shows none.
+ */
+export function withTimes(measure: Measure, marks: ReadonlyMap<string, { text: string; late: boolean }>, widthOf: (text: string) => number): Measure {
+  return (text, depth, customWidth, id, check, asNote) => {
+    const mark = id === undefined ? undefined : marks.get(id);
+    if (!mark) return measure(text, depth, customWidth, id, check, asNote);
+    const w = widthOf(mark.text), room = w + WHEN_MARK.gap;
+    const m = measure(text, depth, customWidth === undefined ? undefined : Math.max(1, customWidth - room), id, check, asNote);
+    if (m.tableTitle) return measure(text, depth, customWidth, id, check, asNote);
+    // (A Node drawn as a note grows past its set width for a wider picture.)
+    const wide = m.rich?.asNote ? Math.max(customWidth ?? 0, m.w + room) : customWidth ?? m.w + room;
+    return { ...m, w: wide, when: { text: mark.text, late: mark.late, w } };
   };
 }
 
@@ -204,6 +231,8 @@ export type Measure = (text: string, depth: number, customWidth?: number, id?: s
   doorMark?: true;
   /** The number of a numbered list is in [w] (withNumbers). */
   num?: TitleNumber;
+  /** The label of the Node's time is in [w] (withTimes). */
+  when?: TimeLabel;
 };
 
 /**
@@ -311,6 +340,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
     if (sized.num) box.num = sized.num;
+    if (sized.when) box.when = sized.when;
     if (cw !== undefined) box.customWidth = cw;
     const first = boxes.length;
     boxes.push(box);

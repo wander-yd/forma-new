@@ -230,6 +230,7 @@ await part('desktop', async () => {
   // what has a key.
   const LEVELS = ['Fold to level', ['Level 1', 'Level 2', 'Level 3']];
   const PRIORITY = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']];
+  const WHEN = ['When', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month', 'This quarter', '---', 'Pick…', 'No time']];
   const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
   const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
   same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban']], '---',
@@ -238,19 +239,19 @@ await part('desktop', async () => {
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', 'Reference', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', WHEN, 'Reference', '---',
     ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
-  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
-  same(Object.fromEntries(rows(await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
+  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac). (When's rows say their days there instead.)
+  same(Object.fromEntries(rows((await m(() => map.menu())).filter((i) => i.title !== 'When')).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', 'Reference', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', WHEN, 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
@@ -652,7 +653,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -952,6 +953,57 @@ await part('move to (phone)', async () => {
   same((await m(() => map.suggest('')))?.rows[0], 'BCentral › B', 'move to: the branch used last is listed first');
   await m(() => map.choose('', 0)); await settle();
   same(await m(() => map.tree()), 'Central(A(A1,A2),B(Shopping))', 'move to: a floating note joins the branch');
+  await page.close();
+});
+
+// ================================================================ when (planner A2)
+// Right-click › When gives a Node a time, its label is drawn; Pick… opens a window whose buttons take a real click.
+const timeOf = async (m, title) => {
+  const all = JSON.parse(await m(() => map.saved())).flatMap(function walk(x) {
+    return [x, ...[...(x.rootTopic ? [x.rootTopic] : []), ...(x.children?.attached ?? []), ...(x.children?.detached ?? [])].flatMap(walk)];
+  });
+  return all.find((x) => x.title === title)?.formaDate ?? null;
+};
+await part('when menu (desktop)', async () => {
+  const { page, m, at } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const menuOn = async (title) => {
+    const p = await at(title);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+  };
+  await menuOn('A1');
+  await m((p) => map.pick(p), ['When', 'This week']); await settle();
+  ok(/^\d{4}-W\d\d$/.test((await timeOf(m, 'A1'))?.in ?? ''), 'when: This week is saved on the Node');
+  ok((await page.locator('[data-forma="when"]').count()) === 1, 'when: the Node wears its time label');
+  await menuOn('A1');
+  await m((p) => map.pick(p), ['When', 'Pick…']); await settle();
+  // Down from the month to its second week, then its first day.
+  const press = async (selector) => { await page.locator(selector).first().click(); await settle(); };
+  ok((await page.locator('.fn-when-pick').count()) === 1, 'when: Pick… opens the window');
+  await press('.fn-when-pick .fn-when-cells .fn-when-cell');
+  await press('.fn-when-pick .fn-when-cells .fn-when-cell');
+  ok((await page.locator('.fn-when-pick').count()) === 0, 'when: a day closes the window');
+  ok(/^\d{4}-\d\d-\d\d$/.test((await timeOf(m, 'A1'))?.start ?? ''), 'when: the day picked is saved');
+  await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
+  ok(!!(await timeOf(m, 'A1'))?.in, 'when: one undo brings the week back');
+  await page.close();
+});
+
+await part('when sheet (phone)', async () => {
+  const { page, m, at } = await open(true);
+  const settle = () => page.waitForTimeout(450);
+  const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+  await tap(await at('A1'));
+  await m((l) => map.clickButton(l), '⋮'); await settle();
+  await m((p) => map.pick(p), ['When…']); await settle();
+  const week = page.locator('.fn-whensheet [data-when="week"]');
+  ok((await week.count()) === 1, 'when: ⋮ › When… opens the sheet');
+  const b = await week.boundingBox();
+  ok(b.height >= 44, 'when: a choice is at least 44 px high');
+  await tap({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  ok(!!(await timeOf(m, 'A1'))?.in, 'when: a tap on This week saves it');
+  ok((await page.locator('.fn-whensheet').count()) === 0, 'when: the sheet closes');
   await page.close();
 });
 

@@ -20,6 +20,9 @@ import { areasOf } from '../areas';
 import { isPage } from '../page';
 import { isCentre } from '../centre';
 
+/** What a box reads of a Node above a card: its words, and its time (a card's time label turns red outside it). */
+const worded = (a: RawTopic): unknown => (a.formaDate === undefined ? a.title ?? '' : [a.title ?? '', a.formaDate]);
+
 /**
  * For each of [ids] (Sprint ids), what a box of that Sprint reads from [sheet], as text: equal texts mean the box draws
  * the same. Read in one walk of the map, in the order the box lists its cards, so the walk is paid once for all boxes.
@@ -41,7 +44,7 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
       const mine = at(pin);
       if (mine) {
         // A Node, all that is under it, where it is, and the words above it.
-        mine.push(JSON.stringify([area, above[0]?.id ?? null, above.map((a) => a.title ?? ''), above.length === 0 && floating, t]));
+        mine.push(JSON.stringify([area, above[0]?.id ?? null, above.map(worded), above.length === 0 && floating, t]));
       }
       if (parts.has(pin) && !open.has(pin)) inner = new Set(open).add(pin);
     }
@@ -51,7 +54,7 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
       for (const line of lines) {
         const sprint = line.task?.sprint;
         const mine = typeof sprint === 'string' && sprint !== pin ? at(sprint) : undefined;
-        if (mine) mine.push(JSON.stringify([area, above[0]?.id ?? null, above.map((a) => a.title ?? ''), t.title ?? '', line]));
+        if (mine) mine.push(JSON.stringify([area, above[0]?.id ?? null, above.map(worded), t.title ?? '', line]));
       }
     }
     above.push(t);

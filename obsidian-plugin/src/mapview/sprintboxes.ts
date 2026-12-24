@@ -26,6 +26,9 @@ import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { progressText } from '../cards/badges';
+import { type TimeMark, timeMarks } from '../whenmarks';
+import { type When, whenLabel } from '../when';
+import { dayOf } from '../core/days';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
 import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
@@ -51,7 +54,7 @@ import { sprintReads } from '../sprint/reads';
 import { type Joined, joinDoors } from '../joined';
 import type { DoorSheets } from '../doorsheets';
 import type { DoorWrites } from '../doorwrite';
-import { autoOn, pinOn, priorityOn, statusOn, tagOn } from '../cardedits';
+import { autoOn, pinOn, priorityOn, statusOn, tagOn, whenOn } from '../cardedits';
 import { doorsIn, fileLabel } from '../door';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
@@ -107,6 +110,8 @@ export interface SprintBoxEffects extends CardEditorEffects {
   openIn(path: string, id: string): void;
   /** The tag box for Nodes [ids] read in [root] (now); [toggle] gives a tag to all of them or takes it from all. */
   tagBox(root: () => RawTopic | null, ids: string[], toggle: (name: string, on: boolean) => void): void;
+  /** The Pick window for the time of Nodes [ids] (planner A2); [apply] writes what was picked (null: No time). */
+  whenPick(root: () => RawTopic | null, ids: string[], apply: (when: When | null) => void): void;
   /** Puts [text] on the clipboard. */
   copy(text: string): void;
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
@@ -243,6 +248,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** What the last layout built and measured for each box, used again while what it is drawn from is the same (Q4). */
   private readonly built = new BuiltCache<BuiltBox>();
   /** While a Node is typed in (set by each prepare): that Node, its saved words, and the boxes keyed on the file as saved. */
+  // The time labels of the file's Nodes, found once for a layout.
+  private times: Map<string, TimeMark> | null = null;
   private savedFor: { typed: RawTopic; saved: Readonly<Record<string, unknown>>; ids: Set<string> } | null = null;
   /** What the box being built draws. */
   private trace: Drawn | null = null;
@@ -452,6 +459,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       expanded: this.subOpen,
       foldedCards: box.info.foldedCards,
       allShown: this.subAll,
+      time: (id) => (this.times ??= timeMarks(sheet.rootTopic, dayOf())).get(id),
       hooks: {
         tick: (id, status) => this.setStatus([id], tickedStatus(status)),
         // The "N done" line of a list: open or closed, kept in the file like the board's.
@@ -525,12 +533,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       case 'status': this.write(ids, (sh) => statusOn(sh.rootTopic, ids, c.status, day), `${named} → ${STATUS_TITLES[c.status]}`); return true;
       case 'auto': this.write(ids, (sh) => autoOn(sh.rootTopic, ids), `${named} → Auto`); return true;
       case 'priority': this.write(ids, (sh) => priorityOn(sh.rootTopic, ids, c.priority), `${named} → ${c.priority ? `Priority ${c.priority}` : 'No priority'}`); return true;
+      case 'when': this.write(ids, (sh) => whenOn(sh.rootTopic, ids, c.when), `${named} → ${c.when ? whenLabel(c.when, day) : 'No time'}`); return true;
       case 'sprint-pin': this.write(ids, (sh) => pinOn(sh, ids, c.sprint), `${named} ${c.sprint ? 'added to the Sprint' : 'taken off the Sprint'}`); return true;
       // The tag box is this command's only (the map's view has none): it tags every selected Node, here and behind doors.
       case 'tags': {
         const all = [...selected];
         const name = this.named(all);
         this.fx.tagBox(() => this.readNow()?.rootTopic ?? null, all, (tag, on) => this.write(all, (sh) => tagOn(sh.rootTopic, all, tag, on), `${name} ${on ? 'tagged' : 'untagged'} ${tag}`));
+        return true;
+      }
+      // As the tag box: the picker is this command's only, and what it picks goes to every selected Node, here and behind doors.
+      case 'when-pick': {
+        const all = [...selected];
+        const name = this.named(all);
+        this.fx.whenPick(() => this.readNow()?.rootTopic ?? null, all, (when) => this.write(all, (sh) => whenOn(sh.rootTopic, all, when), `${name} → ${when ? whenLabel(when, today()) : 'No time'}`));
         return true;
       }
       default: return false;
@@ -1369,6 +1385,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       this.kept.clear();
     }
     this.savedFor = null; // (prepare sets it again)
+    this.times = null;
     const ready = this.busy() ? null : this.prepare(sheet, open);
     // Without ready keys (something going on in a box) each box asks what it reads: one walk of the map for all of them.
     let reading: Map<string, string> | null = null;

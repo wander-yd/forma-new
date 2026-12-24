@@ -25,6 +25,8 @@ import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
 import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
+import { type TimeMark, timeMarks } from '../whenmarks';
+import { dayOf } from '../core/days';
 import { baseName } from '../attach/embed';
 import { type Pictures, type PicturesOf, shownKey } from '../attach/shown';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
@@ -207,6 +209,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private readonly built = new BuiltCache<BuiltBoard>();
   // The Sprint pins of the file, found once for a layout (the boards that are built need them; one that is reused does not).
   private pins: Map<string, string> | null = null;
+  // The time labels of the map's Nodes, found once for a layout too.
+  private times: Map<string, TimeMark> | null = null;
   // This file's joined read as the last layout found it (LV4e part 2): the boards with a door whose file is joined are
   // drawn from it, and a change to a Node behind a door is written to that Node's file. Null when none is joined.
   private join: Joined | null = null;
@@ -327,12 +331,16 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.sampled !== null) return this.sampled;
     const id = SAMPLE_ID;
     // The sample has no Sprint pins, whatever file is open (or none yet): its look is the device's only.
-    const pins = this.pins;
+    const pins = this.pins, times = this.times;
     this.pins = new Map();
+    this.times = new Map();
     let m: { size: { w: number; h: number } };
     try {
       [m] = this.kept.measureAll([sampleBoard()], (t) => this.build({ frame: t, source: t }, []), false, false);
-    } finally { this.pins = pins; }
+    } finally {
+      this.pins = pins;
+      this.times = times;
+    }
     this.preferences.delete(id);
     this.phones.delete(id);
     this.shown.forget(id);
@@ -645,6 +653,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const open = root ? openFrames(root, this.hidden, this.viewOf) : new Map<string, string>();
     this.active = open;
     this.pins = null;
+    this.times = null;
     // The joined read (a copy of the whole map) only when an open board holds a door.
     const doors = !!root && [...open.values()].some((id) => { const t = findTopic(root, id); return !!t && holdsDoor(t); });
     this.join = doors ? this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null : null;
@@ -827,13 +836,23 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const json = JSON.stringify([desktop, source, state, sheet ? sprintsOf(sheet) : null, through, ...(frame === source ? [] : [displayOf(frame)])]);
     // A file that comes, goes or loads later changes what its card shows: the board is built again then.
     const pictures: string[] = [];
+    // The time labels as drawn: their words change with the day's year, and red with the time of a Node above the board.
+    const times: string[] = [];
     const walk = (t: RawTopic): void => {
       const picture = childPicture(t);
       if (picture) pictures.push(shownKey([picture], this.picturesFor(t)));
+      const time = this.timeOf(t.id);
+      if (time) times.push(`${t.id}:${time.late ? '!' : ''}${time.text}`);
       for (const c of attached(t)) walk(c);
     };
     walk(drawn);
-    return [json, pictures.join('|')];
+    return [json, pictures.join('|'), times.join('|')];
+  }
+
+  private timeOf(id: string): TimeMark | undefined {
+    const sheet = this.join?.sheet ?? this.host.doc?.sheets[0];
+    if (!sheet) return undefined;
+    return (this.times ??= timeMarks(sheet.rootTopic, dayOf())).get(id);
   }
 
   /** The pictures as card [t] sees them: from the file it lives in (behind a door that is another one). */
@@ -860,6 +879,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       tick: nodeId => this.tick(nodeId, id),
       restore: () => this.restore(source.id),
       pinned: nodeId => pins.has(nodeId),
+      time: nodeId => this.timeOf(nodeId),
       pictures: t => this.picturesFor(t),
       card: (el, t) => {
         this.shown.add(t.id, id);
@@ -883,6 +903,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       },
       redraw: () => this.fx.redraw(),
       pictures: t => this.picturesFor(t),
+      time: nodeId => this.timeOf(nodeId),
     });
     root.addEventListener('click', e => {
       const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
