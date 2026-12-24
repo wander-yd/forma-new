@@ -75,7 +75,9 @@ export class XmindView extends FileView {
         if ('clientX' in at) m.showAtMouseEvent(at);
         else m.showAtPosition(at);
       },
-      daywheel: daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, isMobile: false, inMap: true })),
+      // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
+      // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.
+      daywheel: Platform.isIosApp ? undefined : daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, isMobile: false, inMap: true })),
       // Bottom offset clearing Obsidian mobile's nav bar (about 100px, no CSS variable).
       liftBottom: Platform.isMobile ? '100px' : '16px',
       // Obsidian also ends both when the view closes (registerEvent); offref twice is harmless.

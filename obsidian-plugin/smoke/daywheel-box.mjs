@@ -215,7 +215,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     ok(!(await rightClick(page, m, 900, 600)).includes('Daywheel here'), 'and offers none');
   });
 
-  await scenario('pan, tap, scroll and type', async ({ page, m, box, row, days, hour }) => {
+  await scenario('pan, tap, scroll and type', async ({ page, m, box, row, days, hour, file }) => {
     // Obsidian's keyboard events, as on a real phone (Capacitor), fired by hand.
     await m(() => {
       const heard = {};
@@ -224,6 +224,11 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     });
     await m(() => { const id = map.addDaywheel(0, 200); map.resizeDaywheel(id, 360, 640); map.look(-15, 130, 1); });
     await settle(page);
+    if (isWebkit) { // an iPhone: WebKit would draw the inside of the box in the wrong place, so there is no box (view.ts)
+      same([await box().count(), await m(() => map.rect('Daywheel').right > map.rect('Daywheel').left)], [0, true], 'on an iPhone the box is a plain Node');
+      same((await file()).formaDaywheel, { width: 360, height: 640 }, 'and keeps what the file says of it');
+      return;
+    }
     const view = () => m(() => map.viewport());
     // A tap on the wheel picks the hour in the list; no tool, no text box.
     const five = await hour(5);
@@ -232,21 +237,11 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.pl-list .is-sel').evaluateAll((r) => r.map((x) => x.dataset.slot)), ['5'], 'a tap on an hour of the wheel shows it in the list');
     // Typing in the list.
     await row('h5').scrollIntoViewIfNeeded();
-    const under = await m(() => {
-      const say = (el) => el && `${el.localName}.${el.getAttribute('class') ?? ''}`;
-      return ['.pl-date', '.pl-today-title', '.pl-list', '.pl-list-row.has-now', 'input[data-key="h5"]', 'input[data-key="h4"]', 'input[data-key="q3"]'].map((s) => {
-        const el = document.querySelector('.fdw ' + s), r = el?.getBoundingClientRect();
-        return r && [s, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), say(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))].join(' ');
-      });
-    });
-    const hit = await row('h5').evaluate((i) => { const r = i.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at === i; });
-    ok(hit, `the row is where the page says it is: ${JSON.stringify(under)}`);
     await row('h5').tap();
     await page.keyboard.type('Walk');
     await page.keyboard.press('Enter');
     await settle(page);
     ok((await days()).includes('Walk'), 'typed on the phone, saved');
-    if (isWebkit) return; // (its touches cannot be moved from here)
     const cdp = await page.context().newCDPSession(page);
     const swipe = async (from, dy) => {
       const send = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === null ? [] : [{ x: from.x, y, id: 1 }] });

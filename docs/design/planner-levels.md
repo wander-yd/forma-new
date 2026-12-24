@@ -176,7 +176,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - **框的规则：`planner/box.ts`**（只计算：大小、`look`、放一个新的）；**框本身：`mapview/daywheelbox.ts`**（`SpaceObject`，`floating`）。里面的 Daywheel 就是 `planner/app.ts` 那一个，由 `ScreenShell.daywheel` 传进来（`obsidian/daywheel.ts` 的 `Daywheels` 做出标签页和框）；没有传的 App（网页版）里，框就是一个普通的 Node。
 - **B2：** 层级页面画在框的 `fdw-view` 里，天这一层留着现在的 `DaywheelApp`。`DaywheelScreen` 上加“给我看哪一天”。看哪一层记在这台设备上，不存进文件。**B3w：** 切换按钮写 `look`（字段和读法已经有了）。**B3：** 框还没有 `dropAt` / `dropIn`，Node 放在上面现在只是放在上面。**Add view V5**（一个分支旁边的 Daywheel）：用同一个 `make`，不要再写一份。
 - **键盘归谁：** 最后按过、或者正在打字的地方在框里，键盘就是框的（Ctrl+Z 撤销当天，不动导图）；按框外面或 Esc 就还给导图。`SpaceObject.hasKeys`、`typedAt`（手机键盘不要盖住正在打的那一行）、`placed`（框的元素换了位置之后，把清单滚到原处）是新加的，别的框也能用。
-- **手机：** 没有选画笔时，手指按在转盘上是移动导图（不然整个屏幕都是转盘，就移不动了），点一下照样选那个小时；清单自己滚动。
+- **手机：** 没有选画笔时，手指按在转盘上是移动导图（不然整个屏幕都是转盘，就移不动了），点一下照样选那个小时；清单自己滚动。iPhone / iPad 上框只显示成一个叫 Daywheel 的 Node（Safari 的内核会把框里的东西画错地方），用标签页。
 
 **和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box”。
 
