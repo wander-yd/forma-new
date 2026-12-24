@@ -79,6 +79,10 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
   const none = filer === 'mine' ? mergeMaps(null, doc(F.sheet), doc(B), later) : mergeMaps(null, doc(B), doc(F.sheet), later);
   assert.deepEqual([ids(none.doc.sheets[0]).length, !!docOf(at(none.doc.sheets[0], 'b')), none.keep], [later === filer ? 3 : 8, later === filer, [later === 'mine' ? 'theirs' : 'mine']]);
 
+  // Renamed on one, a card marked on the other: both.
+  r = merge(F.sheet, edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); at(s, 'b').title = 'Board'; foldSheets([s]); }), edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); at(s, 'c1').markers = [{ markerId: 'flag' }]; foldSheets([s]); }));
+  assert.deepEqual([at(r.s, 'b').title, findTopic({ id: '', title: '', children: { attached: [open(r.s, 'b', F.text)] } }, 'c1')!.markers, r.clashes, r.keep], ['Board', [{ markerId: 'flag' }], [], []]);
+
   // Dragged into the file that was there: a change of it on the other one is left out, and it is in the file only.
   for (const f of [(s: RawSheet): void => { at(s, 'o').title = 'O'; }, null]) {
     const into = edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); const [o] = s.rootTopic.children!.attached!.splice(1, 1); attached(at(s, 'l1')).push(o); foldSheets([s]); });

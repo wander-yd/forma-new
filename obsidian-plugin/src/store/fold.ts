@@ -484,7 +484,8 @@ export function foldDoc(sheet: RawSheet, t: RawTopic, box = false): { text: stri
     left = [...silent];
     const kept = foldKept(sheet, [t], t, now, at, box, silent);
     if (!silent.has(t.id)) delete t.notes; // it is in the text
-    for (const r of kept.lines ?? []) if (r.id === t.id) delete r.tl; // its title is no line of the text
+    // Its own title is no line of the text: a rename changes nothing here (else it would clash with what another device did to a card).
+    for (const r of kept.lines ?? []) if (r.id === t.id) { delete r.tl; delete r.title; r.h = ''; }
     const done = lastDone(t);
     const gone = new Set<string>();
     for (const list of ['attached', 'summary']) for (const c of (t.children?.[list] as RawTopic[] | undefined) ?? []) { gone.add(c.id); idsUnder(c, gone); }
