@@ -1,7 +1,7 @@
 // Two devices change the same map at random, with Nodes that become .md files, come back, are shown another way and are
 // dragged in and out (EM4), and given times, tags and statuses, then the two maps are merged: every word, time and tag is
 // in the merged map, in a file it shows, or in the copy that is kept. Two devices that only changed cards, and not the
-// same ones, never clash. An .md that both changed is merged by its lines (linemerge.fuzz.test.ts).
+// same ones, never clash, and where nothing is said no Node is there twice. An .md that both changed is merged by its lines (linemerge.fuzz.test.ts).
 // Run with `npm test`; N=<rounds> for more.
 import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from '../xmind';
@@ -142,7 +142,10 @@ for (let i = 1; i <= Number(process.env.N ?? 1500); i++) {
       if (l.lost) copies.push((l.lost === 'mine' ? mine : theirs).files[f]);
     }
     const say = `round ${i}, ${later} is later: ${log.join('; ')}`;
-    const merged = words(open({ sheet: r.doc.sheets[0], files }));
+    const now = open({ sheet: r.doc.sheets[0], files }), merged = words(now);
+    // Nothing is said, so nothing is there twice.
+    const titles = all(now).flatMap((t) => String(t.title ?? '').match(/\bw\d+q\b/g) ?? []);
+    if (r.clashes.length + copies.length === 0) assert.deepEqual(titles.filter((x, k) => titles.indexOf(x) !== k), [], `twice, ${say}`);
     const kept = new Set([...merged, ...words(copies), ...(r.keep.includes('mine') ? inMine : []), ...(r.keep.includes('theirs') ? inTheirs : [])]);
     assert.deepEqual([...inMine, ...inTheirs].filter((x) => !kept.has(x) && !gone.has(x)), [], `lost, ${say}`);
     if (apart) assert.deepEqual([r.clashes, r.keep, [...inMine, ...inTheirs].filter((x) => !merged.has(x) && !gone.has(x))], [[], [], []], `other cards only, ${say}`);

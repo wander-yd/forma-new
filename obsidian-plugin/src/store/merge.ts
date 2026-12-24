@@ -20,7 +20,7 @@ import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, joinTwins, matchSummaries, settleSpans, withoutLeft, withoutRounds } from '../spans';
-import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, withShown } from './mergekeep';
+import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, retold, withShown } from './mergekeep';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickDoc, pickField, unseen } from './threeway';
 
 export { type Side, canon } from './threeway';
@@ -207,7 +207,7 @@ function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay:
         const had = idsKept(id, B.get(id)!.fields as unknown as RawTopic);
         const was = docsKept(id, B.get(id)!.fields as unknown as RawTopic), there = docsKept(id, (O.get(id)?.fields ?? {}) as unknown as RawTopic);
         for (const [x, { on, file }] of idsKept(id, f.fields as unknown as RawTopic)) {
-          if (!places.has(x) || had.has(x) || S.has(x)) continue;
+          if (!places.has(x) || had.get(x)?.on === on || S.has(x)) continue;
           // (The other side does not show that file any more, or not the one it is in.)
           const gone = O.has(id) && (!docIn(O.get(id)) || (on !== id && was.has(on) && !there.has(on)));
           if (!gone) out.set(x, { file, by, doc: id });
@@ -358,7 +358,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       // Both show it as Nodes: what is kept for its lines is merged card by card, and its status follows from them (mergekeep.ts).
       const keeps = [b, m, t].map((f) => f?.fields[KEEP_KEY]);
       if (wayM && wayT && wayM !== 'note' && wayT !== 'note' && docIn(b) && docIn(b)!.view !== 'note') {
-        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file));
+        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!)), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file));
         if (kept) {
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });
           const { task, shown } = mergeShown(said(b!), said(m!), said(t!), later, () => note(id, TASK_KEY));

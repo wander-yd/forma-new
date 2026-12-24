@@ -44,6 +44,32 @@ function hunks(base: string[], side: string[]): Hunk[] {
 /** Do two changes touch the same lines? Side by side is not the same; two insertions at one spot are not either. */
 const overlap = (a: Hunk, b: Hunk): boolean => a.from < b.to && b.from < a.to;
 
+/** How far in [line] stands, a tab as four spaces. */
+const inset = (line: string): number => /^[ \t]*/.exec(line)![0].replace(/\t/g, '    ').length;
+/** The level of a heading; 0 for any other line. */
+const heading = (line: string): number => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+
+/** Does [line] belong to [above], when nothing between them does: is it further in, or under that heading? */
+const belongs = (line: string, above: string): boolean => {
+  const [l, a] = [heading(line), heading(above)];
+  return l > 0 ? a > 0 && a < l : a > 0 || inset(above) < inset(line);
+};
+
+/**
+ * Is there a line among the [added] of one side that belongs to one right above it which the other side ([changes]) took
+ * away? It is under whatever is above that now, a card in another card. (As many lines or more in its place: it was reworded.)
+ */
+function orphaned(base: string[], changes: Hunk[], added: Hunk[]): boolean {
+  let c = 0;
+  return added.some(({ from, lines }) => {
+    while (c < changes.length && changes[c].to <= from) c++;
+    const gone = changes[c - 1] as Hunk | undefined;
+    if (!gone || gone.lines.length >= gone.to - gone.from || !base.slice(gone.to, from).every((l) => l.trim() === '')) return false;
+    const above = base.slice(gone.from, gone.to).filter((l) => l.trim() !== '');
+    return lines.some((line, i) => line.trim() !== '' && above.some((l) => belongs(line, l)) && !lines.slice(0, i).some((l) => l.trim() !== '' && belongs(line, l)));
+  });
+}
+
 /** Puts [lines] at the end of [out] (one by one: as arguments of push() too many are too much for the stack). */
 function add(out: string[], lines: readonly string[]): string[] {
   for (const l of lines) out.push(l);
@@ -73,6 +99,28 @@ function places(list: string[]): Map<string, number> {
   list.forEach((l, i) => { if (at.has(l)) twice.add(l); else if (l.trim() !== '') at.set(l, i); });
   for (const l of twice) at.delete(l);
   return at;
+}
+
+/** What [line] says, without how far in it stands, its marker and its box: a card that was moved keeps it. '' when it has no words. */
+const said = (line: string): string => { const w = line.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+(?:\[.\]\s+)?/, ''); return /[\p{L}\p{N}]/u.test(w) ? w : ''; };
+function counted(list: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const l of list) { const w = said(l); if (w !== '') out.set(w, (out.get(w) ?? 0) + 1); }
+  return out;
+}
+
+/**
+ * Is a line in [out] that one side took away and the other moved (it may be what is somewhere else in the map now), or one
+ * twice that both sides put in, each at its own place (the same card dragged into the file on both)?
+ */
+function twice(base: string[], mine: string[], theirs: string[], out: string[]): boolean {
+  const [b, m, t, o] = [base, mine, theirs, out].map(counted);
+  for (const [w, n] of o) {
+    const [was, inM, inT] = [b.get(w) ?? 0, m.get(w) ?? 0, t.get(w) ?? 0];
+    if (was === 1 && (inM === 0 || inT === 0)) return true;
+    if (inM > was && inT > was && n > Math.max(inM, inT)) return true;
+  }
+  return false;
 }
 
 /**
@@ -147,7 +195,7 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
     }
   }
   add(out, b.slice(at));
-  clash ||= unsure(b, mineLines, theirLines, out);
+  clash ||= orphaned(b, T, M) || orphaned(b, M, T) || unsure(b, mineLines, theirLines, out) || twice(b, mineLines, theirLines, out);
   return { text: out.join('\n'), lost: clash ? loser : null };
 }
 

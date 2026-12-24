@@ -46,6 +46,27 @@ both(L('a', 'b', 'c'), L('b', 'c'), L('b', 'a', 'c'), L('b', 'a', 'c'), 'theirs'
 // A line moved on one side and another changed on the other is no clash.
 both(L('a', 'b', 'c', 'd'), L('a', 'b', 'c', 'D'), L('b', 'a', 'c', 'd'), L('b', 'a', 'c', 'D'), null);
 
+// A line put under one that the other side took away has no place left: it is under the card above that now, and that is said.
+{
+  const cards = L('- X', '    - Step', '- Y', '- Z', '');
+  both(cards, L('- X', '    - Step', '- Z', ''), L('- X', '    - Step', '- Y', '  words', '- Z', ''), L('- X', '    - Step', '  words', '- Z', ''), 'mine', 'theirs');
+  both(cards, L('- X', '    - Step', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '    - New', '- Z', ''), 'theirs', 'mine');
+  // One beside it, one under a card that was only reworded, and one under a card further up: no clash.
+  both(cards, L('- X', '    - Step', '- Z', ''), L('- X', '    - Step', '- Y', '- New', '- Z', ''), L('- X', '    - Step', '- New', '- Z', ''), null);
+  both(cards, L('- X', '    - Step', '- Yes', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '- Yes', '    - New', '- Z', ''), null);
+  both(cards, L('- X', '- Y', '- Z', ''), L('- X', '    - Step', '    - New', '- Y', '- Z', ''), L('- X', '    - New', '- Y', '- Z', ''), null);
+  // The same for a lane.
+  const lanes = L('## One', '', '- a', '', '## Two', '', '- b', '');
+  both(lanes, L('## One', '', '- a', ''), L('## One', '', '- a', '', '## Two', '', '- b', '- c', ''), L('## One', '', '- a', ''), 'theirs', 'mine');
+}
+
+// A card taken out of the file on one side and moved in it, further in, on the other: it may be on the map now, so its being
+// here too is said. And one that both sides dragged in, each to its own place. (Two sides that put in the same words at one
+// place say so once.)
+both(L('- a', '- b', '- c', ''), L('- a', '- b', ''), L('- a', '    - c', '- b', ''), L('- a', '    - c', '- b', ''), 'theirs', 'mine');
+both(L('- a', '- b', ''), L('- c', '- a', '- b', ''), L('- a', '- b', '- c', ''), L('- c', '- a', '- b', '- c', ''), 'theirs', 'mine');
+both(L('- a', '- b', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', ''), null);
+
 // Random edits: a line only one side touched is never lost, the merge is the same whichever side is called mine (but for
 // the order of lines added at one spot), and nothing that is in neither side appears.
 {

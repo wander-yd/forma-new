@@ -6,7 +6,7 @@ import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic } from '../xmind';
 import { DOC_KEY, docOf, openOf, setDoc } from '../dockey';
 import { letGoOfDoc, settleDocs } from '../docsettle';
-import { rolledStatus, setStatus } from '../board/model';
+import { rolledStatus, setStatus, taskOf } from '../board/model';
 import { waitingCount } from '../note/keep';
 import { setNote } from '../note/model';
 import { deleteTopics, moveTopic } from '../edit';
@@ -197,6 +197,44 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     r = merge(move('a', 'x', 0), back, nested);
     parted('dragged into a file that was let go of', r, [self]);
     assert.deepEqual(ids(r.s), ids(start), `it stays on the map, ${say}`);
+  }
+
+  // Found by the second review.
+  {
+    const other: Side = turned ? 'mine' : 'theirs', oneWins = (later === 'mine') !== turned;
+    const titles = (m: RawSheet): string[] => { const out: string[] = []; const walk = (t: RawTopic): void => { out.push(String(t.title)); under(t).forEach(walk); }; walk(m.rootTopic); return out.sort(); };
+    // A card that one moved into a file in the file, dragged onto the map by the other: it is there once.
+    const out = move('x1', 'a', 0);
+    let r = merge(file('x'), out);
+    assert.deepEqual([titles(r.s), r.keep, findTopic(at(r.s, 'x'), 'x1')?.title], [titles(start), [other], 'Step'], say);
+    const nested = save(edited(open(base), file('x')), base.files);
+    r = merge(move('y', 'x', 0), move('y', 'a', 0), nested);
+    assert.deepEqual([titles(r.s), r.keep, findTopic(at(r.s, 'x'), 'y')?.title], [titles(start), [other], 'Card Y'], say);
+    // Deleted on one, and WIP on the other: that is in the .md alone. Where the line stays, it has its time and tags.
+    const dated = save(edited(open(base), all(time('z'), tag('z'))), base.files);
+    r = merge(remove('z'), status('z', 'wip'), dated);
+    if (oneWins) assert.deepEqual([findTopic(r.s.rootTopic, 'z'), waitingCount(at(r.s, 'top'))], [null, 1], say);
+    else assert.deepEqual([rolledStatus(at(r.s, 'z')), whenOf(at(r.s, 'z')), at(r.s, 'z').labels, waitingCount(at(r.s, 'top'))], ['wip', { in: '2026-12' }, ['food'], 0], say);
+    s = clean('deleted with a time, and a time', remove('z'), time('y'), dated);
+    assert.deepEqual([findTopic(s.rootTopic, 'z'), waitingCount(at(s, 'top'))], [null, 0], say);
+    // Two new cards with the same words at the same spot: each has its own time.
+    const call = (id: string, who: string, when: string): Edit => all((m) => { at(m, 'top').children!.attached!.splice(2, 0, node(id, 'Call', [node(`${id}1`, who)])); }, time(id, when));
+    s = clean('two calls', call('n', 'Anna', '2027'), call('m', 'Bob', '2028'));
+    assert.deepEqual(attached(at(s, 'top')).filter((t) => t.title === 'Call').map((t) => [t.id, attached(t)[0].title, whenOf(t)]).sort(), [['m', 'Bob', { in: '2028' }], ['n', 'Anna', { in: '2027' }]], say);
+    // Set back to Not started while the file was not there: a person said that, whatever the cards of the other say.
+    const done = save(edited(open(base), all(...['x1', 'y', 'z', 'w'].map((id) => status(id, 'done')))), base.files);
+    const reset = clone(done), going = save(edited(open(done), status('y', 'wip')), done.files);
+    setStatus(at(reset.sheet, 'top'), 'backlog', '2026-12-24');
+    const m = turned ? mergeMaps(doc(done), doc(going), doc(reset), later) : mergeMaps(doc(done), doc(reset), doc(going), later);
+    const top = at(m.doc.sheets[0], 'top');
+    assert.deepEqual([taskOf(top).status ?? 'backlog', (top.formaKeep as { shown?: string }).shown], ['backlog', 'done'], say);
+    // A connection deleted on one, its card dragged out of the file on the other: it stays deleted. The other way too.
+    const tie = (a: string, b: string): Disk => { const d = edited(open(base), (x) => { x.relationships = [{ id: 'r', end1Id: a, end2Id: b, title: 'old' }]; }); return save(d, base.files); };
+    const cut: Edit = (x) => { x.relationships = []; };
+    s = clean('connection deleted, card dragged out', cut, move('y', 'a', 0), tie('y', 'a'));
+    assert.deepEqual(s.relationships ?? [], [], say);
+    s = clean('connection deleted, card dragged in', cut, move('a', 'top', 0), tie('root', 'a'));
+    assert.deepEqual(s.relationships ?? [], [], say);
   }
 
   // What a newer Forma keeps there stays, and what this one cannot read is chosen as a whole, as before.

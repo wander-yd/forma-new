@@ -61,8 +61,8 @@ interface Shown { task: unknown; shown: unknown }
  */
 export function mergeShown(base: Shown, mine: Shown, theirs: Shown, later: Side, clash: () => void): Shown {
   const parts = ({ task, shown }: Shown): { rest: unknown; said: Json; own: boolean } => {
-    if (!isObject(task)) return { rest: undefined, said: { shown }, own: false };
-    const { status, done, ...rest } = task;
+    // (Not started is no field: a Node without one, whose cards said another status, was set back by a person.)
+    const { status, done, ...rest } = isObject(task) ? task : {};
     return { rest: Object.keys(rest).length ? rest : undefined, said: { status, done, shown }, own: (status ?? 'backlog') !== (shown ?? 'backlog') };
   };
   const b = parts(base), m = parts(mine), t = parts(theirs);
@@ -147,7 +147,7 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
   } else if (shapes[1] === 'tree') {
     skip.add(KEEP_KEY);
     done.add('task');
-    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, say) : null;
+    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t)), say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
     const said = (r: Json | undefined): Shown => { const k = more(r)[KEEP_KEY]; return { task: r?.task, shown: isObject(k) ? k.shown : undefined }; };
     ({ task, shown } = mergeShown(said(b), said(m), said(t), later, clash('task')));
@@ -189,31 +189,36 @@ function linkLists(sheet: RawSheet | undefined): Json[][] {
 
 /**
  * A connection goes from the map to what is kept for a file when its card is dragged into the file, and back: one that is
- * in both places of the [merged] sheet now is the same one, chosen three ways. Changes [merged].
+ * in both places of the [merged] sheet now is the same one, chosen three ways, and one that is only in another place than
+ * it was, and gone on the other side, was deleted. Changes [merged].
  */
 export function joinLinks(merged: RawSheet, base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clash: (title: string) => void): void {
   const lists = linkLists(merged), at = new Map<string, Json[]>();
   for (const l of lists) for (const x of l) if (isObject(x) && typeof x.id === 'string') at.set(x.id, [...(at.get(x.id) ?? []), x]);
-  const twice = [...at].filter(([, xs]) => xs.some((x) => canon(x) !== canon(xs[0])));
-  if (twice.length === 0) return;
   const read = (s: RawSheet | undefined): Map<string, Json> => {
     const out = new Map<string, Json>();
     for (const x of linkLists(s).flat()) if (isObject(x) && typeof x.id === 'string' && !out.has(x.id)) out.set(x.id, x);
     return out;
   };
   const [B, M, T] = [read(base), read(mine), read(theirs)];
-  const now = new Map<unknown, Json>();
-  for (const [id, xs] of twice) {
+  const now = new Map<unknown, Json | null>();
+  for (const [id, xs] of at) {
+    // Deleted on one side, and only in another place on the other: it is gone.
+    const b = B.get(id), one = M.get(id) ?? T.get(id);
+    if (b && M.has(id) !== T.has(id) && canon(b) === canon(one)) { for (const x of xs) now.set(x, null); continue; }
+    if (xs.every((x) => canon(x) === canon(xs[0]))) continue;
     const v = pick(B.get(id), M.get(id), T.get(id), later, () => clash(typeof xs[0].title === 'string' ? xs[0].title : '')) ?? xs[0];
     for (const x of xs) now.set(x, v);
   }
+  if (now.size === 0) return;
   // (New lists: the ones here may be a side's own.)
-  const change = (o: Json, k: string): void => { const l = o[k]; if (Array.isArray(l) && l.some((x) => now.has(x))) o[k] = l.map((x) => now.get(x) ?? (x as Json)); };
+  const change = (o: Json, k: string): void => { const l = o[k]; if (Array.isArray(l) && l.some((x) => now.has(x))) o[k] = l.map((x) => (now.has(x) ? now.get(x) : x)).filter((x) => x !== null); };
   const kept = (t: Json): void => {
     const keep = t[KEEP_KEY];
     if (!isObject(keep)) return;
     const copy: Json = { ...keep };
     change(copy, 'links');
+    if (Array.isArray(copy.links) && copy.links.length === 0) delete copy.links;
     for (const list of ['lines', 'orphans']) if (Array.isArray(copy[list])) copy[list] = (copy[list] as unknown[]).map((r) => { if (!isObject(r) || !isObject(r.more)) return r; const more = { ...r.more }; kept(more); return { ...r, more }; });
     t[KEEP_KEY] = copy;
   };
@@ -255,11 +260,41 @@ function read(v: unknown): Read | null {
   return out;
 }
 
+type Doc = ReturnType<typeof docOf>;
+/** Is the text of the .md another one than in the [base], on each side? (`seen` is the text a side had when it last wrote its records.) */
+export function retold(base: Doc, mine: Doc, theirs: Doc): Record<Side, boolean> {
+  const other = (d: Doc): boolean => d?.seen !== base?.seen || !!d?.draft;
+  return { mine: other(mine), theirs: other(theirs) };
+}
+
+/** Does a record hold anything besides where its line is and the colour its branch was given (core/colours.ts)? */
+const holds = (r: Json): boolean => ['task', 'fold', 'nt', 'round'].some((k) => r[k] !== undefined) || (isObject(r.more) && Object.keys(r.more).some((k) => k !== 'formaColour'));
+
 /**
- * What is kept for the lines of the .md that Node [on] shows, three ways, card by card. Null when a side cannot be read: the caller chooses
+ * [order] with the records that are new at one spot as linemerge.ts puts their lines: theirs first. (Two with the same
+ * words are told apart by their order only: each would get the time of the other.)
+ */
+function sameSpot(order: string[], b: string[], m: string[], t: string[]): string[] {
+  const old = new Set(b), inM = new Set(m), inT = new Set(t), out: string[] = [];
+  const fresh = (id: string): boolean => !old.has(id) && inM.has(id) !== inT.has(id);
+  const spots = (side: string[]): Map<string, string> => { const at = new Map<string, string>(); let next = ''; for (const id of [...side].reverse()) { if (old.has(id)) next = id; else at.set(id, next); } return at; };
+  const [sm, st] = [spots(m), spots(t)], spot = (id: string): string => (sm.get(id) ?? st.get(id))!;
+  for (let i = 0; i < order.length;) {
+    let j = i;
+    while (j < order.length && fresh(order[j]) && spot(order[j]) === spot(order[i])) j++;
+    if (j === i) { out.push(order[i++]); continue; }
+    const run = order.slice(i, j);
+    out.push(...run.filter((id) => inT.has(id)), ...run.filter((id) => inM.has(id)));
+    i = j;
+  }
+  return out;
+}
+
+/**
+ * What is kept for the lines of the .md that Node [on] shows, three ways, card by card. [words]: the sides whose text is another. Null when a side cannot be read: the caller chooses
  * one of them as a whole. A [base] that is not there yet (a file nobody opened in the map before) counts as empty.
  */
-export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unknown, later: Side, say: KeepClashes): Json | null {
+export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unknown, later: Side, words: Record<Side, boolean>, say: KeepClashes): Json | null {
   const B = read(base ?? { v: 1 }), M = read(mine), T = read(theirs);
   if (!B || !M || !T) return null;
   const [kb, km, kt] = [(base ?? {}) as Json, mine as Json, theirs as Json];
@@ -277,7 +312,14 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
     const one = (m ?? t)!, side: Side = m ? 'mine' : 'theirs', other: Side = m ? 'theirs' : 'mine';
     const there = say.where(other, id);
     if (b) {
-      if (canon(bare(b.r)) === canon(bare(one.r))) continue;
+      if (canon(bare(b.r)) === canon(bare(one.r))) {
+        // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
+        // was kept for it waits, so that it has it again. One that is somewhere else has it there.
+        if (there || !words[side] || !holds(one.r)) continue;
+        merged.set(id, { ...one.r, n: -1 });
+        ids.orphans.add(id);
+        continue;
+      }
       const title = titleOf(one.r, b.r);
       // It is somewhere else on the other one (dragged out of the file): never twice.
       if (there) { say.leftOut('taken', id, title, side); continue; }
@@ -295,17 +337,20 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
   const listOf = (list: List): Json[] => {
     const keep = ids[list], here = (s: Read): string[] => s.ids[list].filter((id) => keep.has(id));
     let last = -1;
-    return mergeOrder(here(B), here(M), here(T), later, keep).map((id) => {
-      const r = merged.get(id)!, [b, m, t] = [B, M, T].map((s) => (s.at.get(id)?.list === list ? s.at.get(id) : undefined));
+    const [b, m, t] = [here(B), here(M), here(T)];
+    return sameSpot(mergeOrder(b, m, t, later, keep), b, m, t).map((id) => {
+      const r = merged.get(id)!;
+      if (list === 'orphans') return r;
+      const [b, m, t] = [B, M, T].map((s) => (s.at.get(id)?.list === list ? s.at.get(id) : undefined));
       const { r: seen, gap } = (later === 'mine' ? m ?? t : t ?? m)!;
-      if (list === 'orphans' || (seen.n as number) < 0) return { ...r, n: seen.n };
+      if ((seen.n as number) < 0) return { ...r, n: seen.n };
       last += Math.max(1, m && t ? pick(b?.gap, m.gap, t.gap, later, () => {})! : gap);
       return { ...r, n: last };
     });
   };
   const out: Json = {};
   const whole = (): void => say.clash('', '', KEEP_KEY);
-  for (const k of new Set([...Object.keys(km), ...Object.keys(kt)])) {
+  for (const k of new Set([...Object.keys(km), 'lines', 'orphans', ...Object.keys(kt)])) {
     if (k === 'lines' || k === 'orphans') { const list = listOf(k); if (list.length > 0) out[k] = list; continue; }
     const [b, m, t] = [kb[k], km[k], kt[k]];
     // (`shown` goes with the status the Node has: mergeShown. Connections have ids.)
