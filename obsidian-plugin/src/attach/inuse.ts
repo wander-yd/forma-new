@@ -6,7 +6,7 @@ import { noteOf } from '../note/model';
 import { fileKind } from './embed';
 import { embedsIn } from '../note/syntax/embed';
 import { linkAt } from '../note/syntax/link';
-import { RawTopic, attached, detachedOf } from '../xmind';
+import { CHILD_LISTS, RawTopic, childrenIn } from '../xmind';
 
 /**
  * Endings of attachments besides the pictures, video, sound and PDF that attach/embed.ts knows. A list, because a link to
@@ -60,8 +60,7 @@ export function attachmentsIn(roots: RawTopic[]): string[] {
   const walk = (t: RawTopic): void => {
     scan(t.title ?? '');
     scan(noteOf(t));
-    for (const c of attached(t)) walk(c);
-    for (const c of detachedOf(t)) walk(c);
+    for (const list of CHILD_LISTS) childrenIn(t, list).forEach(walk);
   };
   for (const root of roots) walk(root);
   return [...out];

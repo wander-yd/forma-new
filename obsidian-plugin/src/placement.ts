@@ -3,7 +3,7 @@
 // looking at what is there. This moves each new group down until nothing is under it. Pure: it changes the
 // sheet's positions only, and asks [layout] where everything is drawn.
 
-import type { Box } from './layout';
+import { type Box, hangsFrom } from './layout';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
@@ -16,7 +16,7 @@ export const PLACE_GAP = 24;
 /** The top of the group a box belongs to: the central map, or one floating note or map. */
 function topOf(b: Box, byId: Map<string, Box>): string {
   let t = b;
-  while (t.parentId && byId.has(t.parentId)) t = byId.get(t.parentId)!;
+  for (let up = hangsFrom(t); up && byId.has(up); up = hangsFrom(t)) t = byId.get(up)!;
   return t.id;
 }
 

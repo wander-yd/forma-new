@@ -17,9 +17,9 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
-import { copySpans, joinSpans, keepSpans } from './spans';
+import { copySpans, joinSpans, keepSpans, spansOf } from './spans';
 import { clone } from './core/ids';
-import { newId, parentOf, siblingsOf } from './edit';
+import { newId, parentOf, siblingsOf, takeOut } from './edit';
 import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
@@ -174,18 +174,6 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   return { topics, relationships };
 }
 
-/**
- * The topic that receives pasted copies for one selected topic. A summary
- * label passes them on to the topic it summarises (its parent), like Xmind.
- */
-export function pasteParent(root: RawTopic, selected: RawTopic): RawTopic {
-  for (const t of walk(root)) {
-    const summary = t.children?.summary as RawTopic[] | undefined;
-    if (summary?.some((s) => s.id === selected.id)) return t;
-  }
-  return selected;
-}
-
 function addRelationships(sheet: RawSheet, rels: Json[]): void {
   if (rels.length === 0) return;
   const list = ((sheet.relationships as Json[] | undefined) ?? []);
@@ -198,9 +186,8 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
   const root = sheet.rootTopic;
   const out: string[] = [];
   for (const id of ids) {
-    const sel = findTopic(root, id);
-    if (!sel) continue;
-    const target = pasteParent(root, sel);
+    const target = findTopic(root, id);
+    if (!target) continue;
     const fresh = materialize(clip, sheet);
     if (fresh.topics.length === 0) continue;
     markPictures(clip, fresh.topics, false);
@@ -249,7 +236,7 @@ export function cut(sheet: RawSheet, ids: string[]): Clip {
   const clip = copyTopics(sheet, ids.filter((id) => id !== root.id));
   for (const t of clip.topics) {
     const at = parentOf(root, t.id);
-    if (at) siblingsOf(at).splice(at.index, 1);
+    if (at) takeOut(at);
   }
   // Relationships that now point at removed topics go too.
   const left = new Set<string>();
@@ -279,8 +266,14 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
     // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
     else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
     keepSpans(at.parent);
-    siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
-    joinSpans(at.parent, t.id, fresh.topics.map((x) => x.id)); // in the frame its original is in
+    if (at.list === 'summary') {
+      // A copy of a summary's Node is a plain one, after the last Node it is about.
+      const about = spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [], kids = (at.parent.children!.attached ??= []);
+      kids.splice(kids.findIndex((x) => x.id === about[about.length - 1]) + 1 || kids.length, 0, ...fresh.topics);
+    } else {
+      siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
+      joinSpans(at.parent, t.id, fresh.topics.map((x) => x.id)); // in the frame its original is in
+    }
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));
   }

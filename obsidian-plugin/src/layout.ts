@@ -18,7 +18,7 @@ import { docOf, openOf } from './dockey';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
-import { type FrameSpecs, framesIn, roomFor } from './treeframes';
+import { FRAME, type FrameSpec, type FrameSpecs, SUM, framesIn, headOf, roomFor } from './treeframes';
 import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from './sides';
 
 export { savedRightNumber };
@@ -73,6 +73,12 @@ export interface Box {
   foldable: boolean;
   /** A floating topic (top of a detached branch): no line to the root. */
   floating?: boolean;
+  /**
+   * The Node of a summary (boundary-summary.md §4), the top of a branch of its own at depth 1: a bracket joins it to the
+   * Nodes it is about, not a line to a parent ([parentId] is null). [key]: its bracket (treeframes.ts); [of]: the Node
+   * whose children [ids] it is about.
+   */
+  sum?: { key: string; of: string; ids: string[] };
   /** An embedded view occupies the whole branch. */
   panel?: boolean;
   /** A picture child (F3): it takes no children, so nothing is dropped into it. */
@@ -123,6 +129,9 @@ export interface Box {
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
 }
+
+/** The Node box [b] belongs to in the tree: its parent, or for a summary the one whose children it is about. */
+export const hangsFrom = (b: Pick<Box, 'parentId' | 'sum'>): string | null => b.parentId ?? b.sum?.of ?? null;
 
 /** How a note box that shows an .md is drawn. */
 export interface DocBox {
@@ -387,12 +396,17 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
       centre = box.y + h / 2;
     } else {
       const room = frames ? roomFor(frames.get(t.id), kids.map((k) => k.id), t === top ? elsewhere : undefined) : null;
+      const sums = summariesAt(frames?.get(t.id), kids.map((k) => k.id), t === top ? elsewhere : undefined);
+      const starts: { box: number; y: number }[] = [];
       const centres = kids.map((k, i) => {
+        starts.push({ box: boxes.length, y: nextY });
         if (room) nextY += room.above[i];
         const at = place(k, depth + 1, x + w + H_GAP, t.id);
         if (room) nextY += room.below[i];
+        if (sums) nextY = placeSummaries(sums, i, box, boxes, starts, nextY, by);
         return at;
       });
+      if (sums) kids.forEach((_, i) => { const b = boxes[starts[i].box]; centres[i] = b.y + b.h / 2; }); // (a tall summary moved some down)
       centre = (centres[0] + centres[centres.length - 1]) / 2;
       box.y = centre - h / 2;
       // A tall parent (a table) with short children is centred on them, so its top can rise above where this branch
@@ -413,8 +427,73 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
   return { boxes, height: nextY - V_GAP };
 }
 
-/** How tall a branch laid out by [layoutBranch] would be with no boundary in it (the same rules, with only the heights). */
-function heightWithoutFrames(boxes: readonly Box[]): number {
+/** The summaries of some children, by the place of the last one each is about, the inner ones first. [spot]: first and last place of a frame among these children. */
+interface SummariesAt { frames: readonly FrameSpec[]; ends: Map<number, { f: FrameSpec; from: number }[]>; spot: (f: FrameSpec) => [number, number] | null }
+
+/**
+ * The summaries [frames] has over the children [kids] (from top to bottom on one side). One about children on both sides
+ * has its Node on the right: on the left ([elsewhere]: those on the right) it has only a bracket.
+ */
+function summariesAt(frames: readonly FrameSpec[] | undefined, kids: readonly string[], elsewhere?: ReadonlySet<string>): SummariesAt | null {
+  if (!frames?.some((f) => f.sum)) return null;
+  const at = new Map(kids.map((id, i) => [id, i])), ends = new Map<number, { f: FrameSpec; from: number }[]>();
+  const spot = (f: FrameSpec): [number, number] | null => {
+    const here = f.ids.flatMap((id) => at.get(id) ?? []);
+    return here.length > 0 ? [Math.min(...here), Math.max(...here)] : null;
+  };
+  for (const f of [...frames].reverse()) {
+    const s = f.sum && !f.ids.some((id) => elsewhere?.has(id)) ? spot(f) : null;
+    if (s) ends.set(s[1], [...(ends.get(s[1]) ?? []), { f, from: s[0] }]);
+  }
+  return ends.size > 0 ? { frames, ends, spot } : null;
+}
+
+/**
+ * Child [i] of [holder] was just laid out (growing right, everything down to [nextY]): the Nodes of the summaries that end
+ * with it, with all under them, go beside what they are about, in the middle of its height. One that is taller makes
+ * room for itself: what it is about moves down, and what comes after begins below it. [boxes]: what is laid out so far,
+ * where the new boxes are added; [starts]: for each child where its boxes begin and the height it began at. Returns
+ * where the next child begins.
+ */
+function placeSummaries(sums: SummariesAt, i: number, holder: Box, boxes: Box[], starts: { box: number; y: number }[], nextY: number, by: Laying): number {
+  for (const { f, from } of sums.ends.get(i) ?? []) {
+    const about = new Set(f.ids), within = (x: FrameSpec): boolean => x !== f && x.ids.every((id) => about.has(id)) && !(x.sum && x.ids.length === f.ids.length);
+    const first = starts[from].box, part = [holder, ...boxes.slice(first)];
+    // How far they reach with the boundaries and summaries inside: the size of a boundary round them.
+    const round: FrameSpec = { ...f, sum: undefined, line: false };
+    const at = framesIn(new Map([...by.frames!, [holder.id, [round, ...sums.frames.filter(within)]]]), part).frames.find((x) => x.key === f.key)!.pieces[0];
+    let right = at.x + at.w - FRAME.padX;
+    // (Past the Node of a summary that is about some of them and others.)
+    for (let k = first, past = false; k < boxes.length; k++) {
+      if (boxes[k].sum) past = boxes[k].sum!.ids.some((id) => about.has(id)); else if (boxes[k].parentId === holder.id) past = false;
+      if (past) right = Math.max(right, boxes[k].x + boxes[k].w);
+    }
+    const { boxes: own, height } = layoutBranch(f.sum!, 1, null, by);
+    own[0].sum = { key: f.key, of: holder.id, ids: f.ids };
+    // The boundaries round more than this one go round its Node too: they need their room above and below it.
+    const outer = sums.frames.filter((x) => !x.sum && x.ids.length > f.ids.length && f.ids.every((id) => x.ids.includes(id)));
+    const above = outer.reduce((s, x) => s + (sums.spot(x)![0] === from ? headOf(x, true) : 0), 0);
+    const below = outer.filter((x) => sums.spot(x)![1] === i).length * FRAME.pad;
+    let y = at.y + at.h / 2 - (own[0].y + own[0].h / 2);
+    const down = starts[from].y + above - y;
+    if (down > 0) {
+      for (let k = first; k < boxes.length; k++) boxes[k].y += down;
+      for (let k = from + 1; k < starts.length; k++) starts[k].y += down;
+      nextY += down;
+      y += down;
+    }
+    shift(own, right + SUM.gap + SUM.w + SUM.stem, y);
+    boxes.push(...own);
+    nextY = Math.max(nextY, y + height + below + V_GAP);
+  }
+  return nextY;
+}
+
+/** How tall a branch laid out by [layoutBranch] would be with no boundary or summary in it (the same rules, with only the heights). */
+function heightWithoutFrames(all: readonly Box[]): number {
+  const out = new Set<string>(); // the Nodes of summaries and what is under them
+  for (const b of all) if (b.sum || (b.parentId !== null && out.has(b.parentId))) out.add(b.id);
+  const boxes = out.size > 0 ? all.filter((b) => !out.has(b.id)) : all;
   let i = 0, nextY = 0;
   const place = (): number => {
     const b = boxes[i++], start = nextY;
@@ -547,24 +626,32 @@ function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boole
   const onRight = new Set(kids.slice(0, nRight).map((k) => k.id));
 
   // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).
+  const placed = new Map<number, Box[]>();
   const stack = (idx: number[], side: 1 | -1): void => {
     if (idx.length === 0) return;
-    const room = by.frames ? roomFor(by.frames.get(hub.id), idx.map((i) => kids[i].id), side < 0 ? onRight : undefined) : null;
-    const extra = room ? [...room.above, ...room.below].reduce((s, n) => s + n, 0) : 0;
-    const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1) + extra;
-    let y = (level ? hubBox.y + hubBox.h / 2 : 0) - total / 2;
+    const ids = idx.map((i) => kids[i].id), elsewhere = side < 0 ? onRight : undefined;
+    const room = by.frames ? roomFor(by.frames.get(hub.id), ids, elsewhere) : null;
+    const sums = summariesAt(by.frames?.get(hub.id), ids, elsewhere);
+    // As a column that grows right, from y 0 down; then to its side of the box and its height.
+    const column: Box[] = [], starts: { box: number; y: number }[] = [], holder: Box = { ...hubBox, x: -H_GAP - hubBox.w, y: 0 };
+    let y = 0;
     idx.forEach((i, n) => {
       const br = branches[i].boxes;
-      if (side < 0) mirror(br);
+      starts.push({ box: column.length, y });
       if (room) y += room.above[n];
-      shift(br, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, y);
+      shift(br, 0, y);
+      for (const b of br) column.push(b);
       y += heights[i] + V_GAP + (room ? room.below[n] : 0);
+      if (sums) y = placeSummaries(sums, n, holder, column, starts, y, by);
     });
+    if (side < 0) mirror(column);
+    shift(column, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, (level ? hubBox.y + hubBox.h / 2 : 0) - (y - V_GAP) / 2);
+    idx.forEach((i, n) => placed.set(i, column.slice(starts[n].box, starts[n + 1]?.box)));
   };
   const all = kids.map((_, i) => i);
   stack(all.slice(0, nRight), 1);
   stack(all.slice(nRight).reverse(), -1);
-  return branches.flatMap((br) => br.boxes);
+  return all.flatMap((i) => placed.get(i)!);
 }
 
 /**

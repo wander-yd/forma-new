@@ -9,11 +9,13 @@
 //  - a topic without (visible) children: the area to its right, out by the
 //    branch spacing + 20, and 30 above and below: become its first child;
 //  - deepest topics first; nothing matches: become floating topics;
-//  - never into a dragged topic or anything inside one.
+//  - never into a dragged topic or anything inside one;
+//  - a summary (docs/design/boundary-summary.md, B3) stands past the topics it is about, as deep as they are: let go on
+//    it, or in the areas above to its right, is under it.
 // The indicator is a 50×18 blue block where the new child would sit, with a
 // blue line from the parent, like a placeholder child topic.
 
-import { Box, H_GAP } from './layout';
+import { Box, H_GAP, hangsFrom } from './layout';
 import { RawTopic, attached, findTopic } from './xmind';
 import { minOf, maxOf } from './core/extent';
 
@@ -38,11 +40,14 @@ export type Drop =
   /** Become floating topics where they were let go. */
   | { kind: 'float' };
 
-/** Ids of [id] and every box drawn below it. */
+/** Ids of [id] and every box drawn below it, the summaries there included. */
 export function subtreeIds(boxes: readonly Box[], id: string): Set<string> {
   const set = new Set([id]);
   // Boxes come parent-first, so one pass finds every descendant.
-  for (const b of boxes) if (b.parentId && set.has(b.parentId)) set.add(b.id);
+  for (const b of boxes) {
+    const up = hangsFrom(b);
+    if (up !== null && set.has(up)) set.add(b.id);
+  }
   return set;
 }
 
@@ -69,9 +74,12 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
   // Deepest first (Xmind). Neighbouring childless regions overlap (they reach
   // 30 up and down), so among equally deep matches the nearest centre wins.
   let best: { drop: Drop; depth: number; dist: number } | null = null;
-  const offer = (drop: Drop, p: Box): void => {
-    const dist = Math.abs(y - (p.y + p.h / 2));
-    if (!best || p.depth > best.depth || (p.depth === best.depth && dist < best.dist)) best = { drop, depth: p.depth, dist };
+  // A summary begins at depth 1 again (its look): here it is as deep as what it is about.
+  const depths = new Map<string, number>();
+  if (boxes.some((b) => b.sum)) for (const b of boxes) { const up = depths.get(hangsFrom(b) ?? ''); depths.set(b.id, up === undefined ? b.depth : up + 1); }
+  const offer = (drop: Drop, p: Box, on = false): void => {
+    const dist = Math.abs(y - (p.y + p.h / 2)), depth = on ? Infinity : depths.get(p.id) ?? p.depth;
+    if (!best || depth > best.depth || (depth === best.depth && dist < best.dist)) best = { drop, depth, dist };
   };
   // A left-growing branch is the right-growing case seen in a mirror: flip
   // x (box.x -> -x - w), find the slot, flip the indicator back.
@@ -105,6 +113,12 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
       };
     };
 
+    // On a summary itself: its last child. (Another topic has its parent's slots there; a summary is in no list.)
+    if (p.sum && within(px, y, p.x, right, p.y, p.y + p.h)) {
+      const last = kids[kids.length - 1];
+      offer(into(slotAt(kids.length), last ? last.y + last.h + MARKER_H / 2 + 2 : cy), p0, true);
+      return;
+    }
     if (kids.length === 0) {
       // Childless (or folded): the area beyond it makes the first child.
       const reach = H_GAP + CHILDLESS_EXTRA;

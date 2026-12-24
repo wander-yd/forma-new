@@ -34,8 +34,10 @@ export function branchInView(boxes: readonly Box[], view: Rect): Box | null {
   const root = boxes.find((b) => b.depth === 0 && !b.parentId && !b.floating);
   if (!root) return null;
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  // (A summary counts with the first Node it is about.)
+  const above = (b: Box): Box | undefined => (b.sum ? b.sum.ids.map((id) => byId.get(id)).find((x) => x !== undefined) : b.parentId ? byId.get(b.parentId) : undefined);
   const mainOf = (b: Box): Box | null => {
-    for (let at: Box | undefined = b, hops = 0; at && hops < 1000; at = at.parentId ? byId.get(at.parentId) : undefined, hops++) {
+    for (let at: Box | undefined = b, hops = 0; at && hops < 1000; at = above(at), hops++) {
       if (at.parentId === root.id && !at.floating) return at;
     }
     return null;

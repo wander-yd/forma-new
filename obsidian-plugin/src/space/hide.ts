@@ -19,8 +19,11 @@
 // rules show anyway is drawn as the rules say (selecting a greyed Node leaves it greyed). What is below them follows the rules. Under a Node in
 // [open] (its "✓ N" was clicked) what would be hidden right there is shown greyed, as the file has it; what is hidden
 // further down under another Node keeps its own "✓ N".
+//
+// A summary (docs/design/boundary-summary.md, B3) is never judged: it is drawn while one of the Nodes it is about is. One in
+// [keep], or a Node under it, keeps the first of them.
 
-import { RawTopic, attached, detachedOf, isFolded } from '../xmind';
+import { RawTopic, attached, detachedOf, indexTopics, isFolded, summariesOf } from '../xmind';
 import { type HungOf, type Status, isReference, isTaskChild, manualOf, statusOf } from '../board/model';
 import { type Priority, priorityOf } from '../board/priority';
 import { tagsOf } from '../tags';
@@ -30,6 +33,7 @@ import { hasFileKey } from '../filekey';
 import { isInPlaceView } from '../board/display';
 import { type Fields, type SearchFilter, filtering, fitsFilter } from '../search/match';
 import { UNBALANCED, savedRightNumber } from '../sides';
+import { aboutOf, roundsOf } from '../spans';
 
 /** The filters of the Display panel: each field fits when the Node has one of its values (tags: all of them). */
 export interface LookFilter {
@@ -84,8 +88,10 @@ export interface HideResult {
   grey: ReadonlySet<string>;
   /** A shown Node: how many Nodes are hidden right under it, counting what is under them (its "✓ N"). */
   marks: ReadonlyMap<string, number>;
-  /** The Nodes of [keep] shown only because they are kept: when one is let go, the layout changes. */
+  /** The Nodes of [keep] shown only because they are kept, a summary with them: when one is let go, the layout changes. */
   forced: ReadonlySet<string>;
+  /** The Nodes of summaries (and what is under them) out of sight with all they are about. They are not counted in [hidden]. */
+  away: ReadonlySet<string>;
   /**
    * How many main branches go right, counted among the central Node's children in [tree], for [n] counted among those
    * of [shown] (a right-number set by hand, or the boards' own): a branch that stays keeps its side when others hide.
@@ -155,6 +161,13 @@ function fieldsOf(root: RawTopic, hung?: HungOf): Map<string, Fields> {
   return out;
 }
 
+/** [keep], with the first Node of what each summary in it (or over a Node in it) is about. */
+function withAbout(root: RawTopic, keep: ReadonlySet<string>): ReadonlySet<string> {
+  if (keep.size === 0) return keep;
+  const index = indexTopics(root);
+  return new Set([...keep, ...[...keep].flatMap((id) => aboutOf(root, id, index)?.ids.slice(0, 1) ?? [])]);
+}
+
 /** Drawn as a thing of its own, with nothing inside judged: a note box, an in-place board or Gantt, a Sprint box. */
 function drawnApart(root: RawTopic, t: RawTopic, floating: boolean, input: HideInput): boolean {
   return isNoteBox(t, floating) || isViewBox(t) || (isInPlaceView(root, t) && !input.closedNow?.(t));
@@ -168,9 +181,9 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
   const untouched = (t: RawTopic, floating: boolean): boolean => drawnApart(root, t, floating, input);
   const hidden = new Set<string>(), grey = new Set<string>(), marks = new Map<string, number>(), forced = new Set<string>();
   const same = (n: number | null): number | null => n;
-  if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, right: same };
+  if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, away: new Set(), right: same };
   const fields = fieldsOf(root, input.hung);
-  const keep = input.keep ?? new Set<string>(), open = input.open ?? new Set<string>();
+  const keep = withAbout(root, input.keep ?? new Set<string>()), open = input.open ?? new Set<string>();
   const filter: SearchFilter = options.filter;
   const filtered = filtering(filter);
   const floats = new Set(detachedOf(shown));
@@ -259,8 +272,14 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
   }
   // [rule] is false only for a Node shown because of [keep]: those are the ones whose letting go changes the layout.
   for (const id of forced) if (!keep.has(id)) forced.delete(id);
+  const away = new Set<string>();
+  const under = (t: RawTopic, into: Set<string>): void => { into.add(t.id); for (const c of [...attached(t), ...summariesOf(t)]) under(c, into); };
+  for (const r of roundsOf(root)) {
+    if (!r.topic) continue;
+    if (r.ids.every((id) => hidden.has(id) || away.has(id))) under(r.topic, away); else if (r.ids.some((id) => forced.has(id))) under(r.topic, forced);
+  }
   const kept = rootKept as number[] | null;
   const right = (n: number | null): number | null => (n === null || kept === null ? n : keptBefore(kept, n));
-  if (!floatChanged) return { tree: top, hidden, grey, marks, forced, right };
-  return { tree: { ...top, children: { ...top.children, detached: fl } }, hidden, grey, marks, forced, right };
+  if (!floatChanged) return { tree: top, hidden, grey, marks, forced, away, right };
+  return { tree: { ...top, children: { ...top.children, detached: fl } }, hidden, grey, marks, forced, away, right };
 }

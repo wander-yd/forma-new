@@ -5,8 +5,10 @@
 // This is the other way a thing's place on screen changes without the user moving it, besides the viewport
 // (src/space/viewport.ts), so it has one owner too (refactor R7a). No DOM: boxes in, boxes out.
 
+import { type Box, hangsFrom } from '../layout';
+
 /** What a pin needs of a drawn box: who it is, what it hangs from, and where it is. */
-export interface PinBox { id: string; parentId: string | null; x: number; y: number }
+export interface PinBox { id: string; parentId: string | null; sum?: Box['sum']; x: number; y: number }
 
 export class CornerPins {
   /** How far each map (by its top box) is shifted. */
@@ -57,6 +59,6 @@ export class CornerPins {
 /** The box at the top of the map that holds [b]. */
 function topOf<T extends PinBox>(byId: ReadonlyMap<string, T>, b: T): T {
   let top = b;
-  while (top.parentId && byId.has(top.parentId)) top = byId.get(top.parentId)!;
+  for (let up = hangsFrom(top); up && byId.has(up); up = hangsFrom(top)) top = byId.get(up)!;
   return top;
 }

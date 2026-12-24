@@ -4,7 +4,7 @@
 // one field, formaTask, in content.json next to formaNote and formaSrc. forma.json stays at version 1: the field
 // is only ever added, and a Forma that does not know it keeps it when it saves (xmind.ts keeps unknown fields).
 
-import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
+import { RawTopic, TopicIndex, attached, detachedOf, summariesOf } from '../xmind';
 import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { doorOf } from '../doorkey';
@@ -207,11 +207,14 @@ export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string
   return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
 }
 
-/** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */
+/**
+ * Is the Node [id] under reference material (a Reference Node above it), or part of a summary (its Node, or one under it:
+ * xmind.ts inSummary)? Such a Node is no task: it has no status and no Progress.
+ */
 export function underReference(root: RawTopic, id: string, index?: TopicIndex): boolean {
   if (index) {
-    // Up from the Node: is any Node above it Reference material?
-    for (let p = index.parents.get(id)?.parent; p; p = index.parents.get(p.id)?.parent) if (isReference(p)) return true;
+    // Up from the Node: is any Node above it Reference material, or is it a summary's?
+    for (let at = index.parents.get(id); at; at = index.parents.get(at.parent.id)) if (at.list === 'summary' || isReference(at.parent)) return true;
     return false;
   }
   const walk = (t: RawTopic, under: boolean): boolean | null => {
@@ -221,12 +224,16 @@ export function underReference(root: RawTopic, id: string, index?: TopicIndex): 
       const r = walk(c, u);
       if (r !== null) return r;
     }
+    for (const c of summariesOf(t)) {
+      const r = walk(c, true);
+      if (r !== null) return r;
+    }
     return null;
   };
   return walk(root, false) === true;
 }
 
-/** Can [t] be turned into an in-place board? Not reference material, not anything under it, not a Sprint box: those are no tasks. */
+/** Can [t] be turned into an in-place board? Not reference material, not anything under it, not part of a summary, not a Sprint box: those are no tasks. */
 export function canBeBoard(root: RawTopic, t: RawTopic | null): t is RawTopic {
   return !!t && !isReference(t) && !isViewBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }

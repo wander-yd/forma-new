@@ -97,6 +97,7 @@ export class ScreenBars {
       get pageOpen() { return s.notePages.page.isOpen; },
       get titleTyped() { return s.editing.titleTyped; },
       get boundaryTyped() { return s.boundaries.naming !== null; },
+      bracketOf: (id) => s.boundaries.bracketOf(id),
       isBox: (id) => s.objects.staysOut(id),
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },

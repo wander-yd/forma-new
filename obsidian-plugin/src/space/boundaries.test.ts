@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { type Box, layoutTree } from '../layout';
 import { entersMultiSelect } from '../selection';
-import { addBoundaries, boundariesOf, dropInBoundaries, movingSpans, settleSpans, spansOf } from '../spans';
-import { type FramesLaid, frameSpecs, framesIn } from '../treeframes';
-import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { addBoundaries, boundariesOf, dropInBoundaries, movingSpans, roundsOf, settleSpans, spansOf } from '../spans';
+import { type FramesLaid, frameSpecs, framesIn, handlesOf } from '../treeframes';
+import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { ViewHost } from '../viewhost';
 import { Boundaries } from './boundaries';
 import { Gestures, type GesturesSurface } from './gestures';
@@ -76,6 +76,11 @@ function make(mobile = false) {
     focus: (id: string | null) => { focus = id; draw(); },
     kids: (id: string) => (findTopic(root(), id)?.children?.attached ?? []).map((x) => x.id).join(' '),
     round: () => boundariesOf(root()).map((b) => b.ids.join(' ')),
+    /** What each summary is about. */
+    about: () => roundsOf(root()).filter((b) => b.topic).map((b) => b.ids.join(' ')),
+    sum(...ids: string[]): string { host.selectedIds = ids; draw(); bounds.makeSummary(); return host.selected!; },
+    /** The first bracket: a point on it near its top, and the handle at an end. */
+    bracket: (end: 'from' | 'to' = 'to') => { const f = laid.frames.find((x) => x.sum)!, h = handlesOf(f, boxes).find((x) => x.end === end)!, top = handlesOf(f, boxes)[0]; return { on: viewport.toScreen({ x: top.x, y: top.y + 9 }), end: viewport.toScreen(h) }; },
     make(...ids: string[]): void { host.selectedIds = ids; draw(); bounds.make(); },
     /** The first boundary's only piece in view px, and the handle at an end. */
     piece: () => { const p = laid.frames[0].pieces[0], at = viewport.toScreen(p); return { ...at, r: at.x + p.w, b: at.y + p.h }; },
@@ -109,6 +114,57 @@ function make(mobile = false) {
   v.focus('a1');
   v.make('a1');
   assert.deepEqual([v.round().length, v.told.length], [2, 2], 'nor round the Node looked at alone');
+}
+
+// A summary: one for each stretch, the first one's Node selected (and typed), one undo step; made again it is only selected.
+{
+  const v = make();
+  const id = v.sum('a1', 'a2', 'a4');
+  assert.deepEqual([v.about(), v.host.selectedIds, findTopic(v.root(), id)?.title, v.bounds.selected], [['a1 a2', 'a4'], [id], 'Summary', null]);
+  v.host.undo();
+  assert.deepEqual(v.about(), []);
+  v.host.redo();
+  assert.deepEqual([v.sum('a1', 'a2'), v.about().length], [id, 2]);
+  v.sum('root');
+  assert.deepEqual([v.about().length, v.told.length], [2, 1], 'not of the central Node');
+}
+
+// Its bracket: a press on it selects its Node (it is no handle to carry what it is about); its ends are pulled while that Node
+// is selected alone; then the end is where it was let go, and the Node is still selected.
+for (const mobile of [false, true]) {
+  const v = make(mobile);
+  const id = v.sum('a2');
+  assert.ok(v.bounds.chosen(), 'its ends are shown');
+  v.slide(v.bracket().end, { x: v.bracket().end.x, y: v.box('a4').b });
+  assert.deepEqual([v.about(), v.host.selectedIds], [['a2 a3 a4'], [id]]);
+  v.slide(v.bracket('from').end, { x: v.bracket('from').end.x, y: v.box('a1').y });
+  assert.deepEqual(v.about(), ['a1 a2 a3 a4']);
+  v.host.undo();
+  v.host.selectedIds = [];
+  v.focus(null);
+  assert.equal(v.bounds.chosen(), null);
+  const was = JSON.stringify(v.root());
+  v.tap(v.bracket().on);
+  assert.deepEqual([v.host.selectedIds, v.bounds.selected], [[id], null], 'tapped');
+  v.host.selectedIds = [];
+  v.focus(null);
+  v.slide(v.bracket().on, { x: v.box('a1').x + 20, y: v.box('a1').y - 1 });
+  assert.equal(JSON.stringify(v.root()), was, 'nothing is carried by it');
+  // Another Node with it: two are selected, no ends.
+  v.host.selectedIds = ['a1', id];
+  assert.equal(v.bounds.chosen(), null);
+}
+
+// Dropped in and out, as with a boundary; and on its Node: under it.
+{
+  const v = make();
+  const id = v.sum('a2', 'a3');
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box('a2').x + 20, y: v.box('a2').b + 2 });
+  assert.deepEqual(v.about(), ['a2 b a3'], 'between two of its Nodes');
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box(id).x + 10, y: v.box(id).cy });
+  assert.deepEqual([v.about(), v.kids(id)], [['a2 a3'], 'b'], 'on the summary');
+  v.slide({ x: v.box(id).cx, y: v.box(id).cy }, { x: 600, y: 700 });
+  assert.deepEqual([v.about(), detachedOf(v.root()).length, v.kids(id)], [[], 1, 'b'], 'the summary itself, to blank: a plain Node');
 }
 
 // The keys of the selected one; a Node selected takes them back.
@@ -317,7 +373,7 @@ for (const last of ['x', 'none']) {
   assert.deepEqual([v.kids('a'), boundariesOf(v.root()).find((b) => b.t.id === 'a')?.ids], ['a1 a2 a3 b a4', ['a2', 'a3', 'b']]);
 }
 
-// Any Nodes let go anywhere, with any boundaries round any and any hidden: what was let go in a boundary is in it, and no
+// Any Nodes let go anywhere, with any boundaries and summaries over any and any hidden: what was let go in a boundary is in it, and no
 // other Node ever changes boundaries by it.
 {
   let seed = 1;
@@ -327,8 +383,12 @@ for (const last of ['x', 'none']) {
     const sight = ids.filter((id) => !hid.has(id));
     if (sight.length < 2) continue;
     const root = node('r', ...ids.map((id) => node(id)));
-    root.boundaries = Array.from({ length: 1 + below(3) }, (_, i) => { const from = below(ids.length); return { id: `f${i}`, range: `(${from},${Math.min(ids.length - 1, from + below(4))})` }; });
-    const before = structuredClone(root), was = boundariesOf(root), told = JSON.stringify([root, [...hid]]);
+    const spans = Array.from({ length: 1 + below(3) }, (_, i) => { const from = below(ids.length); return { id: `f${i}`, range: `(${from},${Math.min(ids.length - 1, from + below(4))})` }; });
+    // (Some are summaries: they take in and let go by the same rules.)
+    const about = spans.filter(() => below(3) === 0);
+    root.boundaries = spans.filter((s) => !about.includes(s));
+    if (about.length > 0) { root.summaries = about.map((s) => ({ ...s, topicId: `t${s.id}` })); root.children!.summary = about.map((s) => node(`t${s.id}`)); }
+    const before = structuredClone(root), was = roundsOf(root), told = JSON.stringify([root, [...hid]]);
     const first = below(sight.length), moved = new Set(sight.slice(first, first + 1 + below(2)));
     const list = root.children!.attached!, rest = list.filter((t) => !moved.has(t.id)), at = below(rest.length + 1);
     const settled = movingSpans(root);
@@ -336,11 +396,11 @@ for (const last of ['x', 'none']) {
     settled(moved);
     const seen = (t: RawTopic): boolean => !hid.has(t.id);
     const beside = [rest.slice(0, at).reverse().find(seen), rest.slice(at).find(seen)].map((t) => t?.id);
-    const over = boundariesOf(root).filter((b) => below(2) === 0 && b.ids.some((id) => beside.includes(id)))[0];
+    const over = roundsOf(root).filter((b) => below(2) === 0 && b.ids.some((id) => beside.includes(id)))[0];
     dropInBoundaries(root, root, moved, new Set(over ? [over.key] : []), (id) => hid.has(id));
     settleSpans(root, before);
     const say = `run ${run}: ${told}, ${[...moved].join(' ')} to ${at}, in ${over?.key}`;
-    for (const b of boundariesOf(root)) {
+    for (const b of roundsOf(root)) {
       const others = (x: string[]): string[] => x.filter((id) => !moved.has(id)).sort(), had = others(was.find((x) => x.key === b.key)!.ids);
       if (had.length > 0) assert.deepEqual(others(b.ids), had, say);
       if (b.key === over?.key) assert.ok([...moved].every((id) => b.ids.includes(id)), say);

@@ -5,7 +5,7 @@
 import { RawTopic, attached } from './xmind';
 import { topLevelSelection } from './paste';
 import { parentOf, navigate, Direction } from './edit';
-import type { Box } from './layout';
+import { type Box, hangsFrom } from './layout';
 
 /**
  * Ctrl / Cmd + press: add [id], or remove it (never the last one, unless [mayEmpty]: in multi-select mode a
@@ -60,14 +60,15 @@ export function topLevel(root: RawTopic, ids: string[]): string[] {
 // They work on the drawn topics ([boxes]: visible only, map order) and
 // return the new selection.
 
-type Drawn = Pick<Box, 'id' | 'parentId' | 'depth' | 'floating'>;
+type Drawn = Pick<Box, 'id' | 'parentId' | 'depth' | 'floating' | 'sum'>;
 
 /** Every visible descendant of the selected topics (not the topics themselves). */
 export function selectSubtopics(boxes: Drawn[], ids: string[]): string[] {
   const inside = new Set(ids);
   const out: string[] = [];
   for (const b of boxes) {
-    if (b.parentId && inside.has(b.parentId)) {
+    const up = hangsFrom(b);
+    if (up !== null && inside.has(up)) {
       inside.add(b.id);
       out.push(b.id);
     }
@@ -88,11 +89,12 @@ export function selectSiblings(boxes: Drawn[], ids: string[]): string[] {
   return boxes.filter((b) => keep.has(b.id) || (b.parentId !== null && parents.has(b.parentId))).map((b) => b.id);
 }
 
-/** Every visible topic at the same depth as any selected one, whole map. */
+/** Every visible topic at the same depth as any selected one, whole map (summaries are a level of their own). */
 export function selectSameLevel(boxes: Drawn[], ids: string[]): string[] {
   const chosen = new Set(ids);
-  const depths = new Set(boxes.filter((b) => chosen.has(b.id)).map((b) => b.depth));
-  return boxes.filter((b) => depths.has(b.depth)).map((b) => b.id);
+  const level = (b: Drawn): number => (b.sum ? -1 : b.depth);
+  const levels = new Set(boxes.filter((b) => chosen.has(b.id)).map(level));
+  return boxes.filter((b) => levels.has(level(b))).map((b) => b.id);
 }
 
 /** Select All: every box; on a page, not the page itself (its root is the page, not one of the things on it). */

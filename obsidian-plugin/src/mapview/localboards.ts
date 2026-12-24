@@ -637,7 +637,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const visible = ids.map(id => {
       if (this.shown.has(id)) return id;
       let at = parentOf(root, id);
-      while (at?.list === 'attached') {
+      while (at && at.list !== 'detached') {
         const parent = at.parent.id;
         if (boxes.get(parent)?.panel) return this.active.has(parent) ? parent : id; // (a Gantt says itself what it shows)
         at = parentOf(root, parent);
@@ -654,7 +654,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!t) return;
     const on = !(this.active.has(id) && displayOf(t).open);
     if (on && !this.inPlaceOpen()) {
-      const children = boxes.filter(b => b.depth === 1 && !b.floating);
+      const children = boxes.filter(b => b.depth === 1 && !b.floating && !b.sum);
       this.right = children.length ? children.filter(b => b.side === 1).length : null;
     }
     this.hidden.delete(id);
