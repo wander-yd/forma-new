@@ -818,6 +818,11 @@ export class Gestures {
       this.press = null; // only the root was selected
       return;
     }
+    // Several Nodes selected only to be carried: on a phone the draw took that for multi-select.
+    if (bound !== null && this.view.host.multiMode) {
+      this.view.host.multiMode = false;
+      this.view.updateChrome();
+    }
     this.dragPointer = { ...at };
     this.scrollFrame = this.view.timers.requestAnimationFrame(() => this.edgeScrollFrame());
   }
@@ -856,7 +861,10 @@ export class Gestures {
     this.view.timers.cancelAnimationFrame(this.scrollFrame);
     this.view.lift.end(drop);
     // Carried by its boundary: that is what is selected again, wherever its Nodes went.
-    if (this.downBoundary !== null) this.view.boundaries!.select(this.downBoundary);
+    if (this.downBoundary !== null) {
+      this.view.host.multiMode = false; // (on a phone the draw takes several Nodes selected for multi-select)
+      this.view.boundaries!.select(this.downBoundary);
+    }
     this.downBoundary = null;
   }
 

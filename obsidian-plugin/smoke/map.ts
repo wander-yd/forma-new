@@ -587,6 +587,8 @@ const map = {
   tree,
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
+  /** The first boundary's name put in the file as another app may have written it. */
+  boundaryTitle: (title: string): void => { boundariesOf(root())[0].entry.title = title; sc.render(); },
   /** The boundaries on the page: where each piece is, the name as drawn, its handles, whether it is the selected one. */
   drawnBoundaries: (): { pieces: { left: number; top: number; right: number; bottom: number }[]; name: string; selected: boolean; handles: { end: string; x: number; y: number }[] }[] =>
     [...document.querySelectorAll<SVGGElement>('g[data-frame]')].map((g) => ({

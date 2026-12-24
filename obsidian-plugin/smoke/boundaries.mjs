@@ -63,6 +63,12 @@ export async function boundaryChecks({ part, open, ok, same }) {
     same((await m(() => map.boundaryInput()))?.value, 'First step', 'a double-click on the name types it');
     await page.keyboard.type('Other'); await page.keyboard.press('Escape'); await settle();
     same((await round())[0].name, 'First step', 'Escape: the name stays');
+    // A name of two lines (XMind can write one) is one line in the box, and only looking at it changes nothing.
+    await m(() => map.boundaryTitle('First\nstep')); await settle();
+    await page.mouse.dblclick(name.x, name.y); await settle();
+    same((await m(() => map.boundaryInput()))?.value, 'First step', 'one line');
+    await page.keyboard.press('Enter'); await settle();
+    same((await round())[0].name, 'First\nstep', 'nothing typed: nothing changed');
     // Delete takes the boundary only.
     await page.keyboard.press('Delete'); await settle();
     same([await round(), await m(() => map.tree())], [[], tree], 'Delete: the Nodes stay');
@@ -147,6 +153,14 @@ export async function boundaryChecks({ part, open, ok, same }) {
     const [g] = await m(() => map.drawnBoundaries());
     ok(Math.abs(g.pieces[0].top - p.top - 80) < 12 && !g.selected, `the map moved with the finger: ${g.pieces[0].top - p.top}`);
     same(await m(() => map.tree()), was);
+    // Carried by the name of the selected one: no multi-select after it.
+    await page.touchscreen.tap(g.pieces[0].left + 24, g.pieces[0].top + 12); await settle();
+    const from = (await m(() => map.drawnBoundaries()))[0].pieces[0], a1 = await m(() => map.rect('A1'));
+    await slide({ x: from.left + 24, y: from.top + 12 }, { x: a1.left + 14, y: a1.top - 3 });
+    same([await m(() => map.tree()), await m(() => map.multiMode()), await m(() => map.boundaryMenu())],
+      [was.replace('A1,A2,A3', 'A2,A3,A1'), false, ['Rename', 'Remove boundary']], 'carried by its name: selected again, its menu is there');
+    await m(() => map.undo()); await settle();
+    await page.touchscreen.tap(blank.x, blank.y); await settle();
     // A tap on its name selects it; Rename and Remove from the menu.
     await page.touchscreen.tap(g.pieces[0].left + 24, g.pieces[0].top + 12); await settle();
     ok((await m(() => map.drawnBoundaries()))[0].selected, 'a tap on its name');

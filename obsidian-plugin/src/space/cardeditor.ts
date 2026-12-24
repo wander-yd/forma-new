@@ -147,12 +147,13 @@ export interface NameBox {
  */
 export function openNameBox(host: ViewHost, container: HTMLElement, edit: NameBox): { input: HTMLInputElement; place(): void } {
   const input = container.ownerDocument.createElement('input');
-  Object.assign(input, { type: 'text', value: edit.initial, className: edit.className, placeholder: edit.hint, enterKeyHint: 'done' });
+  Object.assign(input, { type: 'text', value: edit.initial.replace(/\s+/g, ' '), className: edit.className, placeholder: edit.hint, enterKeyHint: 'done' });
   input.setAttribute('aria-label', edit.label);
   Object.assign(input.style, {
     position: 'absolute', zIndex: '6', boxSizing: 'border-box', minHeight: '0', margin: '0', padding: '0 3px', border: 'none', borderRadius: '3px',
     background: 'var(--forma-background-primary, #fff)', outline: '1.5px solid #2ebdff', boxShadow: 'none', font: edit.font, transformOrigin: '0 0',
   } as Partial<CSSStyleDeclaration>);
+  const was = input.value.trim(); // (one line: a name with a line break is not changed by looking at it)
   let open = true;
   const finish = (save: boolean): void => {
     if (!open) return;
@@ -163,7 +164,7 @@ export function openNameBox(host: ViewHost, container: HTMLElement, edit: NameBo
     input.remove();
     if (focused) container.focus({ preventScroll: true });
     const name = input.value.trim();
-    edit.closed(save && name !== edit.initial.trim() ? name : null);
+    edit.closed(save && name !== was ? name : null);
   };
   const place = (): void => {
     const at = open ? edit.at() : null;

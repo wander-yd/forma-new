@@ -348,13 +348,26 @@ export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: str
  * (their keys) and of no other: they are in those and out of the others, as far as they stand at an end. (One put
  * between two Nodes of a boundary is in it; a boundary all of whose Nodes were moved goes with them.) Let go just
  * outside a boundary that begins or ends with [hidden] Nodes, they stand between those and the ones in sight: they are
- * put past them, which looks the same.
+ * put past them, which looks the same. Let go inside one with only hidden Nodes between: they are put next to it.
  */
 export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet<string>, inside: ReadonlySet<string>, hidden: (id: string) => boolean = () => false): void {
   for (const b of boundariesOf(root)) {
-    if ((b.own ? b.parent : b.t) !== t || inside.has(b.key)) continue;
+    if ((b.own ? b.parent : b.t) !== t) continue;
     const list = attached(t), mine = (x: RawTopic): boolean => b.ids.includes(x.id) && !moved.has(x.id);
     const first = list.findIndex(mine), last = list.length - 1 - [...list].reverse().findIndex(mine);
+    if (inside.has(b.key)) {
+      if (first < 0) continue;
+      let to = last + 1, from = first - 1;
+      while (to < list.length && !moved.has(list[to].id) && hidden(list[to].id)) to++;
+      while (from >= 0 && !moved.has(list[from].id) && hidden(list[from].id)) from--;
+      let n = 0, m = 0;
+      while (to + n < list.length && moved.has(list[to + n].id)) n++;
+      while (from - m >= 0 && moved.has(list[from - m].id)) m++;
+      // (The ones after it first: the places before it stay as counted.)
+      if (n > 0) list.splice(last + 1, 0, ...list.splice(to, n));
+      if (m > 0) { const before = list.splice(from - m + 1, m); list.splice(first - m, 0, ...before); }
+      continue;
+    }
     const out = first < 0 ? [] : list.slice(first, last + 1).filter((x) => moved.has(x.id));
     if (out.length === 0) continue;
     const at = list.indexOf(out[0]), end = list.indexOf(out[out.length - 1]);

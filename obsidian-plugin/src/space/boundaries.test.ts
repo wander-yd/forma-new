@@ -4,7 +4,8 @@
 
 import assert from 'node:assert/strict';
 import { type Box, layoutTree } from '../layout';
-import { boundariesOf } from '../spans';
+import { entersMultiSelect } from '../selection';
+import { addBoundaries, boundariesOf, dropInBoundaries } from '../spans';
 import { type FramesLaid, frameSpecs, framesIn } from '../treeframes';
 import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { ViewHost } from '../viewhost';
@@ -34,6 +35,7 @@ function make(mobile = false) {
     laid = framesIn(specs, boxes);
     const ids = new Set(boxes.map((b) => b.id));
     host.selectedIds = host.selectedIds.filter((id) => ids.has(id));
+    if (mobile && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true; // (as the map's draw does)
     bounds.chosen();
   };
   const host = new ViewHost({ cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
@@ -245,6 +247,34 @@ for (const mobile of [false, true]) {
   assert.deepEqual(v.host.selectedIds, ['a2', 'a4']);
   v.gestures.up(v.event({ x: v.box('b').x + 20, y: v.box('b').y - 1 }));
   assert.deepEqual([v.kids('a'), v.round()], ['a1 a2 a4 b a3', ['a1 a2 a4']]);
+}
+
+// Let go inside it with a hidden Node between it and the next one in sight: in it all the same, and the hidden one is not.
+{
+  const v = make();
+  v.make('a2');
+  v.hide('a3');
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box('a2').x + 20, y: v.piece().b - 1 });
+  assert.deepEqual([v.kids('a'), v.round()], ['a1 a2 b a3 a4', ['a2 b']]);
+}
+
+// The same with hidden Nodes before it too, and of several let go together all are in it (the rule itself).
+{
+  const root = node('r', node('x'), node('h1'), node('a'), node('b'), node('h2'), node('y'), node('z'), node('c'));
+  const [key] = addBoundaries(root, ['a', 'b'], () => 'f');
+  dropInBoundaries(root, root, new Set(['x', 'y', 'z']), new Set([key]), (id) => id.startsWith('h'));
+  assert.deepEqual([root.children!.attached!.map((t) => t.id).join(' '), boundariesOf(root)[0].ids.join(' ')], ['h1 x a b y z h2 c', 'x a b y z']);
+}
+
+// Carried on a phone, its Nodes are selected for a while: that is no multi-select, not after a drop nor when given up.
+for (const drop of [true, false]) {
+  const v = make(true);
+  v.make('a2', 'a3');
+  const p = v.piece();
+  v.slide({ x: p.x + 20, y: p.y }, { x: v.box('a1').x + 20, y: v.box('a1').y - 1 }, false);
+  assert.deepEqual([v.host.selectedIds, v.host.multiMode], [['a2', 'a3'], false], 'while it is carried');
+  if (drop) v.gestures.up(v.event({ x: v.box('a1').x + 20, y: v.box('a1').y - 1 })); else v.gestures.escape();
+  assert.deepEqual([v.kids('a'), v.host.multiMode, v.bounds.selected?.ids], [drop ? 'a2 a3 a1 a4' : 'a1 a2 a3 a4', false, ['a2', 'a3']]);
 }
 
 // A press beside a round handle: the Node there is pressed, not the handle; and an end does not jump to where the press was.
