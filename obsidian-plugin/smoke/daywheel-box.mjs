@@ -1095,4 +1095,114 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same([(await m(() => map.taskInFile('Areas/RA.forma', 'drj'))) !== null, (await listed(page, '.fdw'))[2], await m(() => map.mapText()) === file], [true, 'Tue10: - 2', true], 'its time is written in that file, not in the Master map');
   }, true);
+
+  // A task in an hour (B5).
+  /** The task [id] as the day files have it: the hours it was given. */
+  const hoursOf = (m, id) => m((task) => Object.values(map.dayFiles()).flatMap((text) => JSON.parse(text).hours ?? []).filter((h) => h.node?.id === task).map((h) => `${h.hour} ${h.label}`), id);
+  const slot = async (page, where, hour) => {
+    const row = page.locator(`${where} .pl-list-row[data-slot="${hour}"]:not(.pl-list-qrow)`);
+    await row.evaluate((r) => r.scrollIntoView({ block: 'center' }));
+    const r = await row.boundingBox();
+    return { x: r.x + 14, y: r.y + r.height / 2 };
+  };
+
+  await scenario('hours: a task goes in, is ticked, is gone to', async ({ page, m, box, hour, at }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 260); map.look(-160, -90, 1); });
+    await settle(page);
+    const card = (id) => box().locator(`.fpl-tasks .ft-card[data-tcard=${id}]`), over = () => box().locator('.pl-list-row.is-over').evaluateAll((l) => l.map((x) => x.dataset.slot));
+    // A card of the day's list, let go on an hour of the list.
+    await card('pass').scrollIntoViewIfNeeded();
+    const nine = await slot(page, '.fdw', 9), from = await middle(card('pass'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    // The way in from the cards above crosses the list's top edge: a moment there scrolls nothing.
+    const list = box().locator('.pl-list'), scrolled = () => list.evaluate((l) => Math.round(l.scrollTop));
+    const edges = await list.boundingBox(), before = await scrolled();
+    await page.mouse.move(nine.x, edges.y + 8, { steps: 4 });
+    await page.waitForTimeout(100);
+    same(await scrolled(), before, 'passing the edge of the hour list does not move it');
+    await page.mouse.move(nine.x, nine.y, { steps: 4 });
+    same(await over(), ['9'], 'carried over an hour, its row lights up');
+    await page.mouse.up();
+    await settle(page);
+    same([await hoursOf(m, 'pass'), await times(m, ['pass']), await card('pass').locator('.ft-when').textContent(), await over()], [['9 Renew passport'], { pass: '2027-08-09' }, '09 – 10', []], 'the hour has its name and its place, the card says the hour, and the task is for this day');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await hoursOf(m, 'pass'), await times(m, ['pass'])], [[], { pass: '2027-W32' }], 'one Ctrl+Z takes both back');
+    await page.keyboard.press('Control+y');
+    await settle(page);
+    same([await hoursOf(m, 'pass'), await times(m, ['pass'])], [['9 Renew passport'], { pass: '2027-08-09' }], 'and Ctrl+Y brings both');
+    // Held at the list's bottom edge, the hours go by under the card.
+    const low = await middle(card('ethics')), now = await scrolled();
+    await page.mouse.move(low.x, low.y);
+    await page.mouse.down();
+    await page.mouse.move(nine.x, edges.y + edges.height - 8, { steps: 6 });
+    await page.waitForTimeout(600);
+    ok(await scrolled() > now + 20, 'held at the edge, the hour list scrolls');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await list.locator('.pl-list-row[data-slot="9"]:not(.pl-list-qrow)').evaluate((r) => r.scrollIntoView({ block: 'center' }));
+    // A Node of the map, let go on an hour of the wheel.
+    await mouseDrag(page, await at('Answer emails'), await hour(10));
+    same([await hoursOf(m, 'email'), await times(m, ['email'])], [['10 Answer emails'], { email: '2027-08-09' }], 'a Node let go on a piece of the wheel goes into that hour');
+    // Ticked: asked once, and nothing changes by itself.
+    const tick = page.locator('.fdw .pl-list-row[data-slot="9"]:not(.pl-list-qrow) input[type=checkbox]');
+    await tick.scrollIntoViewIfNeeded();
+    await tick.click();
+    await settle(page);
+    const status = () => m(() => JSON.parse(map.mapText())[0].rootTopic.children.attached.find((t) => t.id === 'a').children.attached.find((t) => t.id === 'pass').formaTask?.status ?? 'backlog');
+    same([await box().locator('.pl-ask-words').textContent(), await status()], ['Mark “Renew passport” Done too?', 'backlog'], 'a ticked hour asks about its task');
+    await box().locator('.pl-ask-yes').click();
+    await settle(page);
+    same([await status(), await box().locator('.pl-ask').isVisible()], ['done', false], 'Mark Done writes it on the Node');
+    // The arrow of the hour goes to the task.
+    await m(() => map.select([]));
+    await page.locator('.fdw .pl-list-row[data-slot="9"] .pl-list-go').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['Renew passport'], '↗ goes to the Node');
+  });
+
+  await scenario('hours: carried on the tab', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => map.openLevelsTab(false));
+    await settle(page);
+    const tab = '.smoke-levels-tab';
+    await mouseDrag(page, await middle(page.locator(`${tab} .fpl-tasks .ft-card[data-tcard=ethics]`)), await slot(page, tab, 9));
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([await hoursOf(m, 'ethics'), await page.locator(`${tab} .ft-card[data-tcard=ethics] .ft-when`).textContent()], [['9 Ethics form'], '09 – 10'], 'a card let go on an hour of the tab');
+    if (isWebkit) return; // (the finger below is sent over CDP)
+    // A finger on a computer's touch screen: held, the card is carried, and the list of tasks does not scroll with it.
+    const cdp = await page.context().newCDPSession(page);
+    const talk = await middle(page.locator(`${tab} .fpl-tasks .ft-card[data-tcard=talk]`)), ten = await slot(page, tab, 10);
+    const finger = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    await finger('touchStart', talk);
+    await page.waitForTimeout(450);
+    for (let i = 1; i <= 8; i++) await finger('touchMove', { x: talk.x + ((ten.x - talk.x) * i) / 8, y: talk.y + ((ten.y - talk.y) * i) / 8 });
+    await finger('touchEnd');
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same(await hoursOf(m, 'talk'), ['10 Interviews'], 'held and carried by a finger, it goes into the hour');
+  });
+
+  await scenario('hours: a phone picks one in the sheet', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => map.openLevelsTab(true));
+    await settle(page);
+    const tab = '.smoke-levels-tab', card = page.locator(`${tab} .fpl-tasks .ft-card[data-tcard=ethics]`);
+    await holdOn(page, await card.locator('.fs-title').boundingBox());
+    const nine = page.locator('.fn-whensheet .fn-hours-hour[data-hour="9"]');
+    await big(nine, 'an hour in the sheet');
+    await nine.tap();
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([await hoursOf(m, 'ethics'), await card.locator('.ft-when').textContent(), await page.locator('.fn-whensheet').count()], [['9 Ethics form'], '09 – 10', 0], 'the hour tapped takes the task, and the sheet goes');
+    await page.locator(`${tab} .pl-list-row[data-slot="9"]:not(.pl-list-qrow) input[type=checkbox]`).tap();
+    await settle(page);
+    await big(page.locator(`${tab} .pl-ask-yes`), 'Mark Done');
+    await big(page.locator(`${tab} .pl-list-row[data-slot="9"] .pl-list-go`), 'the arrow of the hour');
+    await page.locator(`${tab} .pl-ask-no`).tap();
+    same([await page.locator(`${tab} .pl-ask`).isVisible(), (await m(() => map.taskInFile('Map.forma', 'ethics'))).status ?? 'backlog'], [false, 'backlog'], 'Not now changes nothing');
+  }, true);
 }

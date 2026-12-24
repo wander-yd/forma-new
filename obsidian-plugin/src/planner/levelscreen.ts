@@ -21,7 +21,7 @@ import { linkPress } from '../cards/title';
 import { noteOf } from '../note';
 import { drawAddCards } from '../cards/addcards';
 import { type CandidateFilter, NO_FILTER, usableFilter } from '../sprint/cards';
-import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, leftOver, levelPage, rangeLabel, untimedCards } from './levels';
+import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, hoursLabel, leftOver, levelPage, rangeLabel, untimedCards } from './levels';
 import { broughtTo, movedTo, movesTo } from './moves';
 import { renderLevelWheel } from './levelwheel';
 import type { DaywheelLook } from './box';
@@ -105,6 +105,8 @@ export class LevelScreen {
   private filter: CandidateFilter = NO_FILTER;
   /** Cards are carried over it: what is drawn stays until they are let go. */
   private held = false;
+  /** The hours each task has on the day the Daywheel shows: its card says them. */
+  private hours: { day: string; by: ReadonlyMap<string, number[]>; key: string } | null = null;
   /** The day's file could not be read (the Daywheel says so). */
   private corrupt = false;
   /** The column of today is brought into view once the page can be measured. */
@@ -145,6 +147,17 @@ export class LevelScreen {
     this.corrupt = corrupt;
     this.drawHead();
     this.refresh();
+  }
+
+  /** The period shown: on the day level, its day. */
+  get period(): string { return this.at; }
+
+  /** The Daywheel says which hours each task has on [day]. */
+  timed(day: string, by: ReadonlyMap<string, number[]>): void {
+    const key = JSON.stringify([day, [...by]]);
+    if (this.hours?.key === key) return;
+    this.hours = { day, by, key };
+    if (day === this.at) this.redo();
   }
 
   /** Another period is shown. */
@@ -374,7 +387,14 @@ export class LevelScreen {
 
   /** The tasks of the day over its hours, then the ones for any day of its week, paler. Nothing at all when there are none. */
   private drawTasks(now: ReturnType<LevelHooks['read']>): void {
-    const { own, week } = now ? dayTasks(now.sheet, this.at, this.day, now.only) : { own: [], week: [] };
+    const tasksNow = now ? dayTasks(now.sheet, this.at, this.day, now.only) : { own: [], week: [] };
+    // A task that has hours today says them, before what else the card says of its time.
+    const hours = this.hours?.day === this.at ? this.hours.by : null;
+    const withHours = (c: LevelCard): LevelCard => {
+      const of = hours?.get(c.card.topic.id);
+      return of ? { ...c, time: { text: [hoursLabel(of), c.time?.text].filter(Boolean).join(' · '), late: c.time?.late ?? false } } : c;
+    };
+    const own = tasksNow.own.map(withHours), week = tasksNow.week.map(withHours);
     const left = now && leftOver(now.sheet, this.at, this.day, now.only);
     if (this.same([own, week, left, now?.notes])) return;
     this.clear();

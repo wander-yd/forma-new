@@ -56,3 +56,16 @@ export function movesTo(root: RawTopic, ids: readonly string[], column: string, 
   }
   return out.size > 0 ? out : null;
 }
+
+/**
+ * Node [id] of the tree under [root] put into an hour of [day] (step B5): [time] is the time it gets with it, the same as a
+ * drop on the day gives; null when it keeps its own, which covers the day already. Null altogether: it takes no time, so
+ * it is no task for an hour.
+ */
+export function hourPut(root: RawTopic, id: string, day: string): { time: When | null; was: When | null } | null {
+  const t = findTopic(root, id);
+  if (!takesWhen(root, t)) return null;
+  const was = whenOf(t);
+  if (was && !('in' in was) && was.start <= day && day <= was.end) return { time: null, was };
+  return { time: movedTo(was, day, false), was };
+}

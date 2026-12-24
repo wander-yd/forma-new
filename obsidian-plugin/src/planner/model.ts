@@ -9,8 +9,13 @@ import { weekday } from '../core/days';
 export const CATEGORIES = ['sleep', 'personal', 'routine', 'work', 'relax'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-/** An hour's own colour (`null` = use the Quarter's) and its activity. A record with neither is not kept. */
-export interface Hour { hour: number; category: Category | null; label: string; done?: boolean }
+/** The task an hour was given (planner B5): Node [id] of the Forma file [file] (where it was then). */
+export interface HourLink { file: string; id: string }
+/**
+ * An hour's own colour (`null` = use the Quarter's) and its activity. A record with neither is not kept. [node]: the
+ * task it was given; it stays while the hour has an activity.
+ */
+export interface Hour { hour: number; category: Category | null; label: string; done?: boolean; node?: HourLink }
 /** The day's colour for a Quarter, replacing the template; `null` = explicitly none (grey) that day. */
 export interface Quarter { start_hour: number; category: Category | null }
 export interface Checkpoint { start_hour: number; deliverable: string; done: boolean }
@@ -156,9 +161,27 @@ export const setHourDone = (day: Day, hour: number, done: boolean): Day => {
   return writeQuarterDone(next, q, quarterHours(q).every((h) => hourAt(next, h)?.done === true));
 };
 
-/** Set the activity of hours `from`..`to`; their colours stay. */
+/** Set the activity of hours `from`..`to`; their colours stay. An emptied one lets go of its task. */
 export const setLabel = (day: Day, from: number, to: number, label: string): Day =>
-  editHours(day, from, to, (h) => ({ ...h, label: label.trim() }));
+  editHours(day, from, to, (h) => {
+    const { node, ...rest } = h, text = label.trim();
+    return { ...rest, label: text, ...(node && text ? { node } : {}) };
+  });
+
+/** Task [node], named [title], is what [hour] is for. An hour that has it already stays as it is; a tick of what it was for before goes. */
+export function setTask(day: Day, hour: number, node: HourLink, title: string): Day {
+  const now = hourAt(day, hour);
+  if (now?.node?.id === node.id) return day;
+  return editHours(now?.done ? setHourDone(day, hour, false) : day, hour, hour, (h) => ({ ...h, label: title.trim(), node: { file: node.file, id: node.id } }));
+}
+
+/** The hours of [after] that were ticked just now and had their task before (a tick, not an hour moved here). */
+export function tickedTasks(before: Day, after: Day): { hour: number; node: HourLink }[] {
+  return after.hours.flatMap((h) => {
+    const was = hourAt(before, h.hour);
+    return h.done && h.node && was && !was.done && was.node?.id === h.node.id ? [{ hour: h.hour, node: h.node }] : [];
+  });
+}
 
 /** Hours `from`..`to` go back to their Quarter's colour; their activities stay. */
 export function clearRange(day: Day, from: number, to: number = from): Day {
@@ -252,6 +275,11 @@ export function setCheckpoint(day: Day, start: number, cp: Omit<Checkpoint, 'sta
   return { ...day, checkpoints: keep ? [...rest, { deliverable: cp.deliverable.trim(), done: cp.done, start_hour: start }].sort(byStart) : rest };
 }
 
+const parseLink = (raw: unknown): HourLink | null => {
+  const n = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return typeof n.id === 'string' && n.id && typeof n.file === 'string' ? { file: n.file, id: n.id } : null;
+};
+
 /** Parse untrusted JSON into a Day, dropping invalid records instead of failing. Old fields (status, note, energy) are ignored. */
 export function parseDay(raw: unknown, date: string): Day {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -265,7 +293,8 @@ export function parseDay(raw: unknown, date: string): Day {
     const done = h.done === true;
     if (category === null && label === '' && !done) continue;
     seen.add(h.hour as number);
-    hours.push({ hour: h.hour as number, category, label, ...(done ? { done } : {}) });
+    const node = label === '' ? null : parseLink(h.node);
+    hours.push({ hour: h.hour as number, category, label, ...(done ? { done } : {}), ...(node ? { node } : {}) });
   }
   const isStart = (s: unknown) => isHour(s) && (s as number) % 3 === 0;
   // very old files had a text `direction` instead of `category`: those records are dropped
@@ -287,13 +316,13 @@ export function parseDay(raw: unknown, date: string): Day {
 // Moving what is planned between slots (the times stay put). An hour carries its own colour, activity and tick;
 // a Quarter its colour choice (else the template) and Checkpoint. Hours inside a Quarter don't move with it.
 export type SlotKind = 'hour' | 'quarter';
-type HourContent = { category: Category | null; label: string; done: boolean };
+type HourContent = { category: Category | null; label: string; done: boolean; node?: HourLink };
 type QuarterContent = { quarter?: Quarter; checkpoint?: Checkpoint };
 type Content = HourContent | QuarterContent;
 
 /** A slot's content. With `template`, the colour it shows (own, Quarter's or template's) travels with it. */
 function getSlot(day: Day, kind: SlotKind, at: number, template?: Template): Content {
-  if (kind === 'hour') { const h = hourAt(day, at); return { category: template ? hourCategory(day, template, at) : h?.category ?? null, label: h?.label ?? '', done: h?.done === true }; }
+  if (kind === 'hour') { const h = hourAt(day, at); return { category: template ? hourCategory(day, template, at) : h?.category ?? null, label: h?.label ?? '', done: h?.done === true, ...(h?.node ? { node: h.node } : {}) }; }
   const shown = template ? quarterCategory(day, template, at) : null;
   return { quarter: template ? (shown ? { start_hour: at, category: shown } : undefined) : quarterAt(day, at), checkpoint: checkpointAt(day, at) };
 }
@@ -301,7 +330,7 @@ function getSlot(day: Day, kind: SlotKind, at: number, template?: Template): Con
 function putSlot(day: Day, kind: SlotKind, at: number, c: Content): Day {
   if (kind === 'hour') {
     const h = c as HourContent;
-    return editHours(day, at, at, () => ({ hour: at, category: h.category, label: h.label, ...(h.done ? { done: true } : {}) }));
+    return editHours(day, at, at, () => ({ hour: at, category: h.category, label: h.label, ...(h.done ? { done: true } : {}), ...(h.node ? { node: h.node } : {}) }));
   }
   const q = c as QuarterContent;
   const quarters = day.quarters.filter((x) => x.start_hour !== at);
