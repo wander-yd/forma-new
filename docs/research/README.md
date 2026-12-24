@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 自由连线：从一样东西拉一条线到另一样 | 2026-12-24 | XMind（Relationship 新旧说明、两帖用户请求）、Excalidraw（公开源码 `binding.ts`、直角箭头文章）、Obsidian Canvas（帮助、论坛）、Miro（一帖）、iThoughts（说明） | 选一个再点另一个，或从边上拖过去；XMind 折起后线全部不见，用户要它接到看得见的上级；Canvas 的线固定在一边，搬动后穿过卡片；Miro 鼠标经过就出圆点，常误拉；直角绕路最难做 | [../design/connectors.md](../design/connectors.md) |
 | 在 space 里看 PDF、原地翻页 | 2026-12-24 | Obsidian（`loadPdfJs` 文档、论坛）、Obsidian Canvas（论坛）、Miro（社区帖子）、OneNote（支持文档）、Heptabase（帮助页） | Obsidian 把 PDF.js 正式开放给插件；Miro 一份 PDF 原地翻页、各翻各的，拆成一页一页会变慢；OneNote 把每一页排成一张图；手机上同时画很多 PDF 会让 Obsidian 关掉 | [../design/read-pdf.md](../design/read-pdf.md) |
 | 点图出现按钮、裁剪 | 2026-12-24 | OneNote（Windows 预览版的裁剪，只读到报道）、Google Docs（帮助页） | 都是选中图、按 Crop、拖把手，Enter 或点外面完成；原图留着，可以还原 | [picture-tools](../design/picture-tools.md) 第 2 节 |
 | 框住几样东西（boundary、summary、分组框） | 2026-12-23 | XMind（Boundary、Summary、Zone 的说明，用户帖子）、Obsidian Canvas（帮助、论坛、JSON Canvas 格式）、FigJam（Section）、iThoughts（boundary 和 group）、Miro（frame，只读到一帖） | 大家都分两种：树里的框贴着 Node 走，自由的框有自己的大小、按位置算在里面；XMind 的 Zone 能折起，Canvas 不能、一直有人要；XMind 排序后框会框错，因为记的是第几个；遇到折起、筛选时怎样，没有一家写 | [../design/boundary-summary.md](../design/boundary-summary.md) |
@@ -80,7 +81,7 @@
 | Notebook Navigator | 许可证、大小、缓存、启动代价、没有路径栏（树 + 清单，手机一次一栏）；文件夹笔记和手动排序只给 `.md`、菜单 API、文件夹颜色 API | [architecture-routes.md](architecture-routes.md)、path-bar、page-tree |
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
 | tldraw | 代码分层、裁剪、工具栏、只画看得见的形状、只重画改了的形状、撤销存记录的差 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
-| Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差 | [../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
+| Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差；箭头怎样接在形状上 | [../design/connectors.md](../design/connectors.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
 | GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径、block embed 和 reference 的区别 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view、map-levels |
@@ -89,6 +90,7 @@
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels、read-pdf |
 | Obsidian Canvas（PDF） | 在画布里看 PDF 的问题：字糊、手机上会关掉 | read-pdf |
 | Obsidian Canvas（group）、FigJam（Section）、iThoughts | 框住几样东西，搬、改大小、折起、删 | boundary-summary |
+| XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
