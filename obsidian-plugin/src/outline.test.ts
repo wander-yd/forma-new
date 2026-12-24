@@ -358,3 +358,25 @@ console.log('ok - paste options: one note, separate, mind map, plain text');
   assert.equal(noteText(et), 'fresh');
 }
 console.log('ok - paste into a selected note adds to it');
+
+// Copy as outline and Boundary and Summary (boundary-summary.md, B6): a Summary is a line after the last Node it is
+// about, with what is under it, so no words are lost; the name of a Boundary is not written.
+{
+  const sheet = (): RawSheet => ({
+    id: 's', rootTopic: {
+      id: 'root', title: 'Trip',
+      boundaries: [{ id: 'b', range: '(0,1)', title: 'Named frame', formaIds: ['a', 'b1'] }],
+      summaries: [{ id: 'sm', range: '(0,1)', topicId: 'sum', formaIds: ['a', 'b1'] }],
+      children: {
+        attached: [{ id: 'a', title: 'Flights' }, { id: 'b1', title: 'Hotel' }, { id: 'c', title: 'Food' }],
+        summary: [{ id: 'sum', title: 'Book early', children: { attached: [{ id: 'k', title: 'By May' }] } }],
+      },
+    },
+  });
+  const all = outlineText(sheet(), ['root']);
+  assert.deepEqual(all.split('\n').map((l) => l.trim()), ['1. Trip', 'a. Flights', 'b. Hotel', 'c. Book early', 'i. By May', 'd. Food']);
+  assert.ok(!all.includes('Named frame'));
+  assert.deepEqual(outlineText(sheet(), ['a', 'b1']).split('\n').map((l) => l.trim()), ['1. Flights', '2. Hotel', '3. Book early', 'a. By May'], 'all it is about are copied: it goes along');
+  assert.deepEqual(outlineText(sheet(), ['sum', 'a', 'b1', 'c']).split('\n').map((l) => l.trim()), ['1. Flights', '2. Hotel', '3. Book early', 'a. By May', '4. Food'], 'selected too: once, in its place');
+  assert.equal(outlineText(sheet(), ['a']), '1. Flights', 'only some of them: not the Summary');
+}

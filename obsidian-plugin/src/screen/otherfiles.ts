@@ -76,6 +76,10 @@ export class ScreenOtherFiles {
     typedIn: () => this.s.editing.preview?.id ?? null,
     revealTyping: () => this.s.revealSoon('editor'),
     layout: (root) => [...this.s.drawing.everything(root).boxes], // (what a look at one branch hides too)
+    sizes: (root) => {
+      const laid = this.s.drawing.everything(root);
+      return new Map(laid.boxes.map((b) => [b.id, { own: b, at: laid.reach.get(b.id) ?? b }]));
+    },
   });
 
   /** Note boxes that show an .md of the vault (docs/design/embedded-markdown.md, EM3). */

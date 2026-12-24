@@ -19,7 +19,7 @@ import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isFreeFrame, saveArea, savedArea, sizeOf, foldedOf, setFolded } from './frame';
 import type { Area } from './treeframes';
 import { type Side, SIDE_KEY, homeSide } from './sides';
-import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
+import { copySpans, inReading, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf, takeOut } from './edit';
@@ -597,12 +597,38 @@ export {
   turnIntoMap, turnIntoNote, turnIntoTopic,
 } from './note';
 
-/** "Copy as outline": the selected branches as numbered text for OneNote or a Markdown note. */
+/** [picked], with each summary of them after the last Node it is about, when all of those are picked. */
+function withSummaries(root: RawTopic, picked: RawTopic[]): RawTopic[] {
+  let out = picked;
+  const have = new Set(picked.map((t) => t.id));
+  for (const p of new Set(picked.flatMap((t) => parentOf(root, t.id)?.parent ?? []))) {
+    // (The one about more Nodes first: each goes right after its last, so the one about fewer ends up closer.)
+    for (const s of spansOf(p).sort((a, b) => b.ids.length - a.ids.length)) {
+      if (!s.topic || !s.ids.every((id) => have.has(id))) continue;
+      out = out.filter((t) => t !== s.topic);
+      out.splice(out.findIndex((t) => t.id === s.ids[s.ids.length - 1]) + 1, 0, s.topic);
+    }
+  }
+  return out;
+}
+
+/** The Node of each summary under [t] (changed in place) becomes a child after the last Node it is about, to be written as a line. */
+function summariesAsLines(t: RawTopic): void {
+  const kids = inReading(t);
+  if (kids !== attached(t)) t.children = { ...t.children, attached: [...kids] };
+  kids.forEach(summariesAsLines);
+}
+
+/**
+ * "Copy as outline": the selected branches as numbered text for OneNote or a Markdown note. A summary is a line of its
+ * own, so no words are lost; the names of Boundaries are not written.
+ */
 export function outlineText(sheet: RawSheet, ids: string[]): string {
   const root = sheet.rootTopic;
-  const picked = topLevelSelection(root, ids);
+  const picked = withSummaries(root, topLevelSelection(root, ids));
   const topics = clipWords({ topics: picked, relationships: [] }).topics.map((t) => {
     const copy = clone(t);
+    summariesAsLines(copy);
     wordsOnly(copy, isNoteAt(root, t.id) || (madeFromNote(t) && attached(t).length === 0));
     return copy;
   });
