@@ -283,7 +283,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', '---', 'Recentre', 'Turn into page'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -701,7 +701,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1253,7 +1253,7 @@ await part('new note by double-tap (phone)', async () => {
 
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');

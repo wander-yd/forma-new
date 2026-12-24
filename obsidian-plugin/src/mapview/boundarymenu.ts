@@ -14,7 +14,8 @@ export class BoundaryMenu {
 
   /** [at]: where the selected boundary is in the view, in px; null when none is selected or its menu is in the way. [free]: is it a free frame. */
   constructor(private readonly host: MapHost, private readonly at: () => Rect | null, private readonly free: () => boolean) {
-    this.bar = pill(host.contentEl, { background: '#222', color: '#fff', padding: '2px 6px', whiteSpace: 'nowrap', display: 'none' });
+    // (Five buttons with the ⋮ are wider than a narrow phone: they go on a second row there.)
+    this.bar = pill(host.contentEl, { background: '#222', color: '#fff', padding: '2px 6px', whiteSpace: 'nowrap', display: 'none', flexWrap: 'wrap', justifyContent: 'center', width: 'max-content', maxWidth: 'calc(100% - 16px)', borderRadius: '24px' });
     this.bar.setAttribute('aria-label', 'Boundary');
     const button = (label: string, send: (e: MouseEvent) => Command): HTMLButtonElement => {
       const b = document.createElement('button');

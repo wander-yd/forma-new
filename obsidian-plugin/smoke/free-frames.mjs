@@ -83,7 +83,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     // Its menu; a copy brings what is in it.
     const [before] = await m(() => map.freeFrames());
     await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Cut', 'Copy', 'Duplicate', 'Remove boundary'], 'right-click on it');
+    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Fit to contents', 'Cut', 'Copy', 'Duplicate', 'Remove boundary'], 'right-click on it');
     await m(() => map.pick(['Copy'])); await settle();
     await page.mouse.click(before.right + 120, before.top + 40); await page.keyboard.press('Control+v'); await settle();
     let all = await m(() => map.freeFrames());
@@ -239,7 +239,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     ok(await m(() => map.boundaryInput()), 'its name is typed at once');
     await page.keyboard.press('Enter'); await settle();
     let f = await frame();
-    same([f.inside, await m(() => map.multiMode()), await m(() => map.boundaryMenu())], [['Hotel', 'Train'], false, ['Rename', 'Cut', 'Copy', 'Remove boundary']], 'round the two, its menu over it');
+    same([f.inside, await m(() => map.multiMode()), await m(() => map.boundaryMenu())], [['Hotel', 'Train'], false, ['Rename', 'Cut', 'Copy', 'Remove boundary', '⋮']], 'round the two, its menu over it');
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/free-phone.png` });
     // A corner with a finger: over the third note.
     const other = await m(() => map.rect('note:Other')), se = f.handles.find((h) => h.end === 'se');
@@ -260,7 +260,71 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await slide(line(g), { x: line(g).x + 30, y: g.top + 50 });
     const end = await frame(), to = await m(() => map.rect('note:Other'));
     ok(close(end.top - g.top, 50, 2) && close(to.top - from.top, 50, 2) && close(to.left - from.left, 30, 2), `carried: ${JSON.stringify([g, end])}`);
-    same([end.inside.length, await m(() => map.multiMode()), (await m(() => map.boundaryMenu()))?.length], [3, false, 4]);
+    same([end.inside.length, await m(() => map.multiMode()), (await m(() => map.boundaryMenu()))?.length], [3, false, 5]);
+    await page.close();
+  });
+
+  await part('free frame: folded by its arrow, coloured, fitted; Boundary here (desktop)', async () => {
+    const { page, m, settle, frame } = await setup(false);
+    await m(() => {
+      map.addNotes([{ text: 'Hotel', x: 60, y: 160, width: 140 }]);
+      map.addFloating([{ id: 'board', title: 'Board', position: { x: 420, y: 200 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [{ id: 'c1', title: 'Card one' }] } }]);
+      map.centreAt(300, 250, 1);
+    }); await settle();
+    await m(() => { map.select(['note:Hotel']); map.selectIds([...map.selectedIds(), 'board']); map.command('boundary'); }); await settle(); await page.keyboard.type('Trip'); await page.keyboard.press('Enter'); await settle();
+    const open = await frame();
+    const seen = () => page.evaluate(() => ['Hotel', 'Card one'].filter((t) => [...document.querySelectorAll('.xmind-trial *')].some((e) => !e.children.length && e.textContent === t && e.getBoundingClientRect().width > 0)));
+    same(await seen(), ['Hotel', 'Card one']);
+    const arrow = async () => { const b = await page.locator('path[data-fold]').boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle(); };
+    await arrow();
+    let f = await frame();
+    same(await seen(), [], 'what was in it is out of sight');
+    ok(f.bottom - f.top < 45 && close(f.left, open.left) && close(f.top, open.top), `a bar where its top was: ${JSON.stringify([open, f])}`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/free-folded.png` });
+    await arrow();
+    f = await frame();
+    same(await seen(), ['Hotel', 'Card one'], 'opened again');
+    ok(close(f.bottom, open.bottom) && close(f.right, open.right), 'as large as before');
+    const menu = async (path) => { const at = await frame(); await page.mouse.click(line(at).x, line(at).y, { button: 'right' }); await settle(); await m((x) => map.pick(x), path); await settle(); };
+    const colour = () => page.evaluate(() => document.querySelector('g[data-frame] > rect').getAttribute('stroke'));
+    const grey = await colour();
+    await m(() => map.selectIds([map.freeFrames()[0].id]));
+    await menu(['Colour', 'Green']);
+    ok((await colour()) !== grey, 'coloured');
+    // Pulled large, then fitted to what is in it.
+    await m(() => map.selectIds([map.freeFrames()[0].id])); await settle();
+    const se = (await frame()).handles.find((h) => h.end === 'se');
+    await page.mouse.move(se.x, se.y); await page.mouse.down(); await page.mouse.move(se.x + 90, se.y + 90, { steps: 4 }); await page.mouse.up(); await settle();
+    await menu(['Fit to contents']);
+    f = await frame();
+    ok(close(f.right, open.right, 3) && close(f.bottom, open.bottom, 3), `fitted: ${JSON.stringify([open, f])}`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/free-coloured.png` });
+    // Right-click on the empty space: an empty frame there.
+    await page.keyboard.press('Escape');
+    await page.mouse.click(f.left + 40, f.bottom + 80, { button: 'right' }); await settle(); await m(() => map.pick(['Boundary here'])); await settle();
+    await page.keyboard.press('Enter'); await settle();
+    const all = await m(() => map.freeFrames());
+    same([all.length, all[1].inside], [2, []]);
+    ok(close(all[1].left, f.left + 40, 3) && close(all[1].top, f.bottom + 80, 3), `its corner where the click was: ${JSON.stringify(all[1])}`);
+    await page.close();
+  });
+
+  await part('free frame: Boundary here and folded with a finger (phone)', async () => {
+    const { page, m, settle, frame } = await setup(true);
+    await m(() => { map.addNotes([{ text: 'Far', x: 20, y: 600, width: 100 }]); map.centreAt(180, 350, 1); map.select([]); }); await settle();
+    await page.touchscreen.tap(60, 260); await settle(); await m(() => map.clickButton('Boundary here')); await settle();
+    await page.keyboard.press('Enter'); await settle();
+    let f = await frame();
+    ok(f && f.inside.length === 0 && close(f.left, 60, 3), `a frame where the finger was: ${JSON.stringify(f)}`);
+    const tapArrow = async () => { const b = await page.locator('path[data-fold]').boundingBox(); await page.touchscreen.tap(b.x + b.width / 2 - 12, b.y + b.height / 2 + 10); await settle(); };
+    await tapArrow();
+    const bar = await frame();
+    ok(bar.bottom - bar.top < 45 && bar.top === f.top, `folded by a tap near the arrow: ${JSON.stringify(bar)}`);
+    await tapArrow();
+    ok((await frame()).bottom === f.bottom, 'and opened');
+    await m(() => map.selectIds([map.freeFrames()[0].id])); await settle();
+    await m(() => map.clickButton('⋮')); await m(() => map.pick(['Fold'])); await settle();
+    ok((await frame()).bottom - f.top < 45, 'folded from the ⋮ of its menu');
     await page.close();
   });
 }

@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-24）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）、B3（Summary，搜索和大纲）和 B4（自由的框）做好了；下一步 B5（折起、颜色、Fit to contents、Boundary here）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-24）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）、B3（Summary，搜索和大纲）、B4（自由的框）和 B5（折起、颜色、Fit to contents、Boundary here）做好了；下一步 B6（Move to its own file、Copy as outline、看板来回）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -205,7 +205,28 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - 测试：`frame.test.ts`（规则，加 1,500 张随机的图），`framereaders.test.ts`（同一份文件有框和没有框，每个读浮动 Node 的函数答案要一样），`space/freeframes.test.ts`（真的手势和撤销），`smoke/free-frames.mjs`（真的鼠标和手指）。
 - 速度：约 2,000 个 Node 加 200 个 note，重画约 9 ms；再加 100 个自由的框约 10 ms，改一次从约 14 ms 到 15 ms。没有框时只多看一眼有没有框。
 
+## 17. B5 做成什么样
+
+- **折起**：点名字前面的 ▾（手机 44 px），或右键 / ⋮ → Fold，或选中框按 `/`。框收成一条：原来的左上角和宽度，左边 ▸ 和名字，右边写直接在里面的有几样。里面的东西和它们下面的都藏起，别的东西一样也不动。再点 ▸（或 Unfold）就回到原样。折起和打开各是一个撤销步骤，存进文件，另一台设备也是折起的。
+- **折起时**：框不能改大小，也不会自己变大。拖那一条，藏着的东西一起走。复制、Duplicate、剪切会带上藏着的东西，出来的也是折起的。Delete 只删框，里面的东西重新出现。放在藏起来的地方的新东西看得见，不算在框里。
+- **自动打开**：搜索、链接、反向链接、大纲跳到藏起来的东西时，挡着它的框自动打开。
+- **颜色**：右键 / ⋮ → Colour：Grey（默认）和 6 种分支颜色。线、底色和名字一起变。选了几个框时一起换。
+- **Fit to contents**：框缩到刚好包住里面的东西，多一圈空。空框和折起的框没有这一项；已经刚好时也没有。
+- **Boundary here**：空白处右键（手机：点一下空白，在弹出的那条里）→ 在点的地方放一个空框，马上写名字。只看一支时不能建，会提示先 Show all branches。
+- **手机**：框上面那条菜单多了 ⋮（Fold、Colour、Fit to contents 在里面）；窄的手机上那条菜单分两行。
+- **大纲**：框是一行，里面的东西缩进在它下面，框里的框再缩一层；圆点是框的颜色。
+- 存的东西：`formaFrame` 里多两个可选字段：`color`（分支颜色的序号）和 `folded`（折起时里面东西的 id 名单）。旧版本的 Forma 不认它们，会把框画成打开的灰框，东西都在。
+- 代码：`frame.ts`（`heldBy`、`foldedAway`、`foldedOver`、`layFrames` 的 `holds`），`space/freeframes.ts`（`fold`、`open`、`fit`、`colour`、`addAt`），箭头画在 `space/framedraw.ts`、点哪里在 `treeframes.ts`。藏起的东西在 `render.ts` 排好版之后从画的清单里拿掉，所以别的东西不会移动。
+
 ## Deviations（小的不清楚，我选了保守的）
+
+- B5：第 5 节说“看位置，不另外记名单”。折起是唯一的例外：藏起来的东西和一样位置上的别的东西分不开，所以折起时记下里面东西的 id。打开后名单删掉，又回到只看位置。名单里的东西被别的设备搬到远处时，它重新看得见。
+- B5：折起时，拖东西到那一条上不会放进去；放进藏起来的地方的东西也不收进框。
+- B5：折起前，先把里面东西现在看到的位置存下来，存的框也长到包住它们，打开后和折起前一样。
+- B5：那一条上的数字只数直接在里面的东西（里面的小框算一样）。
+- B5：只看一支时不藏东西；Ctrl+A、Delete 不会碰到藏起来的东西。
+- B5：跳转自动打开框，是一个单独的撤销步骤。
+- B5：Colour 和 Fold 只给自由的框；树里的 Boundary 还是跟分支的颜色。
 
 - B4：框里有 Sprint 框、Daywheel 框或 Add view 的框时，搬框会带着它们，复制不会（它们本来就不能复制）。
 - B4：框不能单独看（Show this only），也不在 Level 那一行和路径的列表里：它不是一层。只看一支时不画自由的框。小地图里也不画。
