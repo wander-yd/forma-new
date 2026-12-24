@@ -1,7 +1,7 @@
 // The moment after the screen was drawn (Q2, docs/design/speed-review.md): a save compresses and writes only then, so
 // the edit that asked for it is on the screen first. Used by the plugin and by the web version.
 
-import type { FrameGate } from '../store/mapstore';
+import type { FrameGate } from '../store/saver';
 
 /** How long a save waits for a frame at most: a hidden window or tab draws none. */
 const LONGEST = 200;

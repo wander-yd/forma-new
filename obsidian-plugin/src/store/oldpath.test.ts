@@ -13,7 +13,10 @@
 // edits change the map. Every write of the new way must hold, byte for byte, what the old way's holds.
 import assert from 'node:assert/strict';
 import { type PendingNote, ViewHost, type ViewEffects } from '../viewhost';
-import { FileSaver, type FrameGate, MapStore, OUTSIDE, type Saver, type StoreView, sameBytes } from './mapstore';
+import { FileSaver } from './filesaver';
+import { sameBytes } from './mapcopy';
+import { MapStore, OUTSIDE, type StoreView } from './mapstore';
+import type { FrameGate, Saver } from './saver';
 import type { Files } from '../core/files';
 import { readMap } from '../forma';
 import { unzipSync } from 'fflate';
