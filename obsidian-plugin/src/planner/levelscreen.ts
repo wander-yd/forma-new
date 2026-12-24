@@ -90,7 +90,7 @@ export class LevelScreen {
   /** The look last drawn. */
   private look: DaywheelLook = 'columns';
   /** What the cards were last made from; and the cards as text, so that a change elsewhere in the map leaves them alone. */
-  private made: { sheet: RawSheet | null; version: number; at: string; day: string } | null = null;
+  private made: { sheet: RawSheet | null; version: number; at: string; day: string; notes: string } | null = null;
   private drawn = '';
   /** The lists opened with "+ N more", by the period of their column. */
   private readonly whole = new Set<string>();
@@ -260,9 +260,10 @@ export class LevelScreen {
       this.toCurrent = true;
       this.drawHead();
     }
-    const was = this.made;
-    if (was && was.sheet === (now?.sheet ?? null) && was.version === (now?.version ?? 0) && was.at === this.at && was.day === this.day) return;
-    this.made = { sheet: now?.sheet ?? null, version: now?.version ?? 0, at: this.at, day: this.day };
+    // (A door's file found lost changes only what is said: the sheet stays the map's own.)
+    const was = this.made, notes = now?.notes.join('\n') ?? '';
+    if (was && was.sheet === (now?.sheet ?? null) && was.version === (now?.version ?? 0) && was.at === this.at && was.day === this.day && was.notes === notes) return;
+    this.made = { sheet: now?.sheet ?? null, version: now?.version ?? 0, at: this.at, day: this.day, notes };
     if (this.level === 'day') this.drawTasks(now);
     else this.drawPage(now);
     this.mark(this.hooks.selected());

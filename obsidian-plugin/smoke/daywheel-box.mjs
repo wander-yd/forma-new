@@ -751,6 +751,17 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     ok((await offered()).includes('Ten slides'), `a change in the .md behind the door shows (${await offered()})`);
   });
 
+  await scenario('levels: a door whose file cannot be read is said, with no Sprint box', async ({ page, m }) => {
+    await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));
+    await m(() => {
+      map.makeDoor('b', 'Areas/Gone.forma', 'gone');
+      map.addDaywheel(0, 200);
+      map.look(-160, 130, 1);
+    });
+    await settle(page); await settle(page); await settle(page);
+    same(await page.locator('.fdw .fpl-note').allTextContents(), ['Gone cannot be read: the cards in it are not shown.'], 'not left at Reading…');
+  });
+
   await scenario('levels: a file behind a door', async ({ page, m }) => {
     const RA = 'Areas/RA.forma';
     await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));
