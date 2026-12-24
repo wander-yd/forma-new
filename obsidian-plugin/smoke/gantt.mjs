@@ -225,7 +225,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     const head = await boxAt();
     await page.mouse.click(head.x + head.width * 0.3, head.y + 12, { button: 'right' });
-    same(await titles(), ['Open in map', '---', 'Remove view'], 'and so is a right-click on its title bar');
+    same(await titles(), ['Open in map', '---', 'Remove view', '---', 'Boundary'], 'and so is a right-click on its title bar');
     await page.keyboard.press('Escape');
     await beside.locator('.fg-home').click();
     await settle();
@@ -276,7 +276,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same(await m(() => map.selected()), ['Thesis'], 'and goes to the branch');
     await m(([box]) => { map.selectIds([box]); map.clickButton('⋮'); }, [id]);
-    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view'], '⋮ on the box');
+    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Boundary'], '⋮ on the box');
     await page.close();
   });
 

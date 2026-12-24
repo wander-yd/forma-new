@@ -18,6 +18,8 @@ import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind
 import { TASK_KEY, setReference } from '../board/model';
 import { KANBAN_KEY } from '../board/display';
 import { KEEP_KEY, keptRecords } from '../note/keep';
+import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
+import type { Area } from '../treeframes';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -96,6 +98,8 @@ function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, c
   return all.length > 0 ? all : undefined;
 }
 
+/** Of a free frame: with its place they are its rectangle (frame.ts mergeAreas). */
+const SIZE = new Set(['width', 'height']);
 /** The words of a Node and what they are shown as: with a file they are its name only (fold.ts foldDoc). */
 const WORDS = ['title', 'notes', NOTE_FLAG];
 /** The same for one shown as Nodes or as a board: its title is its own. And what goes into the file, or stays, with its Nodes. */
@@ -370,6 +374,19 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
           left.sides.add(side);
           clashes.push({ id, title: String((docIn(lost)!.view === 'note' ? from : lost).fields.title ?? ''), what: 'shown', file: docIn(lost)!.file, side });
         }
+      }
+      // A free frame's rectangle is in two fields: they go together.
+      const [bf, mf, tf] = [b?.fields[FRAME_KEY], m!.fields[FRAME_KEY], t!.fields[FRAME_KEY]];
+      if (isObject(bf) && isObject(mf) && isObject(tf)) {
+        const frame: RawTopic = { id }, clash = (): void => note(id, FRAME_KEY), at = (f: Flat): Area => savedArea(f.fields as unknown as RawTopic);
+        const rest: Record<string, unknown> = {};
+        for (const k of new Set([...Object.keys(mf), ...Object.keys(tf)])) { const v = pick(bf[k], mf[k], tf[k], later, SIZE.has(k) ? () => {} : clash); if (v !== undefined) rest[k] = v; }
+        frame[FRAME_KEY] = rest;
+        const [was, one, two] = [at(b!), at(m!), at(t!)];
+        if (sameArea(one, two)) out.position = m!.fields.position;
+        else { saveArea(frame, mergeAreas(was, one, two, later, clash)); out.position = frame.position; }
+        out[FRAME_KEY] = frame[FRAME_KEY];
+        words = [...words, 'position', FRAME_KEY];
       }
       for (const k of keys) {
         if (words.includes(k)) continue;

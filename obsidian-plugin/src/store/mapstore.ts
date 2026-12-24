@@ -17,8 +17,12 @@ import type { Saver } from './saver';
 export interface StoreView {
   /** Another view is about to edit: hand in the text being typed first, as its own undo step (FS2). */
   settle(): void;
-  /** The document changed outside this view (another view's edit or undo, quick capture, a newer file): draw it again. */
-  changed(): void;
+  /**
+   * The document changed outside this view (another view's edit or undo, quick capture, a newer file): draw it again.
+   * [before]: the map before an edit made in no view: this one also writes what the drawing shows the edit made grow (a free frame),
+   * and says that it did (a view that draws no map cannot).
+   */
+  changed(before?: Sheets): boolean | void;
   /** Text is being typed in this view (a newer file waits until it is handed in, FS11). */
   readonly typing: boolean;
 }
@@ -32,6 +36,9 @@ export class MapStore {
   private readonly views = new Set<StoreView>();
   /** True while views hand in their typing, so a view that edits from there does not ask the others again. */
   private settling = false;
+
+  /** The views are drawing an undo or redo step now. */
+  stepping = false;
 
   /** The map as a snapshot, kept true by a walk of the map each time it is asked for (I7b). */
   private readonly live: LiveSnapshot;
@@ -145,9 +152,11 @@ export class MapStore {
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
-  changed(from: StoreView | null): void {
+  changed(from: StoreView | null, before?: Sheets): void {
     this.revision++;
-    for (const v of [...this.views]) if (v !== from) v.changed();
+    // (One view is enough to write what grew: the others draw it.)
+    let grown = before;
+    for (const v of [...this.views]) if (v !== from && v.changed(grown) === true) grown = undefined;
     // The map as it is now (after the edit's settling): one more walk, and no text of it before the frame (I7c).
     this.saver.save(this.doc, this.live.keep(this.snapshot()));
   }
@@ -180,7 +189,7 @@ export class MapStore {
     if (!edit(this.doc) || this.snapshot() === before) return false;
     settleSpans(this.doc.sheets[0].rootTopic, reading(before)[0].rootTopic); // as every edit of a view (viewhost.ts)
     this.record(before, OUTSIDE);
-    this.changed(null);
+    this.changed(null, before);
     return true;
   }
 

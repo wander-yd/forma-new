@@ -310,7 +310,9 @@ export class ScreenObjects {
   keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void {
     const t = findTopic(sheet.rootTopic, id);
     const b = this.s.mapLayout(sheet.rootTopic).find((x) => x.id === id);
-    if (t?.position && b) t.position = centreFor(b, corner);
+    if (!t?.position || !b) return;
+    t.position = centreFor(b, corner);
+    this.s.pins.drop(id); // (before the draw that ends the edit: a free frame grows round what that draw shows)
   }
 
   /**

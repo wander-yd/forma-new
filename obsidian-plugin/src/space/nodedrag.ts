@@ -13,8 +13,9 @@ import { Drop, DRAG_COLOUR, dropTarget } from '../drop';
 import { topLevel } from '../selection';
 import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
 import { dropInBoundaries } from '../spans';
-import { FRAME } from '../treeframes';
+import { type Area, FRAME } from '../treeframes';
 import type { Boundaries } from './boundaries';
+import type { FreeFrames } from './freeframes';
 import type { ViewHost } from '../viewhost';
 import type { Viewport } from './viewport';
 import type { ObjectDrop, SpaceObjects } from './objects/registry';
@@ -64,6 +65,10 @@ export interface NodeDragSurface {
   greyAt?(p: Point): boolean;
   /** The boundaries the pointer is in (space/boundaries.ts): Nodes let go there are in them, and let go outside they are not. */
   readonly boundaries?: Pick<Boundaries, 'around'>;
+  /** The free frames (space/freeframes.ts): one lifted takes everything in it along, and it only moves. */
+  readonly freeFrames?: Pick<FreeFrames, 'is' | 'carried' | 'stopped' | 'move' | 'lit'>;
+  /** How far each Node reaches with everything under it, as drawn. */
+  reach?(): ReadonlyMap<string, Area>;
 }
 
 export class NodeDrag {
@@ -72,7 +77,10 @@ export class NodeDrag {
    * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
    * where they would land (drag-in); then [drop] is null.
    */
-  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean; /** All that go: [ids], and with a boundary also its Nodes that Hide Done or a filter hides, in their order. */ all: readonly string[]; /** Several Nodes carried by their boundary: they stay together, so they never land free one by one. */ together: boolean } | null = null;
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean; /** All that go: [ids], and with a boundary also its Nodes that Hide Done or a filter hides, in their order. */ all: readonly string[]; /** Several Nodes carried by their boundary: they stay together, so they never land free one by one. */ together: boolean; /** A free frame is among them: all that go, and what was selected; they only move, together. */ whole: { ids: string[]; selected: string[]; by: Point } | null } | null = null;
+
+  /** What is lit up now, so the same is not drawn again at every move. */
+  private litKey = '';
 
   /** The Nodes lifted, drawn faded with their branches while they are carried (space/render.ts draws them so). */
   private lifted: string[] = [];
@@ -106,15 +114,19 @@ export class NodeDrag {
     // Node, they stay.
     const lifted = topLevel(root, host.selectedIds);
     const alone = (x: string): boolean => this.view.objects.alone(x);
-    const ids = alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x));
+    // Lifted by a free frame or something that stands on the space, a frame among them takes all it holds along; by a Node
+    // of a tree, the frames stay.
+    const free = this.view.freeFrames, held = free?.carried(lifted) ?? null, whole = held?.includes(id) ? held : null;
+    const ids = whole ?? (alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x) && !free?.is(x)));
     if (ids.length === 0) return false; // only the root was selected
     // Xmind: the originals fade to 30 % (the drawing does it, also for Nodes drawn later as the map scrolls), a 70 %
     // preview follows the finger.
     this.lifted = ids;
+    this.litKey = '';
     this.view.render();
     const world = this.view.world();
     const from = this.view.viewport.toWorld(at);
-    this.drag = { id, ids, from, to: from, drop: null, all: bound ?? ids, together: bound !== null && bound.length > 1 };
+    this.drag = { id, ids, from, to: from, drop: null, all: bound ?? ids, together: bound !== null && bound.length > 1, whole: whole && { ids: whole, selected: [...host.selectedIds], by: { x: 0, y: 0 } } };
     const overlay = activeDocument.createElementNS(SVG, 'g');
     overlay.classList.add('xmind-drag');
     overlay.style.pointerEvents = 'none';
@@ -139,13 +151,19 @@ export class NodeDrag {
     for (const [k, v] of Object.entries({ fill: 'none', stroke: DRAG_COLOUR, 'stroke-width': '2.5', rx: `${FRAME.radius}` })) into.setAttribute(k, v);
     into.style.display = 'none';
     overlay.appendChild(into);
+    // What a free frame would take in, let go here (or the frame that would).
+    const lit = activeDocument.createElementNS(SVG, 'g');
+    lit.classList.add('forma-frame-lit');
+    overlay.appendChild(lit);
     // One preview per moving topic, all in one group that follows the finger.
     const ghosts = activeDocument.createElementNS(SVG, 'g');
     for (const top of ids) {
-      const g = world.querySelector(`g[data-id="${top}"]`);
+      const g = world.querySelector(`g[data-id="${top}"]`) ?? (whole ? world.querySelector(`g[data-frame="${top}"]`) : null);
       if (!g) continue;
       const ghost = g.cloneNode(true) as SVGGElement;
       ghost.removeAttribute('data-id');
+      ghost.removeAttribute('data-frame');
+      ghost.querySelectorAll('circle[data-end]').forEach((h) => h.remove());
       ghost.querySelectorAll('[data-forma$="-handle"]').forEach((h) => h.remove()); // the handles stay behind
       ghost.style.opacity = '0.7';
       ghost.querySelector('rect')?.setAttribute('stroke', DRAG_COLOUR);
@@ -165,6 +183,7 @@ export class NodeDrag {
     const host = this.view.host;
     if (!d || !host.doc) return;
     d.to = this.view.viewport.toWorld(p);
+    if (d.whole) { this.moveWhole(d.whole, d); return; }
     // An object that moves on its own (a Sprint box) only moves: it never goes into a branch, nor into another object.
     const objects = this.view.objects;
     const alone = d.ids.some((id) => objects.alone(id));
@@ -222,6 +241,29 @@ export class NodeDrag {
     const piece = d.drop?.kind === 'into' ? this.view.boundaries?.around(d.drop.parentId, d.to).piece : null;
     frame.style.display = piece ? '' : 'none';
     if (piece) for (const [k, v] of Object.entries({ x: piece.x, y: piece.y, width: piece.w, height: piece.h })) frame.setAttribute(k, `${v}`);
+    this.light(d.drop?.kind === 'float' ? d.ids : [], { x: d.to.x - d.from.x, y: d.to.y - d.from.y });
+  }
+
+  /** A free frame is carried: the preview moves as far as it may go, and what it would take in lights up. */
+  private moveWhole(whole: { ids: string[]; by: Point }, d: { from: Point; to: Point }): void {
+    whole.by = this.view.freeFrames!.stopped(whole.ids, d.to.x - d.from.x, d.to.y - d.from.y);
+    this.view.world().querySelector('g.xmind-drag g.xmind-drag-ghosts')?.setAttribute('transform', `translate(${whole.by.x},${whole.by.y})`);
+    this.light(whole.ids, whole.by);
+  }
+
+  /** Lights up what [ids], carried by [by], would be in, or would take in (space/freeframes.ts lit). */
+  private light(ids: readonly string[], by: Point): void {
+    const g = this.view.world().querySelector('g.xmind-drag g.forma-frame-lit');
+    if (!g) return;
+    const areas = ids.length > 0 ? this.view.freeFrames?.lit(ids, by.x, by.y, this.view.reach?.() ?? new Map()) ?? [] : [];
+    const key = areas.map((a) => `${a.x},${a.y},${a.w},${a.h}`).join(' ');
+    if (key === this.litKey) return;
+    this.litKey = key;
+    g.replaceChildren(...areas.map((a) => {
+      const r = activeDocument.createElementNS(SVG, 'rect');
+      for (const [k, v] of Object.entries({ x: a.x, y: a.y, width: a.w, height: a.h, rx: FRAME.radius, fill: 'none', stroke: DRAG_COLOUR, 'stroke-width': 2.5 })) r.setAttribute(k, `${v}`);
+      return r;
+    }));
   }
 
   /** Lets go: moves the Nodes (one undo step) if [drop] and the spot allows it. */
@@ -234,6 +276,19 @@ export class NodeDrag {
     this.view.render(); // clears the preview whatever happens
     // Undone (or deleted) while carried: nothing to drop.
     if (d && host.doc && !allExist(host.doc.sheets[0].rootTopic, [...d.all])) return;
+    if (d?.whole) {
+      const { ids, selected, by } = d.whole, root = host.doc?.sheets[0].rootTopic;
+      if (drop && root && (by.x !== 0 || by.y !== 0)) {
+        host.change(() => {
+          this.view.freeFrames!.move(root, ids, by);
+          // (They moved from where they were seen: a held corner is in that, and the draw that ends the edit must not add it again.)
+          for (const x of ids) this.view.unpin(x);
+          return '';
+        }, false, true);
+      }
+      if (host.doc && allExist(host.doc.sheets[0].rootTopic, selected)) { host.selectedIds = selected; this.view.render(); }
+      return;
+    }
     const objects = this.view.objects;
     const rest = d?.all.filter((id) => !objects.landsFree(id)) ?? [];
     if (drop && d?.into && host.doc) {
@@ -266,9 +321,9 @@ export class NodeDrag {
         const parent = inside && next !== null ? findTopic(root, target.parentId) : null;
         if (parent) dropInBoundaries(root, parent, new Set(moved), inside!, (x) => !drawn.has(x));
         if (free.length > 0) floatTopics(root, free, at(free));
+        for (const x of free) this.view.unpin(x);
         return next;
       });
-      for (const x of free) this.view.unpin(x);
     } else {
       const positions = at(d.ids);
       // Not yet drawn as a note box (a note that was made a Node): it may turn back into one where it lands.
@@ -282,10 +337,11 @@ export class NodeDrag {
           const b = drawn.get(x)!;
           this.view.keepCorner(sheet, x, { x: b.x + d.to.x - d.from.x, y: b.y + d.to.y - d.from.y });
         }
+        // The dragged position already holds the shift, so it must not be applied twice (nor in the draw that ends the edit:
+        // a free frame grows round what that shows).
+        for (const x of d.ids) this.view.unpin(x);
         return next;
       });
-      // The dragged position already holds the shift, so it must not be applied twice.
-      for (const x of d.ids) this.view.unpin(x);
     }
     // Xmind: the dropped topics stay selected.
     if (allExist(root, d.ids)) {

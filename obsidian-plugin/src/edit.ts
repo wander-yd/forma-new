@@ -7,6 +7,7 @@
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { type ChildList, CHILD_LISTS, RawTopic, TopicIndex, MANY_IDS, attached, childrenIn, detachedOf, findTopic, indexTopics } from './xmind';
+import { isFreeFrame } from './framekey';
 import { isPage } from './page';
 import { SIDE_KEY, homeSide, isBalanced, putOnSide } from './sides';
 import { joinSpans, keepSpans, movingSpans, spansOf, takeOutSummary } from './spans';
@@ -54,11 +55,11 @@ export function takeOut(at: ParentInfo): RawTopic {
 /**
  * Before a branch is added, moved or deleted, the colours its neighbours show are written into them (core/colours.ts), so
  * they keep their colour when the order changes. Only where the map colours by branch: the central Node's branches, the
- * floating Nodes, and the branches of a floating Node. [list] is the child list the change touches.
+ * floating Nodes (a free frame has no colour of its own), and the branches of a floating Node. [list] is the child list the change touches.
  */
 export function pinBranchColours(root: RawTopic, parent: RawTopic, list: ChildList = 'attached'): void {
   if (list === 'summary') return; // (coloured as the Nodes it is about)
-  if (list === 'detached') { if (parent === root) pinColours(detachedOf(root)); return; }
+  if (list === 'detached') { if (parent === root) pinColours(detachedOf(root).filter((t) => !isFreeFrame(t))); return; }
   if (parent === root || detachedOf(root).includes(parent)) pinColours(attached(parent));
 }
 
@@ -376,6 +377,8 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   const step = (dir === 'up' ? -1 : 1) * (bottomUp ? -1 : 1);
   // Skip the ones on the other side (by hand they are mixed in the children's order).
   let i = at.index + step;
+  // (A free frame is no stop between two things on the space.)
+  if (at.list === 'detached') while (isFreeFrame(sibs[i])) i += step;
   if (twoSided && at.parent.id !== root.id && !isBalanced(at.parent)) while (sibs[i] && sideOf(sibs[i].id) !== side) i += step;
   const s = sibs[i];
   if (!s || (twoSided && sideOf(s.id) !== side)) return id;

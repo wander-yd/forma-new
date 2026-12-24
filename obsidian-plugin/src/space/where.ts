@@ -6,6 +6,7 @@
 // mapview/doors.ts, which follows the file loads (read here through [WhereDeps.above] and [WhereDeps.fileUp]).
 
 import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { FLOATING_ID } from '../floating';
 import type { Pan } from './viewport';
 import { canFocus, canFocusHere, focusView, inFocus } from './focus';
@@ -173,9 +174,9 @@ export class Where {
     return this.focusId === null ? null : attached(root);
   }
 
-  /** While a look is chosen, the file's floating objects; null with no look. */
+  /** While a look is chosen, the file's floating objects, whose colours stay (a free frame has none); null with no look. */
   floatingTops(root: RawTopic): RawTopic[] | null {
-    return this.focusId === null ? null : detachedOf(root);
+    return this.focusId === null ? null : detachedOf(root).filter((t) => !isFreeFrame(t));
   }
 
   // ---------------------------------------------------------------- the tabs, the path, the tab's title

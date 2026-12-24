@@ -22,14 +22,14 @@ assert.deepEqual(fileOutMenu(fileOutCaps({ phone: true, os: null }), 'song.mp3')
 // The menus: the three items come after Open in Obsidian on a desktop, Share on a phone; none with several selected.
 const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
 const all = fileOutMenu(desktop, 'a.mp4');
-assert.deepEqual(titles(pictureMenu(['v'], 'v', false, true, all)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Copy file', 'Show in folder', 'Open in default app', 'Put into note box']);
-assert.deepEqual(titles(pictureMenu(['v'], 'v', false, true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Put into note box'], 'no items asked: the menu as before');
-assert.deepEqual(titles(pictureMenu(['v', 'w'], 'v', false, true, all)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete'], 'several selected: none');
+assert.deepEqual(titles(pictureMenu(['v'], 'v', false, true, all)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Copy file', 'Show in folder', 'Open in default app', 'Put into note box']);
+assert.deepEqual(titles(pictureMenu(['v'], 'v', false, true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Put into note box'], 'no items asked: the menu as before');
+assert.deepEqual(titles(pictureMenu(['v', 'w'], 'v', false, true, all)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary'], 'several selected: none');
 const copyItem = pictureMenu(['v'], 'v', false, false, all).find((e) => e !== '-' && e.title === 'Copy file') as { cmd?: unknown };
 assert.deepEqual(copyItem.cmd, { do: 'file', key: 'copy-file', id: 'v' });
 const phone = fileOutMenu(fileOutCaps({ phone: true, os: null }), 'a.mp4');
 const more = pictureMoreMenu(false, 'v', { crop: false, resizable: false, intoNote: false }, phone).map((e) => (e === '-' ? '-' : e.title));
-assert.deepEqual(more, ['Duplicate', 'Open in Obsidian', 'Share', 'Multi-select']);
+assert.deepEqual(more, ['Duplicate', 'Open in Obsidian', 'Share', 'Boundary', 'Multi-select']);
 const share = pictureMoreMenu(false, 'v', { crop: false, resizable: false, intoNote: false }, phone).find((e) => e !== '-' && e.title === 'Share') as { cmd?: unknown };
 assert.deepEqual(share.cmd, { do: 'file', key: 'share', id: 'v' });
 

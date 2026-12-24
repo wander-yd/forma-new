@@ -251,3 +251,18 @@ const sheetOf = (root: RawTopic): RawSheet => ({ id: 's', [SPRINTS_KEY]: [{ id: 
   assert.equal(text(quiet), base, 'a branch with no card is retitled: nothing to redraw');
   console.log('ok - Sprint rows follow the main branches');
 }
+
+// ---- a tree in a free frame grows on the side it grew on, left of the central Node too
+{
+  const root: RawTopic = { id: 'p', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'c', title: 'Life', position: { x: 900, y: 300 }, [CENTRE_KEY]: 1 } as RawTopic,
+    { id: 't', title: 'T', position: { x: 200, y: 300 }, children: { attached: [{ id: 't1', title: 'T1' }] } },
+    { id: 'u', title: 'U', position: { x: 200, y: 700 }, children: { attached: [{ id: 'u1', title: 'U1' }] } },
+    { id: 'f', title: 'F', position: { x: 100, y: 250 }, formaFrame: { width: 300, height: 100 } } as RawTopic,
+  ] } };
+  turnBack(root);
+  const boxes = layoutTree(root, measure), x = (id: string): number => boxes.find((b) => b.id === id)!.x;
+  assert.ok(x('t1') > x('t'), 'in the frame: still to the right');
+  assert.ok(x('u1') < x('u'), 'outside one: as ever');
+  console.log('ok - a tree in a frame keeps its side');
+}

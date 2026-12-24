@@ -9,6 +9,7 @@ import { linkTitle } from '../note/linkcopy';
 import { plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
 import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
+import { isFreeFrame } from '../framekey';
 import { storedColour } from '../core/colours';
 import { isPage } from '../page';
 import { parseEmbedLine } from '../note/syntax/embed';
@@ -29,7 +30,7 @@ export interface OutlineRow {
   label: string;
   /** 0 for the central Node and the floating group; each step under a Node adds one. */
   depth: number;
-  /** What it is: a Node, a note box, an in-place board, a Sprint box, a free picture or file (the last four only among the floating objects), the Floating group's head, or a page's title. */
+  /** What it is: a Node, a note box, an in-place board, a Sprint box, a free frame, a free picture or file (the last five only among the floating objects), the Floating group's head, or a page's title. */
   kind: FloatKind | 'group' | 'page';
   hasChildren: boolean;
   /** Its children are listed below it (a filter lists only the matches). */
@@ -45,6 +46,7 @@ export function labelOf(t: RawTopic, floating: boolean): string {
   if (isNoteBox(t, floating)) return linkTitle(t);
   const words = plainTitle(t.title ?? '').split('\n')[0].trim();
   if (words !== '') return words;
+  if (floating && isFreeFrame(t)) return 'Boundary';
   const tags = tagsOf(t);
   return tags.map((x) => `#${x}`).join(' ');
 }

@@ -17,6 +17,7 @@ import { DEFAULT_ROOT } from './store/filename';
 import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
 import { docOf } from './dockey';
 import { isViewFrame } from './viewkey';
+import { isFreeFrame } from './framekey';
 
 export { DOOR_KEY, type DoorRef, doorOf };
 
@@ -75,7 +76,7 @@ export function peekOf(root: RawTopic): DoorPeek {
     title: wordsOf(t, floating),
     kids: attached(t).map((k) => wordsOf(k, false)).filter((w) => w !== ''),
   });
-  const items = [...attached(root).map((t) => item(t, false)), ...detachedOf(root).filter((t) => !isViewFrame(t)).map((t) => item(t, true))].filter((i) => i.title !== '' || i.kids.length > 0);
+  const items = [...attached(root).map((t) => item(t, false)), ...detachedOf(root).filter((t) => !isViewFrame(t) && !isFreeFrame(t)).map((t) => item(t, true))].filter((i) => i.title !== '' || i.kids.length > 0);
   const own = plainLine(root.title ?? '');
   const title = own === DEFAULT_ROOT ? '' : own;
   const was = fileLine(root.title ?? '');
@@ -144,11 +145,11 @@ export function followTitle(t: RawTopic, now: string, was?: string): boolean {
   return true;
 }
 
-/** Can Node [id] of the sheet [root] become a door: any Node but the central one, a note box and part of a summary (a board's own menu has no such item). */
+/** Can Node [id] of the sheet [root] become a door: any Node but the central one, a note box, a free frame and part of a summary (a board's own menu has no such item). */
 export function canBeDoor(root: RawTopic, id: string): boolean {
   if (id === root.id) return false;
   const t = findTopic(root, id);
-  return !!t && !doorOf(t) && !docOf(t) && !isNoteBox(t, detachedOf(root).includes(t)) && !inSummary(root, id);
+  return !!t && !doorOf(t) && !docOf(t) && !isFreeFrame(t) && !isNoteBox(t, detachedOf(root).includes(t)) && !inSummary(root, id);
 }
 
 /** A link to a whole file: the name it has, the id after #^ (a door's file has it as its central Node), the words after the bar. */

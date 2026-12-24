@@ -3,15 +3,15 @@
 
 import type { MenuEntry } from '../../viewhost';
 import type { FileOutItems } from '../../attach/fileout';
-import { COPY, CUT, DELETE, DUPLICATE, intoNoteItem, multiSelectItem, openInObsidianItem, resetSizeItem } from '../../menuitems';
+import { BOUNDARY, COPY, CUT, DELETE, DUPLICATE, intoNoteItem, multiSelectItem, openInObsidianItem, resetSizeItem } from '../../menuitems';
 
 /**
  * Right-click on a free picture [id] (docs/design/free-attachments.md): Cut, Copy, Duplicate, Delete, and for a lone picture
- * Open in Obsidian, Reset size and Put into note box ([intoNote]: not for a cropped picture). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
+ * Boundary, Open in Obsidian, Reset size and Put into note box ([intoNote]: not for a cropped picture). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
  * so no Move to or Paste into it.
  */
 export function pictureMenu(selectedIds: string[], id: string, resizable = true, intoNote = true, out?: FileOutItems): MenuEntry[] {
-  const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE];
+  const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE, '-', BOUNDARY];
   if (selectedIds.length === 1) {
     m.push('-',
       openInObsidianItem(id),
@@ -36,7 +36,7 @@ function fileOutEntries(id: string, out?: FileOutItems): MenuEntry[] {
 
 /**
  * The phone's ⋮ menu on a selected free picture [id] (the dark bar has Cut, Copy, Paste and Delete already): Crop (when
- * [crop]: a picture, not a video or card), Duplicate, Open in Obsidian, Reset size, Put into note box and Multi-select (and Share for a file card).
+ * [crop]: a picture, not a video or card), Duplicate, Open in Obsidian, Reset size, Put into note box, Boundary and Multi-select (and Share for a file card).
  */
 export function pictureMoreMenu(multiMode: boolean, id: string, opts: { crop: boolean; resizable: boolean; intoNote: boolean }, out?: FileOutItems): MenuEntry[] {
   return [
@@ -46,6 +46,7 @@ export function pictureMoreMenu(multiMode: boolean, id: string, opts: { crop: bo
     ...fileOutEntries(id, out),
     ...(opts.resizable ? [resetSizeItem(id)] : []),
     ...(opts.intoNote ? [intoNoteItem(id)] : []),
+    BOUNDARY,
     multiSelectItem(multiMode),
   ];
 }

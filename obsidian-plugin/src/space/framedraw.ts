@@ -1,16 +1,21 @@
 // A boundary's element (docs/design/boundary-summary.md, B2): its line, a light tint, its name, and round handles while
-// it is selected; and the bracket of a summary (B3), with the same handles while the summary's Node is selected. It is drawn under everything else of the map. Where it goes is src/treeframes.ts; when it is drawn,
+// it is selected; and the bracket of a summary (B3), with the same handles while the summary's Node is selected; and a free frame (B4), grey, with a handle at each corner. It is drawn under everything else of the map. Where it goes is src/treeframes.ts; when it is drawn,
 // kept or taken off is space/render.ts.
 
 import { FRAME, type FrameHandle, type FramePiece, SUM, type TreeFrame, nameArea } from '../treeframes';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** A free frame has no branch to take a colour from. */
+export const FREE_COLOUR = 'var(--forma-text-muted, #888)';
+
 /** What a boundary is drawn from. */
 export interface FrameLook {
   frame: TreeFrame;
   colour: string;
-  /** Its ends to pull; shown while it is selected (else null). */
+  /** It is selected, alone or with others. */
+  selected: boolean;
+  /** Its ends (a free frame: its corners) to pull; shown while it is selected alone (else null). */
   handles: readonly FrameHandle[] | null;
   /** Its Nodes are being dragged. */
   faded: boolean;
@@ -23,7 +28,7 @@ export interface FrameLook {
 /** Everything [drawFrame] draws [l] from, as one string: the same string, the same element. */
 export function frameKey(l: FrameLook): string {
   const f = l.frame;
-  return JSON.stringify([l.colour, l.faded, l.typed, l.mobile, f.words, f.pieces.map((p) => [p.x, p.y, p.w, p.h, p.named, p.bracket]), l.handles?.map((h) => [h.x, h.y]) ?? null]);
+  return JSON.stringify([l.colour, l.selected, l.faded, l.typed, l.mobile, f.words, f.pieces.map((p) => [p.x, p.y, p.w, p.h, p.named, p.bracket]), l.handles?.map((h) => [h.x, h.y]) ?? null]);
 }
 
 /** The bracket of a summary: a line down its Nodes with its point halfway, and on to the summary's Node. */
@@ -35,7 +40,7 @@ function bracketPath(p: FramePiece): string {
 
 /** The group of a boundary: `data-frame` is its key. The map hears the pointer (space/gestures.ts), never this. */
 export function drawFrame(page: Pick<Document, 'createElementNS'>, l: FrameLook): SVGGElement {
-  const f = l.frame, selected = l.handles !== null;
+  const f = l.frame, selected = l.selected;
   const g = page.createElementNS(SVG_NS, 'g');
   g.dataset.frame = f.key;
   g.setAttribute('pointer-events', 'none');
@@ -72,7 +77,7 @@ export function drawFrame(page: Pick<Document, 'createElementNS'>, l: FrameLook)
     c.setAttribute('fill', 'var(--forma-background-primary, #fff)');
     c.setAttribute('stroke', l.colour);
     c.setAttribute('stroke-width', '2');
-    c.dataset.end = h.end;
+    c.dataset.end = h.corner ?? h.end;
     g.appendChild(c);
   }
   return g;

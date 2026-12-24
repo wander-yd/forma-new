@@ -164,6 +164,17 @@ const area = (f: TreeFrame, i = 0): number[] => [f.pieces[i].x, f.pieces[i].y, f
   assert.equal(pulledTo(f, from, 999, boxes, reach).id, 'b', 'the last one stays');
 }
 
+// ---- a selected free frame with a finger, zoomed out: its short name is not under the corner's handle, and a small one keeps an edge
+{
+  const make = (at: { x: number; y: number; w: number; h: number }): TreeFrame => ({ key: 'f', parent: null, ids: [], words: 'Trip', line: true, nameW: 28, free: true, pieces: [{ ...at, side: 1, ids: [], named: true }] });
+  const hit = (f: TreeFrame, x: number, y: number): string => { const h = frameHit([f], [], { x, y }, 'f', 28, 88); return h ? `${h.part}${h.handle?.corner ? ` ${h.handle.corner}` : ''}` : 'none'; };
+  const f = make({ x: 0, y: 0, w: 400, h: 300 });
+  assert.equal(hit(f, 24, 12), 'name');
+  assert.equal(hit(f, 12, 20), 'name');
+  assert.deepEqual([hit(f, 0, 0), hit(f, -12, -12), hit(f, 4, -2), hit(f, 380, 285)], ['handle nw', 'handle nw', 'handle nw', 'handle se']);
+  assert.equal(hit(make({ x: 0, y: 0, w: 120, h: 60 }), 60, 60), 'edge');
+}
+
 // ---- random maps: nothing overlaps, every boundary holds its own Nodes and no other
 let seed = 7;
 const rnd = (k: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * k); };

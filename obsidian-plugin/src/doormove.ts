@@ -17,10 +17,13 @@ import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
-import { floatKind, floatingInOrder } from './floating';
+import { floatKind, floatingInOrder, positionOf } from './floating';
+import { newId } from './edit';
 import { isCentre } from './centre';
-import { placeColumn } from './placement';
-import { hasSpans, moveSpans } from './spans';
+import { guessArea, placeColumn } from './placement';
+import { homeSide } from './sides';
+import { addBoundaries, boundariesOf, hasSpans, moveSpans, nameBoundary } from './spans';
+import { contentsOf, freeFrames, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
 
 type Json = Record<string, unknown>;
 
@@ -175,9 +178,10 @@ function isBranch(t: RawTopic): boolean {
   return t[MOVED_KEY] === 1 || (floatKind(t) === 'node' && !isCentre(t));
 }
 
-/** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. [] for a mind map. */
+/** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. Of a mind map only with a free frame (it would take in what it lands on). */
 export function floatsOf(file: RawSheet): string[] {
-  return isPage(file.rootTopic) ? detachedOf(file.rootTopic).filter((k) => !isBranch(k)).map((k) => k.id) : [];
+  const all = detachedOf(file.rootTopic);
+  return (isPage(file.rootTopic) ? all.filter((k) => !isBranch(k)) : all.some(isFreeFrame) ? all : []).map((k) => k.id);
 }
 
 /**
@@ -190,6 +194,18 @@ function joinNote(t: RawTopic, theirs: string): void {
   if (clean(theirs) === '' || clean(theirs) === clean(own)) return;
   if (own === '') t.notes = { ...(t.notes as Json | undefined), plain: { content: theirs } };
   else setNote(t, `${own}\n\n${theirs}`);
+}
+
+/** The free frames of page [fr] that have some of [trees] in them, the largest first, and whether something else is in them too. */
+function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic; ids: string[]; stays: boolean }[] {
+  // (The file is not open, so nothing is laid out: how large things are is guessed, the rule is the one of the map.)
+  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const at = guessArea(fr, t); return at ? [{ id: t.id, own: at, at, place: positionOf(t)! }] : []; });
+  const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f) })), things, null);
+  return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({ frame, all: contentsOf(now, [frame.id]) })).map(({ frame, all }) => ({
+    frame, ids: trees.filter((t) => all.has(t.id)).map((t) => t.id),
+    // (What is no tree goes by its place too: a frame that stays for nothing does no harm, one that goes from round a picture does.)
+    stays: things.some((t) => !trees.some((x) => x.id === t.id) && (all.has(t.id) || holdsPoint(savedArea(frame), t.place))),
+  })).filter((f) => f.ids.length > 0);
 }
 
 /**
@@ -209,14 +225,24 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
+  const frames = framesOver(fr, standing);
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
-  const floating = detachedOf(fr).filter((k) => !standing.includes(k));
+  // (A frame round trees only is a boundary round those branches now; one with a note in it, or with nothing, floats here.)
+  // (Two round the same trees, one in the other, are one boundary: with both names.)
+  for (const f of frames) for (const key of addBoundaries(sheet.rootTopic, f.ids, newId)) {
+    const had = boundariesOf(sheet.rootTopic).find((b) => b.key === key)?.entry.title;
+    nameBoundary(sheet.rootTopic, key, [...new Set([typeof had === 'string' ? had : '', f.frame.title ?? ''])].filter((x) => x !== '').join(' / '));
+  }
+  const floating = detachedOf(fr).filter((k) => !standing.includes(k) && !frames.some((f) => f.frame === k && !f.stays));
   followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now
   if (floating.length > 0) {
-    sheet.rootTopic.children ??= {};
-    sheet.rootTopic.children.detached = [...detachedOf(sheet.rootTopic), ...floating];
+    const root = sheet.rootTopic;
+    // (In a frame a tree keeps its shape: it would turn round and out of it where the centre is elsewhere, or on a page.)
+    if (floating.some(isFreeFrame)) for (const k of floating) { const side = homeSide(fr, k); if (attached(k).length > 0 && homeSide(root, k) !== side) k.growSide = side < 0 ? 'left' : 'right'; }
+    root.children ??= {};
+    root.children.detached = [...detachedOf(root), ...floating];
   }
   const theirs = Array.isArray(file[SPRINTS_KEY]) ? (file[SPRINTS_KEY] as Json[]) : [];
   if (theirs.length > 0) {

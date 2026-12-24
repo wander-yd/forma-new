@@ -3,6 +3,7 @@
 // time of its own has the span of what is under it, worked out and never stored. Reference material is no task and has no row,
 // as on a board. Only calculates.
 import { type RawTopic, attached, detachedOf } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { type Span, type When, branchDays, daysOf, whenLabel, whenOf } from '../when';
 import { isReference, rolledStatus } from '../board/model';
@@ -108,7 +109,7 @@ export function rowColours(root: RawTopic, id: string): RowColours {
     return new Map(kids.map((c, i) => [c.id, branchColour(at[i])]));
   };
   const has = (t: RawTopic): boolean => t.id === id || attached(t).some(has);
-  const tops = detachedOf(root), at = colourIndexes(tops);
+  const tops = detachedOf(root).filter((t) => !isFreeFrame(t)), at = colourIndexes(tops);
   for (const [top, own] of [[root, DIRECT_COLOUR], ...tops.map((t, i) => [t, branchColour(at[i])])] as [RawTopic, string][]) {
     if (top.id === id) return { own, each: ofKids(top) };
     const branch = attached(top).find(has);

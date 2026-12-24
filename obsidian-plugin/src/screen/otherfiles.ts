@@ -22,7 +22,7 @@ import type { ScreenParts } from './parts';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'drawing' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -75,7 +75,7 @@ export class ScreenOtherFiles {
     named: (name) => this.s.linkFiles.named(name),
     typedIn: () => this.s.editing.preview?.id ?? null,
     revealTyping: () => this.s.revealSoon('editor'),
-    layout: (root) => this.s.mapLayout(root),
+    layout: (root) => [...this.s.drawing.everything(root).boxes], // (what a look at one branch hides too)
   });
 
   /** Note boxes that show an .md of the vault (docs/design/embedded-markdown.md, EM3). */

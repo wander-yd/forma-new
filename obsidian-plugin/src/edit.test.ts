@@ -389,3 +389,13 @@ console.log('ok - move into with a side');
   assert.equal(findTopic(u, 'c')!.formaAway, undefined);
   console.log('ok - both sides of a floating Node: keys, Enter and drops');
 }
+
+// Up and down go past a free frame (docs/design/boundary-summary.md, B4) to the next thing on the space.
+{
+  const at = (id: string, y: number): RawTopic => ({ id, title: id, position: { x: 300, y } });
+  const root: RawTopic = { id: 'r', title: 'R', children: { attached: [], detached: [at('a', 0), at('b', 100), { ...at('f', -30), formaFrame: { width: 200, height: 200 } }, at('c', 400)] } };
+  assert.equal(navigate(root, 'b', 'down'), 'c');
+  assert.equal(navigate(root, 'c', 'up'), 'b');
+  assert.equal(navigate({ ...root, children: { detached: (root.children!.detached as RawTopic[]).slice(0, 3) } }, 'b', 'down'), 'b', 'the last thing: stays');
+}
+console.log('ok - arrows go past a free frame');

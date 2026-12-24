@@ -125,8 +125,8 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   assert.equal(canPin(root, p), false);
   assert.equal(canBeBoard(root, p), false);
   const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
-  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
-  assert.deepEqual(titles(pictureMenu(['free', 'other'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete'], 'with several selected, the items that act on one picture go');
+  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
+  assert.deepEqual(titles(pictureMenu(['free', 'other'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary'], 'with several selected, the items that act on one picture go');
   const more = titles(moreMenu(root, p, false));
   assert.ok(!more.includes('Move to…') && !more.includes('Status') && !more.includes('Priority') && !more.includes('Reference'), `the phone's menu offers no Move to, Status, Priority or Reference (${more.join(', ')})`);
   assert.ok(more.includes('Duplicate'));

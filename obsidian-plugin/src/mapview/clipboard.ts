@@ -1,9 +1,10 @@
 // Map paste destinations, floating positions and the paste options chip.
 // The shared ViewClipboard handles copying, cutting and reading the clipboard.
 
-import { placeClear } from '../placement';
+import { PLACE_GAP, placeClear, putUnder } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
+import { isFreeFrame, savedArea } from '../frame';
 import { docOf, wordsHere } from '../dockey';
 import { fileWith } from '../store/fold';
 import { childPicture, freeFile } from '../attach/free';
@@ -12,7 +13,7 @@ import { announceAddress } from '../note/pasteaddress';
 import { loneAddress } from '../linktitle';
 import { onlyPictures, pictureFiles, placePictures } from '../note/pastedpictures';
 import {
-  Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
+  Clip, PasteMode, TextPasteMode, clipSourceText, looseOf, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
 import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoptions';
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
@@ -89,11 +90,11 @@ export class PasteTool {
   private async paste(split = false, mode?: TextPasteMode, copied?: { text: string; html: string }): Promise<void> {
     const h = this.host;
     if (!h.view.doc) return;
-    // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
+    // A free picture or file card takes nothing into it (no child Nodes), nor does a free frame: with it selected, a paste goes where a paste on empty space does.
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
     // A page's title takes nothing either (it is no Node, docs/design/page-space.md): the paste lands on the page.
-    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
+    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel)) || isFreeFrame(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     let read = await h.view.clipboard.read(copied);
@@ -130,7 +131,9 @@ export class PasteTool {
     // A web address alone: it is pasted as it is, and takes its page's title when that comes (linktitles.ts).
     const url = loneAddress(text ?? '');
     if (url) announceAddress(h.contentEl, url);
-    if (id) {
+    // A free frame stands on the space: over the central Node (selected after a cut) it is pasted there with what is in it, and so is one with nothing in it.
+    const onSpace = clip.topics.some(isFreeFrame) && (id === doc.sheets[0].rootTopic.id || clip.topics.every(isFreeFrame));
+    if (id && !onSpace) {
       // A selected note takes the text into itself (OneNote), not as child topics.
       const isNote = isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1;
       const own = h.view.ownPath;
@@ -155,26 +158,34 @@ export class PasteTool {
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */
   private pasteFloating(clip: Clip, at: Point): string {
     const h = this.host;
-    let first = '';
+    let first = '', framed = false;
     this.pasting = true;
     try {
       h.view.change(() => {
         const sheet = h.view.doc!.sheets[0];
-        const made = pasteFloating(sheet, h.view.clipboard.forNodes(clip, null), at);
+        const here = h.view.clipboard.forNodes(clip, null), made = pasteFloating(sheet, here, at);
+        framed = here.topics.some(isFreeFrame);
         // Several notes (paste as separate notes): one under the other.
-        if (made.length > 1) {
+        // (With a free frame among them they keep their places in it; what was in a tree goes under the frame.)
+        const loose = looseOf(here, made);
+        if (loose.length > 0) {
+          const areas = made.map((id) => findTopic(sheet.rootTopic, id)!).filter(isFreeFrame).map((t) => savedArea(t));
+          putUnder(sheet, loose, h.layout(), { x: areas[0].x, y: Math.max(...areas.map((a) => a.y + a.h)) + PLACE_GAP });
+        } else if (made.length > 1 && !framed) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }
         // Not on top of what is already there (the fallback spot, or a tap right beside a note). In a packed view
         // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight.
-        placeClear(sheet, [made], () => h.layout(), undefined, { maxBottom: viewBottom(h, at) });
+        // (Never with a free frame: what it overlaps would be in it. It goes below, and the view follows.)
+        placeClear(sheet, [made], () => (framed ? h.wholeLayout?.() : null) ?? h.layout(), undefined, framed ? {} : { maxBottom: viewBottom(h, at) });
         first = made[0] ?? '';
         return made[0] ?? null;
       });
     } finally {
       this.pasting = false;
     }
+    if (framed) h.showSelected?.();
     return first;
   }
 

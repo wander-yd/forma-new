@@ -5,7 +5,8 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
 import { TREE_KEY, type TreeMark } from './pagetree';
-import { MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
+import { type RawTopic, MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
+import { FRAME_KEY, isFreeFrame } from './framekey';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
 export const FORMA_VERSION = 1;
@@ -46,7 +47,21 @@ export function formaInfo(doc: XmindDoc): FormaInfo | null {
 export function readMap(bytes: Uint8Array): XmindDoc {
   const doc = readXmind(bytes);
   formaInfo(doc);
+  for (const sheet of doc.sheets) plainInTrees(sheet.rootTopic);
   return doc;
+}
+
+/**
+ * A free frame stands on the space only. An older Forma, which draws one as a plain Node, can let it into a tree: there it is
+ * a plain Node from then on, with its words, and the field goes (so nothing else has to ask where a Node is). So it is with
+ * one that got Nodes under it, or it would be a frame again, its words out of sight, once they are gone.
+ */
+function plainInTrees(root: RawTopic): void {
+  const visit = (t: RawTopic, free: boolean): void => {
+    if (FRAME_KEY in t && (!free || !isFreeFrame(t))) delete t[FRAME_KEY];
+    for (const [list, kids] of Object.entries(t.children ?? {})) if (Array.isArray(kids)) for (const k of kids as RawTopic[]) visit(k, t === root && list === 'detached');
+  };
+  visit(root, true);
 }
 
 /** Bytes to save for `doc`; a .forma file always carries its forma.json. */
@@ -101,7 +116,7 @@ export function xmindToForma(bytes: Uint8Array): Uint8Array {
   if (doc.entries['forma.json']) throw new XmindError('already a Forma file');
   const out = zipSync({ ...doc.entries, 'forma.json': infoBytes({ convertedFrom: 'xmind' }) }, { level: 6 });
   // Nothing may be lost: the copy reads back to the same sheets and the same files.
-  const back = readMap(out);
+  const back = readXmind(out); // (as it is written: readMap may leave out a field that means nothing any more)
   const same = JSON.stringify(back.sheets) === JSON.stringify(doc.sheets)
     && Object.keys(doc.entries).every((k) => back.entries[k] && strFromU8(back.entries[k], true) === strFromU8(doc.entries[k], true));
   if (!same) throw new XmindError('the converted copy differs from the original; nothing was written');
