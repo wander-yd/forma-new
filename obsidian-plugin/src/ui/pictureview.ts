@@ -1,5 +1,5 @@
-// A picture of a note shown full screen on a phone (note page, P1): pinch to zoom, drag it when zoomed in, swipe down
-// to close (the numbers are in note/page.ts). It lies over the whole view and takes every press, so the map under it
+// A picture shown full screen (the phone's note page, P1; a free picture; the Full screen button of a note box's
+// picture): pinch to zoom, drag it when zoomed in, swipe down to close (the numbers are in note/page.ts). It lies over the whole view and takes every press, so the map under it
 // never moves.
 
 import { clampZoom, swipeCloses } from '../note/page';
@@ -7,6 +7,7 @@ import { clampZoom, swipeCloses } from '../note/page';
 const STYLE_ID = 'forma-picture-view-styles';
 const CSS = `
 .fn-pview { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.92); touch-action: none; overflow: hidden; }
+.fn-pview:focus { outline: none; }
 .fn-pview img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
 .fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
 `;
@@ -25,6 +26,8 @@ function ensureStyles(doc: Document): void {
 export class PictureViewer {
   private el: HTMLElement | null = null;
   private off: (() => void) | null = null;
+  /** What had the keys before the viewer took them. */
+  private before: HTMLElement | null = null;
 
   constructor(private readonly host: HTMLElement) {}
 
@@ -99,12 +102,19 @@ export class PictureViewer {
     this.host.appendChild(el);
     this.el = el;
     place();
+    // The keys are the viewer's while it is open: Delete must not reach what is selected under it.
+    el.tabIndex = -1;
+    this.before = doc.activeElement as HTMLElement | null;
+    el.focus({ preventScroll: true });
   }
 
   close(): void {
     this.off?.();
     this.off = null;
+    const held = !!this.el && this.el.contains(this.el.ownerDocument.activeElement);
     this.el?.remove();
     this.el = null;
+    if (held && this.before?.isConnected) this.before.focus({ preventScroll: true });
+    this.before = null;
   }
 }

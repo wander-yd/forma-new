@@ -1,6 +1,6 @@
 # 在 Forma space 里读 PDF
 
-**状态（2026-12-24）：用法已定，还没写代码。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。写代码要等他看过再回 go（第 8 节）。
+**状态（2026-12-24）：用法已定，还没写代码。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），排在图片工具和自由连线后面（第 8 节）。
 
 > 仓库里的这份是正本。相关：[attachments.md](attachments.md)（附件，A7 的 “PDF 打印件” 由这份代替）、[free-attachments.md](free-attachments.md)（自由的图片和文件）、[web-shell.md](web-shell.md)（网页版）。读的代码：`main` ea743b6（0.5.44）。图是真的 Forma 画面加上画上去的按钮，源文件在 `read-pdf/source/`；图里的论文是编的。
 
@@ -116,6 +116,37 @@ PDF 刚放进来是一张小卡片，和现在一样。右键 → **Show pages**
 - 横的 PDF 按它自己的形状。同一份里有直有横时，框不变，页放在中间，旁边留白，免得翻页时旁边的东西跳来跳去。
 - 停在哪一页记在这台设备上，和 Hide Done 的记忆同一个地方（按文件和那个东西的 id）。右键 → **Start at this page** 才把 `#page=` 写进文件，那一页就是两台设备第一次打开时看到的；已经翻过的设备留在自己那一页。
 
+### 让 Reading Log 读得到
+
+Andrew 的另一个插件 Reading Log（只在电脑上）要能知道在 Forma 里读了哪份 PDF、读到第几页（2026-12-24 go）。Forma 只给它读，不替它记录，也不改它的文件。R2 一起做。
+
+Forma 的插件物件上放一个 `api`，跟 Notebook Navigator 给 Forma 用的 `api` 同一种做法。Forma 在 Obsidian 里的 id 是 `xmind-trial`：
+
+```ts
+const forma = app.plugins.plugins['xmind-trial']?.api; // 没装或没开 Forma 时没有
+
+interface FormaApi {
+  version: 1;
+  pdfReads(): PdfRead[];                          // 这台设备上读过的，最近的在前
+  onPdfRead(on: (r: PdfRead) => void): () => void; // 翻页后停下来约 2 秒叫一次；返回的函数用来停止
+}
+interface PdfRead {
+  path: string;  // PDF 在 vault 里的路径
+  page: number;  // 最后停在的一页，从 1 数
+  pages: number; // 一共几页
+  at: number;    // 什么时候，1970 年起的毫秒
+}
+```
+
+- **什么算读**：翻了页，或者开了全屏。只是 space 打开、页被画出来，不算。
+- **一份 PDF 一条**。同一份放了两处，算最后翻的那处。`page` 是停在哪里，不是读过的最远一页；往回翻，数字会变小。要不要记最远一页，由 Reading Log 决定。
+- 这份清单和每一处的页数分开存，也只在这台设备上，不进 `.forma`。最多留 200 份，太旧的丢掉。PDF 改名或搬走，路径跟着改；删掉就去掉那一条。
+- 拿到的是副本，改它不会影响 Forma。
+- **只知道这台电脑上读的。** 在手机的 Forma 里翻到哪里，电脑上的 Reading Log 读不到，因为页数各记各的。在 Obsidian 自己的 PDF 阅读器里读的也不算。
+- 以后要加东西，只加新的栏位，不改旧的；真的要改才把 `version` 加 1。
+
+Reading Log 那边怎么用还没设计，所以只给这两样。
+
 **网页版**没有 Obsidian，要自己带 PDF.js：压缩后约 0.55 MB，第一次看到 PDF 才下载，不影响打开速度。授权是 Apache 2.0，和 Forma 的 MIT 可以一起用。没有内嵌字体的中文 PDF 还要另一份字表（1.7 MB），也是用到才下载。
 
 代码的位置：`core/platform.ts` 加一个可有可无的 `pdf`（给 PDF.js；没有就全部是卡片）；`attach/pdfpages.ts` 负责打开、画、关、丢，只有这一处碰 PDF.js；`space/objects/files.ts` 画那一页和按钮条；`ui/pdfview.ts` 是全屏。
@@ -132,12 +163,12 @@ PDF 刚放进来是一张小卡片，和现在一样。右键 → **Show pages**
 
 ## 8. 分步
 
-每一步一个 PR。**都还没有 go。** 顺序排在图片工具和自由连线后面。
+每一步一个 PR。**五步都有 go（2026-12-24），照顺序做，不用每步再问。** 排在图片工具和自由连线后面。
 
 | 步 | 做什么 | 看得到吗 | 改 `.forma` 格式吗 | 模型和 effort |
 |---|---|---|---|---|
 | R1 | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
-| R2 | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
+| R2 | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…；给 Reading Log 读的 `api`（第 6 节）。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
 | R3 | 全屏：电脑和手机，滑动翻页、放大。和图片的全屏共用手势 | 看得到 | 不 | Sonnet 5.6 high |
 | R4 | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
 | R5 | 网页版：自己带 PDF.js，用到才下载 | 只有网页版 | 不 | Sonnet 5.6 medium |
@@ -151,7 +182,7 @@ PDF 刚放进来是一张小卡片，和现在一样。右键 → **Show pages**
 - 在页上选字、复制、搜索、画重点、写字：先用 Open in Obsidian。选字可以以后加一层，不用改前面的。
 - 点 PDF 里的链接和目录。
 - 把一页拆出来当一张图片放在 space 上。
-- 阅读进度、书单、EPUB：是另一个计划，不在这里。
+- 阅读进度、书单、EPUB：是另一个计划（Reading Log），不在这里。Forma 只让它读得到页数（第 6 节）。
 
 ## 来源
 

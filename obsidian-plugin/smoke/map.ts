@@ -1003,6 +1003,11 @@ const map = {
   /** Selects topics by title, as a menu's Select does. */
   /** Selects these Nodes as a click does: only the selection changed, so the last layout may be drawn again (I4). */
   select(titles: string[]): void { host.selectedIds = titles.map(idOf); (sc.render as (onlySelection: boolean) => void)(true); },
+  /** Ctrl+[key] as Obsidian's keymap hands it to the screen, before any listener of the page hears it. */
+  appKey(key: string): void {
+    const taken = sc.keys as { mods: string[]; key: string; run(e: KeyboardEvent): boolean }[];
+    taken.find((k) => k.key === key && k.mods.join() === 'Mod')!.run(new KeyboardEvent('keydown', { key: key.toLowerCase(), ctrlKey: true }));
+  },
   /** Selects Nodes by id (a free picture has no title to find it by). */
   selectIds(ids: string[]): void { host.selectedIds = ids; (sc.render as (onlySelection: boolean) => void)(true); },
   /** How many times the map was laid out since it opened (a click lays nothing out, I4). */
