@@ -560,7 +560,7 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
   r.doc.sheets = r.doc.sheets.map((s) => {
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
     const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
-    if (m && t) holdCommon(s.rootTopic, m, t);
+    if (m && t) holdCommon(s.rootTopic, m, t, later);
     const went = settleSpans(s.rootTopic);
     if (b && m && t) dropTakenAway(s.rootTopic, b, m, t, (x, y) => canon(x) === canon(y));
     if (m && t) {

@@ -226,6 +226,30 @@ for (const [name, edit, want] of cases) {
   assert.deepEqual(framed.map((t) => t.title), ['P']);
 }
 
+// A frame whose Nodes an older Forma deleted points at nothing, whatever is done: no card is made up for them, and none of it counts as a change.
+{
+  const dead = (): RawSheet => {
+    const m: RawTopic = { ...node('m', node('n')), formaDoc: { file: 'M.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+    const p = { ...node('p', node('a', node('a1')), node('b')), boundaries: [{ id: 'f', range: '(5,5)', title: 'F', formaIds: ['zz'] }], summaries: [{ id: 'g', range: '(5,5)', topicId: 's', formaIds: ['zz'] }] } as RawTopic;
+    p.children!.summary = [{ id: 's', title: 'S' }];
+    return { id: 'sheet', rootTopic: node('root', p, m) };
+  };
+  const kept = (root: RawTopic): void => {
+    const p = findTopic(root, 'p')!;
+    assert.deepEqual([attached(p).map((t) => t.id), (p.boundaries as Json[] | undefined)?.length, (p.summaries as Json[] | undefined)?.length], [['a', 'b'], 1, 1]);
+  };
+  const s = open(dead());
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  kept(s.root());
+  assert.equal(restoreKept(s.sheet(), 'p').length, 0);
+  const now = dead();
+  (findTopic(now.rootTopic, 'm')!.formaDocOpen as Json).rev = 2;
+  const back = dead();
+  keepDocs([back], [now]);
+  kept(back.rootTopic);
+}
+
 // Dropped where it was: no step to undo, nothing saved, also in a file that has no ids yet.
 {
   const s = open();
@@ -330,7 +354,7 @@ for (const floats of [false, true]) {
   assert.deepEqual(s.at(), ['p F: b c d +', 'p S: c d +']);
 }
 
-// A note turned into a map touches no frame elsewhere, not even one that points at nothing.
+// A note turned into a map touches no frame elsewhere, not even one that points at nothing (it only says so from then on).
 {
   const sheet = sheetOf();
   const lost = [{ id: 'o', range: '(0,0)', title: 'O', formaIds: ['gone'] }];
@@ -338,7 +362,7 @@ for (const floats of [false, true]) {
   const s = open(sheet);
   s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
   s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
-  assert.deepEqual(findTopic(s.root(), 'q')!.boundaries, lost);
+  assert.deepEqual(findTopic(s.root(), 'q')!.boundaries, [{ ...lost[0], formaIds: [] }]);
 }
 
 // A note box copied while it keeps a folded branch: the copy's frame is on the copy's Nodes.
@@ -730,6 +754,11 @@ for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
     s.host.change(() => paste(s.sheet(), ['q'], clip)[0]);
     const r = mergeMaps(clone(base), { entries: {}, sheets: [clone(s.sheet())] }, side((x) => { frame(x).title = 'New'; }), later);
     assert.deepEqual(round(r.doc.sheets[0].rootTopic), ['p New: b c d', 'p S: c d']);
+  }
+  // One side deletes a Node of a frame, the other drags the rest of them out of it: the frame is not lost.
+  for (const later of ['mine', 'theirs'] as const) {
+    const m = both((r) => deleteTopics(r, ['b']), (r) => moveTopics(r, ['c', 'd'], 'p', 5), later);
+    assert.ok(m.at.some((l) => / F:/.test(l)), m.at.join(' | '));
   }
   // A frame whose Nodes an older Forma deleted points at nothing: a merge of changes elsewhere leaves it, as any edit does.
   {

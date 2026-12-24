@@ -37,6 +37,12 @@ function numbers(e: Json): [number, number] | null {
 /** The ids [e] keeps; null when it has none yet. */
 const idsOf = (e: Json): string[] | null => (Array.isArray(e[IDS_KEY]) ? (e[IDS_KEY] as unknown[]).filter((x): x is string => typeof x === 'string') : null);
 
+/** Does [e] name Nodes of which none is in [there]? */
+const pointsNowhere = (e: Json, there: ReadonlySet<string>): boolean => {
+  const ids = overChildren(e) ? idsOf(e) : null;
+  return !!ids && ids.length > 0 && !ids.some((id) => there.has(id));
+};
+
 /** Is [e] round children (and not round the Node that holds it, nor something this build cannot read)? */
 const overChildren = (e: Json): boolean => e.range !== 'master' && (idsOf(e) !== null || numbers(e) !== null);
 
@@ -153,6 +159,22 @@ export function keepSpans(t: RawTopic): void {
   each(t, (e) => withIds(e, kids));
 }
 
+/** The ids of the Nodes under [root] and its own. */
+function idsIn(root: RawTopic): Set<string> {
+  const out = new Set<string>();
+  walk(root, (t) => out.add(t.id));
+  return out;
+}
+
+/**
+ * Each span whose Nodes are nowhere under [root] any more points at nothing, and says so (an older Forma, which does not
+ * know the ids, deleted them): it stays as it is, and no later step takes it for one that has just lost its Nodes.
+ */
+export function forgetGone(root: RawTopic): void {
+  const there = idsIn(root);
+  walk(root, (t) => { if (hasSpans(t)) each(t, (e) => (pointsNowhere(e, there) ? { ...e, [IDS_KEY]: [] } : e)); });
+}
+
 /** Every span of the map under [root] gets its ids (see keepSpans). */
 export function keepAllSpans(root: RawTopic): void { walk(root, keepSpans); }
 
@@ -245,6 +267,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
     });
   }
 
+  let had: Set<string> | undefined;
   const lost: Lost[] = [];
   /** What each span was round, by its entry as written: a summary that becomes a Node is in the frames that held all it was about. */
   const round = new Map<Json, string[]>();
@@ -261,7 +284,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       let ids: string[], stretch: Stretch | null;
       if (old && !said) {
         ids = old.ids;
-        if (ids.length === 0) return own ? e : { ...e, [IDS_KEY]: [] }; // it pointed at nothing before too
+        if (ids.length === 0) return own && !(own.length > 0 && pointsNowhere(e, (had ??= idsIn(before!)))) ? e : { ...e, [IDS_KEY]: [] }; // it pointed at nothing before too
         stretch = movedStretch(kids, ids, movedAmong(old.kids, kids));
       } else {
         ids = own ?? [];
@@ -407,9 +430,9 @@ export function renameInSpans(t: RawTopic, to: ReadonlyMap<string, string>): voi
  */
 export function spansToKeep(t: RawTopic, children: boolean): { boundaries?: unknown[]; summaries?: unknown[] } {
   if (!hasSpans(t)) return {};
-  const kids = kidIds(t), out: { boundaries?: unknown[]; summaries?: unknown[] } = {};
+  const kids = kidIds(t), there = new Set(kids), out: { boundaries?: unknown[]; summaries?: unknown[] } = {};
   for (const kind of KINDS) {
-    const list = entriesOf(t, kind).filter((e) => !children || e.range !== 'master').map((e) => withIds(e, kids));
+    const list = entriesOf(t, kind).filter((e) => !children || e.range !== 'master').map((e) => withIds(e, kids)).map((e) => (pointsNowhere(e, there) ? { ...e, [IDS_KEY]: [] } : e));
     if (list.length > 0) out[kind] = JSON.parse(JSON.stringify(list)) as unknown[];
   }
   return out;
@@ -457,7 +480,7 @@ export function closeSpans(t: RawTopic): void {
 
 /** The spans over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
 export const spansWithout = (t: RawTopic, there: ReadonlySet<string>): { kind: Kind; entry: Json; ids: string[] }[] =>
-  KINDS.flatMap((kind) => entriesOf(t, kind).flatMap((entry) => { const ids = overChildren(entry) ? idsOf(entry) ?? [] : []; return ids.length > 0 && !ids.some((id) => there.has(id)) ? [{ kind, entry, ids }] : []; }));
+  KINDS.flatMap((kind) => entriesOf(t, kind).flatMap((entry) => (pointsNowhere(entry, there) ? [{ kind, entry, ids: idsOf(entry)! }] : [])));
 
 /** The span [entry] of [from] goes to [to], with the Node of a summary. */
 export function moveSpan(from: RawTopic, to: RawTopic, kind: Kind, entry: Json): void {
@@ -516,10 +539,7 @@ export function comparable<T extends { rootTopic: RawTopic }>(sheet: T): T {
   if (!anySpans(sheet.rootTopic)) return sheet;
   const copy = JSON.parse(JSON.stringify(sheet)) as T;
   keepAllSpans(copy.rootTopic);
-  // One whose Nodes are nowhere any more (an older Forma deleted them) points at nothing, as after any edit: it stays as it is.
-  const there = new Set<string>();
-  walk(copy.rootTopic, (t) => there.add(t.id));
-  walk(copy.rootTopic, (t) => { for (const { entry } of spansWithout(t, there)) entry[IDS_KEY] = []; });
+  forgetGone(copy.rootTopic);
   return copy;
 }
 
@@ -625,9 +645,10 @@ export function joinTwins(
 
 /**
  * Before a merge settles: the Nodes both sides ([mine], [theirs]: central Nodes) have in a span are what it is round, with
- * the ones only one side put there as far as they still stand with them (the other side may have moved those away).
+ * the ones only one side put there as far as they still stand with them (the other side may have moved those away). When
+ * all it named are deleted, it is round what the side changed last ([later]) has in it, or the other one.
  */
-export function holdCommon(root: RawTopic, mine: RawTopic, theirs: RawTopic): void {
+export function holdCommon(root: RawTopic, mine: RawTopic, theirs: RawTopic, later: 'mine' | 'theirs'): void {
   const read = (side: RawTopic): Map<string, string[]> => {
     const all = new Map<string, string[]>();
     walk(side, (t) => { for (const kind of KINDS) for (const e of entriesOf(t, kind)) all.set(`${t.id} ${kind} ${String(e.id)}`, idsOf(e) ?? []); });
@@ -635,11 +656,16 @@ export function holdCommon(root: RawTopic, mine: RawTopic, theirs: RawTopic): vo
   };
   const [M, T] = [mine, theirs].map(read);
   if (M.size === 0 || T.size === 0) return;
+  const there = idsIn(root);
   walk(root, (t) => {
     if (!hasSpans(t)) return;
     const kids = kidIds(t);
     each(t, (e, kind) => {
       const key = `${t.id} ${kind} ${String(e.id)}`, m = M.get(key), th = T.get(key), ids = overChildren(e) ? idsOf(e) : null;
+      if (m && th && pointsNowhere(e, there)) {
+        const left = (later === 'mine' ? [m, th] : [th, m]).find((s) => s.some((x) => kids.includes(x))), at = left && stretchOf(kids, left);
+        return at ? written(e, kids, at) : e;
+      }
       if (!m || !th || !ids || !ids.some((x) => m.includes(x) && th.includes(x) && kids.includes(x))) return e;
       const at = movedStretch(kids, ids, new Set(ids.filter((x) => !m.includes(x) || !th.includes(x))));
       return at ? written(e, kids, at) : e;

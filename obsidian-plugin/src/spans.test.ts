@@ -229,6 +229,12 @@ for (let run = 0; run < 200; run++) {
     const at = findTopic(merged, s.at);
     for (const x of s.ids) if (!touched.has(x) && at && attached(at).some((c) => c.id === x)) assert.ok(now.get(id)?.at === s.at && now.get(id)!.ids.includes(x), `merge ${run}: ${x} is still in ${id}`);
   }
+  // A span both sides have is not lost while anything either side has in it is still there (when none of it went to another Node).
+  for (const [id, m] of M) {
+    const t = T.get(id), kids = t?.at === m.at ? attached(findTopic(merged, m.at) ?? merged).map((c) => c.id) : [];
+    const either = [...m.ids, ...(t?.ids ?? [])];
+    if (either.some((x) => kids.includes(x)) && either.every((x) => kids.includes(x) || !ids.has(x))) assert.ok(now.has(id), `merge ${run}: ${id} is lost`);
+  }
   // Every Node of a summary has its bracket (its words can be seen), and the other way round.
   for (const t of all) {
     const topics = ((t.children?.summary as RawTopic[] | undefined) ?? []).map((s) => s.id).sort();
