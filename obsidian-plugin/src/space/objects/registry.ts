@@ -70,6 +70,11 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.drawsInside?.(id) ?? false);
   }
 
+  /** Is Node [id] selected inside a kind (a card of a box beside its branch), not on the map? */
+  pickedInside(id: string): boolean {
+    return this.kinds.some((k) => k.pickedInside?.(id) ?? false);
+  }
+
   /** Does a kind draw box [b] (a note box, a picture...)? */
   draws(b: Box): boolean {
     return this.kinds.some((x) => x.draws(b));

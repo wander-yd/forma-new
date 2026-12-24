@@ -13,6 +13,7 @@ import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { isInPlaceView } from './board/display';
 import { isViewBox } from './viewbox';
+import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
@@ -212,6 +213,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
   const floating = detachedOf(fr).filter((k) => !standing.includes(k));
+  followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now
   if (floating.length > 0) {
     sheet.rootTopic.children ??= {};
     sheet.rootTopic.children.detached = [...detachedOf(sheet.rootTopic), ...floating];

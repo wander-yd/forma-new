@@ -16,6 +16,7 @@ import { linkTitle } from './note/linkcopy';
 import { DEFAULT_ROOT } from './store/filename';
 import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
 import { docOf } from './dockey';
+import { isViewFrame } from './viewkey';
 
 export { DOOR_KEY, type DoorRef, doorOf };
 
@@ -75,7 +76,7 @@ export function peekOf(root: RawTopic): DoorPeek {
     title: wordsOf(t, floating),
     kids: attached(t).map((k) => wordsOf(k, false)).filter((w) => w !== ''),
   });
-  const items = [...attached(root).map((t) => item(t, false)), ...detachedOf(root).map((t) => item(t, true))].filter((i) => i.title !== '' || i.kids.length > 0);
+  const items = [...attached(root).map((t) => item(t, false)), ...detachedOf(root).filter((t) => !isViewFrame(t)).map((t) => item(t, true))].filter((i) => i.title !== '' || i.kids.length > 0);
   const own = plainLine(root.title ?? '');
   const title = own === DEFAULT_ROOT ? '' : own;
   const was = fileLine(root.title ?? '');

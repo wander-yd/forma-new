@@ -83,6 +83,11 @@ export interface SpaceObject<Drop extends object = object> {
    */
   drawsInside?(id: string): boolean;
   /**
+   * Is Node [id], which the map draws too, selected inside this object (a card of a box beside its branch)? Its own box on
+   * the map then has a pale edge: the selected one is the card.
+   */
+  pickedInside?(id: string): boolean;
+  /**
    * Does a main-button press at [target] belong to the object's own controls (a card, a button, its corner)? The map then
    * leaves the press alone. [ctrl]: the Ctrl key is down.
    */

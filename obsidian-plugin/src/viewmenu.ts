@@ -5,6 +5,8 @@ import { canShowNumbers, isNoteAt, noteActions, showsNumbers } from './note';
 import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf, isInPlaceView } from './board/display';
+import type { Grouping } from './board/projection';
+import { viewDisplay, viewSource } from './board/branchview';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
 import { addTag } from './tags';
@@ -17,7 +19,7 @@ import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
 import { readMarkdown } from './note/markdown';
-import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem } from './menuitems';
+import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem, openInMapItem } from './menuitems';
 import { type WhenChoice, sameWhen, whenChoices, whenOf } from './when';
 import { takesWhen } from './whenmarks';
 import { dayOf } from './core/days';
@@ -108,33 +110,42 @@ export function referenceItem(root: RawTopic, ids: string[]): MenuEntry | null {
   return { title: 'Reference', icon: 'bookmark', checked: on, cmd: { do: 'reference', on: !on } };
 }
 
-/** Can [t] show as a lane or a card? It sits directly under a board that has lanes on, and is no Reference. */
-export function canSetLane(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  if (!t || isReference(t)) return false;
+/**
+ * How the board directly above [t] groups its rows, or null when there is none. [view]: the box beside the map that [t]
+ * was picked in (board/branchview.ts): its board shows the branch and has lanes of its own choice.
+ */
+function groupingOver(root: RawTopic, t: RawTopic, view?: string): Grouping | null {
   const at = parentOf(root, t.id);
-  if (at?.list !== 'attached') return false;
+  if (at?.list !== 'attached' || !canBeBoard(root, at.parent)) return null;
+  const box = view === undefined ? null : findTopic(root, view);
+  if (box && viewSource(box) !== null) return viewSource(box) === at.parent.id ? viewDisplay(box).grouping : null;
   const board = displayOf(at.parent);
-  return board.open && board.grouping !== 'none' && !underReference(root, t.id) && canBeBoard(root, at.parent);
+  return board.open ? board.grouping : null;
+}
+
+/** Can [t] show as a lane or a card? It sits directly under a board ([view]: the one of that box) that has lanes on, and is no Reference. */
+export function canSetLane(root: RawTopic, t: RawTopic | null, view?: string): t is RawTopic {
+  if (!t || isReference(t) || underReference(root, t.id)) return false;
+  return (groupingOver(root, t, view) ?? 'none') !== 'none';
 }
 
 /** Does the board [t] sits under make every Node a lane (Lanes All)? */
-export function laneRuleAll(root: RawTopic, t: RawTopic): boolean {
-  const at = parentOf(root, t.id);
-  return !!at && at.list === 'attached' && displayOf(at.parent).grouping === 'all';
+export function laneRuleAll(root: RawTopic, t: RawTopic, view?: string): boolean {
+  return groupingOver(root, t, view) === 'all';
 }
 
 /** Make lane / Show as card, for one Node directly under a board with lanes. Display only: the map is not touched. */
-export function laneItem(root: RawTopic, ids: string[]): MenuEntry | null {
+export function laneItem(root: RawTopic, ids: string[], view?: string): MenuEntry | null {
   if (ids.length !== 1) return null;
   const t = findTopic(root, ids[0]);
-  if (!canSetLane(root, t)) return null;
-  const lane = isLane(t, laneRuleAll(root, t));
-  return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane } };
+  if (!canSetLane(root, t, view)) return null;
+  const lane = isLane(t, laneRuleAll(root, t, view));
+  return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane, ...(view === undefined ? {} : { view }) } };
 }
 
-/** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. */
-export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
-  return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids)].filter((x): x is MenuEntry => !!x);
+/** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. In a box beside the map ([view]) also Open in map. */
+export function laneMenu(root: RawTopic, ids: string[], view?: string): MenuEntry[] {
+  return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids, view), view !== undefined && ids.length === 1 && openInMapItem(ids[0])].filter((x): x is MenuEntry => !!x);
 }
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
