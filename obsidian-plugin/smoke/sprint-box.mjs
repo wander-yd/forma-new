@@ -382,6 +382,21 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     }
   });
 
+  await scenario('P1 not in the Sprint: the line adds them', async ({ page, m, box, col }) => {
+    await m(() => { map.makeSprint([]); map.setPriority(['A1', 'B'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
+    await settle(page);
+    await bring(page, m, box(), { x: 300, y: 60 });
+    const line = box().locator('.fsb-wait');
+    same(await line.locator('.fsb-waittext').textContent(), '2 P1 not in this Sprint: A1, B', 'the line names them');
+    await line.getByRole('button', { name: 'Add 2 P1 to this Sprint' }).click();
+    await settle(page);
+    same(await col('backlog').locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a1', 'b'], 'they are cards in Backlog');
+    same(await line.count(), 0, 'nothing waits: no line');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await col('backlog').locator('[data-scard]').count(), await line.count()], [0, 1], 'one Ctrl+Z takes both back');
+  });
+
   await scenario('Add cards: Someday is folded', async ({ page, m, box }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
     await m(() => { map.makeSprint([]); map.setPriority(['A1'], 3); map.setPriority(['B'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
@@ -1838,6 +1853,33 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
 
   // ---- the tasks of a card on a phone: rows under it with their own tick; a tap on one never opens the card
+  await part('phone sprint box line of P1 not in it', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    const box = () => page.locator('.fsb');
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.makeSprint([]); map.setPriority(['A1'], 1); map.select([]); map.command('show-sprint'); });
+      await settle(page);
+      const head = box().locator('.fsp-waithead');
+      same(await head.locator('.fsp-waittext').textContent(), '1 P1 not in this Sprint', 'the line');
+      ok((await head.boundingBox()).height >= 44, 'a 44 px touch area');
+      same(await box().locator('.fsb-waitadd').count(), 0, 'no Add on a phone');
+      await tap(head);
+      const name = box().locator('.fsp-waitname');
+      same(await name.locator('.fsp-waittitle').allTextContents(), ['A1'], 'a tap opens the names');
+      ok((await name.boundingBox()).height >= 44, 'a name is a 44 px touch area');
+      await tap(name);
+      same(await m(() => map.selected()), ['A1'], 'a tap on a name goes to its Node');
+      same((await m(() => map.sprints())).length, 1, 'and nothing else changed');
+      same(await m(async () => JSON.parse(await map.saved())[0].rootTopic.children.attached[0].children.attached[0].formaTask?.sprint ?? null), null, 'it is not pinned');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
   await part('phone sprint box find a card', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);
