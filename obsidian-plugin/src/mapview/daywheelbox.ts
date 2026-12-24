@@ -104,11 +104,14 @@ export class DaywheelBoxes implements SpaceObject {
    */
   private pressed: { x: number; y: number; target: EventTarget | null; own: boolean } = { x: 0, y: 0, target: null, own: false };
   private stopResize: (() => void) | null = null;
-  /** The card last picked in a box: its Node is on the map too, so what a key does there depends on where it was picked. */
-  private picked: string | null = null;
+  /**
+   * The cards picked in a box, while they stay selected: their Nodes are on the map too (and may be cards of a board), so
+   * what a key does, and whether they stay selected when the map does not show them, depends on where they were picked.
+   */
+  private picked = new Set<string>();
 
   constructor(private readonly host: ViewHost, private readonly fx: DaywheelBoxEffects) {
-    fx.container.addEventListener('pointerdown', (e) => { if (!partOf(e.target)?.closest(CARD)) this.picked = null; }, true);
+    fx.container.addEventListener('pointerdown', (e) => { if (!partOf(e.target)?.closest(CARD)) this.picked.clear(); }, true);
   }
 
   /** Can a box be put here: the master map, on a desktop, in an app that has the Daywheel. */
@@ -179,6 +182,7 @@ export class DaywheelBoxes implements SpaceObject {
   }
 
   drawing(selected: readonly string[]): void {
+    for (const id of this.picked) if (!selected.includes(id)) this.picked.delete(id);
     for (const { levels } of this.shown.values()) levels?.mark(selected);
   }
 
@@ -251,7 +255,7 @@ export class DaywheelBoxes implements SpaceObject {
         // Several cards picked are cards of this box, as in a Sprint box.
         if (many) this.host.selectedIds = toggle(this.host.selectedIds.filter((s) => this.shown.get(id)?.levels?.has(s)), node, true);
         else this.host.selected = node;
-        this.picked = node;
+        this.picked = new Set(this.host.selectedIds);
         this.fx.redraw();
       },
       open: (node) => this.fx.open(node),
@@ -414,9 +418,17 @@ export class DaywheelBoxes implements SpaceObject {
     return card?.dataset.tcard ?? null;
   }
 
+  picks(id: string): boolean { return this.picked.has(id) && this.drawsInside(id); }
+
+  /** To a Node on the map (Open in map, a double click, search): from there on it is the map's. */
+  reveal(): boolean {
+    this.picked.clear();
+    return false;
+  }
+
   /** Tab and Enter would make a Node on the map, far away: a card here takes neither. */
   keyOn(id: string, key: string): ObjectKey | undefined {
-    return (key === 'Tab' || key === 'Enter') && this.picked === id && this.drawsInside(id) ? 'stop' : undefined;
+    return (key === 'Tab' || key === 'Enter') && this.picks(id) ? 'stop' : undefined;
   }
 
   /** On a card: what the map offers for its Node. Elsewhere the box's own: Delete takes the box away; the days stay in their files. */
@@ -428,7 +440,7 @@ export class DaywheelBoxes implements SpaceObject {
       const inBox = this.shown.get(b.id)?.levels;
       if (!this.host.selectedIds.includes(card)) this.host.selected = card;
       this.host.selectedIds = this.host.selectedIds.filter((id) => inBox?.has(id));
-      this.picked = card;
+      this.picked = new Set(this.host.selectedIds);
       return timeCardMenu(root, this.host.selectedIds, this.fx.sprints());
     }
     this.host.selected = b.id;

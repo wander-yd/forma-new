@@ -347,6 +347,40 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const n = await m(() => map.rect('Ethics form'));
     ok((await m(() => map.selected()))[0] === 'Ethics form' && n.left >= 0 && n.right <= 1200 && n.top >= 0 && n.bottom <= 800, `a double click goes to the Node (${JSON.stringify(n)})`);
+    // From there it is the map's: Tab makes a child again.
+    const before = (await m(() => map.tree())).length;
+    await page.keyboard.press('Tab');
+    await settle(page);
+    ok((await m(() => map.tree())).length > before, 'and there Tab adds a child');
+  });
+
+  await scenario('levels: a card that a board has too', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => {
+      map.select(['Write']);
+      map.send({ do: 'when', when: { start: '2027-08-09', end: '2027-08-09' } });
+      map.send({ do: 'toggle-kanban', id: 'b' });
+      map.addDaywheel(0, 420);
+      map.look(-160, 0, 1);
+    });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]:not([data-shadow])`);
+    // "Write" is done: the board has it in its folded "1 done" and does not draw it.
+    await card('c22').click();
+    same([await m(() => map.selected()), await page.locator('.fb-board [data-id=c22]').count()], [['Write'], 0], 'a card the board does not show is selected itself, not the board');
+    const p = await card('c22').boundingBox();
+    await rightClick(page, m, p.x + 40, p.y + 12);
+    await m(() => map.pick(['When', 'Tomorrow']));
+    await settle(page);
+    same([(await columns(page))['Mon9*'], (await columns(page))['Tue10']], [['Interviews', 'Ethics form'], ['Interviews ~', 'Write ✓']], 'its menu is its own');
+    // "Ethics form" is a card of the board: Enter and Tab here do not open the board's editor.
+    await card('ethics').click();
+    const tree = await m(() => map.tree());
+    for (const key of ['Enter', 'Tab']) await page.keyboard.press(key);
+    await settle(page);
+    same([await m(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable), await m(() => map.tree())], [false, tree], 'Enter and Tab open nothing on the board');
   });
 
   await scenario('levels: a file behind a door', async ({ page, m }) => {

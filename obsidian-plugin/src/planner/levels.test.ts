@@ -1,11 +1,11 @@
 // The levels above the day (docs/design/planner-levels.md §4, step B2): which card stands in which column of a year, a
 // quarter, a month and a week, what it says of its time, and the tasks of a day. Run with `npm test`.
 import assert from 'node:assert/strict';
-import type { RawSheet, RawTopic } from '../xmind';
+import { type RawSheet, type RawTopic, attached } from '../xmind';
 import { DATE_KEY, childrenOf, spanOf } from '../when';
 import { SPRINTS_KEY } from '../sprint/model';
 import { TASK_KEY } from '../board/model';
-import { turnIntoNote } from '../note';
+import { noteText, setNoteText, turnIntoNote } from '../note';
 import { levelFor, withLevel } from './levelkeep';
 import { type LevelCard, besideLabel, besides, dayTasks, levelPage, rangeLabel, timeIn } from './levels';
 
@@ -128,6 +128,23 @@ folded[SPRINTS_KEY] = [sprint];
 turnIntoNote(folded, 'Plan');
 const folds = levelPage(folded, '2027-W32', TODAY).flatMap((c) => c.cards.map((x) => `${c.name}: ${say(x)}${x.ticks ? ' tick' : ''}${x.card.folded ? ' folded' : ''}`));
 assert.deepEqual(folds, ['Any day in W2: Tickets pin folded', 'Thu: Pack folded']);
+// The note's text is typed in afterwards: a line that is gone is no card, a line written anew has its new words.
+const plan = (folded.rootTopic.children!.detached as RawTopic[])[0], names = (): string[] => levelPage(folded, '2027-W32', TODAY).flatMap((c) => c.cards.map((x) => x.card.title));
+const words = noteText(plan);
+setNoteText(plan, words.replace('Pack', 'Pack bags'));
+assert.deepEqual(names(), ['Tickets', 'Pack bags']);
+setNoteText(plan, words.split('\n').filter((l) => !l.includes('Pack')).join('\n'));
+assert.deepEqual(names(), ['Tickets'], 'a line that was deleted');
+setNoteText(plan, words);
+assert.deepEqual(names(), ['Tickets', 'Pack'], 'typed again');
+// The same for a Node of the tree with levels under it, and with a new line above them.
+const deep = sheet([node('Move', { kids: [node('Before', { kids: [node('Boxes', { when: { start: '2027-08-10' } }), node('Van', { when: { start: '2027-08-11' } })] }), node('After')] })]);
+turnIntoNote(deep, 'Move');
+const move = attached(deep.rootTopic)[0], left = (): string[] => levelPage(deep, '2027-W32', TODAY).flatMap((c) => c.cards.map((x) => x.card.title));
+assert.deepEqual(left(), ['Boxes', 'Van']);
+const said = noteText(move).split('\n');
+setNoteText(move, [said[0], said[1].replace('Before', 'Ask Sam'), ...said.slice(1).filter((l) => !l.includes('Boxes'))].join('\n'));
+assert.deepEqual(left(), ['Van']);
 
 // The path's list, and the days beside it.
 assert.deepEqual(besides('2027-08'), ['2027-07', '2027-08', '2027-09']);

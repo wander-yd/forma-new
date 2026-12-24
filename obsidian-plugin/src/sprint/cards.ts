@@ -5,7 +5,7 @@
 
 import { WEEKDAYS, monthShort, weekday } from '../core/days';
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
-import { isNoteAt, noteOf, noteText } from '../note';
+import { isNoteAt, keptTitles, noteOf, noteText } from '../note';
 import { plainOneLine } from '../note/words';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
@@ -87,17 +87,19 @@ function visits(root: RawTopic): Visit[] {
 
 /**
  * The records of a note's formaKeep that [take] picks, as cards: the note is their path, their stand-in Node holds what
- * the record kept (its time too).
+ * the record kept (its time too). [asNow]: only the ones whose line is still in the note's text, with its words of now.
  */
-function foldedCards(root: RawTopic, v: Visit, take: (line: KeptLine) => boolean, areas: readonly RawTopic[]): SprintCard[] {
+function foldedCards(root: RawTopic, v: Visit, take: (line: KeptLine) => boolean, areas: readonly RawTopic[], asNow = false): SprintCard[] {
   const lines = keptOf(v.topic)?.lines;
   if (!lines) return [];
   const out: SprintCard[] = [];
   for (const line of lines) {
     // The note's own line is the note itself; a Reference record makes no card.
     if (line.id === v.topic.id || line.task?.kind === 'reference' || !take(line)) continue;
+    const now = asNow ? keptTitles(v.topic) : null;
+    if (now && !now.has(line.id)) continue;
     const when = line.more?.[DATE_KEY];
-    const stand: RawTopic = { id: line.id, title: line.title ?? '', ...(line.task ? { [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) } : {}), ...(when === undefined ? {} : { [DATE_KEY]: when }) };
+    const stand: RawTopic = { id: line.id, title: now?.get(line.id) ?? line.title ?? '', ...(line.task ? { [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) } : {}), ...(when === undefined ? {} : { [DATE_KEY]: when }) };
     const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order }, false, areas);
     card.folded = line;
     out.push(card);
@@ -111,7 +113,7 @@ function foldedCards(root: RawTopic, v: Visit, take: (line: KeptLine) => boolean
  */
 export function cardsOf(sheet: RawSheet, take: (t: RawTopic) => boolean, takeKept: (line: KeptLine) => boolean): SprintCard[] {
   const root = sheet.rootTopic, areas = areasOf(root);
-  return visits(root).flatMap((v) => [...(take(v.topic) ? [cardOf(root, v, false, areas)] : []), ...foldedCards(root, v, takeKept, areas)]);
+  return visits(root).flatMap((v) => [...(take(v.topic) ? [cardOf(root, v, false, areas)] : []), ...foldedCards(root, v, takeKept, areas, true)]);
 }
 
 /** The title a card of Node [t] shows (the first line of its text), in plain words and, when that differs, as written. */
