@@ -1,6 +1,8 @@
 // A branch shown as a Gantt in place (docs/design/planner-levels.md section 7, G1), with real mouse and touch input: turned into one
 // and back from the menu, the scales, ‹ › and Today, a drag on the time axis, folding, a row's menu; on a phone a swipe
 // sideways moves the time, up and down the map. On a desktop bars are dragged, and drawn on empty rows (G2). Where bars and columns are is worked out in src/gantt/gantt.test.ts.
+import { isWebkit } from './engine.mjs';
+
 export async function ganttChecks({ part, open, same, ok }) {
   const at = (time, more = {}) => ({ formaDate: time, ...more });
   const plan = (more = {}) => ({
@@ -110,6 +112,171 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same([await gantt.count(), (await saved('thesis')).formaGantt ?? null], [0, null], 'its ⋯ turns it back into the mind map');
     ok(await m(() => map.laidOut('Interviews')) !== null, 'with its Nodes on the map');
+    await page.close();
+  });
+
+  await part('Add view: a Gantt beside a branch (desktop)', async () => {
+    const { page, m, at: where, paper, settle, file, saved } = await session(false);
+    await m((p) => { map.addFloating([p]); map.look(1500, 640, 0.8); map.select([]); }, plan({ position: { x: 1500, y: 1000 } }));
+    const p = await where('Thesis');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    const before = await m(() => map.mapText());
+    await m(() => map.pick(['Add view', 'Gantt']));
+    await settle();
+    const root = async () => JSON.parse(await m(() => map.current()))[0].rootTopic;
+    const view = async () => (await root()).children.detached.find((t) => t.formaView);
+    const box = await view();
+    same(box.formaView, { of: 'thesis', as: 'gantt' }, 'one field on a floating Node');
+    const beside = page.locator(`[data-local-gantt="${box.id}"]`), names = () => beside.locator('.fg-rowname').evaluateAll((es) => es.map((e) => e.firstChild.textContent));
+    same([await names(), await beside.locator('.fg-name').textContent(), await beside.locator('.fg-kind').textContent()],
+      [['Thesis', 'Chapter 2', 'Ethics form', 'Field work', 'Interviews', 'Analysis', 'Viva', 'Write up'], 'Thesis', '· Gantt view'], 'the same Nodes, named after the branch');
+    same((await file('thesis')).formaGantt ?? null, null, 'the branch is as it was');
+    const boxAt = () => beside.locator('.fg-paper').boundingBox();
+    const seen = await boxAt(), tree = await m(() => ['Thesis', 'Write up'].map((t) => map.laidOut(t)));
+    ok(tree.every((r) => r.right < seen.x || r.bottom < seen.y || r.top > seen.y + seen.height), 'beside the branch, over nothing');
+    await m(() => map.undo());
+    same(await m(() => map.mapText()), before, 'Add view is one undo step');
+    await m(() => map.send({ do: 'redo' }));
+    await settle();
+
+    // Its scale is its own, and its corner stays.
+    const corner = await boxAt();
+    await beside.getByRole('button', { name: 'Weeks' }).click();
+    await settle();
+    same([(await view()).formaView.display, (await saved('thesis')).formaGantt ?? null], [{ scale: 'weeks' }, null], 'the scale is the box\'s');
+    const after = await boxAt();
+    ok(Math.hypot(after.x - corner.x, after.y - corner.y) < 1, 'its corner stays');
+
+    // Its bars are dragged as in place (G2): the Node gets the days, once.
+    await beside.getByRole('button', { name: 'Today' }).click();
+    const bar = async () => (await beside.locator('[data-bar="talk"] .fg-tint').boundingBox());
+    const from = await bar();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + from.width / 12 * 2, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await settle();
+    same([(await file('talk')).formaDate, await m(() => map.selected())], [{ start: '2027-08-11', end: '2027-08-22' }, ['Interviews']], 'two days later, and selected');
+    await m(() => map.undo());
+    await settle();
+    same((await file('talk')).formaDate, { start: '2027-08-09', end: '2027-08-20' }, 'one undo takes it back');
+
+    // A row and its Node on the map: the one pressed has the mark, the other a pale one.
+    const row = (id, frame = box.id) => page.locator(`[data-local-gantt="${frame}"] [data-gantt-row="${id}"]`);
+    const press = async (id, frame, more = {}) => { const b = await row(id, frame).locator('.fg-rowname').boundingBox(); await page.mouse.click(b.x + 8, b.y + b.height / 2, more); await settle(); };
+    const edge = (title) => m((t) => map.edge(t), title);
+    await press('ethics');
+    same([await m(() => map.selected()), await row('ethics').getAttribute('data-selected'), await edge('Ethics form')], [['Ethics form'], 'true', 'pale'], 'picked in the box');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await settle();
+    same([await m(() => map.editing()), (await names()).length], [null, 8], 'nothing is typed or added in it');
+    const node = await where('Ethics form');
+    await page.mouse.click(node.x, node.y);
+    await settle();
+    same([await row('ethics').getAttribute('data-selected'), await edge('Ethics form')], ['other', 'full'], 'picked on the map: the other way round');
+
+    // Turned into a Gantt too: two Gantts of the same Nodes, each with its own mark.
+    await m(() => map.send({ do: 'toggle-gantt', id: 'thesis' }));
+    await settle();
+    await m(() => map.look(1000, 400, 0.55));
+    await settle();
+    await press('viva', 'thesis');
+    same([await row('viva', 'thesis').getAttribute('data-selected'), await row('viva').getAttribute('data-selected')], ['true', 'other'], 'in place and beside it');
+    await press('viva');
+    same([await row('viva', 'thesis').getAttribute('data-selected'), await row('viva').getAttribute('data-selected')], ['other', 'true'], 'and the other way');
+    await m(() => map.send({ do: 'toggle-kanban', id: 'thesis' }));
+    await settle();
+    const card = page.locator('[data-local-board="thesis"] [data-task="talk"]');
+    await press('talk');
+    same(await card.getAttribute('data-selected'), 'other', 'the card of a board in place has the pale edge too');
+    // Also after a button of the bar was pressed, Enter and Tab open no card: it was picked in the Gantt.
+    await page.getByRole('button', { name: /^Status/ }).first().click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await settle();
+    same([await m(() => map.noteEditorOpen()), await page.locator('[data-local-board="thesis"] textarea, [data-local-board="thesis"] [contenteditable=true]').count()], [false, 0], 'nothing is typed');
+    await card.locator('.fk-text').first().click();
+    await settle();
+    same([await card.getAttribute('data-selected'), await row('talk').getAttribute('data-selected')], ['true', 'other'], 'picked on the card: the row has the pale mark');
+    await m(() => map.send({ do: 'toggle-kanban', id: 'thesis' }));
+    await settle();
+
+    // A row folded away in the box, of a branch that is folded on the map: the row above is selected, never a Node out of sight.
+    await m(() => { map.select(['Thesis']); map.send({ do: 'fold' }); });
+    await settle();
+    await press('talk');
+    await beside.locator('[data-fold="field"]').click();
+    await settle();
+    same(await m(() => map.selected()), ['Field work'], 'folded away in the box');
+    await beside.locator('[data-fold="field"]').click();
+    await m(() => { map.select(['Thesis']); map.send({ do: 'fold' }); });
+    await settle();
+
+    // The menus: a row's has Open in map; the box's own is Open in map and Remove view.
+    await press('ethics', box.id, { button: 'right' });
+    const menu = words(await m(() => map.menu()));
+    ok(menu.includes('When') && menu.includes('Open in map') && !menu.includes('Edit'), `a row's menu (${menu})`);
+    await page.keyboard.press('Escape');
+    const titles = async () => (await m(() => map.menu())).map((i) => i.title ?? i);
+    await beside.getByRole('button', { name: 'More' }).click();
+    same(await titles(), ['Open in map', '---', 'Remove view'], '⋯ is the box\'s menu');
+    await page.keyboard.press('Escape');
+    const head = await boxAt();
+    await page.mouse.click(head.x + head.width * 0.3, head.y + 12, { button: 'right' });
+    same(await titles(), ['Open in map', '---', 'Remove view'], 'and so is a right-click on its title bar');
+    await page.keyboard.press('Escape');
+    await beside.locator('.fg-home').click();
+    await settle();
+    same(await m(() => map.selected()), ['Thesis'], 'the name goes to the branch on the map');
+
+    // Delete on a row deletes the Node; the branch deleted, the box says so.
+    await press('viva');
+    await page.keyboard.press('Delete');
+    await settle();
+    same([await file('viva') ?? null, await row('viva').count()], [null, 0], 'gone from the map and from the box');
+    await m(() => map.undo());
+    await settle();
+    await m(() => { map.select(['Thesis']); map.send({ do: 'delete' }); });
+    await settle();
+    const lost = page.locator(`[data-lost-view="${box.id}"]`);
+    same([await lost.locator('.fk-losttext').innerText(), await beside.count()], ['Thesis was deleted', 0], 'the box stays and says what happened');
+    await m(() => map.undo());
+    await settle();
+    same([await lost.count(), (await names()).length], [0, 8], 'undo: the Gantt is back');
+    same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
+    ok(await paper.count() === 0 && (await file('thesis')).children.attached.length === 5, 'the branch was never turned');
+    await page.close();
+  });
+
+  await part('Add view: a Gantt beside a branch (phone)', async () => {
+    const { page, m, settle } = await session(true);
+    await m((p) => { map.addFloating([p]); map.look(1700, 1000, 1); map.select([]); }, plan());
+    const tap = async (target) => { const b = await target.boundingBox(); await page.touchscreen.tap(b.x + Math.min(20, b.width / 2), b.y + b.height / 2); await settle(); };
+    const n = await m(() => map.point('Thesis'));
+    await page.touchscreen.tap(n.x, n.y);
+    await settle();
+    await m(() => map.clickButton('⋮'));
+    await m(() => map.pick(['Add view', 'Gantt']));
+    await settle();
+    const id = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find((t) => t.formaView).id;
+    const beside = page.locator(`[data-local-gantt="${id}"]`), box = await beside.locator('.fg-paper').boundingBox(), width = page.viewportSize().width;
+    ok(Math.abs(box.x - 8) < 2 && Math.abs(box.width - (width - 16)) < 3, `the view goes to the Gantt, as wide as the screen (${box.x}, ${box.width})`);
+    // (The row's background, not its name: Playwright's WebKit puts the box of an SVG text in the wrong place.)
+    await tap(beside.locator('[data-gantt-row="ethics"] .fg-rowback'));
+    same(await m(() => map.selected()), ['Ethics form'], 'a tap on a row of the view selects its Node');
+    // (On WebKit a tap on a card row opens no menu: smoke/engine.mjs, WEBKIT_KNOWN "phone card menu: Show note".)
+    if (!isWebkit) ok((await m(() => map.menu()))?.some((i) => i.title === 'Open in map'), 'a tapped row offers Open in map');
+    await page.keyboard.press('Escape');
+    const home = beside.locator('.fg-home .fg-hit');
+    ok((await home.boundingBox()).height >= 43, 'the branch\'s name is a 44 px touch area');
+    // (Playwright's WebKit makes no click of a tap whose press was cancelled, smoke/engine.mjs WEBKIT_KNOWN: the click is handed over there.)
+    if (isWebkit) await home.dispatchEvent('click'); else await tap(home);
+    await settle();
+    same(await m(() => map.selected()), ['Thesis'], 'and goes to the branch');
+    await m(([box]) => { map.selectIds([box]); map.clickButton('⋮'); }, [id]);
+    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view'], '⋮ on the box');
     await page.close();
   });
 

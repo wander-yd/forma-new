@@ -17,6 +17,8 @@ export interface GanttModel {
   /** The Node it is drawn for, and the name in its title bar (the Node it shows). */
   frame: string;
   name: string;
+  /** A box beside the branch (Add view): the name is a button that goes to it on the map. */
+  view?: boolean;
   scale: Scale;
   desktop: boolean;
   today: string;
@@ -45,7 +47,7 @@ export function ganttSize(m: Pick<GanttModel, 'desktop' | 'rows'>): { w: number;
 }
 
 /** A button of the title bar. */
-export type GanttAct = Scale | 'today' | 'earlier' | 'later' | 'more';
+export type GanttAct = Scale | 'today' | 'earlier' | 'later' | 'more' | 'home';
 const SCALE_WORDS: Record<Scale, string> = { weeks: 'Weeks', months: 'Months', quarters: 'Quarters' };
 
 export interface GanttDrawing {
@@ -137,10 +139,18 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
     button('today', 'Today', 'Today', w - z.pad - 76, y, 76, bh - 4);
     nameRoom = w - 2 * z.pad;
   }
-  const nameMid = m.desktop ? z.head / 2 : (z.head - 44) / 2 + 2, kindW = text.of('Gantt', 12) + 10;
-  const name = text.cut(m.name, nameRoom - kindW, 16, 600);
-  words(el, 'fg-name', name, z.pad, nameMid, 16, { 'font-weight': 600 });
-  words(el, 'fg-kind', 'Gantt', z.pad + text.of(name, 16, 600) + 10, nameMid + 1, 12);
+  const nameMid = m.desktop ? z.head / 2 : (z.head - 44) / 2 + 2, kind = m.view ? '· Gantt view' : 'Gantt', kindW = text.of(kind, 12) + 10;
+  const name = text.cut(m.name, nameRoom - kindW, 16, 600), nameW = text.of(name, 16, 600);
+  let named: Element = el;
+  if (m.view) {
+    named = make(el, 'g', 'fg-home', { role: 'button', 'aria-label': `Go to ${m.name} on the map` });
+    (named as SVGGElement).dataset.act = 'home';
+    // (44 px high on a phone, from just above the paper: the scale buttons under it are drawn before, so it stops at them.)
+    make(named, 'rect', 'fg-hit', { x: z.pad - 4, y: m.desktop ? nameMid - 13 : -4, width: nameW + 8, height: m.desktop ? 26 : 44 });
+    make(named, 'title', '').textContent = 'Go to it on the map';
+  }
+  words(named, 'fg-name', name, z.pad, nameMid, 16, { 'font-weight': 600 });
+  words(el, 'fg-kind', kind, z.pad + nameW + 10, nameMid + 1, 12);
 
   // ---- the rows: a name under its parent's, the arrow of one that has rows under it
   const step = m.desktop ? 14 : 10, arrow = m.desktop ? 18 : 24;
