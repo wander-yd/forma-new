@@ -125,6 +125,11 @@ export interface SpaceObject<Drop extends object = object> {
   reset?(): void;
   /** The theme's fonts or styles changed: whatever the object measured or built for the layout is out of date (Q4). */
   restyle?(): void;
+  /**
+   * Was Node [id] last picked on a card of this kind, that still shows? A Node can be drawn inside two kinds (a card of a
+   * board and of the time levels): this one then keeps it selected, and is asked first what a key does.
+   */
+  picks?(id: string): boolean;
   /** The ids of [ids] that are still shown; one hidden inside an object becomes what shows it. */
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */

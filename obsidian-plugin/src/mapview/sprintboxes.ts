@@ -1299,16 +1299,19 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** Does Node [id] live in a file behind a door (not in the master map)? A change to it is written there (LV4c). */
-  private behindDoor(id: string): boolean {
+  behindDoor(id: string): boolean {
     const j = this.through;
     const at = j?.home.get(id);
     return !!j && at !== undefined && at !== j.files[0];
   }
 
   /** The sheet the boxes read now: the joined read when files are joined through doors, else this file's (only read here). */
-  private readNow(): RawSheet | undefined {
+  readNow(): RawSheet | undefined {
     return this.through?.sheet ?? this.host.doc?.sheets[0];
   }
+
+  /** What is said about the files behind doors, under what is drawn from them (the Daywheel box says it too). */
+  get doorNotes(): readonly string[] { return this.notes; }
 
   /**
    * Makes a change from a box (LV4c). When every Node in [ids] lives in this file: [onMap], as before (one undo step of
@@ -1328,7 +1331,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** Cards [ids] get [status] (a tick, a drag to a column), in the files they live in. */
-  private setStatus(ids: string[], status: Status): void {
+  setStatus(ids: string[], status: Status): void {
     this.change(ids, () => this.host.setStatusOf(ids, status), (sh) => statusOn(sh.rootTopic, ids, status, today()), `${this.named(ids)} → ${STATUS_TITLES[status]}`);
   }
 
@@ -1340,7 +1343,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** Card [id] lives behind a door: its own file opens at it (a double click, Open in map, a phone's tap). */
-  private openIn(id: string): void {
+  openIn(id: string): void {
     const path = this.through?.home.get(id);
     if (path) this.fx.openIn(path, id);
   }

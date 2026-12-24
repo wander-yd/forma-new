@@ -1,0 +1,227 @@
+// What the levels above the day show (docs/design/planner-levels.md §4, step B2): the columns of a year, a quarter, a
+// month or a week with the cards that stand in each, and the tasks of one day beside its wheel. The cards are the Nodes
+// that have a time of their own, and in a week also the cards of the Sprint that runs then. Reads the map and writes
+// nothing: which page is shown is asked, not kept. Only calculates.
+
+import type { RawSheet, RawTopic } from '../xmind';
+import { type TimeMark, timeMarks } from '../whenmarks';
+import { type When, DATE_KEY, childrenOf, columnOf, daysLabel, daysOf, holds, levelOf, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
+import { type SprintCard, cardsOf, pinnedCards } from '../sprint/cards';
+import { openSprints, pinMap } from '../sprint/model';
+import { isLeafTask } from '../board/model';
+import { takesStatus } from '../viewmenu';
+import { monthShort } from '../core/days';
+
+/** A card where it stands on a page. */
+export interface LevelCard {
+  card: SprintCard;
+  /** Its time in the words this column needs ("W2", "to 20 Aug"); null when the column says it all. */
+  time: TimeMark | null;
+  /** It is in a Sprint that runs: it wears the pin. */
+  pinned: boolean;
+  /** It takes a tick (no tasks of its own, and a Node that has a status). */
+  ticks: boolean;
+  /** Exact days that go on from an earlier column: a pale copy, the card itself stands in the first of them. */
+  shadow: boolean;
+}
+
+export interface LevelColumn {
+  /** The period of the column; the page's own for "Any time in …". */
+  key: string;
+  any: boolean;
+  /** Its name and the smaller words after it: "Q3" and "Jul – Sep", "Mon" and "9". */
+  name: string;
+  sub: string;
+  /** Today is in it (never "Any time in …"). */
+  current: boolean;
+  cards: LevelCard[];
+}
+
+/** How a card is found again when the tree is walked once for a page. */
+interface Entry { at: LevelCard; when: When | null; order: number }
+
+/** What a page reads of the map: every card with a time, and what the marks and pins of the Nodes are. */
+class Reading {
+  private readonly root: RawTopic;
+  private readonly marks: Map<string, TimeMark>;
+  /** The open Sprints with their cards. */
+  readonly sprints: { start: string; end: string; cards: SprintCard[] }[];
+  private readonly pins: ReadonlySet<string>;
+  readonly timed: SprintCard[];
+
+  constructor(sheet: RawSheet, today: string) {
+    this.root = sheet.rootTopic;
+    this.marks = timeMarks(this.root, today);
+    this.sprints = openSprints(sheet).map((s) => ({ start: s.start, end: s.end, cards: pinnedCards(sheet, s.id) }));
+    // (The cards too: one folded into a note is no Node of the map.)
+    this.pins = new Set([...pinMap(sheet).keys(), ...this.sprints.flatMap((s) => s.cards.map((c) => c.topic.id))]);
+    this.timed = cardsOf(sheet, (t) => this.marks.has(t.id), (line) => whenOf({ id: line.id, [DATE_KEY]: line.more?.[DATE_KEY] }) !== null);
+  }
+
+  /** The time of [card], when it counts (a note box in a Sprint takes none, whatever its file says). */
+  whenOf(card: SprintCard): When | null { return card.folded || this.marks.has(card.topic.id) ? whenOf(card.topic) : null; }
+
+  /** [card] with the time words [text]. A time outside that of the Node above is always said, in red. */
+  entry(card: SprintCard, when: When | null, text: string | null, order: number, shadow = false): Entry {
+    const late = this.marks.get(card.topic.id)?.late ?? false;
+    const said = text ?? (late ? this.marks.get(card.topic.id)!.text : null);
+    const t = card.topic;
+    return {
+      when, order,
+      at: {
+        card, shadow, pinned: this.pins.has(t.id),
+        time: said === null ? null : { text: said, late },
+        ticks: !card.folded && !shadow && isLeafTask(t) && takesStatus(this.root, t),
+      },
+    };
+  }
+}
+
+/** Not done first; then what starts first, what lasts longest, the priority, the order of the map. One with no time after those with one. */
+const inOrder = (list: Entry[]): LevelCard[] => list
+  .sort((a, b) => {
+    const done = Number(a.at.card.status === 'done') - Number(b.at.card.status === 'done');
+    if (done) return done;
+    const x = a.when && daysOf(a.when), y = b.when && daysOf(b.when);
+    if (!x !== !y) return x ? -1 : 1;
+    if (x && y && x.start !== y.start) return x.start < y.start ? -1 : 1;
+    if (x && y && x.end !== y.end) return x.end > y.end ? -1 : 1;
+    return (a.at.card.priority || 4) - (b.at.card.priority || 4) || a.order - b.order;
+  })
+  .map((e) => e.at);
+
+/** "20 Aug", the last day of a time in short. */
+const lastDay = (end: string): string => daysLabel(end);
+
+/**
+ * What a card says of its time in column [col] of page [page]: nothing when the column is its time; else only what the
+ * column does not say already ("W2" in August, "to 20 Aug" in the week it starts in).
+ */
+export function timeIn(when: When, col: string, page: string): string | null {
+  // The year is said only when it is not the page's.
+  const inPage = `${page.slice(0, 4)}-06-15`;
+  const level = levelOf(col)!;
+  if ('in' in when) {
+    if (when.in === col) return null;
+    return level === 'month' && levelOf(when.in) === 'week' ? periodLabel(when.in) : whenLabel(when, inPage);
+  }
+  const { start, end } = when;
+  if (start === end) {
+    if (start === col) return null;
+    // A month of whole weeks may hold a day of the month before or after: that one says its month.
+    const own = level === 'week' || (level === 'month' && start.slice(0, 7) === col);
+    return own ? periodLabel(start) : whenLabel(when, inPage);
+  }
+  return (level === 'day' || level === 'week') && start <= spanOf(col).start ? `to ${lastDay(end)}` : whenLabel(when, inPage);
+}
+
+/** The words over a column: a quarter says its months, a month how many weeks, a week and a day their dates. */
+function headOf(key: string): { name: string; sub: string } {
+  const name = periodLabel(key);
+  switch (levelOf(key)) {
+    case 'quarter': return { name, sub: pathLabel(key).slice(name.length + 1) };
+    case 'month': return { name, sub: `${childrenOf(key).length} weeks` };
+    case 'week': {
+      const { start, end } = spanOf(key);
+      // The month is said above; a week that goes over into another says both.
+      return { name, sub: start.slice(0, 7) === end.slice(0, 7) ? `${+start.slice(8)} – ${+end.slice(8)}` : daysLabel(key) };
+    }
+    default: { const [day, n] = name.split(' '); return { name: day, sub: n ?? '' }; }
+  }
+}
+
+/** The page of period [page] (a year, quarter, month or week): "Any time in …" first, then its parts in order. */
+export function levelPage(sheet: RawSheet, page: string, today: string): LevelColumn[] {
+  const r = new Reading(sheet, today);
+  const week = levelOf(page) === 'week';
+  const parts = childrenOf(page);
+  const lists = new Map<string, Entry[]>([page, ...parts].map((k) => [k, []]));
+  let order = 0;
+  const here = new Set<string>();
+  for (const card of r.timed) {
+    const when = r.whenOf(card);
+    const col = when && columnOf(when, page);
+    if (!when || !col) continue;
+    here.add(card.topic.id);
+    lists.get(col)!.push(r.entry(card, when, timeIn(when, col, page), order++));
+    if ('in' in when || col === page) continue;
+    for (const next of parts.slice(parts.indexOf(col) + 1)) {
+      if (spanOf(next).start > when.end) break;
+      lists.get(next)!.push(r.entry(card, when, `to ${lastDay(when.end)}`, order++, true));
+    }
+  }
+  if (week) for (const e of sprintAnyDay(r, page, here)) lists.get(page)!.push(e);
+  return [page, ...parts].map((key, i): LevelColumn => ({
+    key, any: i === 0,
+    ...(i === 0 ? { name: `${week ? 'Any day' : 'Any time'} in ${periodLabel(page)}`, sub: '' } : headOf(key)),
+    current: i > 0 && holds(spanOf(key), { start: today, end: today }),
+    cards: inOrder(lists.get(key)!),
+  }));
+}
+
+/**
+ * The cards of the Sprints that run in [week] and have no day yet (owner choice 2): no time at all, or one so large that
+ * it does not say which week ("August"). One planned for another time is not of this week, pinned or not. [here]: what is
+ * on the page already.
+ */
+function sprintAnyDay(r: Reading, week: string, here: ReadonlySet<string>): Entry[] {
+  const days = spanOf(week);
+  const out: Entry[] = [];
+  const seen = new Set(here);
+  for (const s of r.sprints) {
+    if (s.start > days.end || s.end < days.start) continue;
+    for (const card of s.cards) {
+      const when = r.whenOf(card);
+      if (seen.has(card.topic.id) || (when && !('in' in when && holds(daysOf(when), days)))) continue;
+      seen.add(card.topic.id);
+      out.push(r.entry(card, when, when && whenLabel(when, days.start), 1e6 + out.length));
+    }
+  }
+  return out;
+}
+
+/** The tasks of one day, beside its wheel. */
+export interface DayTasks {
+  /** On this day: a time that is this day, or days that go over it. */
+  own: LevelCard[];
+  /** Any day of its week: not done, and a Sprint's cards with no day. */
+  week: LevelCard[];
+}
+
+export function dayTasks(sheet: RawSheet, day: string, today: string): DayTasks {
+  const r = new Reading(sheet, today);
+  const week = periodAt('week', day);
+  const own: Entry[] = [], any: Entry[] = [];
+  const here = new Set<string>();
+  r.timed.forEach((card, i) => {
+    const when = r.whenOf(card);
+    if (!when) return;
+    if ('in' in when) {
+      if (when.in !== week) return;
+      any.push(r.entry(card, when, null, i));
+      here.add(card.topic.id);
+    } else if (when.start <= day && day <= when.end) own.push(r.entry(card, when, when.start === when.end ? null : `to ${lastDay(when.end)}`, i));
+  });
+  any.push(...sprintAnyDay(r, week, here));
+  return { own: inOrder(own), week: inOrder(any.filter((e) => e.at.card.status !== 'done')) };
+}
+
+/** The periods the last step of the path lists: those beside [key] in the period above; for a year, the years around it. */
+export function besides(key: string): string[] {
+  const up = parentOf(key);
+  if (up) return childrenOf(up);
+  const y = +key;
+  return [-2, -1, 0, 1, 2, 3].map((n) => String(y + n)).filter((k) => levelOf(k) === 'year');
+}
+
+/** Period [key] in a list of its likes: a week and a month with their days, since "W2" alone says little. */
+export const besideLabel = (key: string): string => (levelOf(key) === 'week' ? `${periodLabel(key)}  ${daysLabel(key)}` : pathLabel(key));
+
+/** The days of page [key], beside the path: with the years where they are not plain from it ("4 Jan 2027 – 2 Jan 2028"). */
+export function rangeLabel(key: string): string {
+  if (levelOf(key) === 'day') return '';
+  const { start, end } = spanOf(key);
+  if (levelOf(key) !== 'year') return daysLabel(key);
+  const day = (d: string): string => `${+d.slice(8)} ${monthShort(+d.slice(5, 7))} ${d.slice(0, 4)}`;
+  return `${day(start)} – ${day(end)}`;
+}

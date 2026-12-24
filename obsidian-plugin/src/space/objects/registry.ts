@@ -179,7 +179,9 @@ export class SpaceObjects {
 
   /** The selection, with what is hidden inside an object replaced by what shows it. */
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
-    return this.kinds.reduce((at, k) => k.visibleSelection?.(root, at, boxes) ?? at, ids);
+    const shown = (list: string[]): string[] => this.kinds.reduce((at, k) => k.visibleSelection?.(root, at, boxes) ?? at, list);
+    const picked = new Set(ids.filter((id) => this.kinds.some((k) => k.picks?.(id))));
+    return picked.size === 0 ? shown(ids) : [...new Set(ids.flatMap((id) => (picked.has(id) ? [id] : shown([id]))))];
   }
 
   /** Explicit navigation to [id]: every kind opens what hides it. True when any did. */
@@ -233,9 +235,10 @@ export class SpaceObjects {
     return ids.filter((id) => !this.staysOut(id));
   }
 
-  /** What key [key] does while Node [id] is selected: the first kind that draws [id] inside answers; undefined: none. */
+  /** What key [key] does while Node [id] is selected: the kind it was picked in, then the first that draws [id] inside answers; undefined: none. */
   keyOn(id: string, key: string): ObjectKey | undefined {
-    for (const k of this.kinds) {
+    const first = this.kinds.find((k) => k.picks?.(id));
+    for (const k of first ? [first, ...this.kinds] : this.kinds) {
       const r = k.keyOn?.(id, key);
       if (r !== undefined) return r;
     }

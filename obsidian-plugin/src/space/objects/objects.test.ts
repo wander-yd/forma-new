@@ -126,6 +126,19 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.deepEqual(none.visibleSelection(topic('r'), ['x'], new Map()), ['x']);
 }
 
+// A Node that two kinds draw inside (a card of a board and of the time levels): the one it was picked in keeps it selected and has its keys first.
+{
+  let picked = 'hidden';
+  const objects = new SpaceObjects([
+    kind('a', [], { visibleSelection: (_root, ids) => [...new Set(ids.map((id) => (id === 'hidden' ? 'board' : id)))], keyOn: () => 'edit' }),
+    kind('b', [], { picks: (id) => id === picked, keyOn: (_id, key) => (key === 'Tab' ? 'stop' : undefined) }),
+  ]);
+  assert.deepEqual(objects.visibleSelection(topic('r'), ['x', 'hidden', 'board'], new Map()), ['x', 'hidden', 'board']);
+  assert.deepEqual([objects.keyOn('hidden', 'Tab'), objects.keyOn('hidden', 'F2'), objects.keyOn('x', 'Tab')], ['stop', 'edit', 'edit'], 'a key it says nothing about goes to the others');
+  picked = 'x';
+  assert.deepEqual(objects.visibleSelection(topic('r'), ['x', 'hidden'], new Map()), ['x', 'board']);
+}
+
 // N7: menus and keys. The first kind with a menu at the point shows it (none: the map's own menu); a Node is left out
 // of cut, copy, duplicate and paste when any kind keeps it out; the first kind that draws a Node inside says what a key
 // does; arrow navigation lands on what shows a Node, each kind in turn.

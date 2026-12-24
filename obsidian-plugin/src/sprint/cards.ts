@@ -5,7 +5,7 @@
 
 import { WEEKDAYS, monthShort, weekday } from '../core/days';
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
-import { isNoteAt, noteOf, noteText } from '../note';
+import { isNoteAt, keptTitles, noteOf, noteText } from '../note';
 import { plainOneLine } from '../note/words';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
@@ -18,6 +18,7 @@ import { tagsOf } from '../tags';
 import { areasOf } from '../areas';
 import { isCentre } from '../centre';
 import { isPage } from '../page';
+import { DATE_KEY } from '../when';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -84,20 +85,35 @@ function visits(root: RawTopic): Visit[] {
   return out;
 }
 
-/** The records of a note's formaKeep that are pinned to Sprint [id], as cards: the note is their path, their stand-in Node holds what the record kept. */
-function foldedCards(root: RawTopic, v: Visit, id: string, areas: readonly RawTopic[]): SprintCard[] {
+/**
+ * The records of a note's formaKeep that [take] picks, as cards: the note is their path, their stand-in Node holds what
+ * the record kept (its time too). [asNow]: only the ones whose line is still in the note's text, with its words of now.
+ */
+function foldedCards(root: RawTopic, v: Visit, take: (line: KeptLine) => boolean, areas: readonly RawTopic[], asNow = false): SprintCard[] {
   const lines = keptOf(v.topic)?.lines;
   if (!lines) return [];
   const out: SprintCard[] = [];
   for (const line of lines) {
     // The note's own line is the note itself; a Reference record makes no card.
-    if (line.id === v.topic.id || line.task?.sprint !== id || line.task.kind === 'reference') continue;
-    const stand: RawTopic = { id: line.id, title: line.title ?? '', [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) };
+    if (line.id === v.topic.id || line.task?.kind === 'reference' || !take(line)) continue;
+    const now = asNow ? keptTitles(v.topic) : null;
+    if (now && !now.has(line.id)) continue;
+    const when = line.more?.[DATE_KEY];
+    const stand: RawTopic = { id: line.id, title: now?.get(line.id) ?? line.title ?? '', ...(line.task ? { [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) } : {}), ...(when === undefined ? {} : { [DATE_KEY]: when }) };
     const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order }, false, areas);
     card.folded = line;
     out.push(card);
   }
   return out;
+}
+
+/**
+ * The Nodes [take] picks, each as a card of its own (one under another that is picked too), in map order; and what notes
+ * keep of Nodes folded into them, when [takeKept] picks it. The time levels show them (planner/levels.ts).
+ */
+export function cardsOf(sheet: RawSheet, take: (t: RawTopic) => boolean, takeKept: (line: KeptLine) => boolean): SprintCard[] {
+  const root = sheet.rootTopic, areas = areasOf(root);
+  return visits(root).flatMap((v) => [...(take(v.topic) ? [cardOf(root, v, false, areas)] : []), ...foldedCards(root, v, takeKept, areas, true)]);
 }
 
 /** The title a card of Node [t] shows (the first line of its text), in plain words and, when that differs, as written. */
@@ -162,7 +178,7 @@ function sprintVisits(sheet: RawSheet, id: string): { card: SprintCard; order: n
       continue;
     }
     // A note this Node was folded into: what it keeps for Nodes pinned to this Sprint still counts, as cards.
-    for (const card of foldedCards(root, v, id, areas)) out.push({ card, order: v.order });
+    for (const card of foldedCards(root, v, (line) => line.task?.sprint === id, areas)) out.push({ card, order: v.order });
   }
   return out.sort(byPriority);
 }

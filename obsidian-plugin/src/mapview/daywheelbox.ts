@@ -5,13 +5,26 @@
 //
 // The Daywheel of a box is made when the box is first drawn and kept, with everything open in it, while the box is in
 // the file; its element is only moved into a new frame when the map draws the box again.
+//
+// On a desktop the time levels are around it (B2, planner/levelscreen.ts): a year, a quarter, a month and a week with the
+// tasks of the map, and on a day its tasks beside the hours. Their cards are Nodes: a press selects the Node, a right-click
+// has its menu, and the keys are the map's. The day keeps what it had: its presses and keys are its own.
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
-import type { SpaceObject } from '../space/objects/object';
+import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import type { DaywheelMaker, DaywheelScreen } from '../planner/platform';
 import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
 import { dragResize } from '../ui/resize-drag';
+import { LevelScreen } from '../planner/levelscreen';
+import { levelFor, withLevel } from '../planner/levelkeep';
+import { timeCardMenu } from '../sprint/menu';
+import type { Sprint } from '../sprint/model';
+import type { Status } from '../board/model';
+import type { RawSheet } from '../xmind';
+import type { MenuItem, MenuPoint } from '../core/platform';
+import type { KeyValue } from '../space/viewmemory';
+import { toggle } from '../selection';
 import { DAYWHEEL_BOX_KEY, type DaywheelBoxInfo, clampDaywheelSize, daywheelBoxInfo, daywheelBoxes, isWide } from '../planner/box';
 
 export interface DaywheelBoxEffects {
@@ -30,17 +43,35 @@ export interface DaywheelBoxEffects {
   redraw(): void;
   /** Text is being typed in a box: bring it on screen in a moment (a phone's keyboard covers half of it). */
   revealTyped(): void;
+  /** Colours of the main branches, by their order. */
+  colours: string[];
+  /** The map with the files behind its doors, its version, and what to say of files that cannot be read. */
+  read(): { sheet: RawSheet; version: number; notes: readonly string[] } | null;
+  /** Nodes [ids] get [status], in the files they live in. */
+  setStatus(ids: string[], status: Status): void;
+  /** Goes to Node [id] on the map (or in its own file, behind a door). */
+  open(id: string): void;
+  openLink(href: string, from: string | undefined): void;
+  /** The Sprints for the cards' menu. */
+  sprints(): Sprint[] | null;
+  menu(items: MenuItem[], at: MenuPoint): void;
+  /** This device's store: the level each box was left on. */
+  kept: KeyValue;
 }
 
 /** A box's position is its top-left corner. */
 const CORNER = { w: 0, h: 0 };
 /** What inside a box takes a press itself; the rest (the bar with the date, the edge) selects and moves the box. */
 const CONTROLS = 'button,input,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
+/** The time levels in it: their cards and buttons take their presses too, but the keys stay the map's. */
+const LEVELS = '.fpl-head,.fpl-page,.fpl-tasks';
+const CARD = '[data-tcard]';
 /** The edges and the corner, too; but resizing is a step of the map, so after it the keys are the map's. */
 const HANDLES = '.fdw-resize,.fdw-edge';
-const OWN = `${CONTROLS},${HANDLES}`;
+const OWN = `${CONTROLS},${HANDLES},.ft-card`;
 /** What scrolls by itself inside a box. */
-const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip';
+const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-page,.fpl-cards,.fpl-tasks';
+const LEVEL_KEY = 'forma-daywheel-levels';
 
 /** What an event is on, as a part of the page (null: the page itself). */
 const partOf = (t: EventTarget | null): Element | null => ((t as Node | null)?.instanceOf?.(Element) ? (t as Element) : null);
@@ -49,8 +80,10 @@ const partOf = (t: EventTarget | null): Element | null => ((t as Node | null)?.i
 interface Shown {
   el: HTMLElement;
   app: DaywheelScreen;
-  /** How far its list was scrolled when last on the page (a box out of sight is taken off it). */
-  top: number;
+  /** The time levels around it; none on a phone (B4). */
+  levels: LevelScreen | null;
+  /** How far its lists were scrolled when last on the page (a box out of sight is taken off it). */
+  tops: Map<Element, { top: number; left: number }>;
   stop(): void;
 }
 
@@ -71,8 +104,15 @@ export class DaywheelBoxes implements SpaceObject {
    */
   private pressed: { x: number; y: number; target: EventTarget | null; own: boolean } = { x: 0, y: 0, target: null, own: false };
   private stopResize: (() => void) | null = null;
+  /**
+   * The cards picked in a box, while they stay selected: their Nodes are on the map too (and may be cards of a board), so
+   * what a key does, and whether they stay selected when the map does not show them, depends on where they were picked.
+   */
+  private picked = new Set<string>();
 
-  constructor(private readonly host: ViewHost, private readonly fx: DaywheelBoxEffects) {}
+  constructor(private readonly host: ViewHost, private readonly fx: DaywheelBoxEffects) {
+    fx.container.addEventListener('pointerdown', (e) => { if (!partOf(e.target)?.closest(CARD)) this.picked.clear(); }, true);
+  }
 
   /** Can a box be put here: the master map, on a desktop, in an app that has the Daywheel. */
   get canAdd(): boolean { return this.fx.desktop && !!this.fx.make && this.fx.master(); }
@@ -110,26 +150,45 @@ export class DaywheelBoxes implements SpaceObject {
     frame.style.overflow = 'visible';
     // Moving the element to its new frame scrolls its list to the top and takes the caret out of it: placed() puts both back.
     const typed = el.isConnected ? el.ownerDocument.activeElement : null;
-    if (el.isConnected) shown.top = el.querySelector('.pl-list')?.scrollTop ?? 0;
-    this.lost.set(b.id, { top: shown.top, input: typed?.instanceOf(HTMLInputElement) && el.contains(typed) ? typed : null });
+    if (el.isConnected) for (const list of el.querySelectorAll(SCROLLS)) shown.tops.set(list, { top: list.scrollTop, left: list.scrollLeft });
+    this.lost.set(b.id, typed?.instanceOf(HTMLInputElement) && el.contains(typed) ? typed : null);
     frame.appendChild(el);
     group.appendChild(frame);
   }
 
-  /** What moving a box's element loses: how far its list was scrolled, and the text box being typed in. */
-  private readonly lost = new Map<string, { top: number; input: HTMLInputElement | null }>();
+  /** The boxes whose element was moved, which loses how far its lists were scrolled and the caret: the text box being typed in, if any. */
+  private readonly lost = new Map<string, HTMLInputElement | null>();
 
   /** The map was drawn, or box [only] was added to it: a list goes back to where it was scrolled, the caret to its text. */
   placed(only?: string): void {
-    for (const [id, was] of this.lost) {
-      const el = this.shown.get(id)?.el;
+    for (const [id, input] of this.lost) {
+      const shown = this.shown.get(id);
       if (only !== undefined && id !== only) continue;
-      if (!el?.isConnected) continue; // (not on the page yet)
+      if (!shown?.el.isConnected) continue; // (not on the page yet)
       this.lost.delete(id);
-      const list = el.querySelector<HTMLElement>('.pl-list');
-      if (list) list.scrollTop = was.top;
-      if (was.input?.isConnected) was.input.focus({ preventScroll: true });
+      for (const [list, was] of shown.tops) {
+        if (!list.isConnected) { shown.tops.delete(list); continue; } // (its page was drawn again)
+        list.scrollTop = was.top;
+        list.scrollLeft = was.left;
+      }
+      if (input?.isConnected) input.focus({ preventScroll: true });
+      shown.levels?.settle();
     }
+  }
+
+  /** The cards follow the map: made again here when what they show changed, before the page does. */
+  willDraw(ids: readonly string[]): void {
+    for (const id of ids) this.shown.get(id)?.levels?.refresh();
+  }
+
+  drawing(selected: readonly string[]): void {
+    for (const id of this.picked) if (!selected.includes(id)) this.picked.delete(id);
+    for (const { levels } of this.shown.values()) levels?.mark(selected);
+  }
+
+  drawsInside(id: string): boolean {
+    for (const { levels } of this.shown.values()) if (levels?.has(id)) return true;
+    return false;
   }
 
   private size(el: HTMLElement, w: number, h: number): void {
@@ -153,8 +212,10 @@ export class DaywheelBoxes implements SpaceObject {
     const root = part('fdw-view', el);
     root.tabIndex = -1; // (takes the focus from the map or a text box when the wheel is pressed)
     const on = this.listen(id, el, root);
+    const levels = this.fx.desktop ? this.makeLevels(id, doc, root, () => app) : null;
     const app = this.fx.make!(root, {
-      active: () => this.inUse === id && this.visible(),
+      ...(levels ? { levels: { head: levels.head, tasks: levels.tasks, page: levels.page, shown: (day, corrupt) => levels.shown(day, corrupt) } } : {}),
+      active: () => this.inUse === id && this.visible() && !root.classList.contains('is-level'),
       onShow: (f) => {
         const front = this.fx.onFront(f);
         const seen = (): void => { if (doc.visibilityState === 'visible' && this.visible()) f(); };
@@ -166,16 +227,49 @@ export class DaywheelBoxes implements SpaceObject {
       for (const edge of ['right', 'bottom']) part('fdw-edge', el).dataset.edge = edge;
       part('fdw-resize', el);
     }
-    const shown: Shown = { el, app, top: 0, stop: on };
+    const shown: Shown = { el, app, levels, tops: new Map(), stop: on };
     this.shown.set(id, shown);
     void app.open();
+    levels?.start();
     return shown;
+  }
+
+  /** The time levels of box [id], on the level this device left it on. [app]: its Daywheel, made right after. */
+  private makeLevels(id: string, doc: Document, root: HTMLElement, app: () => DaywheelScreen): LevelScreen {
+    root.classList.add('has-levels');
+    return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id), {
+      read: () => this.fx.read(),
+      day: (day) => {
+        const typed = doc.activeElement;
+        // What is typed in a row is kept (as when it is left by a press) before the row goes out of sight.
+        if (day === null && typed?.instanceOf(HTMLInputElement) && root.contains(typed)) this.fx.container.focus({ preventScroll: true });
+        root.classList.toggle('is-level', day === null);
+        if (day !== null) void app().go(day);
+      },
+      today: () => app().today(),
+      keep: (level) => this.fx.kept.set(LEVEL_KEY, withLevel(this.fx.kept.get(LEVEL_KEY), id, level)),
+      menu: (items, at) => this.fx.menu(items, at),
+      tick: (node, status) => this.fx.setStatus([node], status === 'done' ? 'backlog' : 'done'),
+      press: (node, e) => {
+        const many = e.shiftKey || e.ctrlKey || e.metaKey;
+        // Several cards picked are cards of this box, as in a Sprint box.
+        if (many) this.host.selectedIds = toggle(this.host.selectedIds.filter((s) => this.shown.get(id)?.levels?.has(s)), node, true);
+        else this.host.selected = node;
+        this.picked = new Set(this.host.selectedIds);
+        this.fx.redraw();
+      },
+      open: (node) => this.fx.open(node),
+      link: (href, node) => this.fx.openLink(href, node),
+      selected: () => this.host.selectedIds,
+      colours: this.fx.colours,
+    });
   }
 
   /** What a box hears of the page: presses in it and beside it, text typed in it, its handles. Returns the way to stop. */
   private listen(id: string, el: HTMLElement, root: HTMLElement): () => void {
     const doc = el.ownerDocument;
     const undo: (() => void)[] = [];
+    const inLevels = (t: EventTarget | null): boolean => partOf(t)?.closest(LEVELS) != null || root.classList.contains('is-level');
     const on = <E extends Event>(t: EventTarget, type: string, f: (e: E) => void, o: AddEventListenerOptions = {}): void => {
       t.addEventListener(type, f as EventListener, o);
       undo.push(() => t.removeEventListener(type, f as EventListener, o));
@@ -183,16 +277,21 @@ export class DaywheelBoxes implements SpaceObject {
     on<PointerEvent>(el, 'pointerdown', (e) => {
       const own = partOf(e.target)?.closest(OWN) != null;
       this.pressed = { x: e.clientX, y: e.clientY, target: e.target, own };
+      // The time levels never have the keys: a press on them (any button) gives them to the map.
+      if (inLevels(e.target)) this.fx.container.focus({ preventScroll: true });
       if (!own || e.button !== 0) return;
       // A title or a note being typed on the map ends, as a press anywhere else on the map ends it.
       this.host.finishEditing?.(true);
+      if (inLevels(e.target)) return;
       if (partOf(e.target)?.closest(HANDLES)) this.fx.container.focus({ preventScroll: true });
       else if (!partOf(e.target)?.instanceOf(HTMLInputElement)) root.focus({ preventScroll: true });
     }, { capture: true });
+    // (The page would then give the focus to what was pressed.)
+    on<MouseEvent>(el, 'mousedown', (e) => { if (inLevels(e.target)) e.preventDefault(); });
     // The keys are the box's while it was the last thing used; a press or the focus anywhere else gives them back.
     const used = (e: Event): void => {
       const at = partOf(e.target);
-      if (at && el.contains(at) && (e.type === 'focusin' || at.closest(CONTROLS) !== null)) this.inUse = id;
+      if (at && el.contains(at) && !inLevels(at) && (e.type === 'focusin' || at.closest(CONTROLS) !== null)) this.inUse = id;
       else if (this.inUse === id) this.inUse = null;
     };
     on(doc, 'pointerdown', used, { capture: true });
@@ -208,15 +307,17 @@ export class DaywheelBoxes implements SpaceObject {
     for (const type of ['copy', 'cut', 'paste']) on(el, type, (e) => e.stopPropagation());
     // The wheel of the mouse over the list or a panel scrolls that (with Ctrl it zooms the map, as anywhere).
     on<WheelEvent>(el, 'wheel', (e) => {
-      const list = partOf(e.target)?.closest(SCROLLS);
-      if (!list || e.ctrlKey || e.metaKey) return;
+      if (e.ctrlKey || e.metaKey) return;
       const up = Math.abs(e.deltaY) >= Math.abs(e.deltaX);
-      if (up ? list.scrollHeight > list.clientHeight : list.scrollWidth > list.clientWidth) e.stopPropagation();
+      // (A list in a page that is wider than the box: up and down is the list's, sideways the page's.)
+      for (let list = partOf(e.target)?.closest(SCROLLS); list && el.contains(list); list = list.parentElement?.closest(SCROLLS)) {
+        if (up ? list.scrollHeight > list.clientHeight : list.scrollWidth > list.clientWidth) { e.stopPropagation(); return; }
+      }
     }, { passive: true });
     if (!this.fx.desktop) on(el, 'focusin', () => this.fx.revealTyped());
     on(el, 'scroll', (e) => {
-      const shown = this.shown.get(id), list = partOf(e.target);
-      if (shown && list?.classList.contains('pl-list') && el.isConnected && !this.lost.has(id)) shown.top = list.scrollTop;
+      const list = partOf(e.target);
+      if (list?.matches(SCROLLS) && el.isConnected && !this.lost.has(id)) this.shown.get(id)?.tops.set(list, { top: list.scrollTop, left: list.scrollLeft });
     }, { capture: true, passive: true });
     // They scroll under a finger by themselves: the map (and the app's side panels) must not hear that touch.
     for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
@@ -258,6 +359,7 @@ export class DaywheelBoxes implements SpaceObject {
     this.shown.delete(id);
     this.lost.delete(id);
     if (this.inUse === id) this.inUse = null;
+    s.levels?.close();
     s.app.close();
     s.stop();
     s.el.remove();
@@ -309,10 +411,38 @@ export class DaywheelBoxes implements SpaceObject {
   alone(id: string): boolean { return this.boxes.has(id); }
   staysOut(id: string): boolean { return this.boxes.has(id); }
 
-  /** The box's own menu: Delete takes the box away; the days stay in their files. */
-  menuAt(b: Box | null): MenuEntry[] | null {
+  /** The card (its Node) under a point of the page: the quick keys act on it. */
+  nodeAt(x: number, y: number): string | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const card = hit && this.fx.container.contains(hit) ? hit.closest<HTMLElement>(`.fdw ${CARD}`) : null;
+    return card?.dataset.tcard ?? null;
+  }
+
+  picks(id: string): boolean { return this.picked.has(id) && this.drawsInside(id); }
+
+  /** To a Node on the map (Open in map, a double click, search): from there on it is the map's. */
+  reveal(): boolean {
+    this.picked.clear();
+    return false;
+  }
+
+  /** Tab and Enter would make a Node on the map, far away: a card here takes neither. */
+  keyOn(id: string, key: string): ObjectKey | undefined {
+    return (key === 'Tab' || key === 'Enter') && this.picks(id) ? 'stop' : undefined;
+  }
+
+  /** On a card: what the map offers for its Node. Elsewhere the box's own: Delete takes the box away; the days stay in their files. */
+  menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
     if (!b || !this.boxes.has(b.id)) return null;
     this.host.finishEditing?.(true);
+    const card = this.nodeAt(x, y), root = this.fx.read()?.sheet.rootTopic;
+    if (card && root) {
+      const inBox = this.shown.get(b.id)?.levels;
+      if (!this.host.selectedIds.includes(card)) this.host.selected = card;
+      this.host.selectedIds = this.host.selectedIds.filter((id) => inBox?.has(id));
+      this.picked = new Set(this.host.selectedIds);
+      return timeCardMenu(root, this.host.selectedIds, this.fx.sprints());
+    }
     this.host.selected = b.id;
     return [DELETE];
   }

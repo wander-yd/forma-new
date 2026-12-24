@@ -94,8 +94,9 @@ export class DaywheelApp implements DaywheelScreen {
   private debugTick: (() => void) | null = null;
   private debugTimer: number | null = null;
   private flush: () => void = () => {};
-  private dateEl!: HTMLElement;
-  private todayBtn!: HTMLButtonElement;
+  /** The date and the Today button (none with the time levels: their path says it). */
+  private dateEl: HTMLElement | null = null;
+  private todayBtn: HTMLButtonElement | null = null;
   private holder!: HTMLElement;
   private loadSeq = 0;
   /** A half picked by hand (middle tap), with the automatic half and split when it was picked: it lasts until the half turns over. */
@@ -140,18 +141,22 @@ export class DaywheelApp implements DaywheelScreen {
 
     // one row: ‹ date › · Today · colour · undo · ⋯ (the date itself is kept free for a calendar later)
     const bar = root.createDiv({ cls: 'pl-bar' });
-    const prev = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Previous day' } });
-    this.platform.icon(prev, 'chevron-left');
-    this.dateEl = bar.createDiv({ cls: 'pl-date' });
-    const next = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Next day' } });
-    this.platform.icon(next, 'chevron-right');
-    this.todayBtn = bar.createEl('button', { cls: 'clickable-icon pl-today', attr: { 'aria-label': 'Today' } });
-    this.platform.icon(this.todayBtn, 'calendar-check');
     // blur after a click so a later Enter (e.g. from an editor) cannot press the button again
     const nav = (b: HTMLElement, f: () => void) => { b.onclick = () => { b.blur(); f(); }; };
-    nav(prev, () => void this.go(addDays(this.date, -1)));
-    nav(next, () => void this.go(addDays(this.date, 1)));
-    nav(this.todayBtn, () => void this.go(this.today().date));
+    const levels = this.platform.levels;
+    if (levels) bar.append(levels.head);
+    else {
+      const prev = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Previous day' } });
+      this.platform.icon(prev, 'chevron-left');
+      this.dateEl = bar.createDiv({ cls: 'pl-date' });
+      const next = bar.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Next day' } });
+      this.platform.icon(next, 'chevron-right');
+      this.todayBtn = bar.createEl('button', { cls: 'clickable-icon pl-today', attr: { 'aria-label': 'Today' } });
+      this.platform.icon(this.todayBtn, 'calendar-check');
+      nav(prev, () => void this.go(addDays(this.date, -1)));
+      nav(next, () => void this.go(addDays(this.date, 1)));
+      nav(this.todayBtn, () => void this.go(this.today()));
+    }
     this.tools = bar.createDiv({ cls: 'pl-tools' });
     this.undoBtn = bar.createEl('button', { cls: 'clickable-icon pl-undo', attr: { 'aria-label': 'Undo' } });
     this.platform.icon(this.undoBtn, 'undo-2');
@@ -256,7 +261,7 @@ export class DaywheelApp implements DaywheelScreen {
       rules: () => this.host.plannerRules,
       phrase: () => this.host.plannerPhrase ?? '',
       template: () => this.template(),
-      today: () => this.today(),
+      today: () => this.now(),
       apply: (d) => void this.apply(d),
       timeLabels: () => this.host.plannerTimeLabels === true,
     });
@@ -275,6 +280,7 @@ export class DaywheelApp implements DaywheelScreen {
     this.on(L, 'scroll', () => dp.track());
     this.on(L, 'contextmenu', (e) => { if (dp.pressed) e.preventDefault(); });
     this.dock = root.createDiv({ cls: 'pl-dock' });
+    if (levels) { this.panel.el.before(levels.tasks); root.append(levels.page); }
     this.renderTools();
 
     // keep the now hand current
@@ -284,7 +290,7 @@ export class DaywheelApp implements DaywheelScreen {
     // re-read when coming back to the Daywheel (the file may have synced in)
     this.register(this.platform.onShow(() => void this.go(this.date)));
 
-    await this.go(this.lastToday = this.today().date);
+    await this.go(this.lastToday = this.today());
   }
 
   /** The planner's today when it was last looked at (platform.inMap). */
@@ -292,7 +298,7 @@ export class DaywheelApp implements DaywheelScreen {
 
   /** A minute went by: the hand moves, and nothing else (a row being typed in is kept, panel.ts). */
   private tick(): void {
-    const today = this.today().date;
+    const today = this.today();
     if (this.platform.inMap && today !== this.lastToday && this.date === this.lastToday) {
       // The day it showed is over. Not while something is typed or drawn: the next minute asks again.
       if (this.root.contains(activeDocument.activeElement) && activeDocument.activeElement?.instanceOf(HTMLInputElement) || this.sel || this.gesture.active || this.lift) { this.draw(); return; }
@@ -328,6 +334,7 @@ export class DaywheelApp implements DaywheelScreen {
     if (this.corrupt) this.platform.notice(`Daywheel: planner/${date}.json could not be read. It is shown empty and will not be overwritten.`, 8000);
     this.draw();
     this.renderDock();
+    this.platform.levels?.shown(date, this.corrupt);
   }
 
   /** The day's file could not be read: it is shown empty and never overwritten. */
@@ -350,8 +357,10 @@ export class DaywheelApp implements DaywheelScreen {
     return !!input && (input === activeDocument.activeElement || input.value !== input.defaultValue);
   }
 
+  today(): string { return this.now().date; }
+
   /** The planner day and hour now: with Sun/Night the day starts at 06:00 (before that it is yesterday's night). */
-  private today(): { date: string; hour: number } {
+  private now(): { date: string; hour: number } {
     const n = planNow(this.host.plannerSplit, new Date());
     return { date: dayOf(n.day), hour: n.hour };
   }
@@ -410,13 +419,13 @@ export class DaywheelApp implements DaywheelScreen {
 
   private draw(): void {
     this.renderTemplateMenu();
-    const { date: today, hour } = this.today();
+    const { date: today, hour } = this.now();
     const now = this.date === today ? hour : undefined;
     const weekday = new Date(`${this.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' });
     const [y, m, d] = this.date.split('-');
-    this.dateEl.setText(`${d}/${m}/${y.slice(2)} ${weekday}${this.corrupt ? ' ⚠' : ''}`);
+    this.dateEl?.setText(`${d}/${m}/${y.slice(2)} ${weekday}${this.corrupt ? ' ⚠' : ''}`);
     this.panel.render();
-    this.todayBtn.toggleClass('is-today', this.date === today);
+    this.todayBtn?.toggleClass('is-today', this.date === today);
     this.gesture.connected = (a, b) => this.face.connected(a, b);
     this.segs.forEach((f) => f());
     this.undoBtn.toggleClass('is-disabled', !this.platform.days.canUndo(this.date));
