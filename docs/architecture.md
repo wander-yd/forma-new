@@ -126,7 +126,7 @@ Markdown 内容可通过 Obsidian 原生搜索、链接及编辑。
 
 私人 Vault 不自动上传。共享 Board 需要明确的数据边界及同步规则。
 
-设计（2026-12-24）：先做只能看的分享链接，再做一起编辑，见 [design/share-link.md](design/share-link.md)。
+设计（2026-12-24）：先做只能看的分享链接，再做一起编辑，见 [design/share-link.md](design/share-link.md)。全屏一段一段放（Pitch）也用在朋友的页面上，见 [design/pitch-mode.md](design/pitch-mode.md) 第 8 节。
 
 ## 8. Development Roadmap
 
