@@ -172,6 +172,50 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('doors: Boundaries over the branches go to the page round the same trees, and come back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    // A1 gets long Nodes under it, so that its tree is far larger on the screen than a guess from nothing would make it.
+    for (let i = 0; i < 3; i++) {
+      await m(() => map.selectIds(['a1'])); await m(() => map.focus());
+      await page.keyboard.press('Tab'); await page.waitForTimeout(120);
+      await page.keyboard.type(`A much longer line of words, number ${i}`); await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+    }
+    for (const [ids, name] of [[['a1'], 'One'], [['a1', 'a2'], 'Both']]) {
+      await m((x) => map.selectIds(x), ids); await m(() => map.command('boundary')); await page.waitForTimeout(150);
+      await page.keyboard.type(name); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+    }
+    const had = async () => (await m(() => map.boundaries())).map((b) => [b.name, b.nodes]).sort();
+    const before = await had();
+    same(before, [['Both', ['A1', 'A2']], ['One', ['A1']]]);
+    await m(() => map.select([]));
+    const a = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [a.x, a.y]);
+    await m(() => map.pick(['More', 'Move to its own file']));
+    await settle();
+    await m(() => map.selectIds(['a'])); await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowDown'); await settle();
+    same(await m(() => map.currentPath()), 'A.forma');
+    const frames = await m(() => map.freeFrames());
+    same(frames.map((f) => [f.name, f.inside]).sort(), [['Both', ['A1', 'A2', 'One']], ['One', ['A1']]], 'a free Boundary round the same trees');
+    for (const f of frames) {
+      for (const t of f.name === 'One' ? ['A1'] : ['A1', 'A2']) {
+        const r = await m((x) => map.rect(x), t);
+        ok(r.left > f.left && r.right < f.right && r.top > f.top && r.bottom < f.bottom, `${t} is drawn inside ${f.name}`);
+      }
+    }
+    same(await m(() => map.overlaps()), [], 'no Node is on another');
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    const d = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [d.x, d.y]);
+    await m(() => map.pick(['More', 'Bring back into this map']));
+    await settle();
+    same(await had(), before, 'Boundaries round the same Nodes again');
+    same(await m(() => map.freeFrames()), [], 'and no free one is left');
+    await page.close();
+  });
+
   await part('doors: move a branch to its own file (phone)', async () => {
     const { page, m, at } = await open(true);
     const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };

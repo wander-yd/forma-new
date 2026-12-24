@@ -7,7 +7,10 @@ import { attached, detachedOf, findTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, canBeDoor, doorOf } from './door';
 import { boundariesOf } from './spans';
-import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
+import { contentsOf, encloses, freeFrames, holds, isFreeFrame, layFrames, savedArea } from './frame';
+import { guessArea } from './placement';
+import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, moveRefusal, sharedIds, takeBranches, takeByIds } from './doormove';
+import type { Sizes } from './doormove';
 import { KANBAN_KEY } from './board/display';
 import { newForma, newFormaPage, readMap, writeMap } from './forma';
 import { isPage } from './page';
@@ -67,13 +70,23 @@ const text = (v: unknown): string => JSON.stringify(v);
   assert.equal(canMoveOut(root, 'nope'), false);
 }
 {
-  // XMind summaries and boundaries span children by position: such a Node does not move.
+  // Boundaries and summaries over the branches no longer hide the move (boundary-summary.md, B6). A Boundary goes
+  // along; a Summary has no place on a page, and two Boundaries that cross have none either: both say why.
   const sheet = academic();
-  findTopic(sheet.rootTopic, 'ra')!.summaries = [{ id: 's', range: '(0,1)', topicId: 'sum' }];
-  assert.equal(canMoveOut(sheet.rootTopic, 'ra'), false, 'not with a summary');
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  ra.summaries = [{ id: 's', range: '(0,1)', topicId: 'sum' }];
+  ra.children!.summary = [{ id: 'sum', title: 'Both doctors' }];
+  assert.equal(canMoveOut(sheet.rootTopic, 'ra'), true, 'offered with a summary');
+  assert.match(moveRefusal(sheet.rootTopic, 'ra')!, /Summary/);
   const b = academic();
-  findTopic(b.rootTopic, 'ra')!.boundaries = [{ id: 'b', range: 'master' }];
-  assert.equal(canMoveOut(b.rootTopic, 'ra'), false, 'not with a boundary');
+  findTopic(b.rootTopic, 'ra')!.boundaries = [{ id: 'b', range: 'master' }, { id: 'b2', range: '(0,1)' }];
+  assert.equal(canMoveOut(b.rootTopic, 'ra'), true, 'offered with a boundary');
+  assert.equal(moveRefusal(b.rootTopic, 'ra'), null);
+  const c = academic();
+  const cr = findTopic(c.rootTopic, 'ra')!;
+  cr.children!.attached!.push({ id: 'z', title: 'Dr Z' });
+  cr.boundaries = [{ id: 'b1', range: '(0,1)' }, { id: 'b2', range: '(1,2)' }];
+  assert.match(moveRefusal(c.rootTopic, 'ra')!, /cross/);
 }
 console.log('ok - which Nodes can move to their own file');
 
@@ -315,6 +328,68 @@ console.log('ok - into a file that exists, and out again');
   assert.deepEqual(floatsOf(file), ['hub']);
 }
 console.log('ok - a branch moved to its own file is a page, and comes back');
+
+
+// Boundaries over the branches that move (B6): each is a free Boundary round those trees on the new page, with its
+// name, and a Boundary round the same branches again once they are brought back.
+{
+  const framed = (): RawSheet => {
+    const sheet = academic();
+    delete sheet.relationships;
+    const ra = findTopic(sheet.rootTopic, 'ra')!;
+    ra.children!.attached!.push({ id: 'z', title: 'Dr Z' }, { id: 'w', title: 'Dr W' });
+    ra.boundaries = [
+      { id: 'own', range: 'master', title: 'Round RA itself' },
+      { id: 'out', range: '(0,2)', title: 'Doctors', formaIds: ['j', 'y', 'z'] },
+      { id: 'in', range: '(1,1)', title: 'Just Y', formaIds: ['y'] },
+    ];
+    return sheet;
+  };
+  const sheet = framed();
+  const parts = branchesOf(sheet, 'ra')!;
+  const file = fileWith(readMap(newFormaPage()), 'RA', parts);
+  const root = file.sheets[0].rootTopic;
+  const frames = freeFrames(root);
+  assert.deepEqual(frames.map((f) => f.title).sort(), ['Doctors', 'Just Y'], 'a free Boundary for each, with its name');
+  // What is in each, as the map reads it from where things are.
+  const things = detachedOf(root).filter((t) => !isFreeFrame(t)).map((t) => { const at = guessArea(root, t)!; return { id: t.id, own: at, at }; });
+  const now = layFrames(frames.map((f) => ({ id: f.id, at: savedArea(f) })), things, null);
+  const inside = (name: string): string[] => [...contentsOf(now, [frames.find((f) => f.title === name)!.id])].filter((id) => !frames.some((f) => f.id === id)).sort();
+  assert.deepEqual(inside('Doctors'), ['j', 'y', 'z'], 'the outer one holds its three trees and no other');
+  assert.deepEqual(inside('Just Y'), ['y']);
+  assert.ok(frames.every((f) => savedArea(f).x >= 0 && savedArea(f).y >= 100), 'inside the page, under its title: ' + JSON.stringify(frames.map((f) => savedArea(f))));
+  assert.deepEqual([...now.changed], [], 'saved as large as they are drawn');
+
+  takeBranches(sheet, 'ra');
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  assert.deepEqual(ra.boundaries, [{ id: 'own', range: 'master', title: 'Round RA itself' }], 'the one round the Node itself stays with it');
+  ra[DOOR_KEY] = { file: 'RA.forma', id: root.id };
+  assert.equal(bringIn(sheet, 'ra', readMap(writeMap(file, 'forma')).sheets[0]), true);
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => t.id), ['note'], 'no free Boundary is left floating');
+  const back = boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids.join(' ')]).sort();
+  assert.deepEqual(back, [['Doctors', 'j y z'], ['Just Y', 'y'], ['Round RA itself', 'ra']]);
+}
+{
+  // The sizes the screen lays out count, not guessed ones: a tree far larger than it would be guessed is in its Boundary.
+  const sheet = academic();
+  delete sheet.relationships;
+  findTopic(sheet.rootTopic, 'ra')!.boundaries = [{ id: 'out', range: '(0,0)', title: 'J', formaIds: ['j'] }];
+  const sizes: Sizes = (root) => new Map(detachedOf(root).filter((t) => !isFreeFrame(t)).map((t) => {
+    const p = positionOf(t)!, at = t.id === 'j' ? { x: p.x - 50, y: p.y - 400, w: 900, h: 800 } : { x: p.x - 40, y: p.y - 18, w: 80, h: 36 };
+    return [t.id, { own: at, at }];
+  }));
+  const file = fileWith(readMap(newFormaPage()), 'RA', branchesOf(sheet, 'ra')!, sizes);
+  const root = file.sheets[0].rootTopic;
+  const [j, y] = ['j', 'y'].map((id) => sizes(root).get(id)!.at);
+  const f = savedArea(freeFrames(root)[0]);
+  assert.ok(encloses(f, j), 'round the whole of the large tree: ' + JSON.stringify([f, j]));
+  assert.ok(y.y >= j.y + j.h && !holds(f, y), 'the next tree is under it and outside');
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: root.id };
+  bringIn(sheet, 'ra', readMap(writeMap(file, 'forma')).sheets[0], sizes);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids]), [['J', ['j']]]);
+}
+console.log('ok - boundaries over moved branches go to the page and come back');
 
 
 // ------------------------------------------------------------ the whole thing with files
@@ -710,3 +785,34 @@ void (async () => {
   assert.equal(findTopic(home.rootTopic, 'west')!.growSide, undefined, 'the same side here: nothing is saved');
 }
 console.log('ok - bringing back a page with frames');
+
+// The move itself (B6): a Summary over the branches is told and nothing moves; a Boundary goes along. A door made to a
+// file that exists still leaves framed branches under the Node.
+void (async () => {
+  const vault = memoryVault();
+  const sheet = academic();
+  delete sheet.relationships;
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  ra.summaries = [{ id: 's', range: '(0,1)', topicId: 'sum' }];
+  ra.children!.summary = [{ id: 'sum', title: 'Both doctors' }];
+  findTopic(sheet.rootTopic, 'pub')!.boundaries = [{ id: 'b', range: '(0,0)', title: 'Papers', formaIds: ['p1'] }];
+  vault.map.set('Academic.forma', { bytes: writeMap({ sheets: [sheet], entries: {} }, 'forma'), mtime: 1 });
+  vault.map.set('Other.forma', { bytes: withFile('other', 'Other', []), mtime: 1 });
+  const h = harness(vault, 'Academic.forma');
+  const at = (id: string): RawTopic => findTopic(h.root(), id)!;
+  const before = text(h.doc.sheets);
+  await h.doors.moveOut('ra');
+  assert.equal(h.last(), 'Forma: not moved: a Summary is about these branches, and a page has no place for it. Drag the Summary away or delete it first');
+  assert.equal(text(h.doc.sheets), before, 'nothing moved');
+  assert.equal(vault.map.has('RA.forma'), false, 'and no file was made');
+  await h.pick('pub', 'Other.forma');
+  assert.equal(doorOf(at('pub'))?.file, 'Other.forma');
+  assert.deepEqual(kids(at('pub')), ['p1'], 'framed branches stay under the door');
+  assert.equal(boundariesOf(h.root()).length, 1);
+  h.doors.remove('pub');
+  await h.doors.moveOut('pub');
+  const file = sheetOf(vault.map.get(`${doorOf(at('pub'))!.file}`)?.bytes)!;
+  assert.deepEqual(freeFrames(file.rootTopic).map((f) => f.title), ['Papers']);
+  assert.equal(at('pub').boundaries, undefined);
+  console.log('ok - moving a branch with a Summary or a Boundary');
+})();

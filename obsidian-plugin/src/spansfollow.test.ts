@@ -14,6 +14,7 @@ import { copyTopics, cut, paste } from './paste';
 import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { capture } from './capture';
 import { reorderLane } from './board/objectcards';
+import { closeBoard, openBoard } from './board/display';
 import { isReference, rolledStatus, setStatus, statusOf } from './board/model';
 import { restoreKept } from './note/keep';
 import { diffNodes, applySteps, undoSteps } from './doorpatch';
@@ -833,6 +834,23 @@ for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
   delete p.summaries;
   delete p.children!.summary;
   assert.deepEqual(round(mergeMaps(null, bare, clone(base), 'mine').doc.sheets[0].rootTopic), START);
+}
+
+// Out to a Kanban and back (B6): lanes and cards put in another order on the board, and the board closed again. The
+// frames and summaries are round the same Nodes, and the summary's Node is still one (no card, no lost words).
+{
+  const p = node('p', node('a', node('a1'), node('a2'), node('a3')), node('b'), node('c'), node('d'));
+  p.boundaries = [{ id: 'f', range: '(1,2)', title: 'F' }];
+  p.summaries = [{ id: 'g', range: '(1,2)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'S' }];
+  findTopic(p, 'a')!.boundaries = [{ id: 'f2', range: '(0,1)', title: 'G' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', p) });
+  s.host.change(() => { openBoard(findTopic(s.root(), 'p')!); return 'p'; });
+  s.host.change(() => reorderLane(s.root(), 'p', 'a', 'd', true)); // a lane
+  s.host.change(() => reorderLane(s.root(), 'a', 'a2', 'a1', false)); // a card among its lane's
+  s.host.change(() => moveTopics(s.root(), ['a3'], 'b', 0)); // a card to another lane
+  s.host.change(() => { closeBoard(findTopic(s.root(), 'p')!); return 'p'; });
+  assert.deepEqual(s.at(), ['p F: b c', 'p S: b c', 'a G: a2 a1']);
 }
 
 // An edit that touches no frame leaves a map without any as it was (no field appears).

@@ -6,7 +6,7 @@
 // and doormove.ts; drawing its mark is space/render.ts; a click on the mark is space/gestures.ts.
 
 import type { RawTopic, XmindDoc } from '../xmind';
-import { attached, detachedOf, findTopic } from '../xmind';
+import { attached, detachedOf, findTopic, summariesOf } from '../xmind';
 import { isFreeFrame } from '../framekey';
 import { isNewTitle } from '../edit';
 import { linkText } from '../note/wikilink';
@@ -25,8 +25,9 @@ import {
 } from '../door';
 import { nameWords } from '../store/rootname';
 import {
-  Branches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, sharedIds, takeBranches,
+  Branches, Sizes, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, moveRefusal, sharedIds, takeBranches,
 } from '../doormove';
+import { hasSpans } from '../spans';
 
 export interface DoorsDeps {
   doc(): XmindDoc | null;
@@ -60,6 +61,8 @@ export interface DoorsDeps {
   restartUndo(): void;
   /** Where everything of [root] is drawn now (the screen's layout): what a page brings back that floats is put clear of what is here. Left out: it stays where the page had it. */
   layout?(root: RawTopic): Box[];
+  /** How large what floats on [root] (of this file or another) is as this screen lays it out. Left out: guessed. */
+  sizes?: Sizes;
   /** Node [id] is about to stop being a door: what that takes out of the Sprint box, as a notice to show once it did (sprintboxes.ts doorsGoing); null: nothing. */
   removing?(id: string): string | null;
   /** The path of the file the name [name] means in a link of the open file ("RA" may be RA.forma), null when there is none. */
@@ -307,8 +310,10 @@ export class Doors {
     const t = findTopic(sheet.rootTopic, id);
     if (!t || !(doorOf(t) || canBeDoor(sheet.rootTopic, id))) return;
     // Only branches that could go to a file of their own (not a board's lanes and cards): others stay under the door.
-    // (Not from a read-only copy: what it gives up would stay in it on disk, so the Nodes would be in two files.)
-    const parts = !doorOf(t) && !this.readOnly() && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
+    // (Not from a read-only copy: what it gives up would stay in it on disk, so the Nodes would be in two files.
+    // Nor with Boundaries or summaries over them: those stay with their Nodes, under the door.)
+    const spanned = hasSpans(t) || summariesOf(t).length > 0;
+    const parts = !doorOf(t) && !spanned && !this.readOnly() && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
     // Put in that file by this (taken out again when the door is not made); false when it had them all already.
     let added = false;
     if (parts) {
@@ -461,11 +466,13 @@ export class Doors {
     const sheet = doc.sheets[0];
     const t = findTopic(sheet.rootTopic, id);
     if (!t || !canMoveOut(sheet.rootTopic, id)) return;
+    const refusal = moveRefusal(sheet.rootTopic, id);
+    if (refusal) { this.d.notice(`Forma: not moved: ${refusal}`); return; }
     const parts = branchesOf(sheet, id)!;
     const title = t.title ?? '';
     // (A table or a picture alone gives no file name as a central Node; a moved Node is named after what it shows.)
     const path = this.freePath(here, nameWords(title) || plainLine(title));
-    const file = fileWith(readMap(newFormaPage()), title, clone(parts));
+    const file = fileWith(readMap(newFormaPage()), title, clone(parts), this.d.sizes);
     file.sheets = this.d.saves()?.asFile(file.sheets) ?? file.sheets; // (the words of an .md stay in the .md)
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
@@ -535,7 +542,7 @@ export class Doors {
         const at = findTopic(sh.rootTopic, id);
         if (!at || !doorOf(at)) return null;
         followTitle(at, doorTitle(peek, path), peek.was);
-        if (!bringIn(sh, id, clone(theirs))) return null;
+        if (!bringIn(sh, id, clone(theirs), this.d.sizes)) return null;
         // A page's notes, boards and pictures float here: not on top of what is already here.
         const layout = this.d.layout;
         if (floats.length > 0 && layout) placeClear(sh, floats.some((f) => isFreeFrame(findTopic(sh.rootTopic, f))) ? [floats] : floats.map((f) => [f]), () => layout.call(this.d, sh.rootTopic));

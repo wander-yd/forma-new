@@ -19,11 +19,12 @@ import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
 import { floatKind, floatingInOrder, positionOf } from './floating';
 import { newId } from './edit';
+import type { Area } from './treeframes';
 import { isCentre } from './centre';
-import { guessArea, placeColumn } from './placement';
+import { BELOW_GAP, PAGE_TOP, guessArea, placeColumn } from './placement';
 import { homeSide } from './sides';
-import { addBoundaries, boundariesOf, hasSpans, moveSpans, nameBoundary } from './spans';
-import { contentsOf, freeFrames, heldBy, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
+import { addBoundaries, boundariesOf, moveSpans, nameBoundary, spansOf } from './spans';
+import { FREE, addFrame, contentsOf, frameRound, freeFrames, heldBy, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
 
 type Json = Record<string, unknown>;
 
@@ -33,8 +34,17 @@ type Json = Record<string, unknown>;
  */
 export const MOVED_KEY = 'formaOut';
 
-/** What goes to another file with a Node's branches: the branches, and the relationships between Nodes inside them. */
-export interface Branches { topics: RawTopic[]; relationships: Json[] }
+/** What goes to another file with a Node's branches: the branches, the relationships between Nodes inside them, and the Boundaries over the branches. */
+export interface Branches { topics: RawTopic[]; relationships: Json[]; frames?: { title: string; ids: string[] }[] }
+
+/** How large what floats on [root] is as a map lays it out: each one's own box, and how far it reaches with everything under it. */
+export type Sizes = (root: RawTopic) => ReadonlyMap<string, { own: Area; at: Area }>;
+
+/** For when nothing is drawn: as large as each would be guessed. */
+const guessSizes: Sizes = (root) => new Map(detachedOf(root).flatMap((t) => {
+  const at = isFreeFrame(t) ? null : guessArea(root, t);
+  return at ? [[t.id, { own: at, at }] as const] : [];
+}));
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -72,34 +82,56 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   const t = path[path.length - 1];
   if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isViewBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
-  // The frames and summaries over its children cannot stay behind nor go alone (boundary-summary.md, B6).
-  if (hasSpans(t) || (Array.isArray(t.children?.summary) && t.children.summary.length > 0)) return false;
   return !path.some((p) => isInPlaceView(root, p));
 }
 
-/** A copy of Node [id]'s branches and the relationships inside them (what a move would take), or null without the Node. */
+/**
+ * Why the branches of Node [id] cannot go to a page now, in words for the user; null when they can (boundary-summary.md,
+ * B6). A Boundary over them becomes a free Boundary on the page; a Summary has no place there, nor do two Boundaries
+ * of which neither is inside the other.
+ */
+export function moveRefusal(root: RawTopic, id: string): string | null {
+  const t = findTopic(root, id);
+  const spans = t ? spansOf(t) : [];
+  if (spans.some((s) => s.topic !== null)) return 'a Summary is about these branches, and a page has no place for it. Drag the Summary away or delete it first';
+  const cross = (a: readonly string[], b: readonly string[]): boolean => a.some((x) => b.includes(x)) && !a.every((x) => b.includes(x)) && !b.every((x) => a.includes(x));
+  return spans.some((a) => spans.some((b) => cross(a.ids, b.ids))) ? 'two Boundaries on these branches cross each other, and a page cannot show that. Remove one of them first' : null;
+}
+
+/** The Boundaries over the children of [t] that go with them. (One round [t] itself stays on it.) */
+const framesOn = (t: RawTopic): ReturnType<typeof spansOf> => spansOf(t).filter((s) => s.kind === 'boundary');
+
+/** A copy of Node [id]'s branches, the relationships inside them and the Boundaries over them (what a move would take), or null without the Node. */
 export function branchesOf(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!t) return null;
   const inside = idsIn(attached(t));
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
-  return clone({ topics: attached(t), relationships: rels });
+  const frames = framesOn(t).map((s) => ({ title: typeof s.entry.title === 'string' ? s.entry.title : '', ids: s.ids }));
+  return clone({ topics: attached(t), relationships: rels, ...(frames.length > 0 ? { frames } : {}) });
 }
 
 /**
- * Takes Node [id]'s branches out of [sheet] (they and the relationships inside them leave; the Node keeps an empty list,
- * so that bringing them back puts every key where it was). Returns what was taken, null when the Node is not there.
+ * Takes Node [id]'s branches out of [sheet] (they, the relationships inside them and the Boundaries over them leave; the
+ * Node keeps an empty list, so that bringing them back puts every key where it was). Returns what was taken, null when
+ * the Node is not there.
  */
 export function takeBranches(sheet: RawSheet, id: string): Branches | null {
+  const taken = branchesOf(sheet, id);
   const t = findTopic(sheet.rootTopic, id);
-  if (!t) return null;
+  if (!taken || !t) return null;
   const topics = attached(t);
   const inside = idsIn(topics);
+  const framed = new Set<unknown>(framesOn(t).map((s) => s.entry));
+  if (framed.size > 0) {
+    const rest = (t.boundaries as Json[]).filter((e) => !framed.has(e));
+    if (rest.length > 0) t.boundaries = rest; else delete t.boundaries;
+  }
   const all = (sheet.relationships as Json[] | undefined) ?? [];
   const relationships = all.filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
   if (t.children?.attached) t.children.attached = [];
-  return { topics, relationships };
+  return { ...taken, topics, relationships };
 }
 
 /**
@@ -118,14 +150,53 @@ function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
   if (b.relationships.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...b.relationships];
 }
 
+/** Far from a page's edges, so that nothing is pushed away from them while it is measured. */
+const FAR = 10000;
+
+/**
+ * A free Boundary round the trees of each Boundary that was over the branches: [trees], in their column on page [root],
+ * stand so far apart that the frames' lines and names have room, as large as [sizes] says the page lays them out.
+ */
+function framePage(root: RawTopic, trees: readonly RawTopic[], frames: NonNullable<Branches['frames']>, sizes: Sizes): void {
+  for (const t of trees) { const p = positionOf(t)!; t.position = { x: p.x + FAR, y: p.y + FAR }; }
+  const drawn = sizes(root);
+  const tenth = (v: number): number => Math.round(v * 10) / 10;
+  // How many frames are round one another at the most: that much room is left of the column.
+  const left = FREE.pad * Math.max(...trees.map((t) => frames.filter((f) => f.ids.includes(t.id)).length));
+  const placed = new Map<string, Area>();
+  let top = PAGE_TOP;
+  for (const t of trees) {
+    const at = drawn.get(t.id)?.at ?? guessArea(root, t)!, p = positionOf(t)!;
+    top += FREE.top * frames.filter((f) => f.ids[0] === t.id).length;
+    t.position = { x: tenth(p.x + left - at.x), y: tenth(p.y + top - at.y) };
+    placed.set(t.id, { x: left, y: top, w: at.w, h: at.h });
+    top += at.h + FREE.pad * frames.filter((f) => f.ids[f.ids.length - 1] === t.id).length + BELOW_GAP;
+  }
+  // The ones with fewer trees first: a Boundary inside another is a frame inside its frame.
+  const made: { ids: string[]; area: Area }[] = [];
+  for (const f of [...frames].sort((a, b) => a.ids.length - b.ids.length)) {
+    const inner = made.filter((m) => m.ids.every((id) => f.ids.includes(id)));
+    const area = frameRound([...f.ids.flatMap((id) => placed.get(id) ?? []), ...inner.map((m) => m.area)]);
+    if (!area) continue;
+    const id = newId();
+    addFrame(root, id, area);
+    detachedOf(root).find((t) => t.id === id)!.title = f.title;
+    made.push({ ids: f.ids, area });
+  }
+}
+
 /**
  * The new file for "Move to its own file": [base] (a new, empty Forma page) with its title [title] and the branches [b]
- * standing on it. (On a mind map as [base]: its central Node is called [title] and holds the branches.)
+ * standing on it, a free Boundary round those that had one ([sizes]: how large they are there). (On a mind map as
+ * [base]: its central Node is called [title] and holds the branches.)
  */
-export function fileWith(base: XmindDoc, title: string, b: Branches): XmindDoc {
-  const sheet = base.sheets[0];
-  sheet.rootTopic.title = title;
-  addTo(sheet, sheet.rootTopic, b);
+export function fileWith(base: XmindDoc, title: string, b: Branches, sizes: Sizes = guessSizes): XmindDoc {
+  const sheet = base.sheets[0], root = sheet.rootTopic;
+  root.title = title;
+  addTo(sheet, root, b);
+  if (!b.frames) return base;
+  if (isPage(root)) framePage(root, b.topics, b.frames, sizes);
+  else for (const f of b.frames) for (const key of addBoundaries(root, f.ids, newId)) nameBoundary(root, key, f.title);
   return base;
 }
 
@@ -197,9 +268,10 @@ function joinNote(t: RawTopic, theirs: string): void {
 }
 
 /** The free frames of page [fr] that have some of [trees] in them, the largest first, and whether something else is in them too. */
-function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic; ids: string[]; stays: boolean }[] {
-  // (The file is not open, so nothing is laid out: how large things are is guessed, the rule is the one of the map.)
-  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const at = guessArea(fr, t); return at ? [{ id: t.id, own: at, at, place: positionOf(t)! }] : []; });
+function framesOver(fr: RawTopic, trees: readonly RawTopic[], sizes: Sizes): { frame: RawTopic; ids: string[]; stays: boolean }[] {
+  // (The rule is the one of the map, on how large it would draw them.)
+  const drawn = sizes(fr);
+  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const s = drawn.get(t.id); return s ? [{ id: t.id, own: s.own, at: s.at, place: positionOf(t) ?? s.at }] : []; });
   const held = heldBy(fr);
   const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f), holds: held.get(f.id) })), things, null);
   return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({ frame, all: contentsOf(now, [frame.id]) })).map(({ frame, all }) => ({
@@ -214,9 +286,9 @@ function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic
  * again. The central Node's branches go under the Node (after any it has of its own), what floats on that file floats
  * here (at the same place), its relationships and Sprints come too (a Sprint this map has already is not added twice),
  * and a note on its central Node goes to the Node (after the Node's own note, when it has one). [file] is used, not copied. False when Node
- * [id] is no door.
+ * [id] is no door. [sizes]: how large what floats on the file is (which trees a free Boundary of it is round).
  */
-export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
+export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Sizes = guessSizes): boolean {
   const t = findTopic(sheet.rootTopic, id);
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
@@ -226,7 +298,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
-  const frames = framesOver(fr, standing);
+  const frames = framesOver(fr, standing, sizes);
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
