@@ -124,7 +124,8 @@ export class SharedDays {
         out.failed.push((e as Error).message);
       }
     });
-    this.tell(changed.map((d) => d.date), by);
+    // (A step with only an [Also] changes no day: the Daywheels still hear of it, for their ↶ ↷.)
+    this.tell(changed.length ? changed.map((d) => d.date) : [date], by);
     await Promise.all(saves);
     if (out.clashed.length) {
       this.histories.delete(date); // its steps no longer match the file

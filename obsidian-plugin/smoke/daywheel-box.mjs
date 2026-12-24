@@ -1156,6 +1156,18 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await m(() => map.levelsTabIdle());
     await settle(page);
     same([await hoursOf(m, 'ethics'), await page.locator(`${tab} .ft-card[data-tcard=ethics] .ft-when`).textContent()], [['9 Ethics form'], '09 – 10'], 'a card let go on an hour of the tab');
+    if (isWebkit) return; // (the finger below is sent over CDP)
+    // A finger on a computer's touch screen: held, the card is carried, and the list of tasks does not scroll with it.
+    const cdp = await page.context().newCDPSession(page);
+    const talk = await middle(page.locator(`${tab} .fpl-tasks .ft-card[data-tcard=talk]`)), ten = await slot(page, tab, 10);
+    const finger = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    await finger('touchStart', talk);
+    await page.waitForTimeout(450);
+    for (let i = 1; i <= 8; i++) await finger('touchMove', { x: talk.x + ((ten.x - talk.x) * i) / 8, y: talk.y + ((ten.y - talk.y) * i) / 8 });
+    await finger('touchEnd');
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same(await hoursOf(m, 'talk'), ['10 Interviews'], 'held and carried by a finger, it goes into the hour');
   });
 
   await scenario('hours: a phone picks one in the sheet', async ({ page, m }) => {

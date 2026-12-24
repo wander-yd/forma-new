@@ -168,9 +168,12 @@ export const setLabel = (day: Day, from: number, to: number, label: string): Day
     return { ...rest, label: text, ...(node && text ? { node } : {}) };
   });
 
-/** Task [node], named [title], is what [hour] is for. An hour that has it already keeps its words. */
-export const setTask = (day: Day, hour: number, node: HourLink, title: string): Day =>
-  editHours(day, hour, hour, (h) => (h.node?.id === node.id ? h : { ...h, label: title.trim(), node: { file: node.file, id: node.id } }));
+/** Task [node], named [title], is what [hour] is for. An hour that has it already stays as it is; a tick of what it was for before goes. */
+export function setTask(day: Day, hour: number, node: HourLink, title: string): Day {
+  const now = hourAt(day, hour);
+  if (now?.node?.id === node.id) return day;
+  return editHours(now?.done ? setHourDone(day, hour, false) : day, hour, hour, (h) => ({ ...h, label: title.trim(), node: { file: node.file, id: node.id } }));
+}
 
 /** The hours of [after] that were ticked just now and had their task before (a tick, not an hour moved here). */
 export function tickedTasks(before: Day, after: Day): { hour: number; node: HourLink }[] {

@@ -76,7 +76,7 @@ export interface DaywheelScreen {
   /** Marks [hour] as where a carried task would land; null: no mark. */
   markHour(hour: number | null): void;
   /** [hour] is for task [node], named [title]: one step of the day's undo, and [also] goes back and forth with it. */
-  putTask(hour: number, node: HourLink, title: string, also?: Also): void;
+  putTask(hour: number, node: HourLink, title: string, also?: Also): Promise<boolean>;
 }
 
 /** What the app gives a map screen to make one: the days, icons and settings are the app's; when it is in use and in front, the caller's. */

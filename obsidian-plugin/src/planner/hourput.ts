@@ -63,9 +63,9 @@ export function putInHour(app: DaywheelScreen, s: TaskSource, id: string, hour: 
     };
     also = { undo: give(time, was), redo: give(was, time) };
   }
-  const name = hourName(t);
-  if (put.time) s.setTimes(new Map([[id, put.time]]));
-  app.putTask(hour, { file: s.fileOf(id), id }, name, also);
+  const saved = app.putTask(hour, { file: s.fileOf(id), id }, hourName(t), also);
+  // The time only once the hour is saved: a day that could not be written takes nothing.
+  void saved.then((ok) => { if (ok) also?.redo(); });
   return true;
 }
 

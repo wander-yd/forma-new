@@ -472,8 +472,9 @@ export class DaywheelApp implements DaywheelScreen {
     }
     const names = [...open.values()].map((o) => `“${o.title}”`);
     const words = names.length === 0 ? '' : names.length === 1 ? `Mark ${names[0]} Done too?` : `Mark ${names.length} tasks Done too? ${names.join(', ')}`;
-    if (words === this.asked) return; // (a button under the finger is not made anew)
-    this.asked = words;
+    const asked = words && `${words}\n${[...open.keys()].join(' ')}`; // (two tasks may have one name)
+    if (asked === this.asked) return; // (a button under the finger is not made anew)
+    this.asked = asked;
     this.ask.empty();
     this.ask.toggle(words !== '');
     if (!words) return;
@@ -515,11 +516,11 @@ export class DaywheelApp implements DaywheelScreen {
     this.draw();
   }
 
-  putTask(hour: number, node: HourLink, title: string, also?: Also): void {
-    if (this.corrupt) return;
+  putTask(hour: number, node: HourLink, title: string, also?: Also): Promise<boolean> {
+    if (this.corrupt) return Promise.resolve(false);
     const was = hourAt(this.day, hour);
     if (was?.label && was.node?.id !== node.id && was.label !== title) this.platform.notice(`Daywheel: ${hh(hour % 24)}:00 had “${was.label}”. ↶ brings it back.`);
-    void this.saved(this.platform.days.edit(this.date, setTask(this.day, hour, node, title), this, also));
+    return this.saved(this.platform.days.edit(this.date, setTask(this.day, hour, node, title), this, also));
   }
 
   /** A plain tap on the middle or a Quarter dot: outline it too (hours are outlined by the face's selection). */
@@ -841,17 +842,19 @@ export class DaywheelApp implements DaywheelScreen {
   }
 
   /** Says what went wrong with an edit's files, if anything did. */
-  private async saved(edit: Promise<EditResult | null>): Promise<void> {
+  /** Says what of an edit could not be saved; false: something was not. */
+  private async saved(edit: Promise<EditResult | null>): Promise<boolean> {
     const r = await edit;
-    if (!r) return;
+    if (!r) return true;
     for (const date of r.unreadable) this.platform.notice(`Daywheel: not saved, planner/${date}.json is unreadable. Fix or delete it first.`);
     for (const why of r.failed) this.platform.notice(`Daywheel: could not save (${why}).`);
-    if (!r.clashed.length) return;
+    if (!r.clashed.length) return !r.unreadable.length && !r.failed.length;
     // A day file changed on another device (or in another app) since it was read: it was not overwritten, and the new
     // version is on screen already.
     const [y, m, d] = r.clashed[0].split('-');
     this.platform.notice(`Daywheel: ${d}/${m}/${y.slice(2)} changed on another device. Reloaded it; please redo your last change.`, 8000);
     this.renderDock(); // what was typed belongs to the old version
+    return false;
   }
 
   /** Undo / redo one step on this date: only the day(s) that step changed go back (or forward). */

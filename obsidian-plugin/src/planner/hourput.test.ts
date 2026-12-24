@@ -26,6 +26,13 @@ d = setLabel(d, 9, 9, 'Ethics form, page 2');
 assert.equal(setTask(d, 9, link, 'Ethics form').hours[0].label, 'Ethics form, page 2', 'the same task again: its words stay');
 assert.deepEqual(hourAt(d, 9)!.node, link, 'other words: still its task');
 assert.equal(hourAt(setLabel(d, 9, 9, ''), 9)!.node, undefined, 'emptied: it lets go');
+
+// a tick belongs to what the hour was for: another task comes in without it
+const email = setHourDone(setLabel(emptyDay(MON), 9, 9, 'Email'), 9, true);
+assert.equal(hourAt(setTask(email, 9, link, 'Ethics form'), 9)!.done, undefined, 'another task: not ticked');
+assert.equal(hourAt(setTask(setHourDone(d, 9, true), 9, link, 'Ethics form'), 9)!.done, true, 'the same task again: still ticked');
+const quarter = setHourDone(setHourDone(email, 10, true), 11, true);
+assert.equal(setTask(quarter, 9, link, 'Ethics form').checkpoints.some((c) => c.done), false, 'nor is its Quarter any more');
 assert.deepEqual(hourAt(setRange(d, 9, 9, 'relax'), 9)!.node, link, 'painted: kept');
 assert.deepEqual(hourAt(swapSlots(d, 'hour', 9, 11), 11)!.node, link, 'swapped with another hour: it goes along');
 assert.deepEqual(hourAt(moveSlot(d, 'hour', [9, 10, 11], 0, 2), 11)!.node, link, 'dragged down the list: too');
@@ -78,7 +85,7 @@ class FakeFiles implements Files {
 (async () => {
   const days = new SharedDays(new FakeFiles()), root = tree();
   const saves: Promise<unknown>[] = [];
-  const app = { putTask: (hour, to, title, also) => { saves.push(days.edit(MON, setTask(days.joined(MON), hour, to, title), undefined, also)); } } as DaywheelScreen;
+  const app = { putTask: (hour, to, title, also) => { const r = days.edit(MON, setTask(days.joined(MON), hour, to, title), undefined, also).then((x) => x.clashed.length === 0); saves.push(r); return r; } } as DaywheelScreen;
   let shown = true;
   const done: string[][] = [];
   const source: TaskSource = {
@@ -94,6 +101,7 @@ class FakeFiles implements Files {
   await days.read(MON); // as on screen: a day is read before it is edited
 
   assert.equal(putInHour(app, source, 'week', 9, MON), true);
+  await Promise.all(saves);
   assert.deepEqual([hour(9)!.label, hour(9)!.node, time('week')], ['week', { file: 'Master.forma', id: 'week' }, day]);
   await days.travel(MON, 'undo');
   assert.deepEqual([hour(9), time('week')], [undefined, { in: '2027-W32' }], 'one ↶ takes the hour and the time back');
@@ -106,6 +114,7 @@ class FakeFiles implements Files {
   assert.deepEqual([hour(9), time('week')], [undefined, { in: '2027-09' }]);
   // Nor anything once the map is gone from the screen.
   assert.equal(putInHour(app, source, 'none', 10, MON), true);
+  await Promise.all(saves);
   shown = false;
   await days.travel(MON, 'undo');
   assert.deepEqual([hour(10), time('none')], [undefined, day]);
@@ -115,6 +124,27 @@ class FakeFiles implements Files {
   assert.equal(hour(11), undefined);
   assert.equal(putInHour(app, source, 'today', 11, MON), true);
   assert.deepEqual([hour(11)!.label, time('today')], ['today', day], 'its time was this day: only the hour');
+
+  // Its hour has it already, but it was moved since: putting it there again moves it back, and one ↶ undoes that move.
+  setWhen(findTopic(root, 'today')!, { start: '2027-08-17', end: '2027-08-17' });
+  assert.equal(putInHour(app, source, 'today', 11, MON), true);
+  await Promise.all(saves);
+  assert.deepEqual(time('today'), day);
+  await days.travel(MON, 'undo');
+  assert.deepEqual([hour(11)!.label, time('today')], ['today', { start: '2027-08-17', end: '2027-08-17' }], 'only the time goes back');
+  await days.travel(MON, 'redo');
+  assert.deepEqual(time('today'), day);
+
+  // A day that cannot be saved takes nothing: the task stays at its time.
+  const files = new FakeFiles(), broken = new SharedDays(files);
+  await files.write(`planner/${MON}.json`, 'not json');
+  await broken.read(MON);
+  const there: Promise<boolean>[] = [];
+  const other = { putTask: (h, to, title, also) => { const r = broken.edit(MON, setTask(broken.joined(MON), h, to, title), undefined, also).then((x) => x.unreadable.length + x.failed.length + x.clashed.length === 0); there.push(r); return r; } } as DaywheelScreen;
+  setWhen(findTopic(root, 'week')!, { in: '2027-W32' });
+  assert.equal(putInHour(other, source, 'week', 9, MON), true);
+  await Promise.all(there);
+  assert.deepEqual(time('week'), { in: '2027-W32' }, 'not saved: the time stays');
 
   const links = hourTasks(source, () => {});
   assert.equal(links.todo({ file: 'Master.forma', id: 'today' }), 'today');

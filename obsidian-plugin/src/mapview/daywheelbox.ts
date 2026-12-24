@@ -347,7 +347,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
         this.pick(node);
       },
       setTimes: (times) => this.fx.setTimes(times),
-      pick: (node) => this.pickTime(node),
+      pick: (node) => this.pickTime(id, node),
       giveKeys: () => this.fx.container.focus({ preventScroll: true }),
       open: (node) => this.fx.open(node),
       link: (href, node) => this.fx.openLink(href, node),
@@ -405,10 +405,10 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.fx.redraw();
   }
 
-  /** The time of card [node] is picked, over the joined read: it may live in a file behind a door. */
-  private pickTime(node: string): void {
+  /** The time of card [node] of box [id] is picked, over the joined read: it may live in a file behind a door. */
+  private pickTime(id: string, node: string): void {
     this.pick(node);
-    this.fx.whenPick(() => this.fx.read()?.sheet.rootTopic ?? null, [node], (when) => this.fx.setTimes(new Map([[node, when]])), this.hourChoices(node));
+    this.fx.whenPick(() => this.fx.read()?.sheet.rootTopic ?? null, [node], (when) => this.fx.setTimes(new Map([[node, when]])), this.hourChoices(id, node));
   }
 
   /** The map the hours of box [id] are linked to. */
@@ -427,12 +427,11 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     };
   }
 
-  /** The hours in the sheet of card [node] (a phone): only for a card of a day, which the box shows. */
-  private hourChoices(node: string): WhenExtra | undefined {
-    if (this.fx.desktop) return undefined;
-    const found = [...this.shown].find(([, s]) => s.levels.level === 'day' && s.levels.has(node));
-    if (!found) return undefined;
-    const [id, { app, levels }] = found, root = this.fx.read()?.sheet.rootTopic, hours = app.listHours();
+  /** The hours in the sheet of card [node] of box [id] (a phone): only for a card of the day that box shows. */
+  private hourChoices(id: string, node: string): WhenExtra | undefined {
+    const shown = this.shown.get(id);
+    if (this.fx.desktop || !shown || shown.levels.level !== 'day' || !shown.levels.has(node)) return undefined;
+    const { app, levels } = shown, root = this.fx.read()?.sheet.rootTopic, hours = app.listHours();
     if (!root || hours.length === 0 || !hourPut(root, node, levels.period)) return undefined;
     return (el, close) => drawHourChoices(el, hours, node, (hour) => {
       close();
@@ -456,7 +455,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     // A phone carries no card (it plans with When): a finger held on one opens its time.
     if (!this.fx.desktop) {
       this.stopHold?.();
-      this.stopHold = e.pointerType === 'touch' ? holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pickTime(node); }) : null;
+      this.stopHold = e.pointerType === 'touch' ? holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pickTime(id, node); }) : null;
       return;
     }
     // (Drawn again, when the press ended a title being typed on the map.)

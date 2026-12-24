@@ -17,7 +17,7 @@ const same = (a: Day, b: Day) => serializeDay(a) === serializeDay(b);
 export const changedDays = (a: [Day, Day], b: [Day, Day]): number[] => [0, 1].filter((i) => !same(a[i], b[i]));
 
 export class History {
-  private steps = new CoreHistory<Step>({ isEmpty: (s) => changedDays(s.before, s.after).length === 0 });
+  private steps = new CoreHistory<Step>({ isEmpty: (s) => !s.also && changedDays(s.before, s.after).length === 0 });
 
   get canUndo(): boolean { return this.steps.canUndo; }
   get canRedo(): boolean { return this.steps.canRedo; }

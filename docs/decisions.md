@@ -504,6 +504,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
   - **On a day the wheel keeps its room** (at least 38 % of the tab) and the tasks and hours under it scroll.
 - 2026-12-24 (a task into an hour of the Daywheel, step B5 of [design/planner-levels.md](design/planner-levels.md), owner go; the day file's hour gets an optional `node: { file, id }`, so a merge card, and both devices have to be updated: an older version drops the link when it saves that day again). Deviations and what the design left open, each the careful choice:
   - An hour takes one task. Several cards carried together go to the day, as before.
+  - The hour list scrolls by itself only under a card of the box's own lists; a Node from the map or a board's card does not scroll it (the wheel takes those).
+  - A tick of what an hour was for before does not stay when another task is put in it. The task gets the day once the hour is saved, so a day that cannot be written changes nothing.
   - Putting a task in an hour gives it that day as a drop on the day does, except when its own days already cover it. One ↶ of the day takes back the hour and the time; a time changed since is left as it is.
   - An hour that has other words gets the task's name, and a notice says what was there (↶ brings it back). The same task again keeps the hour's words.
   - The hour keeps the name as it was; renaming the Node does not change it. The link is by id. Emptying the hour's words removes the link.

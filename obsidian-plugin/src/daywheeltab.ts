@@ -140,6 +140,10 @@ export class DaywheelTabLevels {
       e.preventDefault();
       if (!d.phone) this.cardMenu(card.dataset.tcard!, card.dataset.status, { x: e.clientX, y: e.clientY });
     };
+    // While a finger carries a card, the list it was lifted from must not scroll away with it (the browser would take the touch).
+    const still = (e: TouchEvent): void => { if (this.drag.holding) e.preventDefault(); };
+    d.root.addEventListener('touchmove', still, { passive: false });
+    this.off.push(() => d.root.removeEventListener('touchmove', still));
     for (const list of [this.screen.page, this.screen.tasks]) {
       list.addEventListener('contextmenu', menu);
       this.off.push(() => list.removeEventListener('contextmenu', menu));
