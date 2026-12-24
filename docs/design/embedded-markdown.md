@@ -1,6 +1,6 @@
 # 笔记框、Node、看板变成独立的 Markdown 文件（还能变回去）
 
-**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已合并；EM4（看板和 Node ↔ `.md`）已合并；EM5（把已有的 `.md` 放进空间）已合并（#437）；EM6（属性行：看和就地改）做好了（PR 开着，等合并卡）；EM7 还没有代码。真的 Obsidian 里只有主人能试（第 11 节）。** 第 3 节的 6 个问题主人都选了建议的那一个。EM2 到 EM7 主人 2026-12-23 都说了 go，照顺序做，每步一张合并卡。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
+**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已合并；EM4（看板和 Node ↔ `.md`）已合并；EM5（把已有的 `.md` 放进空间）已合并（#437）；EM6（属性行：看和就地改）已合并（#439）；EM7 还没有代码。真的 Obsidian 里只有主人能试（第 11 节）。** 第 3 节的 6 个问题主人都选了建议的那一个。EM2 到 EM7 主人 2026-12-23 都说了 go，照顺序做，每步一张合并卡。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门：一个 Node 代表另一个 Forma 文件）、[file-sync.md](file-sync.md)（保存和 Syncthing）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（文字和看板来回转）、[undo-save-shared.md](undo-save-shared.md)（撤销）、[internal-links.md](internal-links.md)（链接）。
 
