@@ -424,7 +424,7 @@ export class LevelScreen {
     // A view of one branch takes only the Nodes of that branch: one from elsewhere would not be seen here.
     if (now?.only && ids.some((id) => !now.only!.has(id))) return null;
     const col = at.closest<HTMLElement | SVGElement>('[data-col]');
-    const el = col ?? (this.level === 'day' && !at.closest('.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
+    const el = col ?? (this.level === 'day' && !at.closest('.fdw-name,.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
     if (!root || !el) return null;
     const key = col?.dataset.col ?? this.at;
     const any = this.level === 'day' ? key !== this.at : key === this.at;

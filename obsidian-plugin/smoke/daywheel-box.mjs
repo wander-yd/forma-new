@@ -800,6 +800,10 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.locator('.fpl-colname[data-go="2027-08-09"]').click();
     await settle(page);
     same([await box().locator('.pl-holder').isVisible(), await box().locator('.fpl-tasks .fs-title').allTextContents()], [true, ['Interviews']], 'no Renew passport: it is of another branch');
+    // The row with the branch's name is no place of the day: a Node let go there keeps its time.
+    const nameAt = await box().locator('.fdw-viewkind').boundingBox(), timed = await m(() => map.mapText());
+    await mouseDrag(page, await at('Literature review'), { x: nameAt.x + 40, y: nameAt.y + 8 });
+    same(await m(() => map.mapText()), timed, 'a Node let go on the name keeps its time');
     const fits = await box().evaluate((el) => { const a = el.getBoundingClientRect(); return [...el.querySelectorAll('.fdw-name, .fdw-view')].map((p) => { const b = p.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; }); });
     same(fits, [true, true], 'the name and the Daywheel fit in the box');
 

@@ -368,13 +368,22 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const view = this.boxes.get(id)?.view;
     const now = this.fx.read();
     if (!view || !now) return now;
-    const root = now.sheet.rootTopic, only = branchIds(root, view.of);
+    const root = now.sheet.rootTopic;
     // In the master map the files behind doors are read too. Elsewhere they are not: said, so nothing seems to be missing.
-    const source = findTopic(root, view.of);
     const master = this.fx.master();
-    const notes = master ? now.notes : source && holdsDoor(source) ? ['Tasks behind ↘ are shown only in the master map.'] : [];
-    return { ...now, only, notes };
+    // (Asked at every draw and every move of a drag over the box: the branch is walked once for a state of the map.)
+    let scope = this.scopes.get(id);
+    if (!scope || scope.sheet !== now.sheet || scope.version !== now.version || scope.of !== view.of) {
+      const source = master ? null : findTopic(root, view.of);
+      scope = { sheet: now.sheet, version: now.version, of: view.of, only: branchIds(root, view.of), shut: !!source && holdsDoor(source) };
+      this.scopes.set(id, scope);
+    }
+    const notes = master ? now.notes : scope.shut ? ['Tasks behind ↘ are shown only in the master map.'] : [];
+    return { ...now, only: scope.only, notes };
   }
+
+  /** The Nodes of each view box's branch, for the state of the map they were read from; [shut]: a door in it is not followed here. */
+  private readonly scopes = new Map<string, { sheet: RawSheet; version: number; of: string; only: ReadonlySet<string> | null; shut: boolean }>();
 
   /** Card [node] is the one selected, and was picked here. */
   private pick(node: string): void {
@@ -539,6 +548,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     if (!s) return;
     this.shown.delete(id);
     this.lost.delete(id);
+    this.scopes.delete(id);
     if (this.inUse === id) this.inUse = null;
     s.levels?.close();
     s.app.close();

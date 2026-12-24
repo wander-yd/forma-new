@@ -13,6 +13,7 @@ import { DOOR_KEY } from '../doorkey';
 import { SPRINTS_KEY } from '../sprint/model';
 import { floatKind } from '../floating';
 import { frameScale, openGantts, setFrameScale } from '../gantt/open';
+import { addDaywheelBox } from '../planner/box';
 import { openFrames } from './frame';
 import { belowPage } from '../placement';
 import { isViewBox } from '../viewbox';
@@ -262,6 +263,17 @@ const at = { x: 10.04, y: 20 };
   assert.deepEqual(viewDaywheel(t), { width: 900, height: 320, look: 'wheel' });
   assert.deepEqual([setViewDaywheelSize(t, null), setViewDaywheelLook(t, 'columns')], [true, true]);
   assert.deepEqual(t.formaView, { of: 'thesis', as: 'daywheel', later: 1 }, 'the defaults are not written');
+}
+
+{ // A Daywheel box, beside a branch or by itself, on a page that is not open: a new Node goes under all of it.
+  const sheet = make(), root = sheet.rootTopic;
+  turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'));
+  const t = addView(sheet, 'home', 'daywheel', { x: 0, y: 3000 }, 'box')!;
+  assert.ok(belowPage(root).y > 3440, `under the view (${belowPage(root).y})`);
+  setViewDaywheelSize(t, { width: 720, height: 900 });
+  assert.ok(belowPage(root).y > 3900, `under a tall one (${belowPage(root).y})`);
+  addDaywheelBox(sheet, { x: 0, y: 5000 }, 'own');
+  assert.ok(belowPage(root).y > 5440, `under a Daywheel box too (${belowPage(root).y})`);
 }
 
 console.log('Add view tests passed');
