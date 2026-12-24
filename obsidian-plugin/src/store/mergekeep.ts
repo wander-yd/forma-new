@@ -29,6 +29,8 @@ export interface KeepClashes {
   leftOut(what: 'taken' | 'moved' | 'shown' | 'unfiled', id: string, title: string, side: Side, file?: string): void;
   /** Where Node [id] is on that side, in its map or in any file. */
   where(side: Side | 'base', id: string): Place | undefined;
+  /** Does a connection, a Boundary or a Summary on that side name the line [id]? */
+  named(side: Side, id: string): boolean;
 }
 
 /** All that Node [id], [t], which shows an .md, keeps records of, also for the files in its file: where the line of each is. */
@@ -108,6 +110,9 @@ const titleOf = (...rs: (Json | undefined)[]): string => {
   return '';
 };
 
+/** Did at most one of the two sides change it? */
+const same3 = ([b, m, t]: unknown[]): boolean => canon(m) === canon(b) || canon(t) === canon(b) || canon(m) === canon(t);
+
 /** A record both sides have (its line, `n`, is written by the caller). */
 function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: KeepClashes): Json {
   const was = b && canon(bare(b)), one = canon(bare(m)), two = canon(bare(t)), [l, e] = later === 'mine' ? [m, t] : [t, m];
@@ -154,6 +159,14 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
     ({ task, shown } = mergeShown(said(b), said(m), said(t), later, clash('task')));
     if (task !== undefined) out.task = task;
     if (isObject(kept)) all[KEEP_KEY] = withShown(kept, shown);
+  }
+  // A summary and its Node are in two fields, and there may be more than one: they are chosen together where both changed them.
+  const sums = ([mb, mm, mt] as Json[]).map((x) => ({ summaries: x.summaries, children: x.children }));
+  if (!skip.has('children') && !same3(sums)) {
+    const { summaries, children } = pick(sums[0], sums[1], sums[2], later, clash('summaries'))!;
+    if (summaries !== undefined) all.summaries = summaries;
+    if (children !== undefined) all.children = children;
+    skip.add('summaries').add('children');
   }
   const has: Has = { mine: (x) => !!say.where('mine', x), theirs: (x) => !!say.where('theirs', x) };
   for (const k of new Set([...Object.keys(mm), ...Object.keys(mt)])) {
@@ -264,28 +277,49 @@ function read(v: unknown): Read | null {
 /**
  * The .md of one device can reach the other before its .forma does. The other then reads lines it has no record of, and
  * gives each a Node of its own, or takes a line for the wrong card where several moved. The .forma that comes later says
- * which cards they are. A record made that way that holds nothing goes from [M] or [T], for the one the other side has: the cards
- * that have no line there only because of that are returned. Null when the two sides give one line to different cards in a way that cannot be told.
+ * which cards they are. A record made that way that holds nothing, and that nothing on the map names, goes from [M] or [T], for
+ * the one the other side has: the cards that have no line there only because of that are returned. Null when it cannot be told
+ * which card a line is, or whether a person took something off a card: then one side is chosen as a whole and the other is in a copy.
  */
-function sameLines(on: string, B: Read, M: Read, T: Read): Set<string> | null {
+function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: KeepClashes): Set<string> | null {
   const out = new Set<string>();
-  const words = (r: Json): string => String(r.h ?? '');
-  for (const [S, O] of [[M, T], [T, M]]) {
-    const other = O.ids.lines.filter((id) => S.at.get(id)?.list !== 'lines' && titleOf(O.at.get(id)!.r) !== '');
+  /** Anything but its status, which the text says. */
+  const more = (r: Json): boolean => { const { task, ...rest } = r; return holds(rest) || (isObject(task) && Object.keys(task).some((k) => k !== 'status' && k !== 'done')); };
+  const mark = (r: Json): string => String(r.h ?? ''), rec = (S: Read, id: string): Json => S.at.get(id)!.r;
+  /** [id] goes from [S] for [card] of the other side; false when something would go with it, or it was not made by reading. (No title is known where neither holds anything.) */
+  const drop = (S: Read, side: Side, id: string, card: string): boolean => {
+    const title = titleOf(rec(S, id), rec(S === M ? T : M, card));
+    if (B.at.has(id) || (title !== '' && !isLineId(id, on, title)) || holds(rec(S, id)) || say.named(side, id)) return false;
+    S.at.delete(id);
+    S.ids.lines.splice(S.ids.lines.indexOf(id), 1);
+    if (!S.at.has(card)) out.add(card);
+    return true;
+  };
+  // A card that had something: the text was written on both, and it has nothing left on one. Its line may have been away and read again.
+  if (words.mine && words.theirs) for (const [id, b] of B.at) if (more(b.r) && M.at.has(id) && T.at.has(id) && more(rec(M, id)) !== more(rec(T, id))) return null;
+  if (words.same) {
+    // The very same text: a line is one card.
+    const lineAt = (S: Read): Map<number, string> => new Map(S.ids.lines.map((id) => [rec(S, id).n as number, id]));
+    const there = lineAt(T);
+    for (const [n, id] of lineAt(M)) {
+      const x = there.get(n);
+      if (n >= 0 && x !== undefined && x !== id && !drop(M, 'mine', id, x) && !drop(T, 'theirs', x, id)) return null;
+    }
+    return out;
+  }
+  for (const [S, O, side] of [[M, T, 'mine'], [T, M, 'theirs']] as const) {
+    const other = O.ids.lines.filter((id) => S.at.get(id)?.list !== 'lines');
     for (const id of [...S.ids.lines]) {
       if (B.at.has(id) || O.at.has(id)) continue;
-      const i = other.findIndex((x) => { const r = O.at.get(x)!.r; return words(r) === words(S.at.get(id)!.r) && isLineId(id, on, String(r.title)); });
+      const i = other.findIndex((x) => { const title = titleOf(rec(O, x), rec(S, id)); return title !== '' && mark(rec(O, x)) === mark(rec(S, id)) && isLineId(id, on, title); });
       if (i < 0) continue;
-      if (holds(S.at.get(id)!.r)) return null; // (changed since it was read)
       const [card] = other.splice(i, 1);
-      S.at.delete(id);
-      S.ids.lines.splice(S.ids.lines.indexOf(id), 1);
-      if (!S.at.has(card)) out.add(card);
+      if (!drop(S, side, id, card)) return null;
     }
   }
   const once = (S: Read): Map<string, string> => {
     const at = new Map<string, string>(), more = new Set<string>();
-    for (const id of S.ids.lines) { const w = words(S.at.get(id)!.r); if (w === '' || at.has(w)) more.add(w); else at.set(w, id); }
+    for (const id of S.ids.lines) { const w = mark(rec(S, id)); if (w === '' || at.has(w)) more.add(w); else at.set(w, id); }
     for (const w of more) at.delete(w);
     return at;
   };
@@ -295,10 +329,12 @@ function sameLines(on: string, B: Read, M: Read, T: Read): Set<string> | null {
 }
 
 type Doc = ReturnType<typeof docOf>;
-/** Is the text of the .md another one than in the [base], on each side? (`seen` is the text a side had when it last wrote its records.) */
-export function retold(base: Doc, mine: Doc, theirs: Doc): Record<Side, boolean> {
+/** Is the text of the .md another one than in the [base], on each side, and the [same] one on both? */
+export type Words = Record<Side | 'same', boolean>;
+/** (`seen` is the text a side had when it last wrote its records.) */
+export function retold(base: Doc, mine: Doc, theirs: Doc): Words {
   const other = (d: Doc): boolean => d?.seen !== base?.seen || !!d?.draft;
-  return { mine: other(mine), theirs: other(theirs) };
+  return { mine: other(mine), theirs: other(theirs), same: other(mine) && mine?.seen === theirs?.seen && !mine?.draft && !theirs?.draft };
 }
 
 /** Does a record hold anything besides where its line is and the colour its branch was given (core/colours.ts)? */
@@ -328,12 +364,13 @@ function sameSpot(order: string[], b: string[], m: string[], t: string[]): strin
  * What is kept for the lines of the .md that Node [on] shows, three ways, card by card. [words]: the sides whose text is another. Null when a side cannot be read: the caller chooses
  * one of them as a whole. A [base] that is not there yet (a file nobody opened in the map before) counts as empty.
  */
-export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unknown, later: Side, words: Record<Side, boolean>, say: KeepClashes): Json | null {
+export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unknown, later: Side, words: Words, say: KeepClashes): Json | null {
   const B = read(base ?? { v: 1 }), M = read(mine), T = read(theirs);
   if (!B || !M || !T) return null;
   const [kb, km, kt] = [(base ?? {}) as Json, mine as Json, theirs as Json];
 
-  const known = sameLines(on, B, M, T);
+  // (Only one of them changed it: nothing to tell apart.)
+  const known = [mine, theirs].some((x) => canon(x) === canon(base)) ? new Set<string>() : sameLines(on, B, M, T, words, say);
   if (!known) return null;
   const merged = new Map<string, Json>();
   const ids: Record<List, Set<string>> = { lines: new Set(), orphans: new Set() };
@@ -348,6 +385,11 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
     // On one side only: new there, or its line went on the other.
     const one = (m ?? t)!, side: Side = m ? 'mine' : 'theirs', other: Side = m ? 'theirs' : 'mine';
     const there = say.where(other, id);
+    if (known.has(id) && there?.on === '') {
+      // Dragged onto the map there, and its line came back with the text: it is on the map, and that its words are here too is said.
+      say.clash(id, titleOf(one.r, b?.r), 'place');
+      continue;
+    }
     if (b && !known.has(id)) {
       if (canon(bare(b.r)) === canon(bare(one.r))) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what

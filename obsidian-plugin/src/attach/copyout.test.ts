@@ -49,19 +49,19 @@ assert.equal(pictureMime('noextension'), null);
     ],
   };
   // a.png sits at 106..146 across and 74..104 down; b.jpg at 106..186 and 114..144.
-  assert.equal(titlePictureAt(box, pad, { x: 120, y: 80 }), 'a.png', 'on the first picture');
-  assert.equal(titlePictureAt(box, pad, { x: 150, y: 120 }), 'b.jpg', 'the one under the pointer, not the first');
-  assert.equal(titlePictureAt(box, pad, { x: 106, y: 74 }), 'a.png', 'its corner counts');
+  assert.equal(titlePictureAt(box, pad, { x: 120, y: 80 })?.target, 'a.png', 'on the first picture');
+  assert.equal(titlePictureAt(box, pad, { x: 150, y: 120 })?.target, 'b.jpg', 'the one under the pointer, not the first');
+  assert.equal(titlePictureAt(box, pad, { x: 106, y: 74 })?.target, 'a.png', 'its corner counts');
   assert.equal(titlePictureAt(box, pad, { x: 150, y: 80 }), null, 'beside a picture: none');
   assert.equal(titlePictureAt(box, pad, { x: 120, y: 108 }), null, 'between two pictures: none');
   assert.equal(titlePictureAt({ x: 0, y: 0 }, pad, { x: 1, y: 1 }), null, 'a Node with no pictures');
   // A numbered Node (note/numbers.ts) draws its title, and so its pictures, after the number.
   const numbered = { ...box, num: { text: '1.', w: 20 } };
-  assert.equal(titlePictureAt(numbered, pad, { x: 160, y: 80 }), 'a.png', 'moved right with the words');
+  assert.equal(titlePictureAt(numbered, pad, { x: 160, y: 80 })?.target, 'a.png', 'moved right with the words');
   assert.equal(titlePictureAt(numbered, pad, { x: 110, y: 80 }), null, 'where the number is: none');
 }
 
 // The first picture of a note's text (the phone's menu has no pointer): a picture line, not a PDF, not words.
-assert.equal(firstPicture('words\n![[a.pdf]]\n![[b.png|10x10]]\n![[c.png]]'), 'b.png');
+assert.deepEqual(firstPicture('words\n![[a.pdf]]\n![[b.png|10x10]]\n![[c.png]]'), { target: 'b.png' });
 assert.equal(firstPicture('![[a.pdf]]\nonly words'), null);
 assert.equal(firstPicture(''), null);

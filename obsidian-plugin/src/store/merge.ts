@@ -234,7 +234,7 @@ function placesIn(tree: Tree): Map<string, Place> {
 /** What a merge left out because it is in a door's file now: the ids, and the sides whose changes there were left out. */
 interface Left { ids: Set<string>; sides: Set<Side> }
 
-function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left): RawTopic {
+function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left, links: Record<Side, unknown>): RawTopic {
   const B = base ? flatten(base) : new Map<string, Flat>();
   const M = flatten(mine), T = flatten(theirs);
   wordsBack(B, M, T);
@@ -249,11 +249,15 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   for (const id of moved.keys()) left.ids.add(id);
   let known: Record<Side | 'base', Map<string, Place>> | null = null;
   const where = (side: Side | 'base', id: string): Place | undefined => (known ??= { base: placesIn(B), mine: placesIn(M), theirs: placesIn(T) })[side].get(id);
+  // (A line's id is there once, in its record, unless something else names it.)
+  const whole: Partial<Record<Side, string>> = {};
+  const named = (side: Side, id: string): boolean => { const all = (whole[side] ??= canon([side === 'mine' ? mine : theirs, links[side]])), one = JSON.stringify(id); return all.indexOf(one) !== all.lastIndexOf(one); };
   /** What is said about the lines of the .md [file] that Node [id] shows. */
   const lines = (id: string, title: string, file: string): KeepClashes => ({
     clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card && !ofOneSide(c))) clashes.push({ id: card, title: name || title, what }); },
     leftOut: (what, card, name, side, its = file) => { if (clashes.some((c) => c.id === card && c.what === what && c.side === side)) return; left.sides.add(side); clashes.push({ id: card, title: name || title, what, file: its, side }); },
     where,
+    named,
   });
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {
@@ -504,7 +508,7 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
         continue;
       }
       const sameRoot = base && base.rootTopic.id === mine.rootTopic.id;
-      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes, left);
+      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes, left, { mine: mine.relationships, theirs: theirs.relationships });
       continue;
     }
     const b = base?.[k], m = mine[k], t = theirs[k];

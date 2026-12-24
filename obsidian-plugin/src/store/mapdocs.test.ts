@@ -480,7 +480,7 @@ async function run(): Promise<void> {
     assert.deepEqual(all(phone.store), want, `${first} first, back on the phone`);
   }
   // The .md of the phone comes first, so this device makes records from its new lines alone; then its .forma, beside the one saved here.
-  const mdFirst = async (phoneDid: (s: MapStore) => void, thisDid: (s: MapStore) => void): Promise<World> => {
+  const mdFirst = async (phoneDid: (s: MapStore) => void, thisDid: (s: MapStore) => void, between?: (s: MapStore) => void): Promise<World> => {
     const w = await world();
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
@@ -496,6 +496,7 @@ async function run(): Promise<void> {
       w.disk.times.set(to, clock + 1);
       w.stores.changedOutside(to);
       await w.stores.settled();
+      if (between && p === 'Board.md') { w.store.edit(() => { between(w.store); return true; }); await w.stores.settled(); }
     }
     return w;
   };
@@ -507,6 +508,21 @@ async function run(): Promise<void> {
     // A card with another title and one above it, which has a tag of each device.
     w = await mdFirst((s) => { titled(s, 'Book').title = 'Owned'; lane(s, 'Lab').unshift({ id: 'n1', title: 'New 1' }); }, (s) => { titled(s, 'Book').labels = ['food', 'z']; });
     assert.ok(canon(titled(w.store, 'Owned').labels) === canon(['food', 'z']) || w.told.join().includes('Both changed'), w.told.join());
+  }
+  // Where it cannot be told which card a line is, or a card would be there twice, it is said and the other map is in a copy.
+  {
+    const copied = (w: World, what: string): void => { assert.ok(w.told.join().includes('Both changed'), `${what}: ${w.told.join()}`); assert.ok([...w.disk.data.keys()].some((p) => p.includes('conflict')), what); };
+    const add = (s: MapStore, lane: string, x: RawTopic): void => { titled(s, lane).children!.attached!.push(x); };
+    const out = (s: MapStore, title: string): RawTopic => { const t = titled(s, title); for (const x of every(root(s))) if (x.children?.attached?.includes(t)) x.children.attached = x.children.attached.filter((y) => y !== t); return t; };
+    // Deleted here and its line back with the phone's text: with nothing it had.
+    copied(await mdFirst((s) => { setStatus(titled(s, 'Book'), 'wip', '2026-12-24'); titled(s, 'Papers').labels = ['p']; }, (s) => { out(s, 'Book'); }), 'deleted and read again');
+    // A card of the phone's, given a tag, or an end of a connection, before its .forma came.
+    const milk = (s: MapStore): void => { add(s, 'Lab', { id: 'milk', title: 'Buy milk' }); titled(s, 'Papers').labels = ['p']; };
+    copied(await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, (s) => { titled(s, 'Buy milk').labels = ['shop']; }), 'a tag on a line just read');
+const tied = await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, (s) => { s.doc.sheets[0].relationships = [{ id: 'r', end1Id: titled(s, 'Buy milk').id, end2Id: 'a' }]; });
+    assert.deepEqual((tied.store.doc.sheets[0].relationships as { end1Id: string }[]).map((r) => r.end1Id), [titled(tied.store, 'Buy milk').id], 'a connection to a line just read');
+    // Dragged onto the map here, and its line back with the phone's text.
+    copied(await mdFirst((s) => { titled(s, 'Papers').labels = ['p']; titled(s, 'Outline').title = 'Plan'; }, (s) => { at(s, 'a').children = { attached: [out(s, 'Book')] }; }), 'dragged out and read again');
   }
   // Two cards that changed places outside Forma: each keeps its own time (each was taken for the other, reworded).
   {
@@ -1099,7 +1115,7 @@ async function twoDevices(from: number, to: number): Promise<void> {
     const other = new Disk();
     for (const [p, b] of w.disk.data) other.data.set(p, b);
     const phone = await start(other);
-    const names = new Map<string, Set<string>>(), gone = new Set<string>(), log: string[] = []; // each card's id: what it was ever called
+    const ties: string[] = [], names = new Map<string, Set<string>>(), gone = new Set<string>(), log: string[] = []; // each card's id: what it was ever called
     const cards = (s: MapStore): RawTopic[] => attached(at(s, 'board')).flatMap((l) => attached(l));
     for (const c of cards(w.store)) names.set(c.id, new Set([c.title!]));
     const tagged = new Map<string, string>(); // tag -> card
@@ -1108,16 +1124,20 @@ async function twoDevices(from: number, to: number): Promise<void> {
     let n = 0;
     const act = (s: MapStore, who: string, kinds: number): void => {
       const c = cards(s)[rnd(cards(s).length)], what = rnd(kinds);
+      if (!names.has(c.id)) names.set(c.id, new Set([c.title!])); // (read from the text alone)
       if (what <= 1) { const tag = `${who}tag${++n}`; s.edit(() => { c.labels = [...((c.labels as string[] | undefined) ?? []), tag]; return true; }); tagged.set(tag, c.id); log.push(`${who}: ${c.title} has ${tag}`); }
       else if (what === 2) { const to = `${who}new${++n}`; log.push(`${who}: ${c.title} is ${to}`); names.get(c.id)!.add(to); s.edit(() => { c.title = to; return true; }); }
       else if (what === 3) { const id = `${who}${++n}`, title = `${who}card${n}`, tag = `${who}tag${n}`, lane = at(s, lanes[rnd(2)]); names.set(id, new Set([title])); tagged.set(tag, id); s.edit(() => { attached(lane).splice(rnd(attached(lane).length + 1), 0, { id, title, labels: [tag] }); return true; }); log.push(`${who}: ${title} with ${tag} in ${lane.title}`); }
       else if (what === 4) { const to = lanes[rnd(2)]; if (attached(at(s, lanes.find((l) => attached(at(s, l)).includes(c))!)).length > 1) { move(s, c.title!, to); log.push(`${who}: ${c.title} to ${to}`); } }
       else if (what === 5) { s.edit(() => { setStatus(c, (['backlog', 'wip', 'done'] as const)[rnd(3)], '2026-12-24'); return true; }); log.push(`${who}: ${c.title} is ${statusOf(c)}`); }
-      else if (what === 6 && cards(s).length > 4) { gone.add(c.id); const l = attached(at(s, 'board')).find((x) => attached(x).includes(c))!; s.edit(() => { l.children!.attached = attached(l).filter((x) => x !== c); return true; }); log.push(`${who}: ${c.title} deleted`); }
+      else if (what === 7) { const id = `${who}${++n}`, title = `${who}card${n}`, lane = at(s, lanes[rnd(2)]); names.set(id, new Set([title])); s.edit(() => { attached(lane).splice(rnd(attached(lane).length + 1), 0, { id, title }); return true; }); log.push(`${who}: ${title} in ${lane.title}`); }
+      else if (what === 8 && cards(s).length > 4) { move(s, c.title!, 'a'); log.push(`${who}: ${c.title} onto the map`); }
+      else if (what === 9 && cards(s).length > 4) { const id = `${who}link${++n}`; s.edit(() => { const sheet = s.doc.sheets[0]; sheet.relationships = [...((sheet.relationships as object[] | undefined) ?? []), { id, end1Id: c.id, end2Id: 'b' }]; return true; }); ties.push(id); log.push(`${who}: ${c.title} tied to B`); }
+      else if (what === 6 && cards(s).length > 4) { gone.add(c.id); for (const [tag, id] of tagged) if (id === c.id && tag.startsWith(`${who}tag`)) tagged.delete(tag); const l = attached(at(s, 'board')).find((x) => attached(x).includes(c))!; s.edit(() => { l.children!.attached = attached(l).filter((x) => x !== c); return true; }); log.push(`${who}: ${c.title} deleted`); }
     };
-    for (let k = 1 + rnd(3); k > 0; k--) act(phone.store, 'p', 7);
+    for (let k = 1 + rnd(3); k > 0; k--) act(phone.store, 'p', 10);
     await phone.stores.settled();
-    for (let k = 1 + rnd(3); k > 0; k--) act(w.store, 'c', words ? 7 : 2);
+    for (let k = 1 + rnd(3); k > 0; k--) act(w.store, 'c', words ? 10 : 2);
     if (!words) await w.stores.settled();
     const saved = !words, first = rnd(2) ? 'Board.md' : 'Life.forma';
     log.push(`${first} first${saved ? '' : ', nothing saved'}`);
@@ -1132,6 +1152,8 @@ async function twoDevices(from: number, to: number): Promise<void> {
       w.disk.times.set(path, clock + (rnd(2) ? 1 : -1));
       w.stores.changedOutside(path);
       await w.stores.settled();
+      // (Between the two files this device goes on: a tag on what it shows.)
+      if (p === first && first === 'Board.md' && rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); }
     }
     clock += 60_000;
     await w.stores.settled();
@@ -1140,11 +1162,13 @@ async function twoDevices(from: number, to: number): Promise<void> {
     const copies = [...w.disk.data].filter(([p]) => p.includes('conflict')).map(([p, b]) => (p.endsWith('.forma') ? JSON.stringify(readMap(b).sheets) : dec.decode(b))).join('\n');
     if (copies === '') calm++;
     for (const [tag, id] of tagged) {
-      if (gone.has(id)) continue;
+      if (gone.has(id) && (copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))) continue;
       const on = now.filter((t) => ((t.labels as string[] | undefined) ?? []).includes(tag));
       if (on.length === 0) assert.ok(kept.includes(tag) || copies.includes(tag), `${tag} is lost, ${say}`);
-      else assert.ok(on.length === 1 && (names.get(id)!.has(on[0].title!) || copies !== ''), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
+      else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
     }
+    const map = JSON.stringify([w.store.doc.sheets[0].relationships ?? [], kept, copies]);
+    for (const id of ties) if (gone.size === 0) assert.ok(map.includes(id), `${id} is lost, ${say}`);
     const titles = now.map((t) => t.title!).filter((x) => /\d$/.test(x));
     if (copies === '') assert.deepEqual(titles.filter((x, i) => titles.indexOf(x) !== i), [], `twice, ${say}`);
     if (copies === '') assert.equal((at(w.store, 'board').formaTask as { manual?: string } | undefined)?.manual, undefined, `a status by hand, ${say}`);

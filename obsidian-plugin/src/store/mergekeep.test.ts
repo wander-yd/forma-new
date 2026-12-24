@@ -253,8 +253,16 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
 // A record that waits on both and was changed on both goes on waiting (without its place it could not be read any more).
 {
   const keep = (more: object): object => ({ v: 1, orphans: [{ n: -1, h: 'x', id: 'x', title: 'X', more }] });
-  const r = mergeKept('top', keep({}), keep({ labels: ['one'] }), keep({ width: 200 }), 'mine', { mine: true, theirs: true }, { clash: () => assert.fail(), leftOut: () => assert.fail(), where: () => undefined });
+  const r = mergeKept('top', keep({}), keep({ labels: ['one'] }), keep({ width: 200 }), 'mine', { mine: true, theirs: true, same: false }, { clash: () => assert.fail(), leftOut: () => assert.fail(), where: () => undefined, named: () => false });
   assert.deepEqual(r, keep({ labels: ['one'], width: 200 }));
+}
+
+// A summary of each over other cards of one lane: the brackets and their Nodes stay together, the other one's are in a copy.
+{
+  const keep = (id?: string): object => ({ v: 1, lines: [{ n: 0, h: 'x', id: 'lane', title: 'Lane', more: { formaColour: 1, ...(id ? { summaries: [{ id: `b${id}`, topicId: id }], children: { summary: [{ id, title: id }] } } : {}) } }] });
+  const said: string[] = [];
+  const r = mergeKept('top', keep(), keep('one'), keep('two'), 'mine', { mine: false, theirs: false, same: false }, { clash: (id) => said.push(id), leftOut: () => assert.fail(), where: () => undefined, named: () => false });
+  assert.deepEqual([r, said], [keep('one'), ['lane']]);
 }
 
 // The file cannot be written on one device (its text waits in the .forma): cards are still merged one by one.

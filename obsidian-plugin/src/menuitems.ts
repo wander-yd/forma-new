@@ -4,6 +4,7 @@
 // editor's bars have their own table, note/pm/format.ts.
 
 import type { Command, MenuEntry, MenuItem } from './viewhost';
+import type { PictureRef } from './attach/copyout';
 import { type ViewLook, LOOK_WORDS } from './board/branchview';
 
 const item = (title: string, icon: string, cmd: Command): MenuItem => ({ title, icon, cmd });
@@ -32,7 +33,7 @@ export const RECENTRE = item('Recentre', 'locate-fixed', { do: 'recentre' });
 /** On a page, which has no centre: Recentre goes to its title at the top left (docs/design/page-space.md). */
 export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recentre' });
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
-export const copyPictureItem = (target: string, from: string | null = null): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target, ...(from === null ? {} : { from }) });
+export const copyPictureItem = (picture: PictureRef, from: string | null = null): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', ...picture, ...(from === null ? {} : { from }) });
 export const lineLinkItem = (id: string, index: number): MenuItem => item('Copy link to line', 'link', { do: 'copy-line-link', id, index });
 
 /** A named frame round neighbouring Nodes (docs/design/boundary-summary.md); Rename and Remove are for a selected one. */

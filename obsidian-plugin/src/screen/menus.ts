@@ -8,7 +8,9 @@ import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { BOUNDARY, COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
 import { blankMenu, boundaryMenu, cardMenu, frameMenu, moreMenu, topicMenu } from '../mapview/menus';
-import { firstPicture, titlePictureAt } from '../attach/copyout';
+import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
+import { pictureBoxOf } from '../attach/draw';
+import { cropFromData } from '../attach/crop';
 import type { MenuItem } from '../core/platform';
 import { isMasterMap } from '../sprint/master';
 import { isPage } from '../page';
@@ -188,7 +190,7 @@ export class ScreenMenus {
    * the layout put it), or one drawn in a note box (the page says which). Null on
    * words, on a picture the vault does not have and on a box with no pictures.
    */
-  private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): string | null {
+  private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): PictureRef | null {
     const inTitle = box.pictures?.length ? titlePictureAt(box, font(box.depth), this.s.viewport.toWorld(p)) : null;
     if (inTitle !== null || !box.noteLines) return inTitle;
     // (A note's page lets pointers through, so its pictures are found by where they are drawn. Only this note's own
@@ -196,8 +198,9 @@ export class ScreenMenus {
     const group = this.s.contentEl.querySelector(`g[data-id="${CSS.escape(box.id)}"]`);
     const imgs = Array.from(group?.querySelectorAll<HTMLImageElement>('img.fn-img') ?? []);
     for (const img of imgs.reverse()) {
-      const r = img.getBoundingClientRect();
-      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return img.dataset.embed || null;
+      const drawn = pictureBoxOf(img), r = drawn.getBoundingClientRect(), target = img.dataset.embed;
+      const crop = cropFromData(drawn.dataset.crop);
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return target ? { target, ...(crop ? { crop } : {}) } : null;
     }
     return null;
   }
@@ -205,8 +208,9 @@ export class ScreenMenus {
   /** Copy picture for the phone's ⋮ menu, which has no pointer to say which: the first picture of the Node or note, if it has one. */
   private firstPictureItem(t: RawTopic): MenuEntry | null {
     const box = this.s.boxes.find((b) => b.id === t.id);
-    const target = box?.pictures?.[0]?.target ?? (box?.noteLines ? firstPicture(box.noteText ?? '') : null);
-    return target ? copyPictureItem(target, this.s.noteFiles.drawnFile(t.id)) : null;
+    const first = box?.pictures?.[0];
+    const picture = first ? { target: first.target, ...(first.crop ? { crop: first.crop } : {}) } : box?.noteLines ? firstPicture(box.noteText ?? '') : null;
+    return picture ? copyPictureItem(picture, this.s.noteFiles.drawnFile(t.id)) : null;
   }
 
   /** The block of the note drawn as [b] at map height [y]: the last one that starts above it; null when the note is not measured. */

@@ -105,11 +105,11 @@ assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
 const onA = topicMenu(root, boxes, ['a'], box('a'));
 // A picture inside a Node or a note box: Copy picture, right after Copy, for the picture under the pointer only.
 {
-  const withPic = topicMenu(root, boxes, ['a'], box('a'), null, false, null, null, copyPictureItem('x.png'));
+  const withPic = topicMenu(root, boxes, ['a'], box('a'), null, false, null, null, copyPictureItem({ target: 'x.png' }));
   assert.deepEqual(shape(withPic).slice(0, 4), ['Copy picture', '-', 'Add link…', 'Copy link'], 'it is about what is under the pointer: first');
   assert.deepEqual(item(withPic, 'Copy picture'), { do: 'copy-picture', target: 'x.png' });
   assert.ok(!shape(topicMenu(root, boxes, ['a'], box('a'))).includes('Copy picture'), 'no picture under the pointer: no item');
-  assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
+  assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem({ target: 'x.png' }))).includes('Copy picture'), 'the phone\'s menu has it too');
 }
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
 assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt']], 'Boundary', 'Summary', '-', WHEN, 'Reference', '-',
