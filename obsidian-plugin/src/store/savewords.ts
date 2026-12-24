@@ -26,8 +26,8 @@ const someTitles = (named: string[]): string =>
 
 /**
  * The end of a merge message: which Nodes both sides changed, which side was kept there, where the other one is; and
- * which changes were left out because their Nodes are in a door's file now (X3), and where that side is kept; which .md
- * files are not shown any more.
+ * which changes were left out because their Nodes are in a door's file now (X3), or were taken out of an .md, and where
+ * that side is kept; which .md files are not shown any more.
  */
 export function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
   let out = '';
@@ -51,6 +51,9 @@ export function clashNote(clashes: Clash[], copies: Copies, later: Side): string
   for (const c of clashes) {
     if (c.what === 'shown' && copies[c.side!]) {
       out += ` ${nameOf(c.file!)} is shown another way on the two, so what was changed on ${c.title ? `"${c.title}"` : 'it'} ${c.side === 'mine' ? 'here' : 'in the other version'} is not merged in; that version is in ${nameOf(copies[c.side!]!)}.`;
+    }
+    if (c.what === 'taken' && copies[c.side!]) {
+      out += ` ${c.title ? `"${c.title}"` : 'A card'} was moved out of ${nameOf(c.file!)} on one of the devices, so what was changed on it ${c.side === 'mine' ? 'here' : 'in the other version'} is not merged in; that version is in ${nameOf(copies[c.side!]!)}.`;
     }
     if (c.what !== 'unfiled') continue;
     const copy = copies[c.side!];

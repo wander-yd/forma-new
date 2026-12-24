@@ -303,7 +303,7 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
 - 不画 callout、数学、dataview；不在空间里跑别的插件。
-- 不自动合并 `.md` 的 Syncthing 冲突副本。
+- 不自动合并 `.md` 的 Syncthing 冲突副本。（两台设备改同一个 `.md` 里**不同的卡片**，它们的时间、标签、状态 2026-12-24 起按卡片合并：[file-sync.md](file-sync.md) §7。）
 - 不做一个 Node 在几处同步的镜像（[map-levels.md](map-levels.md) 选了门，没选镜像）。
 
 ## 11. 还没确认

@@ -450,6 +450,35 @@ async function run(): Promise<void> {
     assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), [], 'nothing clashed');
     assert.equal(plain((await reopened(w)).store), plain(w.store));
   }
+  // Each device gave another card of the same .md a time, a tag or a status, and one added a card (review 2026-12-24, 1): all
+  // of it is in the map, with no copy, whether the .forma or the .md comes first, and once the first device has it back too.
+  // (When this one has saved its .forma already, Syncthing puts the other's beside it as a conflict copy.)
+  for (const first of ['Life.forma', 'Board.md']) {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Papers').markers = [{ markerId: 'priority-1' }]; return true; }); // (both have a saved map)
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    phone.store.edit(() => { titled(phone.store, 'Papers').labels = ['food']; attached(at(phone.store, 'board')).unshift({ id: 'new', title: 'From the phone', formaDate: { in: '2027' } }); return true; });
+    await phone.stores.settled();
+    w.store.edit(() => { titled(w.store, 'Book').formaDate = { in: '2026-12' }; return true; });
+    for (const p of [first, first === 'Board.md' ? 'Life.forma' : 'Board.md']) {
+      const to = p !== first && p === 'Life.forma' ? 'Life.sync-conflict-20261224-131300-ABCDEFG.forma' : p;
+      w.disk.data.set(to, other.data.get(p)!);
+      w.disk.times.set(to, clock + 1);
+      w.stores.changedOutside(to);
+      await w.stores.settled();
+    }
+    const all = (s: MapStore): unknown => [titled(s, 'Book').formaDate, titled(s, 'Papers').labels, titled(s, 'Papers').markers, titled(s, 'From the phone').formaDate];
+    const want = [{ in: '2026-12' }, ['food'], [{ markerId: 'priority-1' }], { in: '2027' }];
+    assert.deepEqual(all(w.store), want, `${first} first`);
+    assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), [], `${first} first: nothing clashed`);
+    assert.ok(!w.told.join().includes('Both changed'), w.told.join());
+    assert.deepEqual(all((await reopened(w)).store), want);
+    for (const p of ['Life.forma', 'Board.md']) { phone.disk.data.set(p, w.disk.data.get(p)!); phone.stores.changedOutside(p); await phone.stores.settled(); }
+    assert.deepEqual(all(phone.store), want, `${first} first, back on the phone`);
+  }
   // Only the .forma was changed elsewhere: the texts stay unfolded, also a word not written yet.
   {
     const w = await world();
