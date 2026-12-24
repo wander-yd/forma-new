@@ -222,8 +222,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (one && !file && box.panel && box.floating && displayOf(t!).open && canSplitBoard(root, box.id)) {
     into.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
-  if (!file) into.push(...noteConversions(root, box.id));
-  else if (docOf(t)!.view !== 'note') into.push(...fileForms(root, t));
+  if (!t || docOf(t) === null) into.push(...noteConversions(root, box.id));
+  else if (one && docOf(t)!.view !== 'note') into.push(...fileForms(root, t));
   if (one && canMakeDoc(root, box.id)) into.push(makeFileItem(box.id));
   // Add view: another look at this branch, beside it. A board in place has one too: the branch then shows twice.
   const views: MenuEntry[] = one ? viewItems(root, box.id) : [];

@@ -17,6 +17,7 @@ import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { splitLineId } from '../note/syntax/lineid';
 import { markNumbered } from '../note/numbers';
+import { wholeTitles } from '../note/keep';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, type Style, srcOf } from '../note/source';
 import { docText, docTopics, expandDoc, foldDoc, newDocText, readsAsNodes, relinkDocs, under, wordsOf } from './fold';
@@ -231,13 +232,16 @@ export function showAs(sheet: RawSheet, t: RawTopic, view: 'note' | 'branch' | '
     t[NOTE_FLAG] = true;
     expandDoc(sheet, t, text, rev);
   } else {
+    const whole = wholeTitles(t); // (asked while its text is here)
     const { text } = foldDoc(sheet, t);
     delete t[NOTE_FLAG];
     delete t[SRC_KEY];
     if (ref.title !== undefined) t.title = ref.title;
     setDoc(t, { view, title: undefined });
     setDisplay(t, { split: false, ...(view === 'board' ? { open: true } : {}) });
-    expandDoc(sheet, t, text, rev);
+    expandDoc(sheet, t, text, rev, undefined, whole);
+    // A title of several lines is one Node again: the file, which would say something else, is written anew.
+    if (whole.length > 0) { const o = openOf(t)!; delete o.raw; delete o.plain; delete o.odd; }
     markNumbered([t]);
   }
   showInner(sheet, t, inside);

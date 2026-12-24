@@ -5,6 +5,7 @@ import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
 import { docOf, wordsHere } from '../dockey';
+import { fileWith } from '../store/fold';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
@@ -100,9 +101,8 @@ export class PasteTool {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      // (Into a selected note box: for the file it shows, which can come, go or move while they are saved.)
-      const target = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? id : null;
-      const fileNow = (): string | null => (target === null ? null : docOf(findTopic(h.view.doc!.sheets[0].rootTopic, target))?.file ?? null);
+      // (Into a note box, or under a Node: for the .md their words are in, which can come, go or move while they are saved.)
+      const fileNow = (): string | null => (id === null ? null : fileWith(h.view.doc!.sheets[0].rootTopic, id));
       const from = fileNow();
       let lines = await h.pastePictures(pictureFiles(read.pictures), from ?? undefined);
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }

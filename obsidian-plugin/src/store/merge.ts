@@ -220,17 +220,18 @@ const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): st
  * the base ("Move to its own file", or a door made to a file that exists: the Node's branches go there), and gone from
  * that side. Each with the door's file and the side that took it. A door both versions already had takes nothing: its
  * children are its own (LV2). The same for the Nodes under one that was turned into an .md (EM4): the ones it had in the
- * base, or that are kept for the lines of the file.
+ * base, or that are kept for the lines of the file ([doc]: the Node that shows it).
  */
-function movedOut(B: Tree, M: Tree, T: Tree): Map<string, { file: string; by: Side }> {
-  const out = new Map<string, { file: string; by: Side }>();
+interface Moved { file: string; by: Side; doc?: string }
+function movedOut(B: Tree, M: Tree, T: Tree): Map<string, Moved> {
+  const out = new Map<string, Moved>();
   const doorIn = (f: Flat | undefined, id: string) => (f ? doorOf({ ...f.fields, id } as RawTopic) : null);
   for (const [by, S] of [['mine', M], ['theirs', T]] as const) {
     for (const [id, f] of S) {
       const doc = docIn(f);
       if (doc && doc.view !== 'note' && !docIn(B.get(id))) {
         const lines = keptRecords(f.fields as unknown as RawTopic).map((r) => String(r.id));
-        for (const x of [...subtree(B, id), ...lines]) if (x !== id && !S.has(x)) out.set(x, { file: doc.file, by });
+        for (const x of [...subtree(B, id), ...lines]) if (x !== id && !S.has(x)) out.set(x, { file: doc.file, by, doc: id });
         continue;
       }
       const door = doorIn(f, id);
@@ -262,6 +263,23 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     const f = (side === 'mine' ? M : T).get(id);
     clashes.push({ id, title: String(f?.fields.title ?? ''), what: 'moved', file, side });
   };
+
+  // The same for what no Node there says: one deleted, or the order of its children changed, on the side that has the words in the map.
+  const said = new Set<string>();
+  for (const [id, { file, by, doc }] of moved) {
+    const p = B.get(id)?.parent;
+    if (doc === undefined || p === undefined || p === null || said.has(p)) continue;
+    const side: Side = by === 'mine' ? 'theirs' : 'mine', S = side === 'mine' ? M : T;
+    if (!S.has(p)) continue;
+    const was = B.get(p)!.kids, now = S.get(p)!.kids;
+    const same = Object.keys(was).every((list) => {
+      const here = (now[list] ?? []).filter((x) => was[list].includes(x));
+      return was[list].every((x) => S.has(x)) && canon(here) === canon(was[list].filter((x) => here.includes(x)));
+    });
+    if (same) continue;
+    said.add(p);
+    leaveOut(p, side, file);
+  }
 
   // Which Nodes stay: one deleted on one side stays when the other side changed it or anything under it. One taken to a
   // door's file never stays (its change on the other side is left out).

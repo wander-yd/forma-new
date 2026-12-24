@@ -135,6 +135,23 @@ const all = (t: RawTopic): unknown => {
   assert.deepEqual([n().title, docOf(n())], ['My plan', { file: 'Plan.md', view: 'board', seen: docOf(n())!.seen }]);
 }
 
+// A title of several lines is one Node again after the note box; the file has its first line only, as before.
+{
+  const s = sheetOf(node('x'), { id: 'n', title: 'Plan', formaDoc: { file: 'Plan.md', view: 'branch' }, position: { x: 3, y: 4 } });
+  const n = (): RawTopic => at(s, 'n');
+  expandDoc(s, n(), '- a\n- b\n', 1);
+  attached(n())[0].title = 'one\n- two\nthree';
+  assert.equal(docText(n()), '- one\n- b\n');
+  assert.ok(showAs(s, n(), 'note'));
+  assert.equal(noteText(n()), '- one\n\t- two\n\tthree\n- b');
+  for (const typed of [false, true]) {
+    if (typed) { assert.ok(showAs(s, n(), 'note')); setNoteText(n(), noteText(n()).replace('- b', '- c')); }
+    assert.ok(showAs(s, n(), 'branch'));
+    assert.deepEqual(attached(n()).map((x) => [x.title, noteOf(x), attached(x).length]), [['one\n- two\nthree', '', 0], [typed ? 'c' : 'b', '', 0]]);
+    assert.equal(docText(n()), typed ? '- one\n- c\n' : '- one\n- b\n');
+  }
+}
+
 // A note that Markdown would read as Nodes stays in the map, also when the Node could hold it in the file later on.
 {
   const box: RawTopic = { id: 'n', title: 'Plan' };

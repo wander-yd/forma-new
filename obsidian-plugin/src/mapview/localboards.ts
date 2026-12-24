@@ -48,6 +48,7 @@ import type { DoorWrites } from '../doorwrite';
 import { behindDoor, boardScope, holdsDoor, homeBehind, rollsThroughDoor } from '../board/doorboard';
 import { fileLabel } from '../door';
 import { docOf } from '../dockey';
+import { fileWith, titleFile } from '../store/fold';
 import { showAs } from '../store/makedoc';
 
 export type { LaneStyle };
@@ -1807,6 +1808,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
       self: 'id' in place ? place.id : undefined,
       lands: this.landsIn('parent' in place ? place.parent : 'row' in place ? (place.row === DIRECT ? this.sourceOf(place.frame) : place.row) : null),
+      file: 'id' in place ? titleFile(root, place.id) : fileWith(root, 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row),
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;

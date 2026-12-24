@@ -7,12 +7,12 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { giveSpans, takeSpans } from '../spans';
 import { attached } from '../xmind';
-import { newId } from '../edit';
+import { newId, parentOf } from '../edit';
 import { NOTE_FLAG, noteOf, noteText, setNote, setNoteText } from '../note/model';
 import { leadEnd, textToTree } from '../note/parse';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, srcOf } from '../note/source';
 import { branchLines, lead, plainTitle } from '../note/write';
-import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept } from '../note/keep';
+import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept, type wholeTitles } from '../note/keep';
 import { boxOf, readBoxes } from '../note/checkbox';
 import { markNumbered } from '../note/numbers';
 import { displayOf } from '../board/display';
@@ -144,6 +144,12 @@ export function fileWith(root: RawTopic, id: string): string | null {
   return visit(root, null) ?? null;
 }
 
+/** The .md that holds the title of Node [id]: the one it is unfolded from, not the one it shows itself; null for the .forma. */
+export function titleFile(root: RawTopic, id: string): string | null {
+  const at = parentOf(root, id);
+  return at && fileWith(root, at.parent.id);
+}
+
 /** The title of every topic, by its id. */
 export function titlesOf(sheets: readonly RawSheet[]): Map<string, string> {
   const out = new Map<string, string>();
@@ -167,22 +173,24 @@ export function placesOf(sheets: readonly RawSheet[]): Map<string, string> {
 // ------------------------------------------------------------------ unfold
 
 /** How a text is read as Nodes: [split], every line a card (a board split by line); [lead], the lines before the first heading or list item are the note of the Node that shows it. */
-interface Reading { split: boolean; lead: boolean }
+interface Reading { split: boolean; lead: boolean; whole?: Whole }
+/** The titles of several lines that the text is known to have, by the line they start on (note/keep.ts wholeTitles). */
+type Whole = ReturnType<typeof wholeTitles>;
 
 /** The Nodes a text gives, all of them right under the Node that shows it (its title is no line of the text), and that Node's own note. */
 function readNodes(text: string, how: Reading): { lead: string; parts: RawTopic[] } {
   const end = how.lead ? leadEnd(text) : 0;
-  if (end === 0) return { lead: '', parts: partsOf(text, how.split) };
+  if (end === 0) return { lead: '', parts: partsOf(text, how.split, how.whole) };
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   // (Its lines stay as blank ones, so that every line keeps its number.)
-  const parts = partsOf(lines.map((l, i) => (i < end ? '' : l)).join('\n'), how.split);
+  const parts = partsOf(lines.map((l, i) => (i < end ? '' : l)).join('\n'), how.split, how.whole);
   const first = parts[0] && srcOf(parts[0]);
   if (first) delete first.gap;
   return { lead: lines.slice(0, end).join('\n').replace(/\s+$/, ''), parts };
 }
 
-function partsOf(body: string, split: boolean): RawTopic[] {
-  const parts = textToTree(body, true, split);
+function partsOf(body: string, split: boolean, whole: Whole = []): RawTopic[] {
+  const parts = textToTree(body, true, split, split ? [] : whole);
   const plain = (t: RawTopic): void => {
     const s = srcOf(t);
     if (s) t.title = s.title = plainTitle(t.title ?? '', s.head);
@@ -303,7 +311,7 @@ function misread(kids: RawTopic[], out: Lines, own: string, even: ReadonlySet<st
  * text, a Node or board as Nodes under it, each with the id, status and the rest that was kept for its line. Nodes that
  * were put under it while the text was not there stay, below the text's. [day]: when a box not known yet was ticked (left out: today).
  */
-export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: number, day?: string): void {
+export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: number, day?: string, whole?: Whole): void {
   const view = docOf(t)!.view;
   const { head, body, tail, eol } = splitDoc(text);
   let silent: string[] | null = [], beside = false; // [beside]: its own note was in the .forma
@@ -316,7 +324,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     const extra = attached(t);
     // (A note that the .forma has stays there while the text cannot hold it; one that it can is written below the file's.)
     const split = splits(t), old = ownNote(t);
-    const { lead, parts } = readNodes(body, { split, lead: !split && (old === '' || leads(old)) });
+    const { lead, parts } = readNodes(body, { split, lead: !split && (old === '' || leads(old)), whole });
     beside = old !== '';
     const added = old !== '' && !split && leads(old);
     if (lead !== '') setNote(t, old === '' ? lead : `${lead}\n\n${old}`);

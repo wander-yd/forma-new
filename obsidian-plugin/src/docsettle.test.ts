@@ -226,6 +226,16 @@ const under = (s: RawSheet, id: string): RawTopic[] => at(s, id).children!.attac
   settle(s, drag);
   assert.deepEqual([docOf(q), q.title], [null, `![[b.png]] ![[Plans/a.png]] [[${OWN}#^${MAP_ID}]]`]);
 }
+// A note box that was a Node with a name of its own, brought back or dragged into a branch: the name comes along, as its first line.
+for (const into of [false, true]) {
+  const s = sheet(box('q', 'Pic', 300, 300));
+  showDoc(s, at(s, 'q'), 'Notes/Pic.md', 'note', '![[b.png]]\n');
+  (at(s, 'q').formaDoc as { title?: string }).title = 'Mine ![[a.png]]';
+  const back = copy(s), q = at(back, 'q');
+  if (into) { back.rootTopic.children!.detached = []; delete q.formaNote; at(back, 'a').children = { attached: [q] }; } else { delete q.formaDoc; delete q.formaDocOpen; }
+  settle(s, back);
+  assert.deepEqual([docOf(q), noteText(q)], [null, 'Mine ![[Plans/a.png]]\n![[b.png]]']);
+}
 // How it is shown is written down beside the file, also while the file is not here.
 for (const here of [true, false]) {
   const s = tree(), board = copy(s);

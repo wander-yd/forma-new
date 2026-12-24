@@ -3,7 +3,7 @@ import type { ViewHost } from './viewhost';
 import { type Clip, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
-import { deleteTopics, parentOf } from './edit';
+import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
@@ -15,7 +15,7 @@ import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
 import { docOf } from './dockey';
 import { wordsOfCopies } from './docsettle';
-import { fileWith } from './store/fold';
+import { fileWith, titleFile } from './store/fold';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
 import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
@@ -156,7 +156,7 @@ export class ViewClipboard {
   /** The .md files that have the words of the Nodes [ids] (their titles: one that shows a file has its own in the file it is in, or the map). */
   private filesOf(ids: readonly string[]): Record<string, string> {
     const root = this.host.doc!.sheets[0].rootTopic, out: Record<string, string> = {};
-    for (const id of ids) { const up = parentOf(root, id), file = up && fileWith(root, up.parent.id); if (file) out[id] = file; }
+    for (const id of ids) { const file = titleFile(root, id); if (file) out[id] = file; }
     return out;
   }
 
@@ -178,7 +178,7 @@ export class ViewClipboard {
   private pictureOf({ topics, files = {} }: Clip): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return quiet(this.pictureFile(pic.target, docOf(topics[0])?.file ?? files[topics[0].id] ?? this.filePath()).then(async (file) => {
+    return quiet(this.pictureFile(pic.target, (docOf(topics[0])?.view === 'note' ? docOf(topics[0])!.file : files[topics[0].id]) ?? this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;

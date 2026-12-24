@@ -11,6 +11,7 @@
 // Only calculates.
 
 import { type RawSheet, type RawTopic, detachedOf, findTopic } from './xmind';
+import { clone } from './core/ids';
 import { DOC_KEY, OPEN_KEY, docOf, openOf, setDoc } from './dockey';
 import { centreFor, customWidthOf, type MeasureNote } from './layout';
 import { positionOf } from './floating';
@@ -27,6 +28,18 @@ import { treeView } from './store/makedoc';
 export function letGoOfDoc(t: RawTopic): void {
   delete t[DOC_KEY];
   delete t[OPEN_KEY];
+}
+
+/**
+ * [t], which showed its .md [file] as a note box ([was]) and does so no more, gets back what the Node was called when it
+ * became one: as its first line. The name is the map's, so it is written as if it were in the file, for [comeHome] to bring back.
+ */
+function nameBack(t: RawTopic, was: RawTopic, own: string | null, rules: LinkRules | undefined): void {
+  const { file, title, view } = docOf(was)!;
+  if (view !== 'note' || title === undefined || title.trim() === '') return;
+  if (!openOf(was)) { t.title = title; return; }
+  const name = own !== null && rules ? moveLinks(title, own, file, own, rules) : title;
+  setNoteText(t, noteText(t).trim() === '' ? name : `${name}\n${noteText(t)}`);
 }
 
 /** The words of [t] and of the Nodes under it that [was] did not have, once in the .md [file], are written for the map [own] now ([homed]: the ids of those). */
@@ -178,7 +191,7 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     const now = openOf(t) && !still.has(t.id) ? findTopic(after.rootTopic, t.id) : null;
     if (!now) continue;
     left.push(docOf(t)!.file);
-    if (docOf(t)!.view === 'note') home(now, docOf(t)!.file); // (Nodes that were in one: settleWords)
+    if (docOf(t)!.view === 'note') { nameBack(now, t, own, rules); home(now, docOf(t)!.file); } // (Nodes that were in one: settleWords)
   }
   const shown = new Map<string, RawTopic>();
   for (const t of docs) {
@@ -206,7 +219,9 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     }
     const words = openOf(t);
     if (!isNoteBox(t, floating.has(t))) {
+      const was = clone(t);
       letGoOfDoc(t);
+      nameBack(t, was, own, rules);
       if (words) home(t, file);
       left.push(file);
       continue;

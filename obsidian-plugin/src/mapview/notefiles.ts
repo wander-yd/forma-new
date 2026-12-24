@@ -98,10 +98,10 @@ export class NoteFilesFlow {
     return doc ? fileWith(doc.sheets[0].rootTopic, id!) : null;
   }
 
-  /** Says it when Nodes under [ids] show files of their own, whose words cannot become text of a note box; returns whether. */
-  holdsFiles(ids: readonly string[]): boolean {
-    const files = ids.flatMap((id) => { const t = this.topic(id); return t ? docTopics([{ id: '', rootTopic: t } as never]).filter((x) => x !== t).map((x) => docOf(x)!.file) : []; });
-    if (files.length > 0) this.d.notice(`Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} shown in it. Bring ${files.length === 1 ? 'it' : 'them'} back into this map first`);
+  /** Says it when Nodes under [ids] (and those themselves, but not [id]) show files of their own, whose words cannot become text of a note box; returns whether. */
+  holdsFiles(ids: readonly string[], id: string): boolean {
+    const files = [...new Set(ids)].flatMap((i) => { const t = this.topic(i); return t ? docTopics([{ id: '', rootTopic: t } as never]).filter((x) => x.id !== id).map((x) => docOf(x)!.file) : []; });
+    if (files.length > 0) this.d.notice(`Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} shown there. Bring ${files.length === 1 ? 'it' : 'them'} back into this map first`);
     return files.length > 0;
   }
 
@@ -164,7 +164,8 @@ export class NoteFilesFlow {
     const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
     // Only now do the words leave this map; changed meanwhile (typed, another tab): nothing is done.
     const ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
-      const now = plan();
+      let now: ReturnType<typeof plan> = null;
+      try { now = plan(); } catch { /* it cannot be written any more: the file made for it is not needed */ }
       if (now?.body !== body) return null;
       now.take();
       return id;

@@ -216,6 +216,8 @@ assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'mak
   r.children!.detached = (r.children!.detached as RawTopic[]).filter((x) => x !== f);
   r.children!.attached!.push(f);
   assert.deepEqual(into(desk(at({ floating: undefined }))), ['Turn into Kanban', 'Turn into Gantt']);
+  const two = at({ floating: undefined });
+  assert.ok(!JSON.stringify(shape(topicMenu(r, [...boxes, two], ['f', 'a'], two))).includes('Back to note'), 'nor with another Node selected too');
   assert.deepEqual(shape(cardMenu(r, ['f'])).slice(0, 4), ['Open in Obsidian', 'Bring back into this map', '-', 'Copy link']);
   assert.deepEqual(shape(cardMenu(r, ['f'], null, false)).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);
   assert.deepEqual(shape(ganttRowMenu(r, ['f'])).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);

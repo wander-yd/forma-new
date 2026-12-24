@@ -55,6 +55,11 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
     (s: RawSheet): void => { const [c] = at(s, 'l1').children!.attached!.splice(0, 1); attached(s.rootTopic).push(c); },
     (s: RawSheet): void => { at(s, 'b').branch = 'folded'; },
     (s: RawSheet): void => { attached(at(s, 'l1')).push(node('new')); },
+    // (Only gone, or in another order: no Node there says so.)
+    (s: RawSheet): void => { at(s, 'l1').children!.attached!.pop(); },
+    (s: RawSheet): void => { at(s, 'b').children!.attached!.shift(); },
+    (s: RawSheet): void => { at(s, 'l1').children!.attached!.reverse(); },
+    (s: RawSheet): void => { at(s, 'b').children!.attached!.reverse(); },
   ]) {
     r = merge(B, F.sheet, edit(B, f));
     assert.deepEqual([ids(r.s), noteOf(at(r.s, 'b')), at(r.s, 'b').branch], [['root', 'b', 'o'], '', undefined], String(f));

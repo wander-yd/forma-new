@@ -53,8 +53,12 @@ export class ScreenCommands {
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.s.host.doc) break;
-        if (a.key === 'note' && this.s.noteFiles.holdsFiles([...new Set([c.id, ...this.s.host.selectedIds])])) break;
-        if (docOf(findTopic(this.s.host.doc.sheets[0].rootTopic, c.id))) { this.showFile(c.id, a.key === 'note' ? 'note' : 'branch'); break; }
+        if (a.key === 'note' && this.s.noteFiles.holdsFiles(this.s.host.selectedIds.includes(c.id) ? this.s.host.selectedIds : [c.id], c.id)) break;
+        if (docOf(findTopic(this.s.host.doc.sheets[0].rootTopic, c.id))) {
+          // (The other two make something else of the words than the file says.)
+          if (a.key === 'note' || a.key === 'map') this.showFile(c.id, a.key === 'note' ? 'note' : 'branch');
+          break;
+        }
         // A note that is only a picture turned into one node is a picture Node, drawn where it was (a plain Node would show the raw ![[…]] line).
         if (a.key === 'topic' && this.s.notePictures.takeOut(c.id)) break;
         // A board folded back into a note keeps its top-left corner, as the note did when it became the board (6b).
@@ -82,7 +86,7 @@ export class ScreenCommands {
     const corner = { x: box.x, y: box.y };
     const done = this.s.host.change(() => {
       const sheet = this.s.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, id);
-      if (!t || !showAs(sheet, t, view)) return null;
+      if (!t || (view === 'note' && !detachedOf(sheet.rootTopic).includes(t)) || !showAs(sheet, t, view)) return null; // (a Node in a tree is no note box)
       if (view === 'note') t.position = corner; // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
       else this.s.keepCorner(sheet, id, corner);
       return id;
