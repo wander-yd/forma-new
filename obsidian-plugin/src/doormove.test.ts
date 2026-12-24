@@ -6,6 +6,7 @@ import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, canBeDoor, doorOf } from './door';
+import { boundariesOf } from './spans';
 import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
 import { KANBAN_KEY } from './board/display';
 import { newForma, newFormaPage, readMap, writeMap } from './forma';
@@ -644,3 +645,68 @@ void (async () => {
   assert.ok(h.last().includes('could not be saved'), h.last());
   console.log('ok - edge cases of moving to a file');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
+{
+  // A free frame on the file's page: its trees are branches here, with a boundary of that name round them; it floats here
+  // itself only when a note is in it too, or when nothing was.
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  takeBranches(sheet, 'ra');
+  ra[DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const tree = (id: string, x: number, y: number): RawTopic => ({ id, title: id, position: { x, y }, children: { attached: [{ id: `${id}1`, title: 'x' }] } });
+  const frame = (id: string, x: number, y: number, h: number): RawTopic => ({ id, title: id, position: { x, y }, formaFrame: { width: 300, height: h } });
+  const file = { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached: [
+    tree('a', 100, 100), tree('b', 100, 200), tree('c', 100, 400), tree('d', 900, 500), { id: 'n', title: 'note', formaNote: true, position: { x: 100, y: 450 } },
+    frame('Phase 1', 50, 50, 200), frame('Phase 2', 50, 350, 200), frame('Empty', 2000, 50, 200),
+  ] } } } as unknown as RawSheet;
+  assert.equal(bringIn(sheet, 'ra', file), true);
+  assert.deepEqual(attached(ra).map((t) => t.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids]), [['Phase 1', ['a', 'b']], ['Phase 2', ['c']]]);
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => t.id).filter((id) => id !== 'note'), ['n', 'Phase 2', 'Empty']);
+}
+{
+  // Who is in it goes by how far a tree reaches, as on the map: a Node with a long branch out of the frame is not in it.
+  const sheet = academic();
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const chain = (n: number): RawTopic[] => (n === 0 ? [] : [{ id: `l${n}`, title: 'a long branch that goes on', children: { attached: chain(n - 1) } }]);
+  const file = { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'long', title: 'long', position: { x: 200, y: 100 }, children: { attached: chain(5) } }, { id: 'short', title: 'short', position: { x: 200, y: 200 } },
+    { id: 'F', title: 'F', position: { x: 50, y: 50 }, formaFrame: { width: 300, height: 200 } },
+  ] } } } as unknown as RawSheet;
+  bringIn(sheet, 'ra', file);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => b.ids), [['short']]);
+}
+{
+  // A picture (placed by its corner) in it with a tree: the frame floats here. Two round the same trees: both names stay.
+  const back = (...detached: unknown[]): RawTopic => {
+    const sheet = academic();
+    takeBranches(sheet, 'ra');
+    findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+    bringIn(sheet, 'ra', { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached } } } as unknown as RawSheet);
+    return sheet.rootTopic;
+  };
+  const frame = (title: string, x: number, y: number, width: number, height: number): unknown => ({ id: `F${width}`, title, position: { x, y }, formaFrame: { width, height } });
+  const tree = (id: string, x: number, y: number): unknown => ({ id, title: id, position: { x, y } });
+  assert.deepEqual(boundariesOf(back(frame('Small', 80, 80, 110, 80), { id: 'fold', title: 'fold', branch: 'folded', position: { x: 130, y: 120 }, children: { attached: [{ id: 'k1', title: 'a long name under it' }, { id: 'k2', title: 'and another' }] } })).map((b) => b.ids), [['fold']]);
+  const a = back(frame('Trip', 84, 170, 340, 320), { id: 'pic', title: '![[pic.png|300x169]]', formaFile: {}, position: { x: 100, y: 200 } }, tree('Train', 150, 430));
+  assert.deepEqual(detachedOf(a).map((t) => t.id).filter((id) => id !== 'note'), ['F340', 'pic']);
+  const names = (inner: string, outer = 'Trip'): unknown => boundariesOf(back(frame(inner, 80, 80, 200, 200), frame(outer, 50, 50, 400, 400), tree('Train', 180, 120), tree('Bus', 180, 200))).map((b) => [b.entry.title, b.ids]);
+  assert.deepEqual([names(''), names('Day 1'), names('Trip'), names('Day 1', '')], [[['Trip', ['Train', 'Bus']]], [['Trip / Day 1', ['Train', 'Bus']]], [['Trip', ['Train', 'Bus']]], [['Day 1', ['Train', 'Bus']]]]);
+}
+{
+  // A mind map with a frame: what floats on it is placed clear of what is here, as one group; a tree left of the centre keeps the side it grows on, on a page too.
+  const map = (...more: unknown[]): RawSheet => ({ id: 's2', rootTopic: { id: 'raRoot', title: 'RA', children: { attached: [{ id: 'x1', title: 'x' }], detached: [
+    { id: 'west', title: 'west', position: { x: -400, y: 0 }, children: { attached: [{ id: 'w1', title: 'x' }] } }, { id: 'lone', title: 'lone', position: { x: -400, y: 50 } }, ...more,
+  ] } } } as unknown as RawSheet);
+  const F = { id: 'F', title: 'F', position: { x: -700, y: -50 }, formaFrame: { width: 400, height: 200 } };
+  assert.deepEqual([floatsOf(map()), floatsOf(map(F))], [[], ['west', 'lone', 'F']]);
+  const page = { id: 's', rootTopic: { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'ra', title: 'RA', position: { x: 50, y: 100 }, [DOOR_KEY]: { file: 'RA.forma', id: 'raRoot' } }] } } } as unknown as RawSheet;
+  assert.equal(bringIn(page, 'ra', map(F)), true);
+  assert.deepEqual(['west', 'lone'].map((id) => findTopic(page.rootTopic, id)!.growSide), ['left', undefined]);
+  const home = academic();
+  takeBranches(home, 'ra');
+  findTopic(home.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  bringIn(home, 'ra', map(F));
+  assert.equal(findTopic(home.rootTopic, 'west')!.growSide, undefined, 'the same side here: nothing is saved');
+}
+console.log('ok - bringing back a page with frames');

@@ -8,7 +8,7 @@ import type { ScreenParts } from './parts';
 
 /** The view put somewhere on purpose: Recentre, Fit whole map, Fit selection, and the keys that zoom about the centre. */
 export class ScreenFitting {
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'cancelReveal' | 'host' | 'mapSpace' | 'render' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'cancelReveal' | 'freeFrames' | 'host' | 'mapSpace' | 'render' | 'viewport'>) {}
 
   /**
    * Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts).
@@ -28,12 +28,13 @@ export class ScreenFitting {
   }
 
   /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */
-  all(): void { this.to(contentBounds(this.s.boxes)); }
+  all(): void { this.to(contentBounds([...this.s.boxes, ...this.s.freeFrames.areas()])); }
 
   /** Shift+2 and the command "Fit selection": the selected Nodes that are drawn; with none selected, the whole map. A selection with nothing drawn in it (a card inside a board) does nothing. */
   selection(): void {
     if (this.s.host.selectedIds.length === 0) { this.all(); return; }
-    this.to(selectionRect(this.s.boxes, this.s.host.selectedIds));
+    const ids = this.s.host.selectedIds, rects = [selectionRect(this.s.boxes, ids), ...ids.map((id) => this.s.freeFrames.area(id))];
+    this.to(contentBounds(rects.filter((r) => r !== null)));
   }
 
   private to(target: Rect | null): void {

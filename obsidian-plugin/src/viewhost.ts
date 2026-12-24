@@ -1,7 +1,8 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, detachedOf, findTopic, indexTopics } from './xmind';
+import { isFreeFrame, sizeOf } from './frame';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { removeNote } from './newnote';
@@ -67,7 +68,8 @@ export type Command =
    */
   | { do: 'door'; act: 'open' | 'make' | 'remove' | 'up' | 'out' | 'back'; id?: string }
   /** A boundary round the selected Nodes, or on the selected boundary: type its name, take it away (space/boundaries.ts). */
-  | { do: 'boundary'; act: 'make' | 'name' | 'remove' }
+  /** [ids]: what to put it round, when that is not just what is selected. */
+  | { do: 'boundary'; act: 'make' | 'name' | 'remove'; ids?: string[] }
   /** A summary of the selected Nodes: a bracket with a Node of its own (space/boundaries.ts). */
   | { do: 'summary' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
@@ -168,8 +170,10 @@ export interface ViewEffects {
   plainNote: MeasureNote;
   /** The title of Node [id] was typed (it was [was]): saved and drawn already. */
   titled?(id: string, was: string): void;
-  /** Where floating Node [t] is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. */
-  drawnPlace?(t: RawTopic): { x: number; y: number } | null;
+  /** The place of [id] is in the file, or it is gone: a shift on screen that held its corner goes (space/pins.ts). */
+  unpin?(id: string): void;
+  /** Where a floating Node is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. Ask before the edit; the answer is worked out once. */
+  drawnPlaces?(): (t: RawTopic) => { x: number; y: number } | null;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
@@ -186,6 +190,12 @@ export interface ViewEffects {
   outsideSprints?(): readonly Sprint[] | null;
   /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
   deleting?(ids: readonly string[]): string | null;
+  /** The map was drawn after an edit, before it is saved: what grows with the edit (a free frame round a note, space/freeframes.ts) is written into the document. [edited]: did the edit change that floating Node, or anything under it? True: draw again. */
+  settled?(edited: (id: string) => boolean): boolean;
+  /** Copies [made] of [ids], with a free frame among them, go further down when they are on top of something: it would be in the copy. */
+  placeCopies?(made: string[], ids: string[]): void;
+  /** [ids] and what goes with them when they are copied, cut or duplicated: what is in a free frame among them. */
+  withContents?(ids: string[]): string[];
   /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
   docsLeft?(files: readonly string[]): void;
   /** How the app finds a file by a link's words, for words that move between the map and an .md (none: they stay as written). */
@@ -273,8 +283,8 @@ export class ViewHost implements StoreView {
   settle(): void { this.finishEditing?.(true); }
 
   /** StoreView: the document changed in another view (or quick capture): a Node deleted there is no longer selected here. */
-  changed(): void {
-    if (!this.doc) return;
+  changed(before?: Sheets): boolean {
+    if (!this.doc) return false;
     const root = this.doc.sheets[0].rootTopic;
     const index = this.selectedIds.length > MANY_IDS ? indexTopics(root) : undefined;
     const kept = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(root, id)));
@@ -283,6 +293,8 @@ export class ViewHost implements StoreView {
     // As for an edit made here: what listens (the paste options chip) lets go of what it held.
     this.bus.emit('change');
     this.effects.render();
+    if (before) this.settleDrawn(before);
+    return !!before;
   }
 
   insertInEditor(id: string, text: string): boolean {
@@ -330,7 +342,36 @@ export class ViewHost implements StoreView {
   duplicateSelected(): void {
     const id = this.selected;
     if (!id || !this.doc) return;
-    this.change(() => duplicate(this.doc!.sheets[0], this.selectedIds, (t) => this.effects.drawnPlace?.(t) ?? null).pop() ?? null);
+    const ids = this.withContents(this.selectedIds), drawn = this.drawnPlaces();
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic, made = duplicate(this.doc!.sheets[0], ids, drawn);
+      // With a free frame its copy is what is selected (the largest one), not the last thing in it.
+      const frames = made.flatMap((x) => findTopic(root, x) ?? []).filter(isFreeFrame).sort((a, b) => sizeOf(b) - sizeOf(a));
+      if (frames.length > 0) this.effects.placeCopies?.(made, ids);
+      return frames[0]?.id ?? made.pop() ?? null;
+    });
+  }
+
+  /** [ids] and what is in the free frames among them (space/freeframes.ts). */
+  withContents(ids: string[]): string[] { return this.effects.withContents?.(ids) ?? ids; }
+
+  /** [ids] were cut out of the map: a shift on screen that held the corner of one goes, or it would be there again where it is pasted (it was copied from where it was seen). */
+  cutOut(ids: readonly string[]): void { for (const id of ids) this.effects.unpin?.(id); }
+
+  /** Where floating Nodes are seen, for a copy of them; asked before the edit that copies. */
+  drawnPlaces(): (t: RawTopic) => { x: number; y: number } | null { return this.effects.drawnPlaces?.() ?? (() => null); }
+
+  /** After the draw that follows an edit: what the edit made grow is written too, and drawn. */
+  private settleDrawn(before: Sheets): void {
+    // (Twice: a board first goes back to its corner, then the frame round it grows.)
+    for (let n = 0; n < 2 && this.effects.settled?.(this.editedSince(before)); n++) this.effects.render();
+  }
+
+  /** Which floating Nodes the edit made since [before] changed: a snapshot shares every part that did not change. */
+  private editedSince(before: Sheets): (id: string) => boolean {
+    const tops = (s: Sheets): Map<string, RawTopic> => new Map(detachedOf(reading(s)[0].rootTopic).map((t) => [t.id, t]));
+    let was: Map<string, RawTopic> | null = null, now: Map<string, RawTopic> | null = null;
+    return (id) => (was ??= tops(before)).get(id) !== (now ??= tops(this.store!.snapshot())).get(id);
   }
 
   /** Applies [edit] to each selected topic that can take it, as one undo step. The selection stays as it is. */
@@ -719,6 +760,7 @@ export class ViewHost implements StoreView {
     }
     else this.selected = next;
     this.effects.render();
+    this.settleDrawn(before);
     this.store.changed(this);
     if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
@@ -752,6 +794,7 @@ export class ViewHost implements StoreView {
     this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
+    this.settleDrawn(pending.before);
     this.store.changed(this);
   }
 
@@ -766,6 +809,9 @@ export class ViewHost implements StoreView {
     this.undo();
   }
   redo(): void { this.step(true); }
+
+  /** Is the map being drawn as an undo or redo step left it, in this view or another one of the file? */
+  get stepping(): boolean { return this.store?.stepping === true; }
 
   /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */
   private step(redo: boolean): void {
@@ -783,8 +829,9 @@ export class ViewHost implements StoreView {
       this.selectedIds = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(now, id)));
     }
     else this.selected = r.selected;
-    this.effects.render();
-    this.store.changed(this);
+    const store = this.store;
+    store.stepping = true;
+    try { this.effects.render(); store.changed(this); } finally { store.stepping = false; }
     this.bus.emit('stepped');
     speed.add(redo ? 'redo' : 'undo', performance.now() - started);
   }

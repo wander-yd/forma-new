@@ -39,6 +39,8 @@ import { SharedDays } from '../src/planner/shareddays';
 import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
 import type { Boundaries } from '../src/space/boundaries';
+import type { FreeFrames } from '../src/space/freeframes';
+import { freeFrames, savedArea } from '../src/frame';
 import { boundariesOf, roundsOf } from '../src/spans';
 import { lineBounds, meets } from '../src/space/cull';
 import { FOLD_DISTANCE } from '../src/fold';
@@ -624,6 +626,18 @@ const map = {
       selected: (sc.boundaries as Boundaries).selected?.key === g.dataset.frame,
       handles: [...g.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const b = c.getBoundingClientRect(); return { end: c.dataset.end!, x: b.left + b.width / 2, y: b.top + b.height / 2 }; }),
     })),
+  /** The free frames (B4): the name and size as saved, what is in each by its words, its drawn corners and name, its handles, and how many things the drag lights up. */
+  freeFrames: (): { id: string; name: string; w: number; h: number; inside: string[]; left: number; top: number; right: number; bottom: number; drawnName: string; handles: { end: string; x: number; y: number }[] }[] =>
+    freeFrames(root()).map((t) => {
+      const free = sc.freeFrames as FreeFrames, at = savedArea(t), g = document.querySelector<SVGGElement>(`g[data-frame="${t.id}"]`)!, b = g.querySelector('rect')!.getBoundingClientRect();
+      return {
+        id: t.id, name: t.title ?? '', w: at.w, h: at.h, inside: (free.carried([t.id]) ?? []).filter((x) => x !== t.id).map((x) => (titleOf(x) || x).replace(/^note:/, '')).sort(),
+        left: b.left, top: b.top, right: b.right, bottom: b.bottom, drawnName: g.querySelector('text')?.textContent ?? '',
+        handles: [...g.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const r = c.getBoundingClientRect(); return { end: c.dataset.end!, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
+      };
+    }),
+  /** The outlines that show what a drag would take into a free frame. */
+  litFrames: (): number => document.querySelectorAll('.forma-frame-lit rect').length,
   /** The summaries of the map: the words of each one's Node, the titles of the Nodes it is about. */
   summaries: (): { words: string; nodes: string[] }[] => roundsOf(root()).flatMap((b) => (b.topic ? [{ words: b.topic.title ?? '', nodes: b.ids.map(titleOf) }] : [])),
   /** The brackets on the page: where each is, its colour and its handles (while its Node is selected). */
@@ -643,7 +657,7 @@ const map = {
   /** The phone's menu over the selected boundary: what it offers; null while it is away. */
   boundaryMenu: (): string[] | null => {
     const d = [...document.querySelectorAll<HTMLElement>('[aria-label="Boundary"]')].find((x) => x.style.display !== 'none');
-    return d ? [...d.querySelectorAll('button')].map((b) => b.textContent ?? '') : null;
+    return d ? [...d.querySelectorAll('button')].filter((b) => b.style.display !== 'none').map((b) => b.textContent ?? '') : null;
   },
   /** Gives the tag [name] to the topics titled [titles], as one undo step (seeding tags a test needs). */
   tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },

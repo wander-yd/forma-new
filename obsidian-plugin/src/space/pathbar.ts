@@ -8,6 +8,7 @@ import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { chainTo, floatChain } from './focus';
 import { fileLabel, labelOf } from '../outline/rows';
 import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
+import { isFreeFrame } from '../framekey';
 import { isPage } from '../page';
 
 /** The first step: the whole file (a page, or a map with its central Node). */
@@ -50,17 +51,17 @@ export function pathSteps(root: RawTopic, focusId: string | null, label: (title:
 }
 
 /** What a floating top-level object is called when it has no words. */
-const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', view: 'View', daywheel: 'Daywheel', picture: 'Picture' };
+const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', view: 'View', daywheel: 'Daywheel', frame: 'Boundary', picture: 'Picture' };
 
 /**
  * What the › after [step] lists, and the level row under the last step: after ⌂ the whole file's top things (a map: the
  * central Node's main branches, then every floating object; a page: its objects top to bottom), a Node says how many it has
- * inside, a note, board, Sprint or picture its kind; after a Node its children.
+ * inside, a note, board, Sprint or picture its kind; after a Node its children. A free frame is not listed: there is no level in it to go to.
  */
 export function dropItems(root: RawTopic, step: PathStep, label: (title: string) => string): DropItem[] {
   const words = (t: RawTopic, floating: boolean): string => label(labelOf(t, floating));
   const count = (t: RawTopic): string => (attached(t).length > 0 ? String(attached(t).length) : '');
-  const floats = (): DropItem[] => floatingInOrder(root).map((t) => {
+  const floats = (): DropItem[] => floatingInOrder(root).filter((t) => !isFreeFrame(t)).map((t) => {
     const kind = floatKind(t);
     const text = kind === 'picture' ? fileLabel(t) : words(t, true);
     return { id: t.id, label: text || KIND_WORD[kind], detail: kind === 'node' ? count(t) : KIND_WORD[kind], kind };
@@ -76,8 +77,9 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
 
 /** How many lines the › after [step] lists (dropItems without their words: the bar asks at every draw). */
 export function insideCount(root: RawTopic, step: PathStep): number {
-  if (step.kind === 'root') return (isPage(root) ? 0 : attached(root).length) + detachedOf(root).length;
-  if (step.id === FLOATING_ID) return detachedOf(root).length;
+  const loose = detachedOf(root).filter((t) => !isFreeFrame(t)).length;
+  if (step.kind === 'root') return (isPage(root) ? 0 : attached(root).length) + loose;
+  if (step.id === FLOATING_ID) return loose;
   const t = step.id === null ? null : findTopic(root, step.id);
   return t ? attached(t).length : 0;
 }

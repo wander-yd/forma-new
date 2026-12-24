@@ -62,8 +62,9 @@ import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
 import type { HideResult } from './hide';
 import { type FramesLaid, type FrameSpecs, type TreeFrame, frameSpecs, framesIn, handlesOf } from '../treeframes';
-import { type FrameLook, drawFrame, frameKey } from './framedraw';
+import { type FrameLook, FREE_COLOUR, drawFrame, frameKey } from './framedraw';
 import type { Boundaries } from './boundaries';
+import type { FreeFrames, Laid as LaidOut } from './freeframes';
 import { hiddenRect, hiddenShown, hiddenText } from './hidemark';
 import { arrange } from './arrange';
 import { pageTitleOf, topPan } from './centre';
@@ -189,6 +190,8 @@ export interface RenderSurface {
   added: (g: SVGGElement) => void;
   /** The boundaries: which is selected, whose name is being typed (space/boundaries.ts). Absent: drawn, but never selected. */
   boundaries?: Pick<Boundaries, 'chosen' | 'naming' | 'lookedAt'>;
+  /** The free frames (space/freeframes.ts): where each is drawn. Absent: there are none. */
+  freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is' | 'behind'>;
   /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
   far?: FarPainter;
 }
@@ -300,14 +303,32 @@ export class MapRender {
     return this.layWith(root, this.specsOf(root), measureNote, hide);
   }
 
+  /** Everything the file has, laid out with nothing hidden and no look at one branch (what is in a free frame, out of sight or not). */
+  everything(root: RawTopic): LaidOut {
+    const specs = this.specsOf(root), boxes = this.layWith(root, specs, this.s.measuring.note, false, true);
+    this.s.pins.apply(boxes, this.s.host.doc?.sheets); // (as they are seen)
+    return { boxes, reach: framesIn(specs, boxes, true).reach };
+  }
+
+  /** What is drawn now, with how far each Node reaches. */
+  drawn(): LaidOut { return { boxes: this.boxes, reach: framesIn(this.specs, this.boxes, true).reach }; }
+
+  /** The boundaries round the boxes as laid out now, the free frames before them: they are under the others. */
+  private layFrames(root: RawTopic): FramesLaid {
+    const free = this.s.freeFrames, shown = this.s.shown?.(root) ?? root, any = !!free?.any(shown);
+    const laid = framesIn(this.specs, this.boxes, any);
+    const first = free?.lay(shown, { boxes: this.boxes, reach: laid.reach }, this.s.boundaries?.naming ?? null) ?? [];
+    return first.length > 0 ? { frames: [...first, ...laid.frames], reach: laid.reach } : laid;
+  }
+
   /** The boundaries of the file, as they are to be laid out now. */
   private specsOf(root: RawTopic): FrameSpecs {
     const b = this.s.boundaries;
     return frameSpecs(root, this.s.measuring.boundaryName, b?.naming ?? null, b?.lookedAt() ?? null);
   }
 
-  private layWith(root: RawTopic, specs: FrameSpecs, measureNote: MeasureNote, hide: boolean): Box[] {
-    const shown = this.s.shown?.(root) ?? root;
+  private layWith(root: RawTopic, specs: FrameSpecs, measureNote: MeasureNote, hide: boolean, whole = false): Box[] {
+    const shown = (whole ? null : this.s.shown?.(root)) ?? root;
     // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts). [hide]
     // false: everything the file has (where to put something new so that it does not land on a hidden Node).
     const hid = hide ? this.s.hide?.(shown, root) ?? null : null;
@@ -333,10 +354,12 @@ export class MapRender {
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
-    const minX = minOf(this.boxes.map((b) => b.x));
-    const minY = minOf(this.boxes.map((b) => b.y));
-    const maxX = maxOf(this.boxes.map((b) => b.x + b.w));
-    const maxY = maxOf(this.boxes.map((b) => b.y + b.h));
+    // (A free frame can reach past everything.)
+    const all = [...this.boxes, ...this.frames.frames.flatMap((f) => (f.free ? f.pieces : []))];
+    const minX = minOf(all.map((b) => b.x));
+    const minY = minOf(all.map((b) => b.y));
+    const maxX = maxOf(all.map((b) => b.x + b.w));
+    const maxY = maxOf(all.map((b) => b.y + b.h));
     // A page opens at its title, at 100% (docs/design/page-space.md); a mind map fits, and so does one branch shown alone.
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const whole = !root || !this.s.shown || this.s.shown(root) === root;
@@ -374,9 +397,10 @@ export class MapRender {
         if (ed?.anchor && (dx || dy)) for (const b of descendantsOf(this.boxes, nb.id)) { b.x += dx; b.y += dy; }
       }
     }
-    if (!again) this.frames = framesIn(this.specs, this.boxes);
+    if (!again) this.frames = this.layFrames(root);
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
-    host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
+    const seen = s.objects.visibleSelection(root, host.selectedIds, byId);
+    host.selectedIds = s.freeFrames?.behind(seen) ?? seen;
     // What the objects show of the selection is set by the draw, laid out or not (I4).
     s.objects.drawing(host.selectedIds);
     const topics = new Map<string, RawTopic>();
@@ -499,7 +523,7 @@ export class MapRender {
     const ids = s.host.selectedIds;
     if (ids.length > 0) {
       const has = l.ids ??= new Set(l.boxes.map((b) => b.id));
-      if (!ids.every((id) => has.has(id) || s.objects.drawsInside(id))) return null;
+      if (!ids.every((id) => has.has(id) || s.objects.drawsInside(id) || !!s.freeFrames?.is(id))) return null;
     }
     return l.boxes;
   }
@@ -516,14 +540,15 @@ export class MapRender {
     return this.frames.frames.filter((f) => !range || f.key === chosen || f.pieces.some((p) => meets(range, p)));
   }
 
-  /** What boundary [f] is drawn from: in the colour of the first Node in it that is in sight. */
+  /** What boundary [f] is drawn from: in the colour of the first Node in it that is in sight; a free frame grey. */
   private frameLook(f: TreeFrame, colourOf: (b: Box) => string, faded: ReadonlySet<string>): FrameLook {
     const seen = new Set(f.pieces.flatMap((p) => p.ids));
     const first = f.ids.find((id) => seen.has(id))!;
-    const b = this.s.boundaries;
+    const b = this.s.boundaries, alone = b?.chosen() === f.key;
     return {
-      frame: f, colour: colourOf(this.boxes.find((x) => x.id === first)!), faded: [...seen].every((id) => faded.has(id)) || (!!f.sum && faded.has(f.sum.id)),
-      handles: b?.chosen() === f.key ? handlesOf(f, this.boxes) : null, typed: b?.naming?.key === f.key, mobile: this.s.mobile(),
+      frame: f, colour: f.free ? FREE_COLOUR : colourOf(this.boxes.find((x) => x.id === first)!),
+      faded: f.free ? faded.has(f.key) : [...seen].every((id) => faded.has(id)) || (!!f.sum && faded.has(f.sum.id)),
+      selected: alone || (!!f.free && this.s.host.selectedIds.includes(f.key)), handles: alone ? handlesOf(f, this.boxes) : null, typed: b?.naming?.key === f.key, mobile: this.s.mobile(),
     };
   }
 

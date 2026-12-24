@@ -14,6 +14,7 @@ import type { Box } from './layout';
 import { BALANCE_KEY, RIGHT_ONLY } from './sides';
 import { newId } from './edit';
 import { moveSpans } from './spans';
+import { freeFrames, holdsPoint, savedArea } from './frame';
 
 /** The field on a floating Node of a page: it was the central Node of a mind map (kept so the map can be turned back). */
 export const CENTRE_KEY = 'formaCentre';
@@ -103,7 +104,7 @@ export function turnBack(root: RawTopic, drawn?: (t: RawTopic) => { x: number; y
   // Where each thing is SEEN ([drawn]: a page may draw a tree away from its stored place), so that it looks the same after.
   const seen = (t: RawTopic): { x: number; y: number } | null => drawn?.(t) ?? positionOf(t);
   const at = seen(centre) ?? { x: 0, y: 0 };
-  const others = detachedOf(root).filter((t) => t !== centre);
+  const others = detachedOf(root).filter((t) => t !== centre), frames = freeFrames(root).map((f) => savedArea(f));
   for (const t of others) {
     const p = seen(t);
     if (!p) continue;
@@ -111,6 +112,8 @@ export function turnBack(root: RawTopic, drawn?: (t: RawTopic) => { x: number; y
     t.position = { x, y: tenth(p.y - at.y) };
     // Said when the page was made (for a Node left of the centre): left of the root it grows left by itself again.
     if (t.growSide === 'left' && x < 0) delete t.growSide;
+    // (In a free frame a tree that grew right goes on so, or it would grow out of the frame.)
+    else if (x < 0 && !t.growSide && attached(t).length > 0 && frames.some((f) => holdsPoint(f, p))) t.growSide = 'right';
   }
   const oldBranches = attached(root);
   moveSpans(root, centre); // (frames round those old branches)

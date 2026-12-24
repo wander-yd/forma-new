@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Files } from './core/files';
 import { FORMA_VERSION, MAP_EXTENSIONS, convertToForma, formaInfo, formaPathFor, newForma, readMap, writeMap, xmindToForma } from './forma';
-import { XmindError, newXmind, readXmind } from './xmind';
+import { type RawTopic, XmindError, findTopic, newXmind, readXmind } from './xmind';
 import { sampleXmind } from './xmind.sample';
 
 /** Files kept in memory. */
@@ -80,6 +80,17 @@ class MemFiles implements Files {
   assert.equal(readMap(await files.readBytes(p1)).sheets[0].rootTopic.title, 'Edited');
   assert.equal(formaInfo(readMap(await files.readBytes(p1)))?.convertedFrom, 'xmind');
   assert.equal(readMap(await files.readBytes('Maps/Plan.xmind')).sheets[0].rootTopic.title, readXmind(original).sheets[0].rootTopic.title);
+
+  // A free frame that an older Forma let into a tree is a plain Node there; one on the space stays, also beside it.
+  const framed = readMap(newForma()), frame = (id: string): RawTopic => ({ id, title: id, formaFrame: { width: 200, height: 90 } });
+  framed.sheets[0].rootTopic.children = { attached: [{ ...frame('in'), children: { attached: [frame('deep')] } }], detached: [frame('free'), { id: 't', title: 't', children: { attached: [frame('under')] } }, { ...frame('over'), children: { attached: [{ id: 'kid', title: 'kid' }] } }] };
+  const again = readMap(writeMap(framed, 'forma')).sheets[0].rootTopic;
+  assert.deepEqual(['in', 'deep', 'free', 'under', 'over'].map((id) => [findTopic(again, id)!.title, 'formaFrame' in findTopic(again, id)!]), [['in', false], ['deep', false], ['free', true], ['under', false], ['over', false]]);
+
+  // Such a field in an .xmind file does not stop its conversion.
+  const old = readXmind(original);
+  (old.sheets[0].rootTopic.children!.attached as RawTopic[]).push(frame('in'));
+  assert.ok(findTopic(readMap(xmindToForma(writeMap(old, 'xmind'))).sheets[0].rootTopic, 'in'));
 
   console.log('forma format ok');
 })().catch((e) => { console.error(e); process.exit(1); });

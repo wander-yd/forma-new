@@ -130,7 +130,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await bring(page, m, box(), { x: 200, y: 80 });
     // ---- the box's own menu
     const head = await box().locator('.fs-range').boundingBox();
-    same(titles(await rightClick(page, m, head.x + 4, head.y + 6)), ['End Sprint…', 'Delete'], 'right-click the box: End Sprint and Delete');
+    same(titles(await rightClick(page, m, head.x + 4, head.y + 6)), ['End Sprint…', 'Delete', 'Boundary'], 'right-click the box: End Sprint and Delete');
     same(await m(() => map.selected()), ['Sprint 1'], 'right-click selects the box');
     await m(() => map.closeMenu());
     await settle(page);
@@ -549,8 +549,20 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     // Right-click on the box while Nodes are selected too: only the box, and its own menu.
     await m(() => map.select(['A', 'B', 'Sprint 1']));
     const h1 = await box().locator('.fs-range').boundingBox();
-    same(titles(await rightClick(page, m, h1.x + 4, h1.y + 6)), ['End Sprint…', 'Delete'], 'right-click the box in a selection: its own menu');
+    same(titles(await rightClick(page, m, h1.x + 4, h1.y + 6)), ['End Sprint…', 'Delete', 'Boundary'], 'right-click the box in a selection: its own menu');
     same(await m(() => map.selected()), ['Sprint 1'], 'and only the box is selected');
+    // Boundary there is round what was selected with it too: one frame on the space for the box (the Nodes of the tree have their own).
+    await m(() => map.pick(['Boundary'])); await settle(page); await page.keyboard.press('Enter'); await settle(page);
+    same([await m(() => map.freeFrames().map((f) => f.inside)), await m(() => map.boundaries().map((b) => b.nodes))], [[['Sprint 1']], [['A', 'B']]], 'a frame round the box, a boundary round the Nodes');
+    // Its line right-clicked with the box selected too: Cut, Copy and Duplicate are for the frame, a Sprint box is never copied.
+    const f = (await m(() => map.freeFrames()))[0];
+    await m(() => map.select(['Sprint 1'])); await page.keyboard.down('Control'); await page.mouse.click(f.right - 12, f.top); await page.keyboard.up('Control'); await settle(page);
+    same(await m(() => map.selected().length), 2, 'both selected');
+    same([titles(await rightClick(page, m, f.right - 12, f.top)).filter((x) => x === 'Duplicate' || x === 'Boundary'), await m(() => map.selected().includes('Sprint 1'))], [['Duplicate', 'Boundary'], false], 'the box is left out');
+    await m(() => map.closeMenu());
+    await page.keyboard.press('Control+z'); await settle(page);
+    same(await m(() => map.freeFrames().length + map.boundaries().length), 0, 'one undo step');
+    await m(() => map.select(['A', 'B', 'Sprint 1'])); await rightClick(page, m, h1.x + 4, h1.y + 6);
     await m(() => map.closeMenu());
     // Ctrl+click on a card picks its Node, never the box.
     await m(() => map.select([]));

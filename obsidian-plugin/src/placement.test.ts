@@ -2,8 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic } from './xmind';
-import { layoutTree } from './layout';
-import { placeClear } from './placement';
+import { type Box, layoutTree } from './layout';
+import { belowPage, placeClear, putUnder } from './placement';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const measureNote = (t: string): { w: number; h: number; lines: string[] } => ({ w: 100, h: 20 * t.split('\n').length, lines: t.split('\n') });
@@ -83,3 +83,44 @@ s = sheetOf(note('n1', 400, 500, 'one'), note('n2', 400, 505, 'new'));
 placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
 assert.equal(posY(s, 'n2'), 505);
 console.log('placement ok');
+
+// Trees put one under the other from a point: each as large as it is with its branches (src/placement.ts putUnder).
+{
+  const sh = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'a', title: 'a', position: { x: 0, y: 0 } }, { id: 'b', title: 'b', position: { x: 0, y: 0 } }] } } } as unknown as RawSheet;
+  const box = (id: string, x: number, y: number, h: number, parentId: string | null = null): Box => ({ id, x, y, w: 40, h, parentId, floating: parentId === null, depth: 0, lines: [], side: 1 }) as unknown as Box;
+  putUnder(sh, ['a', 'b'], [box('a', -20, -10, 20), box('a1', 60, -100, 200, 'a'), box('b', -20, -10, 20)], { x: 500, y: 300 });
+  assert.deepEqual((sh.rootTopic.children!.detached as RawTopic[]).map((t) => t.position), [{ x: 520, y: 400 }, { x: 520, y: 534 }]);
+}
+console.log('ok - put under');
+
+// A frame with what is in it, and another frame in the way: not over an empty one (it would be in it), and a copy not into a
+// large one; a paste may be in a large one; without a frame a group minds none.
+{
+  const frame = (id: string, x: number, y: number, w: number, h: number): RawTopic => ({ id, title: '', position: { x, y }, formaFrame: { width: w, height: h } } as unknown as RawTopic);
+  const map = (): RawSheet => sheetOf(frame('small', 1000, 1000, 60, 40), frame('large', 3000, 0, 2000, 900), frame('f1', 950, 950, 200, 200), note('n1', 1100, 1100, 'x'), frame('f2', 3100, 100, 200, 200), note('n2', 3200, 200, 'x'));
+  let m = map();
+  placeClear(m, [['f1', 'n1']], layoutOf(m));
+  assert.ok(posY(m, 'f1') >= 1040 && posY(m, 'n1') - posY(m, 'f1') === 150, 'under the small one, as it was');
+  m = map();
+  placeClear(m, [['f2', 'n2']], layoutOf(m));
+  assert.equal(posY(m, 'f2'), 100);
+  placeClear(m, [['f2', 'n2']], layoutOf(m), undefined, { apart: ['large'] });
+  assert.ok(posY(m, 'f2') >= 900);
+  m = map();
+  placeClear(m, [['n2']], layoutOf(m), undefined, { apart: ['large'] });
+  assert.equal(posY(m, 'n2'), 200);
+}
+// On a page a frame is put inside its edge and under its title with all that is in it: its trees are drawn there (layout.ts keepOnPage).
+{
+  const m = { id: 's', rootTopic: { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [note('n', -600, -100, 'x'), { id: 'f', title: '', position: { x: -700, y: -200 }, formaFrame: { width: 300, height: 200 } }] } } } as unknown as RawSheet;
+  const title = { id: 'r', x: 0, y: 0, w: 400, h: 90, parentId: null, page: { created: '', textH: 40 } } as unknown as Box;
+  placeClear(m, [['n', 'f']], () => [title, ...layoutOf(m)().filter((b) => b.id === 'n')]);
+  const [n, f] = (m.rootTopic.children!.detached as RawTopic[]).map((t) => t.position as { x: number; y: number });
+  assert.ok(f.x === 0 && f.y >= 90 && n.x - f.x === 100 && n.y - f.y === 100, JSON.stringify([n, f]));
+}
+// A page that is not open: a new Node under a frame at its left edge is all on the page.
+{
+  const root = { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'f', title: '', position: { x: 0, y: 100 }, formaFrame: { width: 300, height: 200 } }] } } as unknown as RawTopic;
+  assert.deepEqual(belowPage(root), { x: 40, y: 350 });
+}
+console.log('ok - frames and frames');

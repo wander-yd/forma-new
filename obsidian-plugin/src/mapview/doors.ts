@@ -7,6 +7,7 @@
 
 import type { RawTopic, XmindDoc } from '../xmind';
 import { attached, detachedOf, findTopic } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { isNewTitle } from '../edit';
 import { linkText } from '../note/wikilink';
 import type { BranchItem } from '../branchpick';
@@ -537,7 +538,7 @@ export class Doors {
         if (!bringIn(sh, id, clone(theirs))) return null;
         // A page's notes, boards and pictures float here: not on top of what is already here.
         const layout = this.d.layout;
-        if (floats.length > 0 && layout) placeClear(sh, floats.map((f) => [f]), () => layout.call(this.d, sh.rootTopic));
+        if (floats.length > 0 && layout) placeClear(sh, floats.some((f) => isFreeFrame(findTopic(sh.rootTopic, f))) ? [floats] : floats.map((f) => [f]), () => layout.call(this.d, sh.rootTopic));
         return id;
       });
       if (!ok) return;

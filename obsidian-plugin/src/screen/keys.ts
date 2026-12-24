@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** The keys of the map: the ones taken before the app's keymap, the ones the map hears itself, and the quick keys on hover. */
 export class ScreenKeys {
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFrames' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
 
   /** The mouse's place in the window while it is over the map (null: not over it, or a finger). */
   mouseAt: { x: number; y: number } | null = null;
@@ -196,7 +196,7 @@ export class ScreenKeys {
   private selectEverything(): void {
     const r = this.s.host.doc?.sheets[0].rootTopic;
     const ids = selectAll(this.s.boxes, r?.id ?? '', isPage(r));
-    if (ids.length > 0) this.s.host.selectedIds = ids;
+    if (ids.length > 0) this.s.host.selectedIds = [...this.s.freeFrames.ids(), ...ids];
   }
 }
 

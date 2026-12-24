@@ -53,6 +53,8 @@ export interface LinksSurface {
   root(): RawTopic | null;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
+  /** Where free frame [id] is drawn (it is no box); null when it is not, or [id] is none. */
+  frameAt?(id: string): Rect | null;
   /** What the map is drawn on: the flash of a followed link goes here. */
   world(): Element;
   /** Where block [index] of the note drawn as [box] is, in map units (the whole width of the box, the height of its block); null when it is not known. */
@@ -261,7 +263,7 @@ export class Links {
     v.cancelReveal();
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };
     if (v.revealLocal(root, id)) v.render();
-    if (!v.boxes().some((b) => b.id === id)) {
+    if (!v.boxes().some((b) => b.id === id) && !v.frameAt?.(id)) {
       // Hidden under a folded branch: the branches above it open (it keeps its own fold).
       const above = parentOf(root, id)?.parent;
       if (above) v.change(() => { unfoldTo(root, above.id); return id; });
@@ -270,9 +272,10 @@ export class Links {
     v.visited?.(id);
     v.render();
     const box = v.boxes().find((b) => b.id === id);
-    if (!box) { v.revealSoon(); return true; }
+    const frame = box ? null : v.frameAt?.(id) ?? null;
+    if (!box && !frame) { v.revealSoon(); return true; }
     this.back.push(here);
-    const spot = line ? v.lineRect(box, line.index) ?? box : box;
+    const spot = box ? (line ? v.lineRect(box, line.index) ?? box : box) : frame!;
     v.jumpTo(centreOn(spot, v.viewSize(), v.scale()));
     v.render();
     this.flash(spot);

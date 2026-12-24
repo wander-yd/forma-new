@@ -2,10 +2,13 @@
 // rectangle round the Nodes as laid out. A boundary holds no place of its own: it is always worked out from its Nodes.
 // So is the bracket of a summary (B3), a frame here too ([sum]): only its outer edge is drawn, and the layout puts the
 // summary's Node beside it (layout.ts placeSummaries). Only calculates. Which Nodes each is round is src/spans.ts.
+// A free frame (B4, src/frame.ts) is drawn and touched as one of these too ([free]), but its place is its own: the map puts
+// it before them (space/freeframes.ts).
 
 import { type Box, hangsFrom } from './layout';
 import { type RawTopic, attached } from './xmind';
 import { roundsOf } from './spans';
+import { type Corner, CORNERS, cornerAt } from './frame';
 
 export interface Pt { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
@@ -39,7 +42,7 @@ export interface FrameSpec {
 export type FrameSpecs = ReadonlyMap<string, FrameSpec[]>;
 
 /** [name] on one line, as much of it as fits in [max] px. */
-function fitted(name: string, widthOf: (s: string) => number, max: number): string {
+export function fitted(name: string, widthOf: (s: string) => number, max: number): string {
   const line = name.replace(/\s+/g, ' ').trim();
   if (line === '' || widthOf(line) <= max) return line;
   const chars = [...line];
@@ -111,6 +114,8 @@ export interface FramePiece extends Area {
 /** A boundary as drawn: one piece, or two when its Nodes are on both sides of the central Node. */
 export interface TreeFrame extends FrameSpec {
   pieces: FramePiece[];
+  /** It is a free frame: [key] is the id of its Node, and it has one piece. */
+  free?: true;
 }
 
 const join = (a: Area | undefined, b: Area): Area => {
@@ -122,10 +127,10 @@ const join = (a: Area | undefined, b: Area): Area => {
 /** The boundaries as laid out, and how far each Node reaches with everything under it and the boundaries there. */
 export interface FramesLaid { frames: TreeFrame[]; reach: ReadonlyMap<string, Area> }
 
-/** Boundaries [specs] round the Nodes [boxes] (parents before children) as laid out; one with no Node in sight is left out. Outer ones first. */
-export function framesIn(specs: FrameSpecs, boxes: readonly Box[]): FramesLaid {
+/** Boundaries [specs] round the Nodes [boxes] (parents before children) as laid out; one with no Node in sight is left out. Outer ones first. [far]: how far the Nodes reach is asked for, also with no boundary. */
+export function framesIn(specs: FrameSpecs, boxes: readonly Box[], far = false): FramesLaid {
   const reach = new Map<string, Area>();
-  if (specs.size === 0) return { frames: [], reach };
+  if (specs.size === 0 && !far) return { frames: [], reach };
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const made = new Map<string, TreeFrame[]>();
   const lay = (parent: string): Area[] => {
@@ -201,8 +206,8 @@ export function nameArea(f: Pick<FrameSpec, 'line' | 'nameW'>, p: Area): Area {
     : { x: p.x, y: p.y - FRAME.name / 2, w: 44, h: FRAME.name };
 }
 
-/** One end of a boundary to pull: [end] of its Nodes, at [x], [y] on its outer corner. */
-export interface FrameHandle { end: 'from' | 'to'; /** The Node in sight it is at. */ id: string; x: number; y: number; piece: FramePiece; top: boolean }
+/** One end of a boundary to pull: [end] of its Nodes, at [x], [y] on its outer corner; or a [corner] of a free frame. */
+export interface FrameHandle { corner?: Corner; end: 'from' | 'to'; /** The Node in sight it is at. */ id: string; x: number; y: number; piece: FramePiece; top: boolean }
 
 /** Do the children on this side of the piece stand from the bottom up (the left side of the central Node)? */
 function upwards(piece: FramePiece, boxes: readonly Box[], parent: string): boolean {
@@ -210,8 +215,9 @@ function upwards(piece: FramePiece, boxes: readonly Box[], parent: string): bool
   return side.length > 1 && side[0].y > side[side.length - 1].y;
 }
 
-/** The handles of boundary [f] (one round a floating Node has none: there is nothing beside it to take in). */
+/** The handles of boundary [f]: its ends, or the four corners of a free frame (one round a floating Node has none: there is nothing beside it to take in). */
 export function handlesOf(f: TreeFrame, boxes: readonly Box[]): FrameHandle[] {
+  if (f.free) return CORNERS.map((corner) => ({ corner, end: corner[0] === 'n' ? 'from' : 'to', id: f.key, piece: f.pieces[0], top: corner[0] === 'n', ...cornerAt(f.pieces[0], corner) }));
   if (f.parent === null) return [];
   const parent = f.parent;
   return (['from', 'to'] as const).flatMap((end) => {
@@ -256,8 +262,12 @@ export interface FrameHit { frame: TreeFrame; part: 'name' | 'edge' | 'handle'; 
 export function frameHit(frames: readonly TreeFrame[], boxes: readonly Box[], p: Pt, selected: string | null, reach: number, least = 0): FrameHit | null {
   const sel = selected === null ? undefined : frames.find((f) => f.key === selected);
   if (sel) {
+    const at = sel.pieces[0], name = nameArea(sel, at);
     const near = handlesOf(sel, boxes).map((handle) => ({ handle, d: Math.hypot(p.x - handle.x, p.y - handle.y) })).sort((a, b) => a.d - b.d)[0];
-    if (near && near.d <= Math.max(reach * 1.5, least / 2)) return { frame: sel, part: 'handle', handle: near.handle };
+    // (The corners of a small frame leave some of its line to touch, and on its name the nearer of the two counts: outside the circle that is the name.)
+    const far = Math.max(reach * 1.5, least / 2), most = sel.free ? Math.min(far, Math.max(FRAME.handle, Math.min(at.w, at.h) / 3)) : far;
+    const onName = sel.free && sel.line && near && near.d > FRAME.handle && inside(p, name, near.d);
+    if (near && near.d <= most && !onName) return { frame: sel, part: 'handle', handle: near.handle };
   }
   let edge: FrameHit | null = null;
   for (let i = frames.length - 1; i >= 0; i--) {

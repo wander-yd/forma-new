@@ -14,13 +14,13 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
     if (this.s.objects.run(c)) return;
     switch (c.do) {
-      case 'boundary': if (c.act === 'make') this.s.boundaries.make(); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
+      case 'boundary': if (c.act === 'make') this.s.boundaries.make(c.ids); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
       case 'summary': this.s.boundaries.makeSummary(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
@@ -89,7 +89,7 @@ export class ScreenCommands {
     const done = this.s.host.change(() => {
       const sheet = this.s.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, id);
       if (!t || (view === 'note' && !detachedOf(sheet.rootTopic).includes(t)) || !showAs(sheet, t, view)) return null; // (a Node in a tree is no note box)
-      if (view === 'note') t.position = corner; // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
+      if (view === 'note') { t.position = corner; this.s.pins.drop(id); } // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
       else this.s.keepCorner(sheet, id, corner);
       return id;
     });
@@ -161,6 +161,7 @@ export class ScreenCommands {
   addChild(): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
+    if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
     if (id && this.s.objects.keyOn(id, 'Tab') === 'subtask') {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
@@ -172,6 +173,7 @@ export class ScreenCommands {
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
+    if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.takesSibling(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
