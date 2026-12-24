@@ -24,13 +24,14 @@ const note = (id: string, x: number, y: number): RawTopic => ({ id, title: 'x', 
 function make(mobile = false) {
   const doc: XmindDoc = { entries: {}, sheets: [{ id: 'sheet', rootTopic: { ...node('root', node('a', node('a1'), node('a2'))), structureClass: 'org.xmind.ui.logic.right' } as RawTopic }] };
   doc.sheets[0].rootTopic.children!.detached = [note('n1', 100, 300), note('n2', 300, 300), { ...node('t', node('t1'), node('t2')), position: { x: 100, y: 500 } }, note('far', 700, 300)];
-  const plain = (text: string) => ({ w: 100, h: 20 * text.split('\n').length, lines: text.split('\n') });
+  const plain = (text: string) => ({ w: 100, h: font * text.split('\n').length, lines: text.split('\n') });
   const el = (): unknown => ({ classList: { add() {} }, style: {}, dataset: {}, appendChild() {}, insertBefore() {}, setAttribute() {}, remove() {}, append() {}, firstChild: null, querySelector: () => null });
   const page = { createElementNS: el };
   Object.assign(globalThis, { document: page, activeDocument: page });
   const world = { appendChild() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], ownerDocument: page } as unknown as SVGGElement;
   const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
   viewport.jumpTo({ tx: 100, ty: 100, scale: 1 });
+  let font = 20;
   let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, focus: string | null = null, hidden: string[] = [], drawn = 0;
   const without = (t: RawTopic): RawTopic => ({ ...t, children: { ...t.children, attached: (t.children?.attached ?? []).filter((x) => !hidden.includes(x.id)).map(without), ...(t.children?.detached ? { detached: detachedOf(t).filter((x) => !hidden.includes(x.id)).map(without) } : {}) } });
   const lay = (root: RawTopic): Box[] => layoutTree(root, () => ({ w: 60, h: 20, lines: ['x'] }), plain, undefined, undefined, frameSpecs(root, (s) => s.length * 7, null, null));
@@ -47,7 +48,7 @@ function make(mobile = false) {
   };
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
-    settled: () => free.settle(), withContents: (ids) => free.withContents(ids),
+    settled: (edited) => free.settle(edited), withContents: (ids) => free.withContents(ids),
   });
   const free = new FreeFrames({
     host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
@@ -88,6 +89,8 @@ function make(mobile = false) {
     host, bounds, free, viewport, fresh, named, root, text,
     cursor: () => cursor, draws: () => drawn,
     hide: (...ids: string[]) => { hidden = ids; draw(); },
+    /** Another font, or a picture that came in: every note is [h] for each line from now on. */
+    font: (h: number) => { font = h; draw(); },
     draw,
     floating: () => detachedOf(root()).map((x) => x.id),
     make(...ids: string[]): string { host.selectedIds = ids; draw(); bounds.make(); return host.selected!; },
@@ -240,6 +243,65 @@ function make(mobile = false) {
   assert.deepEqual([v.saved(f), v.inside(f)], [at, 'n1 n2']);
   v.slide(v.on(f).line, { x: v.on(f).line.x + 30, y: v.on(f).line.y });
   assert.deepEqual(v.pos('n1'), { x: n1.x + 30, y: n1.y });
+}
+
+// Only the edit that made something larger saves the frame larger: not one made after another font, a picture that came in, or
+// a look that hid the frame, or what is in it, and showed it again.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), at = v.saved(f);
+  v.font(80);
+  assert.ok(v.free.area(f)!.h > at.h, 'drawn larger');
+  v.host.change(() => { findTopic(v.root(), 'far')!.title = 'y'; return 'far'; });
+  assert.deepEqual(v.saved(f), at, 'an edit elsewhere leaves it as saved');
+  v.hide(f, 'n1', 'n2');
+  v.hide();
+  v.host.change(() => { findTopic(v.root(), 'far')!.title = 'z'; return 'far'; });
+  assert.deepEqual(v.saved(f), at, 'also after it was out of sight');
+  v.hide('n1', 'n2');
+  v.hide();
+  v.host.change(() => { findTopic(v.root(), 'a')!.title = 'z'; return 'a'; });
+  assert.deepEqual(v.saved(f), at, 'or what is in it was');
+  v.host.change(() => { findTopic(v.root(), 'n1')!.title = 'x\nx'; return 'n1'; });
+  assert.ok(v.saved(f).h > at.h && v.saved(f).h === v.free.area(f)!.h, 'the edit of a note in it saves it as it is drawn');
+}
+
+// Typed in, a note grows while the file is as it was; the edit that ends the typing saves the frame. In a frame in a frame both.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), outer = v.make(f, 't'), inAt = v.saved(f), outAt = v.saved(outer);
+  const n1 = findTopic(v.root(), 'n1')!, was = { title: n1.title, position: n1.position }, long = Array(18).fill('x').join('\n');
+  Object.assign(n1, { title: long, position: { x: 100, y: 300 + 170 } }); // (typed: drawn with its corner where it was, before it is in the file)
+  v.draw();
+  const typed = [v.free.area(f), v.free.area(outer)];
+  Object.assign(n1, was);
+  v.host.change(() => { n1.title = long; return 'n1'; });
+  assert.deepEqual([v.free.area(f), v.free.area(outer)], typed, 'as they were while it was typed');
+  assert.ok(v.saved(f).h > inAt.h && v.saved(outer).h > outAt.h, `both are saved larger: ${JSON.stringify([v.saved(f), v.saved(outer)])}`);
+  assert.deepEqual([v.free.area(f), v.free.area(outer)], [v.saved(f), v.saved(outer)]);
+}
+
+// A copy pasted past the central Node: a tree in it keeps its side, so it is in the copy as it was in the frame.
+{
+  const v = make();
+  const f = v.make('n1', 't'), dx = v.box('t1').x - v.box('t').x;
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]));
+  let made: string[] = [];
+  v.host.change(() => { made = pasteFloating(v.host.doc!.sheets[0], clip, { x: -900, y: 1000 }); return made[0]; });
+  assert.equal(v.inside(made[0]).split(' ').length, 2);
+  const tree = made.map((id) => findTopic(v.root(), id)!).find((t) => t.title === 't')!;
+  assert.equal(v.box((tree.children!.attached as RawTopic[])[0].id).x - v.box(tree.id).x, dx, 'its Nodes are on the side they were on');
+  assert.equal(findTopic(v.root(), 't')!.growSide, undefined, 'the first tree is as it was');
+}
+
+// On a page a tree can be drawn away from its stored place: it is copied from where it is seen, as the frame round it is.
+{
+  const v = make();
+  const f = v.make('n1', 't');
+  const seen = (t: RawTopic) => (t.id === 't' ? { x: 130, y: 540 } : null);
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]), seen);
+  assert.deepEqual(clip.topics.find((t) => t.id === 't')!.position, { x: 130, y: 540 });
+  assert.deepEqual(copyTopics(v.host.doc!.sheets[0], ['t'], seen).topics[0].position, v.pos('t'), 'without a frame nothing changes');
 }
 
 // Delete takes the frame only. Copied, cut and duplicated it goes with what is in it, and the copies are in the copy.

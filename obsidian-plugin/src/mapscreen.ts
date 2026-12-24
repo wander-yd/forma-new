@@ -278,8 +278,8 @@ export class MapScreen {
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
-    drawnPlace: (t) => this.pageTurn.drawnPlaces()(t),
-    settled: () => this.freeFrames.settle(),
+    drawnPlaces: () => this.pageTurn.drawnPlaces(),
+    settled: (edited) => this.freeFrames.settle(edited),
     withContents: (ids) => this.freeFrames.withContents(ids),
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {

@@ -54,7 +54,10 @@ export class ScreenMenus {
     if (bound && sum === undefined) {
       const key = bound.frame.key, among = !!bound.frame.free && this.s.host.selectedIds.includes(key);
       if (!among) this.s.boundaries.select(key);
-      entries = bound.frame.free ? frameMenu(this.s.host.selectedIds.length === 1) : boundaryMenu();
+      const all = this.s.host.selectedIds;
+      // (As below: a Sprint box selected with it is not copied or cut.)
+      if (among) { this.s.host.selectedIds = this.s.objects.leaveOut(all); this.s.render(); }
+      entries = bound.frame.free ? this.around(frameMenu(this.s.host.selectedIds.length === 1), all) : boundaryMenu();
     } else if (own) {
       this.s.render();
       entries = this.around(own, box && was.includes(box.id) ? was : this.s.host.selectedIds);
@@ -100,7 +103,7 @@ export class ScreenMenus {
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
     // (Nothing but free frames: their own menu.)
-    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(frameMenu(this.s.host.selectedIds.length === 1), { x, y }); return; }
+    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(this.around(frameMenu(this.s.host.selectedIds.length === 1), all), { x, y }); return; }
     if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.

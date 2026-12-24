@@ -554,6 +554,12 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     // Boundary there is round what was selected with it too: one frame on the space for the box (the Nodes of the tree have their own).
     await m(() => map.pick(['Boundary'])); await settle(page); await page.keyboard.press('Enter'); await settle(page);
     same([await m(() => map.freeFrames().map((f) => f.inside)), await m(() => map.boundaries().map((b) => b.nodes))], [[['Sprint 1']], [['A', 'B']]], 'a frame round the box, a boundary round the Nodes');
+    // Its line right-clicked with the box selected too: Cut, Copy and Duplicate are for the frame, a Sprint box is never copied.
+    const f = (await m(() => map.freeFrames()))[0];
+    await m(() => map.select(['Sprint 1'])); await page.keyboard.down('Control'); await page.mouse.click(f.right - 12, f.top); await page.keyboard.up('Control'); await settle(page);
+    same(await m(() => map.selected().length), 2, 'both selected');
+    same([titles(await rightClick(page, m, f.right - 12, f.top)).filter((x) => x === 'Duplicate' || x === 'Boundary'), await m(() => map.selected().includes('Sprint 1'))], [['Duplicate', 'Boundary'], false], 'the box is left out');
+    await m(() => map.closeMenu());
     await page.keyboard.press('Control+z'); await settle(page);
     same(await m(() => map.freeFrames().length + map.boundaries().length), 0, 'one undo step');
     await m(() => map.select(['A', 'B', 'Sprint 1'])); await rightClick(page, m, h1.x + 4, h1.y + 6);

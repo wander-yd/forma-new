@@ -15,9 +15,9 @@
 //   later. Xmind itself makes one topic per line and ignores indents.
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
-import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isFreeFrame, savedArea, sizeOf } from './frame';
-import { SIDE_KEY } from './sides';
+import { type Side, SIDE_KEY, homeSide } from './sides';
 import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
 import { clone } from './core/ids';
@@ -52,6 +52,8 @@ export interface Clip {
   notes?: string[];
   /** The copied topics that are the summary of others copied with them: which ones. */
   sums?: { id: string; about: string[] }[];
+  /** Copied with a free frame: the side each tree standing on the space grew on, so that it is in the copy as it was in the frame. */
+  sides?: { id: string; side: Side }[];
 }
 
 /** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
@@ -109,8 +111,11 @@ export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
   return out;
 }
 
-/** Copy: the selected branches plus relationships that stay inside them. */
-export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
+/**
+ * Copy: the selected branches plus relationships that stay inside them. With a free frame among them, what stands on the
+ * space by itself is copied from where it is seen ([drawn]: a page may draw a tree away from its stored place).
+ */
+export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const top = topLevelSelection(sheet.rootTopic, ids);
   const inside = new Set<string>();
   for (const t of top) for (const d of walk(t)) inside.add(d.id);
@@ -121,7 +126,17 @@ export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
     const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
     return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
   });
-  return { topics: top.map(clone), relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
+  const topics = top.map(clone), sides: { id: string; side: Side }[] = [];
+  if (top.some(isFreeFrame)) {
+    const tops = new Set(detachedOf(sheet.rootTopic));
+    top.forEach((t, i) => {
+      if (!tops.has(t) || attached(t).length === 0) return;
+      const at = drawn?.(t);
+      if (at) topics[i].position = { x: at.x, y: at.y };
+      sides.push({ id: t.id, side: homeSide(sheet.rootTopic, t) });
+    });
+  }
+  return { topics, relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), ...(sides.length > 0 ? { sides } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
 }
 
 /** A copy has no line ids (" ^k3x9ab" at the end of a line): the lines would have them twice, and a link would not know which is meant. */
@@ -251,6 +266,8 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
   });
   fresh.topics.forEach((t, i) => {
     t.position = { x: Math.round(point.x + own[i].x - own[0].x), y: Math.round(point.y + own[i].y - own[0].y) };
+    const side = clip.sides?.find((s) => s.id === clip.topics[i].id)?.side;
+    if (side !== undefined && homeSide(root, t) !== side) t.growSide = side < 0 ? 'left' : 'right';
   });
   root.children ??= {};
   const list = ((root.children.detached as RawTopic[] | undefined) ?? []);
@@ -261,9 +278,9 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
 }
 
 /** Cut: copy, then remove the copied branches (never the root). */
-export function cut(sheet: RawSheet, ids: string[]): Clip {
+export function cut(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const root = sheet.rootTopic;
-  const clip = copyTopics(sheet, ids.filter((id) => id !== root.id));
+  const clip = copyTopics(sheet, ids.filter((id) => id !== root.id), drawn);
   for (const t of clip.topics) {
     const at = parentOf(root, t.id);
     if (at) takeOut(at);

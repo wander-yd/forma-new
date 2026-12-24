@@ -152,7 +152,7 @@ export class ViewClipboard {
   private async copy(): Promise<void> {
     const { doc, selected, selectedIds } = this.host;
     if (!selected || !doc) return;
-    const clip = this.fromHere(copyTopics(doc.sheets[0], this.host.withContents(selectedIds)));
+    const clip = this.fromHere(copyTopics(doc.sheets[0], this.host.withContents(selectedIds), this.host.drawnPlaces()));
     if (clip.topics.length === 0) return;
     const words = clipWords(clip), image = this.pictureOf(words.topics);
     const text = clipboard.put(clip, image !== null);
@@ -278,13 +278,14 @@ export class ViewClipboard {
     if (!h.selected || !doc) return;
     const ids = topLevel(doc.sheets[0].rootTopic, h.withContents(h.selectedIds)); // never the root
     if (ids.length === 0) return;
+    const drawn = h.drawnPlaces();
     let text = '';
     let html: string | Promise<string> | null = null;
     let image: Promise<Blob> | null = null;
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
-      const clip = this.fromHere(cut(doc.sheets[0], ids));
+      const clip = this.fromHere(cut(doc.sheets[0], ids, drawn));
       if (clip.topics.length === 0) return null;
       const words = clipWords(clip);
       image = this.pictureOf(words.topics);

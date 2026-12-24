@@ -1,7 +1,7 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, detachedOf, findTopic, indexTopics } from './xmind';
 import { isFreeFrame, sizeOf } from './frame';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
@@ -168,8 +168,8 @@ export interface ViewEffects {
   plainNote: MeasureNote;
   /** The title of Node [id] was typed (it was [was]): saved and drawn already. */
   titled?(id: string, was: string): void;
-  /** Where floating Node [t] is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. */
-  drawnPlace?(t: RawTopic): { x: number; y: number } | null;
+  /** Where a floating Node is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. Ask before the edit; the answer is worked out once. */
+  drawnPlaces?(): (t: RawTopic) => { x: number; y: number } | null;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
@@ -186,8 +186,8 @@ export interface ViewEffects {
   outsideSprints?(): readonly Sprint[] | null;
   /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
   deleting?(ids: readonly string[]): string | null;
-  /** The map was drawn after an edit, before it is saved: what grows with the edit (a free frame round a note, space/freeframes.ts) is written into the document. True: draw again. */
-  settled?(): boolean;
+  /** The map was drawn after an edit, before it is saved: what grows with the edit (a free frame round a note, space/freeframes.ts) is written into the document. [edited]: did the edit change that floating Node, or anything under it? True: draw again. */
+  settled?(edited: (id: string) => boolean): boolean;
   /** [ids] and what goes with them when they are copied, cut or duplicated: what is in a free frame among them. */
   withContents?(ids: string[]): string[];
   /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
@@ -334,9 +334,9 @@ export class ViewHost implements StoreView {
   duplicateSelected(): void {
     const id = this.selected;
     if (!id || !this.doc) return;
-    const ids = this.withContents(this.selectedIds);
+    const ids = this.withContents(this.selectedIds), drawn = this.drawnPlaces();
     this.change(() => {
-      const root = this.doc!.sheets[0].rootTopic, made = duplicate(this.doc!.sheets[0], ids, (t) => this.effects.drawnPlace?.(t) ?? null);
+      const root = this.doc!.sheets[0].rootTopic, made = duplicate(this.doc!.sheets[0], ids, drawn);
       // With a free frame its copy is what is selected (the largest one), not the last thing in it.
       const frames = made.flatMap((x) => findTopic(root, x) ?? []).filter(isFreeFrame).sort((a, b) => sizeOf(b) - sizeOf(a));
       return frames[0]?.id ?? made.pop() ?? null;
@@ -345,6 +345,16 @@ export class ViewHost implements StoreView {
 
   /** [ids] and what is in the free frames among them (space/freeframes.ts). */
   withContents(ids: string[]): string[] { return this.effects.withContents?.(ids) ?? ids; }
+
+  /** Where floating Nodes are seen, for a copy of them; asked before the edit that copies. */
+  drawnPlaces(): (t: RawTopic) => { x: number; y: number } | null { return this.effects.drawnPlaces?.() ?? (() => null); }
+
+  /** Which floating Nodes the edit made since [before] changed: a snapshot shares every part that did not change. */
+  private editedSince(before: Sheets): (id: string) => boolean {
+    const tops = (s: Sheets): Map<string, RawTopic> => new Map(detachedOf(reading(s)[0].rootTopic).map((t) => [t.id, t]));
+    let was: Map<string, RawTopic> | null = null, now: Map<string, RawTopic> | null = null;
+    return (id) => (was ??= tops(before)).get(id) !== (now ??= tops(this.store!.snapshot())).get(id);
+  }
 
   /** Applies [edit] to each selected topic that can take it, as one undo step. The selection stays as it is. */
   private editSelected(edit: (t: RawTopic) => boolean, can: (root: RawTopic, t: RawTopic | null, index?: TopicIndex) => t is RawTopic = takesStatus): void {
@@ -732,7 +742,7 @@ export class ViewHost implements StoreView {
     }
     else this.selected = next;
     this.effects.render();
-    if (this.effects.settled?.()) this.effects.render();
+    if (this.effects.settled?.(this.editedSince(before))) this.effects.render();
     this.store.changed(this);
     if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
@@ -766,7 +776,7 @@ export class ViewHost implements StoreView {
     this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
-    if (this.effects.settled?.()) this.effects.render();
+    if (this.effects.settled?.(this.editedSince(pending.before))) this.effects.render();
     this.store.changed(this);
   }
 

@@ -377,6 +377,8 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   const step = (dir === 'up' ? -1 : 1) * (bottomUp ? -1 : 1);
   // Skip the ones on the other side (by hand they are mixed in the children's order).
   let i = at.index + step;
+  // (A free frame is no stop between two things on the space.)
+  if (at.list === 'detached') while (isFreeFrame(sibs[i])) i += step;
   if (twoSided && at.parent.id !== root.id && !isBalanced(at.parent)) while (sibs[i] && sideOf(sibs[i].id) !== side) i += step;
   const s = sibs[i];
   if (!s || (twoSided && sideOf(s.id) !== side)) return id;

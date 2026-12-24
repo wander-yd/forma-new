@@ -4,7 +4,7 @@
 // The rules are src/frame.ts. Nothing here draws.
 //
 // A frame grows by itself round what is in it. That is worked out at every draw, also while a note in it is typed; it is
-// written into the file only with the edit that made something larger ([settle]), so looking at a map never changes it.
+// written into the file only with an edit of something in it ([settle]), so looking at a map never changes it.
 
 import { type Box, centreFor } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
@@ -45,8 +45,6 @@ export class FreeFrames {
   /** The last layout: null before the first one of a file (then nothing in it counts as a change). */
   private now: FramesNow | null = null;
   private things: Thing[] = [];
-  /** Frames that grew because of an edit and are not saved so yet. */
-  private readonly owed = new Set<string>();
 
   constructor(private readonly view: FreeFramesSurface) {}
 
@@ -60,7 +58,7 @@ export class FreeFrames {
   /** The free frames of [shown] as drawn round [laid], the larger ones first. [naming]: the one whose name is being typed. */
   lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
     const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i) }] : []));
-    if (topics.length === 0) { this.now = NONE; this.things = []; this.owed.clear(); return []; }
+    if (topics.length === 0) { this.now = NONE; this.things = []; return []; }
     this.things = thingsIn(laid);
     this.relay(topics);
     const size = (a: Area): number => a.w * a.h;
@@ -76,25 +74,37 @@ export class FreeFrames {
   }
 
   private relay(frames: readonly { id: string; at: Area }[]): void {
-    const now = layFrames(frames, this.things, this.now);
-    for (const id of now.changed) this.owed.add(id);
-    // (Back to what is saved, or gone: nothing to save any more.)
-    for (const id of this.owed) if (!now.drawn.has(id) || sameArea(now.drawn.get(id)!, now.at.get(id)!)) this.owed.delete(id);
-    this.now = now;
+    this.now = layFrames(frames, this.things, this.now);
+  }
+
+  /**
+   * The frames an edit made grow, right after the draw that follows it: something in one that sticks out of it as saved was
+   * edited ([edited]: what a note is typed at or pulled to is drawn before it is in the file), or got larger in that draw
+   * with it (a Sprint box, from a Node elsewhere). A redraw for another reason (a look, a font, a picture that came in) is no edit.
+   */
+  private grew(now: FramesNow, edited: (id: string) => boolean): Set<string> {
+    const out = new Set(now.changed);
+    // (The smallest first: a frame that grew in a larger one makes that one grow.)
+    for (const [id, at] of now.drawn) {
+      const saved = now.at.get(id)!;
+      if (out.has(id) || sameArea(at, saved)) continue;
+      for (const t of now.things.values()) if (t.home === id && !encloses(saved, t.at) && (out.has(t.id) || edited(t.id))) { out.add(id); break; }
+    }
+    return out;
   }
 
   /**
    * After the draw that follows an edit: the frames the edit made grow are saved as large as they are drawn, in the same
-   * undo step. True when the map is to be drawn again (one grew over something beside it, which is in it now).
+   * undo step. [edited]: did the edit change that floating Node, or anything under it? True when the map is to be drawn
+   * again (a frame grew over something beside it, which is in it now).
    */
-  settle(): boolean {
+  settle(edited: (id: string) => boolean): boolean {
     const root = this.root, first = this.now;
-    if (!root || !first || this.owed.size === 0) return false;
+    if (!root || !first) return false;
     // (Each time round a frame takes in at least one thing more, or it ends.)
-    for (let n = 0; n < 20 && this.owed.size > 0; n++) {
+    for (let n = 0, grew: ReadonlySet<string> = this.grew(first, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
       const drawn = this.now!.drawn;
-      for (const id of this.owed) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, drawn.get(id)!); }
-      this.owed.clear();
+      for (const id of grew) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, drawn.get(id)!); }
       this.relay(detachedOf(root).flatMap((t, i) => (isFreeFrame(t) && this.is(t.id) ? [{ id: t.id, at: savedArea(t, i) }] : [])));
     }
     return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
@@ -104,7 +114,6 @@ export class FreeFrames {
   reset(): void {
     this.now = null;
     this.things = [];
-    this.owed.clear();
   }
 
   // ------------------------------------------------------------ what is where
