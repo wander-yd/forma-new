@@ -54,7 +54,7 @@ function linesOf(t: RawTopic, trail: string, all: boolean, out: LinkPlace[]): vo
 export function placesIn(root: RawTopic, allLines = false): LinkPlace[] {
   const out: LinkPlace[] = [];
   const visit = (t: RawTopic, trail: string, floating: boolean): void => {
-    if (isViewFrame(t)) return; // it shows Nodes that are listed where they are
+    if (floating && isViewFrame(t)) return; // it shows Nodes that are listed where they are
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
     const title = note ? linkTitle(t) : linkText(words);

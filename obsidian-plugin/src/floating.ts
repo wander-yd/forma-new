@@ -6,7 +6,7 @@ import type { Point } from './layout';
 import { isNoteBox } from './note/model';
 import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
-import { isBranchView } from './viewkey';
+import { isViewFrame } from './viewkey';
 import { freeFile } from './attach/free';
 
 /**
@@ -38,7 +38,7 @@ export function floatingFallback(index: number): Point {
 export function floatKind(t: RawTopic): FloatKind {
   if (freeFile(t, true)) return 'picture';
   if (isSprintBox(t)) return 'sprint';
-  if (isBranchView(t)) return 'view';
+  if (isViewFrame(t)) return 'view';
   if (isNoteBox(t, true)) return 'note';
   if (displayOf(t).open) return 'board';
   return 'node';

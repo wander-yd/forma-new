@@ -2401,6 +2401,10 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
       ok(home.height >= 43, 'the branch\'s name is a 44 px touch area');
       await tap(list.locator('.fk-home'));
       same(await m(() => map.selectedIds()), ['project'], 'and goes to the branch');
+      await m(([box]) => { map.send({ do: 'multi-select' }); map.selectIds(['project', box]); map.clickButton('⋮'); }, [id]);
+      await page.waitForTimeout(100);
+      same((await m(() => map.menu())).map(i => i.title), ['Done selecting'], 'several picked, the box last: ⋮ has no Remove view, which would delete them all');
+      await m(() => { map.pick(['Done selecting']); map.selectIds(['project']); });
       await m(([x, y]) => { map.send({ do: 'delete' }); map.look(x - 20, y - 80, 1); }, await find2(id).then(t => [t.position.x, t.position.y]));
       await page.waitForTimeout(100);
       const lost = page.locator('[data-lost-view]');

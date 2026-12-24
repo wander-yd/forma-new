@@ -13,7 +13,7 @@ import { newId } from '../edit';
 import { isNoteAt } from '../note/model';
 import { plainTitle } from '../note/words';
 import { VIEW_KEY, isBranchView, isViewFrame } from '../viewkey';
-import { type Display, readDisplay, writeDisplay } from './display';
+import { BOARD_WIDTH, type Display, readDisplay, writeDisplay } from './display';
 import { canBeBoard, isReference } from './model';
 
 /** The looks a box can have. The file may name one a newer Forma has. */
@@ -149,10 +149,11 @@ export const VIEW_GAP = 40;
 /**
  * Where a view box [size] big goes beside the branch of Node [source] in the map drawn as [boxes]: level with the top of
  * the branch, on the side it grows to, and as far out as it takes to touch nothing. On a page ([page]) always on the
- * right, since the left is the page's edge.
+ * right, since the left is the page's edge. It leaves room for the board a desktop draws, also when made on a phone,
+ * whose list is narrower: the file keeps only the box's corner.
  */
 export function besideBranch(boxes: readonly Box[], source: string, size: { w: number; h: number }, page = false): { x: number; y: number } {
-  const own = boxes.find((b) => b.id === source);
+  const own = boxes.find((b) => b.id === source), w = Math.max(size.w, BOARD_WIDTH);
   if (!own) return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + VIEW_GAP), 0), y: 0 };
   const under = new Set([source]);
   // A child comes after its parent in a layout, but not always: go on until none is added.
@@ -160,11 +161,11 @@ export function besideBranch(boxes: readonly Box[], source: string, size: { w: n
   const branch = boxes.filter((b) => under.has(b.id));
   const y = Math.min(...branch.map((b) => b.y));
   const left = !page && own.side === -1 && own.depth > 0;
-  let x = left ? Math.min(...branch.map((b) => b.x)) - VIEW_GAP - size.w : Math.max(...branch.map((b) => b.x + b.w)) + VIEW_GAP;
+  let x = left ? Math.min(...branch.map((b) => b.x)) - VIEW_GAP - w : Math.max(...branch.map((b) => b.x + b.w)) + VIEW_GAP;
   for (let tries = 0; tries <= boxes.length; tries++) {
-    const hit = boxes.filter((b) => b.x < x + size.w + VIEW_GAP && x - VIEW_GAP < b.x + b.w && b.y < y + size.h + VIEW_GAP && y - VIEW_GAP < b.y + b.h);
+    const hit = boxes.filter((b) => b.x < x + w + VIEW_GAP && x - VIEW_GAP < b.x + b.w && b.y < y + size.h + VIEW_GAP && y - VIEW_GAP < b.y + b.h);
     if (hit.length === 0) break;
-    x = left ? Math.min(...hit.map((b) => b.x)) - VIEW_GAP - size.w : Math.max(...hit.map((b) => b.x + b.w)) + VIEW_GAP;
+    x = left ? Math.min(...hit.map((b) => b.x)) - VIEW_GAP - w : Math.max(...hit.map((b) => b.x + b.w)) + VIEW_GAP;
   }
   return { x, y };
 }

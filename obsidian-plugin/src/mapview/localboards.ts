@@ -16,6 +16,7 @@ import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard } from '../board/display';
+import { multiSelectItem } from '../menuitems';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, setStatusFollowingTasks, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
@@ -469,10 +470,18 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return card ? this.fx.cardMenu(this.host.selectedIds, view) : laneMenu(root, this.host.selectedIds, view);
   }
 
-  /** The phone's ⋮ on a box beside a branch: the box's own menu. */
-  moreMenu(id: string): MenuEntry[] | null {
+  /** The phone's ⋮ on a box beside a branch: the box's own menu. While several are picked, only the way out: Remove view would delete them all. */
+  moreMenu(id: string, multi: boolean): MenuEntry[] | null {
     const root = this.host.doc?.sheets[0].rootTopic;
-    return root && this.views.has(id) ? this.views.menu(root, id) : null;
+    if (!root || !this.views.has(id)) return null;
+    return multi ? [multiSelectItem(true)] : this.views.menu(root, id);
+  }
+
+  /** The ⋯ of board [id]: a box beside a branch has its own menu, which is about that box alone. */
+  private openMenu(id: string, x: number, y: number): void {
+    const own = this.moreMenu(id, false);
+    if (own) this.host.selected = id;
+    this.fx.boardMenu(id, x, y, own);
   }
 
   /** A box beside a branch is another look, not a Node: it is not cut, copied or duplicated, and nothing goes under it. */
@@ -907,7 +916,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = buildBoard(this.fx.container.ownerDocument, id, source, this.preferences.get(id)!, display, {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
-      more: (x, y) => this.fx.boardMenu(id, x, y, this.moreMenu(id)),
+      more: (x, y) => this.openMenu(id, x, y),
       home: () => this.host.send({ do: 'board-open', id: source.id }),
       add: (row, status) => this.add({ frame: id, row, status }),
       auto: nodeId => this.auto(nodeId, id),

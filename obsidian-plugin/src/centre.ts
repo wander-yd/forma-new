@@ -8,6 +8,7 @@
 
 import { RawTopic, attached, detachedOf } from './xmind';
 import { PAGE_KEY, isPage, newPageMark } from './page';
+import { followNode } from './viewkey';
 import { floatKind, floatingFallback, positionOf } from './floating';
 import type { Box } from './layout';
 import { BALANCE_KEY, RIGHT_ONLY } from './sides';
@@ -85,6 +86,7 @@ export function turnIntoPage(root: RawTopic, boxes: readonly Pick<Box, 'x' | 'y'
   root.structureClass = 'org.xmind.ui.map.unbalanced';
   root[PAGE_KEY] = newPageMark(now);
   root.children = { detached: [centre, ...others] };
+  followNode(others, id, centre.id);
   return centre.id;
 }
 
@@ -118,6 +120,7 @@ export function turnBack(root: RawTopic, drawn?: (t: RawTopic) => { x: number; y
   if (mine.length > 0) kids.attached = mine; else delete kids.attached;
   if (others.length > 0) kids.detached = others; else delete kids.detached;
   const keep = root.id;
+  followNode(others, centre.id, keep);
   for (const k of Object.keys(root)) delete root[k];
   Object.assign(root, own, { id: keep });
   if (Object.keys(kids).length > 0) root.children = kids;

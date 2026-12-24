@@ -5,10 +5,10 @@
 // calculates, and imports nothing of the boards, so the task rules can ask it without a cycle.
 import type { RawTopic } from './xmind';
 import { isSprintBox } from './sprintboxkey';
-import { isBranchView } from './viewkey';
+import { isViewFrame } from './viewkey';
 
-/** One test for each kind of box, from the field that makes a Node that kind. */
-const KINDS: readonly ((t: RawTopic) => boolean)[] = [isSprintBox, isBranchView];
+/** One test for each kind of box, from the field that makes a Node that kind. (A view box with Nodes under it is drawn as a plain Node, and is one.) */
+const KINDS: readonly ((t: RawTopic) => boolean)[] = [isSprintBox, isViewFrame];
 
 /**
  * Is [t] a box, of any kind? It is no task: not a card, not pinned, no status, priority or Reference, never a board, and

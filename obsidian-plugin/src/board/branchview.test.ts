@@ -6,14 +6,19 @@ import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '.
 import { deleteTopics } from '../edit';
 import { cut, duplicate, paste } from '../paste';
 import { entriesIn } from '../search/entries';
+import { placesIn } from '../note/linkindex';
+import { turnBack, turnIntoPage } from '../centre';
+import { bringIn } from '../doormove';
+import { DOOR_KEY } from '../doorkey';
+import { SPRINTS_KEY } from '../sprint/model';
 import { floatKind } from '../floating';
 import { isViewBox } from '../viewbox';
-import { NO_FILTER, candidates, sprintTally } from '../sprint/cards';
+import { NO_FILTER, candidates, sprintColumns, sprintTally } from '../sprint/cards';
 import { canDropIntoBoard, canDropOnCard, dropNodesIntoBoard, dropNodesOnCard } from './objectcards';
 import { objectBoard } from './projection';
 import { badgeMap, progressOf, rolledStatus, statusOf } from './model';
 import {
-  addView, besideBranch, canAddView, placeView, problemWords, setViewDisplay, settleViews, sourceName, viewBoxes, viewDisplay, viewProblem,
+  addView, besideBranch, canAddView, placeView, problemWords, setViewDisplay, settleViews, sourceName, viewBoxes, viewDisplay, viewProblem, viewSource,
 } from './branchview';
 
 const task = (id: string, status: string, kids: RawTopic[] = []): RawTopic =>
@@ -123,9 +128,10 @@ const at = { x: 10.04, y: 20 };
     ({ id, x, y, w, h, parentId, side, depth, title: id, lines: [id] }) as unknown as Box;
   const map = [box('root', 0, 0, 100, 40, null, 1, 0), box('a', 200, -50, 80, 30, 'root'), box('a1', 320, -90, 80, 30, 'a', 1, 2), box('a2', 320, 10, 80, 30, 'a', 1, 2),
     box('l', -300, 0, 80, 30, 'root', -1), box('l1', -420, 0, 80, 30, 'l', -1, 2)];
-  const size = { w: 300, h: 200 };
+  const size = { w: 800, h: 200 };
   assert.deepEqual(besideBranch(map, 'a', size), { x: 440, y: -90 }, 'right of the branch, level with its top');
-  assert.deepEqual(besideBranch(map, 'l', size), { x: -760, y: 0 }, 'left of a branch that grows left');
+  assert.deepEqual(besideBranch(map, 'l', size), { x: -1260, y: 0 }, 'left of a branch that grows left');
+  assert.deepEqual(besideBranch(map, 'l', { w: 360, h: 200 }), { x: -420 - 40 - 774, y: 0 }, 'made on a phone: room for the board a desktop draws');
   assert.deepEqual(besideBranch(map, 'l', size, true), { x: 440, y: 0 }, 'a page has no room on the left; past what is on the right');
   assert.deepEqual(besideBranch([...map, box('note', 500, 60, 100, 50, null)], 'a', size), { x: 640, y: -90 }, 'outward past a note in the way');
   assert.deepEqual(besideBranch(map, 'root', size), { x: 440, y: -90 }, 'the central Node: beside the whole map');
@@ -158,5 +164,32 @@ const at = { x: 10.04, y: 20 };
   assert.equal(canDropOnCard(sheet.rootTopic, 'thesis', 'all', ['spell'], 'edit', false, true), false, 'its subtask already');
   assert.equal(dropNodesOnCard(sheet, 'thesis', 'all', ['draft'], 'edit', true), 'draft');
   assert.deepEqual(attached(findTopic(sheet.rootTopic, 'edit')!).map((t) => t.id), ['spell', 'refs', 'draft']);
+}
+{ // A view field on a Node that is not floating on the central Node (moved into a branch by an older Forma), or that has Nodes of its own: a plain Node everywhere.
+  const sheet = make(), root = sheet.rootTopic;
+  const box = addView(sheet, 'thesis', 'kanban', at, 'box')!;
+  assert.deepEqual([floatKind(box), isViewBox(box)], ['view', true]);
+  assert.equal(entriesIn(root).some((e) => e.id === 'box') || placesIn(root).some((e) => e.id === 'box'), false, 'a box is not listed');
+  box.children = { attached: [{ id: 'ann', title: 'Call Ann', formaTask: { sprint: 'now' } }] };
+  assert.deepEqual([floatKind(box), isViewBox(box)], ['node', false], 'with Nodes under it: a Node');
+  const sprint = { ...sheet, [SPRINTS_KEY]: [{ id: 'now', name: 'Now', start: '2026-12-14', end: '2026-12-27' }] } as RawSheet;
+  assert.deepEqual(sprintColumns(sprint, 'now').backlog.map((c) => c.topic.id), ['ann'], 'and what is under it is in the Sprint');
+  const moved = make(), inside = addView(moved, 'thesis', 'kanban', at, 'box')!;
+  moved.rootTopic.children!.detached = detachedOf(moved.rootTopic).filter((t) => t !== inside);
+  inside.title = 'Budget';
+  attached(findTopic(moved.rootTopic, 'home')!).push(inside);
+  assert.ok(entriesIn(moved.rootTopic).some((e) => e.id === 'box') && placesIn(moved.rootTopic).some((e) => e.id === 'box'), 'in a branch: found by search and links');
+}
+
+{ // A view of the central Node follows it through Turn into page, back, and Bring back into this map.
+  const sheet = make(), root = sheet.rootTopic, box = addView(sheet, 'root', 'kanban', at, 'box')!;
+  const centre = turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'))!;
+  assert.deepEqual([viewSource(box), viewProblem(root, box)], [centre, null], 'a page: the central Node standing on it');
+  turnBack(root);
+  assert.deepEqual([viewSource(box), viewProblem(root, box)], ['root', null], 'and back');
+  const here: RawSheet = { id: 'h', title: '', rootTopic: { id: 'hub', title: 'Hub', children: { attached: [{ id: 'door', title: 'Thesis', [DOOR_KEY]: { file: 'T.forma', id: 'root' } }] } } } as RawSheet;
+  assert.equal(bringIn(here, 'door', sheet), true);
+  const came = findTopic(here.rootTopic, 'box')!;
+  assert.deepEqual([viewSource(came), viewProblem(here.rootTopic, came)], ['door', null], 'brought back: the Node that was the door');
 }
 console.log('Add view tests passed');

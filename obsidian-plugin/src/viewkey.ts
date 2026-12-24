@@ -22,3 +22,15 @@ export function isBranchView(t: RawTopic | null | undefined): boolean {
 export function isViewFrame(t: RawTopic | null | undefined): boolean {
   return isBranchView(t) && !(Array.isArray(t!.children?.attached) && t!.children.attached.length > 0);
 }
+
+/**
+ * The Node [from] is [to] from now on (the central Node gets another id when a map is turned into a page or back, or is
+ * brought back into another map): the view boxes among [floating] that show it follow.
+ */
+export function followNode(floating: readonly RawTopic[], from: string, to: string): void {
+  for (const t of floating) {
+    if (!isBranchView(t)) continue;
+    const v = t[VIEW_KEY] as Record<string, unknown>;
+    if (v.of === from && (v.file === undefined || v.file === null)) t[VIEW_KEY] = { ...v, of: to };
+  }
+}

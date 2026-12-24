@@ -13,6 +13,7 @@ import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { displayOf } from './board/display';
 import { isViewBox } from './viewbox';
+import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
@@ -213,6 +214,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
   const floating = detachedOf(fr).filter((k) => !standing.includes(k));
+  followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now
   if (floating.length > 0) {
     sheet.rootTopic.children ??= {};
     sheet.rootTopic.children.detached = [...detachedOf(sheet.rootTopic), ...floating];

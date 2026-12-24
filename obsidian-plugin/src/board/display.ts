@@ -45,6 +45,8 @@ export interface Display {
 }
 
 /** The narrowest a board is drawn (its lane column and three card columns), and the largest size either way. */
+/** How wide a board is on a desktop until it is resized. */
+export const BOARD_WIDTH = 774;
 export const BOARD_MIN_WIDTH = 420, BOARD_MAX_WIDTH = 3000, BOARD_MIN_HEIGHT = 120, BOARD_MAX_HEIGHT = 4000;
 export const clampBoardWidth = (n: number): number => Math.min(BOARD_MAX_WIDTH, Math.max(BOARD_MIN_WIDTH, Math.round(n)));
 export const clampBoardHeight = (n: number): number => Math.min(BOARD_MAX_HEIGHT, Math.max(BOARD_MIN_HEIGHT, Math.round(n)));
