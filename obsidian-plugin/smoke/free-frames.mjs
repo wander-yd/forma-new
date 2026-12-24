@@ -140,6 +140,24 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('free frame: brought back from a file while one branch is looked at alone (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    const menu = async (name, path) => { const p = await at(name); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await m((x) => map.pick(x), path); await settle(); };
+    await m(() => { map.addFloating([{ id: 'plan', title: 'Plan', position: { x: 100, y: 200 }, children: { attached: [{ id: 'day', title: 'Day', children: { attached: [{ id: 'walk', title: 'Walk' }] } }] } }]); map.centreAt(300, 250, 1); }); await settle();
+    await menu('Day', ['More', 'Move to its own file']);
+    await m(() => map.selectIds(['day'])); await m(() => map.focus()); await page.keyboard.press('Alt+ArrowDown'); await settle();
+    await m(() => { map.addNotes([{ text: 'Brought', x: 300, y: 400, width: 120 }]); map.select(['note:Brought']); map.command('boundary'); }); await settle(); await page.keyboard.press('Enter'); await settle();
+    same((await m(() => map.freeFrames())).map((x) => x.inside), [['Brought']]);
+    await m(() => map.focus()); await page.keyboard.press('Alt+ArrowUp'); await settle();
+    await m(() => map.addNotes([{ text: 'Here', x: 300, y: 400, width: 120 }])); await settle();
+    await menu('Plan', ['Branch', 'Show this only']);
+    await menu('Day', ['More', 'Bring back into this map']);
+    await menu('Plan', ['Branch', 'Show all branches']);
+    same((await m(() => map.freeFrames())).map((x) => x.inside), [['Brought']], 'clear of the note that was out of sight');
+    await page.close();
+  });
+
   await part('free frame: a picture, a board and a frame in a frame; on a page; zoomed far out (desktop)', async () => {
     const { page, m, settle, frame, drag } = await setup(false);
     await m(() => {
