@@ -460,10 +460,16 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await times(m, ['email']), { email: '2027-W32' }, 'or dragged into a week');
     await page.keyboard.press('Control+z');
     await settle(page);
+    // Over the list the weeks stay where they were scrolled to.
+    const left = () => page.locator('.fpl-scroll').evaluate((p) => p.scrollLeft);
+    await page.locator('.fpl-scroll').evaluate((p) => { p.scrollLeft = 60; });
     // A week that is out of sight behind the list: held at the edge, the weeks scroll by.
     const from = await middle(side.locator('[data-tcard=email]')), pane = await page.locator('.fpl-scroll').boundingBox();
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
+    await page.mouse.move(from.x + 10, from.y - 10, { steps: 3 });
+    await page.waitForTimeout(200);
+    same([await page.locator('.fs-ghost').count(), await left()], [1, 60], 'a card carried over the list does not scroll the weeks');
     await page.mouse.move(pane.x + pane.width - 8, from.y, { steps: 6 });
     await page.waitForFunction(() => { const p = document.querySelector('.fpl-scroll'); return p.scrollLeft >= p.scrollWidth - p.clientWidth - 1; });
     await page.mouse.up();
@@ -483,6 +489,30 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     await settle(page);
     ok(!(await m(() => map.mapText())).includes('priority-1'), 'after the list of branches the keys are the map\'s');
+  });
+
+  await scenario('levels: a card carried by a finger', async ({ page, m }) => {
+    // (A laptop with a touch screen. WebKit has no way to send touch from here.)
+    if (isWebkit) return;
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 200); map.look(-160, 130, 1); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const carry = async (hold) => {
+      const from = await middle(page.locator('[data-tcard=ethics] .fs-title')), to = await middle(page.locator('.fpl-col[data-col="2027-W34"]'));
+      const send = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1 }] : [] });
+      await send('touchStart', from);
+      if (hold) await page.waitForTimeout(350);
+      for (let i = 1; i <= 8; i++) await send('touchMove', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+      await send('touchEnd', null);
+      await settle(page);
+      return times(m, ['ethics']);
+    };
+    same(await carry(false), { ethics: '2027-08-09' }, 'a finger that slides at once lifts nothing');
+    same(await carry(true), { ethics: '2027-W34' }, 'after a hold it carries the card to another week');
   });
 
   await scenario('levels: a board\'s card carried in', async ({ page, m }) => {

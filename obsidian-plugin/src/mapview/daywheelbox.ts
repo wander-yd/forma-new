@@ -133,7 +133,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
       takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
-      scroller: (x, y) => this.levelsAt(this.at(x, y))?.scroller ?? null,
+      // (Only over the columns: beside them, the list of Add cards is not their edge.)
+      scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
       started: () => { for (const { levels } of this.shown.values()) levels?.hold(true); },
       ended: () => {
         this.dragged = true;
@@ -424,7 +425,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       if (list?.matches(SCROLLS) && el.isConnected && !this.lost.has(id)) this.shown.get(id)?.tops.set(list, { top: list.scrollTop, left: list.scrollLeft });
     }, { capture: true, passive: true });
     // They scroll under a finger by themselves: the map (and the app's side panels) must not hear that touch.
-    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
+    // (Not while it carries a card: the map then keeps the list from scrolling away with it.)
+    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (!this.drag.holding && partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
     on<PointerEvent>(el, 'pointerdown', (e) => {
       const handle = partOf(e.target)?.closest<HTMLElement>(HANDLES);
       if (handle && e.button === 0) this.resize(e, id, el, handle.dataset.edge);

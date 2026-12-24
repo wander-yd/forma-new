@@ -117,6 +117,9 @@ export class BoardDrag {
   /** True while a card is being carried, not for a press that has not moved yet. */
   get dragging(): boolean { return !!this.ghost; }
 
+  /** True from the press that may carry a card (after the hold, for a finger) until it lets go. */
+  get holding(): boolean { return !!this.press; }
+
   cancel(): void {
     const p = this.press;
     this.press = undefined;

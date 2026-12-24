@@ -425,9 +425,6 @@ export class LevelScreen {
     return null;
   }
 
-  /** What scrolls sideways, when the columns are wider than their place. */
-  get scroller(): HTMLElement | null { return this.page.querySelector<HTMLElement>('.fpl-scroll'); }
-
   // ------------------------------------------------------------ presses
 
   private listen(list: HTMLElement): void {
