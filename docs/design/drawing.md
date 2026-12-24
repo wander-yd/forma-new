@@ -1,6 +1,6 @@
 # 用笔画画：在 space 和图片上
 
-**状态（2026-12-24）：用法已定，什么都还没做。** 第 7 节的选择 Andrew 已回答。六步都要等 go（第 11 节）。
+**状态（2026-12-24）：用法已定，什么都还没做。** 第 7 节的选择 Andrew 已回答。D1（试画的纸）Andrew 已说做（2026-12-24），排在图片工具、自由连线、PDF 后面；D2-D6 等他试过再决定（第 11 节）。
 
 > 仓库里的这份是正本。相关：[picture-tools.md](picture-tools.md)（图片按钮和裁剪）、[connectors.md](connectors.md)（两样东西之间的线）、[boundary-summary.md](boundary-summary.md)（框）、[file-sync.md](file-sync.md)（两台设备合并）。读的代码：`main` 733205e（0.5.46）。图是真的 Forma 画面加上画上去的笔迹和工具条，源文件在 `drawing/source/`。
 
@@ -199,7 +199,7 @@ formaInk: [{ id, on?, x, y, d, c?, w?, hl?, pic?, past? }]
 
 ## 11. 分步做
 
-每一步都要等 go。排在已经答应的后面：图片工具、自由连线、PDF。D3 动到手势，不和别的改手势的线程同时跑。
+D1 已有 go；D2-D6 等 Andrew 在手机上试过 D1 再说。排在已经答应的后面：图片工具、自由连线、PDF。D3 动到手势，不和别的改手势的线程同时跑。
 
 | 步 | 做什么 | 你看得到 | 改 `.forma` 或存档 | 模型 / effort | 合并 |
 |---|---|---|---|---|---|
