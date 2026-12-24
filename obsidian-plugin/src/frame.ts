@@ -94,8 +94,8 @@ export interface FramesNow extends FramesWere {
   changed: ReadonlySet<string>;
 }
 
-/** Was the thing not moved between [a] and [b], only made larger or smaller (a note from its corner, a Node from its middle)? */
-const unmoved = (a: Area, b: Area): boolean => (near(a.x, b.x) && near(a.y, b.y)) || (near(a.x + a.w / 2, b.x + b.w / 2) && near(a.y + a.h / 2, b.y + b.h / 2));
+/** Was the thing not moved between [a] and [b], only made larger or smaller (by a side or a corner, so another corner stayed; a Node from its middle)? */
+const unmoved = (a: Area, b: Area): boolean => ((near(a.x, b.x) || near(right(a), right(b))) && (near(a.y, b.y) || near(bottom(a), bottom(b)))) || (near(a.x + a.w / 2, b.x + b.w / 2) && near(a.y + a.h / 2, b.y + b.h / 2));
 
 /**
  * Lays out [frames] (where they are saved) with [things] on the space. A thing is in the smallest frame that holds half of

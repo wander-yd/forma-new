@@ -55,6 +55,18 @@ const homes = (now: FramesNow): Record<string, string> => Object.fromEntries([..
   assert.deepEqual(homes(moved), {}, 'moved mostly out of it: out');
 }
 
+// Something in a frame made much larger from any side or corner stays in it, and the frame grows round it; the same size elsewhere is moved, and out.
+{
+  const f = { id: 'f', at: at(0, 0, 400, 300) }, small = at(20, 40, 150, 90), big = { w: 700, h: 420 };
+  const were = layFrames([f], [thing('p', small)], null);
+  for (const c of CORNERS) {
+    const to = cornerAt(small, c), a = at(c[1] === 'w' ? to.x : to.x - big.w, c[0] === 'n' ? to.y : to.y - big.h, big.w, big.h);
+    const now = layFrames([f], [thing('p', a)], were);
+    assert.ok(now.things.get('p')?.home === 'f' && encloses(now.drawn.get('f')!, a) && now.changed.has('f'), `${c} stays`);
+  }
+  assert.equal(layFrames([f], [thing('p', { ...small, x: 380 })], were).things.size, 0);
+}
+
 // A corner pulled: the opposite one stays, and there is a least size.
 for (const c of CORNERS) {
   const a = at(100, 100, 300, 200), p = cornerAt(a, c);
