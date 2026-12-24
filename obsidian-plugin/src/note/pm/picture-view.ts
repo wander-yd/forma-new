@@ -249,9 +249,9 @@ export class EmbedView implements NodeView {
     const zoom = img.getBoundingClientRect().width / (img.offsetWidth || 1) || 1;
     // No wider than the note: the note's box grows with the picture (as it does for a table), up to the same limit.
     const max = WIDTH_MAX - ((before.depth as number | undefined) ?? 0) * DEPTH_PX;
-    let last = { w: start.w, h: start.h };
+    let last = start;
     // The phone's page shows a picture wider than itself smaller (notepage.ts): a finger's tremble must not write that
-    // smaller size, so such a picture takes a real drag (8 px, the touch rule). From then on it is sized from what is seen.
+    // smaller size, so such a picture takes a real drag (8 px, the touch rule), inward, and is then sized from what is seen.
     const written = before.crop && before.width ? shownPart({ w: before.width as number, h: (before.height ?? before.width) as number }, before.crop).w : (before.width as number | null);
     const squeezed = touch && !!written && written - start.w > 1;
     // Nothing joins this drag in the undo history: close what came before.
@@ -282,7 +282,9 @@ export class EmbedView implements NodeView {
       zoom, threshold: squeezed ? 8 : 2, along: (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)), buttonGuard: !touch, events: touch ? 'pointer' : 'mouse',
       move: ({ dx, dy }) => {
         last = resizedPicture(start, { dx, dy }, max, kind === 'corner');
-        apply(last, false);
+        // A squeezed picture cannot be shown bigger here: outward, the line keeps its own size.
+        if (squeezed && last.w >= start.w) last = start;
+        apply(last === start ? null : last, false);
       },
       end: ({ commit, moved }) => {
         this.cancel = null;

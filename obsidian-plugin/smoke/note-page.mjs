@@ -412,6 +412,10 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await finger(dot, { x: dot.x - 4, y: dot.y }, 2);
     same(await m(() => map.editing()), before, 'wide picture: a finger that trembles on the dot keeps the size');
     const shown = (await drawn())[0].w;
+    // Outward there is no room to show it bigger: a drag that way must not write the smaller size seen plus the drag.
+    dot = await pt('.fn-resize-corner', 0);
+    await finger(dot, { x: dot.x, y: dot.y + 60 });
+    same(await m(() => map.editing()), before, 'wide picture: a drag outward keeps the size in the line');
     dot = await pt('.fn-resize-corner', 0);
     await finger(dot, { x: dot.x - 100, y: dot.y });
     const got = Number(/pic\.png\|(\d+)x/.exec(await m(() => map.editing()))[1]);

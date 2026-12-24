@@ -67,6 +67,7 @@ export const NOTE_CSS = `
 @media (pointer: coarse) { .fn-player .fn-pclose { width: 44px; height: 44px; border-radius: 22px; } .fn-player.fn-audio .fn-pclose { border-radius: 0; } .fn-player .fn-perr { padding-right: 48px; } }
 .fn-player.fn-inplace { border: none; border-radius: 0; box-shadow: none; background: #000; gap: 0; }
 .fn-player.fn-inplace .fn-perr { padding: 0 8px; color: #dddddd; }
+@media (pointer: coarse) { .fn-player.fn-inplace .fn-perr { padding-right: 48px; } }
 .fn-central-table .fn-note { background: var(--forma-background-primary, #ffffff); }
 .fn-note .fn-table { border-collapse: collapse; tab-size: 4; }
 .fn-note .fn-table.fn-sized { table-layout: fixed; }
@@ -320,7 +321,7 @@ ${fillCss()}
 .fn-psrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 4px 8px; border: none; border-radius: 6px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fn-psrow[aria-current] .fn-pwords { font-weight: 600; }
 .fn-psrow:active { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
-@media (pointer: coarse) { .fn-ftab, .fn-fstep { min-width: 44px; min-height: 44px; } }
+@media (pointer: coarse) { .fn-ftab, .fn-fstep { min-height: 44px; } }
 /* The minimap at the bottom right of the space (mapview/minimap.ts): the whole map small, and a box for what the screen shows. */
 .fn-minimap { position: absolute; z-index: 6; box-sizing: border-box; overflow: hidden; border-radius: 6px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); background: var(--forma-background-primary, #ffffff); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); opacity: .92; cursor: pointer; touch-action: none; user-select: none; }
 .fn-minimap canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
