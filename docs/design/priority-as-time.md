@@ -1,6 +1,6 @@
 # P1、P2、P3 当作时间：这个 Sprint、下一个、以后再说
 
-**状态（2026-12-24）：用法都已决定（第 7 节），只有文档，没有写代码。** 第 8 节的步骤等 Andrew 说 go。
+**状态（2026-12-24）：用法都已决定（第 7 节），只有文档，没有写代码。** Andrew 2026-12-24 已同意第 8 节四步按顺序全部做，不用每步再等 go；PP3 合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[sprint-view.md](sprint-view.md)（图钉的 10 个决定）、[sprint-module.md](sprint-module.md)（Sprint 框）、[planner-levels.md](planner-levels.md)（When）、[typing-tags-priority.md](typing-tags-priority.md)（按 1 2 3、打 `!1`）。读的代码：`main` 2be16de。图在 [priority-as-time/](priority-as-time/)，是真的 Sprint 框，再把这份设计要加的画上去（`source/gen.mjs`）。
 
@@ -113,7 +113,7 @@
 | 2 | 结束 Sprint 时，P2 要不要带进新的 Sprint | **已定（2026-12-24）：在窗口里列出来，他打勾**；打勾的进新的 Sprint，P2 变 P1 |
 | 3 | 要不要 P4 | **已定（2026-12-24）：不加，P3 就是 Someday** |
 
-## 8. 步骤（每一步等 go）
+## 8. 步骤（2026-12-24 已说 go，按顺序）
 
 | 步 | 做什么 | 模型 | 合并卡 |
 |---|---|---|---|
@@ -122,4 +122,4 @@
 | PP3 | 结束 Sprint 时带上 P2 | Sonnet 5.5 high | 要：会写到门后面的文件 |
 | PP4 | 速记里打 `!1` `!2` `!3`（桌面和手机） | Sonnet 5.5 medium | 不用 |
 
-PP1 → PP2 → PP3 按顺序；PP4 可以随时做。每一步先写测试；冒烟测试用真的鼠标和触摸，只测按下去之后卡片去了哪里，数数和分组用单元测试。
+PP1 → PP2 → PP3 → PP4 按顺序。每一步先写测试；冒烟测试用真的鼠标和触摸，只测按下去之后卡片去了哪里，数数和分组用单元测试。
