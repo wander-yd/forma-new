@@ -19,7 +19,8 @@ export function docRect(b: Marked): MarkRect | null {
 
 /**
  * Where a press counts for the mark: a little round the pill with a mouse, 44 px on the screen under a finger ([touch]).
- * In a Node it stops at the gap before the mark, so that the last letters are not taken for it.
+ * In a Node it stops at the gap before the mark, so that the last letters are not taken for it,
+ * and reaches further out of the Node for the rest.
  */
 export function docReach(b: Marked, scale: number, touch: boolean): MarkRect | null {
   const r = docRect(b);
@@ -27,7 +28,7 @@ export function docReach(b: Marked, scale: number, touch: boolean): MarkRect | n
   const slopX = touch ? Math.max(4, (44 / scale - r.w) / 2) : 4, slopY = touch ? Math.max(4, (44 / scale - r.h) / 2) : 4;
   // (Beside a board all of it is to the right, off the board and its own buttons.)
   const left = b.panel ? 0 : Math.min(slopX, DOC_PILL.gap / 2);
-  return { x: r.x - left, y: r.y - slopY, w: r.w + left + (b.panel ? 2 * slopX : slopX), h: r.h + 2 * slopY };
+  return { x: r.x - left, y: r.y - slopY, w: r.w + 2 * slopX, h: r.h + 2 * slopY };
 }
 
 /** The words in the pill, and its tooltip. */

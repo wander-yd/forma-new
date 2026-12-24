@@ -118,3 +118,17 @@ const byTitle = (t: RawTopic, title: string): RawTopic => all(t).find((c) => c.t
   assert.equal(noteText(findTopic(sheet.rootTopic, id)!), text, 'the text is the same');
   console.log('ok - splitting settles a card that lost its subtasks, and the text has the last word');
 }
+
+{
+  // A board that holds a Node with an .md of its own is not taken apart into text: that file's words would come along.
+  const { sheet, id } = noteSheet('## Today\n- call Sam\n- book room');
+  turnIntoBoard(sheet, id);
+  const board = findTopic(sheet.rootTopic, id)!;
+  assert.ok(canSplitBoard(sheet.rootTopic, id));
+  byTitle(board, 'call Sam').formaDoc = { file: 'call Sam.md', view: 'branch' };
+  assert.equal(canSplitBoard(sheet.rootTopic, id), false, 'no Split by line');
+  const before = JSON.stringify(sheet);
+  assert.deepEqual(turnIntoNote(sheet, id), [], 'no Back to note');
+  assert.equal(JSON.stringify(sheet), before);
+  console.log('ok - a board that holds an .md stays a board');
+}

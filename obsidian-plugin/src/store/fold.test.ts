@@ -372,6 +372,9 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   assert.equal(made('## L\n', 'board', (d) => { add(attached(d)[0], card('a', { formaTask: { status: 'wip' } })); add(d, card('M')); }), '## L\n- [/] a\n\n## M\n');
   assert.equal(made('- [ ] a\n', 'board', (d) => add(d, card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r\n');
   assert.equal(made('', 'branch', (d) => add(d, card('a'), card('b'))), '- a\n- b');
+  // Nodes have a box only when one of them has a status (what was typed as a box counts).
+  assert.equal(made('- a\n- b\n', 'branch', (d) => setStatus(titled(d, 'a'), 'wip', '2026-12-01')), '- [/] a\n- b\n');
+  assert.equal(made('', 'branch', (d) => { add(d, card('a', { formaTask: { status: 'done' } }), card('b')); }), '- [x] a\n- [ ] b');
   assert.equal(made('- [ ] a\n\t- [ ] b\n\t- [ ] c\n', 'board', (d) => setStatus(titled(d, 'b'), 'done', '2026-12-01')), '- [/] a\n\t- [x] b\n\t- [ ] c\n');
   // A card that is dragged to another lane keeps the id that links go by; a copy of it gets none.
   const lids = '## L\n- [ ] a ^abc123\n- [ ] b\n\n## M\n- [ ] c\n';

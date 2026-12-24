@@ -1053,7 +1053,6 @@ export class MapRender {
   private drawDoorMark(g: SVGGElement, b: Box, c: DrawContext): void {
     const r = doorRect(b);
     if (!r) return;
-    const page = this.s.page;
     const look = c.doors.get(b.id) ?? null;
     const lost = !!look?.lost;
     const ink = lost ? 'var(--forma-text-faint, #999)' : b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)';

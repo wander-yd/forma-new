@@ -1,6 +1,6 @@
 # 笔记框、Node、看板变成独立的 Markdown 文件（还能变回去）
 
-**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已做（PR 开着，等合并卡），真的 Obsidian 里只有主人能试（第 11 节）；EM4 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。每一步（第 9 节）都要主人说 go 才做。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
+**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已合并；EM4（看板和 Node ↔ `.md`）已做（PR 开着，等合并卡），真的 Obsidian 里只有主人能试（第 11 节）；EM5 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。EM2 到 EM7 主人 2026-12-23 都说了 go，照顺序做，每步一张合并卡。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门：一个 Node 代表另一个 Forma 文件）、[file-sync.md](file-sync.md)（保存和 Syncthing）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（文字和看板来回转）、[undo-save-shared.md](undo-save-shared.md)（撤销）、[internal-links.md](internal-links.md)（链接）。
 
@@ -235,6 +235,30 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 和这份设计不同的地方见 [decisions.md](../decisions.md)（2026-12-23，EM3）。
 
+**EM4 已做（2026-12-24）**：Node 和看板 → `.md` → 变回去，电脑和手机。上面“给 EM4 以后的人”里写的都做了（合并、放不下的备注当场说、互转时 `view` 一起换）。
+
+怎么用：
+
+- **谁能变**：地图上画着的 Node、看板、Gantt，右键 Turn into → **Turn into Markdown file**（手机在 ⋮ 里）。不能的：central Node、门、旁边的看板（Add view）、图片和文件、Summary。看板里的卡和 Gantt 里的行不能从那里变成文件，但已经是文件的有 Open in Obsidian 和 Bring back into this map。
+- **文件名**是标题，放在地图旁边，重名加数字。标题没有写进文件；在地图上改标题不改文件名，两个还一样时文件改名标题跟着改。
+- **看板**：行是 `## `，卡是 `- [ ]` / `- [/]` / `- [x]`，子任务缩进，Reference 是 `- `。**Node**：以前从文字来的保留它的标题和编号，其他是 `- `；同一层有一个有状态，这一层就都有框。有子任务的卡，框写算出来的状态。
+- **第一个标题或列表前面的字 = 这个 Node 自己的备注。**
+- **放不下的备注**（带列表或标题的备注、行下面的备注）留在 `.forma` 里，当场用提示说是哪几个，一个只说一次。
+- **记号**：Node 标题后面、看板右上角外面有一个小的“md”（页面图标在 Node 上已经是“有备注”）。点了在新标签页打开；手机先选中那个 Node 再点，44 px。文件不见时是虚线灰色的“md?”，点了选文件；Node 和卡先不显示，什么都不写，文件回来就回来。
+- **换样子**：笔记框、Node、看板、Gantt 互转，用的是同一个文件。Back to note 只给浮动的。Split by line 和 Turn into one node 在显示文件的框上没有。
+- **文件里的 Node 也可以有自己的文件**：外面那个文件只有它的名字那一行。Back to note 遇到里面有这样的 Node 就不做，提示先把里面的变回来。
+- 旁边的看板（Add view）在文件不见时写“X.md is not here now”。
+
+代码在 `obsidian-plugin/src/`：`store/makedoc.ts`（建、变回去、换样子，都先在副本上算好，读回来一样才用）、`docsettle.ts`（每次改动后谁拿着文件、`view`、链接跟着字走）、`store/docundo.ts`（撤销一步时照那一步的样子显示现在的字）、`store/merge.ts` 和 `store/savewords.ts`（一台设备变成文件，另一台改了里面）、`mapview/notefiles.ts`（流程）、`mapview/menus.ts`、`space/docmark.ts`（记号）、`board/branchview.ts`（旁边的看板）。真实鼠标和触控：`smoke/note-file.mjs`。
+
+给 EM5 以后的人：
+
+- 放进已有的 `.md`：`setDoc(topic, { file, view })` 就够，读进来由 `docsaver.ts` 做；放不下的备注那时不会有。同一个空间里同一个文件只放一次，还没有检查。
+- 标题里的图片用相对路径、而 `.md` 被搬到别的文件夹时，**画**的时候还是从地图的文件夹找（点链接是对的）。EM5 会放进别的文件夹的文件，要一起修。
+- 文件里有框的行，画成 Node 时标题前有 ☐ / ☑（和从笔记变来的 Node 一样），变回地图后还在。
+
+和这份设计不同的地方见 [decisions.md](../decisions.md)（2026-12-24，EM4）。
+
 ## 10. 不做
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
@@ -251,6 +275,8 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 - 程序把 `.md` 放进回收站时，Obsidian 1.12 会不会连附件一起删。所以**带附件的 `.md` 从不自动删**，文件留着并提示。
 - Syncthing 先送到 `.forma`、后送到 `.md`，和 `.md` 的冲突副本。
 - 手机上很多 `.md` 时打开多快，没有量。
+- EM4：一台设备把 Node 或看板变成文件，另一台还没同步就改了里面的卡。应该留下文件，另一台整张图存成副本并提示。
+- EM4：在 Obsidian 里改 `.md` 看板的行和卡（加一张卡、改一个框），空间里的位置、优先级、Sprint 还在。
 
 ## Deviations
 
