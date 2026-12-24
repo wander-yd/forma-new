@@ -117,9 +117,9 @@
 
 | 步 | 做什么 | 模型 | 合并卡 |
 |---|---|---|---|
-| PP1 | Add cards 分组，Someday 折起，每组自己的 Add。最小的一步，单独也有用 | Sonnet 5.5 high | 不用 |
-| PP2 | 框上的一行：桌面能 Add，手机只看；`sprintReads` 跟着变 | Sonnet 5.5 high | 不用 |
-| PP3 | 结束 Sprint 时带上 P2 | Sonnet 5.5 high | 要：会写到门后面的文件 |
-| PP4 | 速记里打 `!1` `!2` `!3`（桌面和手机） | Sonnet 5.5 medium | 不用 |
+| PP1 | Add cards 分组，Someday 折起，每组自己的 Add。最小的一步，单独也有用 | Sonnet 5.6 high | 不用 |
+| PP2 | 框上的一行：桌面能 Add，手机只看；`sprintReads` 跟着变 | Sonnet 5.6 high | 不用 |
+| PP3 | 结束 Sprint 时带上 P2 | Sonnet 5.6 high | 要：会写到门后面的文件 |
+| PP4 | 速记里打 `!1` `!2` `!3`（桌面和手机） | Sonnet 5.6 medium | 不用 |
 
 PP1 → PP2 → PP3 → PP4 按顺序。每一步先写测试；冒烟测试用真的鼠标和触摸，只测按下去之后卡片去了哪里，数数和分组用单元测试。

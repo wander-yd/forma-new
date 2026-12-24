@@ -27,6 +27,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Turn into mind map / Turn into Kanban / Turn into Gantt | Turns a note into a Node tree, or into a board; a Node into a board or a Gantt, and back. |
 | Split by line | A choice in the right-click menu of a board made from a note: every line under a heading is its own card. Does not change the text. |
 | Door | A Node that stands for another Forma file: its mark ↘N after the title opens that file in the same tab, and the path above the space leads back up (code: `formaDoor`). |
+| Pitch | Shows a Forma space, or one Node, full screen and part by part, to look at only (designed 2026-12-24, not built). Not "slides" or "presentation". |
 | Link | Text that jumps to a note box, a Node, another Forma file or an Obsidian note. Made with Ctrl+K or Copy link. |
 | Attachment | A picture, video, audio, PDF or file a note refers to. |
 

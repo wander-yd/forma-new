@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 优先级和 Sprint 的关系，Someday（以后再说）放哪里 | 2026-12-24 | Todoist（优先级帮助页）、Linear（cycle 帮助页）、Things 3（Today、Anytime、Upcoming、Someday 帮助页） | 三家都不把优先级当成 Sprint：Todoist 只排序，Linear 自动加进来的看“开始做了没有”；Things 的 Someday 单独一张清单，不混进平常的 | [priority-as-time](../design/priority-as-time.md) 第 3 节 |
+| 把图一段一段全屏放出来（Pitch、幻灯片） | 2026-12-24 | XMind（Pitch Mode 说明、三帖用户请求）、SimpleMind（slideshow 问答）、iThoughts（说明）、Obsidian Advanced Canvas（README）；WebKit、Android、web.dev 关于全屏和屏幕不关 | XMind 从图直接变成一步一步，不用另外做；用户抱怨不能换次序、样子变了、动画慢；iPhone 网页不能真的全屏 | [pitch-mode](../design/pitch-mode.md) 第 6、7 节 |
 | 用笔画画：笔迹跟不跟着东西走、手写笔和手指怎么分、延迟 | 2026-12-24 | OneNote（微软论坛、更新说明、帮助）、Excalidraw（公开源码 `App.tsx`）、Excalidraw 的 Obsidian 插件（两个 issue、论坛）、tldraw（文档）、Miro（一帖）、XMind（Draw to Map 说明） | OneNote 的笔迹固定在页面上，字一动就对不上，2024 年起画在图片上的才跟着图片；Excalidraw 第一次碰到笔就换成笔模式，手指不再画；它的 Obsidian 插件在三星平板上，悬着的笔会被当成手指；XMind 在导图上直接画：没查到 | [../design/drawing.md](../design/drawing.md) |
 | 用链接分享给别人看、一起编辑、服务器和月费 | 2026-12-24 | Excalidraw（官方博客、社区帖子）、Obsidian Share Note 插件（文档）、tldraw sync（文档）、Relay 插件（插件页）、Obsidian Publish（价格）；Cloudflare、Vercel、Supabase、Hetzner 的价格 | Excalidraw 免费链接是那一刻的副本，加密，钥匙在 `#` 后面；Share Note 更新后链接不变、能删除，但附件不加密；tldraw 由服务器保管正本，所以不能加密内容；Cloudflare 免费版不用填卡就能存 5 GB，也能当以后的房间 | [../design/share-link.md](../design/share-link.md) |
 | 自由连线：从一样东西拉一条线到另一样 | 2026-12-24 | XMind（Relationship 新旧说明、两帖用户请求）、Excalidraw（公开源码 `binding.ts`、直角箭头文章）、Obsidian Canvas（帮助、论坛）、Miro（一帖）、iThoughts（说明） | 选一个再点另一个，或从边上拖过去；XMind 折起后线全部不见，用户要它接到看得见的上级；Canvas 的线固定在一边，搬动后穿过卡片；Miro 鼠标经过就出圆点，常误拉；直角绕路最难做 | [../design/connectors.md](../design/connectors.md) |
@@ -95,6 +96,7 @@
 | Obsidian Canvas（PDF） | 在画布里看 PDF 的问题：字糊、手机上会关掉 | read-pdf |
 | Obsidian Canvas（group）、FigJam（Section）、iThoughts | 框住几样东西，搬、改大小、折起、删 | boundary-summary |
 | XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
+| XMind（Pitch Mode）、SimpleMind、iThoughts（放映）、Advanced Canvas 插件 | 一段一段放映：次序、按键、一项一项、遥控笔 | pitch-mode |
 | OneNote（笔迹）、Excalidraw 和它的 Obsidian 插件（手写笔）、tldraw（笔模式）、Miro（只用手写笔画）、XMind（Draw to Map） | 笔迹跟着图片走、手指和笔怎么分、手掌、延迟 | drawing |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
