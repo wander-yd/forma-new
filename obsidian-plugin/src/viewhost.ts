@@ -188,8 +188,8 @@ export interface ViewEffects {
   deleting?(ids: readonly string[]): string | null;
   /** The map was drawn after an edit, before it is saved: what grows with the edit (a free frame round a note, space/freeframes.ts) is written into the document. [edited]: did the edit change that floating Node, or anything under it? True: draw again. */
   settled?(edited: (id: string) => boolean): boolean;
-  /** Copies [ids], made with a free frame, go further down when they are on top of something: it would be in the copy. */
-  placeCopies?(ids: string[]): void;
+  /** Copies [made] of [ids], with a free frame among them, go further down when they are on top of something: it would be in the copy. */
+  placeCopies?(made: string[], ids: string[]): void;
   /** [ids] and what goes with them when they are copied, cut or duplicated: what is in a free frame among them. */
   withContents?(ids: string[]): string[];
   /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
@@ -341,7 +341,7 @@ export class ViewHost implements StoreView {
       const root = this.doc!.sheets[0].rootTopic, made = duplicate(this.doc!.sheets[0], ids, drawn);
       // With a free frame its copy is what is selected (the largest one), not the last thing in it.
       const frames = made.flatMap((x) => findTopic(root, x) ?? []).filter(isFreeFrame).sort((a, b) => sizeOf(b) - sizeOf(a));
-      if (frames.length > 0) this.effects.placeCopies?.(made);
+      if (frames.length > 0) this.effects.placeCopies?.(made, ids);
       return frames[0]?.id ?? made.pop() ?? null;
     });
   }
@@ -351,6 +351,12 @@ export class ViewHost implements StoreView {
 
   /** Where floating Nodes are seen, for a copy of them; asked before the edit that copies. */
   drawnPlaces(): (t: RawTopic) => { x: number; y: number } | null { return this.effects.drawnPlaces?.() ?? (() => null); }
+
+  /** After the draw that follows an edit: what the edit made grow is written too, and drawn. */
+  private settleDrawn(before: Sheets): void {
+    // (Twice: a board first goes back to its corner, then the frame round it grows.)
+    for (let n = 0; n < 2 && this.effects.settled?.(this.editedSince(before)); n++) this.effects.render();
+  }
 
   /** Which floating Nodes the edit made since [before] changed: a snapshot shares every part that did not change. */
   private editedSince(before: Sheets): (id: string) => boolean {
@@ -745,7 +751,7 @@ export class ViewHost implements StoreView {
     }
     else this.selected = next;
     this.effects.render();
-    if (this.effects.settled?.(this.editedSince(before))) this.effects.render();
+    this.settleDrawn(before);
     this.store.changed(this);
     if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
@@ -779,7 +785,7 @@ export class ViewHost implements StoreView {
     this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
-    if (this.effects.settled?.(this.editedSince(pending.before))) this.effects.render();
+    this.settleDrawn(pending.before);
     this.store.changed(this);
   }
 

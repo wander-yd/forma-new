@@ -6,7 +6,7 @@
 // A frame grows by itself round what is in it. That is worked out at every draw, also while a note in it is typed; it is
 // written into the file only with an edit of something in it ([settle]), so looking at a map never changes it.
 
-import { type Box, centreFor } from '../layout';
+import { type Box, centreFor, hangsFrom } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
 import {
   type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
@@ -38,6 +38,7 @@ export interface FreeFramesSurface {
 
 const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set() };
 const tenth = (v: number): number => Math.round(v * 10) / 10;
+const hundredth = (v: number): number => Math.round(v * 100) / 100;
 const shifted = (a: Area, dx: number, dy: number): Area => ({ ...a, x: a.x + dx, y: a.y + dy });
 
 /** What stands on the space by itself in [laid], with how far it reaches. */
@@ -57,6 +58,9 @@ export class FreeFrames {
   private things: Thing[] = [];
   /** The last layout with everything on the space in sight: what is in the frames that a look at one branch, a filter or Hide Done hides. */
   private last: FramesNow | null = null;
+  /** What was drawn last, and what was known before that draw. */
+  private boxes: readonly Box[] = [];
+  private before: { boxes: readonly Box[]; now: FramesNow | null; last: FramesNow | null } | null = null;
 
   constructor(private readonly view: FreeFramesSurface) {}
 
@@ -70,6 +74,8 @@ export class FreeFrames {
   /** The free frames of [shown] as drawn round [laid], the larger ones first. [naming]: the one whose name is being typed. */
   lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
     const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i) }] : []));
+    this.before = { boxes: this.boxes, now: this.now, last: this.last };
+    this.boxes = laid.boxes;
     if (topics.length === 0) { this.now = NONE; this.things = []; if (!this.root || !this.any(this.root)) this.last = NONE; return []; }
     this.things = thingsIn(laid);
     this.relay(topics);
@@ -108,13 +114,40 @@ export class FreeFrames {
   }
 
   /**
+   * A board is laid out round its middle, so one that got taller or shorter in the edit just drawn has another corner. On
+   * screen it keeps the one it had (space/pins.ts, for this session); in a frame its place is saved so, or the frame would
+   * grow at the top for nothing, and the file would not say what is seen. True when one was moved back.
+   */
+  private holdCorners(root: RawTopic, edited: (id: string) => boolean): boolean {
+    const b = this.before;
+    if (!b?.now || b.now.things.size === 0) return false;
+    const was = new Map(b.boxes.map((x) => [x.id, x])), byId = new Map(this.boxes.map((x) => [x.id, x])), held = new Set<string>();
+    for (const box of this.boxes) {
+      const old = was.get(box.id);
+      if (!box.panel || box.anchor || !old?.panel || (Math.abs(old.w - box.w) < 0.5 && Math.abs(old.h - box.h) < 0.5)) continue;
+      const dx = old.x - box.x, dy = old.y - box.y;
+      let top = box;
+      for (let up = hangsFrom(top); up && byId.has(up); up = hangsFrom(top)) top = byId.get(up)!;
+      if ((Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) || held.has(top.id) || !b.now.things.has(top.id) || !edited(top.id)) continue;
+      const t = findTopic(root, top.id), p = t && positionOf(t);
+      if (!t || !p) continue;
+      t.position = { x: hundredth(p.x + dx), y: hundredth(p.y + dy) };
+      held.add(top.id);
+    }
+    // (The draw with it where it jumped to never was.)
+    if (held.size > 0) { this.now = b.now; this.last = b.last; }
+    return held.size > 0;
+  }
+
+  /**
    * After the draw that follows an edit: the frames the edit made grow are saved as large as they are drawn, in the same
    * undo step. [edited]: did the edit change that floating Node, or anything under it? True when the map is to be drawn
-   * again (a frame grew over something beside it, which is in it now).
+   * again, and then asked again (a board went back to its corner; a frame grew over something beside it, which is in it now).
    */
   settle(edited: (id: string) => boolean): boolean {
     const root = this.root, first = this.now;
     if (!root || !first) return false;
+    if (this.holdCorners(root, edited)) return true;
     this.settleHidden(root, edited);
     // (Each time round a frame takes in at least one thing more, or it ends.)
     for (let n = 0, grew: ReadonlySet<string> = this.grew(first, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
@@ -144,6 +177,8 @@ export class FreeFrames {
   reset(): void {
     this.now = null;
     this.last = null;
+    this.boxes = [];
+    this.before = null;
     this.things = [];
   }
 
@@ -265,13 +300,27 @@ export class FreeFrames {
     return { x: Math.round(Math.max(dx, Math.min(0, -x))), y: Math.round(Math.max(dy, Math.min(0, -y))) };
   }
 
+  /** Where a floating Node is seen now, as a stored position says it (a board may be shifted on screen, a page may draw a tree lower); null for what is not drawn. */
+  seen(): (t: RawTopic) => Pt | null {
+    const boxes = new Map(this.view.boxes().map((b) => [b.id, b]));
+    return (t) => { const b = boxes.get(t.id); return !b ? null : b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+  }
+
+  /** The frames that none of [ids] is in, for a copy of [ids]: it is to be in no other frame than they are. */
+  others(ids: readonly string[]): string[] {
+    const now = this.now, homes = new Set<string>();
+    if (!now) return [];
+    for (const id of ids) for (let at = now.things.get(id)?.home; at !== undefined; at = now.things.get(at)?.home) homes.add(at);
+    return [...now.at.keys()].filter((id) => !homes.has(id));
+  }
+
   /** Moves [ids] (from [carried]) by [by], from where each is seen (inside an edit). */
   move(root: RawTopic, ids: readonly string[], by: Pt): void {
-    const boxes = new Map(this.view.boxes().map((b) => [b.id, b]));
+    const seen = this.seen();
     detachedOf(root).forEach((t, i) => {
       if (!ids.includes(t.id)) return;
       if (isFreeFrame(t)) { saveArea(t, shifted(this.area(t.id) ?? savedArea(t, i), by.x, by.y)); return; }
-      const b = boxes.get(t.id), p = b ? (b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }) : positionOf(t);
+      const p = seen(t) ?? positionOf(t);
       if (!p) return;
       const side = homeSide(root, t);
       t.position = { x: tenth(p.x + by.x), y: tenth(p.y + by.y) };

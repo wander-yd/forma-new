@@ -17,12 +17,12 @@ import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
-import { floatKind, floatingInOrder, positionOf } from './floating';
+import { floatKind, floatingInOrder } from './floating';
 import { newId } from './edit';
 import { isCentre } from './centre';
-import { placeColumn } from './placement';
+import { guessArea, placeColumn } from './placement';
 import { addBoundaries, hasSpans, moveSpans, nameBoundary } from './spans';
-import { freeFrames, holdsPoint, isFreeFrame, savedArea, sizeOf } from './frame';
+import { contentsOf, freeFrames, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
 
 type Json = Record<string, unknown>;
 
@@ -196,10 +196,12 @@ function joinNote(t: RawTopic, theirs: string): void {
 
 /** The free frames of page [fr] that have some of [trees] in them, the largest first, and whether something else is in them too. */
 function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic; ids: string[]; stays: boolean }[] {
-  const inside = (frame: RawTopic, t: RawTopic): boolean => { const p = positionOf(t); return !!p && holdsPoint(savedArea(frame), p); };
-  return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({
-    frame, ids: trees.filter((t) => inside(frame, t)).map((t) => t.id),
-    stays: detachedOf(fr).some((t) => !trees.includes(t) && !isFreeFrame(t) && inside(frame, t)),
+  // (The file is not open, so nothing is laid out: how large things are is guessed, the rule is the one of the map.)
+  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const at = guessArea(fr, t); return at ? [{ id: t.id, own: at, at }] : []; });
+  const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f) })), things, null);
+  return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({ frame, all: contentsOf(now, [frame.id]) })).map(({ frame, all }) => ({
+    frame, ids: trees.filter((t) => all.has(t.id)).map((t) => t.id),
+    stays: things.some((t) => all.has(t.id) && !trees.some((x) => x.id === t.id)),
   })).filter((f) => f.ids.length > 0);
 }
 

@@ -7,10 +7,11 @@ import { type Box, hangsFrom } from './layout';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
+import { homeSide, isBalanced } from './sides';
 import { ganttOf } from './ganttkey';
 import { viewDaywheel, viewLook, viewSource } from './board/branchview';
 import { daywheelBoxInfo } from './planner/box';
-import { freeFrames, isFreeFrame, savedArea } from './frame';
+import { freeFrames, holds, isFreeFrame, savedArea } from './frame';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -29,6 +30,8 @@ export interface PlaceOptions {
    * sight. A group that already reaches below it is never pushed further down.
    */
   maxBottom?: number;
+  /** Free frames the group must not come to stand in (for a copy; a paste into a frame is in it). */
+  apart?: readonly string[];
 }
 
 /**
@@ -41,7 +44,8 @@ export interface PlaceOptions {
  * maps are given in the note's order, and the second part, standing where the split left it, must not push the
  * first one past itself (it would end up below the second, out of the note's order and far from its spot).
  *
- * A free frame in a group is as large as it is and moves with it. One on the map is in nobody's way: what is in it is.
+ * A free frame in a group is as large as it is and moves with it. One on the map is in the way of a
+ * group with a frame only when it would be in that one ([opts.apart]: or the group in it); of others never: what is in it is.
  */
 export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Box[], gap = PLACE_GAP, opts: PlaceOptions = {}): void {
   const floats = new Map<string, RawTopic>();
@@ -50,6 +54,7 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
     const movable = ids.filter((id) => floats.has(id));
     if (movable.length === 0) return;
     const mine = new Set(movable), frames = movable.map((id) => floats.get(id)!).filter(isFreeFrame);
+    const there = frames.length > 0 ? freeFrames(sheet.rootTopic).filter((t) => !mine.has(t.id)) : [];
     const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position && { ...(floats.get(id)!.position as object) } }));
     let limit: number | null = null; // the lowest the group may reach, fixed from where the paste started
     const waiting = new Set(groups.slice(g + 1).flat().filter((id) => floats.has(id) && !mine.has(id)));
@@ -60,7 +65,10 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
       if (own.length === 0) break;
       const left = minOf(own.map((b) => b.x)) - gap, right = maxOf(own.map((b) => b.x + b.w)) + gap;
       const top = minOf(own.map((b) => b.y)) - gap, bottom = maxOf(own.map((b) => b.y + b.h)) + gap;
-      const hit = boxes.filter((b) => !mine.has(topOf(b, byId)) && !waiting.has(topOf(b, byId)) && b.x < right && left < b.x + b.w && b.y < bottom && top < b.y + b.h);
+      const areas = frames.map((t) => savedArea(t));
+      const swallowed = there.map((t) => ({ id: t.id, a: savedArea(t) })).filter(({ id, a }) => areas.some((f) => holds(f, a) || (opts.apart?.includes(id) && holds(a, f)))).map((x) => x.a);
+      const hit: { y: number; h: number }[] = boxes.filter((b) => !mine.has(topOf(b, byId)) && !waiting.has(topOf(b, byId)) && b.x < right && left < b.x + b.w && b.y < bottom && top < b.y + b.h);
+      hit.push(...swallowed);
       if (hit.length === 0) break;
       // Down, past the lowest thing in the way.
       const dy = Math.ceil(maxOf(hit.map((b) => b.y + b.h)) + gap - minOf(own.map((b) => b.y)));
@@ -143,6 +151,16 @@ function guessWidth(t: RawTopic): number {
   let w = 40;
   for (const ch of line) w += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? 17 : 9;
   return Math.min(340, Math.max(80, w));
+}
+
+/** About how far floating Node [t] reaches with everything under it, when nothing is laid out: its rows, and the widest Node of each level beside the one before. */
+export function guessArea(root: RawTopic, t: RawTopic): { x: number; y: number; w: number; h: number } | null {
+  const p = positionOf(t), own = guessWidth(t), h = guessHeight(t, root);
+  if (!p) return null;
+  let level = attached(t), out = 0;
+  while (level.length > 0) { out += 40 + maxOf(level.map(guessWidth)); level = level.flatMap(attached); }
+  const left = isBalanced(t) || homeSide(root, t) < 0 ? out : 0, right = isBalanced(t) || homeSide(root, t) > 0 ? out : 0;
+  return { x: p.x - own / 2 - left, y: p.y - h / 2, w: own + left + right, h };
 }
 
 /**

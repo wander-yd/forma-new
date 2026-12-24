@@ -279,10 +279,11 @@ export class MapScreen {
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
-    drawnPlaces: () => this.pageTurn.drawnPlaces(),
+    // (With free frames everything as it is seen: what is copied with one keeps its place in it.)
+    drawnPlaces: () => { const page = this.pageTurn.drawnPlaces(); if (this.freeFrames.ids().length === 0) return page; const seen = this.freeFrames.seen(); return (t) => seen(t) ?? page(t); },
     settled: (edited) => this.freeFrames.settle(edited),
     withContents: (ids) => this.freeFrames.withContents(ids),
-    placeCopies: (ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [ids], () => this.mapLayout(sheet.rootTopic)); },
+    placeCopies: (made, ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [made], () => this.mapLayout(sheet.rootTopic), undefined, { apart: this.freeFrames.others(ids) }); },
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
       if (this.kinds.registry.edit(id)) return;

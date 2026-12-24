@@ -92,3 +92,22 @@ console.log('placement ok');
   assert.deepEqual((sh.rootTopic.children!.detached as RawTopic[]).map((t) => t.position), [{ x: 520, y: 400 }, { x: 520, y: 534 }]);
 }
 console.log('ok - put under');
+
+// A frame with what is in it, and another frame in the way: not over an empty one (it would be in it), and a copy not into a
+// large one; a paste may be in a large one; without a frame a group minds none.
+{
+  const frame = (id: string, x: number, y: number, w: number, h: number): RawTopic => ({ id, title: '', position: { x, y }, formaFrame: { width: w, height: h } } as unknown as RawTopic);
+  const map = (): RawSheet => sheetOf(frame('small', 1000, 1000, 60, 40), frame('large', 3000, 0, 2000, 900), frame('f1', 950, 950, 200, 200), note('n1', 1100, 1100, 'x'), frame('f2', 3100, 100, 200, 200), note('n2', 3200, 200, 'x'));
+  let m = map();
+  placeClear(m, [['f1', 'n1']], layoutOf(m));
+  assert.ok(posY(m, 'f1') >= 1040 && posY(m, 'n1') - posY(m, 'f1') === 150, 'under the small one, as it was');
+  m = map();
+  placeClear(m, [['f2', 'n2']], layoutOf(m));
+  assert.equal(posY(m, 'f2'), 100);
+  placeClear(m, [['f2', 'n2']], layoutOf(m), undefined, { apart: ['large'] });
+  assert.ok(posY(m, 'f2') >= 900);
+  m = map();
+  placeClear(m, [['n2']], layoutOf(m), undefined, { apart: ['large'] });
+  assert.equal(posY(m, 'n2'), 200);
+}
+console.log('ok - frames and frames');

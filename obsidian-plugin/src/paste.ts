@@ -117,7 +117,7 @@ export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
 
 /**
  * Copy: the selected branches plus relationships that stay inside them. With a free frame among them, what stands on the
- * space by itself is copied from where it is seen ([drawn]: a page may draw a tree away from its stored place).
+ * space by itself is copied from where it is seen ([drawn]: a page may draw a tree away from its stored place, and a board may be shifted on screen).
  */
 export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const top = topLevelSelection(sheet.rootTopic, ids);
@@ -135,10 +135,9 @@ export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic)
     const tops = new Set(detachedOf(sheet.rootTopic));
     top.forEach((t, i) => {
       if (!tops.has(t)) { loose.push(t.id); return; }
-      if (attached(t).length === 0) return;
-      const at = drawn?.(t);
+      const at = isFreeFrame(t) ? null : drawn?.(t);
       if (at) topics[i].position = { x: at.x, y: at.y };
-      sides.push({ id: t.id, side: homeSide(sheet.rootTopic, t) });
+      if (attached(t).length > 0) sides.push({ id: t.id, side: homeSide(sheet.rootTopic, t) });
     });
   }
   return { topics, relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), ...(sides.length > 0 ? { sides } : {}), ...(loose.length > 0 ? { loose } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };

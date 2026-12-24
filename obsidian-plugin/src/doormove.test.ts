@@ -663,4 +663,17 @@ void (async () => {
   assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids]), [['Phase 1', ['a', 'b']], ['Phase 2', ['c']]]);
   assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => t.id).filter((id) => id !== 'note'), ['n', 'Phase 2', 'Empty']);
 }
+{
+  // Who is in it goes by how far a tree reaches, as on the map: a Node with a long branch out of the frame is not in it.
+  const sheet = academic();
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const chain = (n: number): RawTopic[] => (n === 0 ? [] : [{ id: `l${n}`, title: 'a long branch that goes on', children: { attached: chain(n - 1) } }]);
+  const file = { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'long', title: 'long', position: { x: 200, y: 100 }, children: { attached: chain(5) } }, { id: 'short', title: 'short', position: { x: 200, y: 200 } },
+    { id: 'F', title: 'F', position: { x: 50, y: 50 }, formaFrame: { width: 300, height: 200 } },
+  ] } } } as unknown as RawSheet;
+  bringIn(sheet, 'ra', file);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => b.ids), [['short']]);
+}
 console.log('ok - bringing back a page with frames');

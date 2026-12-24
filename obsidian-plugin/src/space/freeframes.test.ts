@@ -19,6 +19,8 @@ import { NodeDrag } from './nodedrag';
 import { Viewport } from './viewport';
 
 const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}) });
+/** A board (its Nodes are its cards) whose middle is saved at [x], [y]: 100 wide, and 20 for itself and for each card. */
+const board = (id: string, x: number, y: number, ...cards: string[]): RawTopic => ({ ...node(id, ...cards.map((c) => node(c))), position: { x, y } });
 /** A note box whose middle is saved at [x], [y]; it is 100 wide and 20 for each line. */
 const note = (id: string, x: number, y: number): RawTopic => ({ id, title: 'x', formaNote: true, position: { x, y }, width: 100 });
 
@@ -33,9 +35,10 @@ function make(mobile = false) {
   const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
   viewport.jumpTo({ tx: 100, ty: 100, scale: 1 });
   let font = 20;
+  const boards = { right: null, measure: (t: RawTopic) => (t.id.startsWith('kb') ? { w: 100, h: 20 + 20 * (t.children?.attached?.length ?? 0) } : undefined) };
   let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, focus: string | null = null, hidden: string[] = [], drawn = 0;
   const without = (t: RawTopic): RawTopic => ({ ...t, children: { ...t.children, attached: (t.children?.attached ?? []).filter((x) => !hidden.includes(x.id)).map(without), ...(t.children?.detached ? { detached: detachedOf(t).filter((x) => !hidden.includes(x.id)).map(without) } : {}) } });
-  const lay = (root: RawTopic): Box[] => layoutTree(root, () => ({ w: 60, h: 20, lines: ['x'] }), plain, undefined, undefined, frameSpecs(root, (s) => s.length * 7, null, null));
+  const lay = (root: RawTopic): Box[] => layoutTree(root, () => ({ w: 60, h: 20, lines: ['x'] }), plain, boards, undefined, frameSpecs(root, (s) => s.length * 7, null, null));
   const draw = (): void => {
     drawn++;
     const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
@@ -51,7 +54,7 @@ function make(mobile = false) {
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
     settled: (edited) => free.settle(edited), withContents: (ids) => free.withContents(ids),
-    placeCopies: (ids) => placeClear(host.doc!.sheets[0], [ids], () => lay(host.doc!.sheets[0].rootTopic)),
+    placeCopies: (made, ids) => placeClear(host.doc!.sheets[0], [made], () => lay(host.doc!.sheets[0].rootTopic), undefined, { apart: free.others(ids) }),
   });
   const free = new FreeFrames({
     host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
@@ -434,6 +437,40 @@ function make(mobile = false) {
   const x = v.saved(f).x;
   v.slide(v.on(f).line, { x: v.on(f).line.x + 50, y: v.on(f).line.y });
   assert.deepEqual([v.saved(f).x - x, v.inside(f)], [50, 'n1 n2'], 'selected, its line carries it');
+}
+
+// A board is kept by its middle: one in a frame that gets a card keeps its top, in the file too, and the frame grows below only.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 1000, 300, 'c1')); return 'kb'; });
+  const f = v.make('kb'), was = v.text(), a = v.saved(f), top = v.box('kb').y;
+  v.host.change(() => { for (const c of ['c2', 'c3']) (findTopic(v.root(), 'kb')!.children!.attached as RawTopic[]).push(node(c)); return 'kb'; });
+  const b = v.saved(f);
+  assert.deepEqual([v.box('kb').y - top, v.pos('kb'), b.y - a.y, b.h - a.h], [0, { x: 1000, y: 320 }, 0, 40]);
+  v.host.undo();
+  assert.equal(v.text(), was, 'one undo step');
+}
+
+// A board shifted on screen (its corner was held) is copied with its frame from where it is seen.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 1000, 300, 'c1')); return 'kb'; });
+  const f = v.make('kb'), shift = v.free.seen();
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]), (t) => { const p = shift(t); return p && t.id === 'kb' ? { x: p.x, y: p.y + 30 } : p; });
+  assert.deepEqual(clip.topics.find((t) => t.id === 'kb')!.position, { x: 1000, y: 330 });
+  assert.deepEqual(clip.topics.find((t) => t.id === f)!.position, findTopic(v.root(), f)!.position, 'the frame has its own place');
+}
+
+// A copy of a frame does not come down on another frame, an empty one either: neither would stay as it was.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), other = v.make('t'), a = v.saved(f);
+  v.host.change(() => { Object.assign(findTopic(v.root(), other)!, { position: { x: a.x + 40, y: a.y + a.h + 40 }, formaFrame: { width: 60, height: 30 } }); findTopic(v.root(), 't')!.position = { x: 2000, y: 500 }; return other; });
+  assert.equal(v.inside(other), '');
+  v.host.selected = f;
+  v.host.duplicateSelected();
+  const copy = v.host.selected!;
+  assert.deepEqual([v.inside(copy).split(' ').length, v.inside(other), v.inside(f)], [2, '', 'n1 n2']);
 }
 
 console.log('free frames on the map ok');

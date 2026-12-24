@@ -141,8 +141,17 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     // The board gets longer than the frame: the frame grows, in the same undo step.
     f = await outer();
     await m(() => map.addLeaf('board', 'Card three')); await m(() => { for (const t of ['x1', 'x2', 'x3', 'x4']) map.addLeaf('board', t); }); await settle();
-    ok((await outer()).h > f.h || (await outer()).w > f.w, 'a longer board: the frame grew');
+    let longer = await outer();
+    ok(longer.h > f.h && close(longer.top, f.top), `a longer board: the frame grew, at the bottom only: ${JSON.stringify([f, longer])}`);
+    await m(() => map.centreAt(480, 600, 0.7)); await settle();
+    longer = await outer();
+    const top = (await place())[1];
+    // A card added with the board's own button: its corner stays, and so does the frame's top.
+    await page.getByRole('button', { name: /Add card/ }).first().click({ timeout: 3000 }); await page.keyboard.insertText('By hand'); await page.keyboard.press('Escape'); await settle();
+    const more = await outer();
+    ok(close((await place())[1][1], top[1]) && close(more.top, longer.top) && more.h > longer.h, `a card added by hand: ${JSON.stringify([top, await place(), longer, more])}`);
     // On a page: the same places beside each other; it cannot be carried over the page's title or off its left edge.
+    await m(() => map.centreAt(400, 500, 1)); await settle();
     const [a, b] = await place();
     await page.keyboard.press('Escape');
     await m(() => map.command('turn-into-page')); await settle();
