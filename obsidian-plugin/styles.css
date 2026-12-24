@@ -831,7 +831,7 @@ body {
 .fdw .has-levels .fpl-step[aria-current] { color: var(--forma-text-normal); font-weight: 600; white-space: nowrap; }
 .fpl-step[aria-current]::after { content: ""; display: inline-block; margin: 0 0 2px 6px; border: 4px solid transparent; border-top-color: var(--forma-text-faint); border-bottom: 0; }
 .fpl-range { color: var(--forma-text-faint); font-size: 12px; white-space: nowrap; }
-.fpl-nav { display: flex; gap: 4px; margin: 0 8px 0 auto; }
+.fpl-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0 8px 0 auto; }
 .fdw .has-levels .fpl-nav button { height: 26px; min-width: 28px; padding: 0 8px; border: 1px solid var(--fb-line); font-size: 13px; line-height: 1; }
 .fdw .has-levels .fpl-today.is-today { opacity: .5; }
 .fpl-page { grid-area: page; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -881,6 +881,31 @@ body {
 .fdw .has-levels .fpl-page .fs-chip[aria-pressed=true] { background: var(--fb-accent); color: var(--forma-text-on-accent); border-color: transparent; }
 .fpl-page .fs-area { height: 24px; min-width: 0; max-width: 104px; font-size: 12px; background: var(--fb-base); color: var(--forma-text-normal); border: 1px solid var(--fb-line); }
 .fdw .has-levels .fpl-page .fs-plus { flex: none; width: 24px; height: 24px; margin: -3px -3px 0 0; padding: 0; font-size: 16px; line-height: 1; color: var(--forma-text-accent); }
+/* Columns or a wheel (B3w, src/planner/levelwheel.ts): the switch, and the wheel beside its list (over it in a narrow box). */
+.fpl-looks { display: flex; margin-right: 4px; }
+.fpl-nav button { white-space: nowrap; }
+.fdw .has-levels .fpl-looks button { border-radius: 0; color: var(--forma-text-muted); }
+.fdw .has-levels .fpl-looks button:first-child { border-radius: 6px 0 0 6px; }
+.fdw .has-levels .fpl-looks button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
+.fdw .has-levels .fpl-looks button[aria-pressed=true] { background: color-mix(in srgb, var(--fb-accent) 14%, var(--fb-base)); color: var(--forma-text-normal); font-weight: 600; }
+.fpl-page[data-look=wheel] > .fpl-body { display: grid; grid-template: "wheel wheel" minmax(0, 1.2fr) "side list" minmax(0, 1fr) / auto minmax(0, 1fr); gap: 8px 0; }
+.fdw.is-wide .fpl-page[data-look=wheel] > .fpl-body { grid-template: "side wheel list" minmax(0, 1fr) / auto minmax(0, 1fr) minmax(0, 1fr); }
+.fpl-page[data-look=wheel] .fsb-side { grid-area: side; margin: 0 8px 0 0; }
+.fpw { grid-area: wheel; min-width: 0; min-height: 0; display: flex; border-radius: 10px; background: #07061a; }
+.fpw-wheel { flex: 1; min-width: 0; width: 100%; height: 100%; }
+.fpw-hit { fill: transparent; pointer-events: all; }
+.fpw-cell { cursor: pointer; }
+.fpw-cell:hover > .fpw-hit { fill: rgba(255, 255, 255, .1); }
+.fpw-cell.fpl-over > .fpw-hit, .fpw-middle.fpl-over > .fpw-hit { fill: rgba(255, 255, 255, .24); stroke: #fff; stroke-width: 3; }
+.fpw-cell[data-current] > .fpw-name { font-weight: 700; }
+.fpl-page[data-look=wheel] .fpl-scroll { grid-area: list; overflow: hidden auto; }
+.fdw.is-wide .fpl-page[data-look=wheel] .fpl-scroll { margin-left: 8px; }
+.fpl-page[data-look=wheel] .fpl-cols { flex: none; min-width: 0; flex-direction: column; gap: 4px; }
+.fpl-page[data-look=wheel] .fpl-col { flex: none; min-width: 0; background: none; box-shadow: none; }
+.fpl-page[data-look=wheel] .fpl-col.fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fpl-page[data-look=wheel] .fpl-colhead { padding: 2px 8px 2px 2px; }
+.fpl-page[data-look=wheel] .fpl-col[data-current] .fpl-colname { color: var(--forma-text-accent); }
+.fpl-page[data-look=wheel] .fpl-col .fpl-cards { flex: none; overflow: visible; }
 .fpl-note { flex: none; padding-top: 6px; color: var(--forma-text-faint); font-size: 12px; }
 .fpl-tasks { grid-area: tasks; min-width: 0; margin-bottom: 8px; max-height: calc(var(--pl-box-h) * .26); overflow: hidden auto; overscroll-behavior: contain; }
 .fdw.is-wide .fpl-tasks { max-height: calc(var(--pl-box-h) * .45); }
@@ -1205,6 +1230,9 @@ body {
 .fg-rowback { fill: transparent; }
 .fg-row:hover .fg-rowback { fill: var(--forma-background-modifier-hover); }
 .fg-row[data-selected=true] .fg-rowback { fill: color-mix(in srgb, var(--forma-interactive-accent) 16%, transparent); }
+.fg-row[data-selected=other] .fg-rowback { stroke: color-mix(in srgb, var(--forma-interactive-accent) 35%, transparent); stroke-width: 2; }
+.fg-home { cursor: pointer; }
+.fg-home:hover text.fg-name { text-decoration: underline; }
 .fg-fold { cursor: pointer; }
 .fg-fold text { fill: var(--forma-text-muted); }
 .fg-row.fg-done text.fg-rowname, .fg-gantt text.fg-beside, .fg-off text { fill: var(--forma-text-muted); }

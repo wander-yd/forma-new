@@ -14,12 +14,13 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
     if (this.s.objects.run(c)) return;
     switch (c.do) {
+      case 'boundary': if (c.act === 'make') this.s.boundaries.make(); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
       case 'link-back': this.s.links.goBack(); break;

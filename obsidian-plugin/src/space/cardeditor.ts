@@ -129,3 +129,58 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   editor.focus();
   return finish;
 }
+
+export interface NameBox {
+  initial: string;
+  /** The look of the box: its class, its hint while it is empty, what it is called for a screen reader, and its font. */
+  className: string; hint: string; label: string; font: string;
+  /** Where it is in the container now (px), its zoom and its colour; null: it waits where it is. */
+  at(): { x: number; y: number; w: number; h: number; scale: number; colour: string } | null;
+  changed(text: string): void;
+  /** It closed; [name]: what was typed, trimmed (null: Escape, or nothing changed). */
+  closed(name: string | null): void;
+}
+
+/**
+ * A one-line box over a name drawn on the map that is no Node's (a boundary's, space/boundaries.ts). Enter or a press
+ * elsewhere keeps what was typed (an empty name too), Escape does not. Returns the box and what puts it in place again.
+ */
+export function openNameBox(host: ViewHost, container: HTMLElement, edit: NameBox): { input: HTMLInputElement; place(): void } {
+  const input = container.ownerDocument.createElement('input');
+  Object.assign(input, { type: 'text', value: edit.initial.replace(/\s+/g, ' '), className: edit.className, placeholder: edit.hint, enterKeyHint: 'done' });
+  input.setAttribute('aria-label', edit.label);
+  Object.assign(input.style, {
+    position: 'absolute', zIndex: '6', boxSizing: 'border-box', minHeight: '0', margin: '0', padding: '0 3px', border: 'none', borderRadius: '3px',
+    background: 'var(--forma-background-primary, #fff)', outline: '1.5px solid #2ebdff', boxShadow: 'none', font: edit.font, transformOrigin: '0 0',
+  } as Partial<CSSStyleDeclaration>);
+  const was = input.value.trim(); // (one line: a name with a line break is not changed by looking at it)
+  let open = true;
+  const finish = (save: boolean): void => {
+    if (!open) return;
+    open = false;
+    if (host.finishEditing === finish) host.finishEditing = null;
+    stop();
+    const focused = input.ownerDocument.activeElement === input;
+    input.remove();
+    if (focused) container.focus({ preventScroll: true });
+    const name = input.value.trim();
+    edit.closed(save && name !== was ? name : null);
+  };
+  const place = (): void => {
+    const at = open ? edit.at() : null;
+    if (!at) return;
+    Object.assign(input.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px`, transform: `scale(${at.scale})`, color: at.colour } as Partial<CSSStyleDeclaration>);
+  };
+  const stop = host.bus.on('moved', place);
+  input.addEventListener('input', () => edit.changed(input.value));
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    finish(e.key === 'Enter');
+  });
+  host.finishEditing = finish;
+  container.appendChild(input);
+  return { input, place };
+}

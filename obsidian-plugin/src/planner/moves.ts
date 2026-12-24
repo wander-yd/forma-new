@@ -3,7 +3,7 @@
 // writes the times.
 
 import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
-import { type When, levelOf, oneDay, periodAt, sameWhen, spanOf, whenOf } from '../when';
+import { type When, columnOf, levelOf, oneDay, parentOf, periodAt, sameWhen, spanOf, whenOf } from '../when';
 import { addDays, daysBetween } from '../core/days';
 import { takesWhen } from '../whenmarks';
 
@@ -25,6 +25,13 @@ export function movedTo(when: When | null, column: string, any: boolean): When |
   return { start: first, end: addDays(first, daysBetween(when.start, when.end)) };
 }
 
+/**
+ * The part [to] of a page's column that [when] stands in, for a card in column [column] (a year's wheel has the months of
+ * its quarters): that part, or the column when it is in another of its parts or says none.
+ */
+export const partOf = (when: When | null, column: string | undefined, to: string): string | undefined =>
+  (column !== undefined && when && parentOf(to) === column && columnOf(when, column) === to ? to : column);
+
 /** The time of something not done in time, brought to the page [page], which holds [today]: any time in it; days with an end start today. */
 export function broughtTo(when: When, page: string, today: string): When {
   return movedTo(when, page, true) ?? movedTo(when, today, false)!;
@@ -32,7 +39,7 @@ export function broughtTo(when: When, page: string, today: string): When {
 
 /**
  * The times of the Nodes [ids] of the tree under [root] once they are let go on [column]; [standsIn] says the column a
- * Node stands in now, and one that is there already stays as it is. Null when nothing would change, or when one of them
+ * Node stands in now, and one that is there already stays as it is (in [column] itself, or in that part of its column). Null when nothing would change, or when one of them
  * cannot go there (it takes no time; see movedTo): then none goes, as on a board.
  */
 export function movesTo(root: RawTopic, ids: readonly string[], column: string, any: boolean, standsIn: (id: string) => string | undefined): Map<string, When> | null {
@@ -41,8 +48,9 @@ export function movesTo(root: RawTopic, ids: readonly string[], column: string, 
   for (const id of ids) {
     const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
     if (!takesWhen(root, t, index)) return null;
-    if (standsIn(id) === column) continue;
-    const was = whenOf(t), now = movedTo(was, column, any);
+    const was = whenOf(t);
+    if (partOf(was, standsIn(id), column) === column) continue;
+    const now = movedTo(was, column, any);
     if (!now) return null;
     if (!sameWhen(was, now)) out.set(id, now);
   }

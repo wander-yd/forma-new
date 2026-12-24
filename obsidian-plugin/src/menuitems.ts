@@ -33,6 +33,11 @@ export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recent
 export const copyPictureItem = (target: string, from: string | null = null): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target, ...(from === null ? {} : { from }) });
 export const lineLinkItem = (id: string, index: number): MenuItem => item('Copy link to line', 'link', { do: 'copy-line-link', id, index });
 
+/** A named frame round neighbouring Nodes (docs/design/boundary-summary.md); the two others are for a selected one. */
+export const BOUNDARY = item('Boundary', 'frame', { do: 'boundary', act: 'make' });
+export const RENAME_BOUNDARY = item('Rename', 'pencil', { do: 'boundary', act: 'name' });
+export const REMOVE_BOUNDARY = item('Remove boundary', 'x', { do: 'boundary', act: 'remove' });
+
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */
 export const openDoorItem = (id: string): MenuItem => item('Open its file', 'arrow-down-right', { do: 'door', act: 'open', id });
 export const removeDoorItem = (id: string): MenuItem => item('Remove door', 'x', { do: 'door', act: 'remove', id });
@@ -57,7 +62,7 @@ export const ganttToMapItem = (id: string): MenuItem => item('Turn into Mind Map
 
 /** Another look at the branch of Node [id], beside it (docs/design/add-view.md); each look is one item of the list. */
 export const ADD_VIEW_HEAD = { title: 'Add view', icon: 'panel-right-open' };
-export const addViewItem = (id: string, as: ViewLook): MenuItem => item(LOOK_WORDS[as].menu, 'kanban', { do: 'add-view', id, as });
+export const addViewItem = (id: string, as: ViewLook): MenuItem => item(LOOK_WORDS[as].menu, as === 'gantt' ? 'gantt-chart' : 'kanban', { do: 'add-view', id, as });
 /** The box of a view goes; the Nodes it shows stay. */
 export const REMOVE_VIEW = item('Remove view', 'x', { do: 'delete' });
 /** A card drawn in a box beside the map, or the branch a box shows: goes to the Node itself. */

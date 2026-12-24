@@ -15,8 +15,7 @@ const MIN = { width: 300, height: 320 }, MAX = { width: 3000, height: 3000 };
 
 /**
  * How the levels above the day are drawn (owner choice 1: both, with a switch on the box; each box remembers its own).
- * 'columns' is the one a new box has and is left out of the file. A day is always the Daywheel, so nothing shows the
- * switch until the levels are there (B2, B3w); the field is settled here so that a box made now keeps working then.
+ * 'columns' is the one a new box has and is left out of the file. A day is always the Daywheel, so it has no switch.
  */
 export type DaywheelLook = 'columns' | 'wheel';
 
@@ -65,5 +64,13 @@ export function setDaywheelBoxSize(t: RawTopic, size: { width: number; height: n
   const now = size ? { ...clampDaywheelSize(size.width, size.height), ...rest } : rest;
   if (JSON.stringify(now) === JSON.stringify(was)) return false;
   t[DAYWHEEL_BOX_KEY] = now;
+  return true;
+}
+
+/** How box [t] draws the levels above the day. Whatever else the field holds stays. Returns whether anything changed. */
+export function setDaywheelBoxLook(t: RawTopic, look: DaywheelLook): boolean {
+  if (daywheelBoxInfo(t)?.look === look || !isDaywheelBox(t)) return false;
+  const { look: _look, ...rest } = t[DAYWHEEL_BOX_KEY] as Record<string, unknown>;
+  t[DAYWHEEL_BOX_KEY] = look === 'columns' ? rest : { ...rest, look };
   return true;
 }

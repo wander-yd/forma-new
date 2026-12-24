@@ -10,6 +10,8 @@
 // tasks of the map, and on a day its tasks beside the hours. Their cards are Nodes: a press selects the Node, a right-click
 // has its menu, and the keys are the map's. The day keeps what it had: its presses and keys are its own.
 //
+// The levels are columns or a wheel with a list (B3w): each box keeps its own look in the file.
+//
 // A card carried to another column gets the time of it (B3), and so does a Node of the map let go on one (dropAt, dropIn).
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
@@ -68,7 +70,7 @@ export interface DaywheelBoxEffects {
 /** A box's position is its top-left corner. */
 const CORNER = { w: 0, h: 0 };
 /** What inside a box takes a press itself; the rest (the bar with the date, the edge) selects and moves the box. */
-const CONTROLS = 'button,input,select,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
+const CONTROLS = 'button,input,select,.fpw-cell,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
 /** The time levels in it: their cards and buttons take their presses too, but the keys stay the map's. */
 const LEVELS = '.fpl-head,.fpl-page,.fpl-tasks';
 const CARD = '[data-tcard]';
@@ -280,6 +282,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
         if (day !== null) void app().go(day);
       },
       today: () => app().today(),
+      look: () => this.boxes.get(id)?.look ?? 'columns',
+      setLook: (look) => { this.host.setDaywheelBoxLook(id, look); },
       keep: (level) => this.fx.kept.set(LEVEL_KEY, withLevel(this.fx.kept.get(LEVEL_KEY), id, level)),
       menu: (items, at) => this.fx.menu(items, at),
       tick: (node, status) => this.fx.setStatus([node], status === 'done' ? 'backlog' : 'done'),

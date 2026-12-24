@@ -52,7 +52,7 @@ import type { CornerPins } from './pins';
 import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { lineStatuses } from '../note/linemarks';
-import { REFILL_MARGIN, additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
+import { KEEP_MARGIN, REFILL_MARGIN, additions, meets, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import type { Ghost } from './ghost';
 import { tagTint } from '../tags';
@@ -60,6 +60,9 @@ import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
 import type { HideResult } from './hide';
+import { type FramesLaid, type FrameSpecs, type TreeFrame, frameSpecs, framesIn, handlesOf } from '../treeframes';
+import { type FrameLook, drawFrame, frameKey } from './framedraw';
+import type { Boundaries } from './boundaries';
 import { hiddenRect, hiddenShown, hiddenText } from './hidemark';
 import { arrange } from './arrange';
 import { pageTitleOf, topPan } from './centre';
@@ -183,6 +186,8 @@ export interface RenderSurface {
   focused: () => string | null;
   /** A group was drawn because the view moved (not by a redraw): what a redraw does after drawing is done for it. */
   added: (g: SVGGElement) => void;
+  /** The boundaries: which is selected, whose name is being typed (space/boundaries.ts). Absent: drawn, but never selected. */
+  boundaries?: Pick<Boundaries, 'chosen' | 'naming' | 'lookedAt'>;
   /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
   far?: FarPainter;
 }
@@ -206,6 +211,8 @@ interface Kept {
   /** What is on the page now, by id: the lines (by their child's id) and the groups. */
   lines: Map<string, SVGPathElement>;
   groups: Map<string, SVGGElement>;
+  /** The boundaries on the page, by their key; under the lines. */
+  frames: Map<string, SVGGElement>;
   /** A move while a pointer was down left far things on the page: they go when it is let go (refill(true)). */
   untrimmed?: boolean;
   /** The far look drawn now (V4c; null: none, every Node is SVG) and the boxes it paints on the canvas (they have no element). */
@@ -224,7 +231,7 @@ export interface Typing { id: string; saved: Readonly<Record<string, unknown>> }
  * for a layout that nothing moved after it (no text typed in, no box pinned to a corner or a place), so the boxes are
  * what the layout made and can be drawn again as they are.
  */
-interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; ids: Set<string> | null; asked: number; hide: string }
+interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; ids: Set<string> | null; asked: number; hide: string; naming: string }
 
 /** What the last layout measured for the note being typed in (MapRender.typedNote). */
 type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
@@ -237,6 +244,10 @@ function picksOf(ed: NonNullable<Editing['preview']>): string {
 export class MapRender {
   /** The Nodes, notes and panels as laid out by the last draw. */
   boxes: Box[] = [];
+  /** The boundaries round them (src/treeframes.ts), from the same layout. */
+  frames: FramesLaid = { frames: [], reach: new Map() };
+  /** The boundaries the last draw's layout left room for. */
+  private specs: FrameSpecs = new Map();
   private kept: Kept | null = null;
   /**
    * The note being typed in as the last layout measured it: its id, width setting, tags and priority picked while typing,
@@ -285,6 +296,16 @@ export class MapRender {
 
   /** The tree laid out for the map, with the boards and Sprint boxes in it (a layout for a draw, or asked by an edit). */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note, hide = true): Box[] {
+    return this.layWith(root, this.specsOf(root), measureNote, hide);
+  }
+
+  /** The boundaries of the file, as they are to be laid out now. */
+  private specsOf(root: RawTopic): FrameSpecs {
+    const b = this.s.boundaries;
+    return frameSpecs(root, this.s.measuring.boundaryName, b?.naming ?? null, b?.lookedAt() ?? null);
+  }
+
+  private layWith(root: RawTopic, specs: FrameSpecs, measureNote: MeasureNote, hide: boolean): Box[] {
     const shown = this.s.shown?.(root) ?? root;
     // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts). [hide]
     // false: everything the file has (where to put something new so that it does not land on a hidden Node).
@@ -295,7 +316,7 @@ export class MapRender {
     if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
     const measuring = this.s.measuring;
     const title = measuring.titles(root);
-    const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, title, measureNote, panels, measuring.tags));
+    const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, title, measureNote, panels, measuring.tags, specs));
     for (const b of boxes) if (b.docMark?.state === 'wait' && measuring.fileGone(b.id)) b.docMark = { ...b.docMark, state: 'gone' };
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
@@ -352,6 +373,7 @@ export class MapRender {
         if (ed?.anchor && (dx || dy)) for (const b of descendantsOf(this.boxes, nb.id)) { b.x += dx; b.y += dy; }
       }
     }
+    if (!again) this.frames = framesIn(this.specs, this.boxes);
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
     // What the objects show of the selection is set by the draw, laid out or not (I4).
@@ -415,6 +437,13 @@ export class MapRender {
     const had = this.kept;
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     const want: SVGElement[] = [];
+    // The boundaries at the very bottom, the outer ones first.
+    const frames = new Map<string, SVGGElement>();
+    for (const f of this.framesFor(range)) {
+      const g = this.keptFrame(this.frameLook(f, colourOf, faded), had?.frames.get(f.key));
+      want.push(g);
+      frames.set(f.key, g);
+    }
     const farSrc = this.farSource(canvas, ctx);
     // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
     const lineIds = new Set(todo.lines);
@@ -434,7 +463,7 @@ export class MapRender {
     // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
     // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
     arrange<Element>(world, want);
-    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, frames, look, canvas, farSrc };
     // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes
     // back. Of the formatted titles (there may be thousands) only those on the page are.
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle || (b.rich && drawnGroups.has(b.id))) && b.id !== ed?.id).map((b) => b.id)));
@@ -458,6 +487,7 @@ export class MapRender {
     if (l.asked !== s.objects.asked) return null;
     // Hide Done or a filter changed, or the selection moved off a Node shown only because it was selected (it hides now).
     if (l.hide !== (s.hideKey?.() ?? '')) return null;
+    if (l.naming !== this.namingKey()) return null; // a boundary's name is laid out as it is typed
     if (s.pinned() || s.dragged().length > 0 || !s.pins.empty || s.objects.busy()) return null;
     const ids = s.host.selectedIds;
     if (ids.length > 0) {
@@ -465,6 +495,61 @@ export class MapRender {
       if (!ids.every((id) => has.has(id) || s.objects.drawsInside(id))) return null;
     }
     return l.boxes;
+  }
+
+  private namingKey(): string {
+    const n = this.s.boundaries?.naming;
+    return n ? `${n.key}\n${n.text}` : '';
+  }
+
+  /** The boundaries that meet [range] (null: all), and the selected one wherever it is. */
+  private framesFor(range: CullRect | null): TreeFrame[] {
+    if (this.frames.frames.length === 0) return [];
+    const chosen = this.s.boundaries?.chosen() ?? null;
+    return this.frames.frames.filter((f) => !range || f.key === chosen || f.pieces.some((p) => meets(range, p)));
+  }
+
+  /** What boundary [f] is drawn from: in the colour of the first Node in it that is in sight. */
+  private frameLook(f: TreeFrame, colourOf: (b: Box) => string, faded: ReadonlySet<string>): FrameLook {
+    const seen = new Set(f.pieces.flatMap((p) => p.ids));
+    const first = f.ids.find((id) => seen.has(id))!;
+    const b = this.s.boundaries;
+    return {
+      frame: f, colour: colourOf(this.boxes.find((x) => x.id === first)!), faded: [...seen].every((id) => faded.has(id)),
+      handles: b?.chosen() === f.key ? handlesOf(f, this.boxes) : null, typed: b?.naming?.key === f.key, mobile: this.s.mobile(),
+    };
+  }
+
+  /** The element of a boundary: [old] when it was drawn from the same things, else a new one. */
+  private keptFrame(look: FrameLook, old: SVGGElement | undefined): SVGGElement {
+    const key = frameKey(look);
+    if (old && this.keys.get(old) === key) return old;
+    const g = drawFrame(this.s.page, look);
+    this.keys.set(g, key);
+    return g;
+  }
+
+  /** The view moved: the boundaries that come into [range] are put under the lines, those out of [keep] go ([keep] null: none do). */
+  private refillFrames(k: Kept, range: CullRect, keep: CullRect | null): void {
+    if (this.frames.frames.length === 0) return;
+    if (keep) {
+      const stay = new Set(this.framesFor(keep).map((f) => f.key));
+      for (const [key, g] of k.frames) if (!stay.has(key)) { g.remove(); k.frames.delete(key); }
+    }
+    const wanted = new Set(this.framesFor(range).map((f) => f.key)), world = this.s.world();
+    // What follows the last boundary: the first line or Node, or what lies on top when there is none.
+    let next: Element | null = Array.from(world.children).find((c) => (c as SVGElement).dataset?.frame === undefined) ?? null;
+    for (let i = this.frames.frames.length - 1; i >= 0; i--) {
+      const f = this.frames.frames[i];
+      let g = k.frames.get(f.key);
+      if (!g) {
+        if (!wanted.has(f.key)) continue;
+        g = this.keptFrame(this.frameLook(f, k.ctx.colourOf, k.faded), undefined);
+        world.insertBefore(g, next);
+        k.frames.set(f.key, g);
+      }
+      next = g;
+    }
   }
 
   /**
@@ -528,6 +613,7 @@ export class MapRender {
     for (const id of off.boxes) { k.groups.get(id)?.remove(); k.groups.delete(id); }
     const add = additions(without(plan(this.boxes, range, always, FOLD_DISTANCE), k.canvas), drawn);
     if (add.boxes.length || add.lines.length) this.insert(add, k);
+    this.refillFrames(k, range, held ? null : drawRange(view, KEEP_MARGIN));
     k.range = range;
     this.paintFar();
     this.report('refill');
@@ -552,12 +638,13 @@ export class MapRender {
     const out: string[] = [];
     const index = new Map(this.boxes.map((b, i) => [b.id, i]));
     const ours = Array.from(s.world().children).filter((c) => {
-      const id = (c as SVGElement).dataset?.id;
-      return !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
+      const id = (c as SVGElement).dataset?.id, frame = (c as SVGElement).dataset?.frame;
+      return (frame !== undefined && k.frames.get(frame) === c) || !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
     });
     const sorted = (m: Map<string, Element>): Element[] => [...m.keys()].filter((id) => index.has(id)).sort((a, b) => index.get(a)! - index.get(b)!).map((id) => m.get(id)!);
-    const want = [...sorted(k.lines), ...sorted(k.groups)];
-    const name = (e: Element): string => `${e.tagName.toLowerCase?.() ?? e.tagName} ${(e as SVGElement).dataset?.id}`;
+    const framed = this.frames.frames.filter((f) => k.frames.has(f.key));
+    const want = [...framed.map((f): Element => k.frames.get(f.key)!), ...sorted(k.lines), ...sorted(k.groups)];
+    const name = (e: Element): string => `${e.tagName.toLowerCase?.() ?? e.tagName} ${(e as SVGElement).dataset?.id ?? (e as SVGElement).dataset?.frame}`;
     if (ours.length !== want.length || ours.some((e, i) => e !== want[i])) {
       out.push(`${when}: the page holds [${ours.map(name).join(', ')}], a full draw puts [${want.map(name).join(', ')}]`);
     }
@@ -569,10 +656,12 @@ export class MapRender {
     const always = focused ? new Set([...k.always, focused]) : k.always;
     const planned = without(plan(this.boxes, when === 'draw' ? k.range : near, always, FOLD_DISTANCE), k.canvas);
     const missing = [...planned.boxes.filter((id) => !k.groups.has(id)).map((id) => `box ${id}`), ...planned.lines.filter((id) => !k.lines.has(id)).map((id) => `line ${id}`)];
+    const frames = new Set(this.framesFor(when === 'draw' ? k.range : near).map((f) => f.key));
+    for (const key of frames) if (!k.frames.has(key)) missing.push(`boundary ${key}`);
     if (missing.length) out.push(`${when}: a full draw would also draw ${missing.join(', ')}`);
     if (when === 'draw') {
       const boxes = new Set(planned.boxes), lines = new Set(planned.lines);
-      const extra = [...[...k.groups.keys()].filter((id) => !boxes.has(id)).map((id) => `box ${id}`), ...[...k.lines.keys()].filter((id) => !lines.has(id)).map((id) => `line ${id}`)];
+      const extra = [...[...k.groups.keys()].filter((id) => !boxes.has(id)).map((id) => `box ${id}`), ...[...k.lines.keys()].filter((id) => !lines.has(id)).map((id) => `line ${id}`), ...[...k.frames.keys()].filter((key) => !frames.has(key)).map((key) => `boundary ${key}`)];
       if (extra.length) out.push(`${when}: a full draw would not draw ${extra.join(', ')}`);
     }
     if (s.held()) return out;
@@ -587,6 +676,10 @@ export class MapRender {
         const frames = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === 'foreignobject');
         if (frames.some((c) => !(c.getAttribute('class') ?? '').split(' ').includes('fn-fo') && c.children.length === 0 && !c.textContent)) out.push(`${when}: ${id} is kept, but its frame is empty`);
       }
+    }
+    for (const f of framed) {
+      const a = canon(k.frames.get(f.key)!), fresh = canon(drawFrame(s.page, this.frameLook(f, k.ctx.colourOf, k.faded)));
+      if (a !== fresh) out.push(`${when}: boundary ${f.key} differs from a fresh one: ${firstDifference(a, fresh)}`);
     }
     for (const [id, el] of k.lines) {
       const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
@@ -693,11 +786,12 @@ export class MapRender {
       const measureNote = edTopic && ed?.note ? this.noting(typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed), ed) : s.measuring.note;
       // Notes not measured yet are measured together, in one layout of the page.
       s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).filter((t) => !docOf(t) || openOf(t)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t), from: docOf(t)?.file })));
-      this.boxes = this.layout(root, measureNote);
+      this.specs = this.specsOf(root);
+      this.boxes = this.layWith(root, this.specs, measureNote, true);
       this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
       // Kept for a click (I4) when nothing moves the boxes after the layout: they are drawn again as the layout made them.
-      this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked, hide: s.hideKey?.() ?? '' } : null;
+      this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked, hide: s.hideKey?.() ?? '', naming: this.namingKey() } : null;
     });
   }
 

@@ -19,6 +19,8 @@ export interface MapTarget {
   speedReport(): string;
   moveTo(): void;
   openTags(): void;
+  /** A boundary round the selected Nodes. */
+  addBoundary(): void;
   openWhen(): void;
   searchSpace(): void;
   recentre(): void;
@@ -136,6 +138,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
+    { id: 'boundary', name: 'Boundary around selected', available: onMap, run: () => map()?.addBoundary() },
     { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     // Works from anywhere, a Markdown note too. Ctrl/Cmd+Shift+O: beside Obsidian's quick switcher (Ctrl+O), a key neither Obsidian nor Forma uses.

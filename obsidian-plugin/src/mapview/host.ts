@@ -49,6 +49,8 @@ export interface MapHost {
   readonly pageOpen: boolean;
   /** A Node's title is typed where the typing bar's B, I and link work (a phone, a picture Node) (A3). */
   readonly titleTyped: boolean;
+  /** The name of a boundary is typed (space/boundaries.ts): the typing bar's buttons add Nodes, so it stays away. */
+  readonly boundaryTyped: boolean;
   /** Is Node [id] drawn as a box (a Sprint box)? A box is no topic to edit, cut or add to (the phone's bars skip it). */
   isBox(id: string): boolean;
   /** A free picture is in the phone's crop mode: the dark bar steps aside (its bars and Done are there to touch). */

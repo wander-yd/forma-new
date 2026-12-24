@@ -31,6 +31,7 @@ import type { MapRender } from '../space/render';
 import type { KeyValue } from '../space/viewmemory';
 import type { Edge, RevealReason, Viewport } from '../space/viewport';
 import type { Where } from '../space/where';
+import type { Boundaries } from '../space/boundaries';
 import type { WidthDrag } from '../space/widthdrag';
 import type { OutsideSprints } from '../sprint/outside';
 import type { MapStore } from '../store/mapstore';
@@ -127,6 +128,8 @@ export interface ScreenParts {
   readonly gestures: Gestures;
   readonly nodeDrag: NodeDrag;
   readonly widthDrag: WidthDrag;
+  /** The boundaries round Nodes: the selected one, making one, its name. */
+  readonly boundaries: Boundaries;
   readonly editing: Editing;
   readonly links: Links;
   readonly objects: SpaceObjects;

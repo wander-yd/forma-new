@@ -20,6 +20,8 @@ import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry'
 import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
 import type { NodeDrag } from './nodedrag';
+import type { Boundaries } from './boundaries';
+import { FRAME } from '../treeframes';
 import type { Viewport } from './viewport';
 import type { WidthDrag } from './widthdrag';
 
@@ -121,6 +123,8 @@ export interface GesturesSurface {
   readonly lift: Pick<NodeDrag, 'active' | 'can' | 'start' | 'move' | 'end'>;
   /** A selected Node's border dragged (space/widthdrag.ts). */
   readonly width: Pick<WidthDrag, 'active' | 'edgeAt' | 'start' | 'move' | 'end'>;
+  /** The boundaries (space/boundaries.ts): touched at their name or edge, never inside. Absent: there are none to touch. */
+  readonly boundaries?: Pick<Boundaries, 'selected' | 'at' | 'select' | 'rename' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'carry'>;
 }
 
 export class Gestures {
@@ -142,6 +146,10 @@ export class Gestures {
   private lastTap: { id: string; t: number; link?: boolean } | null = null;
   /** The Node or note that holds the link or the card the press began on (null: none). */
   private downLinkOwner: string | null = null;
+  /** The boundary whose Nodes the press would carry (it began on its name or edge). */
+  private downBoundary: string | null = null;
+  /** The last tap on a boundary's name, for a double tap (it is typed then). */
+  private lastNameTap: { key: string; t: number } | null = null;
   /** The last tap on empty space, to tell a double tap (a new note) from two single ones. */
   private lastBlankTap: BlankTap | null = null;
   /** The one-finger (or mouse) gesture in progress: tap, pan or drag. */
@@ -190,6 +198,7 @@ export class Gestures {
     this.cancelPress();
     this.pointers.clear();
     this.lastTap = null;
+    this.lastNameTap = null;
     this.hover = null;
     this.ended = false;
   }
@@ -217,13 +226,15 @@ export class Gestures {
    */
   escape(): boolean {
     const v = this.view;
-    if (!v.lift.active && !v.width.active && !this.boxSel) return false;
+    const pulling = !!v.boundaries?.pulling;
+    if (!v.lift.active && !v.width.active && !this.boxSel && !pulling) return false;
     v.timers.clearTimeout(this.holdTimer);
     this.press = null;
     this.downAt = null;
     this.ended = true;
     if (v.lift.active) this.endDrag(false);
     if (v.width.active) v.width.end(false);
+    if (pulling) v.boundaries!.endPull(false);
     if (this.boxSel) {
       const original = this.boxSel.original;
       this.endBox();
@@ -310,6 +321,16 @@ export class Gestures {
         v.width.start(sel, edge, p);
         return;
       }
+      // A selected boundary's round handle: its end follows, at once.
+      const finger = e.pointerType === 'touch', main = finger || e.button === 0;
+      const over = this.hit(p);
+      const onBound = main && !host.multiMode && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.boundaries?.at(w, finger) ?? null : null;
+      // (A Node beside it stays as easy to press as ever: there only the drawn circle is the handle.)
+      if (onBound?.handle && (!over || Math.hypot(w.x - onBound.handle.x, w.y - onBound.handle.y) <= FRAME.handle)) {
+        this.downAt = null;
+        v.boundaries!.startPull(onBound.frame, onBound.handle, p);
+        return;
+      }
       this.downAt = { ...p, t: e.timeStamp };
       this.downLink = v.targets.link(e.target);
       this.downPlay = v.targets.play(e.target);
@@ -320,14 +341,18 @@ export class Gestures {
       // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
       // click there edits. On a phone or tablet there is no grip: any finger, pen or mouse holds a note anywhere
       // for 300 ms to lift it, as it does a topic.
-      const hb = this.hit(p);
+      const hb = over;
       const byGrip = !!hb && this.gripShown(hb) && this.onGrip(hb, p);
       const phone = v.mobile();
       // Empty space: a left-drag with a mouse, or a 300 ms hold with a finger, draws a selection box; the
       // right and middle mouse buttons only pan.
       const panOnly = e.pointerType !== 'touch' && e.button !== 0;
-      const touch = (e.pointerType === 'touch' || phone) && !byGrip;
-      const press = new DragGesture(hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null, p, touch, !hb, panOnly);
+      // A boundary's name or edge, where no Node is: a mouse carries its Nodes from there. A finger only by the name of the
+      // selected one: a finger sliding over a boundary moves the map.
+      const byBound = !hb && onBound && (finger ? onBound.part === 'name' && v.boundaries!.selected?.key === onBound.frame.key : true) ? onBound.frame.key : null;
+      this.downBoundary = byBound;
+      const touch = (finger || phone) && !byGrip && byBound === null;
+      const press = new DragGesture(byBound ?? (hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null), p, touch, !hb && byBound === null, panOnly);
       this.press = press;
       this.pressKeys = { ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey };
       v.timers.clearTimeout(this.holdTimer);
@@ -368,6 +393,10 @@ export class Gestures {
     if (this.ended) return; // Escape ended it: the button is still down, but nothing follows
     if (v.width.active && this.pointers.size === 1) {
       v.width.move(p);
+      return;
+    }
+    if (v.boundaries?.pulling && this.pointers.size === 1) {
+      v.boundaries.movePull(p);
       return;
     }
     if (this.pointers.size === 1 && this.press) {
@@ -439,6 +468,7 @@ export class Gestures {
         if (v.lift.active) this.endDrag(false);
         if (this.boxSel) this.endBox();
         if (v.width.active) v.width.end(false);
+        if (v.boundaries?.pulling) v.boundaries.endPull(false);
         v.updateChrome();
         return;
       }
@@ -460,6 +490,11 @@ export class Gestures {
       if (v.width.active) {
         this.downAt = null;
         v.width.end(!cancelled);
+        return;
+      }
+      if (v.boundaries?.pulling) {
+        this.downAt = null;
+        v.boundaries.endPull(!cancelled);
         return;
       }
       if (v.lift.active) {
@@ -518,6 +553,7 @@ export class Gestures {
     }
     const box = this.hit(this.local(e));
     const now = e.timeStamp;
+    if (host.doc && !box && !host.multiMode && !v.notePage.isOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey && this.tapBoundary(at, now, e.pointerType === 'touch')) return;
     if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
     if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
       // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.
@@ -673,7 +709,7 @@ export class Gestures {
       this.lastBlankTap = tap;
     } else this.lastBlankTap = null;
     if (!box) {
-      const wasSelected = host.selected !== null;
+      const wasSelected = host.selected !== null || !!v.boundaries?.selected;
       this.floatingPoint = v.viewport.toWorld(at);
       // First tap on empty space deselects; a tap with nothing selected shows Paste.
       this.blankTapAt = wasSelected || this.blankTapAt ? null : at;
@@ -681,7 +717,27 @@ export class Gestures {
       this.blankTapAt = null;
     }
     host.selected = box?.id ?? null;
+    if (!box && v.boundaries?.selected) { v.boundaries.select(null); return; }
     v.render(true);
+  }
+
+  /** A tap at [at] on a boundary's name or edge selects it; a second one on its name types it. False when it is on none. */
+  private tapBoundary(at: Point, now: number, touch: boolean): boolean {
+    const v = this.view, hit = v.boundaries?.at(v.viewport.toWorld(at), touch);
+    if (!hit) { this.lastNameTap = null; return false; }
+    const key = hit.frame.key, last = this.lastNameTap;
+    this.lastTap = null;
+    this.lastBlankTap = null;
+    this.blankTapAt = null;
+    this.downLink = null;
+    this.downPlay = null;
+    this.lastNameTap = hit.part === 'name' ? { key, t: now } : null;
+    v.boundaries!.select(key);
+    if (hit.part === 'name' && last?.key === key && now - last.t < DOUBLE_TAP_MS) {
+      this.lastNameTap = null;
+      v.boundaries!.rename();
+    }
+    return true;
   }
 
   /** Xmind: two-finger trackpad / wheel pans; Ctrl or Cmd (and a trackpad pinch) zooms at the pointer. */
@@ -747,16 +803,25 @@ export class Gestures {
   // ------------------------------------------------------------ a Node lifted (the drop: space/nodedrag.ts)
 
   /** Lifts topic [id] at [at] (view px); the root stays put, and the gesture becomes nothing. */
-  private startDrag(id: string, at: Point): void {
+  private startDrag(press: string, at: Point): void {
     const lift = this.view.lift;
+    // A press on a boundary: all its Nodes are lifted, by the first of them.
+    const bound = this.downBoundary;
+    const whole = bound === null ? null : this.view.boundaries!.carry(bound);
+    const id = whole?.first ?? press;
     if (!lift.can(id)) {
       this.press = null;
       return;
     }
     this.downAt = null;
-    if (!lift.start(id, at)) {
+    if (!lift.start(id, at, whole?.all)) {
       this.press = null; // only the root was selected
       return;
+    }
+    // Several Nodes selected only to be carried: on a phone the draw took that for multi-select.
+    if (bound !== null && this.view.host.multiMode) {
+      this.view.host.multiMode = false;
+      this.view.updateChrome();
     }
     this.dragPointer = { ...at };
     this.scrollFrame = this.view.timers.requestAnimationFrame(() => this.edgeScrollFrame());
@@ -795,6 +860,12 @@ export class Gestures {
     this.dragPointer = null;
     this.view.timers.cancelAnimationFrame(this.scrollFrame);
     this.view.lift.end(drop);
+    // Carried by its boundary: that is what is selected again, wherever its Nodes went.
+    if (this.downBoundary !== null) {
+      this.view.host.multiMode = false; // (on a phone the draw takes several Nodes selected for multi-select)
+      this.view.boundaries!.select(this.downBoundary);
+    }
+    this.downBoundary = null;
   }
 
   private cancelPress(): void {
@@ -805,6 +876,7 @@ export class Gestures {
     if (v.lift.active) this.endDrag(false);
     if (this.boxSel) this.endBox();
     if (v.width.active) v.width.end(false);
+    if (v.boundaries?.pulling) v.boundaries.endPull(false);
   }
 
   // ------------------------------------------------------ selection box
@@ -867,7 +939,8 @@ export class Gestures {
       this.hover = hover;
       if (was !== null || hover !== null) v.render(true);
     }
-    v.cursor(edge ? 'ew-resize'
+    const bound = edge || over ? null : v.boundaries?.at(v.viewport.toWorld(p), false);
+    v.cursor(edge ? 'ew-resize' : bound ? (bound.handle ? 'ns-resize' : 'grab')
       : over?.noteLines ? (this.onGrip(over, p) ? 'grab' : 'text') : '');
   }
 }

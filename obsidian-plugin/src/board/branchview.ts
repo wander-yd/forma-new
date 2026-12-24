@@ -1,7 +1,8 @@
-// A view box (docs/design/add-view.md, V3): a branch shown a second time, beside it, as a Kanban board. The box is a
+// A view box (docs/design/add-view.md, V3 and V4): a branch shown a second time, beside it, as a Kanban board or a Gantt. The box is a
 // floating Node of the central Node with one field, formaView { of, as, width?, height?, display? }. It holds no tasks:
 // it lists the Nodes of the branch [of] names, the very same ones. What is its own is its place, its size and its Display
-// choices (the names of formaKanban, only what differs from the default). Deleting it leaves the branch as it is.
+// choices (the names of formaKanban, only what differs from the default; a Gantt's is its scale). Deleting it leaves the
+// branch as it is.
 //
 // The box's position is its top-left corner, as a Sprint box's is: it grows down and to the right, and never moves.
 // Its title ("Thesis · Kanban view") is for a Forma that does not know the field, which shows it as an empty Node; it
@@ -15,14 +16,20 @@ import { plainTitle } from '../note/words';
 import { docName, docOf, openOf } from '../dockey';
 import { keptOf } from '../note/keep';
 import { VIEW_KEY, isBranchView, isViewFrame } from '../viewkey';
+import { type Scale, SCALES } from '../ganttkey';
+import { doorOf } from '../doorkey';
+import { isPage } from '../page';
 import { BOARD_WIDTH, type Display, readDisplay, writeDisplay } from './display';
 import { canBeBoard, isReference } from './model';
 
 /** The looks a box can have. The file may name one a newer Forma has. */
-export type ViewLook = 'kanban';
+export type ViewLook = 'kanban' | 'gantt';
 
 /** The words of each look: the grey ones after the branch's name, and the menu's. */
-export const LOOK_WORDS: Record<ViewLook, { menu: string; box: string }> = { kanban: { menu: 'Kanban', box: 'Kanban view' } };
+export const LOOK_WORDS: Record<ViewLook, { menu: string; box: string }> = {
+  kanban: { menu: 'Kanban', box: 'Kanban view' }, gantt: { menu: 'Gantt', box: 'Gantt view' },
+};
+const LOOKS = Object.keys(LOOK_WORDS) as ViewLook[];
 
 const SEP = ' · ';
 
@@ -35,7 +42,15 @@ export function viewSource(t: RawTopic): string | null {
   return typeof of === 'string' ? of : '';
 }
 
-/** Why a view box has no board to show. */
+/** The look view box [t] has; null for one a newer Forma wrote. */
+export const viewLook = (t: RawTopic): ViewLook | null => LOOKS.find((look) => look === fieldOf(t).as) ?? null;
+
+/** Can Node [t] be shown with [look]? What can be a board, and is no note box; a page's title has no Gantt. */
+function shows(root: RawTopic, t: RawTopic, look: ViewLook): boolean {
+  return canBeBoard(root, t) && !isNoteAt(root, t.id) && !(look === 'gantt' && t === root && isPage(root));
+}
+
+/** Why a view box has nothing to show. */
 export type ViewProblem =
   /** The branch is not in this file (deleted, or moved to another file). */
   | 'gone'
@@ -48,15 +63,16 @@ export type ViewProblem =
   /** A look this Forma does not have. */
   | 'newer';
 
-/** What keeps view box [t] of the map under [root] from showing its board, or null when it can. */
+/** What keeps view box [t] of the map under [root] from showing its branch, or null when it can. */
 export function viewProblem(root: RawTopic, t: RawTopic): ViewProblem | null {
   const v = fieldOf(t);
   if (v.file !== undefined && v.file !== null) return 'elsewhere';
-  if (v.as !== 'kanban') return 'newer';
+  const look = viewLook(t);
+  if (!look) return 'newer';
   const source = findTopic(root, viewSource(t) ?? '');
   if (awayIn(root, t)) return 'away';
   if (!source) return 'gone';
-  return isNoteAt(root, source.id) || !canBeBoard(root, source) ? 'empty' : null;
+  return shows(root, source, look) ? null : 'empty';
 }
 
 /** The .md that has the branch of view box [t] while its words are not here; null when they are, or it is in none. */
@@ -105,32 +121,41 @@ export function viewBoxes(root: RawTopic): RawTopic[] {
 
 const titleOf = (name: string, look: ViewLook): string => `${name}${SEP}${LOOK_WORDS[look].box}`;
 
+/** The view boxes of the map under [root] that show their branch with [look]: each box's id with the id of the Node it shows. */
+export function viewFrames(root: RawTopic, look: ViewLook): [string, string][] {
+  return viewBoxes(root).filter((t) => viewLook(t) === look && viewProblem(root, t) === null).map((t) => [t.id, viewSource(t)!]);
+}
+
 /** After an edit: each view box is named after its branch as it is called now. One whose branch is gone keeps its name. */
 export function settleViews(root: RawTopic): void {
   for (const t of viewBoxes(root)) {
-    if (['gone', 'away'].includes(viewProblem(root, t) ?? '') || fieldOf(t).as !== 'kanban' || fieldOf(t).file) continue;
-    const title = titleOf(sourceName(root, t), 'kanban');
+    const look = viewLook(t);
+    if (['gone', 'away'].includes(viewProblem(root, t) ?? '') || !look || fieldOf(t).file) continue;
+    const title = titleOf(sourceName(root, t), look);
     if (t.title !== title) t.title = title;
   }
 }
 
-/** Can Node [id] of the map under [root] have a view beside it? What can be a board, and is no note box. */
-export function canAddView(root: RawTopic, id: string): boolean {
+/**
+ * Can Node [id] of the map under [root] have a view with [look] beside it? What can be a board, and is no note box; a
+ * Gantt only lists, so it is offered where there is something to list, as Turn into Gantt is.
+ */
+export function canAddView(root: RawTopic, id: string, look: ViewLook = 'kanban'): boolean {
   const t = findTopic(root, id);
-  return canBeBoard(root, t) && !isNoteAt(root, id);
+  return !!t && shows(root, t, look) && (look !== 'gantt' || (t.children?.attached?.length ?? 0) > 0 || doorOf(t) !== null);
 }
 
 /**
- * Puts a view box of Node [of] in [sheet] with its top-left corner at [corner]. A new one starts as a new board does:
- * Lanes All, Top bar. Null, and nothing written, when that Node can have none.
+ * Puts a view box of Node [of] in [sheet] with its top-left corner at [corner]. A new Kanban starts as a new board does:
+ * Lanes All, Top bar; a new Gantt by months. Null, and nothing written, when that Node can have none.
  */
 export function addView(sheet: RawSheet, of: string, look: ViewLook, corner: { x: number; y: number }, id: string = newId()): RawTopic | null {
   const root = sheet.rootTopic;
-  if (!canAddView(root, of)) return null;
+  if (!canAddView(root, of, look)) return null;
   const t: RawTopic = {
     id, title: titleOf(words(findTopic(root, of)!.title ?? ''), look),
     position: tenths(corner),
-    [VIEW_KEY]: { of, as: look, display: { grouping: 'all', style: 'top' } },
+    [VIEW_KEY]: { of, as: look, ...(look === 'kanban' ? { display: { grouping: 'all', style: 'top' } } : {}) },
   };
   (root.children ??= {}).detached = [...detachedOf(root), t];
   return t;
@@ -146,7 +171,7 @@ export function placeView(t: RawTopic, corner: { x: number; y: number }): void {
 /** The Display choices of view box [t]; its size is beside them in the field. */
 export function viewDisplay(t: RawTopic): Display {
   const v = fieldOf(t);
-  const own = v.display !== null && typeof v.display === 'object' && !Array.isArray(v.display) ? v.display as Record<string, unknown> : {};
+  const own = ownDisplay(v);
   // The board is always open: the box is there to show it. (Split reads a note's text, which is the branch's own.)
   return { ...readDisplay({ ...own, width: v.width, height: v.height }), open: true, split: false };
 }
@@ -154,12 +179,31 @@ export function viewDisplay(t: RawTopic): Display {
 /** Writes [change] over the Display choices and the size of view box [t]. Returns whether the file's data changed. */
 export function setViewDisplay(t: RawTopic, change: Partial<Display>): boolean {
   const v = fieldOf(t), before = JSON.stringify(v);
-  const own = v.display !== null && typeof v.display === 'object' && !Array.isArray(v.display) ? v.display as Record<string, unknown> : {};
+  const own = ownDisplay(v);
   const { width, height, ...display } = writeDisplay(own, { ...viewDisplay(t), ...change, open: false, split: false });
   const next: Record<string, unknown> = { ...v };
   for (const [k, value] of [['width', width], ['height', height]] as const) if (value === undefined) delete next[k]; else next[k] = value;
   if (Object.keys(display).length > 0) next.display = display; else delete next.display;
   if (JSON.stringify(next) === before) return false;
+  t[VIEW_KEY] = next;
+  return true;
+}
+
+const ownDisplay = (v: Record<string, unknown>): Record<string, unknown> =>
+  (v.display !== null && typeof v.display === 'object' && !Array.isArray(v.display) ? v.display as Record<string, unknown> : {});
+
+/** How much time the Gantt in view box [t] shows: its own, months unless it says so. */
+export function viewScale(t: RawTopic): Scale {
+  return SCALES.find((s) => s === ownDisplay(fieldOf(t)).scale) ?? 'months';
+}
+
+/** Writes the scale of the Gantt in view box [t]. Returns whether the file's data changed. */
+export function setViewScale(t: RawTopic, scale: Scale): boolean {
+  if (viewScale(t) === scale) return false;
+  const v = fieldOf(t), { scale: _scale, ...rest } = ownDisplay(v);
+  const display = scale === 'months' ? rest : { ...rest, scale };
+  const next: Record<string, unknown> = { ...v };
+  if (Object.keys(display).length > 0) next.display = display; else delete next.display;
   t[VIEW_KEY] = next;
   return true;
 }
@@ -170,11 +214,11 @@ export const VIEW_GAP = 40;
 /**
  * Where a view box [size] big goes beside the branch of Node [source] in the map drawn as [boxes]: level with the top of
  * the branch, on the side it grows to, and as far out as it takes to touch nothing. On a page ([page]) always on the
- * right, since the left is the page's edge. It leaves room for the board a desktop draws, also when made on a phone,
- * whose list is narrower: the file keeps only the box's corner.
+ * right, since the left is the page's edge. It leaves room for what a desktop draws ([least] wide), also when made on a
+ * phone, where the box is narrower: the file keeps only its corner.
  */
-export function besideBranch(boxes: readonly Box[], source: string, size: { w: number; h: number }, page = false): { x: number; y: number } {
-  const own = boxes.find((b) => b.id === source), w = Math.max(size.w, BOARD_WIDTH);
+export function besideBranch(boxes: readonly Box[], source: string, size: { w: number; h: number }, page = false, least = BOARD_WIDTH): { x: number; y: number } {
+  const own = boxes.find((b) => b.id === source), w = Math.max(size.w, least);
   if (!own) return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + VIEW_GAP), 0), y: 0 };
   const under = new Set([source]);
   // A child comes after its parent in a layout, but not always: go on until none is added.
