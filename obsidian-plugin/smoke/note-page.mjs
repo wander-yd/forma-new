@@ -359,6 +359,70 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // A picture whose line makes it wider than the phone's screen is shown as wide as the page, not cut off on the right;
+  // the size in the line stays, and only a real drag of its dot writes a new one.
+  await part('note page wide picture (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, to, n = 8) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd'); await settle(page);
+    };
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const pg = () => m(() => map.notePage());
+    const pt = (sel, n = 0, text) => m(([s, i, t]) => map.pagePoint(s, i, t), [sel, n, text]);
+    /** Every picture of the page: its width and height, and how far it runs past the text's room on the right. */
+    const drawn = () => m(() => {
+      const body = document.querySelector('[data-note-page] .fn-page-body');
+      const room = body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight);
+      return Array.from(body.querySelectorAll('.fn-crop, img.fn-img:not(.fn-crop img)'), (e) => {
+        const r = e.getBoundingClientRect();
+        return { w: r.width, h: r.height, over: Math.round(r.right - room) };
+      });
+    });
+    const fits = async (when) => {
+      const all = await drawn();
+      same(all.length, 3, `wide picture: ${when}: three pictures are drawn`);
+      ok(all.every((p) => p.over <= 0), `wide picture: ${when}: none runs past the right edge (${JSON.stringify(all.map((p) => p.over))})`);
+      // The shapes stay: 900x450, the left half of 1200x400, and 800x400 in a list.
+      ok(all.every((p, i) => Math.abs(p.w / p.h - [2, 1.5, 2][i]) < 0.05), `wide picture: ${when}: the shapes stay (${JSON.stringify(all.map((p) => (p.w / p.h).toFixed(2)))})`);
+    };
+
+    await m((png) => map.vaultPut('Attachments/pic.png', png), [...makePng(200, 100, [70, 120, 200])]);
+    const text = 'Wide\n![[pic.png|900x450]]\n![[pic.png|1200x400]]<!--crop:0,0,0.5,0-->\n- a list\n  ![[pic.png|800x400]]';
+    const [W] = await m((t) => map.addNotes([{ text: t, x: 0, y: 1000, width: 260 }]), text);
+    await m(() => map.look(-10, 950, 0.3));
+    await settle(page);
+    await tap(await at('note:Wide'));
+    await tap(await at('note:Wide'));
+    ok((await pg())?.id === W, 'wide picture: the page is open on the note');
+    await fits('reading');
+    same(await m(([i]) => map.noteTextOf(i), [W]), text, 'wide picture: showing it smaller keeps the size in the line');
+
+    await tap(await pt('.fn-p', 0, 'Wide'));
+    ok((await m(() => map.editing())) !== null, 'wide picture: typing in the page');
+    await fits('typing');
+
+    // The dot of the first picture: a finger that only trembles on it writes nothing, a real drag does.
+    await tap(await pt('img.fn-img', 0));
+    let dot = await pt('.fn-resize-corner', 0);
+    const before = await m(() => map.editing());
+    await finger(dot, { x: dot.x - 4, y: dot.y }, 2);
+    same(await m(() => map.editing()), before, 'wide picture: a finger that trembles on the dot keeps the size');
+    const shown = (await drawn())[0].w;
+    // Outward there is no room to show it bigger: a drag that way must not write the smaller size seen plus the drag.
+    dot = await pt('.fn-resize-corner', 0);
+    await finger(dot, { x: dot.x, y: dot.y + 60 });
+    same(await m(() => map.editing()), before, 'wide picture: a drag outward keeps the size in the line');
+    dot = await pt('.fn-resize-corner', 0);
+    await finger(dot, { x: dot.x - 100, y: dot.y });
+    const got = Number(/pic\.png\|(\d+)x/.exec(await m(() => map.editing()))[1]);
+    ok(Math.abs(got - (shown - 100)) <= 3, `wide picture: a drag sizes it from what is seen (got ${got}, want ${Math.round(shown - 100)})`);
+    await fits('after a drag');
+  });
+
   // P3 (docs/design/phone-notes.md sections 3 to 5): the touch tools in the page. A picture's 44 px dot resizes it, a
   // long press lifts it to another line, a long press on a table cell opens its menu with the colours, no column
   // drag on a phone, and 🔗 opens a full-screen list of places.

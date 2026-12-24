@@ -392,7 +392,7 @@ body {
 .forma-capture-bar .fn-fmt[data-format="strike"] { text-decoration: line-through; }
 .forma-capture-bar .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
 .forma-capture-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-.forma-capture-buttons button { min-height: 40px; }
+.forma-capture-buttons button { min-width: 44px; min-height: 44px; }
 
 /* Notes drawn with their formatting: their styles are in src/note/css.ts (injected as a <style> element,
    so measuring a note never depends on this file having loaded). */
@@ -725,7 +725,15 @@ body {
 .fsb-side .fs-card { background: var(--fb-base); }
 .fsb .fs-chip { border-radius: 999px; height: 28px; padding: 0 12px; }
 .fsb .fs-chip[aria-pressed=true] { background: var(--fb-accent); color: var(--forma-text-on-accent); border-color: transparent; }
-.fsb .fs-all { color: var(--forma-text-accent); padding: 0 6px; }
+/* Add cards in groups by priority (docs/design/priority-as-time.md): a name line with the group's own Add at its right. */
+.fsb-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font-size: 13px; }
+.fsb-group:not(:first-child) { margin-top: 4px; }
+.fsb .fsb-grouptitle { display: flex; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-weight: 600; font-size: 13px; }
+.fsb-grouptitle .fb-priority { margin-left: 0; }
+.fsb-groupname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb-groupcount, .fsb-grouparrow { color: var(--forma-text-muted); font-weight: 400; font-size: 12px; }
+.fsb .fsb-groupadd { flex: none; margin-left: auto; height: 28px; color: var(--forma-text-accent); padding: 0 6px; }
+@media (pointer: coarse) { .fsb .fsb-group button { min-width: 44px; height: 44px; } }
 .fsb .fs-plus { flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; padding: 0; font-size: 18px; color: var(--forma-text-accent); }
 .fsb .fs-area { height: 28px; border-radius: 999px; max-width: 150px; background: var(--fb-base); color: var(--forma-text-normal); border: 1px solid var(--fb-line); }
 .fsb-list { overflow-y: auto; overscroll-behavior: contain; }

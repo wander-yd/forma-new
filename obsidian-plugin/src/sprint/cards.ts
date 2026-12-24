@@ -18,7 +18,7 @@ import { tagsOf } from '../tags';
 import { areasOf } from '../areas';
 import { isCentre } from '../centre';
 import { isPage } from '../page';
-import { DATE_KEY } from '../when';
+import { DATE_KEY, daysOf, whenOf } from '../when';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -429,6 +429,41 @@ export function cardsToAdd(sheet: RawSheet, filter: CandidateFilter, skip: (t: R
     out.push({ card, order: v.order });
   }
   return out.sort(byPriority).map((x) => x.card);
+}
+
+// ------------------------------------------------------------------ the groups of Add cards (docs/design/priority-as-time.md)
+
+/**
+ * One group of the Add cards list: the cards of one priority (0: none). [add] is what its Add takes: all of them but
+ * the ones in [outside], whose When has no day in the Sprint (the time is the more exact of the two); those are listed
+ * last, and only their own + adds them.
+ */
+export interface CandidateGroup { priority: Priority; name: string; cards: SprintCard[]; add: string[]; outside: ReadonlySet<string> }
+
+/**
+ * [cards] (as [candidates] found them for Sprint [id]) by what their priority says about time: P1 the Sprint that runs,
+ * P2 the next one, none, P3 Someday. The group that is this Sprint's own comes first; a group with no card is left out.
+ */
+export function candidateGroups(sheet: RawSheet, id: string, cards: readonly SprintCard[]): CandidateGroup[] {
+  // (Two are open at most when made here; a merge of files or devices can leave a third, whose box lists its cards too.)
+  const open = openSprints(sheet);
+  const sprint = open.find((s) => s.id === id);
+  if (!sprint) return [];
+  const [current, next] = open;
+  const order: Priority[] = sprint === next ? [2, 1, 0, 3] : [1, 2, 0, 3];
+  const names: Record<Priority, string> = { 1: current.name, 2: next?.name ?? 'Next Sprint', 0: 'No priority', 3: 'Someday' };
+  return order.flatMap((priority) => {
+    const mine = cards.filter((c) => c.priority === priority);
+    if (mine.length === 0) return [];
+    const outside = new Set(mine.filter((c) => {
+      const when = whenOf(c.topic);
+      if (!when) return false;
+      const days = daysOf(when);
+      return days.end < sprint.start || days.start > sprint.end;
+    }).map((c) => c.topic.id));
+    const inside = mine.filter((c) => !outside.has(c.topic.id));
+    return [{ priority, name: names[priority], cards: [...inside, ...mine.filter((c) => outside.has(c.topic.id))], add: inside.map((c) => c.topic.id), outside }];
+  });
 }
 
 // ------------------------------------------------------------------ the header
