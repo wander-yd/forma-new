@@ -92,7 +92,12 @@ export function canTakeOut(t: RawTopic): boolean {
 
 /** The same, with [text] as the box's text: what is typed in it now. */
 export function canTakeOutAs(t: RawTopic, text: string): boolean {
-  return isNoteBox(t, true) && onlyPicture(text) !== null && Object.keys(t).every((k) => PLAIN_KEYS.has(k));
+  return isNoteBox(t, true) && onlyPicture(text) !== null && isPlain(t);
+}
+
+/** Is there nothing on note box [t] but its words and its place? Else (a tag, a status, a board) it must not go. */
+export function isPlain(t: RawTopic): boolean {
+  return Object.keys(t).every((k) => PLAIN_KEYS.has(k));
 }
 
 /**

@@ -452,6 +452,10 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     await page.keyboard.press('Delete');
     await page.waitForTimeout(300);
     same(await m(([i]) => map.noteIds().includes(i), [id]), true, 'Delete under the full-screen picture deletes nothing');
+    await m(([i]) => map.selectIds([i]), [id]);
+    await m(() => map.appKey('X'));
+    await page.waitForTimeout(300);
+    same(await m(([i]) => map.noteIds().includes(i), [id]), true, '…nor does Ctrl+X, which Obsidian’s keymap hands to the map');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
     same(await m(() => document.querySelector('[data-picture-view]') === null), true, 'Escape closes it');
@@ -483,5 +487,15 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     const after = await only.m(() => { const r = document.querySelector('svg image').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top) }; });
     same(after, { x: Math.round(at.x), y: Math.round(at.y) }, 'the picture does not move');
     await only.page.close();
+    // A box that carries more than the picture (a tag) keeps it: the box stays, empty.
+    const tagged = await begin('![[pic.png|200x100]]');
+    await tagged.m(() => map.tagNodes(['![[pic.png|200x100]]'], 'waiting'));
+    await tagged.page.waitForTimeout(450);
+    const on = await tagged.m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-pic img`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [tagged.id]);
+    await tagged.page.mouse.click(on.x, on.y);
+    await tagged.page.waitForTimeout(450);
+    await press(tagged, 'out');
+    same([await tagged.m(([i]) => map.noteIds().includes(i), [tagged.id]), (await free(tagged.m)).map((p) => p.title)], [true, ['![[pic.png|200x100]]']], 'a tagged box stays when its picture is taken out');
+    await tagged.page.close();
   });
 }

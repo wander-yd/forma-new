@@ -6,7 +6,7 @@
 import { type Box, NOTE, centreFor } from '../layout';
 import type { MeasureNote } from '../layout';
 import { DRAG_COLOUR } from '../drop';
-import { type Span, freeToNote, noteToFree } from '../attach/intonote';
+import { type Span, freeToNote, isPlain, noteToFree } from '../attach/intonote';
 import { addPictures } from '../attach/free';
 import { setNoteText } from '../note/model';
 import { deleteTopics } from '../edit';
@@ -93,10 +93,11 @@ export class NotePictures {
     v.host.change(() => {
       const sheet = v.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, out.id);
       if (!t) return null;
-      // (One that shows an .md stays: the file is still there.)
-      if (out.text.trim() === '' && !docOf(t)) deleteTopics(sheet.rootTopic, [out.id]);
-      else setNoteText(t, out.text);
       for (const tag of out.tags ?? []) addTag(t, tag);
+      // A box left with nothing goes. One that carries more (a tag, a status) stays, empty, and so does one that shows
+      // an .md: the file is still there.
+      if (out.text.trim() === '' && !docOf(t) && isPlain(t)) deleteTopics(sheet.rootTopic, [out.id]);
+      else setNoteText(t, out.text);
       return addPictures(sheet, [v.host.movedText(out.line, docOf(t)?.file ?? null, null)], { x: tenth(at.x), y: tenth(at.y) })[0] ?? null;
     });
   }

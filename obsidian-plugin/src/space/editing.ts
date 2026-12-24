@@ -203,9 +203,9 @@ export class Editing {
     this.pictureDragged = null;
     // A note just made and not typed in yet has no undo step of its own: it stays as it is.
     if (!d || !ed || !id || this.pendingNote?.id === id || !ed.removeEmbed(d.pos)) return null;
-    const text = ed.text;
+    const text = ed.text, tags = ed.tokens?.picks.tags.slice();
     this.view.host.finishEditing?.(false);
-    return { id, text, line: d.line };
+    return { id, text, line: d.line, ...(tags?.length ? { tags } : {}) };
   }
 
   /**
@@ -218,12 +218,13 @@ export class Editing {
     const root = host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
     const line = ed?.embedLine(pos);
     if (!ed || !b || !t || !line || this.editingPreview?.id !== id) return;
-    if (canTakeOutAs(t, ed.text)) {
+    const tags = ed.tokens?.picks.tags.slice();
+    // (A tag picked just now is on the box as soon as it is written: such a box stays.)
+    if (!tags?.length && canTakeOutAs(t, ed.text)) {
       host.finishEditing?.(true);
       this.view.takeOutNote(id);
       return;
     }
-    const tags = ed.tokens?.picks.tags.slice();
     // A note just made: what it holds is written first, so there is a note to take the picture out of.
     if (this.pendingNote?.id === id) this.typed(id, ed.text, '', true, { x: b.x, y: b.y });
     if (!ed.removeEmbed(pos)) return;
