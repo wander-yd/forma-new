@@ -14,10 +14,10 @@ import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
-import { newId } from '../edit';
+import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
-import { copySpans, isSpanList, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
+import { copySpans, dropSpan, framesWithout, isSpanList, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -49,6 +49,8 @@ export interface KeptLine {
   fold?: KeptFold;
   /** A line of the note of a topic that was folded itself: that topic's id. */
   of?: string;
+  /** It waits, and so do the others of a frame round it: the frame, as on the topic they are under (`boundaries`), by their ids. */
+  round?: Json;
 }
 
 /** What a folded topic kept about itself, carried by its record while it is a line of another note. */
@@ -151,7 +153,7 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
   const to = new Map(tree);
   for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
   // What a line keeps beside its words: the Nodes of its summaries, and the frames round the lines.
-  const held = records.flatMap((r) => [r.more, isObject(r.fold) ? r.fold.more : undefined]).filter(isObject) as unknown as RawTopic[];
+  const held = records.flatMap((r) => [r.more, r.round, isObject(r.fold) ? r.fold.more : undefined]).filter(isObject) as unknown as RawTopic[];
   const rename = (x: RawTopic): void => {
     const id = to.get(x.id) ?? fresh();
     to.set(x.id, id);
@@ -610,8 +612,25 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     if (topic === t) waiting.push(...(k.orphans ?? [])); // the note's own are written below
     else putKept(topic, k);
   }
-  for (const [, topic] of pairs) renameInSpans(topic, renamed);
-  settleSpans(sheet.rootTopic, undefined, pairs.map(([, topic]) => topic)); // the frames that came back, round what is still there of their lines
+  const framed = new Set(pairs.map(([, topic]) => topic));
+  for (const [rec, topic] of pairs) {
+    const at = isObject(rec.round) ? parentOf(sheet.rootTopic, topic.id) : null;
+    if (at?.list !== 'attached') continue;
+    putSpansBack(at.parent, 'boundaries', clone(rec.round!.boundaries)); // it waited with this line
+    framed.add(at.parent);
+  }
+  for (const topic of framed) renameInSpans(topic, renamed);
+  // A frame whose lines all are gone, but wait, waits with the first of them.
+  const there = everyId(sheet.rootTopic);
+  for (const topic of framed) {
+    for (const { entry, ids } of framesWithout(topic, there)) {
+      const first = waiting.find((r) => ids.includes(r.id));
+      if (!first) continue;
+      first.round = { boundaries: [...((first.round?.boundaries as Json[] | undefined) ?? []), clone(entry)] };
+      dropSpan(topic, entry);
+    }
+  }
+  settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
@@ -642,6 +661,13 @@ export function relink(sheet: RawSheet, t: RawTopic): void {
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
+/** The frames that waited with a record, for Nodes that came back with other ids ([renamed]). */
+function renamedFrames(round: Json, renamed: ReadonlyMap<string, string>): unknown {
+  const holder = clone(round) as unknown as RawTopic;
+  renameInSpans(holder, renamed);
+  return holder.boundaries;
+}
+
 /**
  * Brings back, as child topics of [id], the kept records that have no line: each with the title, task fields and
  * other fields it had (and its id, if free). Returns the new topics' ids; none when nothing is waiting.
@@ -663,8 +689,9 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
     for (const c of everyChild(topic)) everyId(c, used);
     made.push(topic);
   }
-  for (const topic of made) renameInSpans(topic, renamed);
   t.children = { ...(t.children ?? {}), attached: [...attached(t), ...made] };
+  for (const rec of kept.orphans) if (isObject(rec.round)) putSpansBack(t, 'boundaries', renamedFrames(rec.round, renamed));
+  for (const topic of made) renameInSpans(topic, renamed);
   putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
   return made.map((m) => m.id);
 }

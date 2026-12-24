@@ -422,6 +422,38 @@ for (const gone of ['a', 'd', 'e']) {
   assert.deepEqual(s.at(), ['p F: + +']);
 }
 
+// The lines of a frame are not in the note when it becomes a map, but wait there: the frame waits with them, and comes back
+// with the cards (Bring back) or with the words when they are typed again. A copy of the note has a frame of its own.
+for (const how of ['bring back', 'typed again', 'copied'] as const) {
+  const done = (id: string): RawTopic => ({ ...node(id), formaTask: { status: 'wip' } });
+  const p = node('p', done('a'), done('b'), node('c'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', p, node('q')) });
+  const note = (id: string): string | null => turnIntoNote(s.sheet(), id)[0] ?? null, map = (id: string): string | null => turnIntoMap(s.sheet(), id)[0] ?? null;
+  s.host.change(() => note('p'));
+  s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- C'); return 'p'; });
+  s.host.change(() => map('p'));
+  assert.deepEqual(s.at(), []);
+  s.host.change(() => { addSibling(s.root(), 'c'); return 'c'; });
+  if (how === 'typed again') {
+    s.host.change(() => note('p'));
+    s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- A\n- B\n- C'); return 'p'; });
+    s.host.change(() => map('p'));
+    assert.deepEqual(s.at(), ['p F: a b']);
+  } else if (how === 'bring back') {
+    s.host.change(() => restoreKept(s.sheet(), 'p')[0] ?? null);
+    assert.deepEqual(s.at(), ['p F: a b']);
+  } else {
+    const clip = copyTopics(s.sheet(), ['p']);
+    let made = '';
+    s.host.change(() => (made = paste(s.sheet(), ['q'], clip)[0]));
+    s.host.change(() => restoreKept(s.sheet(), made)[0] ?? null);
+    assert.deepEqual(s.at(), [`${made} F: + +`]);
+    s.host.change(() => restoreKept(s.sheet(), 'p')[0] ?? null);
+    assert.equal(s.at().filter((l) => l === 'p F: a b').length, 1);
+  }
+}
+
 // A Node whose words are in an .md: folded into the file and read again, also after the file was changed elsewhere.
 {
   const sheet = sheetOf();

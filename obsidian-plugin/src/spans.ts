@@ -443,6 +443,13 @@ export function foldSpans(t: RawTopic, gone: ReadonlySet<string>, into: RawTopic
   if (own.length > 0) put(into, 'boundaries', [...((into.boundaries as Json[] | undefined) ?? []), ...own]);
 }
 
+/** The frames over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
+export const framesWithout = (t: RawTopic, there: ReadonlySet<string>): { entry: Json; ids: string[] }[] =>
+  entriesOf(t, 'boundaries').flatMap((entry) => { const ids = overChildren(entry) ? idsOf(entry) ?? [] : []; return ids.length > 0 && !ids.some((id) => there.has(id)) ? [{ entry, ids }] : []; });
+
+/** Takes [entry] off [t]. */
+export function dropSpan(t: RawTopic, entry: Json): void { each(t, (e) => (e === entry ? null : e)); }
+
 /** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */
 export function dropSpans(t: RawTopic, own = false): void {
   each(t, (e, kind) => (!own && kind === 'boundaries' && e.range === 'master' ? e : null));

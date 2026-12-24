@@ -174,6 +174,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
 - B1：在看板或 Sprint 框里换位置时，如果分不清是相邻两个里的哪一个动了，就谁都不出框（可能多框进一个，不会漏掉一个）。
 - B1：几个相邻的 Node 合成一个 note，只框住其中被收进去的那几个的框，改成框住这个 note，名字不会丢；note 在别处或是浮着的，框就变成它自己的。
+- B1：note 里删掉了框住的几行，变回思维导图时框先记着，和这些卡一起找回来；Summary 不会再概括回去，它写的字留着当一个 Node。
 - B1：Summary 概括的 Node 全没了，它写的字变成的 Node 标成 Reference，不算任务，所以已经 Done 的不会变回 Backlog。
 - B1：拖到框的边上算在外面，等 B2 看得到指针和框时再细分。
 - B1：只框一个 Node 的框跟着这个 Node 走；它变成自由的 Node 时，框变成它自己的（`range: "master"`）。Node 自己身上的框，在它单独变成 note 时也留着；几个 Node 合成一个 note 时，框记在 note 里，变回来时回到原来的 Node。
