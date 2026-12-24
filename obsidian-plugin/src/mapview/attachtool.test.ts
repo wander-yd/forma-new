@@ -14,7 +14,7 @@ const OWN = 'Plans/Life.forma';
 const linkIn = (file: string, name: string): string => `${file.replace(/\W/g, '_')} ${name}`;
 const rules: LinkRules = { resolve: (link, from) => { const name = link.slice(link.indexOf(' ') + 1); return link === linkIn(from, name) ? `Pics/${name}` : null; }, textFor: (path, from) => linkIn(from, path.slice(5)), exists: () => true };
 
-async function paste(id: string, name: string): Promise<{ root: RawTopic; from: string[] }> {
+async function paste(id: string, name: string, meanwhile?: (doc: XmindDoc) => void): Promise<{ root: RawTopic; from: string[] }> {
   const detached = [
     { id: 'tree', title: 'Trip', position: { x: 300, y: 0 } }, { id: 'box', title: 'Box', formaNote: true, position: { x: 600, y: 0 } },
   ] as RawTopic[];
@@ -35,7 +35,7 @@ async function paste(id: string, name: string): Promise<{ root: RawTopic; from: 
     svg: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) }, viewSize: () => ({ w: 800, h: 600 }), platform: { notice: () => {} },
   } as unknown as MapHost;
   const from: string[] = [];
-  const tool = new AttachTool(host, { state: () => 'ok', askLarge: async () => true, save: async (n, _b, f) => { from.push(f); return { path: `Pics/${n}`, line: `![[${linkIn(f, n)}]]`, embed: { target: linkIn(f, n) } }; } });
+  const tool = new AttachTool(host, { state: () => 'ok', askLarge: async () => true, save: async (n, _b, f) => { from.push(f); meanwhile?.(view.doc!); return { path: `Pics/${n}`, line: `![[${linkIn(f, n)}]]`, embed: { target: linkIn(f, n) } }; } });
   await tool.addPasted([new File([new Uint8Array([1, 2, 3])], name)]);
   return { root: view.doc!.sheets[0].rootTopic, from };
 }
@@ -54,5 +54,8 @@ void (async () => {
   assert.deepEqual([kids(card, 'tree'), free(card)], [['in'], ['![[Plans_Life_forma plan.pdf]]']]);
   // Anything goes into a note box, so into its file.
   assert.equal(noteText(findTopic((await paste('box', 'plan.pdf')).root, 'box')!), 'Box\n![[Boxes_Box_md plan.pdf]]');
+  // The file was let go of while the picture was saved, by an undo (another tree in the same map): it is written for the map.
+  const undone = (await paste('tree', 'cat.png', (d) => { const s = JSON.parse(JSON.stringify(d.sheets)) as typeof d.sheets; const t = findTopic(s[0].rootTopic, 'tree')!; delete t.formaDoc; delete t.formaDocOpen; d.sheets = s; })).root;
+  assert.deepEqual(kids(undone, 'tree'), ['in', '![[Plans_Life_forma cat.png]]']);
   console.log('attachtool.test.ts: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

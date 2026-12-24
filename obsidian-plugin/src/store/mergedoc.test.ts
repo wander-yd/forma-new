@@ -79,6 +79,13 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
   const none = filer === 'mine' ? mergeMaps(null, doc(F.sheet), doc(B), later) : mergeMaps(null, doc(B), doc(F.sheet), later);
   assert.deepEqual([ids(none.doc.sheets[0]).length, !!docOf(at(none.doc.sheets[0], 'b')), none.keep], [later === filer ? 3 : 8, later === filer, [later === 'mine' ? 'theirs' : 'mine']]);
 
+  // Dragged into the file that was there: a change of it on the other one is left out, and it is in the file only.
+  for (const f of [(s: RawSheet): void => { at(s, 'o').title = 'O'; }, null]) {
+    const into = edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); const [o] = s.rootTopic.children!.attached!.splice(1, 1); attached(at(s, 'l1')).push(o); foldSheets([s]); });
+    r = merge(F.sheet, into, f ? edit(F.sheet, f) : F.sheet);
+    assert.deepEqual([ids(r.s), r.clashes.map((c) => [c.what, c.file, c.side]), r.keep], [['root', 'b'], f ? [['moved', 'b.md', other]] : [], f ? [other] : []]);
+  }
+
   // Brought back on the other one: the Nodes stay, the file is let go of, also when a card of it was changed here.
   const back = edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); letGoOfDoc(at(s, 'b')); });
   r = merge(F.sheet, F.sheet, back);

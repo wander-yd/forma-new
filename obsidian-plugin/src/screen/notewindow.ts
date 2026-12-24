@@ -48,8 +48,8 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     // of who links here is open, or a note page covers the map.
     busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menus.isOpen
       || s.backlinks.isOpen || s.notePages.page.isOpen,
-    openLink: (href, id) => s.links.open(href, false, id),
-    built: (note) => s.links.mark(note),
+    openLink: (href, id) => s.links.open(href, false, id, true),
+    built: (note, id) => s.links.mark(note, id),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
     links: (id) => { const file = fileOf(id); return file === null ? s.linkFiles : s.linkFiles.of(file); },
     ownFile: (id) => fileOf(id) ?? s.shell.file()?.path ?? null,

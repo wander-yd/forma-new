@@ -236,6 +236,18 @@ for (const into of [false, true]) {
   settle(s, back);
   assert.deepEqual([docOf(q), noteText(q)], [null, 'Mine ![[Plans/a.png]]\n![[b.png]]']);
 }
+// A copy of such a box, and one pasted when its file is gone, has the name as well.
+for (const file of ['Notes/Pic.md', 'Plans/Gone.md']) {
+  const s = sheet(box('q', 'Pic', 300, 300));
+  showDoc(s, at(s, 'q'), file, 'note', 'words\n');
+  (at(s, 'q').formaDoc as { title?: string }).title = 'Mine';
+  const twin = copy(s), t = copy(at(s, 'q'));
+  t.id = 'q2';
+  if (file.includes('Gone')) twin.rootTopic.children!.detached = [];
+  (twin.rootTopic.children!.detached as RawTopic[]).push(t);
+  settle(s, twin);
+  assert.deepEqual([docOf(t), noteText(t)], [null, 'Mine\nwords']);
+}
 // How it is shown is written down beside the file, also while the file is not here.
 for (const here of [true, false]) {
   const s = tree(), board = copy(s);

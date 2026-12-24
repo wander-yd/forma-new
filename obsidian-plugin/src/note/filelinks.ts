@@ -37,7 +37,15 @@ export function linkedNames(root: RawTopic): string[] {
   const visit = (t: RawTopic): void => {
     const doc = docOf(t);
     if (doc?.view !== 'note') { read(t.title ?? ''); read(noteOf(t)); }
-    if (doc) for (const r of keptRecords(t)) if (typeof r.nt === 'string') read(r.nt);
+    // (The name of a Node that is a note box now, the Nodes a line of a text has beside its words: summaries, callouts.)
+    if (doc?.title !== undefined) read(doc.title);
+    for (const r of keptRecords(t)) {
+      if (doc && typeof r.nt === 'string') read(r.nt);
+      for (const more of [r.more, (r.fold as { more?: unknown } | undefined)?.more]) {
+        const children = (more as { children?: RawTopic['children'] } | undefined)?.children;
+        if (children) under({ id: '', children }).forEach(visit);
+      }
+    }
     under(t).forEach(visit);
   };
   visit(root);

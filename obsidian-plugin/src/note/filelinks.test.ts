@@ -28,6 +28,13 @@ const live: RawTopic = { ...node, notes: { plain: { content: '- [[Own note]]' } 
 const before = JSON.stringify(live);
 assert.deepEqual(linkedNow({ id: 'r', title: '', children: { attached: [live] } }).sort(), ['Lane note', 'Other.md', 'Own note']);
 assert.equal(JSON.stringify(live), before);
+// What a line has beside its words (a callout, a summary) is in the map too, and so is the name of a Node shown as a note box.
+{
+  const card: RawTopic = { id: 'c', title: 'c', children: { attached: [], callout: [{ id: 'k', title: 'see [[Plan]]' }] } };
+  const b: RawTopic = { id: 'b', title: 'b', formaDoc: { file: 'b.md', view: 'branch' }, formaDocOpen: { rev: 1 }, children: { attached: [card] } };
+  const n: RawTopic = { id: 'n', title: 'n', formaNote: true, formaDoc: { file: 'n.md', view: 'note', title: '[[Mine]]' } };
+  assert.deepEqual(linkedNow({ id: 'r', title: '', children: { attached: [b, n] } }).sort(), ['Mine', 'Plan']);
+}
 assert.deepEqual(linkedNames({ id: 'e', title: '' }), []);
 assert.deepEqual([...namesIn('a [plan](files/plan.pdf) b')], ['files/plan.pdf']);
 console.log('filelinks.test.ts: ok');

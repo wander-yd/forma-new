@@ -220,7 +220,7 @@ const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): st
  * the base ("Move to its own file", or a door made to a file that exists: the Node's branches go there), and gone from
  * that side. Each with the door's file and the side that took it. A door both versions already had takes nothing: its
  * children are its own (LV2). The same for the Nodes under one that was turned into an .md (EM4): the ones it had in the
- * base, or that are kept for the lines of the file ([doc]: the Node that shows it).
+ * base, or that are kept for the lines of the file, and one that was dragged into a file that was there ([doc]: the Node that shows it).
  */
 interface Moved { file: string; by: Side; doc?: string }
 function movedOut(B: Tree, M: Tree, T: Tree): Map<string, Moved> {
@@ -232,6 +232,15 @@ function movedOut(B: Tree, M: Tree, T: Tree): Map<string, Moved> {
       if (doc && doc.view !== 'note' && !docIn(B.get(id))) {
         const lines = keptRecords(f.fields as unknown as RawTopic).map((r) => String(r.id));
         for (const x of [...subtree(B, id), ...lines]) if (x !== id && !S.has(x)) out.set(x, { file: doc.file, by, doc: id });
+        continue;
+      }
+      // Dragged into one that was there already: the lines of its file have it now.
+      if (doc && doc.view !== 'note') {
+        const had = new Set(keptRecords(B.get(id)!.fields as unknown as RawTopic).map((r) => String(r.id)));
+        for (const r of keptRecords(f.fields as unknown as RawTopic)) {
+          const x = String(r.id);
+          if (B.has(x) && !had.has(x) && !S.has(x)) out.set(x, { file: doc.file, by, doc: id });
+        }
         continue;
       }
       const door = doorIn(f, id);
@@ -268,7 +277,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const said = new Set<string>();
   for (const [id, { file, by, doc }] of moved) {
     const p = B.get(id)?.parent;
-    if (doc === undefined || p === undefined || p === null || said.has(p)) continue;
+    if (doc === undefined || p === undefined || p === null || said.has(p) || (p !== doc && !moved.has(p))) continue;
     const side: Side = by === 'mine' ? 'theirs' : 'mine', S = side === 'mine' ? M : T;
     if (!S.has(p)) continue;
     const was = B.get(p)!.kids, now = S.get(p)!.kids;

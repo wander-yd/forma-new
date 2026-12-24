@@ -120,8 +120,8 @@ export class AttachTool {
     if (files.length === 0 || !doc) return;
     // In a note box that shows an .md the lines are read as part of that file, and so is a Node's picture child in one
     // (null: the map's; [typing]: at the caret of the Node's title).
-    const root = doc.sheets[0].rootTopic;
     const owner = (picture: boolean, typing = false): string | null => {
+      const root = doc.sheets[0].rootTopic; // (an undo while the files are saved puts another in its place)
       const t = id === null ? null : findTopic(root, id);
       if (!t) return null;
       if (isNoteAt(root, t.id)) return wordsHere(t) ? docOf(t)?.file ?? null : null;

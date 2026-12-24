@@ -12,7 +12,7 @@ import { namesIn } from '../note/filelinks';
 import { isNoteAt, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
-import { docTopics, fileWith, hasProperties, newDocText } from '../store/fold';
+import { docTopics, fileWith, hasProperties, newDocText, titleFile } from '../store/fold';
 import { canMakeDoc, fileText, makeDoc, takeDoc } from '../store/makedoc';
 import { revOf, showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
@@ -96,6 +96,12 @@ export class NoteFilesFlow {
   fileOf(id: string | null | undefined): string | null {
     const doc = id ? this.d.doc() : null;
     return doc ? fileWith(doc.sheets[0].rootTopic, id!) : null;
+  }
+
+  /** The same for what is drawn of [id] on the map: the text of a note box, the title of a Node (which is not in the file it shows itself). */
+  drawnFile(id: string | null): string | null {
+    const root = this.d.doc()?.sheets[0].rootTopic;
+    return !root || id === null ? null : isNoteAt(root, id) ? fileWith(root, id) : titleFile(root, id);
   }
 
   /** Says it when Nodes under [ids] (and those themselves, but not [id]) show files of their own, whose words cannot become text of a note box; returns whether. */

@@ -194,6 +194,12 @@ void (async () => {
   const lost = make({}, { fitted: true });
   lost.links.askFor('#^lost11');
   assert.ok(lost.log.includes('notice Forma: that line was deleted'), 'a line id nothing has: the line was deleted');
+  // A Node that shows an .md: its title is in the map, its note in the file; a link is opened as seen from where it is.
+  const from: unknown[] = [];
+  const both = make({ textFile: (_id, note) => (note ? 'Notes/Plan.md' : null), openInVault: (l, _t, f) => { from.push([l, f]); } });
+  both.links.open('spec.pdf', false, 'a');
+  both.links.open('spec.pdf', false, 'a', true);
+  assert.deepEqual(from, [['spec.pdf', null], ['spec.pdf', 'Notes/Plan.md']]);
   const gone = make({}, { fitted: false });
   gone.links.askFor('#^a');
   gone.links.closed();

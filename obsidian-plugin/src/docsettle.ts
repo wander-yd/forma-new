@@ -203,8 +203,9 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     if (shown.get(file) !== t || !there(t, file)) {
       const corner = positionOf(t);
       const placed = view === 'note' && floating.has(t) && corner;
-      const words = openOf(t);
+      const words = openOf(t), was = clone(t);
       letGoOfDoc(t);
+      nameBack(t, was, own, rules);
       if (words && view === 'note') home(t, file);
       else if (words && own !== null && rules) {
         const to = placesIn(after.rootTopic).get(t.id)?.note || own, along = linesUnder(t);

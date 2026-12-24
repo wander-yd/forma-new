@@ -95,8 +95,8 @@ function splitCard(t: RawTopic, text: string, note: string): [string, string] {
   return [lines.slice(0, cut).join('\n'), lines.slice(cut).join('\n')];
 }
 
-/** Writes a card's text to its topic. It stays the kind it was: a card never becomes a note box by being edited. */
-export function writeCard(root: RawTopic, id: string, text: string): string | null {
+/** Writes a card's text to its topic. It stays the kind it was: a card never becomes a note box by being edited. [asNote]: what goes into its note, as written there. */
+export function writeCard(root: RawTopic, id: string, text: string, asNote: (note: string) => string = (note) => note): string | null {
   const t = findTopic(root, id);
   if (!t || !text.trim()) return null;
   // A Node made from a note has all its lines in its title, and keeps them there: moved into a note they would be
@@ -107,7 +107,7 @@ export function writeCard(root: RawTopic, id: string, text: string): string | nu
   }
   // Compare using the editor's line endings and setNote's trailing whitespace rule.
   const original = noteOf(t).replace(/\r\n?/g, '\n').trimEnd();
-  const [title, body] = splitCard(t, text.replace(/\r\n?/g, '\n'), original);
+  const [title, typed] = splitCard(t, text.replace(/\r\n?/g, '\n'), original), body = asNote(typed);
   t.title = title;
   // A title-only edit must not replace an imported rich note with its plain fallback.
   if (body.trimEnd() !== original) setNote(t, body);

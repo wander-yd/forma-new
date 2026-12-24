@@ -43,7 +43,7 @@ export interface PreviewHost {
   /** A link in the note was pressed. */
   openLink(href: string, id: string): void;
   /** The window's note was built (the screen marks links to notes that are gone). */
-  built(note: HTMLElement): void;
+  built(note: HTMLElement, id: string): void;
   /** What the note editor needs while the window is typed in (NP4), as the note page's host gives it. */
   links?(id: string): LinkSource | undefined;
   ownFile(id: string): string | null;
@@ -176,7 +176,7 @@ export class NotePreview {
     const note = toDom(noteTree(n.note, pictures), doc) as HTMLElement;
     note.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
     fillVideos(note, pictures);
-    this.host.built(note);
+    this.host.built(note, id);
     if (n.title.trim() !== '') el.append(head);
     el.append(note);
     // Pointer and wheel events stay here; the window itself is the link between the Node and the pointer.
