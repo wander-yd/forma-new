@@ -38,6 +38,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Branch | A Node and everything under it. A branch of the master map is an area of life or work. |
 | Fold / Unfold | Hide or show a Node's children. |
 | Boundary | A frame with a name around things that belong together: it hugs neighbouring Nodes of a tree, and has its own size around note boxes, pictures, boards and whole trees. Not "Group" (decided 2026-12-23; round Nodes of a tree built, the free one not yet). |
+| Connector | A line from one thing in the Forma space to another, with words on it if wanted; made with **Connect to…**. Only for looking: it changes no status, date or Gantt order. XMind and the file say "relationship". Not "line" (a line of a note) and not "link" (text that jumps). Designed 2026-12-24, not built. |
 | Summary | A bracket beside neighbouring Nodes with a Node that holds their conclusion; not a task (decided 2026-12-23, built). |
 | Tag | A trait that crosses branches, such as "urgent". Not a category. |
 
