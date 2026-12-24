@@ -25,6 +25,19 @@ export interface DaywheelPlatform {
   inMap?: boolean;
   /** It was closed. */
   closed?(): void;
+  /** The time levels around it (levelscreen.ts), where it has them. */
+  levels?: DaywheelLevels;
+}
+
+/** What the time levels put in a Daywheel: their path stands in its bar, instead of its own date and arrows. */
+export interface DaywheelLevels {
+  head: HTMLElement;
+  /** The tasks of the day, over the list of its hours. */
+  tasks: HTMLElement;
+  /** What stands in the place of the Daywheel while no day is shown. */
+  page: HTMLElement;
+  /** It shows [date] now ([corrupt]: its file cannot be read). */
+  shown(date: string, corrupt: boolean): void;
 }
 
 /** A Daywheel inside something else (a box in a Forma space, mapview/daywheelbox.ts), as that sees it. */
@@ -36,6 +49,10 @@ export interface DaywheelScreen {
   onWheel(x: number, y: number): boolean;
   /** A tap on the wheel there, with no tool: picks an hour or a Quarter for the list. */
   tap(x: number, y: number): void;
+  /** Shows [date]. */
+  go(date: string): Promise<void>;
+  /** Today as the Daywheel counts it: with Sun/Night a day starts at 06:00. */
+  today(): string;
 }
 
 /** What the app gives a map screen to make one: the days, icons and settings are the app's; when it is in use and in front, the caller's. */
@@ -43,4 +60,5 @@ export type DaywheelMaker = (root: HTMLElement, o: {
   /** The keys are for it (Ctrl+Z / Ctrl+Y). */
   active(): boolean;
   onShow(f: () => void): () => void;
+  levels?: DaywheelLevels;
 }) => DaywheelScreen;

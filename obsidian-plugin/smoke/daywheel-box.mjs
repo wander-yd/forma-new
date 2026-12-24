@@ -1,6 +1,7 @@
 // Daywheel boxes in the Forma space (docs/design/planner-levels.md, B1), in the real view with real mouse and touch input:
 // Daywheel here, the day shared with the Daywheel tab, the wheel at 50, 100 and 150 %, whose keys are whose, moving,
-// resizing and deleting the box, the minute that passes, and the phone (pan, tap, scroll, type).
+// resizing and deleting the box, the minute that passes, and the phone (pan, tap, scroll, type). And the time levels around
+// it (B2, desktop): from the year to the day and back, their cards, the Sprint of the week, and that no file changes.
 import { isWebkit } from './engine.mjs';
 
 export async function daywheelBoxChecks({ part, open, same, ok }) {
@@ -130,11 +131,11 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     // By its bar.
     const b0 = await box().boundingBox();
-    const bar = await box().locator('.pl-date').boundingBox();
+    const bar = await box().locator('.fpl-sep').first().boundingBox();
     const grip = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 };
     await mouseDrag(page, grip, { x: grip.x + 60, y: grip.y + 40 });
     const b1 = await box().boundingBox();
-    ok(near(b1.x, b0.x + 60) && near(b1.y, b0.y + 40), 'dragged by its date, the box moves');
+    ok(near(b1.x, b0.x + 60) && near(b1.y, b0.y + 40), 'dragged by its bar, the box moves');
     // By its corner: one step of the map; the list goes under the wheel when the box is narrow.
     await mouseDrag(page, { x: b1.x + b1.width - 6, y: b1.y + b1.height - 6 }, { x: b1.x + 360, y: b1.y + 480 });
     const b2 = await box().boundingBox();
@@ -170,7 +171,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     same(await m(() => map.tree()), tree, 'one undo');
     // Its menu.
-    const d = await box().locator('.pl-date').boundingBox();
+    const d = await box().locator('.fpl-sep').first().boundingBox();
     same(await rightClick(page, m, d.x + 4, d.y + 6), ['Delete'], 'its menu');
     await m(() => map.pick(['Delete']));
     await settle(page);
@@ -213,6 +214,251 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await box().count(), 0, 'a Forma space that is not the master map shows no Daywheel');
     ok((await days()).includes('Half a sentence!'), 'what was being typed is saved');
     ok(!(await rightClick(page, m, 900, 600)).includes('Daywheel here'), 'and offers none');
+  });
+
+  // Monday 9 August 2027, and the tasks of the design's pictures (docs/design/planner-levels.md).
+  const plan = async (page, m) => {
+    await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));
+    await m(() => {
+      const kid = (id, title, formaDate, more = {}) => ({ id, title, ...(formaDate ? { formaDate } : {}), ...more });
+      map.graft('b', { id: 'thesis', title: 'Thesis', children: { attached: [
+        kid('ch2', 'Thesis chapter 2', { in: '2027-Q3' }, { children: { attached: [{ id: 'c21', title: 'Read' }, { id: 'c22', title: 'Write', formaTask: { status: 'done' } }] } }),
+        kid('talk', 'Interviews', { start: '2027-08-09', end: '2027-08-20' }),
+        kid('ethics', 'Ethics form', { start: '2027-08-09' }),
+        kid('lit', 'Literature review', { in: '2027-08' }),
+      ] } });
+      map.graft('a', kid('swim', 'Learn to swim', { in: '2027' }));
+      map.graft('a', kid('pass', 'Renew passport', { in: '2027-W32' }));
+      map.graft('a', { id: 'email', title: 'Answer emails' });
+    });
+  };
+  /** The page as text: each column that has cards, with them ("~" a shadow, "✓" done, "pin"), "*" on the column of today. */
+  const columns = (page) => page.locator('.fpl-col').evaluateAll((cols) => Object.fromEntries(cols.filter((c) => c.querySelector('.ft-card')).map((c) => [
+    (c.querySelector('.fpl-colname').textContent) + ('current' in c.dataset ? '*' : ''),
+    [...c.querySelectorAll('.ft-card')].map((k) => k.querySelector('.fs-title').textContent + ('shadow' in k.dataset ? ' ~' : '') + (k.dataset.status === 'done' ? ' ✓' : '') + (k.querySelector('.fb-pin') ? ' pin' : '')),
+  ])));
+  const path = (page) => page.locator('.fpl-step').evaluateAll((b) => b.map((x) => x.textContent).join(' › '));
+
+  await scenario('levels: from the year to the day', async ({ page, m, box }) => {
+    await plan(page, m);
+    const id = await m(() => { const i = map.addDaywheel(0, 200); map.look(-160, 130, 1); return i; });
+    await settle(page);
+    const saves = await m(() => map.writes()), tree = await m(() => map.mapText());
+    const step = (name) => page.locator('.fpl-step', { hasText: name });
+    same([await path(page), await box().locator('.pl-holder').isVisible()], ['2027 › Q3 Jul – Sep › August › W2 › Mon 9', true], 'it opens on today, with the wheel');
+    same(await box().locator('.fpl-tasks .fs-title').allTextContents(), ['Interviews', 'Ethics form', 'Renew passport'], 'the day has its tasks beside the hours, then those for any day of the week');
+    // Up by the path.
+    await step('2027').click();
+    await settle(page);
+    same([await path(page), await page.locator('.fpl-range').textContent(), await box().locator('.pl-holder').isVisible()], ['2027', '4 Jan 2027 – 2 Jan 2028', false], 'a click on the year shows the year');
+    same(await columns(page), { 'Any time in 2027': ['Learn to swim'], 'Q3Jul – Sep*': ['Thesis chapter 2', 'Literature review', 'Interviews', 'Renew passport', 'Ethics form'] }, 'the year: every task once');
+    // Down by the names of the columns.
+    await page.locator('.fpl-colname[data-go="2027-Q3"]').click();
+    await settle(page);
+    same(await columns(page), { 'Any time in Q3': ['Thesis chapter 2'], 'August4 weeks*': ['Literature review', 'Interviews', 'Renew passport', 'Ethics form'] }, 'its third quarter');
+    same(await page.locator('[data-tcard=talk] .ft-when').textContent(), '9 – 20 Aug', 'a card says its time');
+    same(await page.locator('[data-tcard=ch2] .fs-path').textContent(), '1/2 · Thesis', 'its progress and the Node above');
+    await page.locator('.fpl-colname[data-go="2027-08"]').click();
+    await settle(page);
+    same(await columns(page), { 'Any time in August': ['Literature review'], 'W29 – 15*': ['Interviews', 'Renew passport', 'Ethics form'], 'W316 – 22': ['Interviews ~'] }, 'August: days over two weeks leave a shadow in the second');
+    await page.locator('.fpl-colname[data-go="2027-W32"]').click();
+    await settle(page);
+    same(await columns(page), { 'Any day in W2': ['Renew passport'], 'Mon9*': ['Interviews', 'Ethics form'], ...Object.fromEntries(['Tue10', 'Wed11', 'Thu12', 'Fri13', 'Sat14', 'Sun15'].map((d) => [d, ['Interviews ~']])) }, 'its second week');
+    // Arrows, Today, the list under the last step.
+    await page.getByLabel('Next week').click();
+    await page.getByLabel('Next week').click();
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W4', 'two weeks on');
+    await page.locator('.fpl-today').click();
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W2', 'Today: this week, the level stays');
+    await step('W2').click();
+    same((await m(() => map.menu())).map((i) => i.title), ['W1  2 – 8 Aug', 'W2  9 – 15 Aug', 'W3  16 – 22 Aug', 'W4  23 – 29 Aug'], 'a click on the last step lists the weeks beside it');
+    await m(() => map.pick(['W3  16 – 22 Aug']));
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W3', 'and goes there');
+    // A day of it: the Daywheel of that day.
+    await page.locator('.fpl-colname[data-go="2027-08-18"]').click();
+    await settle(page);
+    same([await path(page), await box().locator('.pl-holder').isVisible(), await box().locator('.fpl-tasks .fs-title').allTextContents()], ['2027 › Q3 Jul – Sep › August › W3 › Wed 18', true, ['Interviews']], 'a click on a day opens its Daywheel');
+    await box().locator('input[data-key="h9"]').click();
+    await page.keyboard.type('Supervisor');
+    await step('August').click(); // (typed, and away without Enter)
+    await settle(page);
+    ok((await m(() => map.dayFiles()))['planner/2027-08-18.json']?.includes('Supervisor'), 'what was typed in an hour is saved in that day');
+    same([await m(() => map.writes()), await m(() => map.mapText())], [saves, tree], 'going about changes no map file');
+    // Closed and opened again: the level is kept on this device, the period is today's.
+    await page.getByLabel('Next month').click();
+    await m(() => { map.setMaster(false); map.render(); });
+    await settle(page);
+    await m(() => { map.setMaster(true); map.render(); });
+    await settle(page);
+    same([await path(page), await m(() => map.daywheelBoxIds())], ['2027 › Q3 Jul – Sep › August', [id]], 'opened again: a month still, the one of today');
+    // Midnight: the month that shows today goes on with it.
+    await page.clock.setSystemTime(new Date(2027, 7, 30, 10, 0));
+    await page.waitForTimeout(61_000);
+    same(await path(page), '2027 › Q3 Jul – Sep › September', 'and it goes on to the next by itself');
+  });
+
+  await scenario('levels: the cards are Nodes', async ({ page, m, box }) => {
+    await plan(page, m);
+    await m(() => { map.makeSprint(['Answer emails']); map.addDaywheel(0, 200); map.look(-160, 130, 1); });
+    await settle(page);
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]:not([data-shadow])`);
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    same((await columns(page))['Any day in W2'], ['Renew passport', 'Answer emails pin'], 'the Sprint of this week shows its card by itself, with a pin');
+    // A press selects the Node; Ctrl adds; the keys are the map's.
+    await card('ethics').click();
+    same([await m(() => map.selected()), await card('ethics').getAttribute('aria-pressed')], [['Ethics form'], 'true'], 'a click selects the Node');
+    await page.keyboard.down('Control');
+    await card('pass').click();
+    await page.keyboard.up('Control');
+    same((await m(() => map.selected())).sort(), ['Ethics form', 'Renew passport'], 'Ctrl adds one');
+    const tree = await m(() => map.tree());
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    same(await m(() => map.tree()), tree, 'Enter and Tab make no Node out of sight');
+    // The menu, on the selected ones; undo is the map's.
+    const p = await card('pass').boundingBox();
+    const menu = await rightClick(page, m, p.x + 40, p.y + 12);
+    ok(['Status', 'Priority', 'When', 'Add to Sprint'].every((t) => menu.includes(t)), `its menu is the Node's (${menu})`);
+    await m(() => map.pick(['When', 'Tomorrow']));
+    await settle(page);
+    same((await columns(page))['Tue10'], ['Interviews ~', 'Renew passport', 'Ethics form'], 'When: they move to the day given');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same((await columns(page))['Mon9*'], ['Interviews', 'Ethics form'], 'one undo, and the box follows');
+    // The tick.
+    await card('ethics').locator('.fs-subtick').click();
+    await settle(page);
+    same((await columns(page))['Mon9*'], ['Interviews', 'Ethics form ✓'], 'its tick: Done');
+    same(await m(() => JSON.parse(map.mapText())[0].rootTopic.children.attached.find((t) => t.id === 'b').children.attached.find((t) => t.id === 'thesis').children.attached.find((t) => t.id === 'ethics').formaTask.status), 'done', 'on the Node itself');
+    await card('ethics').locator('.fs-subtick').click();
+    // A Node given a time on the map comes in; the box under the mouse keeps its page.
+    await m(() => { map.select(['Read']); map.send({ do: 'when', when: { start: '2027-08-11', end: '2027-08-11' } }); });
+    await settle(page);
+    same((await columns(page))['Wed11'], ['Interviews ~', 'Read'], 'a time given on the map shows here');
+    // A blank part of a column is the box: it selects it, its menu is the box's.
+    const blank = await page.locator('.fpl-col').nth(3).boundingBox();
+    const at = { x: blank.x + blank.width / 2, y: blank.y + blank.height - 30 };
+    await page.mouse.click(at.x, at.y);
+    same([await m(() => map.selected()), await rightClick(page, m, at.x, at.y)], [['Daywheel'], ['Delete']], 'elsewhere on the page it is the box');
+    await m(() => map.closeMenu());
+    // Double click: to the Node on the map.
+    await card('ethics').dblclick();
+    await settle(page);
+    const n = await m(() => map.rect('Ethics form'));
+    ok((await m(() => map.selected()))[0] === 'Ethics form' && n.left >= 0 && n.right <= 1200 && n.top >= 0 && n.bottom <= 800, `a double click goes to the Node (${JSON.stringify(n)})`);
+    // From there it is the map's: Tab makes a child again.
+    const before = (await m(() => map.tree())).length;
+    await page.keyboard.press('Tab');
+    await settle(page);
+    ok((await m(() => map.tree())).length > before, 'and there Tab adds a child');
+  });
+
+  await scenario('levels: a card that a board has too', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => {
+      map.select(['Write']);
+      map.send({ do: 'when', when: { start: '2027-08-09', end: '2027-08-09' } });
+      map.send({ do: 'toggle-kanban', id: 'b' });
+      map.addDaywheel(0, 420);
+      map.look(-160, 0, 1);
+    });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]:not([data-shadow])`);
+    // "Write" is done: the board has it in its folded "1 done" and does not draw it.
+    await card('c22').click();
+    same([await m(() => map.selected()), await page.locator('.fb-board [data-id=c22]').count()], [['Write'], 0], 'a card the board does not show is selected itself, not the board');
+    const p = await card('c22').boundingBox();
+    await rightClick(page, m, p.x + 40, p.y + 12);
+    await m(() => map.pick(['When', 'Tomorrow']));
+    await settle(page);
+    same([(await columns(page))['Mon9*'], (await columns(page))['Tue10']], [['Interviews', 'Ethics form'], ['Interviews ~', 'Write ✓']], 'its menu is its own');
+    // "Ethics form" is a card of the board: Enter and Tab here do not open the board's editor.
+    await card('ethics').click();
+    const tree = await m(() => map.tree());
+    for (const key of ['Enter', 'Tab']) await page.keyboard.press(key);
+    await settle(page);
+    same([await m(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable), await m(() => map.tree())], [false, tree], 'Enter and Tab open nothing on the board');
+  });
+
+  await scenario('levels: a file behind a door', async ({ page, m }) => {
+    const RA = 'Areas/RA.forma';
+    await page.clock.setSystemTime(new Date(2027, 7, 9, 10, 0));
+    await m(([p]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }]);
+      map.editFile(p, 'drj', { formaDate: { start: '2027-08-09' } });
+      map.makeDoor('b', p, `root-${p}`);
+      map.addDaywheel(0, 200);
+      map.look(-160, 130, 1);
+    }, [RA]);
+    await settle(page); await settle(page);
+    const card = page.locator('.fdw .ft-card[data-tcard=drj]');
+    same([await card.locator('.fs-title').textContent(), await card.locator('.fs-path').textContent()], ['Dr J', 'RA'], 'a task in the file behind the door is there, with no Sprint box in the map');
+    const text = await m(() => map.mapText());
+    await card.locator('.fs-subtick').click();
+    await m(() => map.doorWritesIdle());
+    await settle(page);
+    same([(await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, await card.getAttribute('data-status'), await m(() => map.mapText()) === text], ['done', 'done', true], 'its tick is written in that file, not in this one');
+    const at = await card.boundingBox();
+    await rightClick(page, m, at.x + 60, at.y + 10);
+    await m(() => map.pick(['When', 'Tomorrow']));
+    await m(() => map.doorWritesIdle());
+    await settle(page);
+    same(await card.count(), 0, 'and so is When: it is not of this day any more');
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    same((await columns(page))['Tue10'], ['Dr J ✓'], 'but of the next');
+    await card.dblclick();
+    await settle(page);
+    same((await m(() => map.openedFiles())).at(-1).sub, '#^drj', 'a double click opens its file at it');
+  });
+
+  await scenario('levels: long lists, a small box', async ({ page, m, box }) => {
+    await page.clock.setSystemTime(new Date(2027, 7, 14, 10, 0)); // (Saturday: its column is far to the right)
+    const id = await m(() => {
+      map.graft('b', { id: 'many', title: 'Many', children: { attached: [
+        ...Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, title: `Task ${i}`, formaDate: { in: '2027-W32' } })),
+        ...Array.from({ length: 24 }, (_, i) => ({ id: `d${i}`, title: `Today ${i}`, formaDate: { start: '2027-08-14' } })),
+      ] } });
+      const i = map.addDaywheel(0, 200);
+      map.resizeDaywheel(i, 460, 380);
+      map.look(-160, 130, 1);
+      return i;
+    });
+    await settle(page);
+    const week = box().locator('.fpl-anyday');
+    same([await week.locator('.ft-card').count(), await week.locator('.fpl-more').textContent()], [5, '+ 25 more'], 'beside a day, a few of the week');
+    ok(await box().locator('.pl-list').evaluate((l) => l.clientHeight > 90), 'the hours keep their room');
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    const any = page.locator('.fpl-col[data-any]'), sat = page.locator('.fpl-col[data-current]');
+    same([await any.locator('.ft-card').count(), await any.locator('.fpl-count').textContent()], [20, '30'], 'a column draws twenty, and counts all');
+    const inView = (el) => el.evaluate((c) => { const a = c.getBoundingClientRect(), b = c.closest('.fpl-page').getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; });
+    same([await inView(sat), await inView(any)], [true, false], 'wider than the box, the page shows today\'s column');
+    // The mouse wheel: a list scrolls, the map stays.
+    const v = await m(() => map.viewport()), r = await sat.boundingBox();
+    await page.mouse.move(r.x + 40, r.y + 120);
+    await page.mouse.wheel(0, 150);
+    await settle(page);
+    const top = () => sat.locator('.fpl-cards').evaluate((l) => l.scrollTop);
+    same([await top() > 100, await m(() => map.viewport())], [true, v], 'the mouse wheel scrolls the column, not the map');
+    // A change on the map: the cards are made again, and stay where they were scrolled. Drawn again in a new size too.
+    const was = await top();
+    await m(() => { map.select(['Today 9']); map.send({ do: 'priority', priority: 1 }); });
+    await settle(page);
+    same([await top(), await inView(sat)], [was, true], 'an edit leaves it where it was scrolled');
+    await m((i) => map.resizeDaywheel(i, 480, 380), id);
+    await settle(page);
+    same([await top(), await inView(sat)], [was, true], 'and so does the box drawn again');
+    await page.mouse.move(r.x + 40, r.y + 120);
+    await page.mouse.wheel(-900, 0);
+    await settle(page);
+    same(await inView(any), true, 'sideways, it scrolls the page');
+    await any.locator('.fpl-more').click();
+    await settle(page);
+    same(await any.locator('.ft-card').count(), 30, '"+ 10 more" shows the rest');
   });
 
   await scenario('pan, tap, scroll and type', async ({ page, m, box, row, days, hour, file }) => {

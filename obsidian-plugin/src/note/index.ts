@@ -17,7 +17,7 @@ export {
   SPLIT_MAP_OFFSET, canTurnIntoMap, canTurnIntoNote, canTurnIntoTopic, noteHasStructure, pasteIntoNote,
   turnIntoMap, turnIntoNote, turnIntoTopic, canTurnIntoBoard, turnIntoBoard, canSplitBoard, splitBoard,
 } from './convert';
-export { lineStatuses } from './linemarks';
+export { keptTitles, lineStatuses } from './linemarks';
 export { noteActions } from './actions';
 export type { NoteAction } from './actions';
 export { inlineText, numberItems, plainText, readInline, readMarkdown, writeInline, writeMarkdown } from './markdown';
