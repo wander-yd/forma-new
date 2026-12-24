@@ -306,6 +306,17 @@ for (const last of ['x', 'none']) {
   assert.deepEqual(boundariesOf(root).map((b) => `${b.entry.title ?? b.key}: ${b.ids.join(' ')}`).sort(), ['f: a m', 'h1: h1', 'm: m']);
 }
 
+// And the only Node of one let go in the other: that one is still known when the first is round nothing for a moment.
+{
+  const v = make();
+  const root = v.root();
+  findTopic(root, 'a')!.boundaries = [{ id: 'same', range: '(1,2)' }];
+  root.boundaries = [{ id: 'same', range: '(1,1)' }];
+  v.focus(null);
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box('a3').x + 20, y: v.box('a3').b + 1 });
+  assert.deepEqual([v.kids('a'), boundariesOf(v.root()).find((b) => b.t.id === 'a')?.ids], ['a1 a2 a3 b a4', ['a2', 'a3', 'b']]);
+}
+
 // Any Nodes let go anywhere, with any boundaries round any and any hidden: what was let go in a boundary is in it, and no
 // other Node ever changes boundaries by it.
 {

@@ -235,7 +235,8 @@ export interface Boundary { key: string; t: RawTopic; parent: RawTopic | null; e
 
 /**
  * Every boundary under [root] that is round something, by a name that stays the same while the map changes: its id, or
- * where it is kept when it has none, or one that another has too (each of those, so it does not hang on their order). One round the central Node is no boundary.
+ * where it is kept when it has none, or one that another has too (each of those, so it does not hang on their order).
+ * One round the central Node is no boundary.
  */
 export function boundariesOf(root: RawTopic): Boundary[] {
   const out: Boundary[] = [], ids = new Map<unknown, number>();
@@ -243,11 +244,11 @@ export function boundariesOf(root: RawTopic): Boundary[] {
     if (!Array.isArray(t.boundaries)) return;
     const kids = kidIds(t);
     entriesOf(t, 'boundaries').forEach((entry, i) => {
+      ids.set(entry.id, (ids.get(entry.id) ?? 0) + 1); // (also one that is round nothing for now: its Node is being moved)
       const own = entry.range === 'master';
       if (own && (!parent || (list !== 'attached' && list !== 'detached'))) return;
       const at = !own && overChildren(entry) ? readStretch(entry, kids) : null;
       if (!own && !at) return;
-      ids.set(entry.id, (ids.get(entry.id) ?? 0) + 1);
       out.push({ key: `${t.id}#${i}`, t, parent, entry, own, ids: at ? kids.slice(at[0], at[1] + 1) : [t.id] });
     });
   });
