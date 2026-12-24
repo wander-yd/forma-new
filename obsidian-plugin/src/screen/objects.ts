@@ -21,7 +21,9 @@ import { NotePictures } from '../mapview/notepictures';
 import { PictureViewer } from '../ui/pictureview';
 import { drawNote } from '../mapview/notebox';
 import { isMasterMap } from '../sprint/master';
+import { phonePan } from '../sprint/phonelist';
 import type { ScreenParts } from './parts';
+import type { MenuEntry } from '../viewhost';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
@@ -55,12 +57,25 @@ export class ScreenObjects {
     forgetTap: () => this.s.gestures.forgetTap(),
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.s.pins.drop(id),
-    boardMenu: (id, x, y) => this.panelMenu(id, x, y),
+    boardMenu: (id, x, y, own) => this.panelMenu(id, x, y, own),
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
-    openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
-    cardMenu: ids => cardMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
+    openCard: (id, frame, view) => this.s.menus.ofBoardCard(id, frame, view),
+    cardMenu: (ids, view) => cardMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), true, null, view),
+    // Add view: the new box goes beside its branch, clear of everything as it is seen now (the pins shift a map on screen).
+    everywhere: root => { const boxes = this.s.mapLayout(root); this.s.pins.apply(boxes, this.s.host.doc?.sheets); return boxes; },
+    showAll: () => { if (this.s.where.id !== null) this.s.where.go(null); },
+    revealSoon: () => this.s.revealSoon('navigate'),
+    phoneShow: id => {
+      this.leave();
+      this.s.host.selectedIds = [];
+      this.s.render();
+      const b = this.s.boxes.find((x) => x.id === id), width = this.s.mapSpace().w;
+      if (!b || width <= 0) return;
+      this.s.viewport.jumpTo(phonePan(b, width));
+      this.s.render();
+    },
     kept: () => this.s.notes.keptLook(),
     keptWrong: () => this.s.drawSoon(),
     // A door on a board lists its file's tasks; a change to one is written to that file (LV4e part 2).
@@ -82,10 +97,11 @@ export class ScreenObjects {
     corner: id => this.cornerOf(id),
     pin: (id, x, y) => this.pinCorner(id, x, y),
     ownMenu: (id, x, y) => this.panelMenu(id, x, y),
-    elsewhere: id => this.sprintBoxes.drawsInside(id),
+    elsewhere: id => this.sprintBoxes.drawsInside(id) || this.localBoards.drawsInside(id),
+    onBoard: id => this.localBoards.drawsInside(id),
     menu: e => this.s.menus.onMap(e),
     rowMenu: ids => ganttRowMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), ids.length === 1 ? this.s.backlinks.menuItem(ids[0]) : null),
-    openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
+    openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame, false),
     doors: () => this.s.doorJoin,
     openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
   });
@@ -103,11 +119,7 @@ export class ScreenObjects {
     typing: () => this.s.drawing.typing,
     here: () => this.s.gestures.floatingPoint,
     revealSoon: () => this.s.revealSoon('navigate'),
-    leave: () => {
-      this.s.notePages.leave();
-      this.s.cancelReveal();
-      this.s.gestures.blankTapAt = null;
-    },
+    leave: () => this.leave(),
     viewWidth: () => this.s.mapSpace().w,
     jumpTo: pan => this.s.viewport.jumpTo(pan),
     openMap: id => { this.s.places.show(id); },
@@ -152,6 +164,13 @@ export class ScreenObjects {
     menu: (items, at) => this.s.shell.menu(items, at),
     kept: this.s.kept,
   });
+
+  /** A phone's view goes to a box: the note page closes, nothing waits to be brought on screen, the last blank tap is forgotten. */
+  private leave(): void {
+    this.s.notePages.leave();
+    this.s.cancelReveal();
+    this.s.gestures.blankTapAt = null;
+  }
 
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
   readonly viewer = new PictureViewer(this.s.contentEl);
@@ -234,14 +253,14 @@ export class ScreenObjects {
     return kids.length ? kids.filter(b => b.side === 1).length : null;
   }
 
-  /** The menu of the ⋯ button of board or Gantt [id]: its Node's right-click menu, at [x], [y]. */
-  private panelMenu(id: string, x: number, y: number): void {
+  /** The menu of the ⋯ button of board or Gantt [id], at [x], [y]: [own] (a box beside its branch), else its Node's right-click menu. */
+  private panelMenu(id: string, x: number, y: number, own: MenuEntry[] | null = null): void {
     const doc = this.s.host.doc, box = this.s.boxes.find((b) => b.id === id);
     if (!doc || !box) return;
     this.s.host.finishEditing?.(true);
     this.s.host.selected = id;
     this.s.render();
-    this.s.menus.show(topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id), { x, y });
+    this.s.menus.show(own ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id), { x, y });
   }
 
   /**

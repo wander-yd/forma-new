@@ -74,9 +74,9 @@ const rules: Rule[] = [
   { dir: 'core', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'note', 'board', 'sprint', 'planner', 'attach', 'obsidian'] },
   // The shared space: no Obsidian package at run time, nor the src/obsidian glue; not the view shell, the boards or Sprint views
   // or the map modules. It talks to the view through surfaces (type imports of the glue are fine).
-  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'cards', 'board/view.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
+  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'cards', 'board/branchview.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
   // Cards: drawing only; they never reach into the space, the view, the map modules or the Obsidian glue, nor the Board and Sprint tabs.
-  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
+  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/branchview.ts', 'sprint/view.ts'] },
   // Shared UI helpers: no space, no cards, no view.
   { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
   // The vault side of links, pictures and attachments (S4): talks to the app only through the platform (core/platform.ts).

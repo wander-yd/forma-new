@@ -51,6 +51,8 @@ export interface GanttEffects {
   ownMenu(id: string, x: number, y: number): void;
   /** Is Node [id] drawn as a card of a Sprint box? It is in sight there, whatever its row does. */
   elsewhere(id: string): boolean;
+  /** Is Node [id] drawn as a card of a board (one beside its branch shows the rows of a Gantt too)? */
+  onBoard(id: string): boolean;
   /** Opens the right-click menu for [e]. */
   menu(e: MouseEvent): void;
   /** The menu of the rows [ids]. */
@@ -109,13 +111,20 @@ export class Gantts implements SpaceObject {
   private selected: readonly string[] = [];
   /** The last press was on a card: in a Sprint box or a board. */
   private pressedCard = false;
+  /** That card was in a board, or the last press was in a Gantt: a Node both show is typed in the first, never in the second. */
+  private pressedBoard = false;
+  private pressedGantt = false;
   /** Ends a drag of the time by the mouse, while one runs. */
   private stopDrag: (() => void) | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: GanttEffects) {
     this.text = new TextWidths(fx.container.ownerDocument);
     // (Any other press ends it, one on a button over the map too: the Sprint box forgets what was picked in it then as well.)
-    fx.container.addEventListener('pointerdown', (e) => { this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null; }, true);
+    fx.container.addEventListener('pointerdown', (e) => {
+      this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null;
+      this.pressedBoard = at(e.target, '[data-local-board]') !== null;
+      this.pressedGantt = at(e.target, '[data-local-gantt]') !== null;
+    }, true);
   }
 
   reset(): void {
@@ -480,6 +489,11 @@ export class Gantts implements SpaceObject {
     return this.rowAt(x, y)?.id ?? null;
   }
 
+  /** A row picked in the Gantt is dealt with here, though a board beside the branch shows its Node as a card. */
+  picks(id: string): boolean {
+    return this.pressedGantt && this.shown.has(id) && this.isRow(id);
+  }
+
   /**
    * A row is only looked at here: typing and adding are on the map (Turn into Mind Map). A row may be a card of a Sprint
    * box too: picked there, Add subtask is the box's.
@@ -491,7 +505,7 @@ export class Gantts implements SpaceObject {
 
   /** Is [id] a Gantt or a row of one, where nothing is typed (the bars then offer no Edit, Child or Sibling)? */
   readsOnly(id: string): boolean {
-    return this.laid.has(id) || this.isRow(id);
+    return (this.laid.has(id) || this.isRow(id)) && !(this.pressedBoard && this.fx.onBoard(id));
   }
 
   /** Nodes are not let go on a Gantt yet (G2): over one they go nowhere. */

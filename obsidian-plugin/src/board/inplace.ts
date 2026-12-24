@@ -5,11 +5,12 @@ import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { type RawTopic, attached } from '../xmind';
 import { waitingCount } from '../note';
 import { cardsWithSubtasks, objectBoard } from './projection';
-import { type Display, CARD_FIELDS, fieldShown } from './display';
+import { BOARD_WIDTH, type Display, CARD_FIELDS, fieldShown } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
 import { MORE_HEAD } from '../menuitems';
 import { DIRECT } from './objectcards';
 import { plainTitle } from '../note/words';
+import { drawBoardName } from './boardname';
 import { fk, fkButton } from '../cards/dom';
 import { drawDisplayPanel } from '../cards/displaypanel';
 import { type CardContext, type CardHooks, drawTaskCard, manualButton, progressBadge, referenceLines, statusDot } from '../cards/taskcard';
@@ -26,15 +27,17 @@ export interface BoardPreference {
 }
 
 // One colour per lane, in the map's branch colours (core/colours.ts); Direct tasks stay grey. Drawn by .fk-grouped in styles.css.
-// A board with lanes on the left is 774 px wide with a 120 px lane column; resized, the column keeps that share.
-const LANE_BASE = 774, LANE_COLUMN = 120;
+// A board with lanes on the left has a 120 px lane column; resized, the column keeps that share.
+const LANE_COLUMN = 120;
 /** The lane column's width (--fk-lane) for a board [width] px wide. */
-export const laneWidth = (width: number): string => Math.round(LANE_COLUMN * width / LANE_BASE) + 'px';
+export const laneWidth = (width: number): string => Math.round(LANE_COLUMN * width / BOARD_WIDTH) + 'px';
 
 export interface BoardHooks extends CardHooks {
   /** The board's own menu (the right-click menu of its Node), its corner at [x], [y] (px in the page). */
   more(x: number, y: number): void;
   add(row: string, status: Status): void;
+  /** A board beside its branch: goes to the branch on the map (its name pressed). */
+  home(): void;
   /** Bring back as cards the statuses the note kept whose lines are gone (Back to note, PR 6a). */
   restore(): void;
 }
@@ -56,7 +59,7 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
     root.classList.add('fk-sized');
   }
   const header = div(root, 'bar');
-  div(header, 'name', plainTitle(scope.title ?? '') || 'Untitled');
+  drawBoardName(header, scope, frame, () => hooks.home());
   // One press folds the subtask list of every card, the next opens them all again. Session only, like a card's own arrow.
   const foldable = display.subtasks === 'inside' && fieldShown(display, 'subtasks') ? cardsWithSubtasks(data) : [];
   if (foldable.length) {
@@ -85,7 +88,8 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
   more.setAttribute('aria-label', MORE_HEAD.title);
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click
   // brings them back as cards (docs/design/kanban-notebox-roundtrip.md).
-  const waiting = waitingCount(scope);
+  // (In the board of the Node itself; a second look at it does not ask again.)
+  const waiting = frame === scope.id ? waitingCount(scope) : 0;
   if (waiting) {
     const box = div(root, 'waiting');
     const restore = button(box, `Restore ${waiting} ${waiting === 1 ? 'card' : 'cards'}`, () => hooks.restore());

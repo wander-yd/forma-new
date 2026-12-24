@@ -87,7 +87,7 @@ const BELOW_GAP = 32;
 function guessHeight(t: RawTopic): number {
   const kind = floatKind(t);
   if (kind === 'note') return 200;
-  if (kind === 'board' || kind === 'sprint' || kind === 'daywheel') return 480;
+  if (kind === 'board' || kind === 'sprint' || kind === 'view' || kind === 'daywheel') return 480;
   if (kind === 'picture') return 320;
   // (A Gantt: a row for every Node, at a phone's row height, which is the taller one.)
   if (ganttOf(t).open) { const all = (n: RawTopic): number => attached(n).reduce((s, c) => s + all(c), 1); return 160 + all(t) * 44; }

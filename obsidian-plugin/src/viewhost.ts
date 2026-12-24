@@ -9,6 +9,7 @@ import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { canShowNumbers, foldedIds, isNoteAt, setNote, setNoteText, setNumbers, type NoteAction } from './note';
 import { topLevel } from './selection';
+import { type ViewLook, settleViews } from './board/branchview';
 import { type Status, isLeafDoor, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
 import type { Priority } from './board/priority';
@@ -35,6 +36,8 @@ export type Command =
   /** Turn into Gantt, and back (mapview/gantts.ts). */
   | { do: 'toggle-gantt'; id: string }
   | { do: 'board-open'; id: string }
+  /** Another look at the branch of Node [id], in a box beside it (docs/design/add-view.md). */
+  | { do: 'add-view'; id: string; as: ViewLook }
   /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
   | { do: 'show-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
@@ -89,8 +92,8 @@ export type Command =
   | { do: 'status'; status: Status }
   | { do: 'auto' }
   | { do: 'reference'; on: boolean }
-  /** Show the Node as a lane or as a card in the board above it (display only; formaTask.lane). */
-  | { do: 'lane'; on: boolean }
+  /** Show the Node as a lane or as a card in the board above it (display only; formaTask.lane). [view]: the box it was picked in. */
+  | { do: 'lane'; on: boolean; view?: string }
   /** Set the priority (0 = none) of the selected topics that can have one (src/board/priority.ts). */
   | { do: 'priority'; priority: Priority }
   /** Give the selected Nodes that take a time (whenmarks.ts) this time, or take it away (null). */
@@ -303,7 +306,7 @@ export class ViewHost implements StoreView {
       case 'status': this.setStatusSelected(c.status); break;
       // (A door that is a leaf here: its status by hand goes too, it follows its file's tasks; its own status stays. LV4e part 2.)
       case 'auto': this.editSelected(t => (isLeafTask(t) && !isLeafDoor(t) ? false : setManual(t, null))); break;
-      case 'lane': this.editSelected(t => setLane(t, c.on, laneRuleAll(this.doc!.sheets[0].rootTopic, t)), canSetLane); break;
+      case 'lane': this.editSelected(t => setLane(t, c.on, laneRuleAll(this.doc!.sheets[0].rootTopic, t, c.view)), (root, t): t is RawTopic => canSetLane(root, t, c.view)); break;
       case 'reference': this.editSelected(t => setReference(t, c.on), canMarkReference); break;
       case 'numbers': this.editSelected(t => setNumbers(t, c.on), (_root, t): t is RawTopic => canShowNumbers(t)); break;
       case 'priority': this.setPrioritySelected(c.priority); break;
@@ -689,6 +692,8 @@ export class ViewHost implements StoreView {
     // either: its status is what the step gave it.
     const wasNote = (id: string) => isNoteAt(previous[0].rootTopic, id);
     if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
+    // A box beside a branch is named after it (board/branchview.ts).
+    settleViews(root);
     if (derived) this.store.derived(); else this.store.record(before, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
     if (keepSelection) {

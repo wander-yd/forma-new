@@ -463,6 +463,23 @@ body {
 .fk-task { cursor: grab; }
 .fk-task[data-selected=true], .fk-sub[data-selected=true] { outline: 2px solid var(--forma-interactive-accent); }
 .fk-sub[data-selected=true] { outline-offset: 2px; border-radius: 3px; }
+/* The same Node drawn in another place too (Add view): the selected one is where it was picked, the others have a pale edge. */
+.fk-task[data-selected=other], .fk-sub[data-selected=other] { outline: 2px solid color-mix(in srgb, var(--forma-interactive-accent) 35%, transparent); }
+.fk-sub[data-selected=other] { outline-offset: 2px; border-radius: 3px; }
+.fk-lane[data-selected=other], .fkp-board .fsp-card[data-selected=other] { outline: 2px solid color-mix(in srgb, var(--forma-interactive-accent) 35%, transparent); outline-offset: -2px; border-radius: 4px; }
+/* A board beside its branch (Add view): its name goes to the branch on the map, then what this look is, in grey. */
+.fk-viewhead { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; }
+.fk-viewhead .fk-viewkind { flex: none; font-size: 13px; color: var(--forma-text-muted); white-space: nowrap; }
+.fk-viewhead > button.fk-home { display: block; flex: 0 1 auto; width: auto; height: auto; padding: 0 4px; margin: 0 -4px; font-size: 17px; font-weight: 650; line-height: 1.4; letter-spacing: -.02em; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 4px; background: transparent; box-shadow: none; color: var(--forma-text-normal); }
+.fk-viewhead > button.fk-home:hover { text-decoration: underline; }
+.fkp-board .fk-viewhead { flex: 1 1 100%; align-items: center; }
+.fkp-board .fk-viewhead > button.fk-home { height: 44px; font-size: 18px; }
+/* A box whose branch cannot be shown says why (board/viewboxes.ts LOST has the same sizes). */
+.fk-board.fk-lost { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; width: 300px; height: 104px; }
+.fk-lost .fk-losttext { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--forma-text-muted); }
+.fk-board button.fk-removeview { height: 28px; padding: 0 10px; border: 1px solid var(--fk-line); border-radius: 6px; }
+.fk-board.fk-lost-phone { height: 120px; }
+.fk-lost-phone > button.fk-removeview { height: 44px; padding: 0 16px; }
 .fk-path { margin-top: 4px; font-size: 11px; font-weight: 400; color: var(--forma-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fk-preview {
   margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--forma-text-muted); white-space: pre-wrap;

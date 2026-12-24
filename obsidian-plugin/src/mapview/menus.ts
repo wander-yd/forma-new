@@ -1,6 +1,7 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
 import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { canBeBoard } from '../board/model';
+import { canAddView } from '../board/branchview';
 import { canSplitBoard, canTurnIntoBoard, isNoteAt, noteText } from '../note';
 import { displayOf } from '../board/display';
 import { ganttOf } from '../ganttkey';
@@ -25,9 +26,9 @@ import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
-  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
-  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, WHEN_PICK, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openNoteItem, removeDoorItem,
+  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
+  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
 
 /**
@@ -201,6 +202,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   }
   if (!file) into.push(...noteConversions(root, box.id));
   if (one && canMakeFile(root, t)) into.push(makeFileItem(box.id));
+  // Add view: another look at this branch, beside it. A board in place has one too: the branch then shows twice.
+  const views: MenuEntry[] = one && canAddView(root, box.id) ? [addViewItem(box.id, 'kanban')] : [];
   const ref = isRoot ? null : referenceItem(root, selectedIds);
   // The rest, under More: rare, or done by key.
   const rest: MenuEntry[] = [...noteTakeOut(root, box.id)];
@@ -219,7 +222,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
-    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
+    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
@@ -238,9 +241,9 @@ function joined(...groups: (MenuEntry | false | null)[][]): MenuEntry[] {
 /**
  * Right-click on a card of a board inside the map: the shared items that act on the selection alone, in the same order as
  * the Node menu (what has a key is under More). [edit]: false on a phone's list, which has no card editor and keeps its
- * own flat list.
+ * own flat list. [view]: the box beside the map the card is in; the Node is on the map too, and Open in map goes there.
  */
-export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true, linked: MenuEntry | null = null): MenuEntry[] {
+export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true, linked: MenuEntry | null = null, view?: string): MenuEntry[] {
   const one = selectedIds.length === 1;
   // A picture card has no text to edit: it opens full screen, and is not moved to a branch (F3b).
   const picture = one && childPicture(findTopic(root, selectedIds[0])) !== null;
@@ -251,16 +254,17 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const pr = priorityMenu(root, selectedIds);
   const tags = tagsItem(root, selectedIds);
   const ref = referenceItem(root, selectedIds);
-  const lane = laneItem(root, selectedIds);
+  const lane = laneItem(root, selectedIds, view);
+  const inMap = one && view !== undefined ? openInMapItem(selectedIds[0]) : null;
   const pins = sprintItems(root, selectedIds, sprints);
   const timed = selectedIds.some((id) => takesWhen(root, findTopic(root, id)));
   const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
-  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere]);
+  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
-    [link, linkedHere, move],
+    [link, linkedHere, move, inMap],
     [when, ...pins, ref, lane],
     [{ ...MORE_HEAD, sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
   );
@@ -336,6 +340,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
   else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
   else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
+  if (!multiMode && box && canAddView(root, t.id)) m.push({ ...ADD_VIEW_HEAD, sub: [addViewItem(t.id, 'kanban')] });
   if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
   if (!multiMode && canMakeFile(root, t)) m.push(makeFileItem(t.id));
   m.push(...noteExtras(!multiMode && takesLink(root, t, box)));
