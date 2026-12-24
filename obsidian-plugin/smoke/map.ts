@@ -165,6 +165,9 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
 const vault = leaf.app.vault as Vault;
+/** What a drag from Obsidian's own file list carries (app.dragManager): set while one of map.listFile's lines is dragged. */
+const dragManager: { draggable: { type: string; file: TFile } | null } = { draggable: null };
+(leaf.app as unknown as { dragManager: unknown }).dragManager = dragManager;
 /** A file as it was at some moment (syncOldName). */
 let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
@@ -374,6 +377,21 @@ const map = {
     if (text === null) { vault.files.delete(p); vault.emit('delete', f); return; }
     vault.files.set(p, new TextEncoder().encode(text));
     vault.emit(had ? 'modify' : 'create', f);
+  },
+  /** A line for file [p] as in Obsidian's file list, outside the map, to drag with the mouse. Returns its middle. */
+  listFile(p: string): { x: number; y: number } {
+    const line = document.body.appendChild(document.createElement('div'));
+    line.textContent = p;
+    line.draggable = true;
+    line.style.cssText = 'position: fixed; left: 4px; top: 4px; z-index: 100; padding: 6px; background: #ddd';
+    line.addEventListener('dragstart', (e) => {
+      dragManager.draggable = { type: 'file', file: new TFile(p) };
+      e.dataTransfer!.setData('text/plain', `obsidian://open?file=${encodeURIComponent(p)}`);
+      e.dataTransfer!.effectAllowed = 'all';
+    });
+    line.addEventListener('dragend', () => { dragManager.draggable = null; });
+    const r = line.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   /** The text of file [p] (UTF-8), null when there is none. */
   textOf: (p: string): string | null => { const b = vault.files.get(p); return b ? new TextDecoder().decode(b) : null; },

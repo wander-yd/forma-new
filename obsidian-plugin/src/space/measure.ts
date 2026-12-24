@@ -33,7 +33,7 @@ export interface MeasuredNotes {
 }
 
 /** A title to draw formatted: its text, the Node's level, its to-do's box, and the width set for the Node (absent: as wide as it needs). */
-export interface TitleAsk { text: string; depth: number; check?: Check; customWidth?: number; asNote?: true }
+export interface TitleAsk { text: string; depth: number; check?: Check; customWidth?: number; asNote?: true; /** The .md the title is unfolded from: its files are looked for from there. */ from?: string }
 
 /** What is drawn of a title, inside the Node's padding: its size, and where its pictures are. */
 export interface TitleSize extends Size { pictures: TitlePicture[] }
@@ -49,7 +49,9 @@ export interface MeasureSurface {
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
   scale: () => number;
   /** The vault's pictures, for the ones written among the words of a title; without it every title is words only. */
-  pictures?: Pictures;
+  pictures?: Pictures & { of?(path: string): Pictures };
+  /** The .md that holds the title of each Node that is in one, by the Node's id. */
+  titleFiles?: () => ReadonlyMap<string, string>;
   /** What is known of note box [id] that shows an .md: the file is not there, and whether all of a long text is shown. */
   docBox?: (id: string) => { gone: boolean; all: boolean };
   /** Are the labels of Nodes' times shown (the tab's Display panel)? Absent: they are. */
@@ -223,13 +225,15 @@ export class Measuring {
     if (hint) return this.title(hint, depth, customWidth, id, check);
     const typing = this.s.preview();
     if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check, asNote);
-    const key = `${depth}${asNote ? 'n' : ''}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${titleKey(text, this.s.pictures)}\u0001${text}`;
+    const from = this.fileOfTitle(text, id);
+    const files = from === undefined ? this.s.pictures : this.s.pictures?.of?.(from);
+    const key = `${from === undefined ? '' : `${from}\u0001`}${depth}${asNote ? 'n' : ''}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${titleKey(text, files)}\u0001${text}`;
     const known = this.kept.get(key) ?? this.older.get(key) ?? this.batch?.get(key);
     if (known) {
       if (!this.kept.has(key)) this.keep(key, known);
       return copyOf(known);
     }
-    const ask = this.formatted(text, depth, customWidth, check, asNote);
+    const ask = this.formatted(text, depth, customWidth, check, asNote, from);
     // The first new one of a layout is measured at once (one edit: one title); more of them wait for each other.
     if (ask && this.waiting && this.asked++ > 0) {
       this.waiting.set(key, ask);
@@ -240,6 +244,9 @@ export class Measuring {
     return copyOf(size);
   };
 
+  private laying = false;
+  private files: ReadonlyMap<string, string> | null = null;
+
   /**
    * Runs the layout [lay] so that the formatted titles not measured yet are measured together: measuring one makes the
    * browser lay out the page, and a map just opened may have thousands. When some were left for this, [lay] runs a second
@@ -247,6 +254,11 @@ export class Measuring {
    */
   together<T>(lay: () => T): T {
     if (this.waiting) return lay();
+    this.laying = true;
+    try { return this.laidTogether(lay); } finally { this.laying = false; this.files = null; }
+  }
+
+  private laidTogether<T>(lay: () => T): T {
     const waiting = this.waiting = new Map<string, TitleAsk>();
     this.asked = 0;
     let first: T;
@@ -276,7 +288,7 @@ export class Measuring {
     }
     // The title being typed is the text as typed (a plain text box shows the symbols); a saved one is measured as drawn.
     if (this.s.preview()?.id !== id) {
-      const ask = this.formatted(text, depth, customWidth, check, asNote);
+      const ask = this.formatted(text, depth, customWidth, check, asNote, this.fileOfTitle(text, id));
       if (ask) return this.asDrawn(ask, this.s.notes.titles([ask])[0]);
       // A page's title is plain words, whatever is written in it; a file named there too (nothing else would show it).
       if (depth < 0) text = titleWords(text, check, false).join('\n');
@@ -324,9 +336,17 @@ export class Measuring {
    * What to ask the notes for a title with something to draw (bold, a link, a to-do's box, a picture, a video;
    * note/titlehtml.ts), or null for one that draws as it is typed, a page's title (plain words) and a table.
    */
-  private formatted(text: string, depth: number, customWidth: number | undefined, check: Check | undefined, asNote?: boolean): TitleAsk | null {
+  private formatted(text: string, depth: number, customWidth: number | undefined, check: Check | undefined, asNote?: boolean, from?: string): TitleAsk | null {
     if (depth < 0 || !(asNote || isRich(text, check, !!this.s.pictures)) || hasTable(text)) return null;
-    return { text, depth, ...(asNote ? { asNote: true as const } : {}), ...(check !== undefined ? { check } : {}), ...(customWidth !== undefined ? { customWidth } : {}) };
+    return { text, depth, ...(asNote ? { asNote: true as const } : {}), ...(check !== undefined ? { check } : {}), ...(customWidth !== undefined ? { customWidth } : {}), ...(from !== undefined ? { from } : {}) };
+  }
+
+  /** The .md whose files title [text] of Node [id] shows; asked only where a file is written in it. */
+  private fileOfTitle(text: string, id: string | undefined): string | undefined {
+    if (id === undefined || !this.s.pictures || !text.includes('![[')) return undefined;
+    // Within one layout the map does not change: it is walked once, not once a title.
+    const files = this.laying ? this.files ??= this.s.titleFiles?.() ?? null : this.s.titleFiles?.();
+    return files?.get(id);
   }
 
   /** The Node around what is drawn of its title. */
@@ -341,6 +361,7 @@ export class Measuring {
         ...(ask.customWidth !== undefined ? { width: ask.customWidth } : {}),
         ...(ask.check !== undefined ? { check: ask.check } : {}),
         ...(ask.asNote ? { asNote: ask.asNote } : {}),
+        ...(ask.from !== undefined ? { from: ask.from } : {}),
         ...(files && hasFiles(ask.text) ? { files: true as const } : {}),
       },
       ...(drawn.pictures.length ? { pictures: drawn.pictures } : {}),

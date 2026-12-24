@@ -115,6 +115,7 @@
     "src/note/write.ts",
     "src/notelook.ts",
     "src/obsidian/commands.ts",
+    "src/obsidian/dragged.ts",
     "src/obsidian/keys.ts",
     "src/obsidian/vault.ts",
     "src/outline/rows.ts",
