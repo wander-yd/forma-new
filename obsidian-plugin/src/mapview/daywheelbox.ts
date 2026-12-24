@@ -28,7 +28,7 @@ import { levelFor, withLevel } from '../planner/levelkeep';
 import { timeCardMenu } from '../sprint/menu';
 import type { Sprint } from '../sprint/model';
 import type { Status } from '../board/model';
-import type { RawSheet } from '../xmind';
+import type { RawSheet, RawTopic } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { KeyValue } from '../space/viewmemory';
 import { toggle } from '../selection';
@@ -57,7 +57,9 @@ export interface DaywheelBoxEffects {
   /** Nodes [ids] get [status], in the files they live in. */
   setStatus(ids: string[], status: Status): void;
   /** Each Node of [times] gets its time, in the file it lives in. */
-  setTimes(times: ReadonlyMap<string, When>): void;
+  setTimes(times: ReadonlyMap<string, When | null>): void;
+  /** The When window (a sheet on a phone) over the Nodes [ids] of the tree [root] gives now; [apply] writes what was picked. */
+  whenPick(root: () => RawTopic | null, ids: string[], apply: (when: When | null) => void): void;
   /** Goes to Node [id] on the map (or in its own file, behind a door). */
   open(id: string): void;
   openLink(href: string, from: string | undefined): void;
@@ -298,7 +300,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
         this.pick(node);
       },
       setTimes: (times) => this.fx.setTimes(times),
-      pick: (node) => { this.pick(node); this.host.send({ do: 'when-pick' }); },
+      pick: (node) => this.pickTime(node),
       giveKeys: () => this.fx.container.focus({ preventScroll: true }),
       open: (node) => this.fx.open(node),
       link: (href, node) => this.fx.openLink(href, node),
@@ -312,6 +314,12 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.host.selected = node;
     this.picked = new Set([node]);
     this.fx.redraw();
+  }
+
+  /** The time of card [node] is picked, over the joined read: it may live in a file behind a door. */
+  private pickTime(node: string): void {
+    this.pick(node);
+    this.fx.whenPick(() => this.fx.read()?.sheet.rootTopic ?? null, [node], (when) => this.fx.setTimes(new Map([[node, when]])));
   }
 
   /** A press on card [node] of box [id], drawn as [el]: it is selected (Shift or Ctrl adds), and a drag from there carries what is. */
@@ -330,7 +338,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     // A phone carries no card (it plans with When): a finger held on one opens its time.
     if (!this.fx.desktop) {
       this.stopHold?.();
-      this.stopHold = e.pointerType === 'touch' ? holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pick(node); this.host.send({ do: 'when-pick' }); }) : null;
+      this.stopHold = e.pointerType === 'touch' ? holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pickTime(node); }) : null;
       return;
     }
     // (Drawn again, when the press ended a title being typed on the map.)

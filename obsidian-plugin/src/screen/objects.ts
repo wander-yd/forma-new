@@ -159,6 +159,7 @@ export class ScreenObjects {
     read: () => { const sheet = this.sprintBoxes.readNow(); return sheet ? { sheet, version: this.s.host.revision, notes: this.sprintBoxes.doorNotes } : null; },
     setStatus: (ids, status) => this.sprintBoxes.setStatus(ids, status),
     setTimes: (times) => this.sprintBoxes.setTimes(times),
+    whenPick: (root, ids, apply) => this.s.filing.whenBox(root, ids, apply),
     open: id => { if (this.sprintBoxes.behindDoor(id)) this.sprintBoxes.openIn(id); else this.s.places.show(id); },
     openLink: (href, from) => this.s.links.open(href, false, from),
     sprints: () => this.sprintBoxes.forMenu(),

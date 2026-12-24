@@ -926,6 +926,8 @@ body {
 .pl-tab.has-levels:not(.is-level) .fpl-head .fpl-step[aria-current] { color: #fff; }
 .pl-tab.has-levels:not(.is-level) .fpl-head button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
 @media (orientation: landscape) and (max-height: 520px) { .pl-tab.has-levels > .fpl-tasks { grid-column: 2; } }
+/* (The tab carries no card.) */
+.pl-tab.has-levels .ft-card { cursor: pointer; }
 /* A phone (B4): the columns are one list, each part opened or folded, and a card is one row a finger can hit. */
 .fpl-page.is-list[data-look=columns] .fpl-scroll { overflow: hidden auto; }
 .fpl-page.is-list[data-look=columns] .fpl-cols { flex: none; min-width: 0; flex-direction: column; gap: 6px; }

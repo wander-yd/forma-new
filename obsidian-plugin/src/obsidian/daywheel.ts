@@ -111,7 +111,11 @@ export class PlannerView extends ItemView {
     this.levels = levels;
     this.daywheel = daywheel;
     // A file behind a door may have changed (the Master map's own changes come from its document).
-    this.registerEvent(this.app.vault.on('modify', () => void this.levels?.refresh()));
+    const changed = (): void => void this.levels?.refresh();
+    this.registerEvent(this.app.vault.on('modify', changed));
+    this.registerEvent(this.app.vault.on('create', changed));
+    this.registerEvent(this.app.vault.on('delete', changed));
+    this.registerEvent(this.app.vault.on('rename', changed));
     const opened = daywheel.open();
     void levels.start();
     await opened;

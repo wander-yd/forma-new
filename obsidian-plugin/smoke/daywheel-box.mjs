@@ -958,13 +958,19 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
   }, true);
 
   await scenario('levels: a phone\'s list in the box', async ({ page, m, box }) => {
+    const RA = 'Areas/RA.forma';
     await plan(page, m);
+    await m(([p]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }]);
+      map.editFile(p, 'drj', { formaDate: { start: '2027-08-09' } });
+      map.makeDoor('b', p, `root-${p}`);
+    }, [RA]);
     await m(() => { const id = map.addDaywheel(0, 200); map.resizeDaywheel(id, 380, 640); map.look(-15, 130, 1); });
     await settle(page);
     if (isWebkit) return; // (no box there)
     await page.locator('.fpl-step', { hasText: 'W2' }).tap();
     await settle(page);
-    same((await listed(page, '.fdw')).slice(0, 3), ['Any day in W2: Renew passport', 'Mon9: Interviews, Ethics form', 'Tue10: - 1'], 'a week is one list, today open');
+    same((await listed(page, '.fdw')).slice(0, 3), ['Any day in W2: Renew passport', 'Mon9: Interviews, Ethics form, Dr J', 'Tue10: - 1'], 'a week is one list, today open');
     const card = box().locator('.ft-card[data-tcard=ethics]');
     await card.locator('.fs-subtick').tap();
     await settle(page);
@@ -973,5 +979,13 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await holdOn(page, await card.locator('.fs-title').boundingBox());
     same(await page.locator('.fn-whensheet .fn-pshead').textContent(), 'When · Ethics form', 'a finger held on a card opens its time, and carries nothing');
     same([await m(() => map.viewport()), await m(() => map.mapText())], [view, file], 'the map and the file as before');
+    // A card of a file behind a door opens its time too, and it is written there.
+    await page.keyboard.press('Escape');
+    await holdOn(page, await box().locator('.ft-card[data-tcard=drj] .fs-title').boundingBox());
+    same(await page.locator('.fn-whensheet .fn-pshead').textContent(), 'When · Dr J', 'also for a card behind a door');
+    await page.locator('.fn-whensheet [data-when=tomorrow]').tap();
+    await m(() => map.doorWritesIdle());
+    await settle(page);
+    same([(await m(() => map.taskInFile('Areas/RA.forma', 'drj'))) !== null, (await listed(page, '.fdw'))[2], await m(() => map.mapText()) === file], [true, 'Tue10: - 2', true], 'its time is written in that file, not in the Master map');
   }, true);
 }

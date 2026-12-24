@@ -72,6 +72,8 @@ export class DaywheelTabLevels {
   /** The joined read as last made, and the counts it was made at. */
   private made: { changes: number; generation: number; joined: Joined; version: number } | null = null;
   private version = 0;
+  /** The Master map that could not be read: told once, and said on the pages until it can be. */
+  private failed: string | null = null;
   private selected: string | null = null;
   private stopHold: (() => void) | null = null;
   private readonly off: (() => void)[] = [];
@@ -183,8 +185,18 @@ export class DaywheelTabLevels {
     const path = this.d.master();
     if (this.closed) return;
     if (this.held && (this.held.path !== path || !this.d.exists(path))) this.let_go();
+    if (this.failed && (this.failed !== path || !this.d.exists(path))) this.failed = null;
     if (this.held || !path || !this.d.exists(path)) return;
-    const store = await this.d.stores.open(path);
+    let store: MapStore;
+    try {
+      store = await this.d.stores.open(path);
+    } catch (e) {
+      // (Every change of a file of the vault asks again: a half-synced file is told once.)
+      if (this.failed !== path) this.d.notice(`Forma: could not read ${path}: ${(e as Error).message}`);
+      this.failed = path;
+      return;
+    }
+    this.failed = null;
     if (this.closed) { this.d.stores.release(store); return; }
     store.attach(this.view);
     this.held = { path, store };
@@ -215,6 +227,7 @@ export class DaywheelTabLevels {
     const joined = this.joined();
     if (joined) return { sheet: joined.sheet, version: this.made!.version, notes: joinNotes(joined) };
     const picked = this.d.master();
+    if (picked && picked === this.failed && this.away) return { sheet: EMPTY, version: -1, notes: [`${picked} cannot be read: its tasks are not shown.`] };
     // (Picked and not read yet: nothing for a moment. A day keeps to itself when there is no Master map.)
     if ((picked && this.d.exists(picked)) || !this.away) return null;
     return { sheet: EMPTY, version: 0, notes: [NO_MASTER] };

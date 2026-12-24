@@ -27,7 +27,7 @@ export interface DoorWriteDeps {
   stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
   /**
    * The master map's own view: its part of a change is one of its undo steps (viewhost.ts change). null where no view shows
-   * the master map (the Daywheel tab, mapview/daywheeltab.ts): it is then written as any other file, through its one
+   * the master map (the Daywheel tab, src/daywheeltab.ts): it is then written as any other file, through its one
    * document, and Undo on the notice takes it back. End Sprint needs a view.
    */
   host: { readonly doc: XmindDoc | null; readonly revision: number; readonly selected: string | null; change(edit: () => string | null, editAfter?: boolean, keepSelection?: boolean): boolean } | null;
