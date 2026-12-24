@@ -232,6 +232,15 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.pl-list .is-sel').evaluateAll((r) => r.map((x) => x.dataset.slot)), ['5'], 'a tap on an hour of the wheel shows it in the list');
     // Typing in the list.
     await row('h5').scrollIntoViewIfNeeded();
+    const under = await m(() => {
+      const say = (el) => el && `${el.localName}.${el.getAttribute('class') ?? ''}`;
+      return ['.pl-date', '.pl-today-title', '.pl-list', '.pl-list-row.has-now', 'input[data-key="h5"]', 'input[data-key="h4"]', 'input[data-key="q3"]'].map((s) => {
+        const el = document.querySelector('.fdw ' + s), r = el?.getBoundingClientRect();
+        return r && [s, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), say(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))].join(' ');
+      });
+    });
+    const hit = await row('h5').evaluate((i) => { const r = i.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at === i; });
+    ok(hit, `the row is where the page says it is: ${JSON.stringify(under)}`);
     await row('h5').tap();
     await page.keyboard.type('Walk');
     await page.keyboard.press('Enter');
