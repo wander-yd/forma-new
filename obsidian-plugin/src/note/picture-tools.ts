@@ -58,6 +58,9 @@ interface Cropping {
   off(): void;
 }
 
+/** How far the note box reaches past its text (map units): its padding and the grip on its top. */
+const NOTE_EDGE = 24;
+
 const sameCrop = (a: Crop, b: Crop): boolean => a.l === b.l && a.t === b.t && a.r === b.r && a.b === b.b;
 
 /** A shared menu item's words and icon (menuitems.ts writes them once). */
@@ -193,15 +196,22 @@ export class PictureTools {
     if (!view || !shown || shown.offsetWidth < 1 || shown.offsetHeight < 1) return;
     const from = (node.attrs.crop as Crop | null) ?? NO_CROP;
     const { width, height } = node.attrs as { width: number | null; height: number | null };
+    // A size read off a picture that has not loaded is a placeholder's: it would be written, and stretch the picture.
+    const img = shown.matches('img') ? shown as HTMLImageElement : shown.querySelector('img');
+    if (!img?.complete || !img.naturalWidth) return;
     // A size the line does not have is the one drawn, taken back to the whole picture's.
     const whole = width !== null && height !== null ? { w: width, h: height }
       : { w: Math.round(shown.offsetWidth / (1 - from.l - from.r)), h: Math.round(shown.offsetHeight / (1 - from.t - from.b)) };
     if (!view.showWhole(whole)) return;
     const doc = this.view.dom.ownerDocument, win = doc.defaultView!;
     const frame = new CropFrame(doc, { key: (e) => this.surface.key(e), blur: (e) => this.surface.blur(e) });
-    // A press anywhere else is Done; it then does what it does there. (The middle button moves the space.)
+    // A press anywhere else is Done. On the note itself that is all the press does:
+    // the note shrinks as the crop ends, so the press would land somewhere else than where it was aimed. Elsewhere it
+    // then does what it does there.
     const outside = (e: PointerEvent): void => {
-      if (e.button !== 1 && !this.owns(e.target as globalThis.Node)) this.endCrop(true);
+      if (this.owns(e.target as globalThis.Node)) return;
+      if (this.onNote(e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation(); }
+      this.endCrop(true);
     };
     win.addEventListener('pointerdown', outside, true);
     this.mode = { pos, view, frame, whole, from, off: () => win.removeEventListener('pointerdown', outside, true) };
@@ -210,6 +220,14 @@ export class PictureTools {
     this.surface.layout(this.view.state.tr.setNodeMarkup(pos, undefined, this.cropped(node, whole, NO_CROP)).doc);
     this.placeCrop();
     frame.focus();
+  }
+
+  /** Is the screen point on the note being typed in (with the edge the box draws round its text)? */
+  private onNote(x: number, y: number): boolean {
+    const wrap = this.view.dom.parentElement!;
+    const r = wrap.getBoundingClientRect();
+    const edge = NOTE_EDGE * (r.width / (wrap.offsetWidth || 1) || 1);
+    return x >= r.left - edge && x <= r.right + edge && y >= r.top - edge && y <= r.bottom + edge;
   }
 
   private cropped(node: Node, whole: { w: number; h: number }, crop: Crop): Node['attrs'] {

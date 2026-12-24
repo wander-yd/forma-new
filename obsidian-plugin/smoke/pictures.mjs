@@ -613,4 +613,28 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     same(await m(([i]) => map.noteTextOf(i), [id]), 'Trip\n![[pic.png|200x100]]', 'one undo of the space takes it back');
     await page.close();
   });
+
+  // Found by the review of P3: a press on the words under the picture ends the crop without landing somewhere else.
+  await part('pictures desktop crop presses', async () => {
+    const ctx = await begin('Trip\n![[pic.png|400x200]]<!--crop:0,0,0,0.4-->\nafter');
+    const { page, m } = ctx;
+    await pick(ctx);
+    await press(ctx, 'crop');
+    const view0 = await m(() => map.viewport()), k = (await frame(m)).keep;
+    await page.mouse.move(k.x + 200, k.y + 20);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(k.x + 260, k.y + 50, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+    await page.waitForTimeout(300);
+    ok(await frame(m) !== null, 'a middle press on the picture leaves crop mode up');
+    await page.mouse.wheel(0, 40);
+    await page.waitForTimeout(450);
+    const moved = await frame(m);
+    ok(moved !== null && Math.round(view0.ty - (await m(() => map.viewport())).ty) === k.y - moved.keep.y && moved.keep.y < k.y, `the wheel over the picture moves the space, and the frame with it (${k.y} to ${moved?.keep.y})`);
+    const at = await m(() => { const p = [...document.querySelectorAll('.fn-editor p')].find((x) => x.textContent === 'after').getBoundingClientRect(); return { x: p.left + 10, y: p.top + p.height / 2 }; });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(450);
+    same([await frame(m), await m(() => map.editing())], [null, 'Trip\n![[pic.png|400x200]]<!--crop:0,0,0,0.4-->\nafter'], 'a press on the words under the picture ends the crop, and the note stays open');
+    await page.close();
+  });
 }

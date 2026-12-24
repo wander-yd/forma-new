@@ -38,8 +38,9 @@ export class CropFrame {
     this.dom.tabIndex = -1;
     this.dom.setAttribute('role', 'group');
     this.dom.setAttribute('aria-label', 'Crop picture');
-    // The map under the frame never sees a press on it, and a press does not move the focus.
-    this.dom.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // The map under the frame never sees a press on it (the wheel it does see), and a press does not move the focus. A
+    // middle press pastes nothing either (Linux).
+    this.dom.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (e.button === 1) e.preventDefault(); });
     this.dom.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     this.dom.addEventListener('dblclick', (e) => e.stopPropagation());
     this.dom.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });

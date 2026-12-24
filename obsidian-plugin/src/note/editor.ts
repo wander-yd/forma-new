@@ -297,6 +297,8 @@ export class NoteEditor {
         dragstart: (view, e) => { this.pictureTools?.hold(true); this.startPictureDrag(view, e as DragEvent); return false; },
         dragend: () => { this.pictureTools?.hold(false); this.host.pictureDrag?.(null); return false; },
         drop: () => { this.pictureTools?.hold(false); return false; },
+        // Nothing is pasted under the crop frame (Linux pastes at a middle press).
+        paste: (_, e) => { if (!this.pictureTools?.cropping) return false; e.preventDefault(); return true; },
       },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
