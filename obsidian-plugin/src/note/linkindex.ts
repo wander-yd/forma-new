@@ -4,9 +4,10 @@
 // IndexSource.
 
 import { readMap } from '../forma';
-import { RawTopic, attached, detachedOf } from '../xmind';
+import { type RawSheet, RawTopic, attached, detachedOf } from '../xmind';
 import { isPage } from '../page';
 import { isNoteBox, noteText } from './model';
+import { linkedNames } from './filelinks';
 import { linkable, wordsOf } from './lines';
 import { readMarkdown } from './markdown';
 import { linkTitle } from './linkcopy';
@@ -19,6 +20,8 @@ import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
+import { docOf } from '../dockey';
+import { docHolders, docTopics, expandDoc } from '../store/fold';
 import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 import { isViewFrame } from '../viewkey';
 
@@ -93,6 +96,8 @@ export interface LinkSource {
   ready?(target: string): Promise<void>;
   /** A link to a line that had no id was made (a hit with a claim): the line gets its id now. */
   claim?(c: LineClaim): void;
+  /** The same for the text of another file, [path] (an .md that a note box shows): names are what they are from there. */
+  of?(path: string): LinkSource;
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -178,6 +183,8 @@ export function relinkId(text: string, id: string, file: string, only?: string):
 export interface IndexSource {
   files(): { path: string; mtime: number; size: number }[];
   read(path: string): Promise<Uint8Array>;
+  /** The .md files that maps show: the version of one (null: not there), and its text. Left out: their words are not read. */
+  note?: { version(path: string): string | null; read(path: string): Promise<string> };
   /** Lets the page draw and answer (a timer, so a frame can come between); used between two files of a first read. Left out: no rest. */
   rest?(): Promise<void>;
 }
@@ -187,14 +194,16 @@ export interface IndexSource {
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
  * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
  * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
+ * [docs]: the .md files it shows (dockey.ts); [names]: the names its links have for a file (filelinks.ts).
  */
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
-  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null;
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
 }
 
 /**
- * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
+ * What the Forma files of the vault hold (the words of the .md files they show too: a line of such a box is a place of the
+ * map), for links, who-links-here and search: one index for the whole app (every tab
  * uses the same), not one per tab and per use. A file is read once per version (its modified time and size) and gives
  * its places and its links from that one read; the search entries are added when a search asks (the file is read
  * once more, only for them), so a hover, a search or who links here costs nothing for the files that did not change.
@@ -222,19 +231,39 @@ export class FormaIndex {
 
   /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
   private load(f: { path: string; mtime: number; size: number }, entries: boolean): Promise<Cached> {
-    const version = `${f.mtime}:${f.size}`;
     const hit = this.cache.get(f.path);
+    const own = `${f.mtime}:${f.size}`, version = this.withNotes(own, hit?.docs ?? []);
     if (hit && hit.version === version && (!entries || hit.entries !== undefined)) return Promise.resolve(hit);
     const key = `${f.path}\n${version}\n${entries}`;
     let going = this.reading.get(key);
     if (!going) {
-      going = this.parse(f.path, version, entries).finally(() => this.reading.delete(key));
+      going = this.parse(f.path, own, version, entries).finally(() => this.reading.delete(key));
       this.reading.set(key, going);
     }
     return going;
   }
 
-  private async parse(path: string, version: string, entries: boolean): Promise<Cached> {
+  /** The version of a map file ([own]) that shows the .md files [docs]: another one when one of those changed. */
+  private withNotes(own: string, docs: readonly string[]): string {
+    return docs.length === 0 || !this.src.note ? own : [own, ...docs.map((p) => this.src.note!.version(p) ?? '')].join('|');
+  }
+
+  /** The words of the .md files that [sheets] show go into them (one that cannot be read stays a name). */
+  private async unfold(sheets: RawSheet[]): Promise<void> {
+    const { note } = this.src;
+    if (!note) return;
+    const done = new Set<string>();
+    for (;;) {
+      const t = docTopics(sheets).find((x) => !done.has(x.id));
+      if (!t) return;
+      done.add(t.id);
+      const { file } = docOf(t)!;
+      if (note.version(file) === null) continue;
+      try { expandDoc(sheets.find((s) => docTopics([s]).includes(t))!, t, await note.read(file), 0); } catch { /* a name only */ }
+    }
+  }
+
+  private async parse(path: string, own: string, version: string, entries: boolean): Promise<Cached> {
     const prior = this.cache.get(path);
     // The places are known (a read for links came first): only the entries are new, the rest is kept.
     const known = entries && prior?.version === version && prior.places !== null ? prior : null;
@@ -244,19 +273,25 @@ export class FormaIndex {
       const root = doc.sheets[0].rootTopic;
       if (known) {
         // A failure of the entries alone leaves the places as they are.
+        await this.unfold(doc.sheets);
         let made: SearchEntry[] | null;
         try { made = entriesIn(root); } catch { made = null; }
         c = { ...known, entries: made };
       } else {
         const names = namesOf(doc);
+        // (The links in an .md are the app's to tell: they are read before its words go in.)
+        const docs = docHolders(doc.sheets).map((x) => docOf(x.holder)!.file), refs = refsIn(root), named = linkedNames(root);
+        version = this.withNotes(own, docs); // as it is before the texts are read: one that changes meanwhile is read again
+        const asSaved = { version, refs, peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs, names: named };
+        await this.unfold(doc.sheets);
         c = {
-          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root),
+          ...asSaved, places: placesIn(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
         if (entries) c.entries = entriesIn(root);
       }
-    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, ...(entries ? { entries: null } : {}) }; }
+    } catch { c = { version: own, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(entries ? { entries: null } : {}) }; }
     // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
     const now = this.cache.get(path);
     if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
@@ -389,6 +424,16 @@ export class FormaIndex {
   /** The Forma files as last read, no read now (a file never read is listed by its name only). */
   pageFilesNow(): PageFile[] {
     return this.src.files().map((f) => pageFileOf(f.path, this.cache.get(f.path)?.info ?? null));
+  }
+
+  /** The Forma files (but [except]) that show the .md [file], as last read (call readAll first). */
+  showing(file: string, except: string): string[] {
+    return this.src.files().map((f) => f.path).filter((p) => p !== except && (this.cache.get(p)?.docs ?? []).includes(file));
+  }
+
+  /** The Forma files (but [except]) with a link whose name for a file [means] it, as last read (call readAll first). */
+  naming(means: (name: string, from: string) => boolean, except: string): string[] {
+    return this.src.files().map((f) => f.path).filter((p) => p !== except && (this.cache.get(p)?.names ?? []).some((n) => means(n, p)));
   }
 
   /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */

@@ -56,6 +56,13 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(findTopic(root, 'p'), null, 'the free picture is gone');
   assert.equal(isNoteBox(findTopic(root, 'n')!, true), true, 'it is still a note');
 }
+// The line is written as it goes in (a note box that shows an .md in another folder: the link must lead to the same file).
+{
+  const p = newPicture('![[a.png|120x60]]', { x: 50, y: 50 }); p.id = 'p';
+  const root = rootOf(note('Hello'), p);
+  dropPictures(root, 'n', ['p'], 1, (l) => l.replace('a.png', 'Plans/a.png'));
+  assert.equal(noteText(findTopic(root, 'n')!), 'Hello\n![[Plans/a.png|120x60]]');
+}
 // Several pictures keep their order; the same file twice is two lines.
 {
   const n = note('Hello');

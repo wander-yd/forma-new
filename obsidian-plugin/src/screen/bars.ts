@@ -100,7 +100,7 @@ export class ScreenBars {
       layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
       addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
-      pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+      pastePictures: (files, from) => this.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     };
     this.pasteTool = new PasteTool(host);
     new LinkTitles(host);
@@ -113,7 +113,6 @@ export class ScreenBars {
     if (!this.s.shell.platform.isPhone) {
       this.topBar = new TopBar(host, {
         editor: () => this.s.editing.editor,
-        pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
         changed: () => this.update(),
         context: () => {
           const doc = this.s.host.doc;

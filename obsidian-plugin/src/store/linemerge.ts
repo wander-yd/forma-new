@@ -15,11 +15,25 @@ export interface LinesMerged {
 /** Lines [from]..[to) of the base are [lines] on one side. */
 interface Hunk { from: number; to: number; lines: string[] }
 
+/** One line that says more about where it is outweighs all that say less (a table has at most 2,000 lines on its short side). */
+const MORE = 4096;
+
+/**
+ * How sure it is that an equal line on both sides is the same line: words that are there once say it, a line that is
+ * there more often less, an empty one hardly. Lined up by empty lines, a line changed on one side and taken away on the
+ * other read as two changes apart, and the merge came out in a wrong order without a word.
+ */
+function sureness(base: string[], side: string[]): (line: string) => number {
+  const twice = new Set<string>();
+  for (const list of [base, side]) { const seen = new Set<string>(); for (const l of list) { if (seen.has(l)) twice.add(l); seen.add(l); } }
+  return (l) => (l.trim() === '' ? 1 : twice.has(l) ? MORE : MORE * MORE);
+}
+
 /** What changed from [base] to [side]. */
 function hunks(base: string[], side: string[]): Hunk[] {
   const out: Hunk[] = [];
   let i = 0, j = 0;
-  for (const [a, b] of [...align(base, side).pairs, [base.length, side.length]]) {
+  for (const [a, b] of [...align(base, side, sureness(base, side)).pairs, [base.length, side.length]]) {
     if (a > i || b > j) out.push({ from: i, to: a, lines: side.slice(j, b) });
     i = a + 1;
     j = b + 1;
@@ -53,6 +67,33 @@ const within = (part: string[], whole: string[]): boolean => align(part, whole).
 
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** The lines with words that are once in [list], and where. */
+function places(list: string[]): Map<string, number> {
+  const at = new Map<string, number>(), twice = new Set<string>();
+  list.forEach((l, i) => { if (at.has(l)) twice.add(l); else if (l.trim() !== '') at.set(l, i); });
+  for (const l of twice) at.delete(l);
+  return at;
+}
+
+/**
+ * Did the merge put lines in an order that neither side has, or bring back a line one side took away? It can when a
+ * line was moved or is there more often: the two sides then line up differently and no change touches another.
+ */
+function unsure(base: string[], mine: string[], theirs: string[], out: string[]): boolean {
+  const at = places(out), sides = [places(mine), places(theirs)], has = [new Set(mine), new Set(theirs)];
+  for (const l of places(base).keys()) if (at.has(l) && !(has[0].has(l) && has[1].has(l))) return true;
+  return sides.some((side, s) => {
+    const other = sides[1 - s];
+    let last: string | null = null;
+    for (const l of side.keys()) {
+      if (!at.has(l)) continue;
+      if (last !== null && at.get(last)! > at.get(l)! && !(other.has(last) && other.has(l) && other.get(last)! > other.get(l)!)) return true;
+      last = l;
+    }
+    return false;
+  });
+}
+
 /**
  * [mine] and [theirs], both made from [base]. [later]: the side changed last. Null for [base]: no shared version is
  * known, so two different texts clash as a whole.
@@ -64,7 +105,8 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
   if (base === null) return { text: later === 'mine' ? mine : theirs, lost: loser };
 
   const b = base.split('\n');
-  const M = hunks(b, mine.split('\n')), T = hunks(b, theirs.split('\n'));
+  const mineLines = mine.split('\n'), theirLines = theirs.split('\n');
+  const M = hunks(b, mineLines), T = hunks(b, theirLines);
   const out: string[] = [];
   let at = 0, m = 0, t = 0;
   let clash = false;
@@ -105,6 +147,7 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
     }
   }
   add(out, b.slice(at));
+  clash ||= unsure(b, mineLines, theirLines, out);
   return { text: out.join('\n'), lost: clash ? loser : null };
 }
 

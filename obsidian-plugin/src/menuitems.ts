@@ -30,7 +30,7 @@ export const RECENTRE = item('Recentre', 'locate-fixed', { do: 'recentre' });
 /** On a page, which has no centre: Recentre goes to its title at the top left (docs/design/page-space.md). */
 export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recentre' });
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
-export const copyPictureItem = (target: string): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target });
+export const copyPictureItem = (target: string, from: string | null = null): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target, ...(from === null ? {} : { from }) });
 export const lineLinkItem = (id: string, index: number): MenuItem => item('Copy link to line', 'link', { do: 'copy-line-link', id, index });
 
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */
@@ -42,6 +42,12 @@ export const makeDoorItem = (id: string): MenuItem => item('Make it a door to a 
 /** A branch to a file of its own, the Node staying as a door (map-levels.md, LV3), and back. */
 export const moveOutItem = (id: string): MenuItem => item('Move to its own file', 'split', { do: 'door', act: 'out', id });
 export const bringBackItem = (id: string): MenuItem => item('Bring back into this map', 'map', { do: 'door', act: 'back', id });
+
+/** A note box's words in an .md of their own that the box goes on showing (docs/design/embedded-markdown.md, EM3), and back. */
+export const makeFileItem = (id: string): MenuItem => item('Turn into Markdown file', 'file-text', { do: 'doc', act: 'make', id });
+export const fileBackItem = (id: string): MenuItem => item('Bring back into this map', 'map', { do: 'doc', act: 'back', id });
+export const openNoteItem = (id: string): MenuItem => item('Open in Obsidian', 'external-link', { do: 'doc', act: 'open', id });
+export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', 'search', { do: 'doc', act: 'choose', id });
 
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });

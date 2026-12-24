@@ -160,6 +160,12 @@ export class MapStores {
   }
 
   /**
+   * The .md [from] that open maps show and cannot find is the file [to] now (moved while Obsidian was closed, EM3): the
+   * maps follow, as for a rename that was seen.
+   */
+  foundMoved(from: string, to: string): void { this.md.renamed(from, to); }
+
+  /**
    * The .forma file [path], not open here, changed or appeared: it may be an open map under a name that map had before
    * (FN11), brought back by Syncthing. Each open map in the folder that was ever renamed looks at it.
    */

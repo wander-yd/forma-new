@@ -17,8 +17,8 @@ export class PlayerLayer {
   private again: (() => HTMLElement | null) | null = null;
   private off: (() => void) | null = null;
 
-  /** [url]: where a file can be loaded from (null: the vault has none). */
-  constructor(private contentEl: HTMLElement, private url: (target: string) => string | null) {}
+  /** [url]: where the file [target], written in the Node or note box [id], can be loaded from (null: the vault has none). */
+  constructor(private contentEl: HTMLElement, private url: (target: string, id: string | null) => string | null) {}
 
   get isOpen(): boolean { return this.box !== null; }
 
@@ -26,7 +26,8 @@ export class PlayerLayer {
   open(card: HTMLElement): void {
     const target = card.getAttribute('data-play') ?? '';
     const kind = playKind(target);
-    const src = this.url(target);
+    const owner = card.closest('g[data-id]')?.getAttribute('data-id') ?? null;
+    const src = this.url(target, owner);
     this.close();
     if (!kind || !src) return;
     const doc = this.contentEl.ownerDocument;
@@ -63,7 +64,6 @@ export class PlayerLayer {
     this.contentEl.appendChild(box);
     this.box = box;
     this.card = card;
-    const owner = card.closest('g[data-id]')?.getAttribute('data-id');
     this.again = inPlace && owner && !card.dataset.fid
       ? () => this.contentEl.querySelector<HTMLElement>(`g[data-id="${CSS.escape(owner)}"] .fn-video[data-play="${CSS.escape(target)}"]`)
       : null;

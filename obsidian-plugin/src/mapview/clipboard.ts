@@ -4,6 +4,7 @@
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
+import { docOf, wordsHere } from '../dockey';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
@@ -99,8 +100,14 @@ export class PasteTool {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      const lines = await h.pastePictures(pictureFiles(read.pictures));
+      // (Into a selected note box: for the file it shows, which can come, go or move while they are saved.)
+      const target = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? id : null;
+      const fileNow = (): string | null => (target === null ? null : docOf(findTopic(h.view.doc!.sheets[0].rootTopic, target))?.file ?? null);
+      const from = fileNow();
+      let lines = await h.pastePictures(pictureFiles(read.pictures), from ?? undefined);
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+      const now = fileNow();
+      if (now !== from) lines = lines.map((l) => h.view.movedText(l, from, now));
       const text = placePictures(read.text!, lines);
       // Nodes take the plain text, which has no pictures: their lines follow it (each a picture Node).
       const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines].join('\n');
@@ -128,7 +135,10 @@ export class PasteTool {
       const isNote = isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1;
       const own = h.view.ownPath;
       if (isNote && text && text.trim() !== '') {
-        h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own ? stripOwnFile(text, own) : text) ? id : null));
+        const box = findTopic(doc.sheets[0].rootTopic, id);
+        if (!wordsHere(box)) { h.platform.notice('Forma: the file this note box shows is not here; nothing was pasted'); return; }
+        const words = h.view.clipboard.forNote(text, box);
+        h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own && !docOf(box) ? stripOwnFile(words, own) : words) ? id : null));
         return;
       }
       h.view.change(() => paste(doc.sheets[0], [id], clip)[0] ?? null);

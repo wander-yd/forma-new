@@ -10,5 +10,5 @@ import { MeasureNote } from './layout';
  */
 export function typedNoteMeasure(measure: MeasureNote, id: string, typed: string, own: MeasureNote = measure): MeasureNote {
   const full = typed.replace(/\r\n?/g, '\n');
-  return (t, cw, nid) => (nid === id ? own(full, cw, nid) : measure(t, cw, nid));
+  return (t, cw, nid, doc) => (nid === id ? own(full, cw, nid, doc) : measure(t, cw, nid, doc));
 }

@@ -29,7 +29,7 @@ import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
 import { isPage } from '../page';
 
 /** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
-export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'> & { readonly titleMode?: boolean };
+export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'saveFiles' | 'focus' | 'watch'> & { readonly titleMode?: boolean };
 
 /** What a Node's title has no use for (it has no lists, headings, indents, tables or file cards): grey while one is typed in. */
 const NOT_IN_TITLE = new Set(['bullet', 'num', 'todo', 'outdent', 'indent', 'table', 'file']);
@@ -37,8 +37,6 @@ const NOT_IN_TITLE = new Set(['bullet', 'num', 'todo', 'outdent', 'indent', 'tab
 export interface TopBarDeps {
   /** The note editor that has the keys, or none. */
   editor(): TopEditor | null;
-  /** Files chosen with the picture and file buttons: saved as attachments, their lines come back. */
-  pastePictures(files: File[]): Promise<string[]>;
   /** The bar was shown or folded: the other bars at the top step aside or come back, and a reveal counts the bar. */
   changed(): void;
   /** The buttons for what is selected while no text is typed (empty: the bar stays the format bar, grey). */
@@ -451,7 +449,7 @@ export class TopBar {
   private attach(ed: TopEditor, kind: 'photos' | 'files'): void {
     void pickFiles(this.doc, kind)
       // A Node's title takes pictures only (a video or another file has no place in it).
-      .then((picked) => { const files = ed.titleMode ? picked.filter((f) => f.type.startsWith('image/')) : picked; return files.length > 0 ? this.deps.pastePictures(files) : []; })
+      .then((picked) => { const files = ed.titleMode ? picked.filter((f) => f.type.startsWith('image/')) : picked; return files.length > 0 ? ed.saveFiles(files) : []; })
       .then((lines) => {
         if (lines.length === 0) return;
         if (this.deps.editor() !== ed) { this.host.platform.notice('The note closed before the files were added. They are saved in the attachment folder.'); return; }

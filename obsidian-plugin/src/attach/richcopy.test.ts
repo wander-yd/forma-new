@@ -71,6 +71,12 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
   assert.deepEqual(pictureUses(clipOf(node('no pictures'), textToNote('a note\n- list'))), []);
   assert.deepEqual(pictureUses(clipOf(textToNote('Title\n![[a.png]]'))).map((u) => u.target), ['a.png'], 'a note box counts');
   assert.deepEqual(pictureUses(clipOf(node('read ![[doc.pdf]]'))), [], 'a PDF is no picture');
+  // A note box that shows an .md: its picture is the one seen from that file, beside one of the same name in the map.
+  const shown = { ...textToNote('Day\n![[a.png]]'), formaDoc: { file: 'Notes/Day.md', view: 'note' } };
+  assert.deepEqual(pictureUses(clipOf(shown, textToNote('T\n![[a.png]]'))).map((u) => [u.target, u.from]), [['a.png', 'Notes/Day.md'], ['a.png', undefined]]);
+  const asked: (string | undefined)[] = [];
+  clipRichHtml(clipOf(shown), (_t, _c, from) => { asked.push(from); return null; });
+  assert.deepEqual(asked, ['Notes/Day.md']);
 }
 
 // The HTML of a Node: words in order with the pictures among them, data addresses, no raw syntax.

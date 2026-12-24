@@ -2,7 +2,7 @@
 // top to drag it by. How a note is measured, drawn and hit, and where the caret goes when it is clicked.
 // Plain functions: the view passes in what they need.
 
-import { Box, MeasureNote, NOTE, expandTabs } from '../layout';
+import { Box, DOC, MeasureNote, NOTE, expandTabs } from '../layout';
 import { noteLook } from '../notelook';
 import { gripHeight, handleAt, HANDLE_R } from '../space/objects/notegeometry';
 import { trailingSpaceWidth, wrapLines } from '../wrap';
@@ -59,6 +59,8 @@ export interface NoteDraw {
   progress?: { done: number; total: number } | null;
   /** The note was a board (Kanban 6c): a status mark by each card line, [y] px below the text's top. */
   marks?: LineMark[];
+  /** The mark of the .md it shows takes a finger's 44 px. */
+  docTouch?: boolean;
 }
 
 /** A status mark by one line of a note: where its first line is (px below the top of the text), and its status. */
@@ -75,6 +77,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   rect.setAttribute('stroke', look.stroke);
   rect.removeAttribute('stroke-width');
   if (!o.editing && o.content) g.appendChild(o.content);
+  if (b.doc) drawDoc(g, rect, b, o);
   if (o.progress) drawProgress(g, b, o.progress);
   if (o.marks?.length && !o.editing) drawMarks(g, b, o.marks);
   if (o.handle) {
@@ -117,6 +120,59 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   }
 }
 
+/** The mark of a note box that shows an .md: a small page, just right of the box's top-right corner (px at zoom 1). */
+export const DOC_MARK = { gap: 6, w: 12, h: 15 };
+
+/**
+ * What a note box that shows an .md has more (EM3): the page mark that opens the file; under a long text the row Show all
+ * or Show less; and while its text is not there a grey box with the file's name, with Choose file… when there is no such
+ * file. They are tapped through space/objects/notes.ts tapAt.
+ */
+function drawDoc(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDraw): void {
+  const doc = b.doc!, page = activeDocument;
+  const add = (to: SVGElement, name: string, attrs: Record<string, string | number>): SVGElement => {
+    const el = page.createElementNS(SVG, name) as SVGElement;
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, `${v}`);
+    to.appendChild(el);
+    return el;
+  };
+  const tapped = (act: string, says: string): SVGGElement => {
+    const el = add(g, 'g', {}) as SVGGElement;
+    Object.assign(el.dataset, { forma: 'note-doc', id: b.id, act });
+    el.style.cursor = 'pointer';
+    const tip = add(el, 'title', {});
+    tip.textContent = says;
+    return el;
+  };
+  const muted = 'var(--forma-text-muted)';
+  if (doc.state !== 'open') {
+    if (!o.selected && !o.hovered) rect.setAttribute('fill', 'var(--forma-background-secondary)');
+    rect.setAttribute('stroke', 'var(--forma-background-modifier-border)');
+    if (doc.state === 'gone') rect.setAttribute('stroke-dasharray', '4 3');
+    const lineH = NOTE.size * NOTE.lineH;
+    (b.noteLines ?? []).forEach((line, i) => {
+      const t = add(g, 'text', { x: b.x + NOTE.padX, y: b.y + NOTE.padY + i * lineH + lineH * 0.72, 'font-size': NOTE.size, 'font-family': 'sans-serif', fill: muted, 'pointer-events': 'none' });
+      t.textContent = line;
+    });
+  }
+  // The page mark.
+  const x = b.x + b.w + DOC_MARK.gap, y = b.y + 1, { w, h } = DOC_MARK;
+  const mark = tapped('open', `${doc.file}${doc.state === 'gone' ? ' (not found)' : ''}`);
+  // (A finger's area grows up and to the right, so it leaves the width handle in the middle of the edge alone.)
+  const reach = o.docTouch ? Math.max(0, 44 / o.scale - h) : 3;
+  add(mark, 'rect', { x: x - 3, y: y - reach, width: o.docTouch ? Math.max(44 / o.scale, w + 6) : w + 6, height: h + reach + 3, fill: 'transparent' });
+  add(mark, 'path', { d: `M${x},${y} h${w - 4} l4,4 v${h - 4} h${-w} Z`, fill: 'var(--forma-background-primary)', stroke: muted, 'stroke-width': 1.2, 'stroke-linejoin': 'round' });
+  add(mark, 'path', { d: `M${x + w - 4},${y} v4 h4 M${x + 3},${y + 7.5} h6 M${x + 3},${y + 10.5} h6`, fill: 'none', stroke: muted, 'stroke-width': 1 });
+  if (!doc.row || o.editing) return;
+  // The row under the text.
+  const top = b.y + NOTE.padY + (doc.textH ?? 0);
+  const row = tapped(doc.row, doc.row === 'choose' ? 'Choose the note this box shows' : doc.row === 'more' ? 'Show all of it' : 'Show only the start');
+  add(row, 'rect', { x: b.x, y: top, width: b.w, height: DOC.row, fill: 'transparent' });
+  add(row, 'line', { x1: b.x + NOTE.padX, x2: b.x + b.w - NOTE.padX, y1: top + 3, y2: top + 3, stroke: 'var(--forma-background-modifier-border)', 'stroke-width': 1 });
+  const words = add(row, 'text', { x: b.x + b.w / 2, y: top + DOC.row / 2 + 6, 'text-anchor': 'middle', 'font-size': 12, 'font-family': 'sans-serif', fill: 'var(--forma-text-accent)' });
+  words.textContent = doc.row === 'choose' ? 'Choose file…' : doc.row === 'more' ? 'Show all' : 'Show less';
+}
+
 /**
  * The mark of a note that was a board: "▦ 3/5" in a small pill just right of its top-right corner, so the grip and
  * the text stay clear. It grows and shrinks with the map, like the note.
@@ -125,7 +181,7 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   const mark = activeDocument.createElementNS(SVG, 'g');
   mark.dataset.forma = 'note-progress';
   const label = `▦ ${p.done}/${p.total}`;
-  const w = 12 + label.length * 6.4, h = 18, x = b.x + b.w + 6, y = b.y;
+  const w = 12 + label.length * 6.4, h = 18, x = b.x + b.w + 6 + (b.doc ? DOC_MARK.w + 6 : 0), y = b.y;
   const pill = activeDocument.createElementNS(SVG, 'rect');
   pill.setAttribute('x', `${x}`);
   pill.setAttribute('y', `${y}`);
