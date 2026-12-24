@@ -87,5 +87,10 @@ class MemFiles implements Files {
   const again = readMap(writeMap(framed, 'forma')).sheets[0].rootTopic;
   assert.deepEqual(['in', 'deep', 'free', 'under', 'over'].map((id) => [findTopic(again, id)!.title, 'formaFrame' in findTopic(again, id)!]), [['in', false], ['deep', false], ['free', true], ['under', false], ['over', false]]);
 
+  // Such a field in an .xmind file does not stop its conversion.
+  const old = readXmind(original);
+  (old.sheets[0].rootTopic.children!.attached as RawTopic[]).push(frame('in'));
+  assert.ok(findTopic(readMap(xmindToForma(writeMap(old, 'xmind'))).sheets[0].rootTopic, 'in'));
+
   console.log('forma format ok');
 })().catch((e) => { console.error(e); process.exit(1); });

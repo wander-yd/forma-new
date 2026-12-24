@@ -116,7 +116,7 @@ export function xmindToForma(bytes: Uint8Array): Uint8Array {
   if (doc.entries['forma.json']) throw new XmindError('already a Forma file');
   const out = zipSync({ ...doc.entries, 'forma.json': infoBytes({ convertedFrom: 'xmind' }) }, { level: 6 });
   // Nothing may be lost: the copy reads back to the same sheets and the same files.
-  const back = readMap(out);
+  const back = readXmind(out); // (as it is written: readMap may leave out a field that means nothing any more)
   const same = JSON.stringify(back.sheets) === JSON.stringify(doc.sheets)
     && Object.keys(doc.entries).every((k) => back.entries[k] && strFromU8(back.entries[k], true) === strFromU8(doc.entries[k], true));
   if (!same) throw new XmindError('the converted copy differs from the original; nothing was written');
