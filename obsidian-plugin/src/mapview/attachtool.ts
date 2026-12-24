@@ -6,7 +6,7 @@
 // While a note is open for typing, a picture pasted or a file dropped on it goes in at the caret (linesFor); a file
 // dropped anywhere else first saves what was typed.
 
-import { pasteIntoNote } from '../note';
+import { isNoteAt, pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
 import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
@@ -17,6 +17,8 @@ import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
 import { docOf, wordsHere } from '../dockey';
+import { parentOf } from '../edit';
+import { fileWith } from '../store/fold';
 import { type RawTopic, findTopic } from '../xmind';
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 
@@ -116,18 +118,26 @@ export class AttachTool {
     const h = this.host;
     const doc = h.view.doc;
     if (files.length === 0 || !doc) return;
-    // In a note box that shows an .md the lines are read as part of that file.
-    const owner = (): string | null => { const t = id === null ? null : findTopic(doc.sheets[0].rootTopic, id); return wordsHere(t) ? docOf(t)?.file ?? null : null; };
-    const own = owner();
+    // In a note box that shows an .md the lines are read as part of that file, and so is a Node's picture child in one
+    // (null: the map's; [typing]: at the caret of the Node's title).
+    const owner = (picture: boolean, typing = false): string | null => {
+      const root = doc.sheets[0].rootTopic; // (an undo while the files are saved puts another in its place)
+      const t = id === null ? null : findTopic(root, id);
+      if (!t) return null;
+      if (isNoteAt(root, t.id)) return wordsHere(t) ? docOf(t)?.file ?? null : null;
+      if (typing) { const up = parentOf(root, t.id); return up && fileWith(root, up.parent.id); }
+      return picture && asChild && takesPictureChild(root, t.id) ? fileWith(root, t.id) : null;
+    };
+    const own = owner(true);
     let lines = await this.linesFor(files, own ?? h.view.ownPath);
     if (lines.length === 0) return;
     // The map may have been closed or switched while files were read and saved: the lines belong to the old one.
     if (h.view.doc !== doc) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
     // (The box's file came, went or was moved meanwhile.)
-    const now = owner();
-    if (now !== own) lines = lines.map((l) => h.view.movedText(l, own, now));
+    const written = (typing: boolean): string[] => lines.map((l) => { const to = owner(pictureLine(l) !== null, typing); return to === own ? l : h.view.movedText(l, own, to); });
     // Dropped on the note open for typing: at its caret, and it stays open.
-    if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
+    if (id !== null && h.view.insertInEditor(id, written(true).join('\n'))) return;
+    lines = written(false);
     this.place(lines, id, point, asChild);
   }
 

@@ -64,7 +64,7 @@ export class ScreenNotePages {
         const next = toggleTask(note(id)?.noteText ?? '', n);
         if (next !== null) this.s.host.setNoteBody(id, next); // one undo step; the redraw updates the page
       },
-      openLink: (href, id) => this.s.links.open(href, false, id),
+      openLink: (href, id) => this.s.links.open(href, false, id, true),
       links: (id) => { const file = fileOf(id); return file === null ? this.s.linkFiles : this.s.linkFiles.of(file); }, // (asked when typing starts: the page is made before the view's link files are)
       ownFile: (id) => fileOf(id) ?? this.s.shell.file()?.path ?? null,
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.

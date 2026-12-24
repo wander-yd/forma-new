@@ -11,7 +11,7 @@ import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, findTopic, indexTopics } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
-import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
+import { canTurnIntoBoard, isNoteAt, noteOf, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
 import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
@@ -47,6 +47,9 @@ import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
 import { behindDoor, boardScope, holdsDoor, homeBehind, rollsThroughDoor } from '../board/doorboard';
 import { fileLabel } from '../door';
+import { docOf, openOf } from '../dockey';
+import { fileWith, titleFile } from '../store/fold';
+import { showAs } from '../store/makedoc';
 
 export type { LaneStyle };
 
@@ -549,7 +552,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const corner = { x: before.x, y: before.y };
     const sheet = doc.sheets[0];
     this.host.change(() => {
-      if (!turnIntoBoard(sheet, id).length) return null;
+      const t = findTopic(sheet.rootTopic, id);
+      // (One that shows an .md goes on showing it: the same words as a board.)
+      if (docOf(t) ? !showAs(sheet, t!, 'board') : !turnIntoBoard(sheet, id).length) return null;
       this.fx.keepCorner(sheet, id, corner);
       return id;
     });
@@ -1796,13 +1801,21 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!root || this.closeEditor) return;
     const existing = 'id' in place ? findTopic(root, place.id) : null;
     if ('id' in place && !existing) return;
+    // The note of a card that shows an .md is in that file, its title is where the card is: they are typed in one text.
+    const above = 'id' in place ? undefined : 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row;
+    const file = 'id' in place ? titleFile(root, place.id) : fileWith(root, above!);
+    const inner = existing && openOf(existing) ? docOf(existing)!.file : file;
+    const text = existing ? noteText(existing) : '', title = existing?.title ?? '';
+    const shown = inner === file ? undefined : { note: this.host.movedText(noteOf(existing!), inner, file), back: (note: string) => this.host.movedText(note, file, inner) };
     this.closeEditor = openCardEditor(this.host, this.fx, {
-      initial: existing ? noteText(existing) : '',
+      initial: shown?.note ? `${title}\n${shown.note}` : text,
       anchor: () => this.anchor(place),
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
       self: 'id' in place ? place.id : undefined,
+      under: above,
       lands: this.landsIn('parent' in place ? place.parent : 'row' in place ? (place.row === DIRECT ? this.sourceOf(place.frame) : place.row) : null),
+      file,
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;
@@ -1824,7 +1837,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
           return this.inFiles(j, place.frame, (sh) => { const r = sh.rootTopic; const id = addObjectCard(r, source, display.grouping, place.row, place.status, text, display.subtasks); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Card added to ${this.named(place.row)}`);
         }
         // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
-        if ('id' in place) return this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text))));
+        if ('id' in place) return this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text, shown))));
         if ('parent' in place) return this.keeping(this.boardOf(place.parent, place.frame), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));
         const b = this.board(place.frame);
         if (b) {

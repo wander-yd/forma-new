@@ -16,7 +16,8 @@ import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
-import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
+import { NUMBERS_KEY, ORDERED, SRC_KEY, srcOf } from './source';
+import { itemMarker } from './markers';
 import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, renameInSpans, settleSpans, spanIds, spansOf, spansToKeep, spansWithout } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
@@ -244,11 +245,13 @@ const REMADE = new Set(['id', 'title', 'notes', 'children', SRC_KEY, TASK_KEY]);
 
 /**
  * What of [x] text has no place for. [stays]: it is the note itself, so only what goes with its children (its fold, the
- * frames and summaries round them); [whole]: also a frame round itself, which else stays on it.
+ * frames and summaries round them); [whole]: also a frame round itself, which else stays on it; [noted]: its own note is
+ * in the text too, so what more it has goes along.
  */
-function moreOf(x: RawTopic, stays: boolean, whole: boolean): Json | undefined {
+function moreOf(x: RawTopic, stays: boolean, whole: boolean, noted = false): Json | undefined {
   const out: Json = {};
   if (stays) {
+    if (noted) richNote(x, out);
     if (x.branch !== undefined) out.branch = x.branch;
     if (x.children?.summary !== undefined) out.children = { summary: clone(x.children.summary) };
   } else {
@@ -259,11 +262,15 @@ function moreOf(x: RawTopic, stays: boolean, whole: boolean): Json | undefined {
     for (const [k, v] of Object.entries(x)) if (!left(k, v)) out[k] = clone(v);
     const lists = Object.entries(x.children ?? {}).filter(([k]) => k !== 'attached');
     if (lists.length) out.children = clone(Object.fromEntries(lists));
-    // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.
-    if (isObject(x.notes) && Object.keys(x.notes).some((k) => k !== 'plain')) out.notes = clone(x.notes);
+    richNote(x, out);
   }
   Object.assign(out, spansToKeep(x, stays && !whole)); // by the ids of their Nodes: the lines may be others when they come back
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged. */
+function richNote(x: RawTopic, out: Json): void {
+  if (isObject(x.notes) && Object.keys(x.notes).some((k) => k !== 'plain')) out.notes = clone(x.notes);
 }
 
 const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold || !!r.round || r.nt !== undefined;
@@ -322,7 +329,9 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     const task: Json = clone(taskOf(x));
     // A "[/]" line carries its card's WIP itself: it is not kept a second time, so "[ ]" typed over it is not started.
     if (task.status === 'wip' && takesBox(x) && n >= 0 && saysWip(textLines[n])) delete task.status;
-    let more = moreOf(x, stays, silent !== undefined || parts.length > 1);
+    let more = moreOf(x, stays, silent !== undefined || parts.length > 1, silent !== undefined && !silent.has(x.id));
+    // Numbers that no line under it says: in an .md a board writes boxes, and the numbered ones may have gone elsewhere.
+    if (silent !== undefined && !stays && x[NUMBERS_KEY] === true && !attached(x).some((c) => isNumbered(textLines[at.get(c.id) ?? -1]))) more = { ...more, [NUMBERS_KEY]: true };
     if (top && !stays && more && isPoint(more.position)) {
       rec.at = more.position;
       delete more.position;
@@ -354,7 +363,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     if (Object.keys(task).length) rec.task = task;
     if (more) rec.more = more;
     if (titleLines(x.title) > 1) rec.tl = titleLines(x.title);
-    if (silent?.has(x.id)) rec.nt = noteOf(x);
+    if (silent?.has(x.id) && !stays) rec.nt = noteOf(x); // (its own stays on it)
     if (hasData(rec) || rec.tl || round) rec.title = x.title ?? '';
     lines.push(rec);
     const spanned = new Set(spansOf(x).flatMap((s) => s.ids));
@@ -372,6 +381,12 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
   if (!noteBox) kept.shown = rolledStatus(keep);
   if (isPoint(keep.position) && lines.some((r) => r.at)) kept.at = { x: keep.position.x, y: keep.position.y };
   return kept;
+}
+
+/** Is [line] of a text a numbered list item ("1. ", "a) ")? */
+function isNumbered(line: string | undefined): boolean {
+  const m = itemMarker((line ?? '').trim());
+  return m !== null && ORDERED.has(m.style);
 }
 
 /** The task fields a note box has itself: its Sprint pin and how often it was carried to the next Sprint. */

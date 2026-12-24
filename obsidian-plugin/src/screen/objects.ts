@@ -33,10 +33,10 @@ export class ScreenObjects {
   private readonly cardEditing: CardEditorEffects = {
     container: this.s.contentEl, pictures: this.s.pictures,
     editor: editor => this.s.editing.lend(editor),
-    openLink: (href, newTab, from) => this.s.links.open(href, newTab, from),
+    openLink: (href, newTab, from, under) => this.s.links.open(href, newTab, from, under),
     ownFile: () => this.s.shell.file()?.path ?? null,
     links: this.s.linkFiles,
-    pastePictures: files => this.s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    pastePictures: (files, from) => this.s.bars.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     otherTags: () => this.s.filing.otherTags(),
     above: this.s.shell.platform.isPhone,
   };

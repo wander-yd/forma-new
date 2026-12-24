@@ -365,6 +365,17 @@ export function textToTree(text: string, keepBlocks = false, split = false, whol
   return roots;
 }
 
+/**
+ * How many lines of [text] stand before its first heading or list item. In an .md shown as Nodes they are the note of
+ * the Node that shows it (store/fold.ts). 0 when they hold no words.
+ */
+export function leadEnd(text: string): number {
+  const lines = blocks(text.replace(/\r\n?/g, '\n').split('\n').map(scan));
+  const first = lines.findIndex((l) => l.kind === 'heading' || l.kind === 'item');
+  const end = first < 0 ? lines.length : first;
+  return lines.slice(0, end).some((l) => l.kind === 'text') ? end : 0;
+}
+
 const isHeading = (t: RawTopic): boolean => srcOf(t)?.head.startsWith('#') ?? false;
 
 /** [t]'s children replaced by [kids] (none: no children). */

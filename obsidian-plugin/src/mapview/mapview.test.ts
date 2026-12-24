@@ -112,7 +112,7 @@ const onA = topicMenu(root, boxes, ['a'], box('a'));
   assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
 }
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
-assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note']], ['Add view', ['Kanban', 'Gantt']], 'Boundary', 'Summary', '-', WHEN, 'Reference', '-',
+assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt']], 'Boundary', 'Summary', '-', WHEN, 'Reference', '-',
   ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '-', ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', '-', 'Select All']]]],
   ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], PRIORITY, 'Tags…', '-', 'Move to its own file', 'Make it a door to a file…']]], 'main topic');
 // Key hints: the rows that have a key say it ('Mod' is Ctrl, or Cmd on a Mac); a submenu has none.
@@ -146,7 +146,7 @@ const inBranch = shape(find(onB, 'Branch')!.sub);
 assert.ok(inBranch.includes('Unfold') && !inBranch.includes('Fold'), 'a folded topic offers Unfold');
 assert.deepEqual(item(onB, 'Unfold'), { do: 'fold' });
 const onA1 = topicMenu(root, boxes, ['a1'], box('a1'));
-assert.deepEqual(shape(onA1), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], ['Add view', ['Kanban']], 'Boundary', 'Summary', '-', WHEN, 'Reference', '-',
+assert.deepEqual(shape(onA1), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban']], 'Boundary', 'Summary', '-', WHEN, 'Reference', '-',
   ['Select', ['All Siblings', 'All Same Level Nodes', '-', 'Select All']],
   ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '-', 'Make it a door to a file…']]], 'subtopic (a leaf: it can have a status)');
 // The current status is ticked, and each item sends its status.
@@ -180,22 +180,52 @@ assert.deepEqual(item(onNote, 'Show this only'), { do: 'focus-branch', id: 'note
 assert.deepEqual(item(onNote, 'Turn into mind map'), { do: 'note', key: 'map', id: 'note' });
 assert.deepEqual(item(onNote, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' }, 'a Note Box becomes one board (Kanban 6b)');
 assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'make', id: 'note' }, 'its words can go into a file of their own (EM3)');
-// A note box that shows an .md (EM3): its file first, and the way back in place of the other forms. Moving it under a Node would let go of the file.
+// A note box that shows an .md (EM3): its file first, and the way back. While it has the words it can be shown as Nodes or as a board (EM4), not made into something else. Moving it under a Node would let go of the file.
 {
   const r = map(), t = findTopic(r, 'note')!;
   Object.assign(t, { formaDoc: { file: 'Shop.md', view: 'note' }, formaDocOpen: { rev: 1 } });
   const bx = (state: 'open' | 'gone') => boxes.map((b) => (b.id === 'note' ? { ...b, doc: { file: 'Shop.md', state } } : b));
   const desk = (state: 'open' | 'gone') => topicMenu(r, bx(state), ['note'], bx(state).find((b) => b.id === 'note')!);
   const phone = (state: 'open' | 'gone') => moreMenu(r, t, false, bx(state).find((b) => b.id === 'note'));
-  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', '-',
+  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', ['Turn into', ['Turn into Kanban', 'Turn into mind map']], '-',
     ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
     ['More', ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…']]], 'a note box that shows an .md');
   assert.deepEqual(item(desk('open'), 'Bring back into this map'), { do: 'doc', act: 'back', id: 'note' });
-  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Duplicate', 'Tags…', 'Show this only', 'Multi-select', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
+  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Duplicate', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
   delete t.formaDocOpen;
   assert.equal(shape(desk('gone'))[0], 'Choose file…', 'its file is not there: another can be chosen');
   assert.equal(shape(phone('gone'))[0], 'Choose file…');
   assert.ok(!JSON.stringify([shape(desk('gone')), shape(phone('gone'))]).match(/Edit|Bring back|Turn into/), 'and nothing to type in or to bring back');
+}
+// A Node or board that shows an .md (EM4): the same first and last items; it takes Nodes and turns into the other forms as any does.
+{
+  const r = map();
+  const f: RawTopic = { id: 'f', title: 'Plan', position: { x: 0, y: 0 }, children: { attached: [{ id: 'f1', title: 'One' }] }, formaDoc: { file: 'Plan.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  (r.children!.detached as RawTopic[]).push(f);
+  const at = (over: Partial<Box>): Box => ({ ...box('a'), id: 'f', title: 'Plan', floating: true, docMark: { file: 'Plan.md', state: 'open' }, ...over });
+  const desk = (b: Box) => topicMenu(r, [...boxes, b], ['f'], b), into = (m: MenuEntry[]) => shape(find(m, 'Turn into')?.sub ?? []);
+  assert.deepEqual(shape(desk(at({}))).slice(0, 8), ['Open in Obsidian', '-', 'Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', 'Bring back into this map']);
+  assert.deepEqual(into(desk(at({}))), ['Turn into Kanban', 'Turn into Gantt', 'Back to note']);
+  assert.ok(shape(find(desk(at({})), 'More')!.sub).includes('Add child'));
+  f.formaKanban = { open: true };
+  assert.deepEqual(into(desk(at({ panel: true }))), ['Turn into Mind Map', 'Turn into Gantt', 'Back to note']);
+  delete f.formaKanban;
+  const phone = shape(moreMenu(r, f, false, at({})));
+  assert.deepEqual([phone[0], ...phone.filter((x) => /^(Turn|Back|Bring|Move)/.test(String(x)))], ['Open in Obsidian', 'Move to…', 'Turn into Gantt', 'Back to note', 'Bring back into this map']);
+  // Only a floating one can be a note box; a card has the file's items on its own menu.
+  r.children!.detached = (r.children!.detached as RawTopic[]).filter((x) => x !== f);
+  r.children!.attached!.push(f);
+  assert.deepEqual(into(desk(at({ floating: undefined }))), ['Turn into Kanban', 'Turn into Gantt']);
+  const two = at({ floating: undefined });
+  assert.ok(!JSON.stringify(shape(topicMenu(r, [...boxes, two], ['f', 'a'], two))).includes('Back to note'), 'nor with another Node selected too');
+  assert.deepEqual(shape(cardMenu(r, ['f'])).slice(0, 4), ['Open in Obsidian', 'Bring back into this map', '-', 'Copy link']);
+  assert.deepEqual(shape(cardMenu(r, ['f'], null, false)).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);
+  assert.deepEqual(shape(ganttRowMenu(r, ['f'])).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);
+  // The file is not there.
+  delete f.formaDocOpen; delete f.children;
+  const gone = desk(at({ docMark: { file: 'Plan.md', state: 'gone' } }));
+  assert.equal(shape(gone)[0], 'Choose file…');
+  assert.ok(!JSON.stringify(shape(gone)).match(/Bring back|Back to note|Markdown file|Add child/));
 }
 assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note'] });
 // With the root among several selected, the menu is the root's (no Cut, Duplicate, Delete or Fold).
@@ -242,9 +272,9 @@ assert.deepEqual(boundaryMenu().map((e) => e !== '-' && 'cmd' in e && [e.title, 
 // The phone's ⋮ menu.
 const t = (id: string) => findTopic(root, id)!;
 assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', 'Copy as outline', 'Add link…', 'Copy link'], '⋮ on the central topic');
-assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], '⋮ on a main topic');
+assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], '⋮ on a main topic');
 assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
-assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link', 'Reset width', 'Make it a door to a file…'], '⋮ on a topic with its own width');
+assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Multi-select', 'Turn into Markdown file', 'Copy as outline', 'Add link…', 'Copy link', 'Reset width', 'Make it a door to a file…'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
   ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], '⋮ on a note');
 // A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.

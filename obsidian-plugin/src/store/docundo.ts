@@ -6,8 +6,9 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from '../note/keep';
-import { DOC_KEY, OPEN_KEY, docName, docOf, openOf } from '../dockey';
+import { DOC_KEY, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
 import { docTopics, under } from './fold';
+import { showAs, treeView } from './makedoc';
 import { forgetGone, keepAllSpans, settleSpans, spansOfNow } from '../spans';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
@@ -19,6 +20,19 @@ const all = (sheets: readonly RawSheet[]): Map<string, RawTopic> => {
   for (const s of sheets) if (s.rootTopic) walk(s.rootTopic);
   return out;
 };
+
+/**
+ * Topic [l] of the map till now, shown the way the step shows it (as a note box, or as Nodes): the same words. Without
+ * its text here there is nothing to show another way but the name.
+ */
+function likeStep(now: readonly RawSheet[], l: RawTopic, t: RawTopic): RawTopic {
+  const view = docOf(t)!.view, note = view === 'note';
+  if ((docOf(l)!.view === 'note') === note) return l;
+  const sheet = clone(now.find((s) => s.rootTopic && all([s]).has(l.id))!);
+  const x = all([sheet]).get(l.id)!;
+  if (!openOf(x) || !showAs(sheet, x, view)) { setDoc(x, { view }); if (note) x.title = docName(docOf(x)!.file); }
+  return x;
+}
 
 /** Takes every topic whose id is in [ids] out from under [t]; never inside a topic in [but]. */
 function takeOut(t: RawTopic, ids: ReadonlySet<string>, but: ReadonlySet<string>): void {
@@ -43,22 +57,25 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
   const texts = new Set<string>(); // ids in the texts that stay
   const cut = new Set<unknown>(); // the connections the step kept for ends that were not there
   for (const t of docTopics(back)) {
-    const l = live.get(t.id);
-    if (!l || !had.has(t.id)) continue;
+    const was = live.get(t.id);
+    if (!was || !had.has(t.id)) continue;
+    // (The same text shown another way: the step says which.)
+    const same = openOf(was)?.rev === openOf(t)?.rev;
+    const l = same ? was : likeStep(now, was, t);
     // A board or Node called after its file still is; another name of its own goes back with the step (a note box has only the file's).
-    const view = docOf(l)!.view;
-    if (view === 'note') { if (!openOf(l)) t.title = l.title; } else if (t.title === docName(docOf(t)!.file)) t.title = docName(docOf(l)!.file);
-    if (openOf(l)?.rev === openOf(t)?.rev) { t[DOC_KEY] = clone(l[DOC_KEY]); continue; } // (its path may be another now)
-    for (const l of keptOf(t)?.links ?? []) cut.add(l.id);
+    const { view, title } = docOf(t)!;
+    if (view === 'note') { if (!openOf(l)) t.title = docName(docOf(l)!.file); } else if (t.title === docName(docOf(t)!.file)) t.title = docName(docOf(l)!.file);
+    if (same) { t[DOC_KEY] = clone(l[DOC_KEY]); setDoc(t, { view, title }); continue; } // (its path may be another now)
+    for (const link of keptOf(t)?.links ?? []) cut.add(link.id);
     for (const k of TEXT) {
       if (l[k] === undefined) delete t[k];
       else t[k] = clone(l[k]);
     }
-    if (view === 'note') {
-      t.title = l.title;
-      if (l.notes === undefined) delete t.notes;
-      else t.notes = clone(l.notes);
-    } else {
+    if (l.notes === undefined) delete t.notes; // (of a Node: the lines above its first heading or list)
+    else t.notes = clone(l.notes);
+    if (view === 'note') { t.title = l.title; setDoc(t, { title }); }
+    else {
+      setDoc(t, { view: treeView(t) });
       const { attached: _a, summary: _s, ...rest } = t.children ?? {};
       const { attached, summary } = clone(l.children ?? {});
       const kids = { ...rest, ...(attached ? { attached } : {}), ...(summary ? { summary } : {}) };

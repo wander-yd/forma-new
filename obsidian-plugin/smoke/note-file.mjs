@@ -1,6 +1,7 @@
 // A note box whose words are in an .md of the vault (docs/design/embedded-markdown.md, EM3; src/mapview/notefiles.ts): made
 // from the menu, typed in where it stands, opened from its page mark, folded away when it is long, grey while the file is
-// not there, and brought back. Real mouse, keys and touch in the real view; the files are the stand-in's.
+// not there, and brought back; then the same for Nodes and boards (EM4). Real mouse, keys and touch in the real view; the
+// files are the stand-in's.
 export async function noteFileChecks({ part, open, ok, same }) {
   /** [text]: a note box with it, somewhere free. Returns its id. */
   const box = (m, text, more = {}) => m(([t, o]) => map.addNotes([{ text: t, x: 260, y: 300, ...o }])[0], [text, more]);
@@ -155,6 +156,110 @@ export async function noteFileChecks({ part, open, ok, same }) {
     await m(() => map.clickButton('⋮')); await m(() => map.pick(['Bring back into this map'])); await settle(page, m);
     const f = await file(m, id);
     same([f.file, f.text, await m(() => map.hasFile('Buy.md'))], [null, 'Buy\n- eggs and milk', false], 'the ⋮ menu brings it back');
+    await page.close();
+  });
+
+  /** Picks [path] in the right-click menu of the Node [title] (or, for a board, of its name). */
+  const nodeMenu = async (page, m, p, path) => { await page.mouse.click(p.x, p.y, { button: 'right' }); await m((x) => map.pick(x), path); await settle(page, m); };
+  const mid = (r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+  const mid2 = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+  const last = async (m) => (await m(() => map.notices())).at(-1) ?? '';
+
+  await part('note file: a Node and what is under it as an .md, and back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    await m(() => { map.selectIds(['a1']); map.send({ do: 'status', status: 'done' }); }); await settle(page, m);
+    await nodeMenu(page, m, await at('A'), ['Turn into', 'Turn into Markdown file']);
+    const md = 'A.md', text = () => m((p) => map.textOf(p), md);
+    same(await text(), '- [x] A1\n- [ ] A2\n', 'the file is named after the Node and holds what is under it');
+    ok((await last(m)).includes(md), 'a notice names the file');
+    same((await file(m, 'a')).saved, { title: 'A', doc: md }, 'the map has the name only');
+    same(await m(() => map.kidsOf('a').length), 2, 'and still shows the Nodes');
+    // The md mark opens it.
+    const mark = await m(() => map.noteFilePoint('a', 'open'));
+    ok(mark, 'the Node wears a mark');
+    await page.mouse.click(mark.x, mark.y); await settle(page, m);
+    same((await m(() => map.openedFiles())).at(-1), { path: md, sub: null, newTab: true }, 'a click on it opens the file in a new tab');
+    // Typed on the map, undone, and typed in Obsidian.
+    await page.mouse.dblclick(...Object.values(await at('A2'))); await page.waitForTimeout(300);
+    await page.keyboard.press('End'); await page.keyboard.type(' now'); await page.keyboard.press('Enter'); await settle(page, m);
+    same(await text(), '- [x] A1\n- [ ] A2 now\n', 'a title typed on the map is in the file');
+    await m(() => map.focus()); await page.keyboard.press('Control+z'); await settle(page, m);
+    same(await text(), '- [x] A1\n- [ ] A2\n', 'Ctrl+Z takes it back there too');
+    await m((p) => map.putText(p, '- [x] A1\n- [ ] A2\n\t- deep\n'), md); await settle(page, m);
+    ok((await at('deep')).x > (await at('A2')).x, 'a line added in Obsidian is a Node');
+    // Gone: the Nodes are not here, the mark asks for a file, and nothing is written; then it is back.
+    const saved = await text();
+    await m((p) => map.putText(p, null), md); await settle(page, m);
+    const choose = await m(() => map.noteFilePoint('a', 'choose'));
+    same([!!choose, await m(() => map.kidsOf('a').length), await m((p) => map.hasFile(p), md)], [true, 0, false], 'a missing file: md? on the Node, no Nodes under it, no file made');
+    await m(([p, t]) => map.putText(p, t), [md, saved]); await settle(page, m);
+    same(await m(() => map.kidsOf('a').length), 2, 'they are back when the file is');
+    await nodeMenu(page, m, await at('A'), ['Bring back into this map']);
+    same([await m(() => map.noteFilePoint('a', 'open')), await m(() => map.kidsOf('a').length), await m((p) => map.hasFile(p), md)], [null, 2, false], 'brought back: no mark, the Nodes are the map\'s, the file is in the trash');
+    await page.close();
+  });
+
+  await part('note file: a board as an .md, shown another way, and back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    await m(() => {
+      map.addFloating([{ id: 'plan', title: 'Plan', position: { x: 600, y: 300 }, children: { attached: [
+        { id: 'l1', title: 'Write', children: { attached: [{ id: 'c1', title: 'Draft', children: { attached: [{ id: 's1', title: 'Outline', formaTask: { status: 'wip' } }] } }, { id: 'c2', title: 'Check' }] } },
+        { id: 'l2', title: 'Print', children: { attached: [{ id: 'c3', title: 'Copy', formaTask: { status: 'done' } }] } },
+      ] } }]);
+      map.lookAt('Plan');
+    }); await settle(page, m);
+    await nodeMenu(page, m, await at('Plan'), ['Turn into', 'Turn into Kanban']);
+    const board = page.locator('[data-local-board="plan"]'), name = async () => mid2(await board.locator('.fk-name').boundingBox());
+    await nodeMenu(page, m, await name(), ['Turn into', 'Turn into Markdown file']);
+    const md = 'Plan.md', text = () => m((p) => map.textOf(p), md), words = '## Write\n- [/] Draft\n\t- [/] Outline\n- [ ] Check\n## Print\n- [x] Copy\n';
+    same((await text()).replace(/\n\n+/g, '\n'), words, 'lanes are headings, cards are tasks');
+    ok(await m(() => map.noteFilePoint('plan', 'open')), 'the board wears the md mark');
+    // A card dragged to another column on the map; one ticked in Obsidian.
+    const from = mid2(await board.locator('[data-task="c2"]').boundingBox()), to = mid2(await board.locator('[data-task="c3"]').boundingBox());
+    await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 12 }); await page.mouse.up(); await settle(page, m);
+    ok(/## Print[^#]*- \[x\] Check/.test(await text()), `a card dragged onto one in Done is ticked and under that heading in the file (${await text()})`);
+    await m(([p, t]) => map.putText(p, t), [md, (await text()).replace('- [x] Copy', '- [ ] Copy\n- [/] Bind')]); await settle(page, m);
+    same(await board.getByText('Bind').count(), 1, 'a line added in Obsidian is a card');
+    // Shown as Nodes: the same file.
+    await nodeMenu(page, m, await name(), ['Turn into', 'Turn into Mind Map']);
+    same([await board.count(), (await file(m, 'plan')).file, (await text()).includes('- [/] Bind')], [0, md, true], 'as Nodes it is the same file');
+    ok(await m(() => map.noteFilePoint('plan', 'open')), 'with the mark on the Node');
+    await m(() => map.send({ do: 'doc', act: 'back', id: 'plan' })); await settle(page, m);
+    same([(await file(m, 'plan')).file, await m((p) => map.hasFile(p), md)], [null, false], 'and back into the map');
+    await page.close();
+  });
+
+  await part('note file: a branch that holds an .md goes to its own Forma file and comes back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const doors = async () => { await settle(page, m); await m(() => map.doorsIdle()); await settle(page, m); };
+    await m(() => { map.addLeaf('a1', 'Deep'); map.lookAt('A'); }); await settle(page, m);
+    await nodeMenu(page, m, await at('A1'), ['Turn into', 'Turn into Markdown file']);
+    same(await m(() => map.textOf('A1.md')), '- Deep\n', 'the file of the Node inside');
+    await nodeMenu(page, m, await at('A'), ['Move to its own file']); await doors();
+    const files = Object.keys(await m(() => map.vaultFiles())).filter((f) => f.endsWith('.forma'));
+    ok((await m(() => map.doorOf('a')))?.file === 'A.forma' && files.includes('A.forma'), `the branch is a file of its own (${JSON.stringify([files, await last(m)])})`);
+    same([await m(() => map.textOf('A1.md')), await m(() => map.kidsInFile('A.forma', 'a1'))], ['- Deep\n', []], 'the words are still in the .md, not in the new Forma file');
+    await nodeMenu(page, m, await at('A'), ['Bring back into this map']); await doors();
+    const f = await file(m, 'a1');
+    same([f?.file, await m(() => map.kidsOf('a1').length), await m(() => map.textOf('A1.md'))], ['A1.md', 1, '- Deep\n'], 'back, it shows the same file');
+    await page.close();
+  });
+
+  await part('note file: a Node as an .md with a finger (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page, m); };
+    await m(() => map.lookAt('A')); await settle(page, m);
+    await tap(await at('A'));
+    await m(() => map.clickButton('⋮')); await m(() => map.pick(['Turn into Markdown file'])); await settle(page, m);
+    same(await m(() => map.textOf('A.md')), '- A1\n- A2\n', 'the ⋮ menu makes the file');
+    const mark = await m(() => map.noteFilePoint('a', 'open'));
+    ok(mark && mark.w >= 43 && mark.h >= 43, `44 px for a finger (${JSON.stringify(mark)})`);
+    const box = await m(() => map.rect('A'));
+    ok(mark.x > mid(box).x, 'and the Node itself can still be tapped');
+    await tap(mark);
+    same((await m(() => map.openedFiles())).at(-1), { path: 'A.md', sub: null, newTab: true }, 'a tap on it opens the file');
+    await m(() => map.clickButton('⋮')); await m(() => map.pick(['Bring back into this map'])); await settle(page, m);
+    same([await m(() => map.noteFilePoint('a', 'open')), await m(() => map.kidsOf('a').length), await m(() => map.hasFile('A.md'))], [null, 2, false], 'the ⋮ menu brings it back');
     await page.close();
   });
 }

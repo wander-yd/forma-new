@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached } from '../xmind';
 import { docOf } from '../dockey';
-import { docTopics, expandDoc, foldSheets, relinkDocs } from './fold';
+import { docTopics, expandDoc, foldSheets, relinkDocs, wordsOf } from './fold';
+import { noteOf, setNote } from '../note/model';
 
 let seed = 7;
 const rnd = (): number => {
@@ -53,14 +54,24 @@ function close(live: RawSheet): { sheet: RawSheet; text: string } {
 
 const words = (s: string): Set<string> => new Set(s.match(/w\d+/g) ?? []);
 
+// (A paragraph "[ ] x" that becomes a list item has a real box then.)
+const BOX = /^\[[ xX/]\]\s*/;
+/** The Nodes of the file with their ids, words and notes, each once. */
+const tree = (s: RawSheet): unknown => {
+  const of = (t: RawTopic): unknown => [t.id, (t.title ?? '').trim().replace(BOX, '') || 'Untitled', wordsOf(noteOf(t)), attached(t).map(of)];
+  return of(docTopics([s])[0]);
+};
+
 for (let round = 0; round < 3000; round++) {
   const view = pick(['note', 'branch', 'board']);
   const text = file();
   const why = (what: string): string => `round ${round} (${view}): ${what} ${JSON.stringify(text)}`;
 
-  const folded = close(open(map(view), text, 1));
+  const first = open(map(view), text, 1), seen = tree(first);
+  const folded = close(first);
   assert.equal(folded.text, text, why('an untouched file changed'));
   const live = open(folded.sheet, text, 2);
+  if (view !== 'note') assert.deepEqual(tree(live), seen, why('opened again it is another tree'));
   assert.equal(close(live).text, text, why('the file changed the second time'));
   if (view === 'note') continue;
 
@@ -71,9 +82,38 @@ for (let round = 0; round < 3000; round++) {
   const edited = pick(nodes);
   const old = words(edited.title ?? '');
   edited.title = 'ZZZ';
+  const now = tree(live);
   const after = close(live);
   const kept = words(`${after.text}\n${JSON.stringify(after.sheet)}`);
   const lost = [...words(text)].filter((w) => !kept.has(w) && !old.has(w));
   assert.deepEqual(lost, [], why('words are gone after one title edit'));
-  open(after.sheet, after.text, 3); // and it opens again
+  assert.deepEqual(tree(open(after.sheet, after.text, 3)), now, why('opened again after the edit it is another tree'));
+}
+
+// Nodes added, moved, taken out and given other notes, three saves: every Node has its note once, in the file or beside it.
+for (let round = 0; round < 1500; round++) {
+  const view = pick(['branch', 'board']);
+  let text = file();
+  const start = text, log: string[] = [];
+  let s = open(map(view), text, 1);
+  for (let save = 0; save < 3; save++) {
+    const all: { t: RawTopic; up: RawTopic }[] = [];
+    const walk = (up: RawTopic): void => attached(up).forEach((t) => { all.push({ t, up }); walk(t); });
+    const top = docTopics([s])[0];
+    walk(top);
+    const { t, up } = all.length ? pick(all) : { t: top, up: top };
+    const add = (to: RawTopic, x: RawTopic): void => { to.children = { ...to.children, attached: [...attached(to), x] }; };
+    const what = pick(['child', 'note', 'move', 'delete', 'none']);
+    log.push(`${what} ${t.id === top.id ? 'top' : t.title}`);
+    if (what === 'child') add(t, { id: `new${save}`, title: word() });
+    else if (what === 'note') setNote(t, pick([`${word()}`, `- ${word()}`, `# ${word()}\n${word()}`, `${word()}\n\n  ${word()}`, '']));
+    else if (t !== top && (what === 'move' || what === 'delete')) {
+      up.children!.attached = attached(up).filter((x) => x !== t);
+      if (what === 'move') add(top, t);
+    }
+    const now = tree(s), done = close(s);
+    s = open(done.sheet, done.text, save + 2);
+    text = done.text;
+    assert.deepEqual(tree(s), now, `round ${round} (${view}): ${log.join(', ')} ${JSON.stringify(start)} -> ${JSON.stringify(text)}`);
+  }
 }

@@ -28,6 +28,8 @@ export interface DocRef {
   view: DocView;
   /** A fingerprint of the text the file had when the .forma was last written (to know the file again after a move). */
   seen?: string;
+  /** While it is shown as a note box: what the Node was called, when that is not the file's name. */
+  title?: string;
   draft?: DocDraft;
 }
 
@@ -44,6 +46,10 @@ export interface DocOpen {
   /** Only when Forma would write the words another way: the words as they are in the file, and as Forma writes them. */
   raw?: string;
   plain?: string;
+  /** The Nodes whose note is not in the text but kept in the .forma: it stays there, also once the text could hold it. */
+  silent?: string[];
+  /** With [raw]: the notes that the file does hold, but in a way that Forma would not write (by Node id). */
+  odd?: Record<string, string>;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -55,6 +61,7 @@ export function docOf(t: RawTopic | null | undefined): DocRef | null {
   if (d.view !== 'note' && d.view !== 'branch' && d.view !== 'board') return null;
   const out: DocRef = { file: d.file, view: d.view };
   if (typeof d.seen === 'string') out.seen = d.seen;
+  if (typeof d.title === 'string') out.title = d.title;
   if (isObject(d.draft) && typeof d.draft.text === 'string') {
     out.draft = { text: d.draft.text };
     if (typeof d.draft.base === 'string') out.draft.base = d.draft.base;
@@ -78,6 +85,11 @@ export function setDoc(t: RawTopic, patch: Partial<DocRef>): void {
 
 /** The name of an .md without its folder and ending. */
 export const docName = (file: string): string => file.slice(file.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
+/** Does a Node under [t] show an .md? */
+export function holdsDoc(t: RawTopic): boolean {
+  return Object.values(t.children ?? {}).some((list) => Array.isArray(list) && (list as RawTopic[]).some((c) => docOf(c) !== null || holdsDoc(c)));
+}
 
 /** Can [t]'s words be read and changed: it shows no .md, or the .md's text is here (not missing, not still to be read)? */
 export function wordsHere(t: RawTopic | null | undefined): boolean {

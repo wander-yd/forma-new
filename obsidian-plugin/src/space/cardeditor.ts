@@ -5,7 +5,7 @@
 import type { ViewHost } from '../viewhost';
 import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
-import type { Pictures } from '../attach/shown';
+import type { PicturesOf } from '../attach/shown';
 import { pickChips } from '../note/pickchips';
 import { linksInto } from '../note/linkindex';
 import type { NoteTokenSurface } from '../note/pm/tokens';
@@ -14,13 +14,15 @@ import { findTopic } from '../xmind';
 import { tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 
-export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
-  /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended. */
-  openLink(href: string, newTab: boolean, from?: string): void;
+export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'ownFile' | 'links'> {
+  /** Files pasted while typing, saved: their lines, as the text of the file [from] has them (left out: the open one). */
+  pastePictures?(files: File[], from?: string): Promise<string[]>;
+  /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended ([under]: in the words under it, a card that is being made). */
+  openLink(href: string, newTab: boolean, from?: string, under?: boolean): void;
   container: HTMLElement;
   /** The editor that has the keys now (the map lends them), or none. */
   editor(editor: NoteEditor | null): void;
-  pictures: Pictures;
+  pictures: PicturesOf;
   /** A phone: the tag list hangs above the caret (the keyboard is under it). */
   above?: boolean;
   /** The tags of the other Forma files, for the list after "#". */
@@ -63,8 +65,12 @@ export interface CardEditing {
   tokens?: CardTokens;
   /** The Node of the card: the list after "[[" does not offer it (none for a card being made). */
   self?: string;
+  /** The Node a card being made goes under. */
+  under?: string;
   /** The file the text is written to when it is not the open one (a card behind a door): its links are written for that file. */
   lands?: string;
+  /** The .md the card is in (its board, or a Node above it, shows it), or null: links and pictures are as seen from there. */
+  file?: string | null;
   /** The editor closed, saved or not, before [save] runs. */
   closed(): void;
 }
@@ -100,15 +106,15 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   };
   ensureNoteStyles(doc);
   const chips = pickChips(doc);
-  const own = fx.ownFile?.();
-  const links = edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
+  const own = fx.ownFile?.(), file = edit.lands ? null : edit.file ?? null, paste = fx.pastePictures;
+  const links = file !== null ? fx.links?.of?.(file) ?? fx.links : edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
-    linkButton: !!fx.above, changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links, pastePictures: fx.pastePictures,
+    linkButton: !!fx.above, changed: () => {}, openLink: (href, newTab) => fx.openLink(href, !!newTab, edit.self ?? edit.under, edit.self === undefined), ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),
     suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note
-  }, fx.pictures);
+  }, file !== null ? fx.pictures.of(file) : fx.pictures);
   const put = (): void => {
     const anchor = edit.anchor();
     if (!anchor || !anchor.offsetWidth) return;

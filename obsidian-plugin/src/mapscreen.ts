@@ -166,7 +166,7 @@ export class MapScreen {
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
   private pictures = new VaultPictures(this.vaultPlatform, () => this.shell.file()?.path ?? '');
   /** Plays a note's video or audio over its card (mapview/playerlayer.ts). */
-  private players = new PlayerLayer(this.contentEl, (t, id) => this.pictures.of(this.otherFiles.noteFiles.fileOf(id)).url(t));
+  private players = new PlayerLayer(this.contentEl, (t, id) => this.pictures.of(this.otherFiles.noteFiles.drawnFile(id)).url(t));
   /** The first frames of videos, on the space and in notes and titles (attach/draw.ts). */
   private readonly frames = new FrameReader<VaultPictures>(this.pictures,
     (target, pics) => { const path = pics.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
@@ -323,7 +323,7 @@ export class MapScreen {
     visited: (id) => this.places.visited(id),
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
     openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),
-    textFile: (id) => this.otherFiles.noteFiles.fileOf(id),
+    textFile: (id, note) => (note ? this.otherFiles.noteFiles.fileOf(id) : this.otherFiles.noteFiles.drawnFile(id)),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -623,7 +623,7 @@ export class MapScreen {
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
         this.otherFiles.noteFiles.noteCame(f.path);
-        if (this.boxes.some((b) => b.doc?.state === 'gone')) this.drawSoon(); // (it may be the file one of them shows, moved)
+        if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.
       const own = f?.path !== undefined && f.path === this.shell.file()?.path;
@@ -922,7 +922,7 @@ export class MapScreen {
       this.applyTransform();
       this.notePages.sync();
       this.bars.update();
-      this.otherFiles.noteFiles.missing(this.boxes.filter((b) => b.doc?.state === 'gone').map((b) => b.id));
+      this.otherFiles.noteFiles.missing();
     },
   });
   /** Where block [index] of the note drawn as [b] is, in map units (the box's width, the block's height); null when the note is not measured. */

@@ -5,6 +5,7 @@ import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
 import { docOf, wordsHere } from '../dockey';
+import { fileWith } from '../store/fold';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
@@ -100,9 +101,8 @@ export class PasteTool {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      // (Into a selected note box: for the file it shows, which can come, go or move while they are saved.)
-      const target = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? id : null;
-      const fileNow = (): string | null => (target === null ? null : docOf(findTopic(h.view.doc!.sheets[0].rootTopic, target))?.file ?? null);
+      // (Into a note box, or under a Node: for the .md their words are in, which can come, go or move while they are saved.)
+      const fileNow = (): string | null => (id === null ? null : fileWith(h.view.doc!.sheets[0].rootTopic, id));
       const from = fileNow();
       let lines = await h.pastePictures(pictureFiles(read.pictures), from ?? undefined);
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
@@ -141,7 +141,7 @@ export class PasteTool {
         h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own && !docOf(box) ? stripOwnFile(words, own) : words) ? id : null));
         return;
       }
-      h.view.change(() => paste(doc.sheets[0], [id], clip)[0] ?? null);
+      h.view.change(() => paste(doc.sheets[0], [id], h.view.clipboard.forNodes(clip, id))[0] ?? null);
       return;
     }
     const at = pastePoint(h);
@@ -149,7 +149,7 @@ export class PasteTool {
     // Like OneNote's (Ctrl) chip: the paste can be redone another way until the next action. A copy made in
     // Forma starts as "Keep as copied".
     if (first && external) this.showChip(first, text!, how, at, null);
-    else if (first) this.showChip(first, clipSourceText(clip), 'copy', at, clip);
+    else if (first) this.showChip(first, clipSourceText(h.view.clipboard.asWords(clip, null)), 'copy', at, clip);
   }
 
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */
@@ -160,7 +160,7 @@ export class PasteTool {
     try {
       h.view.change(() => {
         const sheet = h.view.doc!.sheets[0];
-        const made = pasteFloating(sheet, clip, at);
+        const made = pasteFloating(sheet, h.view.clipboard.forNodes(clip, null), at);
         // Several notes (paste as separate notes): one under the other.
         if (made.length > 1) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));

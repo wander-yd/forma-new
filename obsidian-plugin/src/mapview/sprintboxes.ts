@@ -52,6 +52,7 @@ import { sprintBelow, sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
 import { sprintReads } from '../sprint/reads';
 import { type Joined, joinDoors, joinNotes } from '../joined';
+import { fileWith } from '../store/fold';
 import type { DoorSheets } from '../doorsheets';
 import type { DoorWrites } from '../doorwrite';
 import { autoOn, pinOn, priorityOn, statusOn, tagOn, timesOn, whenOn } from '../cardedits';
@@ -812,6 +813,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, null), // a new subtask: no Node yet
       lands: this.behindDoor(id) ? this.through!.home.get(id) : undefined,
+      file: fileWith(this.host.doc!.sheets[0].rootTopic, id),
+      under: id,
       save: (text, picked) => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return;

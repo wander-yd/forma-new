@@ -64,7 +64,7 @@ export class ScreenMenus {
       this.s.render();
       const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
-      entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.fileOf(box.id)), this.s.where.id, this.s.daywheelBoxes.canView);
+      entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView);
     } else {
       this.s.host.selected = null;
       this.s.boundaries.select(null);
@@ -139,7 +139,7 @@ export class ScreenMenus {
     if (!editor || !root) return;
     const m: MenuItem[] = [];
     const picture = editor.pictureAt(index);
-    if (picture) m.push(...menuItems([copyPictureItem(picture, this.s.noteFiles.fileOf(id)), '-'], this.s.host.send));
+    if (picture) m.push(...menuItems([copyPictureItem(picture, this.s.noteFiles.drawnFile(id)), '-'], this.s.host.send));
     if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
       m.push(...menuItems([lineLinkItem(id, index), '-'], this.s.host.send));
     }
@@ -181,7 +181,7 @@ export class ScreenMenus {
   private firstPictureItem(t: RawTopic): MenuEntry | null {
     const box = this.s.boxes.find((b) => b.id === t.id);
     const target = box?.pictures?.[0]?.target ?? (box?.noteLines ? firstPicture(box.noteText ?? '') : null);
-    return target ? copyPictureItem(target, this.s.noteFiles.fileOf(t.id)) : null;
+    return target ? copyPictureItem(target, this.s.noteFiles.drawnFile(t.id)) : null;
   }
 
   /** The block of the note drawn as [b] at map height [y]: the last one that starts above it; null when the note is not measured. */
