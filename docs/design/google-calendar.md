@@ -114,7 +114,8 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 要老实说的：
 
 - Obsidian 没有写 `secretStorage` 有没有加密。同一台设备上的其他插件也读得到它。
-- 论坛上有人说手机上几个 vault [共用同一份](https://forum.obsidian.md/t/secretstorage-appears-to-be-shared-across-vaults-on-mobile-but-vault-scoped-on-desktop/117793.md)，还没有确定的回答。所以存的时候用 vault 自己的名字分开。
+- 论坛上有人说手机上几个 vault [共用同一份](https://forum.obsidian.md/t/secretstorage-appears-to-be-shared-across-vaults-on-mobile-but-vault-scoped-on-desktop/117793.md)，还没有确定的回答。所以每个 vault 在这台设备上先随机生成一个编号（记在 `app.saveLocalStorage`，按 vault 分开），存的时候用 `forma-cal-<编号>`。不能直接用 vault 的名字：这里的名字只收小写英文、数字和 `-`，`笔记` 或 `My Vault` 会出错；两个 vault 也可能同名。
+- Obsidian 1.11.4 以前没有 `secretStorage`，而 Forma 现在支持到 1.5.7。C4 先检查有没有；没有的话，设置里只写 `Google Calendar needs Obsidian 1.11.4 or newer`，其他功能照旧，不提高 Forma 的最低版本。
 
 ## 6. 怎么做
 
@@ -191,7 +192,7 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 | C1 | 电脑：Month 的 Calendar，只有任务，能拖 | 看得到 | Sonnet 5.6 high | 合并卡（`look` 多一个值） |
 | C2 | 手机和标签页的月历：点，和下面那一天的清单 | 看得到 | Sonnet 5.6 high | 自己合并 |
 | C3 | 读 iCal：重复、例外、时区、整天。先写测试 | 不 | Opus 5.6 high | 自己合并 |
-| C4 | 设置：加、关、移除日历；存秘密；什么时候读；离线。量 Google 多久更新 | 看得到，只在设置里 | Opus 5.6 high | 合并卡（第一次存秘密） |
+| C4 | 设置：加、关、移除日历；存秘密（旧版 Obsidian 只写一句说明）；什么时候读；离线。量 Google 多久更新 | 看得到，只在设置里 | Opus 5.6 high | 合并卡（第一次存秘密） |
 | C5 | 约会画进 Month、Week、Day，小窗口，电脑和手机 | 看得到 | Sonnet 5.6 high | 自己合并 |
 
 - **C4 发版后请你做一次**：贴一个日历，在 Google Calendar 加一个约会，看 Forma 多久才数到它。电脑和手机各一次。太慢的话，先停下来问你要不要改成登录，再做 C5。
