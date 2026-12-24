@@ -105,6 +105,20 @@ for (const [id, takes] of [['trip', true], ['inside', true], ['root', false], ['
   assert.equal(b.w, at(plain, 'inside').w + b.when!.w + WHEN_MARK.gap);
   assert.equal(at(timed, 'root').w, at(plain, 'root').w);
 }
+// A set width too narrow for the label: the box grows so the words keep a column beside it, and the label stays inside.
+{
+  const narrow = map();
+  findTopic(narrow, 'inside')!.customWidth = 60;
+  findTopic(narrow, 'late')!.customWidth = 60;
+  findTopic(narrow, 'late')!.notes = { plain: { content: 'a note' } };
+  const measure = (s: string, _d: number, cw?: number): { w: number; h: number; lines: string[] } => ({ w: cw ?? 20 + s.length * 8, h: 30, lines: [s] });
+  const note = (s: string): { w: number; h: number; lines: string[] } => ({ w: 100, h: 60, lines: s.split('\n') });
+  const boxes = layoutTree(narrow, withTimes(measure, timeMarks(narrow, '2027-03-01'), () => 80), note);
+  for (const id of ['inside', 'late']) {
+    const b = boxes.find((x) => x.id === id)!;
+    assert.ok(b.w >= 80 + WHEN_MARK.gap + 48, `${id}: ${b.w}`);
+  }
+}
 // Time labels off (the Display panel) hides no Node; it only counts as a choice on the button.
 {
   const off = { hideDone: false, filter: {}, hideTimes: true as const };

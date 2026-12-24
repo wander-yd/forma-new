@@ -52,6 +52,8 @@ export function drawWhenPicker(el: HTMLElement, o: WhenPickerOptions): void {
   let page = startPage(o.current, o.today);
   const pages = make(root, 'div', 'fn-when-page');
   const draw = (): void => {
+    // A step or an arrow redraws the page it was on: a keyboard keeps its place (the same arrow, else the path's last step).
+    const held = pages.contains(doc.activeElement) ? doc.activeElement!.getAttribute('aria-label') : undefined;
     pages.replaceChildren();
     const path = make(pages, 'div', 'fn-when-path');
     const step = (by: 1 | -1, text: string, label: string): void => {
@@ -87,6 +89,7 @@ export function drawWhenPicker(el: HTMLElement, o: WhenPickerOptions): void {
       if (when) choice(b, when);
       if (key === o.today) b.setAttribute('aria-current', 'date');
     }
+    if (held !== undefined) pages.querySelector<HTMLElement>(held ? `[aria-label="${held}"]` : '.fn-when-crumb[aria-current]')?.focus();
   };
   draw();
 

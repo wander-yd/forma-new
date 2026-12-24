@@ -150,19 +150,24 @@ export const WHEN_MARK = { h: 16, size: 11, padX: 6, gap: 6 };
 /** The room box [b]'s time label takes from the width of its words. */
 export const whenRoom = (b: Pick<Box, 'when'>): number => (b.when ? b.when.w + WHEN_MARK.gap : 0);
 
+/** The least width a set width leaves for the words beside a time label: a Node set narrower grows. */
+const TIMED_WORDS = 48;
+
 /**
  * [measure] with room for the time labels of [marks] (by Node id), as [withNumbers] does for numbers: the words of a
- * Node with a set width wrap that much earlier. [widthOf]: the pill's width for its words. A table title shows none.
+ * Node with a set width wrap that much earlier, but never into less than [TIMED_WORDS]: a Node set narrower than that
+ * grows, so its label stays inside. [widthOf]: the pill's width for its words. A table title shows none.
  */
 export function withTimes(measure: Measure, marks: ReadonlyMap<string, { text: string; late: boolean }>, widthOf: (text: string) => number): Measure {
   return (text, depth, customWidth, id, check, asNote) => {
     const mark = id === undefined ? undefined : marks.get(id);
     if (!mark) return measure(text, depth, customWidth, id, check, asNote);
     const w = widthOf(mark.text), room = w + WHEN_MARK.gap;
-    const m = measure(text, depth, customWidth === undefined ? undefined : Math.max(1, customWidth - room), id, check, asNote);
+    const words = customWidth === undefined ? undefined : Math.max(TIMED_WORDS, customWidth - room);
+    const m = measure(text, depth, words, id, check, asNote);
     if (m.tableTitle) return measure(text, depth, customWidth, id, check, asNote);
     // (A Node drawn as a note grows past its set width for a wider picture.)
-    const wide = m.rich?.asNote ? Math.max(customWidth ?? 0, m.w + room) : customWidth ?? m.w + room;
+    const wide = words === undefined ? m.w + room : m.rich?.asNote ? Math.max(customWidth!, m.w + room) : Math.max(customWidth!, words + room);
     return { ...m, w: wide, when: { text: mark.text, late: mark.late, w } };
   };
 }
@@ -304,7 +309,8 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t), asNote);
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
   // (A Node drawn as a note grows past its set width for a wider picture, so the mark needs its room past that.)
-  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw ?? m.w + reserve };
+  // (One with a time may have been measured wider than its set width, for the label: withTimes.)
+  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw === undefined ? m.w + reserve : m.when ? Math.max(cw, m.w + reserve) : cw };
   if (withNote) out.noteMark = true;
   if (isDoor) out.doorMark = true;
   return out;

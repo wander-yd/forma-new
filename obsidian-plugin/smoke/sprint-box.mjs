@@ -936,7 +936,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await box().locator('.fsb-display').click();
     await settle(page);
     same(await box().locator('.fk-choicename').allTextContents(), ['Lanes', 'On cards', 'Cards', 'Done subtasks'], 'Lanes first (Lane style only while rows are drawn), then the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
-    same(await box().locator('.fk-choice').nth(1).locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags'], 'the fields of a card');
+    same(await box().locator('.fk-choice').nth(1).locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags', 'Time'], 'the fields of a card');
     same(await saved(), { sprint: await saved().then((v) => v.sprint), style: 'top' }, 'opening the panel writes nothing');
     if (process.env.SMOKE_DISPLAY_SHOT) await box().screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
     // Priority off: the badge goes, the choice is in the file.

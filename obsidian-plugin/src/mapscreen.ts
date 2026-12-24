@@ -14,7 +14,7 @@ import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
 import { MAP_EXTENSIONS } from './forma';
 import { contentBounds } from './space/minimap';
-import { ViewHost } from './viewhost';
+import { type Command, ViewHost } from './viewhost';
 import { tabsOff } from './mapview/branchtabs';
 import { FarCanvas } from './space/farcanvas';
 import { FLOATING_ID } from './floating';
@@ -785,6 +785,11 @@ export class MapScreen {
     this.host.finishEditing?.(true);
   }
 
+  /** A command from outside the screen (the command palette), taken as a menu's is. */
+  send(command: Command): void {
+    this.host.send(command);
+  }
+
   /** The shell stops showing the file. */
   unload(): void {
     // Text still being typed is saved with the file, whichever editor holds it.
@@ -793,6 +798,7 @@ export class MapScreen {
     this.cancelReveal();
     this.players.close();
     this.notePages.leave();
+    this.filing.closeWhen();
     this.preview.destroy();
     this.kinds.viewer.close();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
