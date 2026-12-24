@@ -8,6 +8,7 @@ import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from '../note/keep';
 import { DOC_KEY, OPEN_KEY, docName, docOf, openOf } from '../dockey';
 import { docTopics, under } from './fold';
+import { forgetGone, keepAllSpans, settleSpans, spansOfNow } from '../spans';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
 const TEXT = [DOC_KEY, OPEN_KEY, KEEP_KEY, 'branch', 'summaries', 'boundaries'];
@@ -69,7 +70,13 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     kept.add(t.id);
   }
   if (kept.size === 0) return;
-  putMoved(back, now, had, texts, kept);
+  for (const s of back) { keepAllSpans(s.rootTopic); forgetGone(s.rootTopic); }
+  const stayed = putMoved(back, now, had, texts, kept);
+  back.forEach((s, i) => {
+    const live = now.find((n) => n.id === s.id) ?? now[i];
+    if (live) spansOfNow(s.rootTopic, live.rootTopic, (id) => texts.has(id) || kept.has(id), stayed);
+  });
+  for (const s of back) settleSpans(s.rootTopic);
   putLinks(back, now, cut);
 }
 
@@ -86,13 +93,14 @@ function putLinks(back: RawSheet[], now: RawSheet[], cut: ReadonlySet<unknown>):
   });
 }
 
-function putMoved(back: RawSheet[], now: RawSheet[], had: ReadonlyMap<string, RawTopic>, texts: ReadonlySet<string>, kept: ReadonlySet<string>): void {
+/** Returns the Nodes that stay where they are now, as neither the step nor the texts have them. */
+function putMoved(back: RawSheet[], now: RawSheet[], had: ReadonlyMap<string, RawTopic>, texts: ReadonlySet<string>, kept: ReadonlySet<string>): ReadonlySet<string> {
   // In the text as it is now, and in the map the step puts back too: the text keeps it.
   for (const s of back) if (!texts.has(s.rootTopic.id)) takeOut(s.rootTopic, texts, kept);
   // In the step's text (which is not put back) and in the map till now, so in neither: it stays where it was till now.
   const there = all(back), was = all(now);
   const missing = new Set([...had.keys()].filter((id) => !there.has(id) && was.has(id)));
-  if (missing.size === 0) return;
+  if (missing.size === 0) return missing;
   now.forEach((s, i) => {
     const root = (back.find((b) => b.id === s.id) ?? back[i])?.rootTopic;
     if (!root) return;
@@ -115,4 +123,5 @@ function putMoved(back: RawSheet[], now: RawSheet[], had: ReadonlyMap<string, Ra
     };
     walk(s.rootTopic);
   });
+  return missing;
 }

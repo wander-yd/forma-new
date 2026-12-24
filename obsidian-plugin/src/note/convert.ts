@@ -15,6 +15,7 @@ import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
+import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
 export const SPLIT_MAP_OFFSET = 160;
@@ -191,9 +192,11 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
     const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
     rest.forEach((r, i) => { r.position = { x: p.x, y: p.y + SPLIT_MAP_OFFSET * (i + 1) }; });
   }
+  keepSpans(at.parent);
   siblingsOf(at).splice(at.index + 1, 0, ...rest);
   // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
   const remembered = kept ? unfoldKept(sheet, t, kept, [t, ...rest]) : undefined;
+  joinSpans(at.parent, t.id, rest.map((r) => r.id)); // the note was in a frame: all of it still is
   // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).
   readBoxes([t, ...rest], remembered);
   markNumbered([t, ...rest]);
@@ -237,9 +240,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   if (kept && progress) kept.progress = progress;
   setNoteText(keep, text);
   delete keep[SRC_KEY];
-  // Summaries and boundaries span children that are gone now.
-  delete keep.summaries;
-  delete keep.boundaries;
+  dropSpans(keep, parts.length > 1); // round children that are gone now, or round one part of several (keep.ts has them)
   if (keep.children) {
     delete keep.children.attached;
     delete keep.children.summary;
@@ -251,6 +252,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   for (const p of parts) {
     if (p === keep) continue;
     const at = parentOf(root, p.id);
+    if (at?.list === 'attached') foldSpans(at.parent, gone, keep);
     if (at) at.parent.children![at.list] = siblingsOf(at).filter((x) => !gone.has(x.id));
   }
   if (kept) settleFolded(keep, kept);

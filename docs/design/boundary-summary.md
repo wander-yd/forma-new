@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-23）：用法已定；B1 做好了（框和 Summary 跟着对的 Node，还看不到），其余没有写。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -163,7 +163,26 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 
 **顺序：** B1 → B2 → B3，然后 B4 → B5 → B6。B4 不靠前三步，但你选了先框 Node。B2 和 B4 都改画图和拖动的代码，不要同时跑，也要等重构第 8 步（菜单表）和第 9 步（拆 `mapscreen.ts`）合并后再开工，免得同一处改两次。
 
+## 13. B1 做成什么样
+
+- `src/spans.ts` 管全部规则。每次编辑（画面里的 `ViewHost.apply`，和写到别的文件的 `MapStore.edit`）做完后都调用 `settleSpans(root, before)`，在同一个撤销步骤里。编辑自己知道得更清楚时先说一声：`keepSpans`（改之前）、`joinSpans`（在它旁边新建）、`movingSpans`（拖动的前后）。
+- `formaIds` 以外的情况：没有碰过的 Node 一直在框里；放进框中间的在框里；整段搬到别的 Node 下，框跟着走；一个不剩，框就去掉，Summary 写的字变成原处的一个普通 Node。
+- 从没编辑过的文件不会被改写；第一次编辑时才写上 `formaIds`。
+
 ## Deviations（小的不清楚，我选了保守的）
+
+- B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
+- B1：在看板或 Sprint 框里换位置时，如果分不清是相邻两个里的哪一个动了，就谁都不出框（可能多框进一个，不会漏掉一个）。
+- B1：几个相邻的 Node 合成一个 note，只框住其中被收进去的那几个的框，改成框住这个 note，名字不会丢；note 在别处或是浮着的，框就变成它自己的。
+- B1：note 里删掉了框住的几行，变回思维导图时框先记着，和这些行一起找回来；Summary 不会再概括回去，它写的字留着当一个 Node。`.md` 文件里的行可能只是暂时不在（在别的编辑器剪掉、还没贴回来），所以那里的 Summary 也一起等，它的字不会写进 `.md`（在 Forma 里删掉这些 Node 就跟平常一样：字变成一个 Node，也就是文件里的一行）。只剪掉框里的一部分再贴回来：框在中间的会回来，在最边上的算在框外。
+- B1：Summary 概括的 Node 全没了，它写的字变成的 Node 标成 Reference，不算任务，所以已经 Done 的不会变回 Backlog。
+- B1：拖到框的边上算在外面，等 B2 看得到指针和框时再细分。
+- B1：只框一个 Node 的框跟着这个 Node 走；它变成自由的 Node 时，框变成它自己的（`range: "master"`）。Node 自己身上的框，在它单独变成 note 时也留着；几个 Node 合成一个 note 时，框记在 note 里，变回来时回到原来的 Node。
+- B1：数字指不到任何 Node 的框原样留着，以后新加的 Node 不会被它框住。
+- B1：两台设备都往同一个框里加 Node，两边的都在；一边删了框就是删了，除非另一边改了它的名字。一边把框里的 Node 全拿走、另一边改了框的名字：框去掉，但留一份冲突副本，并在提示里说。
+- B1：把思维导图文件「Bring back into this map」时，中心 Node 上的框和 Summary 也一起回来（以前会丢）。「Move to its own file」遇到框还是不给做，留给 B6。
+- B1：旧版 Forma 不认识 `formaIds`，用旧版编辑后框可能又错位，所以两台设备都要更新。
+- B1：`parentOf` 认 `summary` 里的 Node 留给 B3，现在还点不到它们。
 
 - 快捷键先不给。XMind 用 Ctrl+B，但在 Forma 打字时它是粗体，单独的 B 是 Backlog。两个命令都可以在 Obsidian 的 Hotkeys 里自己设。
 - 不做样式面板（线的形状、粗细）。XMind 有很多，Forma 只给颜色。

@@ -11,6 +11,7 @@ import { plainTitle } from './note/words';
 import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
 import { type Joined, keepDoorStatus } from './joined';
+import { comparable } from './spans';
 import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
@@ -155,7 +156,8 @@ export class DoorWrites {
       return true;
     });
     if (!ok) return null; // the same as the file has already
-    const changes = diffNodes(reading(prev)[0].rootTopic, reading(store.snapshot())[0].rootTopic);
+    // (The first edit of a file from XMind gives all its frames ids: that is no part of this change.)
+    const changes = diffNodes(comparable(thaw(reading(prev)[0])).rootTopic, reading(store.snapshot())[0].rootTopic);
     await store.idle();
     if (store.saver.failures > failed) {
       // Not on disk: taken back here too, so the file and what the map shows agree.

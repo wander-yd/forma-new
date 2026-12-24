@@ -186,6 +186,7 @@
     "src/space/viewport.ts",
     "src/space/whenmark.ts",
     "src/space/where.ts",
+    "src/spans.ts",
     "src/sprint/box.ts",
     "src/sprint/cards.ts",
     "src/sprint/doorgone.ts",
