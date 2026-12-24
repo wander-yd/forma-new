@@ -25,8 +25,12 @@ import { SPRINTS_KEY } from './sprint/model';
 export interface DoorWriteDeps {
   /** The one document of each map file (store/registry.ts MapStores), shared with the tabs that show it. */
   stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
-  /** The master map's own view: its part of a change is one of its undo steps (viewhost.ts change). */
-  host: { readonly doc: XmindDoc | null; readonly revision: number; readonly selected: string | null; change(edit: () => string | null, editAfter?: boolean, keepSelection?: boolean): boolean };
+  /**
+   * The master map's own view: its part of a change is one of its undo steps (viewhost.ts change). null where no view shows
+   * the master map (the Daywheel tab, mapview/daywheeltab.ts): it is then written as any other file, through its one
+   * document, and Undo on the notice takes it back. End Sprint needs a view.
+   */
+  host: { readonly doc: XmindDoc | null; readonly revision: number; readonly selected: string | null; change(edit: () => string | null, editAfter?: boolean, keepSelection?: boolean): boolean } | null;
   notice(message: string): void;
   /** A notice with an Undo button that runs [undo]. */
   undoNotice(message: string, undo: () => void): void;
@@ -91,7 +95,7 @@ export class DoorWrites {
    */
   undoKey(): boolean {
     const l = this.last;
-    if (!l || l.keyed || l.revision !== this.d.host.revision) return false;
+    if (!l || l.keyed || !this.d.host || l.revision !== this.d.host.revision) return false;
     l.keyed = true;
     this.tell(l);
     return true;
@@ -120,10 +124,10 @@ export class DoorWrites {
     const others: Other[] = [];
     try {
       if (!(await this.lookAt(split.files, master, others))) return false;
-      const own = split.files.get(master);
       const h = this.d.host;
-      if (own && (!h.doc || !canApply(h.doc.sheets[0].rootTopic, own))) { this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.'); return false; }
-      if (own) h.change(() => (applySteps(h.doc!.sheets[0].rootTopic, own) ? h.selected ?? '' : null), false, true);
+      const own = h ? split.files.get(master) : undefined;
+      if (h && own && (!h.doc || !canApply(h.doc.sheets[0].rootTopic, own))) { this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.'); return false; }
+      if (h && own) h.change(() => (applySteps(h.doc!.sheets[0].rootTopic, own) ? h.selected ?? '' : null), false, true);
       const written: Written[] = [];
       for (const o of others) {
         const w = await this.inFile(o.path, o.store, o.steps);
@@ -131,7 +135,7 @@ export class DoorWrites {
       }
       if (written.length === 0) return !!own;
       // ([what] may be told by [edit]: it is asked for after it ran.)
-      this.last = { message: `${typeof what === 'function' ? what() : what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
+      this.last = { message: `${typeof what === 'function' ? what() : what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host?.revision ?? 0, keyed: false };
       this.tell(this.last);
       return true;
     } finally {
@@ -176,7 +180,7 @@ export class DoorWrites {
    */
   private async lookAt(files: ReadonlyMap<string, Step[]>, master: string, others: Other[]): Promise<boolean> {
     for (const [path, steps] of files) {
-      if (path === master) continue;
+      if (path === master && this.d.host) continue;
       const name = fileLabel(path);
       let store: MapStore;
       try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was changed.`); return false; }
@@ -213,6 +217,7 @@ export class DoorWrites {
   private async endNow(j: Joined, files: ReadonlyMap<string, Step[]>, list: string, sprints: unknown[], name: string): Promise<boolean> {
     const master = j.files[0];
     const h = this.d.host;
+    if (!h) return false;
     const own = files.get(master);
     const others: Other[] = [];
     const written: Written[] = [];

@@ -11,6 +11,7 @@
 // has its menu, and the keys are the map's. The day keeps what it had: its presses and keys are its own.
 //
 // The levels are columns or a wheel with a list (B3w): each box keeps its own look in the file.
+// A phone has the levels as one list (B4): nothing is carried there, and a finger held on a card picks its time.
 //
 // A card carried to another column gets the time of it (B3), and so does a Node of the map let go on one (dropAt, dropIn).
 import type { Box, BranchPanels } from '../layout';
@@ -88,8 +89,8 @@ const partOf = (t: EventTarget | null): Element | null => ((t as Node | null)?.i
 interface Shown {
   el: HTMLElement;
   app: DaywheelScreen;
-  /** The time levels around it; none on a phone (B4). */
-  levels: LevelScreen | null;
+  /** The time levels around it. */
+  levels: LevelScreen;
   /** How far its lists were scrolled when last on the page (a box out of sight is taken off it). */
   tops: Map<Element, { top: number; left: number }>;
   stop(): void;
@@ -137,11 +138,11 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
       // (Only over the columns: beside them, the list of Add cards is not their edge.)
       scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
-      started: () => { for (const { levels } of this.shown.values()) levels?.hold(true); },
+      started: () => { for (const { levels } of this.shown.values()) levels.hold(true); },
       ended: () => {
         this.dragged = true;
         this.endDrop();
-        for (const { levels } of this.shown.values()) levels?.hold(false);
+        for (const { levels } of this.shown.values()) levels.hold(false);
         this.fx.redraw();
       },
     });
@@ -206,19 +207,19 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
         list.scrollLeft = was.left;
       }
       if (input?.isConnected) input.focus({ preventScroll: true });
-      shown.levels?.settle();
+      shown.levels.settle();
     }
   }
 
   /** The cards follow the map: made again here when what they show changed, before the page does. */
   willDraw(ids: readonly string[]): void {
-    for (const id of ids) this.shown.get(id)?.levels?.refresh();
+    for (const id of ids) this.shown.get(id)?.levels.refresh();
   }
 
   drawing(selected: readonly string[]): void {
     this.endDrop(); // (a board's card may have been carried over a box, and let go of with Escape)
     for (const id of this.picked) if (!selected.includes(id)) this.picked.delete(id);
-    for (const { levels } of this.shown.values()) levels?.mark(selected);
+    for (const { levels } of this.shown.values()) levels.mark(selected);
   }
 
   drawsInside(id: string): boolean {
@@ -247,9 +248,9 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const root = part('fdw-view', el);
     root.tabIndex = -1; // (takes the focus from the map or a text box when the wheel is pressed)
     const on = this.listen(id, el, root);
-    const levels = this.fx.desktop ? this.makeLevels(id, doc, root, () => app) : null;
+    const levels = this.makeLevels(id, doc, root, () => app);
     const app = this.fx.make!(root, {
-      ...(levels ? { levels: { head: levels.head, tasks: levels.tasks, page: levels.page, shown: (day, corrupt) => levels.shown(day, corrupt) } } : {}),
+      levels: { head: levels.head, tasks: levels.tasks, page: levels.page, shown: (day, corrupt) => levels.shown(day, corrupt) },
       active: () => this.inUse === id && this.visible() && !root.classList.contains('is-level'),
       onShow: (f) => {
         const front = this.fx.onFront(f);
@@ -265,7 +266,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const shown: Shown = { el, app, levels, tops: new Map(), stop: on };
     this.shown.set(id, shown);
     void app.open();
-    levels?.start();
+    levels.start();
     return shown;
   }
 
@@ -273,6 +274,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   private makeLevels(id: string, doc: Document, root: HTMLElement, app: () => DaywheelScreen): LevelScreen {
     root.classList.add('has-levels');
     return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id), {
+      list: !this.fx.desktop,
       read: () => this.fx.read(),
       day: (day) => {
         const typed = doc.activeElement;
@@ -325,6 +327,12 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.picked = new Set(this.host.selectedIds);
     this.fx.redraw();
     if (many || !el || !levels) return;
+    // A phone carries no card (it plans with When): a finger held on one opens its time.
+    if (!this.fx.desktop) {
+      this.stopHold?.();
+      this.stopHold = e.pointerType === 'touch' ? holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pick(node); this.host.send({ do: 'when-pick' }); }) : null;
+      return;
+    }
     // (Drawn again, when the press ended a title being typed on the map.)
     const lift = (): void => {
       const card = el.isConnected ? el : levels.card(node);
@@ -354,6 +362,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   /** Nodes [ids] over a box: the times a drop there gives them, its column marked; null where they cannot go. (On a phone the box takes none.) */
   dropAt(ids: string[], x: number, y: number): TimeDrop | null | undefined {
     this.endDrop();
+    if (!this.fx.desktop) return undefined;
     const at = this.at(x, y), levels = this.levelsAt(at);
     if (!at || !levels) return undefined;
     const times = levels.dropAt(ids, at);
@@ -361,7 +370,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   }
 
   endDrop(): void {
-    for (const { levels } of this.shown.values()) levels?.endDrop();
+    for (const { levels } of this.shown.values()) levels.endDrop();
   }
 
   dropIn(_ids: string[], to: TimeDrop): void { this.fx.setTimes(to.times); }
@@ -469,7 +478,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.shown.delete(id);
     this.lost.delete(id);
     if (this.inUse === id) this.inUse = null;
-    s.levels?.close();
+    s.levels.close();
     s.app.close();
     s.stop();
     s.el.remove();

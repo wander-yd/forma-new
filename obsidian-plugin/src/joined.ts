@@ -20,6 +20,7 @@ import { isPage } from './page';
 import { isCentre } from './centre';
 import { isNoteBox } from './note/model';
 import { floatingInOrder } from './floating';
+import { fileLabel } from './door';
 import { keptOf } from './note/keep';
 import { isViewFrame } from './viewkey';
 
@@ -278,4 +279,18 @@ export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string,
   const holds = (t: RawTopic, ids: ReadonlySet<string>): boolean => [...attached(t), ...detachedOf(t)].some((c) => ids.has(c.id) || holds(c, ids));
   walk(master.sheet.rootTopic, true);
   return { hung: out, unread };
+}
+
+/**
+ * What a box (and the Daywheel tab) says about the files behind the doors of the master map (docs/design/master-behind-doors.md §4.2, §7): a file
+ * that cannot be read is not silently left out, one still being read is told, and a Node that lives in two files is shown once.
+ */
+export function joinNotes(j: Joined): string[] {
+  const names = (state: 'lost' | 'unread'): string => [...new Set(j.doors.filter((d) => d.state === state).map((d) => fileLabel(d.file)))].join(', ');
+  const out: string[] = [];
+  const lost = names('lost'), unread = names('unread');
+  if (lost) out.push(`${lost} cannot be read: the cards in it are not shown.`);
+  if (unread) out.push(`Reading ${unread}…`);
+  if (j.dupes.length > 0) out.push(`${j.dupes.length === 1 ? 'A Node is' : j.dupes.length + ' Nodes are'} in two files: each is shown once.`);
+  return out;
 }

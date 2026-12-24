@@ -3,7 +3,8 @@
 // resizing and deleting the box, the minute that passes, and the phone (pan, tap, scroll, type). And the time levels around
 // it (B2, desktop): from the year to the day and back, their cards, the Sprint of the week, and that no file changes; and
 // planning in them (B3): cards dragged to another time, Nodes carried in, Add cards, and what was not done in time. And
-// the wheel, their second look (B3w).
+// the wheel, their second look (B3w). And a phone (B4): the levels as one list, in a box and on the Daywheel tab, and
+// the tab on a desktop.
 import { isWebkit } from './engine.mjs';
 
 export async function daywheelBoxChecks({ part, open, same, ok }) {
@@ -24,7 +25,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
         // The middle of an hour of the inner ring (0-11, the 24-hour face with AM inside), on the page.
         hour: (h, ring = 0.345) => page.locator('.fdw .pl-holder svg').first().evaluate((svg, [hh, rr]) => {
           const r = svg.getBoundingClientRect(), a = ((hh + 0.5) / 12) * 2 * Math.PI;
-          const R = (r.width / 2) * rr * 1.2;
+          const R = (Math.min(r.width, r.height) / 2) * rr * 1.2;
           return { x: r.left + r.width / 2 + Math.sin(a) * R, y: r.top + r.height / 2 - Math.cos(a) * R };
         }, [h, ring]),
       });
@@ -796,6 +797,98 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await any.locator('.ft-card').count(), 30, '"+ 10 more" shows the rest');
   });
 
+  /** A finger held on the middle of [at] long enough to lift. */
+  const holdOn = async (page, at) => {
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: at.x + at.width / 2, y: at.y + at.height / 2, id: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await page.waitForTimeout(450);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await settle(page);
+  };
+  const big = async (loc, what) => {
+    const r = await loc.boundingBox();
+    ok(r.width >= 43.5 && r.height >= 43.5, `${what} is big enough for a finger (${r.width} x ${r.height})`);
+  };
+  /** The parts of a phone's list: each name with its cards, or "-" when it is folded. */
+  const listed = (page, where) => page.locator(`${where} .fpl-col`).evaluateAll((cols) => cols.map((c) => `${c.querySelector('.fpl-colname').textContent}: ${c.querySelector('.fpl-cards') ? [...c.querySelectorAll('.fs-title')].map((t) => t.textContent).join(', ') : c.querySelector('.fpl-fold') ? '- ' + c.querySelector('.fpl-fold').textContent : ''}`));
+
+  await scenario('tab levels: a phone\'s list', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => map.openLevelsTab(true));
+    await settle(page);
+    const tab = '.smoke-levels-tab', card = (id) => page.locator(`${tab} .ft-card[data-tcard=${id}]`);
+    same([await path(page), await page.locator(`${tab} .fpl-tasks .fs-title`).allTextContents()], ['2027 › Q3 Jul – Sep › August › W2 › Mon 9', ['Interviews', 'Ethics form', 'Renew passport']], 'the tab opens on today, its tasks over the hours');
+    await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap();
+    await settle(page);
+    same(await listed(page, tab), ['Any time in Q3: Thesis chapter 2', 'July5 weeks: ', 'August4 weeks: Literature review, Interviews, Renew passport, Ethics form', 'September5 weeks: '], 'a quarter is one list, the month of today open');
+    same([await page.locator(`${tab} .fpl-looks button`).allTextContents(), await page.locator(`${tab} .fpl-add`).count()], [['List', 'Wheel'], 0], 'a list or a wheel; nothing is added by carrying');
+    await big(card('lit').locator('.fs-subtick'), 'a tick');
+    await big(page.locator(`${tab} .fpl-step`).first(), 'a step of the path');
+    await big(page.locator(`${tab} .fpl-fold`).first(), 'the count that folds');
+    // Folded and opened.
+    await page.locator(`${tab} .fpl-col[data-col="2027-08"] .fpl-fold`).tap();
+    await settle(page);
+    same((await listed(page, tab))[2], 'August4 weeks: - 4', 'the count folds its part');
+    await page.locator(`${tab} .fpl-col[data-col="2027-08"] .fpl-fold`).tap();
+    await settle(page);
+    // A tick: written in the Master map, which the map shows too; Undo on the notice takes it back.
+    const text = await m(() => map.mapText());
+    await card('lit').locator('.fs-subtick').tap();
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([await card('lit').getAttribute('data-status'), (await m(() => map.taskInFile('Map.forma', 'lit'))).status], ['done', 'done'], 'a tick is written in the Master map');
+    await m(() => map.levelsTabUndo());
+    await settle(page);
+    same([await card('lit').getAttribute('data-status'), await m(() => map.mapText()) === text], ['backlog', true], 'Undo on the notice takes it back');
+    // A finger held on a card: When, in a sheet.
+    await holdOn(page, await card('lit').locator('.fs-title').boundingBox());
+    same(await page.locator('.fn-whensheet .fn-pshead').textContent(), 'When · Literature review', 'a finger held on a card opens its time');
+    await page.locator('.fn-whensheet [data-when=today]').tap();
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([(await m(() => map.taskInFile('Map.forma', 'lit'))) !== null, await card('lit').locator('.ft-when').textContent(), await page.locator('.fn-whensheet').count()], [true, 'Mon 9', 0], 'the time picked there is written, and the sheet goes');
+    // The wheel, kept on this device.
+    await page.locator(`${tab} .fpl-looks button`, { hasText: 'Wheel' }).tap();
+    await settle(page);
+    same([await page.locator(`${tab} .fpw`).isVisible(), await page.locator(`${tab} .fpl-fold`).count()], [true, 0], 'the wheel, with its whole list under it');
+    await page.locator(`${tab} .fpl-looks button`, { hasText: 'List' }).tap();
+    // Back to the day by the list's own names.
+    await page.locator(`${tab} .fpl-today`).tap();
+    await settle(page);
+    same(await path(page), '2027 › Q3 Jul – Sep', 'Today stays on the level');
+  }, true);
+
+  await scenario('tab levels: a desktop, a file behind a door', async ({ page, m }) => {
+    const RA = 'Areas/RA.forma';
+    await plan(page, m);
+    await m(([p]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }]);
+      map.editFile(p, 'drj', { formaDate: { start: '2027-08-09' } });
+      map.makeDoor('b', p, `root-${p}`);
+    }, [RA]);
+    await settle(page);
+    await m(() => map.openLevelsTab(false));
+    await settle(page); await settle(page);
+    const tab = '.smoke-levels-tab', card = page.locator(`${tab} .ft-card[data-tcard=drj]`);
+    same(await card.locator('.fs-path').textContent(), 'RA', 'a task in the file behind a door is on the tab');
+    const text = await m(() => map.mapText());
+    await card.locator('.fs-subtick').click();
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([(await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, await card.getAttribute('data-status'), await m(() => map.mapText()) === text], ['done', 'done', true], 'its tick is written in that file, not in the Master map');
+    const at = await card.locator('.fs-title').boundingBox();
+    await page.mouse.click(at.x + 10, at.y + 6, { button: 'right' });
+    await settle(page);
+    same((await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title), ['Backlog', 'WIP', 'Done', 'When…', 'Open in map'], 'its menu');
+    await m(() => map.pick(['Open in map']));
+    same(await m(() => map.levelsTabAsked()), [`open ${RA} drj`], 'Open in map goes to its own file');
+    // Up to the week: columns, no carrying.
+    await page.locator(`${tab} .fpl-step`, { hasText: 'W2' }).click();
+    await settle(page);
+    same([await page.locator(`${tab} .fpl-looks button`).allTextContents(), await page.locator(`${tab} .fpl-add`).count(), (await columns(page))['Mon9*']], [['Columns', 'Wheel'], 1, ['Interviews', 'Ethics form', 'Dr J ✓']], 'a desktop has the columns');
+  });
+
   await scenario('pan, tap, scroll and type', async ({ page, m, box, row, days, hour, file }) => {
     // Obsidian's keyboard events, as on a real phone (Capacitor), fired by hand.
     await m(() => {
@@ -859,9 +952,26 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     ok((await days()).includes('Late'), 'the keyboard closed (Back): what was typed is saved');
     await page.setViewportSize({ width: 411, height: 917 });
     await settle(page);
-    for (const [name, sel] of [['a tool', '.pl-tool-colour'], ['the next day', '.pl-bar > .clickable-icon >> nth=-1']]) {
-      const r = await box().locator(sel).boundingBox();
-      ok(r.width >= 43.5 && r.height >= 43.5, `${name} is big enough for a finger (${r.width} x ${r.height})`);
+    for (const [name, sel] of [['a tool', '.pl-tool-colour'], ['the next day', '.fpl-arrow >> nth=-1'], ['a step of the path', '.fpl-step >> nth=-1'], ['⋯', '.pl-view-btn']]) {
+      await big(box().locator(sel), name);
     }
+  }, true);
+
+  await scenario('levels: a phone\'s list in the box', async ({ page, m, box }) => {
+    await plan(page, m);
+    await m(() => { const id = map.addDaywheel(0, 200); map.resizeDaywheel(id, 380, 640); map.look(-15, 130, 1); });
+    await settle(page);
+    if (isWebkit) return; // (no box there)
+    await page.locator('.fpl-step', { hasText: 'W2' }).tap();
+    await settle(page);
+    same((await listed(page, '.fdw')).slice(0, 3), ['Any day in W2: Renew passport', 'Mon9: Interviews, Ethics form', 'Tue10: - 1'], 'a week is one list, today open');
+    const card = box().locator('.ft-card[data-tcard=ethics]');
+    await card.locator('.fs-subtick').tap();
+    await settle(page);
+    same(await card.getAttribute('data-status'), 'done', 'its tick');
+    const view = await m(() => map.viewport()), file = await m(() => map.mapText());
+    await holdOn(page, await card.locator('.fs-title').boundingBox());
+    same(await page.locator('.fn-whensheet .fn-pshead').textContent(), 'When · Ethics form', 'a finger held on a card opens its time, and carries nothing');
+    same([await m(() => map.viewport()), await m(() => map.mapText())], [view, file], 'the map and the file as before');
   }, true);
 }

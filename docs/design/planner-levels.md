@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）、B3w（Columns / Wheel 切换）、G1（一个分支变成 Gantt）和 G2（在 Gantt 上拖横条改时间）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）、B3w（Columns / Wheel 切换）、B4（手机清单，标签页也有五层）、G1（一个分支变成 Gantt）和 G2（在 Gantt 上拖横条改时间）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -216,6 +216,14 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 **和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box, step B3w”。
 
+### B4 做了什么，后面的步骤怎么用
+
+- **手机（框和标签页同一个画面）：** 每一层是一条清单（`LevelHooks.list`）：“Any time in …” 在前，当前那一段打开，其他折起，段右边的数字点一下开合。勾选框和按钮 44 px。长按卡片 → When 从底下拉出来。不拖卡片，没有 + Add cards。
+- **标签页也有五层：`daywheeltab.ts`**（`DaywheelTabLevels`）：和框用同一个 `LevelScreen`，读主图和门后面的文件（`joinDoors`），打勾和 When 写回任务所在的文件，提示上有 Undo。看哪一层、哪种样子记在这台设备上。标签页的根元素带 `.pl-tab`，它的样式不要碰到框。
+- **B5：** 天那一层的任务清单在标签页里是 `.fpl-tasks`，小时是 `.pl-list`；标签页上拖任务到小时要自己接（现在标签页不拖卡片）。
+
+**和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box, step B4”。
+
 ### G1 做了什么，后面的步骤怎么用
 
 - **看哪个分支、画在哪里，从第一天就分开**：`src/gantt/open.ts` 的 `openGantts` 给出“画在哪个 Node 的位置（frame）→ 看哪个 Node（source）”。原地的 Gantt 两个是同一个 Node。Add view V4 只要在这里多给几对，再说框有多大。
@@ -244,7 +252,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | **B2** ✓ | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
 | **B3** ✓ | 拖卡片换时间，Add cards，“没做完”那一行 | 能安排 | Opus 5.6 high | 自己合并 |
 | **B3w** ✓ | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |
-| **B4** | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 自己合并 |
+| **B4** ✓ | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 合并卡（标签页会写主图文件） |
 | **B5** | 任务拖到小时，打勾时问一次 | 任务进 Daywheel | Sonnet 5.6 high | 合并卡（每天的文件） |
 | **G1** ✓ | Turn into Gantt，只看，手机也能看 | 看到横条 | Opus 5.6 high | 合并卡（新字段） |
 | **G2** ✓ | 拖横条改时间，空行拖出一条 | 能改 | Opus 5.6 high | 自己合并 |
