@@ -12,6 +12,7 @@ import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { setReference } from '../board/model';
 import { comparable, dropTakenAway, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -129,9 +130,11 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   if (!s) return false;
   if (!b) return true;
   const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields, s.kids.attached ?? []));
-  // (The Node of a summary with nothing left to sum up stands among the children: spans.ts did that, no person.)
+  // (The Node of a summary with nothing left to sum up stands among the children, as Reference: spans.ts did that, no person.)
   const stood = b.list === 'summary' && s.list === 'attached' && b.parent === s.parent;
-  return canon(fields(b)) !== canon(fields(s)) || (placeOf(b) !== placeOf(s) && !stood);
+  const was: Flat = stood ? { ...b, fields: { ...b.fields } } : b;
+  if (stood) setReference(was.fields as unknown as RawTopic, true);
+  return canon(fields(was)) !== canon(fields(s)) || (placeOf(b) !== placeOf(s) && !stood);
 }
 
 /** Every Node under [id] in [tree], [id] included. */

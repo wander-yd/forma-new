@@ -13,6 +13,8 @@ import { addChild, addSibling, deleteTopics, floatTopics, moveTopic, moveTopics 
 import { copyTopics, cut, paste } from './paste';
 import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { capture } from './capture';
+import { reorderLane } from './board/objectcards';
+import { isReference, rolledStatus, setStatus, statusOf } from './board/model';
 import { restoreKept } from './note/keep';
 import { diffNodes, applySteps, undoSteps } from './doorpatch';
 import { turnBack, turnIntoPage } from './centre';
@@ -238,6 +240,43 @@ for (const [to, want] of [['x', ['x F: b c d', 'x S: c d']], ['p', START]] as co
   const s = open();
   s.host.change(() => { for (const id of ['b', 'c', 'd']) moveTopic(s.root(), id, to, 99); return to; });
   assert.deepEqual(s.at(), want);
+}
+
+// A lane, or a card among the Nodes of the map, goes one place up or down: nobody else leaves its frame.
+for (const after of [false, true]) {
+  const p = node('p', node('a'), node('b'), node('c'), node('d'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', clone(p)) });
+  s.host.change(() => reorderLane(s.root(), 'p', after ? 'a' : 'c', 'b', after));
+  assert.deepEqual(s.at(), [after ? 'p F: b a' : 'p F: a c b']);
+  const cards = open({ id: 'sheet', rootTopic: node('root', clone(p)) });
+  // (As a board puts its cards in a new order: the list is written again, nobody says which one moved.)
+  cards.host.change(() => { const c = findTopic(cards.root(), 'p')!.children!; c.attached = ['a', 'c', 'b', 'd'].map((id) => attached(findTopic(cards.root(), 'p')!).find((t) => t.id === id)!); return 'p'; });
+  assert.deepEqual(cards.at(), ['p F: a c b']);
+}
+
+// Neighbours folded into one note, a frame and a summary round only one that folds in: they are round the note.
+{
+  const p = node('p', node('a'), node('b', node('b1')), node('c', node('c1')), node('d'));
+  p.boundaries = [{ id: 'f', range: '(2,2)', title: 'F' }];
+  p.summaries = [{ id: 'g', range: '(2,2)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'S' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', p) });
+  s.host.change(() => turnIntoNote(s.sheet(), ['b', 'c'])[0] ?? null);
+  assert.deepEqual(s.at(), ['p F: b', 'p S: b']);
+}
+
+// A finished Node whose tasks are deleted stays finished: the words of a summary of them are no task.
+{
+  const p = node('p', node('a'), node('b'));
+  p.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'S' }];
+  for (const t of attached(p)) setStatus(t, 'done', '2026-12-23');
+  const s = open({ id: 'sheet', rootTopic: node('root', p) });
+  assert.equal(rolledStatus(findTopic(s.root(), 'p')!), 'done');
+  s.host.change(() => deleteTopics(s.root(), ['a', 'b']));
+  assert.ok(isReference(findTopic(s.root(), 's')!));
+  assert.equal(statusOf(findTopic(s.root(), 'p')!), 'done');
 }
 
 // A Node folded inside a note, with a frame of its own and one round its lines, whose lines are deleted: both wait for it.

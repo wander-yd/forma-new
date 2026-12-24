@@ -14,7 +14,7 @@ import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
-import { dropSpans, joinSpans, keepSpans } from '../spans';
+import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
 export const SPLIT_MAP_OFFSET = 160;
@@ -248,6 +248,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   delete keep.branch;
   if (keep[NUMBERS_KEY] === true) delete keep[NUMBERS_KEY]; // the note's lines carry the numbers; "off" is remembered
   const gone = new Set(parts.filter((p) => p !== keep).map((p) => p.id));
+  if (place && place.list === 'attached') foldSpans(place.parent, gone, keep.id);
   for (const p of parts) {
     if (p === keep) continue;
     const at = parentOf(root, p.id);

@@ -12,7 +12,7 @@
 // changes a parent's children, joinSpans() after; movingSpans() round a drag. Nothing is drawn here. A pure calculation.
 
 import { type RawTopic, attached } from './xmind';
-import { align } from './core/align';
+import { setReference } from './board/model';
 
 type Json = Record<string, unknown>;
 type Kind = 'boundaries' | 'summaries';
@@ -221,7 +221,7 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.lengt
  * there is none to compare with: Nodes just read from a text, two maps just merged). The Nodes a span was round are
  * still what it is round: one that went elsewhere is out of it, one put between them is in it. When all of them went
  * under another Node side by side, the span goes with them. When none is left, a frame goes; the words of a summary
- * become a plain Node where it was. A span the edit said more about (joinSpans, movingSpans, a merge) is as it says.
+ * become a plain Node where it was (marked Reference: it is no task). A span the edit said more about (joinSpans, movingSpans, a merge) is as it says.
  * [only]: just the spans on these Nodes. Returns the frames that went, with the Node each was on.
  */
 export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly RawTopic[]): { t: RawTopic; entry: Json }[] {
@@ -278,14 +278,29 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
   return lost.length > 0 ? rehome(root, lost, round) : [];
 }
 
-/** Which children were moved among each other: those of both lists that are out of the order most of them kept. */
+/** For each number of [p], how long the longest rising row is that ends with it. */
+function risingTo(p: readonly number[]): number[] {
+  const ends: number[] = [];
+  return p.map((x) => {
+    let lo = 0, hi = ends.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (ends[mid] < x) lo = mid + 1; else hi = mid; }
+    ends[lo] = x;
+    return lo + 1;
+  });
+}
+
+/**
+ * Which children were surely moved among each other: those of both lists that are in none of the longest orders the two
+ * have in common. Of two neighbours that changed places nobody can say which one was moved: then neither was, and no
+ * Node leaves its frame by a guess.
+ */
 function movedAmong(was: readonly string[], now: readonly string[]): Set<string> {
   const there = new Set(now), had = new Set(was);
   const a = was.filter((id) => there.has(id)), b = now.filter((id) => had.has(id));
   if (a.every((id, i) => id === b[i])) return new Set();
-  const moved = new Set(a);
-  for (const [i] of align(a, b).pairs) moved.delete(a[i]);
-  return moved;
+  const at = new Map(b.map((id, i) => [id, i])), p = a.map((id) => at.get(id)!);
+  const to = risingTo(p), from = risingTo(p.map((x) => -x).reverse()).reverse(), most = to.reduce((x, y) => Math.max(x, y), 0);
+  return new Set(a.filter((_, i) => to[i] + from[i] - 1 < most));
 }
 
 /** Finds a place for each of [lost]; returns the frames that have none any more. */
@@ -338,6 +353,7 @@ function takeSummary(t: RawTopic, topic: RawTopic): void {
 /** The Node [topic] of a summary of [t] that sums up nothing any more becomes a plain child, where the Nodes [ids] were ([first]: the number of the first). */
 function standAlone(t: RawTopic, topic: RawTopic, ids: readonly string[], was: readonly string[] | null, first: number, round: Map<Json, string[]>): void {
   takeSummary(t, topic);
+  setReference(topic, true); // a summary is no task, and is none now: a finished Node whose tasks went stays finished
   const kids = kidIds(t);
   let at = Math.min(first, kids.length);
   if (was) {
@@ -405,6 +421,12 @@ export function putSpansBack(t: RawTopic, kind: Kind, kept: unknown): void {
   const own = Array.isArray(t[kind]) ? (t[kind] as Json[]) : [];
   const have = new Set(own.flatMap((e) => (isObject(e) && typeof e.id === 'string' ? [e.id] : [])));
   put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && have.has(e.id as string)))]);
+}
+
+/** Children [gone] of [t] are about to fold into child [into]: a span that was only round some of them is round that one. */
+export function foldSpans(t: RawTopic, gone: ReadonlySet<string>, into: string): void {
+  keepSpans(t);
+  each(t, (e) => { const ids = overChildren(e) ? idsOf(e) : null; return ids?.length && ids.every((id) => gone.has(id)) ? { ...e, [IDS_KEY]: [into] } : e; });
 }
 
 /** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */

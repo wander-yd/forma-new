@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { type RawTopic, attached, findTopic } from './xmind';
 import { ViewHost } from './viewhost';
-import { addChild, addSibling, deleteTopics, floatTopics, moveTopics } from './edit';
+import { addChild, addSibling, deleteTopics, floatTopics, moveTopic, moveTopics } from './edit';
 import { mergeMaps } from './store/merge';
 import { topLevel } from './selection';
 import { IDS_KEY, copySpans, dropSpans, joinSpans, keepSpans, mergeSpans, settleSpans, spansOf, spansToKeep } from './spans';
@@ -127,17 +127,28 @@ function spansIn(root: RawTopic): Map<string, { at: string; ids: string[] }> {
   return out;
 }
 
+/** The last edit did not say which of two neighbours it moved: one more may be in a frame then, but none that nobody moved is out of it. */
+let untold = false;
+
 /** One random edit of the map under [root]; the Nodes it moves, adds beside or takes away. */
 function randomEdit(root: RawTopic): Set<string> {
+  untold = false;
   const kids = every(root).filter((t) => t.id !== 'root' && !every(root).some((x) => ((x.children?.summary as RawTopic[] | undefined) ?? []).some((s) => findTopic(s, t.id))));
   if (kids.length === 0) return new Set();
   const some = topLevel(root, Array.from({ length: 1 + rnd(3) }, () => kids[rnd(kids.length)].id));
   const one = some[0];
-  switch (rnd(6)) {
+  switch (rnd(8)) {
     case 0: addSibling(root, one, rnd(2) === 0); return new Set();
     case 1: addChild(root, one); return new Set();
     case 2: deleteTopics(root, some); return new Set(some);
     case 3: floatTopics(root, [one], [{ x: 0, y: 0 }]); return new Set([one]);
+    case 4: case 5: {
+      // One after another, as a board does with several cards.
+      const to = kids[rnd(kids.length)].id, slot = rnd(6);
+      untold = true;
+      for (const id of some) moveTopic(root, id, to, slot);
+      return new Set(some);
+    }
     default: {
       const to = kids[rnd(kids.length)].id;
       moveTopics(root, some, to, rnd(6));
@@ -170,7 +181,7 @@ for (let run = 0; run < 150; run++) {
       }
       for (const x of n?.ids ?? []) {
         const words = (findTopic(before, w.at)!.children!.summary as RawTopic[] | undefined)?.some((s) => s.id === x);
-        assert.ok(w.ids.includes(x) || touched.has(x) || !had.has(x) || words, `${say}: ${x} was not in ${id} and nobody put it there`);
+        assert.ok(untold || w.ids.includes(x) || touched.has(x) || !had.has(x) || words, `${say}: ${x} was not in ${id} and nobody put it there`);
       }
     }
     for (const id of now.keys()) assert.ok(was.has(id), `${say}: no span appears`);
