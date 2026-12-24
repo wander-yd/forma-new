@@ -16,6 +16,7 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { isFreeFrame, savedArea, sizeOf } from './frame';
 import { SIDE_KEY } from './sides';
 import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
@@ -81,6 +82,13 @@ export function* walk(t: RawTopic): Generator<RawTopic> {
     const list = c[key];
     if (Array.isArray(list)) for (const k of list as RawTopic[]) yield* walk(k);
   }
+}
+
+/** [clip] for its words only: a free frame is no text, what is in it is. A copy of nothing but frames is their names. */
+export function clipWords(clip: Clip): Clip {
+  const topics = clip.topics.filter((t) => !isFreeFrame(t));
+  if (topics.length === clip.topics.length) return clip;
+  return { ...clip, topics: topics.length > 0 ? topics : clip.topics.map((t) => ({ ...t, title: t.title || 'Boundary' })) };
 }
 
 /** The selected topics to copy, in document order, without those inside another selected topic. */
@@ -190,7 +198,7 @@ function addRelationships(sheet: RawSheet, rels: Json[]): void {
 
 /** The summaries of [clip] with what they are about, as pasted ([topics], in the order of the clip's). */
 function sumsIn(clip: Clip, topics: readonly RawTopic[]): { topic: RawTopic; about: string[] }[] {
-  const now = new Map(clip.topics.map((t, i) => [t.id, topics[i]]));
+  const now = new Map(clip.topics.filter((t) => topics.length === clip.topics.length || !isFreeFrame(t)).map((t, i) => [t.id, topics[i]]));
   return (clip.sums ?? []).map((s) => ({ topic: now.get(s.id)!, about: s.about.map((id) => now.get(id)!.id) }));
 }
 
@@ -201,7 +209,9 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
   for (const id of ids) {
     const target = findTopic(root, id);
     if (!target) continue;
-    const fresh = materialize(clip, sheet);
+    // (A free frame stands on the space only: into a branch goes what was in it.)
+    const fresh = materialize({ ...clip, topics: clip.topics.filter((t) => !isFreeFrame(t)) }, sheet);
+    clip.keepIds = false;
     if (fresh.topics.length === 0) continue;
     markPictures(clip, fresh.topics, false);
     target.children ??= {};
@@ -217,6 +227,8 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
 
 /** How far below the original a duplicated floating topic goes. */
 export const DUPLICATE_FLOATING_OFFSET = 80;
+/** How far below a free frame its copy goes. */
+const PAST_FRAME = 24;
 
 /**
  * Paste with nothing selected (Xmind): the copies become floating topics at
@@ -225,6 +237,9 @@ export const DUPLICATE_FLOATING_OFFSET = 80;
  */
 export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y: number }): string[] {
   const root = sheet.rootTopic;
+  // A free frame comes first, the largest one: its corner lands on [point], and what was in it keeps its place in it.
+  const frames = clip.topics.filter(isFreeFrame).sort((a, b) => sizeOf(b) - sizeOf(a));
+  if (frames.length > 0) clip.topics = [...frames, ...clip.topics.filter((t) => !frames.includes(t))];
   const fresh = materialize(clip, sheet);
   markPictures(clip, fresh.topics, true);
   for (const s of sumsIn(clip, fresh.topics)) setReference(s.topic, true); // (free Nodes have no summary: its words stay, as no task)
@@ -267,7 +282,11 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
   const root = sheet.rootTopic;
   const out: string[] = [];
   // The root is never duplicated, and must not hide the topics under it.
-  for (const t of topLevelSelection(root, ids.filter((id) => id !== root.id))) {
+  const all = topLevelSelection(root, ids.filter((id) => id !== root.id));
+  // With a free frame everything goes down together, past the lowest frame, so the copies are not in the frame they came from.
+  const frames = all.filter(isFreeFrame).map((t) => savedArea(t));
+  const down = frames.length > 0 ? Math.ceil(Math.max(...frames.map((a) => a.y + a.h)) - Math.min(...frames.map((a) => a.y))) + PAST_FRAME : DUPLICATE_FLOATING_OFFSET;
+  for (const t of all) {
     const at = parentOf(root, t.id);
     if (!at) continue; // the root (or a topic we cannot place) is not duplicated
     const fresh = materialize(copyTopics(sheet, [t.id]));
@@ -276,7 +295,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
       // Xmind puts it just under the original's branch).
       // Below where it is seen ([drawn]: a page may draw its tree lower), or the copy could land right on top of it.
       const p = drawn?.(t) ?? (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
-      for (const c of fresh.topics) c.position = { x: p.x, y: p.y + DUPLICATE_FLOATING_OFFSET };
+      for (const c of fresh.topics) c.position = { x: p.x, y: p.y + down };
     }
     // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
     else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
@@ -302,7 +321,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
  * branch as an indented outline; several topics are told apart by a gap of two blank lines.
  */
 export function clipSourceText(clip: Clip): string {
-  return clip.topics
+  return clipWords(clip).topics
     .map((t) => (clipNote(clip, t) || (madeFromNote(t) && attached(t).length === 0) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
     .join('\n\n\n');
 }
@@ -506,8 +525,9 @@ export class TopicClipboard {
    */
   put(clip: Clip, keepPictures = false): string {
     this.clip = clip;
-    this.raw = clipToText(clip);
-    this.text = keepPictures ? this.raw : clipToPlain(clip);
+    const words = clipWords(clip);
+    this.raw = clipToText(words);
+    this.text = keepPictures ? this.raw : clipToPlain(words);
     return this.text;
   }
 
@@ -538,7 +558,8 @@ export {
 /** "Copy as outline": the selected branches as numbered text for OneNote or a Markdown note. */
 export function outlineText(sheet: RawSheet, ids: string[]): string {
   const root = sheet.rootTopic;
-  const topics = topLevelSelection(root, ids).map((t) => {
+  const picked = topLevelSelection(root, ids);
+  const topics = clipWords({ topics: picked, relationships: [] }).topics.map((t) => {
     const copy = clone(t);
     wordsOnly(copy, isNoteAt(root, t.id) || (madeFromNote(t) && attached(t).length === 0));
     return copy;

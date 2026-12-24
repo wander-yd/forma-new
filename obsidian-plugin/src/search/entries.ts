@@ -10,6 +10,7 @@ import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
 import { isPage } from '../page';
 import { isViewFrame } from '../viewkey';
+import { isFreeFrame } from '../framekey';
 import { boundariesOf, inReading } from '../spans';
 
 /** One note box or node the search can take you to; a boundary with a name is one too, and leads to its first node. */
@@ -72,7 +73,7 @@ export function entriesAt(root: RawTopic): EntryAt[] {
     const title = bare ? tags.map((x) => `#${x}`).join(' ') : name;
     const ref = underRef || isReference(t);
     if (note || title !== '' || text !== '') {
-      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref ? null : rolledStatus(t), depth, bare });
+      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref || isFreeFrame(t) ? null : rolledStatus(t), depth, bare });
     }
     for (const b of names.get(t.id) ?? []) out.push({ id: t.id, kind: 'node', title: b, trail, text: '', tags: [], priority: 0, status: null, depth, bare: false });
     const next = name === '' || (t === root && isPage(root)) ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail, nor does a page's title (the file's name)

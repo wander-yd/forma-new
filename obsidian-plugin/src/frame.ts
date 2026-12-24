@@ -1,0 +1,150 @@
+// The free frame (docs/design/boundary-summary.md, B4): a Boundary with a size of its own, round note boxes, pictures,
+// boards and whole trees. What is inside it is never written down: a thing is in a frame when it looks to be in it, so any
+// edit, sync or older Forma that moves a thing leaves nothing behind that is wrong. Only calculates: where frames are,
+// what is in which, and how a frame grows when what is in it does. On the map: space/freeframes.ts.
+
+import type { Area, Pt } from './treeframes';
+import { type RawTopic, detachedOf } from './xmind';
+import { FRAME_KEY, isFreeFrame } from './framekey';
+import { floatingFallback, positionOf } from './floating';
+
+export { FRAME_KEY, isFreeFrame } from './framekey';
+
+/** Px: [pad] between a new frame's line and what it is round, [top] above it (the name's line is there), the least size, and the size of one that says none. */
+export const FREE = { pad: 16, top: 30, leastW: 80, leastH: 60, w: 240, h: 160 };
+
+const tenth = (v: number): number => Math.round(v * 10) / 10;
+const right = (a: Area): number => a.x + a.w;
+const bottom = (a: Area): number => a.y + a.h;
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+export const sameArea = (a: Area, b: Area): boolean => near(a.x, b.x) && near(a.y, b.y) && near(right(a), right(b)) && near(bottom(a), bottom(b));
+
+/** How large free frame [t] is, for telling the outer ones. */
+export const sizeOf = (t: RawTopic): number => { const a = savedArea(t); return a.w * a.h; };
+
+/** The free frames of the file. */
+export const freeFrames = (root: RawTopic): RawTopic[] => detachedOf(root).filter(isFreeFrame);
+
+/** Where frame [t] is, as saved; [index]: its place among the floating Nodes (for one saved without a position). */
+export function savedArea(t: RawTopic, index = 0): Area {
+  const v = t[FRAME_KEY] as { width?: unknown; height?: unknown }, at = positionOf(t) ?? floatingFallback(index);
+  const size = (n: unknown, least: number, none: number): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.max(least, n) : none);
+  return { x: at.x, y: at.y, w: size(v.width, FREE.leastW, FREE.w), h: size(v.height, FREE.leastH, FREE.h) };
+}
+
+/** Writes where frame [t] is; its other fields (a colour, what a later Forma adds) stay. */
+export function saveArea(t: RawTopic, at: Area): void {
+  t.position = { x: tenth(at.x), y: tenth(at.y) };
+  t[FRAME_KEY] = { ...(t[FRAME_KEY] as object), width: tenth(at.w), height: tenth(at.h) };
+}
+
+/** A new frame with no name. It goes at the end of the floating Nodes, so none of them changes its colour. */
+export function addFrame(root: RawTopic, id: string, at: Area): void {
+  const t: RawTopic = { id, title: '', [FRAME_KEY]: {} };
+  saveArea(t, at);
+  root.children ??= {};
+  root.children.detached = [...detachedOf(root), t];
+}
+
+/** The rectangle of a new frame round [areas]; null for none. */
+export function frameRound(areas: readonly Area[]): Area | null {
+  if (areas.length === 0) return null;
+  const x = Math.min(...areas.map((a) => a.x)) - FREE.pad, y = Math.min(...areas.map((a) => a.y)) - FREE.top;
+  const w = Math.max(...areas.map(right)) + FREE.pad - x, h = Math.max(...areas.map(bottom)) + FREE.pad - y;
+  return { x, y, w: Math.max(FREE.leastW, w), h: Math.max(FREE.leastH, h) };
+}
+
+/** Is [a] in frame [f]: is half of it, or more? (Not all of it: a font of another device makes a note a little larger.) */
+export function holds(f: Area, a: Area): boolean {
+  const w = Math.min(right(f), right(a)) - Math.max(f.x, a.x), h = Math.min(bottom(f), bottom(a)) - Math.max(f.y, a.y);
+  return w > 0 && h > 0 && w * h * 2 >= a.w * a.h;
+}
+
+/** Is all of [a] in [f]? */
+export const encloses = (f: Area, a: Area): boolean => a.x >= f.x && a.y >= f.y && right(a) <= right(f) && bottom(a) <= bottom(f);
+
+/** [f] made larger where one of [inside] sticks out of it, with room past it; the other sides stay. */
+export function grown(f: Area, inside: readonly Area[]): Area {
+  let { x, y } = f, r = right(f), b = bottom(f);
+  for (const a of inside) {
+    if (a.x < f.x) x = Math.min(x, a.x - FREE.pad);
+    if (a.y < f.y) y = Math.min(y, a.y - FREE.top);
+    if (right(a) > right(f)) r = Math.max(r, right(a) + FREE.pad);
+    if (bottom(a) > bottom(f)) b = Math.max(b, bottom(a) + FREE.pad);
+  }
+  return { x, y, w: r - x, h: b - y };
+}
+
+/** Something that can be in a frame: its own box, and how far it reaches with everything under it. */
+export interface Thing { id: string; own: Area; at: Area }
+
+/** The frames as they were laid out: where each was saved, and what was in which. */
+export interface FramesWere {
+  at: ReadonlyMap<string, Area>;
+  things: ReadonlyMap<string, Thing & { home: string }>;
+}
+
+/** The frames laid out: where each is drawn, and the frame each thing (another frame too) is in. */
+export interface FramesNow extends FramesWere {
+  drawn: ReadonlyMap<string, Area>;
+  /** Those drawn larger than saved because of something that changed since [were] was laid out: to be saved with that change. */
+  changed: ReadonlySet<string>;
+}
+
+/** Was the thing not moved between [a] and [b], only made larger or smaller (a note from its corner, a Node from its middle)? */
+const unmoved = (a: Area, b: Area): boolean => (near(a.x, b.x) && near(a.y, b.y)) || (near(a.x + a.w / 2, b.x + b.w / 2) && near(a.y + a.h / 2, b.y + b.h / 2));
+
+/**
+ * Lays out [frames] (where they are saved) with [things] on the space. A thing is in the smallest frame that holds half of
+ * it; a frame can be in a larger one. What was in a frame stays in it however large it grows, while neither is moved
+ * ([were]: the layout before; null: there is none, nothing is known to have changed). A frame reaches round what is in it.
+ */
+export function layFrames(frames: readonly { id: string; at: Area }[], things: readonly Thing[], were: FramesWere | null): FramesNow {
+  const drawn = new Map<string, Area>(), changed = new Set<string>(), kept = new Map<string, Thing & { home: string }>();
+  // The smallest first, so what is in a frame is known before the frame is put in a larger one. Of two as large, the later one is inside.
+  const order = frames.map((f, i) => ({ ...f, i })).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h || b.i - a.i);
+  const inside = new Map<string, Thing[]>(order.map((f) => [f.id, []]));
+  const stays = (t: Thing, f: { id: string; at: Area }): boolean => {
+    const was = were?.things.get(t.id), saved = were?.at.get(f.id);
+    return !!was && was.home === f.id && !!saved && sameArea(saved, f.at) && unmoved(was.own, t.own);
+  };
+  const settle = (t: Thing, among: typeof order): void => {
+    const f = among.find((x) => holds(x.at, t.at) || stays(t, x));
+    if (!f) return;
+    inside.get(f.id)!.push(t);
+    kept.set(t.id, { ...t, home: f.id });
+  };
+  for (const t of things) settle(t, order);
+  order.forEach((f, n) => {
+    const mine = inside.get(f.id)!, at = grown(f.at, mine.map((t) => t.at));
+    drawn.set(f.id, at);
+    if (were && !sameArea(at, f.at)) {
+      const saved = were.at.get(f.id);
+      const news = (t: Thing): boolean => { const was = were.things.get(t.id); return !was || was.home !== f.id || !sameArea(was.at, t.at); };
+      if (!saved || !sameArea(saved, f.at) || mine.some((t) => !encloses(f.at, t.at) && news(t))) changed.add(f.id);
+    }
+    settle({ id: f.id, own: f.at, at }, order.slice(n + 1));
+  });
+  return { at: new Map(frames.map((f) => [f.id, f.at])), things: kept, drawn, changed };
+}
+
+/** Everything in frames [ids], in the frames in them too; not [ids] themselves. */
+export function contentsOf(now: FramesWere, ids: Iterable<string>): Set<string> {
+  const from = new Set(ids), out = new Set<string>();
+  for (const id of now.things.keys()) {
+    for (let at = now.things.get(id)?.home; at !== undefined; at = now.things.get(at)?.home) if (from.has(at)) { if (!from.has(id)) out.add(id); break; }
+  }
+  return out;
+}
+
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+
+export const CORNERS: readonly Corner[] = ['nw', 'ne', 'sw', 'se'];
+
+export const cornerAt = (a: Area, c: Corner): Pt => ({ x: c[1] === 'w' ? a.x : right(a), y: c[0] === 'n' ? a.y : bottom(a) });
+
+/** [a] with its corner [c] pulled to [p]; the opposite corner stays, and it keeps the least size. */
+export function pulledCorner(a: Area, c: Corner, p: Pt): Area {
+  const w = Math.max(FREE.leastW, c[1] === 'w' ? right(a) - p.x : p.x - a.x), h = Math.max(FREE.leastH, c[0] === 'n' ? bottom(a) - p.y : p.y - a.y);
+  return { x: c[1] === 'w' ? right(a) - w : a.x, y: c[0] === 'n' ? bottom(a) - h : a.y, w, h };
+}

@@ -44,6 +44,7 @@ import { Editing } from './space/editing';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
+import { FreeFrames } from './space/freeframes';
 import { Boundaries } from './space/boundaries';
 import { TitlePictures } from './space/titlepictures';
 import { LinkFiles } from './vault/linkfiles';
@@ -111,7 +112,7 @@ export class MapScreen {
     size: () => this.mapSpace(),
     apply: () => this.applyTransform(),
     edge: () => this.pageEdge(),
-    content: () => contentBounds(this.boxes),
+    content: () => contentBounds([...this.boxes, ...this.freeFrames.areas()]),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
   /**
@@ -119,7 +120,7 @@ export class MapScreen {
    * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
    */
   private pageEdge(): Edge | null {
-    return pageEdge(this.boxes, this.mapSpace(), this.bars.topCover);
+    return pageEdge(this.boxes, this.mapSpace(), this.bars.topCover, undefined, this.freeFrames.areas());
   }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
@@ -197,6 +198,7 @@ export class MapScreen {
     get nodeDrag() { return screen.nodeDrag; },
     get widthDrag() { return screen.widthDrag; },
     get boundaries() { return screen.boundaries; },
+    get freeFrames() { return screen.freeFrames; },
     get editing() { return screen.editing; },
     get links() { return screen.links; },
     get objects() { return screen.kinds.registry; },
@@ -277,9 +279,12 @@ export class MapScreen {
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     drawnPlace: (t) => this.pageTurn.drawnPlaces()(t),
+    settled: () => this.freeFrames.settle(),
+    withContents: (ids) => this.freeFrames.withContents(ids),
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
       if (this.kinds.registry.edit(id)) return;
+      if (this.freeFrames.is(id)) { this.boundaries.select(id); this.boundaries.rename(); return; }
       const box = this.boxes.find((b) => b.id === id);
       if (!box) return;
       if (this.shell.platform.isPhone && box.noteLines) this.notePages.open(id); // a phone reads a note on its page first
@@ -300,6 +305,7 @@ export class MapScreen {
     filePath: () => this.shell.file()?.path ?? '',
     root: () => this.host.doc?.sheets[0].rootTopic ?? null,
     boxes: () => this.boxes,
+    frameAt: (id) => this.freeFrames.area(id),
     world: () => this.world,
     // The part of the view a followed link brings its note into: not what the note page covers.
     viewSize: () => ({ w: this.mapSpace().w, h: Math.max(1, this.contentEl.clientHeight - (this.notePages.page.size === 'half' ? this.notePages.page.cover : 0)) }),
@@ -380,9 +386,19 @@ export class MapScreen {
     timers: window,
   });
 
+  /** The free frames: where they are, what is in them (space/freeframes.ts). */
+  readonly freeFrames: FreeFrames = new FreeFrames({
+    host: this.host,
+    boxes: () => this.boxes,
+    everything: (root) => this.drawing.everything(root),
+    widthOf: (name) => this.measuring.boundaryName(name),
+    leaveOut: (ids) => this.kinds.registry.leaveOut(ids),
+  });
+
   /** The boundaries round Nodes: the selected one, made, named, their ends pulled (space/boundaries.ts). */
   readonly boundaries = new Boundaries({
     host: this.host,
+    free: this.freeFrames,
     viewport: this.viewport,
     container: this.contentEl,
     world: () => this.world,
@@ -420,6 +436,8 @@ export class MapScreen {
     unpin: (id) => this.pins.drop(id),
     keepCorner: (sheet, id, corner) => this.kinds.keepCorner(sheet, id, corner),
     boundaries: this.boundaries,
+    freeFrames: this.freeFrames,
+    reach: () => this.drawing.frames.reach,
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;
@@ -475,6 +493,7 @@ export class MapScreen {
     lift: this.nodeDrag,
     width: this.widthDrag,
     boundaries: this.boundaries,
+    framesIn: (area) => this.freeFrames.within(area),
   });
 
   /** The window that shows a Node's note when the mouse rests on it (screen/notewindow.ts). */
@@ -705,7 +724,7 @@ export class MapScreen {
       r = { x: inside.x - v.x, y: inside.y - v.y, w: inside.width, h: inside.height };
     }
     if (!r) {
-      const b = this.boxes.find((x) => x.id === this.host.selected);
+      const b = this.boxes.find((x) => x.id === this.host.selected) ?? (this.host.selected ? this.freeFrames.area(this.host.selected) : null);
       if (b) r = this.viewport.rectToScreen(b);
     }
     if (!r) return null;
@@ -905,6 +924,7 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     objects: this.kinds.registry,
     boundaries: this.boundaries,
+    freeFrames: this.freeFrames,
     pinned: () => this.widthDrag.pinned,
     titlePictures: this.titlePictures,
     lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },

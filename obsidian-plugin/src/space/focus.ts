@@ -5,6 +5,7 @@
 import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
 import { isPage } from '../page';
 import { FLOATING_ID } from '../floating';
+import { isFreeFrame } from '../framekey';
 import { aboutOf } from '../spans';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
@@ -26,11 +27,11 @@ export function floatChain(root: RawTopic, id: string): RawTopic[] | null {
   return null;
 }
 
-/** Can Node [id] be looked at alone: anything on a branch or in a floating tree except the central Node itself; or all the floating objects together, when there are any. */
+/** Can Node [id] be looked at alone: anything on a branch or in a floating tree except the central Node itself; or all the floating objects together, when there are any. Not a free frame: it is a line round things. */
 export function canFocus(root: RawTopic, id: string): boolean {
   // A page has no Floating look: everything on it is floating (docs/design/page-space.md section 3, row 11).
   if (id === FLOATING_ID) return !isPage(root) && detachedOf(root).length > 0;
-  return id !== root.id && (chainTo(root, id) !== null || floatChain(root, id) !== null);
+  return id !== root.id && (chainTo(root, id) !== null || floatChain(root, id)?.every((t) => !isFreeFrame(t)) === true);
 }
 
 /**

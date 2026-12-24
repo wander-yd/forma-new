@@ -1,0 +1,294 @@
+// Free frames worked by hand (src/space/freeframes.ts, docs/design/boundary-summary.md, B4) with the real gestures, the real
+// Node drag and the real undo, over a stand-in page: made round things on the space, carried with what is in them, corners
+// pulled, things dragged in and out, growing with a note in one undo step, copied, taken away. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { type Box, layoutTree } from '../layout';
+import { entersMultiSelect } from '../selection';
+import { boundariesOf } from '../spans';
+import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } from '../treeframes';
+import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
+import { FRAME_KEY, savedArea } from '../frame';
+import { copyTopics, paste, pasteFloating } from '../paste';
+import { ViewHost } from '../viewhost';
+import { Boundaries } from './boundaries';
+import { FreeFrames } from './freeframes';
+import { Gestures, type GesturesSurface } from './gestures';
+import { NodeDrag } from './nodedrag';
+import { Viewport } from './viewport';
+
+const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}) });
+/** A note box whose middle is saved at [x], [y]; it is 100 wide and 20 for each line. */
+const note = (id: string, x: number, y: number): RawTopic => ({ id, title: 'x', formaNote: true, position: { x, y }, width: 100 });
+
+function make(mobile = false) {
+  const doc: XmindDoc = { entries: {}, sheets: [{ id: 'sheet', rootTopic: { ...node('root', node('a', node('a1'), node('a2'))), structureClass: 'org.xmind.ui.logic.right' } as RawTopic }] };
+  doc.sheets[0].rootTopic.children!.detached = [note('n1', 100, 300), note('n2', 300, 300), { ...node('t', node('t1'), node('t2')), position: { x: 100, y: 500 } }, note('far', 700, 300)];
+  const plain = (text: string) => ({ w: 100, h: 20 * text.split('\n').length, lines: text.split('\n') });
+  const el = (): unknown => ({ classList: { add() {} }, style: {}, dataset: {}, appendChild() {}, insertBefore() {}, setAttribute() {}, remove() {}, append() {}, firstChild: null, querySelector: () => null });
+  const page = { createElementNS: el };
+  Object.assign(globalThis, { document: page, activeDocument: page });
+  const world = { appendChild() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], ownerDocument: page } as unknown as SVGGElement;
+  const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
+  viewport.jumpTo({ tx: 100, ty: 100, scale: 1 });
+  let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, focus: string | null = null, hidden: string[] = [], drawn = 0;
+  const without = (t: RawTopic): RawTopic => ({ ...t, children: { ...t.children, attached: (t.children?.attached ?? []).filter((x) => !hidden.includes(x.id)).map(without), ...(t.children?.detached ? { detached: detachedOf(t).filter((x) => !hidden.includes(x.id)).map(without) } : {}) } });
+  const lay = (root: RawTopic): Box[] => layoutTree(root, () => ({ w: 60, h: 20, lines: ['x'] }), plain, undefined, undefined, frameSpecs(root, (s) => s.length * 7, null, null));
+  const draw = (): void => {
+    drawn++;
+    const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
+    boxes = lay(without(root));
+    const tree = framesIn(specs, boxes, true);
+    laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
+    const ids = new Set(boxes.map((b) => b.id));
+    host.selectedIds = host.selectedIds.filter((id) => ids.has(id) || free.is(id));
+    if (mobile && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true; // (as the map's draw does)
+    bounds.chosen();
+  };
+  const host: ViewHost = new ViewHost({
+    cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
+    settled: () => free.settle(), withContents: (ids) => free.withContents(ids),
+  });
+  const free = new FreeFrames({
+    host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
+    everything: (root) => { const all = lay(root); return { boxes: all, reach: framesIn(frameSpecs(root, () => 0, null, null), all, true).reach }; },
+  });
+  let cursor = '';
+  const bounds = new Boundaries({
+    host, free, viewport, container: {} as HTMLElement, world: () => world, boxes: () => boxes, laid: () => laid, colourOf: () => null, lookedAt: () => focus,
+    render: () => draw(), updateChrome: () => {}, cursor: (c) => { cursor = c; }, revealSoon: () => {}, notice: () => {},
+  });
+  const named: string[] = [];
+  bounds.rename = () => { if (bounds.selected) named.push(bounds.selected.key); }; // (the text box needs a page)
+  const lift = new NodeDrag({
+    host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }), render: () => draw(), updateChrome: () => {}, boundaries: bounds, freeFrames: free, reach: () => laid.reach,
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
+  });
+  let holds: (() => void)[] = [];
+  const fresh: Pt[] = [];
+  const gestures = new Gestures({
+    host, viewport, lift, boundaries: bounds, framesIn: (a: Area) => free.within(a), mobile: () => mobile, now: () => 0, boxes: () => boxes,
+    timers: { setTimeout: (f: () => void) => { holds.push(f); return holds.length; }, clearTimeout: () => { holds = []; }, requestAnimationFrame: () => 0, cancelAnimationFrame: () => {} },
+    viewRect: () => ({ left: 0, top: 0, width: 1000, height: 800 }), viewHeight: () => 800, capture: () => {}, cursor: (c: string) => { cursor = c; },
+    render: () => draw(), updateChrome: () => {}, revealSoon: () => {}, menuBusy: () => false, showMenu: () => {}, toggleFold: () => {}, openLink: () => {}, play: () => {},
+    targets: { typing: () => false, textBox: () => false, inObject: () => false, link: () => null, play: () => null },
+    notePage: { isOpen: false, id: null }, openNotePage: () => {},
+    editing: { preview: null, start: () => {}, newNoteAt: (p: Pt) => { fresh.push(p); } },
+    selectBox: () => ({ show: () => {}, hide: () => {} }),
+    width: { active: false, edgeAt: () => null, start: () => {}, move: () => {}, end: () => {} },
+  } as unknown as GesturesSurface);
+  host.open(doc);
+  draw();
+  const type = mobile ? 'touch' : 'mouse';
+  let t = 0;
+  const event = (p: Pt, o: { ctrl?: boolean } = {}): PointerEvent => ({ pointerId: 1, pointerType: type, button: 0, clientX: p.x, clientY: p.y, ctrlKey: !!o.ctrl, metaKey: false, shiftKey: false, timeStamp: t, target: null, preventDefault() {}, stopPropagation() {} }) as unknown as PointerEvent;
+  const root = (): RawTopic => host.doc!.sheets[0].rootTopic;
+  const text = (): string => JSON.stringify(root());
+  return {
+    host, bounds, free, viewport, fresh, named, root, text,
+    cursor: () => cursor, draws: () => drawn,
+    hide: (...ids: string[]) => { hidden = ids; draw(); },
+    draw,
+    floating: () => detachedOf(root()).map((x) => x.id),
+    make(...ids: string[]): string { host.selectedIds = ids; draw(); bounds.make(); return host.selected!; },
+    /** What is in frame [id], by name. */
+    inside: (id: string) => [...new Set(free.withContents([id]))].filter((x) => x !== id).sort().join(' '),
+    saved: (id: string) => savedArea(findTopic(root(), id)!),
+    pos: (id: string) => ({ ...(findTopic(root(), id)!.position as Pt) }),
+    /** Where frame [id] is in the view: its corners, and a point on its top line right of the name. */
+    on: (id: string) => { const a = free.area(id)!, p = viewport.toScreen(a); return { ...p, r: p.x + a.w, b: p.y + a.h, line: { x: p.x + a.w - 40, y: p.y } }; },
+    corner: (id: string, c: string): Pt => viewport.toScreen(handlesOf(laid.frames.find((f) => f.key === id)!, boxes).find((h) => h.corner === c)!),
+    box: (id: string) => { const b = boxes.find((x) => x.id === id)!, at = viewport.toScreen(b); return { ...at, r: at.x + b.w, b: at.y + b.h, w: b.w, h: b.h, cx: at.x + b.w / 2, cy: at.y + b.h / 2, c: { x: at.x + b.w / 2, y: at.y + b.h / 2 } }; },
+    tap(p: Pt, ctrl = false): void { t += 1000; gestures.down(event(p, { ctrl })); gestures.up(event(p, { ctrl })); },
+    twice(p: Pt): void { t += 1000; for (let i = 0; i < 2; i++) { gestures.down(event(p)); gestures.up(event(p)); t += 100; } },
+    slide(from: Pt, to: Pt, drop = true): void {
+      t += 1000;
+      gestures.down(event(from));
+      gestures.move(event({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 })); gestures.move(event(to));
+      if (drop) gestures.up(event(to));
+    },
+    /** Note [id] carried by its grip until its grip is at [to]. */
+    grip(id: string, to: Pt): void { host.selected = id; draw(); const b = this.box(id); this.slide({ x: b.cx, y: b.y - 4 }, to); },
+    /** A finger held on [from], then slid to [to]. */
+    lift(from: Pt, to: Pt): void { t += 1000; gestures.down(event(from)); for (const f of holds.splice(0)) f(); gestures.move(event({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 })); gestures.move(event(to)); gestures.up(event(to)); },
+    escape: () => gestures.escape(),
+  };
+}
+
+// Made round what is selected, a tree with its branches among them: selected, its name typed, one undo step each way. Made again: the same one.
+{
+  const v = make(), was = v.text();
+  const f = v.make('n1', 'n2', 't');
+  assert.deepEqual([v.host.selectedIds, v.named, v.bounds.selected?.free], [[f], [f], true]);
+  assert.equal(v.inside(f), 'n1 n2 t');
+  const a = v.on(f);
+  assert.ok(a.x < v.box('n1').x && a.y < v.box('n1').y && a.r > v.box('t2').r && a.b > v.box('t2').b, 'all of them, the tree with its branches, are in it');
+  assert.equal(v.make('n1', 'n2', 't'), f, 'the same things again: that frame is selected');
+  assert.equal(v.floating().length, 5);
+  v.host.undo();
+  assert.equal(v.text(), was, 'one undo step, and nothing of it stays');
+  v.host.redo();
+  assert.equal(v.inside(f), 'n1 n2 t');
+}
+
+// Nodes of a tree selected with them get a boundary of their own, in the same step.
+{
+  const v = make();
+  const f = v.make('n1', 'a1');
+  assert.deepEqual([v.inside(f), boundariesOf(v.root()).map((b) => b.ids.join(' '))], ['n1', ['a1']]);
+  v.host.undo();
+  assert.deepEqual([v.floating().length, boundariesOf(v.root()).length], [4, 0]);
+}
+
+// Its line drags it with everything in it, as one step; blank inside it is blank: a mouse draws a box there, a double click makes a note.
+{
+  const v = make();
+  const f = v.make('n1', 'n2', 't'), was = v.text(), before = { f: v.saved(f), n1: v.pos('n1'), t: v.pos('t'), far: v.pos('far') };
+  v.host.selected = null;
+  v.slide(v.on(f).line, { x: v.on(f).line.x + 40, y: v.on(f).line.y + 60 });
+  assert.deepEqual([v.saved(f).x - before.f.x, v.saved(f).y - before.f.y, v.saved(f).w, v.pos('far')], [40, 60, before.f.w, before.far]);
+  for (const id of ['n1', 't'] as const) assert.deepEqual(v.pos(id), { x: before[id].x + 40, y: before[id].y + 60 }, id);
+  assert.equal(v.inside(f), 'n1 n2 t');
+  v.host.undo();
+  assert.equal(v.text(), was, 'one undo step');
+  const blank = { x: v.box('n1').r + 20, y: v.box('n1').cy };
+  v.host.selected = null;
+  v.slide(blank, { x: v.box('n2').r + 5, y: v.box('n2').b + 5 });
+  assert.deepEqual([v.host.selectedIds, v.text()], [['n2'], was], 'a box drawn inside the frame takes the note, not the frame, and moves nothing');
+  v.twice(blank);
+  assert.equal(v.fresh.length, 1, 'a double click makes a note there');
+  // A box round all of the frame takes the frame too.
+  v.host.selected = null;
+  v.slide({ x: v.on(f).x - 20, y: v.on(f).y - 20 }, { x: v.on(f).r + 20, y: v.on(f).b + 20 });
+  assert.ok(v.host.selectedIds.includes(f) && v.host.selectedIds.includes('n1'));
+  // Escape in the middle of a drag: nothing moved.
+  v.host.selected = null;
+  v.slide(v.on(f).line, { x: 700, y: 700 }, false);
+  v.escape();
+  assert.equal(v.text(), was);
+}
+
+// Its corners: covering a thing takes it in, letting it go leaves it where it is. The least size holds; one undo step.
+{
+  const v = make();
+  const f = v.make('n1'), n2 = v.pos('n2');
+  assert.equal(v.inside(f), 'n1');
+  v.slide(v.corner(f, 'se'), { x: v.box('n2').r + 30, y: v.box('n2').b + 30 });
+  assert.deepEqual([v.inside(f), v.pos('n2'), v.host.selectedIds], ['n1 n2', n2, [f]]);
+  v.slide(v.corner(f, 'se'), { x: v.box('n1').r + 10, y: v.box('n1').b + 10 });
+  assert.equal(v.inside(f), 'n1');
+  v.slide(v.corner(f, 'nw'), { x: v.on(f).r + 200, y: v.on(f).b + 200 });
+  assert.deepEqual([v.saved(f).w >= 80, v.saved(f).h >= 60], [true, true]);
+  const undone = (): string => { v.host.undo(); return v.inside(f); };
+  while (v.saved(f).w < 300) undone();
+  assert.equal(v.inside(f), 'n1 n2', 'each pull is one undo step');
+  assert.equal(undone(), 'n1');
+}
+
+// Things dragged in and out by themselves; the frame stays.
+{
+  const v = make();
+  const f = v.make('n1', 'n2', 't'), at = v.saved(f);
+  v.grip('far', { x: v.box('n2').cx, y: v.box('n2').cy + 90 });
+  assert.equal(v.inside(f), 'far n1 n2 t');
+  v.grip('n1', { x: 800, y: 700 });
+  assert.equal(v.inside(f), 'far n2 t');
+  assert.deepEqual(v.saved(f).x, at.x);
+  // Both undo as they were done.
+  v.host.undo(); v.host.undo();
+  assert.deepEqual([v.inside(f), v.saved(f)], ['n1 n2 t', at]);
+}
+
+// A note in it that gets longer: the frame grows in the same undo step, and does not shrink when the note does.
+{
+  const v = make();
+  const f = v.make('far'), was = v.text(), h = v.saved(f).h;
+  const type = (lines: number): void => { v.host.change(() => { findTopic(v.root(), 'far')!.title = Array(lines).fill('x').join('\n'); return 'far'; }); };
+  type(20);
+  assert.ok(v.saved(f).h > h + 300, `saved as it is drawn (${v.saved(f).h})`);
+  assert.deepEqual(v.free.area(f), v.saved(f));
+  const large = v.saved(f);
+  type(1);
+  assert.deepEqual([v.saved(f), v.inside(f)], [large, 'far']);
+  v.host.undo(); v.host.undo();
+  assert.equal(v.text(), was, 'the note and its frame go back together');
+  v.host.redo();
+  assert.deepEqual(v.saved(f), large);
+}
+
+// A frame in a frame: the large one carries the small one; a thing belongs to the small one.
+{
+  const v = make();
+  const small = v.make('n1'), large = v.make(small, 'n2');
+  assert.notEqual(small, large);
+  assert.deepEqual([v.inside(small), v.inside(large)], ['n1', ['n1', 'n2', small].sort().join(' ')]);
+  const s = v.saved(small), n1 = v.pos('n1');
+  v.slide(v.on(large).line, { x: v.on(large).line.x, y: v.on(large).line.y + 50 });
+  assert.deepEqual([v.saved(small).y - s.y, v.pos('n1').y - n1.y], [50, 50]);
+  v.host.selected = small;
+  v.draw();
+  v.slide(v.on(small).line, { x: 500, y: 650 });
+  assert.equal(v.inside(large), 'n2', 'the small one carried out of it takes its note along');
+  assert.equal(v.inside(small), 'n1');
+}
+
+// What Hide Done hides in a frame goes with it when it is carried and copied; the frame stays as large.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), at = v.saved(f), n1 = v.pos('n1');
+  v.hide('n1');
+  assert.deepEqual([v.saved(f), v.inside(f)], [at, 'n1 n2']);
+  v.slide(v.on(f).line, { x: v.on(f).line.x + 30, y: v.on(f).line.y });
+  assert.deepEqual(v.pos('n1'), { x: n1.x + 30, y: n1.y });
+}
+
+// Delete takes the frame only. Copied, cut and duplicated it goes with what is in it, and the copies are in the copy.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), was = v.text(), n1 = v.pos('n1');
+  v.host.duplicateSelected();
+  const copy = v.host.selected!;
+  assert.ok(copy !== f && v.free.is(copy));
+  assert.equal(v.inside(copy).split(' ').length, 2);
+  assert.deepEqual([v.inside(f), v.saved(copy).y >= v.saved(f).y + v.saved(f).h], ['n1 n2', true], 'below the first, not in it');
+  v.host.undo();
+  assert.equal(v.text(), was);
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]));
+  assert.equal(clip.topics.length, 3);
+  let made: string[] = [];
+  v.host.change(() => { made = pasteFloating(v.host.doc!.sheets[0], clip, { x: 0, y: 1000 }); return made[0]; });
+  assert.ok(v.free.is(made[0]), 'the frame is the first of what was pasted');
+  assert.deepEqual([v.inside(made[0]).split(' ').length, v.saved(made[0]).x, v.saved(made[0]).w], [2, 0, v.saved(f).w]);
+  v.host.undo();
+  // Into a Node goes what is in it, never the frame.
+  v.host.change(() => { paste(v.host.doc!.sheets[0], ['a'], copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]))); return 'a'; });
+  assert.deepEqual((findTopic(v.root(), 'a')!.children!.attached as RawTopic[]).map((t) => FRAME_KEY in t), [false, false, false, false]);
+  v.host.undo();
+  v.host.selected = f;
+  v.host.deleteSelected();
+  assert.deepEqual([v.floating(), v.pos('n1')], [['n1', 'n2', 't', 'far'], n1]);
+  v.host.undo();
+  assert.equal(v.text(), was);
+}
+
+// A phone: a tap on the line selects it (also unnamed); a finger that slides inside pans; the selected one is carried by its line.
+{
+  const v = make(true);
+  const f = v.make('n1', 'n2'), was = v.text();
+  v.host.multiMode = false;
+  v.host.selected = null;
+  v.draw();
+  v.tap({ x: v.on(f).line.x, y: v.on(f).y - 8 });
+  assert.deepEqual(v.host.selectedIds, [f], 'a finger near the line picks it');
+  const pan = v.viewport.pan.tx, blank = { x: v.box('n1').r + 40, y: v.box('n1').cy };
+  v.host.selected = null;
+  v.draw();
+  v.slide(blank, { x: blank.x + 80, y: blank.y });
+  assert.deepEqual([Math.round(v.viewport.pan.tx - pan), v.text()], [80, was], 'inside is blank: the map moves');
+  v.tap(v.on(f).line);
+  const x = v.saved(f).x;
+  v.slide(v.on(f).line, { x: v.on(f).line.x + 50, y: v.on(f).line.y });
+  assert.deepEqual([v.saved(f).x - x, v.inside(f)], [50, 'n1 n2'], 'selected, its line carries it');
+}
+
+console.log('free frames on the map ok');

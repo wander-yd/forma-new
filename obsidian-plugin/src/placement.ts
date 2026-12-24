@@ -10,6 +10,7 @@ import { minOf, maxOf } from './core/extent';
 import { ganttOf } from './ganttkey';
 import { viewDaywheel, viewLook, viewSource } from './board/branchview';
 import { daywheelBoxInfo } from './planner/box';
+import { freeFrames, isFreeFrame, savedArea } from './frame';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -39,6 +40,8 @@ export interface PlaceOptions {
  * A group still waiting for its turn is not in the way of the ones before it: the parts of one note turned into
  * maps are given in the note's order, and the second part, standing where the split left it, must not push the
  * first one past itself (it would end up below the second, out of the note's order and far from its spot).
+ *
+ * A free frame in a group is as large as it is and moves with it. One on the map is in nobody's way: what is in it is.
  */
 export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Box[], gap = PLACE_GAP, opts: PlaceOptions = {}): void {
   const floats = new Map<string, RawTopic>();
@@ -46,14 +49,14 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
   groups.forEach((ids, g) => {
     const movable = ids.filter((id) => floats.has(id));
     if (movable.length === 0) return;
-    const mine = new Set(movable);
+    const mine = new Set(movable), frames = movable.map((id) => floats.get(id)!).filter(isFreeFrame);
     const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position && { ...(floats.get(id)!.position as object) } }));
     let limit: number | null = null; // the lowest the group may reach, fixed from where the paste started
     const waiting = new Set(groups.slice(g + 1).flat().filter((id) => floats.has(id) && !mine.has(id)));
     for (let tries = 0; tries < 200; tries++) {
       const boxes = layout();
       const byId = new Map(boxes.map((b) => [b.id, b]));
-      const own = boxes.filter((b) => mine.has(topOf(b, byId)));
+      const own = [...boxes.filter((b) => mine.has(topOf(b, byId))), ...frames.map((t) => savedArea(t))];
       if (own.length === 0) break;
       const left = minOf(own.map((b) => b.x)) - gap, right = maxOf(own.map((b) => b.x + b.w)) + gap;
       const top = minOf(own.map((b) => b.y)) - gap, bottom = maxOf(own.map((b) => b.y + b.h)) + gap;
@@ -94,6 +97,7 @@ function guessHeight(t: RawTopic, root: RawTopic): number {
   // (A Daywheel box keeps its top too, and says how tall it is.)
   const daywheel = kind === 'view' && viewLook(t) === 'daywheel' ? viewDaywheel(t) : daywheelBoxInfo(t);
   if (daywheel) return 2 * daywheel.height;
+  if (kind === 'frame') return 2 * savedArea(t).h;
   if (kind === 'note') return 200;
   if (kind === 'board' || kind === 'sprint' || kind === 'view') return 480;
   if (kind === 'picture') return 320;
@@ -109,7 +113,8 @@ function guessHeight(t: RawTopic, root: RawTopic): number {
  */
 export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' | 'w' | 'h' | 'floating' | 'page'>[]): { x: number; y: number } {
   if (boxes && boxes.length > 0) {
-    const bottom = maxOf(boxes.map((b) => b.y + b.h));
+    // (A free frame is no box: under its edge too, or the Node would be in it.)
+    const bottom = maxOf([...boxes.map((b) => b.y + b.h), ...freeFrames(root).map((t) => { const a = savedArea(t); return a.y + a.h; })]);
     const own = boxes.filter((b) => b.floating);
     const left = own.length > 0 ? minOf(own.map((b) => b.x)) : 0;
     return { x: left + NEW_NODE.w / 2, y: bottom + BELOW_GAP + NEW_NODE.h / 2 };

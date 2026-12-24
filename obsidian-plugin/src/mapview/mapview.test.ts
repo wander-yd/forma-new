@@ -16,7 +16,7 @@ import { type MapHost, viewBottom } from './host';
 import { drawMenu, laneMenu } from '../viewmenu';
 import { copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
-import { blankMenu, boundaryMenu, cardMenu, contextItems, ganttRowMenu, moreMenu, topicMenu } from './menus';
+import { blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
 import { GANTT_KEY } from '../ganttkey';
 
 // ---------------------------------------------------------------- bus
@@ -173,7 +173,7 @@ assert.ok(prioSub(moreMenu(root, findTopic(root, 'a1')!, false)), 'the phone ⋮
 assert.ok(!find(topicMenu(root, boxes, ['root'], box('root')), 'Status'), 'not on the central topic');
 assert.ok(!find(topicMenu(root, boxes, ['note'], box('note')), 'Status'), 'not on a note box');
 const onNote = topicMenu(root, boxes, ['note'], box('note'));
-assert.deepEqual(shape(onNote), ['Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '-',
+assert.deepEqual(shape(onNote), ['Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '-',
   ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
   ['More', ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…']]], 'note (Edit only: Tab and Enter would turn it into a Node; a floating note can be shown alone)');
 assert.deepEqual(item(onNote, 'Show this only'), { do: 'focus-branch', id: 'note' }, 'a floating note can be looked at alone (F1)');
@@ -187,11 +187,11 @@ assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'mak
   const bx = (state: 'open' | 'gone') => boxes.map((b) => (b.id === 'note' ? { ...b, doc: { file: 'Shop.md', state } } : b));
   const desk = (state: 'open' | 'gone') => topicMenu(r, bx(state), ['note'], bx(state).find((b) => b.id === 'note')!);
   const phone = (state: 'open' | 'gone') => moreMenu(r, t, false, bx(state).find((b) => b.id === 'note'));
-  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', '-',
+  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', 'Boundary', '-',
     ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
     ['More', ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…']]], 'a note box that shows an .md');
   assert.deepEqual(item(desk('open'), 'Bring back into this map'), { do: 'doc', act: 'back', id: 'note' });
-  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Duplicate', 'Tags…', 'Show this only', 'Multi-select', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
+  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Duplicate', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
   delete t.formaDocOpen;
   assert.equal(shape(desk('gone'))[0], 'Choose file…', 'its file is not there: another can be chosen');
   assert.equal(shape(phone('gone'))[0], 'Choose file…');
@@ -236,7 +236,19 @@ assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do
 // Boundary: on Nodes under a Node, never on the central Node, a note box or a floating Node; a boundary has its own two.
 assert.deepEqual(item(onA1, 'Boundary'), { do: 'boundary', act: 'make' });
 assert.ok(!names(topicMenu(root, boxes, ['a', 'root'], box('a'))).includes('Boundary'), 'not with the central Node among them');
-for (const id of ['root', 'note']) assert.ok(!names(topicMenu(root, boxes, [id], box(id))).includes('Boundary'), `not on ${id}`);
+assert.ok(!names(topicMenu(root, boxes, ['root'], box('root'))).includes('Boundary'), 'not on the central Node');
+assert.ok(names(topicMenu(root, boxes, ['note'], box('note'))).includes('Boundary') && !names(topicMenu(root, boxes, ['note'], box('note'))).includes('Summary'), 'a note box takes a free frame (B4), and no summary');
+// A free frame (B4): its own menu; the bar and the menus are for what is selected with it.
+assert.deepEqual(shape(frameMenu(true)), ['Rename', '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
+assert.deepEqual(shape(frameMenu(false)), ['Boundary', '-', 'Cut', 'Copy', 'Duplicate', 'Delete'], 'with others: what the selection takes');
+{
+  const r = map();
+  (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });
+  assert.deepEqual(contextItems(r, boxes, ['fr'], null, () => false), [], 'no buttons for a frame alone');
+  assert.deepEqual(contextItems(r, boxes, ['fr', 'a1'], null, () => false).map((i) => i.id), contextItems(r, boxes, ['a1'], null, () => false).map((i) => i.id), 'with a Node: the Node\'s');
+  const all = (focused: string | null): string[] => { const c = item(topicMenu(r, boxes, ['a1'], box('a1'), null, false, null, null, null, focused), 'Select All')!; return c.do === 'select' ? c.ids : []; };
+  assert.ok(all(null).includes('fr') && !all('a').includes('fr'), 'Select All takes the frames of the whole map');
+}
 assert.deepEqual(boundaryMenu().map((e) => e !== '-' && 'cmd' in e && [e.title, e.cmd]), [['Rename', { do: 'boundary', act: 'name' }], ['Remove boundary', { do: 'boundary', act: 'remove' }]]);
 
 // The phone's ⋮ menu.
@@ -246,10 +258,10 @@ assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…
 assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
 assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link', 'Reset width', 'Make it a door to a file…'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
-  ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], '⋮ on a note');
+  ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], '⋮ on a note');
 // A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.
 assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
-  ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
+  ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
 assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
 assert.ok(!shape(moreMenu(root, t('a'), false, box('a'))).includes('Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
 // Add view (V3): a Node drawn on the map, a board in place and the central Node have one; not a note box, or several Nodes.

@@ -36,6 +36,7 @@ const ICONS: Partial<Record<OutlineRow['kind'], { glyph: string; name: string }>
   board: { glyph: '▦', name: 'Board' },
   sprint: { glyph: '◷', name: 'Sprint box' },
   daywheel: { glyph: '◔', name: 'Daywheel' },
+  frame: { glyph: '▢', name: 'Boundary' },
   picture: { glyph: '▣', name: 'Picture or file' },
 };
 const EXTRA = 6;

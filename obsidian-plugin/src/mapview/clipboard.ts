@@ -4,6 +4,7 @@
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { docOf, wordsHere } from '../dockey';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
@@ -88,11 +89,11 @@ export class PasteTool {
   private async paste(split = false, mode?: TextPasteMode, copied?: { text: string; html: string }): Promise<void> {
     const h = this.host;
     if (!h.view.doc) return;
-    // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
+    // A free picture or file card takes nothing into it (no child Nodes), nor does a free frame: with it selected, a paste goes where a paste on empty space does.
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
     // A page's title takes nothing either (it is no Node, docs/design/page-space.md): the paste lands on the page.
-    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
+    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel)) || isFreeFrame(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     let read = await h.view.clipboard.read(copied);
@@ -162,7 +163,8 @@ export class PasteTool {
         const sheet = h.view.doc!.sheets[0];
         const made = pasteFloating(sheet, clip, at);
         // Several notes (paste as separate notes): one under the other.
-        if (made.length > 1) {
+        // (With a free frame among them they keep their places in it.)
+        if (made.length > 1 && !clip.topics.some(isFreeFrame)) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }

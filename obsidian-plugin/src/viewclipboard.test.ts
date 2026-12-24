@@ -25,7 +25,7 @@ async function run(command: 'copy' | 'cut' | 'copy-picture', rich: boolean): Pro
 
   const bus = new Bus();
   const sheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: LINE }] } } };
-  const host = { bus, doc: { sheets: [sheet], entries: {} }, selected: 'a', selectedIds: ['a'], change: (edit: () => unknown) => { edit(); } };
+  const host = { bus, doc: { sheets: [sheet], entries: {} }, selected: 'a', selectedIds: ['a'], withContents: (ids: string[]) => ids, change: (edit: () => unknown) => { edit(); } };
   new ViewClipboard(host as unknown as ViewHost, (m) => said.push(m));
   (bus as unknown as Bus<{ command: [unknown] }>).emit('command', command === 'copy-picture' ? { do: command, target: 'gone.png' } : { do: command });
 
@@ -50,7 +50,7 @@ void (async () => {
   const host = {
     bus: new Bus(), doc: { sheets: [sheet], entries: {} }, selected: '', selectedIds: [] as string[],
     ownPath: map, effects: { linkRules: { resolve: (name: string) => (name === map ? map : null), textFor: (path: string) => path } },
-    movedText: ViewHost.prototype.movedText,
+    movedText: ViewHost.prototype.movedText, withContents: (ids: string[]) => ids,
   };
   let copiedIn = map;
   const view = new ViewClipboard(host as unknown as ViewHost, () => {}, () => copiedIn);

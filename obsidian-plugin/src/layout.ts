@@ -18,6 +18,7 @@ import { docOf, openOf } from './dockey';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
+import { isFreeFrame } from './framekey';
 import { FRAME, type FrameSpec, type FrameSpecs, SUM, framesIn, headOf, roomFor } from './treeframes';
 import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from './sides';
 
@@ -667,6 +668,7 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, by: Laying, mea
   for (const b of hubBranches(root, rootBox, page, page, panels?.right ?? savedRightNumber(root), by, panel)) boxes.push(b);
 
   detached(root).forEach((f, i) => {
+    if (isFreeFrame(f)) return; // no box: it is drawn under them, round the ones in it (src/frame.ts)
     if (measureNote && isNoteBox(f, true)) {
       const text = noteText(f);
       const ref = docOf(f);

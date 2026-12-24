@@ -2,6 +2,7 @@
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
 import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
+import { isFreeFrame, sizeOf } from './frame';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { removeNote } from './newnote';
@@ -184,6 +185,10 @@ export interface ViewEffects {
   outsideSprints?(): readonly Sprint[] | null;
   /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
   deleting?(ids: readonly string[]): string | null;
+  /** The map was drawn after an edit, before it is saved: what grows with the edit (a free frame round a note, space/freeframes.ts) is written into the document. True: draw again. */
+  settled?(): boolean;
+  /** [ids] and what goes with them when they are copied, cut or duplicated: what is in a free frame among them. */
+  withContents?(ids: string[]): string[];
   /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
   docsLeft?(files: readonly string[]): void;
   /** How the app finds a file by a link's words, for words that move between the map and an .md (none: they stay as written). */
@@ -328,8 +333,17 @@ export class ViewHost implements StoreView {
   duplicateSelected(): void {
     const id = this.selected;
     if (!id || !this.doc) return;
-    this.change(() => duplicate(this.doc!.sheets[0], this.selectedIds, (t) => this.effects.drawnPlace?.(t) ?? null).pop() ?? null);
+    const ids = this.withContents(this.selectedIds);
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic, made = duplicate(this.doc!.sheets[0], ids, (t) => this.effects.drawnPlace?.(t) ?? null);
+      // With a free frame its copy is what is selected (the largest one), not the last thing in it.
+      const frames = made.flatMap((x) => findTopic(root, x) ?? []).filter(isFreeFrame).sort((a, b) => sizeOf(b) - sizeOf(a));
+      return frames[0]?.id ?? made.pop() ?? null;
+    });
   }
+
+  /** [ids] and what is in the free frames among them (space/freeframes.ts). */
+  withContents(ids: string[]): string[] { return this.effects.withContents?.(ids) ?? ids; }
 
   /** Applies [edit] to each selected topic that can take it, as one undo step. The selection stays as it is. */
   private editSelected(edit: (t: RawTopic) => boolean, can: (root: RawTopic, t: RawTopic | null, index?: TopicIndex) => t is RawTopic = takesStatus): void {
@@ -717,6 +731,7 @@ export class ViewHost implements StoreView {
     }
     else this.selected = next;
     this.effects.render();
+    if (this.effects.settled?.()) this.effects.render();
     this.store.changed(this);
     if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
@@ -750,6 +765,7 @@ export class ViewHost implements StoreView {
     this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
+    if (this.effects.settled?.()) this.effects.render();
     this.store.changed(this);
   }
 

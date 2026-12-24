@@ -32,7 +32,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -98,7 +98,7 @@ export class ScreenBars {
       get titleTyped() { return s.editing.titleTyped; },
       get boundaryTyped() { return s.boundaries.naming !== null; },
       bracketOf: (id) => s.boundaries.bracketOf(id),
-      isBox: (id) => s.objects.staysOut(id),
+      isBox: (id) => s.objects.staysOut(id) || s.freeFrames.is(id), // (a free frame takes no child and no sibling either)
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },
       get topBarShown() { return !!bars.topBar?.shown; },
@@ -252,7 +252,7 @@ export class ScreenBars {
       if (this.s.editing.input) this.s.revealSoon('keyboard');
     }, () => this.pageList?.toggleSheet(true));
     if (this.s.shell.platform.isPhone) {
-      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()));
+      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true);
       register(() => this.boundaryMenu?.destroy());
     }
   }

@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -135,6 +135,7 @@ export class ScreenCommands {
   addChild(): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
+    if (id && this.s.freeFrames.is(id)) return;
     // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
     if (id && this.s.objects.keyOn(id, 'Tab') === 'subtask') {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
@@ -146,6 +147,7 @@ export class ScreenCommands {
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
+    if (id && this.s.freeFrames.is(id)) return;
     if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 

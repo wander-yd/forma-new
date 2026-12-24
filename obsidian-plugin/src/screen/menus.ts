@@ -7,7 +7,7 @@ import type { MenuEntry } from '../viewhost';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
-import { blankMenu, boundaryMenu, cardMenu, moreMenu, topicMenu } from '../mapview/menus';
+import { blankMenu, boundaryMenu, cardMenu, frameMenu, moreMenu, topicMenu } from '../mapview/menus';
 import { firstPicture, titlePictureAt } from '../attach/copyout';
 import type { MenuItem } from '../core/platform';
 import { isMasterMap } from '../sprint/master';
@@ -18,7 +18,7 @@ import type { ScreenParts } from './parts';
 
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -52,8 +52,9 @@ export class ScreenMenus {
     const sum = bound?.frame.sum?.id;
     if (sum !== undefined) box = this.s.boxes.find((b) => b.id === sum) ?? null;
     if (bound && sum === undefined) {
-      this.s.boundaries.select(bound.frame.key);
-      entries = boundaryMenu();
+      const key = bound.frame.key, among = !!bound.frame.free && this.s.host.selectedIds.includes(key);
+      if (!among) this.s.boundaries.select(key);
+      entries = bound.frame.free ? frameMenu(this.s.host.selectedIds.length === 1) : boundaryMenu();
     } else if (own) {
       this.s.render();
       entries = own;
@@ -86,6 +87,8 @@ export class ScreenMenus {
     // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
+    // (Nothing but free frames: their own menu.)
+    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(frameMenu(this.s.host.selectedIds.length === 1), { x, y }); return; }
     if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
@@ -96,12 +99,13 @@ export class ScreenMenus {
 
   /** The phone's ⋮ menu, under the button that opened it. */
   more(e: MouseEvent): void {
-    const id = this.s.host.selected;
+    // (With free frames among several, the menu is the last other thing's.)
+    const id = this.s.host.selectedIds.filter((x) => !this.s.freeFrames.is(x)).pop() ?? this.s.host.selected;
     const t = id && this.s.host.doc ? findTopic(this.s.host.doc.sheets[0].rootTopic, id) : null;
     if (!t) return;
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView);
+    const entries = this.s.freeFrames.is(t.id) ? frameMenu(!this.s.host.multiMode) : this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView);
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

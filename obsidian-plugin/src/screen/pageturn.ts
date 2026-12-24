@@ -3,6 +3,7 @@ import type { RawTopic } from '../xmind';
 import { type Box, drawnPlace } from '../layout';
 import { isPage } from '../page';
 import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from '../centre';
+import { freeFrames, savedArea } from '../frame';
 import type { ScreenParts } from './parts';
 
 /** A mind map turned into a page and back (src/centre.ts, docs/design/page-space.md). */
@@ -38,7 +39,7 @@ export class ScreenPageTurn {
     // The whole map is measured (not the one branch a tab shows), so every Node moves by the same amount.
     this.s.where.go(null);
     const root = doc.sheets[0].rootTopic;
-    const boxes = this.s.mapLayout(root);
+    const boxes = [...this.s.mapLayout(root), ...freeFrames(root).map((t) => savedArea(t))]; // (the frames are no boxes)
     this.s.host.change(() => turnIntoPage(root, boxes, new Date()), false, false);
     this.s.viewport.unfit();
     this.s.fitting.recentre();

@@ -1,0 +1,253 @@
+// The free frames on the map (docs/design/boundary-summary.md, B4): where each is drawn, what is in it now, and what goes
+// with it when it is carried, copied or pulled at a corner. A free frame is a floating Node but no box: it is drawn with the
+// other boundaries, under everything (space/render.ts), and only its line and name take the pointer (space/boundaries.ts).
+// The rules are src/frame.ts. Nothing here draws.
+//
+// A frame grows by itself round what is in it. That is worked out at every draw, also while a note in it is typed; it is
+// written into the file only with the edit that made something larger ([settle]), so looking at a map never changes it.
+
+import { type Box, centreFor } from '../layout';
+import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
+import {
+  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
+} from '../frame';
+import { positionOf } from '../floating';
+import { homeSide } from '../sides';
+import { isPage } from '../page';
+import { type RawTopic, attached, detachedOf, findTopic } from '../xmind';
+import type { ViewHost } from '../viewhost';
+
+/** Boxes as laid out, and how far each Node reaches with everything under it. */
+export interface Laid { boxes: readonly Box[]; reach: ReadonlyMap<string, Area> }
+
+/** What the free frames ask of the view. */
+export interface FreeFramesSurface {
+  /** The open document, its selection and undo steps. */
+  readonly host: Pick<ViewHost, 'doc' | 'change'>;
+  /** The boxes as drawn now. */
+  boxes(): readonly Box[];
+  /** The whole map laid out, with what Hide Done, a filter or a look at one branch hides. */
+  everything(root: RawTopic): Laid;
+  /** How wide a frame's name is drawn. */
+  widthOf(name: string): number;
+  /** The ids of [ids] without those that are never copied (a Sprint box, a view box). */
+  leaveOut(ids: string[]): string[];
+}
+
+const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set() };
+const tenth = (v: number): number => Math.round(v * 10) / 10;
+const shifted = (a: Area, dx: number, dy: number): Area => ({ ...a, x: a.x + dx, y: a.y + dy });
+
+/** What stands on the space by itself in [laid], with how far it reaches. */
+const thingsIn = (laid: Laid): Thing[] => laid.boxes.filter((b) => b.floating && !b.parentId).map((b) => ({ id: b.id, own: b, at: laid.reach.get(b.id) ?? b }));
+
+export class FreeFrames {
+  /** The last layout: null before the first one of a file (then nothing in it counts as a change). */
+  private now: FramesNow | null = null;
+  private things: Thing[] = [];
+  /** Frames that grew because of an edit and are not saved so yet. */
+  private readonly owed = new Set<string>();
+
+  constructor(private readonly view: FreeFramesSurface) {}
+
+  private get root(): RawTopic | null { return this.view.host.doc?.sheets[0].rootTopic ?? null; }
+
+  // ------------------------------------------------------------ what the drawing reads
+
+  /** Are there free frames in [shown] (the tree as it is looked at)? */
+  any(shown: RawTopic): boolean { return detachedOf(shown).some(isFreeFrame); }
+
+  /** The free frames of [shown] as drawn round [laid], the larger ones first. [naming]: the one whose name is being typed. */
+  lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
+    const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i) }] : []));
+    if (topics.length === 0) { this.now = NONE; this.things = []; this.owed.clear(); return []; }
+    this.things = thingsIn(laid);
+    this.relay(topics);
+    const size = (a: Area): number => a.w * a.h;
+    return topics.map((f) => {
+      const at = this.now!.drawn.get(f.id)!, typed = naming?.key === f.id;
+      const words = fitted(typed ? naming.text : f.t.title ?? '', this.view.widthOf, Math.max(40, Math.min(FRAME.nameMax, at.w - 2 * FRAME.nameX)));
+      const frame: TreeFrame = {
+        key: f.id, parent: null, ids: [], words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(this.view.widthOf(words)),
+        free: true, pieces: [{ ...at, side: 1, ids: [], named: true }],
+      };
+      return { frame, size: size(f.at) };
+    }).sort((a, b) => b.size - a.size).map((x) => x.frame);
+  }
+
+  private relay(frames: readonly { id: string; at: Area }[]): void {
+    const now = layFrames(frames, this.things, this.now);
+    for (const id of now.changed) this.owed.add(id);
+    // (Back to what is saved, or gone: nothing to save any more.)
+    for (const id of this.owed) if (!now.drawn.has(id) || sameArea(now.drawn.get(id)!, now.at.get(id)!)) this.owed.delete(id);
+    this.now = now;
+  }
+
+  /**
+   * After the draw that follows an edit: the frames the edit made grow are saved as large as they are drawn, in the same
+   * undo step. True when the map is to be drawn again (one grew over something beside it, which is in it now).
+   */
+  settle(): boolean {
+    const root = this.root, first = this.now;
+    if (!root || !first || this.owed.size === 0) return false;
+    // (Each time round a frame takes in at least one thing more, or it ends.)
+    for (let n = 0; n < 20 && this.owed.size > 0; n++) {
+      const drawn = this.now!.drawn;
+      for (const id of this.owed) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, drawn.get(id)!); }
+      this.owed.clear();
+      this.relay(detachedOf(root).flatMap((t, i) => (isFreeFrame(t) && this.is(t.id) ? [{ id: t.id, at: savedArea(t, i) }] : [])));
+    }
+    return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
+  }
+
+  /** Another file, or none. */
+  reset(): void {
+    this.now = null;
+    this.things = [];
+    this.owed.clear();
+  }
+
+  // ------------------------------------------------------------ what is where
+
+  is(id: string): boolean { return !!this.now?.at.has(id); }
+
+  /** Where frame [id] is drawn, or null when it is not. */
+  area(id: string): Area | null { return this.now?.drawn.get(id) ?? null; }
+
+  /** Where every free frame is drawn. */
+  areas(): Area[] { return this.now ? [...this.now.drawn.values()] : []; }
+
+  /** The frames that are wholly inside [r] (a selection box). */
+  within(r: Area): string[] { return this.now ? [...this.now.drawn].filter(([, a]) => encloses(r, a)).map(([id]) => id) : []; }
+
+  /** Everything that is selected with Ctrl+A besides the boxes. */
+  ids(): string[] { return this.now ? [...this.now.at.keys()] : []; }
+
+  /** The first thing right in frame [id], from the top left; null when it is empty. */
+  firstIn(id: string): string | null {
+    const mine = [...(this.now?.things.values() ?? [])].filter((t) => t.home === id).sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
+    return mine[0]?.id ?? null;
+  }
+
+  /** What is in which frame, with what is out of sight now (Hide Done, a filter, one branch looked at) too. */
+  private whole(root: RawTopic): FramesNow {
+    const seen = new Set(this.things.map((t) => t.id));
+    const tops = detachedOf(root);
+    if (this.now && tops.every((t) => (isFreeFrame(t) ? this.now!.at.has(t.id) : seen.has(t.id)))) return this.now;
+    return layFrames(tops.flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i) }] : [])), thingsIn(this.view.everything(root)), this.now);
+  }
+
+  /** The free frames among [ids]. */
+  private framesOf(root: RawTopic, ids: readonly string[]): string[] {
+    const free = new Set(detachedOf(root).filter(isFreeFrame).map((t) => t.id));
+    return free.size === 0 ? [] : ids.filter((id) => free.has(id));
+  }
+
+  /** [ids] with everything in the frames among them, for a copy, a cut or a duplicate; [ids] itself when there is no frame. */
+  withContents(ids: string[]): string[] {
+    const root = this.root, frames = root ? this.framesOf(root, ids) : [];
+    if (!root || frames.length === 0) return ids;
+    return [...new Set([...ids, ...this.view.leaveOut([...contentsOf(this.whole(root), frames)])])];
+  }
+
+  // ------------------------------------------------------------ made and pulled
+
+  /** Which of [ids] a new frame can go round: what stands on the space by itself, and is in sight. */
+  framable(ids: readonly string[]): string[] {
+    const root = this.root;
+    if (!root) return [];
+    const tops = new Set(detachedOf(root).map((t) => t.id)), seen = new Set([...this.things.map((t) => t.id), ...this.ids()]);
+    // (No frame yet: the things are not kept, the boxes say what is in sight.)
+    if (seen.size === 0) for (const b of this.view.boxes()) seen.add(b.id);
+    return ids.filter((id) => tops.has(id) && seen.has(id));
+  }
+
+  /** The frame that has exactly [ids] right in it, or null. */
+  roundOf(ids: readonly string[]): string | null {
+    const now = this.now, want = new Set(ids);
+    if (!now) return null;
+    return [...now.at.keys()].find((id) => {
+      const mine = [...now.things.values()].filter((t) => t.home === id);
+      return mine.length === want.size && mine.length > 0 && mine.every((t) => want.has(t.id));
+    }) ?? null;
+  }
+
+  /** Puts a new frame [id] round [ids] into the file (inside an edit). */
+  add(root: RawTopic, id: string, ids: readonly string[]): void {
+    const laid = this.things.length > 0 ? null : this.view.everything(root);
+    const things = new Map((laid ? thingsIn(laid) : this.things).map((t) => [t.id, t.at]));
+    const at = frameRound(ids.flatMap((x) => this.area(x) ?? things.get(x) ?? []));
+    if (at) addFrame(root, id, at);
+  }
+
+  /** Corner [c] of frame [id] pulled to [p]: the rectangle it would have, grown round what would be in it. */
+  pulled(id: string, c: Corner, p: Pt): Area {
+    const at = pulledCorner(this.area(id)!, c, p);
+    const frames = [...this.now!.at].map(([x, a]) => ({ id: x, at: x === id ? at : a }));
+    return layFrames(frames, this.things, null).drawn.get(id) ?? at;
+  }
+
+  /** Frame [id] is [at] from now on, as one undo step. */
+  put(id: string, at: Area): void {
+    this.view.host.change(() => {
+      const t = this.root && findTopic(this.root, id);
+      if (!t) return null;
+      saveArea(t, at);
+      return id;
+    }, false, true);
+  }
+
+  // ------------------------------------------------------------ carried
+
+  /** Lifted together are [ids]; with a frame among them: all that stands on the space by itself of them, and everything in the frames. Null without one. */
+  carried(ids: readonly string[]): string[] | null {
+    const root = this.root, frames = root ? this.framesOf(root, ids) : [];
+    if (!root || frames.length === 0) return null;
+    const tops = new Set(detachedOf(root).map((t) => t.id));
+    return [...new Set([...ids.filter((id) => tops.has(id)), ...contentsOf(this.whole(root), frames)])];
+  }
+
+  /** How far frames [ids] can really go of [dx], [dy]: on a page not left of it nor over its title (a tree in one would be drawn away from it). */
+  stopped(ids: readonly string[], dx: number, dy: number): Pt {
+    const root = this.root, title = root && isPage(root) ? this.view.boxes().find((b) => b.page) : undefined;
+    const areas = title ? ids.flatMap((id) => this.area(id) ?? []) : [];
+    if (!title || areas.length === 0) return { x: Math.round(dx), y: Math.round(dy) };
+    const x = Math.min(...areas.map((a) => a.x)), y = Math.min(...areas.map((a) => a.y)) - title.y - title.h;
+    return { x: Math.round(Math.max(dx, Math.min(0, -x))), y: Math.round(Math.max(dy, Math.min(0, -y))) };
+  }
+
+  /** Moves [ids] (from [carried]) by [by], from where each is seen (inside an edit). */
+  move(root: RawTopic, ids: readonly string[], by: Pt): void {
+    const boxes = new Map(this.view.boxes().map((b) => [b.id, b]));
+    detachedOf(root).forEach((t, i) => {
+      if (!ids.includes(t.id)) return;
+      if (isFreeFrame(t)) { saveArea(t, shifted(this.area(t.id) ?? savedArea(t, i), by.x, by.y)); return; }
+      const b = boxes.get(t.id), p = b ? (b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }) : positionOf(t);
+      if (!p) return;
+      const side = homeSide(root, t);
+      t.position = { x: tenth(p.x + by.x), y: tenth(p.y + by.y) };
+      // (Carried past the central Node a tree would turn round: in a frame it keeps its shape.)
+      if (attached(t).length > 0 && homeSide(root, t) !== side) t.growSide = side < 0 ? 'left' : 'right';
+    });
+  }
+
+  /**
+   * [ids] are carried by [dx], [dy]: what to light up. Things the frames among them would take in if they were let go here, and the
+   * frames that would take in what is carried. [reach]: how far a Node lifted out of a tree goes.
+   */
+  lit(ids: readonly string[], dx: number, dy: number, reach: ReadonlyMap<string, Area>): Area[] {
+    const now = this.now;
+    if (!now || now.at.size === 0) return [];
+    const going = new Set(ids), by = (id: string, a: Area): Area => (going.has(id) ? shifted(a, dx, dy) : a);
+    const things = [...this.things.map((t) => ({ id: t.id, own: by(t.id, t.own), at: by(t.id, t.at) }))];
+    const known = new Set(things.map((t) => t.id));
+    for (const id of ids) { const a = known.has(id) || now.at.has(id) ? undefined : reach.get(id); if (a) things.push({ id, own: by(id, a), at: by(id, a) }); }
+    const then = layFrames([...now.at.keys()].map((id) => ({ id, at: by(id, now.drawn.get(id)!) })), things, null);
+    const out = new Map<string, Area>();
+    for (const t of then.things.values()) {
+      if (going.has(t.home) && !going.has(t.id)) out.set(t.id, t.at);
+      if (!going.has(t.home) && going.has(t.id)) out.set(t.home, now.drawn.get(t.home)!);
+    }
+    return [...out.values()];
+  }
+}

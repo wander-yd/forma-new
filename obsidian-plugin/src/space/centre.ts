@@ -46,11 +46,12 @@ function pageMargins(view: { w: number; h: number }, inset: number): { left: num
  * title's: a file made before the edge may hold things left of or above the title, and they stay reachable. The far
  * corner is the rightmost and the bottommost of all of them: the view may go one screen past it (viewport.ts Edge), and
  * it moves out as something is put near it. How much of that screen stays empty is the setting in pagepad.ts (hold). Null for a mind map (no page title), where the view is free.
+ * [more]: what is drawn beside the boxes (the free frames).
  */
-export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0, pad: PagePad = pagePad()): Edge | null {
+export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0, pad: PagePad = pagePad(), more: readonly Rect[] = []): Edge | null {
   if (!pageTitleOf(boxes)) return null;
   let x = Infinity, y = Infinity, fx = -Infinity, fy = -Infinity;
-  for (const b of boxes) {
+  for (const b of more.length > 0 ? [...boxes, ...more] : boxes) {
     if (b.x < x) x = b.x;
     if (b.y < y) y = b.y;
     if (b.x + b.w > fx) fx = b.x + b.w;

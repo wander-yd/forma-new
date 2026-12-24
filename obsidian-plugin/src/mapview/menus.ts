@@ -1,5 +1,6 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
 import { RawTopic, detachedOf, findTopic } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { canBeBoard } from '../board/model';
 import { canAddView } from '../board/branchview';
 import { canSplitBoard, canTurnIntoBoard, isNoteAt, noteText } from '../note';
@@ -62,6 +63,17 @@ function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
+/** The same on a free frame ([one]: it alone is selected): it can be copied with what is in it. With others: what the selection takes. */
+export const frameMenu = (one: boolean): MenuEntry[] => (one
+  ? [RENAME_BOUNDARY, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), '-', REMOVE_BOUNDARY]
+  : [BOUNDARY, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), keyed(DELETE)]);
+
+/** Boundary for the selection [ids]: Nodes under another Node, or things that stand on the space by themselves. */
+const boundaryItems = (root: RawTopic, ids: string[]): MenuEntry[] => {
+  const bound = canBound(root, ids), tops = new Set(detachedOf(root).map((t) => t.id));
+  return [...(bound || ids.some((id) => tops.has(id)) ? [BOUNDARY] : []), ...(bound ? [SUMMARY] : [])];
+};
+
 /** Can note box [t] become an .md: it has words, and shows none yet? */
 const canMakeFile = (root: RawTopic, t: RawTopic | null): t is RawTopic => !!t && isNoteAt(root, t.id) && docOf(t) === null && noteText(t).trim() !== '';
 
@@ -105,6 +117,12 @@ function button(id: ContextItem['id'], group: ContextItem['group'], e: MenuItem,
  * Gantt, which is not typed in (no Edit either).
  */
 export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, noText: (id: string) => boolean = () => false): ContextItem[] {
+  // A free frame has its own menu; selected with others, the bar is for the others.
+  if (selectedIds.length > 0) {
+    const frames = new Set(detachedOf(root).filter(isFreeFrame).map((t) => t.id)), rest = selectedIds.filter((id) => !frames.has(id));
+    if (rest.length === 0) return [];
+    selectedIds = rest;
+  }
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
@@ -191,7 +209,9 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     picks.push(['All Same Level Nodes', selectSameLevel(boxes, selectedIds)]);
   }
   const select: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
-  select.push('-', { title: 'Select All', cmd: { do: 'select', ids: selectAll(boxes, root.id, isPage(root)) } });
+  // (All the boxes, and the free frames when the whole map is looked at.)
+  const frames = focused === null ? detachedOf(root).filter(isFreeFrame).map((f) => f.id) : [];
+  select.push('-', { title: 'Select All', cmd: { do: 'select', ids: [...frames, ...selectAll(boxes, root.id, isPage(root))] } });
   const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
   const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
   // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits on the menu itself).
@@ -230,7 +250,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
-    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...(canBound(root, selectedIds) ? [BOUNDARY, SUMMARY] : [])],
+    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...boundaryItems(root, selectedIds)],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
@@ -333,7 +353,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (file && !multiMode) m.unshift(...fileFirst(t, box));
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t) !== null ? [] : [MOVE_TO]));
-  if (canBound(root, selectedIds)) m.push(BOUNDARY, SUMMARY);
+  m.push(...boundaryItems(root, selectedIds));
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
   const pr = priorityMenu(root, [t.id]);

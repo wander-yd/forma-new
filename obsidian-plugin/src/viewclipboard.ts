@@ -1,6 +1,6 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipToText, clipWords, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
@@ -138,7 +138,7 @@ export class ViewClipboard {
         case 'copy': void this.copy(); break;
         case 'cut': void this.cut(); break;
         case 'copy-outline':
-          if (host.doc) void writeClipboard(outlineText(host.doc.sheets[0], host.selectedIds));
+          if (host.doc) void writeClipboard(outlineText(host.doc.sheets[0], host.withContents(host.selectedIds)));
           break;
         case 'copy-link': void this.copyLink(); break;
         case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
@@ -152,11 +152,11 @@ export class ViewClipboard {
   private async copy(): Promise<void> {
     const { doc, selected, selectedIds } = this.host;
     if (!selected || !doc) return;
-    const clip = this.fromHere(copyTopics(doc.sheets[0], selectedIds));
+    const clip = this.fromHere(copyTopics(doc.sheets[0], this.host.withContents(selectedIds)));
     if (clip.topics.length === 0) return;
-    const image = this.pictureOf(clip.topics);
+    const words = clipWords(clip), image = this.pictureOf(words.topics);
     const text = clipboard.put(clip, image !== null);
-    await writeClipboard(text, image ? null : this.htmlOf(clip), image);
+    await writeClipboard(text, image ? null : this.htmlOf(words), image);
     this.notice('Copied');
   }
 
@@ -276,7 +276,7 @@ export class ViewClipboard {
     const h = this.host;
     const doc = h.doc;
     if (!h.selected || !doc) return;
-    const ids = topLevel(doc.sheets[0].rootTopic, h.selectedIds); // never the root
+    const ids = topLevel(doc.sheets[0].rootTopic, h.withContents(h.selectedIds)); // never the root
     if (ids.length === 0) return;
     let text = '';
     let html: string | Promise<string> | null = null;
@@ -286,9 +286,10 @@ export class ViewClipboard {
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = this.fromHere(cut(doc.sheets[0], ids));
       if (clip.topics.length === 0) return null;
-      image = this.pictureOf(clip.topics);
+      const words = clipWords(clip);
+      image = this.pictureOf(words.topics);
       text = clipboard.put(clip, image !== null);
-      html = image ? null : this.htmlOf(clip);
+      html = image ? null : this.htmlOf(words);
       return next;
     });
     if (text) await writeClipboard(text, html, image);
@@ -316,7 +317,7 @@ export class ViewClipboard {
     if (!clip || (to === null && !clip.topics.some((t) => docOf(t)))) return text; // (from map to map: as it is written)
     // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
     const runs: { from: string | null; topics: RawTopic[] }[] = [];
-    for (const t of clip.topics) {
+    for (const t of clipWords(clip).topics) {
       const from = docOf(t)?.file ?? clip.path ?? null, last = runs[runs.length - 1];
       if (last?.from === from) last.topics.push(t);
       else runs.push({ from, topics: [t] });
