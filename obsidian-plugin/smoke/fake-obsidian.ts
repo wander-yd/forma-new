@@ -6,6 +6,8 @@ export type Modifier = 'Mod' | 'Ctrl' | 'Meta' | 'Shift' | 'Alt';
 
 export const Platform = {
   get isMobile(): boolean { return location.search.includes('mobile'); },
+  /** The phone parts on WebKit stand for an iPhone (Chromium's own name has AppleWebKit in it too). */
+  get isIosApp(): boolean { return this.isMobile && !/Chrom/.test(navigator.userAgent); },
 };
 
 export function setIcon(el: HTMLElement, name: string): void {

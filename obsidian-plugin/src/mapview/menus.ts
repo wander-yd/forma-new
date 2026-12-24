@@ -256,15 +256,16 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
 
 /**
  * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
- * Sprints are open), and Show Sprint ▸ with the Sprints that have no box, to put one there.
+ * Sprints are open), Show Sprint ▸ with the Sprints that have no box, to put one there, and Daywheel here.
  */
 /** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. */
-export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null, page = false, turn: 'page' | 'map' | null = null): MenuEntry[] {
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?: boolean } | null = null, page = false, turn: 'page' | 'map' | null = null): MenuEntry[] {
   const here: MenuEntry[] = [];
   if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
   if (boxes && boxes.without.length > 0) {
     here.push({ title: 'Show Sprint', icon: 'pin', sub: boxes.without.map((s): MenuEntry => ({ title: s.ended ? `${s.name} (ended)` : s.name, cmd: { do: 'sprint-show', id: s.id, here: true } })) });
   }
+  if (boxes?.daywheel) here.push({ title: 'Daywheel here', icon: 'clock', cmd: { do: 'daywheel-new' } });
   return [
     ...(here.length ? [...here, '-' as const] : []),
     PASTE,

@@ -3,6 +3,7 @@
 // map screen (src/mapscreen.ts).
 import { LocalBoards } from '../mapview/localboards';
 import { SprintBoxes } from '../mapview/sprintboxes';
+import { DaywheelBoxes } from '../mapview/daywheelbox';
 import type { CardEditorEffects } from '../space/cardeditor';
 import { type RawTopic, type RawSheet, findTopic } from '../xmind';
 import { type Box, centreFor, layoutTree, NOTE } from '../layout';
@@ -122,6 +123,18 @@ export class ScreenObjects {
     keptWrong: () => this.s.drawSoon(),
   });
 
+  /** The Daywheel boxes of the master map (docs/design/planner-levels.md, B1). */
+  readonly daywheelBoxes = new DaywheelBoxes(this.s.host, {
+    container: this.s.contentEl,
+    desktop: !this.s.shell.platform.isPhone,
+    master: () => isMasterMap(this.s.shell.file()?.path),
+    make: this.s.shell.daywheel,
+    onFront: (f) => this.s.shell.onFront(f),
+    here: () => this.s.gestures.floatingPoint,
+    redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
+    revealTyped: () => this.s.revealSoon('keyboard'),
+  });
+
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
   readonly viewer = new PictureViewer(this.s.contentEl);
 
@@ -169,6 +182,7 @@ export class ScreenObjects {
   readonly registry = new SpaceObjects([
     this.localBoards,
     this.sprintBoxes,
+    this.daywheelBoxes,
     this.freeFiles,
     new NoteBoxes({
       drawNote,

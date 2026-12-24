@@ -778,6 +778,31 @@ body {
 .fsb-resize { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize; opacity: .5;
   background: linear-gradient(135deg, transparent 50%, var(--forma-text-faint) 50%, transparent 60%, transparent 70%, var(--forma-text-faint) 70%, transparent 80%); }
 .fsb-resize:hover { opacity: 1; }
+/* A Daywheel box in the Forma space (src/mapview/daywheelbox.ts): the whole Daywheel, its size set by the box. A wide box has
+   the wheel on the left and the list on the right, a narrow one has the list under the wheel. (.fdw .fdw-view outweighs the
+   tab's rules for phones and low windows, which go by the screen.) */
+.fdw { position: relative; }
+.fdw .fdw-view.pl-view { display: grid; box-sizing: border-box; width: 100%; height: 100%; padding: 8px 12px 12px; border-radius: 10px; outline: none; color: var(--forma-text-normal);
+  grid-template: "bar" auto "strip" auto "wheel" minmax(0, 1fr) "list" minmax(0, 42%) "dock" auto / minmax(0, 1fr); column-gap: 12px; }
+.fdw.is-wide .fdw-view.pl-view { grid-template: "bar bar" auto "strip list" auto "wheel list" minmax(0, 1fr) "wheel dock" auto / minmax(0, 1fr) minmax(0, 1fr); }
+.fdw .fdw-view > .pl-bar { grid-area: bar; cursor: grab; }
+.fdw .fdw-view > .pl-tpl-strip { grid-area: strip; }
+.fdw .fdw-view > .pl-holder { grid-area: wheel; justify-content: center; min-width: 0; }
+.fdw .fdw-view > .pl-holder svg { max-width: none; max-height: none; }
+.fdw .fdw-view > .pl-list { grid-area: list; max-height: none; overscroll-behavior: contain; }
+.fdw.is-wide .fdw-view > .pl-list { border-top: none; }
+.fdw .fdw-view > .pl-dock { grid-area: dock; align-self: auto; margin-bottom: 0; }
+.fdw .fdw-view .pl-viewpanel { max-height: calc(var(--pl-box-h) - 72px); overflow-y: auto; overscroll-behavior: contain; cursor: default; }
+/* A finger on the wheel moves the map unless a tool is picked (DaywheelBoxes.ownsPress). */
+.fdw-phone .fdw-view:not(.has-tool) > .pl-holder { pointer-events: none; }
+.fdw-phone .pl-bar > .clickable-icon, .fdw-phone .pl-tool { min-width: 44px; min-height: 44px; }
+.fdw-edge { position: absolute; z-index: 6; user-select: none; }
+.fdw-edge[data-edge="right"] { top: 0; bottom: 14px; right: 0; width: 8px; cursor: ew-resize; }
+.fdw-edge[data-edge="bottom"] { left: 0; right: 14px; bottom: 0; height: 8px; cursor: ns-resize; }
+.fdw-edge:hover { background: var(--forma-interactive-accent); opacity: .35; }
+.fdw-resize { position: absolute; z-index: 6; right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize; opacity: .6;
+  background: linear-gradient(135deg, transparent 50%, var(--forma-text-faint) 50%, transparent 60%, transparent 70%, var(--forma-text-faint) 70%, transparent 80%); }
+.fdw-resize:hover { opacity: 1; }
 /* What a box says about the files behind doors: one that cannot be read, one being read (LV4b). */
 .fsb-notes { padding: 6px 4px 0; font-size: 12px; color: var(--forma-text-faint); }
 .forma-notice-undo { margin-left: 8px; }

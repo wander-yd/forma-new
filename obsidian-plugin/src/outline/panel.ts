@@ -35,6 +35,7 @@ const ROW_TOUCH = 44;
 const ICONS: Partial<Record<OutlineRow['kind'], { glyph: string; name: string }>> = {
   board: { glyph: '▦', name: 'Board' },
   sprint: { glyph: '◷', name: 'Sprint box' },
+  daywheel: { glyph: '◔', name: 'Daywheel' },
   picture: { glyph: '▣', name: 'Picture or file' },
 };
 const EXTRA = 6;

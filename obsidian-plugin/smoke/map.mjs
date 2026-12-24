@@ -13,6 +13,7 @@ import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
 import { sprintBoxChecks } from './sprint-box.mjs';
+import { daywheelBoxChecks } from './daywheel-box.mjs';
 import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
@@ -3247,6 +3248,7 @@ await part('note to map: two headings (desktop)', async () => {
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok, makePng });
 await sprintBoxChecks({ part, open, same, ok });
+await daywheelBoxChecks({ part, open, same, ok });
 await phoneBoardChecks({ part, open, same, ok, makePng });
 await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });

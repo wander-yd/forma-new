@@ -13,14 +13,14 @@ import { DeviceVersions } from './src/obsidian/versions';
 import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
 import { DeviceSizes } from './src/store/devicesizes';
 import { DrawnFrame } from './src/obsidian/framegate';
-import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
 import { removeNoteStyles } from './src/note/css';
 import { CaptureHost, quickCapture } from './src/obsidian/capture';
 import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
-import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
+import { Daywheels, PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
+import { SharedDays } from './src/planner/shareddays';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
@@ -78,6 +78,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerFolder = 'My week';
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
+  /** Every Daywheel that is open (tabs, and boxes in a Forma space), with the one shared copy of the days they show. */
+  private readonly daywheels = new Daywheels(this, new SharedDays(new ObsidianFiles(this.app.vault)));
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
@@ -129,17 +131,13 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
   }
 
-  /** Save view settings: `patch` is copied onto the plugin and into data.json; split and rules redraw what shows them. */
+  /** Save view settings: `patch` is copied onto the plugin and into data.json, and what shows them is drawn again. */
   async savePlanner(patch: Partial<PlannerPrefs>): Promise<void> {
     Object.assign(this, patch);
     if ('plannerSplit' in patch) this.settingsTab?.refresh();
     await this.store(patch);
-    if ('plannerSplit' in patch || 'plannerRules' in patch || 'plannerPhrase' in patch) this.redrawPlanners();
-    if ('plannerDebug' in patch) for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.syncDebug();
-  }
-
-  private redrawPlanners(): void {
-    for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.redraw();
+    this.daywheels.redraw(); // every one that is open: a tab and a box may stand side by side
+    if ('plannerDebug' in patch) this.daywheels.syncDebug();
   }
 
   /** Save templates and week plans (tidied: see normalizeWeeks); `folder` = the plan in use. */
@@ -149,14 +147,14 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.plannerWeeks = m.weeks;
     this.plannerFolder = folder in m.weeks ? folder : Object.keys(m.weeks)[0];
     await this.store({ plannerTemplates: m.ts, plannerWeeks: m.weeks, plannerFolder: this.plannerFolder });
-    this.redrawPlanners();
+    this.daywheels.redraw();
   }
 
   async savePlannerCategory(c: Category, style: CategoryStyle): Promise<void> {
     this.plannerCategories = { ...this.plannerCategories, [c]: style };
     setCategoryStyles(this.plannerCategories);
     await this.store({ plannerCategories: this.plannerCategories });
-    this.redrawPlanners();
+    this.daywheels.redraw();
   }
 
   async saveCaptureMap(path: string): Promise<void> {
@@ -247,7 +245,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
@@ -358,7 +356,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.addRibbonIcon('file-search', 'Forma: Quick switch', openSwitch); // (a phone has no key for it: its menu has this)
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
-    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
+    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));
   }

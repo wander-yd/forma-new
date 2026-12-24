@@ -33,7 +33,7 @@ const helpers: Record<string, (this: HTMLElement, ...a: never[]) => unknown> = {
 
 /** Adds Obsidian's element helpers (and the global createDiv) where they are missing. */
 export function installDomHelpers(): void {
-  const P = HTMLElement.prototype as unknown as Record<string, unknown>;
+  const P = Element.prototype as unknown as Record<string, unknown>;
   for (const [k, f] of Object.entries(helpers)) if (!(k in P)) P[k] = f;
   const w = window as unknown as Record<string, unknown>;
   if (!('createDiv' in w)) w.createDiv = (o?: Opts) => make('div', o);
