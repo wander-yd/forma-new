@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 点图出现按钮、裁剪 | 2026-12-24 | OneNote（Windows 预览版的裁剪，只读到报道）、Google Docs（帮助页） | 都是选中图、按 Crop、拖把手，Enter 或点外面完成；原图留着，可以还原 | [picture-tools](../design/picture-tools.md) 第 2 节 |
 | 框住几样东西（boundary、summary、分组框） | 2026-12-23 | XMind（Boundary、Summary、Zone 的说明，用户帖子）、Obsidian Canvas（帮助、论坛、JSON Canvas 格式）、FigJam（Section）、iThoughts（boundary 和 group）、Miro（frame，只读到一帖） | 大家都分两种：树里的框贴着 Node 走，自由的框有自己的大小、按位置算在里面；XMind 的 Zone 能折起，Canvas 不能、一直有人要；XMind 排序后框会框错，因为记的是第几个；遇到折起、筛选时怎样，没有一家写 | [../design/boundary-summary.md](../design/boundary-summary.md) |
 | 同一份任务，几个样子（view）：什么共用，删一张会怎样 | 2026-12-23 | Notion（linked database）、Coda（connected view）、Trello（mirror card）、Miro（synced copy），都是帮助页 | 内容共用，筛选各自的；Trello 的镜子上不能删；原来的没了，副本留着并写一句话 | [add-view](../design/add-view.md) |
 | 时间层级（年、季、月、周、天）、模糊的日期、Gantt 怎么拖 | 2026-12-23 | Linear（更新记录）、NotePlan（帮助、用户请求）、Klaar（Obsidian 插件，论坛）、Sunsama（需求墙）、Todoist 和 Things 3（帮助：开始日和截止日）、XMind（Gantt 两份说明） | Linear 的日期可以只到月、季、年；NotePlan 把周的任务显示在每一天上方；过期的大家都不自动搬；XMind 的 Gantt 拖中间改日期、拖一头改长短；模糊的日期在 Gantt 上怎么画，没有一家写 | [../design/planner-levels.md](../design/planner-levels.md) 第 12 节 |
@@ -71,7 +72,7 @@
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
 | XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down、Boundary、Summary、Zone | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels、planner-levels、boundary-summary |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels、picture-tools |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
