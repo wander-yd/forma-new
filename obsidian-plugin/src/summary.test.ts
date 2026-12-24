@@ -8,12 +8,12 @@ import { addBoundaries, addSummaries, boundTo, roundsOf, settleSpans, spansOf } 
 import { canMarkReference, takesLink, takesPriority, takesStatus, takesTags } from './viewmenu';
 import { takesWhen } from './whenmarks';
 import { canPin } from './sprint/model';
-import { canBeBoard, underReference } from './board/model';
+import { canBeBoard, isReference, underReference } from './board/model';
 import { canTurnIntoGantt } from './gantt/open';
 import { canAddView } from './board/branchview';
 import { canBeDoor } from './door';
 import { canTurnIntoMap, canTurnIntoNote } from './note';
-import { cut, duplicate } from './paste';
+import { copyTopics, cut, duplicate, paste, pasteFloating } from './paste';
 import { ViewHost } from './viewhost';
 
 const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -167,4 +167,23 @@ function edited(edit: (root: RawTopic) => unknown, root = map()): RawTopic {
   host.undo();
   assert.deepEqual([about(root()), spansOf(at(root(), 'p')).length], [['s: b c'], 1]);
 }
+// ---- copied or cut with all it is about, it is their summary where they are pasted; without one of them a plain Node
+for (const take of [cut, copyTopics]) {
+  const root = map(), sheet: RawSheet = { id: 'x', rootTopic: root };
+  const clip = take(sheet, ['b', 'c', 's']);
+  settleSpans(root);
+  const put = attached(at(root, 'q')), made = paste(sheet, ['q'], clip);
+  settleSpans(root);
+  assert.equal(put.length, 0);
+  const q = at(root, 'q'), [s] = spansOf(q);
+  assert.deepEqual([attached(q).map((t) => t.title), s.ids, s.topic?.title, attached(s.topic!).map((t) => t.title)], [['b', 'c'], attached(q).map((t) => t.id), 's', ['s1']]);
+  assert.equal(made.length, 3);
+  assert.equal(underReference(root, s.topic!.id), true, 'still no task');
+  assert.deepEqual(about(root).length, take === cut ? 1 : 2, 'the one it was copied from stays, cut it goes');
+  const free = pasteFloating(sheet, clip, { x: 0, y: 0 });
+  assert.deepEqual(free.map((id) => isReference(at(root, id))), [false, false, true], 'on empty space: its words, as no task');
+  const some = copyTopics({ id: 'x', rootTopic: map() }, ['b', 's']);
+  assert.equal(some.sums, undefined);
+}
+
 console.log('ok - summaries: made, changed, taken away, no task');

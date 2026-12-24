@@ -616,7 +616,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.pressedIn = null;
     if (!this.active.size) return false;
     let changed = false;
-    for (let at = parentOf(root, id); at?.list === 'attached'; at = parentOf(root, at.parent.id)) {
+    for (let at = parentOf(root, id); at && at.list !== 'detached'; at = parentOf(root, at.parent.id)) {
       if (this.active.delete(at.parent.id)) changed = true;
       this.hidden.add(at.parent.id);
       this.forget(at.parent.id);

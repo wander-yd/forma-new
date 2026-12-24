@@ -179,7 +179,7 @@ export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
 
 /** Is [t] a card or a row of a board or a Gantt above it? What it was turned into itself is then not drawn. */
 function coveredByView(root: RawTopic, t: RawTopic): boolean {
-  for (let at = parentOf(root, t.id); at?.list === 'attached'; at = parentOf(root, at.parent.id)) if (isInPlaceView(root, at.parent)) return true;
+  for (let at = parentOf(root, t.id); at && at.list !== 'detached'; at = parentOf(root, at.parent.id)) if (isInPlaceView(root, at.parent)) return true;
   return false;
 }
 

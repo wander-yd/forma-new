@@ -335,6 +335,14 @@ export function addSummaries(root: RawTopic, ids: readonly string[], title: stri
   });
 }
 
+/** The Node [topic], just put among the children of [t], becomes the summary of its neighbours [ids] (a paste of all of them together). */
+export function makeSummaryOf(t: RawTopic, topic: RawTopic, ids: readonly string[], fresh: () => string): void {
+  keepSpans(t);
+  t.children = { ...t.children, attached: attached(t).filter((x) => x !== topic), summary: [...summariesOf(t), topic] };
+  const kids = kidIds(t);
+  put(t, 'summaries', [...((t.summaries as Json[] | undefined) ?? []), written({ id: fresh(), topicId: topic.id }, kids, [kids.indexOf(ids[0]), kids.indexOf(ids[ids.length - 1])])]);
+}
+
 function addRounds(root: RawTopic, ids: readonly string[], hidden: (id: string) => boolean, had: readonly Round[], make: (t: RawTopic, kids: string[], at: Stretch) => string): string[] {
   const out: string[] = [];
   for (const [t, picked] of framable(root, ids)) {

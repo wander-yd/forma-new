@@ -74,6 +74,15 @@ export async function summaryChecks({ part, open, ok, same }) {
     // A search for its words goes to it; Delete of all it is about leaves its words.
     await page.keyboard.press('Control+f'); await settle(); await page.keyboard.type('Summary'); await settle(); await page.keyboard.press('Enter'); await settle();
     same(await m(() => map.selected()), ['Summary'], 'found by its words');
+    // The branch as a board does not draw it; a search closes the board for now and goes there.
+    const a = await at('A');
+    await page.mouse.click(a.x, a.y, { button: 'right' }); await settle();
+    await m((p) => map.pick(p), ['Turn into', 'Turn into Kanban']); await settle();
+    ok(await page.locator('[data-local-board]').count() === 1, 'a board');
+    same((await m(() => map.brackets())).length, 0, 'not drawn in a board');
+    await page.keyboard.press('Control+f'); await settle(); await page.keyboard.type('Summary'); await settle(); await page.keyboard.press('Enter'); await settle();
+    same([await m(() => map.selected()), (await m(() => map.brackets())).length], [['Summary'], 1], 'found with the branch as a board');
+    await m(() => map.undo()); await settle();
     await m(() => map.select(['A2', 'B', 'A3'])); await settle();
     await page.keyboard.press('Delete'); await settle();
     same([await sums(), await m(() => map.brackets()), (await m(() => map.tree())).includes('A(A1,Summary,A4)')], [[], [], true], 'all of them gone: its words stay as a Node');

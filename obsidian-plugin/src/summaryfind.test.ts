@@ -94,6 +94,10 @@ const drawn = (root: RawTopic, shown = root, skip: string | null = null): string
   assert.deepEqual(see(), { ids: 'c r', hidden: 5, away: 's s1 u', forced: '' }, 'the summaries are not counted');
   assert.deepEqual(see(['s1']), { ids: 'a c r s s1', hidden: 4, away: 'u', forced: 'a s s1' });
   assert.deepEqual(see(['u']).ids, 'a a1 c r s s1 u');
+  // Chosen while another Node it is about is in sight: nothing comes back.
+  setStatus(findTopic(root, 'b')!, 'backlog', '2026-12-24');
+  assert.deepEqual([see(['s']).ids, see().ids], ['b c r s s1', 'b c r s s1']);
+  setStatus(findTopic(root, 'b')!, 'done', '2026-12-24');
   // The tab: a jump to one out of sight shows it, and choosing it asks for a layout.
   const d = new SpaceDisplay();
   d.set(HIDE);
@@ -110,6 +114,8 @@ const drawn = (root: RawTopic, shown = root, skip: string | null = null): string
   assert.deepEqual([drop('c', 's', 5), drop('c', 's', 45), drop('c', 'u', 5), drop('c', 'u', 60)], ['s 1', 's 1', 'u 0', 'u 0']);
   assert.deepEqual([...subtreeIds(boxes, 'a')].sort(), ['a', 'a1', 'a2', 'a3', 'u']);
   assert.notEqual(drop('a', 'u', 5), 'u 0', 'it goes along with a');
+  const s = at('s'), into = (ids: string[]): string => { const d = dropTarget(root, boxes, ids, s.x + 5, s.y + s.h / 2); return d?.kind === 'into' ? d.parentId : String(d?.kind); };
+  assert.deepEqual([into(['a']), into(['a', 'b'])], ['s', 'float'], 'with all it is about it goes along; one of them can go under it');
   assert.deepEqual([selectSubtopics(boxes, ['a']).sort(), selectSameLevel(boxes, ['a']), selectSameLevel(boxes, ['s']).sort()], [['a1', 'a2', 'a3', 'u'], ['a', 'b', 'c'], ['s', 'u']]);
   const s1 = at('s1');
   assert.equal(branchInView(boxes, { x: s1.x, y: s1.y, w: s1.w, h: s1.h })?.id, 'a', 'the tab is named by the first branch it is about');

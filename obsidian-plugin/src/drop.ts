@@ -65,6 +65,11 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
   // Every dragged topic and everything under them: never a target, and
   // not counted as children (slots are among the others).
   const inside = new Set(ids.flatMap((id) => [...subtreeIds(boxes, id)]));
+  // A summary goes along with all the topics it is about (edit.ts moveTopics).
+  if (boxes.some((b) => b.sum)) {
+    const shown = new Set(boxes.map((b) => b.id));
+    for (const b of boxes) if (b.sum && !inside.has(b.id) && b.sum.ids.every((id) => inside.has(id) || !shown.has(id))) for (const id of subtreeIds(boxes, b.id)) inside.add(id);
+  }
   const kidsOf = new Map<string, Box[]>();
   for (const b of boxes) {
     if (!b.parentId || inside.has(b.id)) continue;

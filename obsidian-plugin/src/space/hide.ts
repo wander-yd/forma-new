@@ -21,7 +21,7 @@
 // further down under another Node keeps its own "✓ N".
 //
 // A summary (docs/design/boundary-summary.md, B3) is never judged: it is drawn while one of the Nodes it is about is. One in
-// [keep], or a Node under it, keeps the first of them.
+// [keep], or a Node under it, keeps the first of them when none is shown.
 
 import { RawTopic, attached, detachedOf, indexTopics, isFolded, summariesOf } from '../xmind';
 import { type HungOf, type Status, isReference, isTaskChild, manualOf, statusOf } from '../board/model';
@@ -161,13 +161,6 @@ function fieldsOf(root: RawTopic, hung?: HungOf): Map<string, Fields> {
   return out;
 }
 
-/** [keep], with the first Node of what each summary in it (or over a Node in it) is about. */
-function withAbout(root: RawTopic, keep: ReadonlySet<string>): ReadonlySet<string> {
-  if (keep.size === 0) return keep;
-  const index = indexTopics(root);
-  return new Set([...keep, ...[...keep].flatMap((id) => aboutOf(root, id, index)?.ids.slice(0, 1) ?? [])]);
-}
-
 /** Drawn as a thing of its own, with nothing inside judged: a note box, an in-place board or Gantt, a Sprint box. */
 function drawnApart(root: RawTopic, t: RawTopic, floating: boolean, input: HideInput): boolean {
   return isNoteBox(t, floating) || isViewBox(t) || (isInPlaceView(root, t) && !input.closedNow?.(t));
@@ -183,7 +176,7 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
   const same = (n: number | null): number | null => n;
   if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, away: new Set(), right: same };
   const fields = fieldsOf(root, input.hung);
-  const keep = withAbout(root, input.keep ?? new Set<string>()), open = input.open ?? new Set<string>();
+  const keep = new Set(input.keep), open = input.open ?? new Set<string>();
   const filter: SearchFilter = options.filter;
   const filtered = filtering(filter);
   const floats = new Set(detachedOf(shown));
@@ -215,6 +208,15 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
   };
   // Is a Node under a shown parent shown: it holds something that stays, or has no say of its own (it follows its parent).
   const shownUnder = (c: RawTopic, byRule: boolean): boolean => holds(c, byRule) || verdict(c) === 'follow';
+  if (keep.size > 0) {
+    const index = indexTopics(root), here = indexTopics(shown).topics, more: string[] = [];
+    for (const id of keep) {
+      const about = (aboutOf(root, id, index)?.ids ?? []).flatMap((x) => here.get(x) ?? []);
+      if (about.length > 0 && !about.some((t) => holds(t, false))) more.push((about.find((t) => verdict(t) === 'follow') ?? about[0]).id);
+    }
+    if (more.length > 0) memo[1].clear();
+    for (const id of more) keep.add(id);
+  }
   const count = (t: RawTopic): number => {
     hidden.add(t.id);
     let n = 1;

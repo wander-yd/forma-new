@@ -200,6 +200,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B3：括号没有颜色和样式可选，跟着它括的第一个看得到的 Node 的分支。
 - B3：拖括号本身不会把整段搬走（框的边可以）。点它是选中它的 Node，要搬整段就多选。
 - B3：整段连同 summary 一起选中再拖，summary 跟着走；只拖整段也一样。
+- B3：剪切或复制时，它概括的 Node 全都一起选了，贴到一个 Node 下面还是它们的 Summary；贴到空白处，或只拿了其中几个，就没有括号。贴到空白处的那个标成 Reference，不会变成任务；只拿了它（或少拿了几个）时，贴出来是普通 Node，跟把它拖走一样。
 - B3：Quick capture 的分支列表里没有 summary，也不能对它用 Show this branch only。Copy as outline 还不写 summary 的字，和 Move to its own file 一起在 B6 做。
 
 - B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
