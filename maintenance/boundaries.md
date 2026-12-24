@@ -34,6 +34,7 @@ Status: 2026-12-16, checked against `main` at 07b28bb. The rules live in tests, 
 | Card marks stay inside `cards/` | `src/cards/cards.test.ts` |
 | The UI never says "topic" | `src/wording.test.ts` |
 | The missing look, reading a picture's own size and the words of a file card only in `src/attach/` | `src/boundaries.test.ts` |
+| Each part of saving a map (`store/savedfile.ts`, `docsaver.ts`, `filetitle.ts`, `incoming.ts`) sees `FileSaver` and the other parts only through `store/saverparts.ts`; an open map is written in `savedfile.ts` only | `src/boundaries.test.ts` |
 | Days (YYYY-MM-DD) are counted in `src/core/days.ts` only | `src/boundaries.test.ts` |
 | Obsidian platform traps (pop-out windows, iOS regex, floating promises) | `npm run lint` (`obsidian-plugin/lint/eslint.config.mjs`) |
 | Test count never drops | `obsidian-plugin/test-floor.json` |

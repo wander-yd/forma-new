@@ -266,7 +266,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     }, true);
     this.drag = new BoardDrag(fx.container, (id, to) => this.move(id, to), {
       // A subtask inside a card is carried as a card is (B1): let go in a cell, it is a card there.
-      ...MARKS, sub: 'sub', row: 'row', title: '.fk-text', edgeScroll: false,
+      ...MARKS, sub: 'sub', row: 'row', title: '.fk-text',
       cell: (source, hit, at) => {
         if (frameOf(hit) !== this.dragFrame) return null;
         // Over its own card a subtask stays where it is: a drop there changes nothing.

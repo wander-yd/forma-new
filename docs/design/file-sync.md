@@ -209,7 +209,7 @@ N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个
 
 ### N4 做了什么（2026-12-15）
 
-- `src/store/mapstore.ts`：`MapStore`（文档、撤销、通知其他视图、保存）和 `FileSaver`（一条保存队列，写的时候才看路径，所以改名以后写到新地方；文件被删了就不再写，不会把文件写回来）。
+- `src/store/mapstore.ts`（`FileSaver` 2026-12-24 起在 `src/store/filesaver.ts`）：`MapStore`（文档、撤销、通知其他视图、保存）和 `FileSaver`（一条保存队列，写的时候才看路径，所以改名以后写到新地方；文件被删了就不再写，不会把文件写回来）。
 - `src/store/registry.ts`：`MapStores`，插件里一份（`main.ts`），按路径找。几个视图同时打开只读一次文件。最后一个人放手、保存也写完了才删；还在写的时候又打开，拿到的是同一份（不会读到磁盘上旧的那份）。vault 的 `rename`、`delete`（包括整个文件夹）由 `main.ts` 转给它。两个文件都在计算文件名单里，并且写进了 `boundaries.test.ts` 的“必须是计算文件”名单（FS14、FS15）。
 - `ViewHost` 不再有自己的文档和撤销：`attach(store)`，编辑交给 `store.record` / `store.changed`。另一个视图改了：去掉已经被删的选中，重画。一个视图要改之前，其他视图先交上正在打的字（`settle`，算自己的一步撤销），这样撤销不会混在一起。`open(doc)` 留给测试用（自己一份，不连文件）。
 - `XmindView`：`onLoadFile` 从 `MapStores` 拿，`onUnloadFile` 放手，不再等保存（FS14）。`save()` 和视图里的 `SaveQueue` 删了。`onWindowMigrated` 不用处理：`MapStore` 不碰窗口，视图换窗口时什么都不用做。
@@ -218,7 +218,7 @@ N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个
 
 ### N5 做了什么（2026-12-15）
 
-- `FileSaver`（`src/store/mapstore.ts`）记着 `known`：最后从文件读到或写进去的字节。每次保存先读文件，和 `known` 一样才写（FS5、FS6）。检查（`check()`）和保存排在同一条队列里，不会互相插队。
+- `FileSaver`（2026-12-24 起在 `src/store/filesaver.ts`，磁盘上的文件在 `savedfile.ts`，合并别处的版本在 `incoming.ts`）记着 `known`：最后从文件读到或写进去的字节。每次保存先读文件，和 `known` 一样才写（FS5、FS6）。检查（`check()`）和保存排在同一条队列里，不会互相插队。
 - 认出自己写的靠比字节（FS7），没有定时器。vault 的 `modify`、`create`（`main.ts` → `MapStores.changedOutside`）、标签页切回来（`active-leaf-change`）、App 回到前台（`visibilitychange`）都会检查（FS8）。
 - 外面的新版本，这边没有没保存的改动：直接换上，同一个文档对象，画面不动，还在的选中保留，撤销清空，有撤销可丢才提示（FS10）。
 - 这边有没保存的改动（保存被拦下，或检查时后面还排着保存）：N5 的安全退路。文件保留别人的版本；我们的整份写成 `<图名> (conflict 2026-12-15 1312).forma`（同一分钟第二份加 ` 2`），画面换成别人的版本，提示里说副本名字。之前排着的保存作废（它们带的是旧图）。副本名用英文 `conflict`，因为插件界面是英文。N5b 用合并替换这条退路。

@@ -30,7 +30,7 @@ import { type TimeMark, timeMarks } from '../whenmarks';
 import { type When, whenLabel } from '../when';
 import { dayOf } from '../core/days';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -38,7 +38,7 @@ import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/spri
 import { drawDisplayPanel, type PanelRow } from '../cards/displaypanel';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
-import { type FindTerm, type FoundCard, findColumns, findRows, findTerms } from '../sprint/find';
+import { type FindTerm, type FoundCard, findCards, findColumns, findRows, findTerms } from '../sprint/find';
 import { type FindField, openFindField } from '../ui/findfield';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
@@ -54,7 +54,7 @@ import { sprintReads } from '../sprint/reads';
 import { type Joined, joinDoors } from '../joined';
 import type { DoorSheets } from '../doorsheets';
 import type { DoorWrites } from '../doorwrite';
-import { autoOn, pinOn, priorityOn, statusOn, tagOn, whenOn } from '../cardedits';
+import { autoOn, pinOn, priorityOn, statusOn, tagOn, timesOn, whenOn } from '../cardedits';
 import { doorsIn, fileLabel } from '../door';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
@@ -344,7 +344,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }, {
       // A subtask on a card is carried as a card is (S-3): let go in a column of its box, it is a card there. A lane is
       // carried by its name (SL2).
-      ...MARKS, sub: 'sub', lane: 'slane', row: 'srow', title: '.fs-title,.fs-subtitle,.fsb-lanename', edgeScroll: false,
+      ...MARKS, sub: 'sub', lane: 'slane', row: 'srow', title: '.fs-title,.fs-subtitle,.fsb-lanename',
       cell: (source, hit, at) => {
         this.action = null;
         return this.cellFor(source, hit, at);
@@ -1335,6 +1335,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.change(ids, () => this.host.setStatusOf(ids, status), (sh) => statusOn(sh.rootTopic, ids, status, today()), `${this.named(ids)} → ${STATUS_TITLES[status]}`);
   }
 
+  /** Each card of [times] gets its own time (the time levels: a drag to a column), in the files they live in. */
+  setTimes(times: ReadonlyMap<string, When | null>): void {
+    const ids = [...times.keys()], day = today();
+    const said = new Set([...times.values()].map((when) => (when ? whenLabel(when, day) : 'No time')));
+    this.change(ids, () => this.host.setTimes(times), (sh) => timesOn(sh.rootTopic, times), `${this.named(ids)} ${said.size === 1 ? `→ ${[...said][0]}` : 'moved'}`);
+  }
+
   /** "Dr J" for one card, "3 cards" for more: what a notice calls them. */
   private named(ids: readonly string[]): string {
     if (ids.length !== 1) return `${ids.length} cards`;
@@ -1867,9 +1874,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The Add cards column, left of the columns: the candidates of this Sprint, with this box's filter. */
   private drawAdd(body: HTMLElement, sheet: RawSheet, box: SprintBox): void {
     const id = box.topic.id;
-    const { side, list } = drawAddCards(body, sheet, box.sprint.id, this.filters.get(id) ?? NO_FILTER, {
-      colours: this.fx.colours,
-      terms: this.terms(this.addFinds, id),
+    const { side, list } = drawAddCards(body, sheet, this.filters.get(id) ?? NO_FILTER, {
+      cards: (filter) => findCards(candidates(sheet, box.sprint.id, filter), this.terms(this.addFinds, id)),
+      list: (into, cards, add) => { for (const card of cards) drawSprintCard(into, card, this.fx.colours, () => add([card.topic.id])); },
+      all: true,
       find: (parent) => this.findLine(parent, id, true),
       filter: (next) => {
         this.filters.set(id, next);
