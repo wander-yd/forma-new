@@ -246,7 +246,7 @@ const base = life();
 // One device turned a note box into a file (EM3), the other typed in it: the words are never in the map as well as in the
 // file. What was typed is left out, and that side's whole map is kept. Bringing a file back is the same the other way.
 {
-  const words = (d: XmindDoc, text: string): void => { t(d, 'n').title = ''; t(d, 'n').notes = { plain: { content: text } }; };
+  const words = (d: XmindDoc, text: string): void => { t(d, 'n').formaNote = true; t(d, 'n').title = ''; t(d, 'n').notes = { plain: { content: text } }; };
   const box = edit((d) => words(d, 'one\ntwo'));
   const from = (b: XmindDoc, f: (n: RawTopic) => void): XmindDoc => { const d = copy(b); f(t(d, 'n')); return d; };
   const intoFile = (n: RawTopic): void => { n.title = 'one'; delete n.notes; n.formaDoc = { file: 'one.md', view: 'note', seen: '1' }; };
@@ -261,6 +261,13 @@ const base = life();
     assert.deepEqual([shown(r.doc), r.keep], [['one', undefined, 'one.md'], ['mine']]);
     r = mergeMaps(box, file, from(box, (n) => { n.position = { x: 5, y: 5 }; }), later);
     assert.deepEqual([shown(r.doc), r.clashes, r.keep], [['one', undefined, 'one.md'], [], []], 'only its place changed: no clash');
+    // Turned into a mind map there: its Nodes hold the same words, so they are left out too; one dragged into it stays where it was.
+    const asMap = from(box, (n) => { n.title = 'one'; delete n.notes; delete n.formaNote; n.children = { attached: [{ id: 'k', title: 'two', children: { attached: [{ id: 'kk', title: 'three' }] } }] }; });
+    const b = t(asMap, 'b');
+    drop(root(asMap), 'b');
+    attached(t(asMap, 'k')).push(b);
+    r = mergeMaps(box, file, asMap, later);
+    assert.deepEqual([shown(r.doc), tree(r.doc), t(r.doc, 'n').formaNote, r.keep], [['one', undefined, 'one.md'], 'Life(A(A1,A2),B) [one]', true, ['theirs']]);
     // Brought back here, words kept for the file there (or another file chosen): one side whole, the other in a copy.
     const kept = from(file, (n) => { n.formaDoc = { file: 'one.md', view: 'note', seen: '1', draft: { text: 'x' } }; });
     r = mergeMaps(file, typed, kept, later);

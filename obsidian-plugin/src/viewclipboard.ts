@@ -312,11 +312,14 @@ export class ViewClipboard {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
     if (!clip || clip.topics.every((t) => (docOf(t)?.file ?? null) === to)) return text;
-    const moved = clip.topics.map((t) => {
-      const one = clipToText({ ...clip, topics: [t], relationships: [] });
-      return this.host.movedText(one, docOf(t)?.file ?? null, to);
-    });
-    return moved.join('\n\n\n');
+    // What stands together and comes from one file is one text: a link to a line of it goes along with that line.
+    const runs: { from: string | null; topics: RawTopic[] }[] = [];
+    for (const t of clip.topics) {
+      const from = docOf(t)?.file ?? null, last = runs[runs.length - 1];
+      if (last?.from === from) last.topics.push(t);
+      else runs.push({ from, topics: [t] });
+    }
+    return runs.map((r) => this.host.movedText(clipToText({ ...clip, topics: r.topics, relationships: [] }), r.from, to)).join('\n\n\n');
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */

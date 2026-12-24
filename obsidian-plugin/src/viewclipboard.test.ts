@@ -61,5 +61,12 @@ void (async () => {
   assert.equal(view.forNote(copied(own), box), `to [[${map}#^${id}|A]]`);
   assert.equal(view.forNote(copied(box), own), `see [[#^${id}|A]]`);
   assert.equal(view.forNote(copied(own), own), own.title);
+  // Several at once: written as one copy is (a line each), and a link to a line that comes along stays a link inside the text.
+  const lid = 'k3x9ab';
+  (sheet.rootTopic.children.attached as RawTopic[]).push({ id: 'a', title: 'A' }, { id: 'b', title: 'B' });
+  (sheet.rootTopic.children.detached as RawTopic[]).push({ id: 'l1', title: `see [[#^${lid}|line]]`, formaNote: true }, { id: 'l2', title: `x ^${lid}`, formaNote: true });
+  const both = (...ids: string[]): string => { host.selectedIds = ids; host.selected = ids[0]; (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' }); return clipToText(view.decode(null, false, false, 'note').clip!); };
+  assert.equal(view.forNote(both('a', 'b'), box), 'A\nB');
+  assert.equal(view.forNote(both('l1', 'l2'), box), `see [[#^${lid}|line]]\n\n\nx ^${lid}`);
   assert.equal(view.forNote('from elsewhere [[#^x]]', box), 'from elsewhere [[#^x]]');
 })();

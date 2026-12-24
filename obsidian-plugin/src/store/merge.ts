@@ -12,6 +12,7 @@
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY, docOf } from '../dockey';
+import { NOTE_FLAG } from '../note/model';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -77,8 +78,8 @@ function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, cla
   return later === 'mine' ? mine : theirs;
 }
 
-/** The words of a Node: with a file they are its name only (fold.ts foldDoc). */
-const WORDS = ['title', 'notes'];
+/** The words of a Node and what they are shown as: with a file they are its name only (fold.ts foldDoc). */
+const WORDS = ['title', 'notes', NOTE_FLAG];
 
 /**
  * A Node that shows a file on one side and has its words in the map on the other: whose words it takes ([side]), so they
@@ -227,6 +228,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const order = new Map<string, string[]>();
   const place = new Map<string, string>();
   const other = new Map<string, Record<string, unknown>>();
+  const filed = new Map<string, string>(); // id -> the file its words are in now, turned into one on one side
   for (const id of kept) {
     const b = B.get(id), m = M.get(id), t = T.get(id);
     const only = !m || !t ? (m ?? t)! : null;
@@ -246,6 +248,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
           left.sides.add(side);
           clashes.push({ id, title: String(from.fields.title ?? ''), what: 'moved', file: words.file, side });
         }
+        if (words.file !== undefined) filed.set(id, words.file);
       }
       for (const k of keys) {
         if (words && WORDS.includes(k)) continue;
@@ -270,15 +273,16 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   // is under it. Either way that side's change is left out (named once, at the top).
   const away = new Map<string, string>(); // id -> the door's file it is in, or is left out with
   for (const [id, m] of moved) away.set(id, m.file);
+  // (The other side can have made Nodes of the words that are in a file now: the same goes for what is under it.)
   for (let again = true; again;) {
     again = false;
     for (const id of [...kept]) {
       const { parent } = parentOfPlace(place.get(id)!);
-      const file = parent === null ? undefined : away.get(parent);
+      const file = parent === null ? undefined : away.get(parent) ?? filed.get(parent);
       if (file === undefined) continue;
       const side: Side = placeOf(M.get(id)) === place.get(id) ? 'mine' : 'theirs';
       const there = (side === 'mine' ? T : M).get(id);
-      if (there && !away.has(there.parent ?? '')) place.set(id, placeOf(there)!);
+      if (there && !away.has(there.parent ?? '') && !filed.has(there.parent ?? '')) place.set(id, placeOf(there)!);
       else { kept.delete(id); away.set(id, file); left.ids.add(id); again = true; }
       if (moved.has(parent!) || there) leaveOut(id, side, file);
       else left.sides.add(side); // under a Node left out itself: named with it

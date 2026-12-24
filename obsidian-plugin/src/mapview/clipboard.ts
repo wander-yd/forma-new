@@ -100,9 +100,14 @@ export class PasteTool {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      const note = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? findTopic(top, id) : null;
-      const lines = await h.pastePictures(pictureFiles(read.pictures), docOf(note)?.file);
+      // (Into a selected note box: for the file it shows, which can come, go or move while they are saved.)
+      const target = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? id : null;
+      const fileNow = (): string | null => (target === null ? null : docOf(findTopic(h.view.doc!.sheets[0].rootTopic, target))?.file ?? null);
+      const from = fileNow();
+      let lines = await h.pastePictures(pictureFiles(read.pictures), from ?? undefined);
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+      const now = fileNow();
+      if (now !== from) lines = lines.map((l) => h.view.movedText(l, from, now));
       const text = placePictures(read.text!, lines);
       // Nodes take the plain text, which has no pictures: their lines follow it (each a picture Node).
       const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines].join('\n');
