@@ -4,6 +4,7 @@
 // A paste back into Forma takes the stored text instead: from the copy's HTML (tohtml.ts withOwnText) or from here.
 
 import { Block, Run, headFor, numberItems, readInline, readMarkdown } from './markdown';
+import { stripCropMarks } from './syntax/crop';
 import { writeEmbedLine } from './syntax/embed';
 
 const WEB = /^(https?|mailto):/i;
@@ -15,7 +16,7 @@ function words(runs: Run[]): string {
     const href = runs[i].href;
     let text = runs[i].text;
     while (href !== undefined && runs[i + 1]?.href === href) text += runs[++i].text;
-    out += text;
+    out += runs[i].marks?.includes('code') ? text : stripCropMarks(text); // (no hidden marks in words for other apps)
     if (href !== undefined && WEB.test(href) && href !== text && href !== `mailto:${text}`) out += ` (${href})`;
   }
   return out;
@@ -42,7 +43,7 @@ export function shareText(markdown: string): string {
       }
       case 'table': return b.rows.map((r) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t')).join('\n');
       case 'code': return b.src!.raw; // a code block goes as written, fences and all
-      case 'embed': return pad + writeEmbedLine({ ...b, crop: undefined }); // (no hidden marks in words for other apps)
+      case 'embed': return pad + writeEmbedLine({ ...b, crop: undefined });
     }
   };
   return blocks.map(line).join('\n');

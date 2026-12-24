@@ -36,3 +36,7 @@ export function cropMarkAt(s: string, i: number): { crop?: Crop; end: number } |
 
 /** The mark for [c]; nothing when nothing is cut. */
 export const writeCropMark = (c: Crop | undefined): string => (c && isCropped(c) ? `<!--crop:${c.l},${c.t},${c.r},${c.b}-->` : '');
+
+const BEHIND = new RegExp(String.raw`(!\[\[[^\]\n]*\]\])` + CROP_MARK, 'g');
+/** [text] without the marks behind its pictures: words for other apps (share.ts). */
+export const stripCropMarks = (text: string): string => text.replace(BEHIND, '$1');

@@ -10,9 +10,9 @@ import { readMarkdown, writeMarkdown } from '../note/markdown';
 import { docFromText, textOf, titleDocFromText, titleTextOf } from '../note/pm/convert';
 import { resizeTitlePictures, titlePieces } from '../note/titletext';
 import { plainTitle } from '../note/words';
-import { shareText } from '../note/share';
+import { shareText, shareTitle } from '../note/share';
 import { outSize } from '../note/tohtml';
-import { clipToText, copyTopics, paste, textToNoteClip } from '../paste';
+import { clipToText, copyTopics, outlineText, paste, textToNoteClip } from '../paste';
 import { addChildPictures, childPicture, cropOf, freePicture, newPicture } from './free';
 import { dropPictures, freeToNote, goesInNote, noteToFree } from './intonote';
 import { pictureSize } from './size';
@@ -69,6 +69,16 @@ for (const text of [LINE, `a\n\n${LINE}\nb`, `- item\n\t${LINE}`, `| a | b |\n| 
   // Resizing a picture in a title gives the size SHOWN; the line keeps the whole picture's.
   assert.equal(resizeTitlePictures(`x ${LINE}`, new Map([[0, { w: 100, h: 75 }]])), `x ![[a.png|200x100]]${MARK}`);
   assert.equal(shareText(`a\n${LINE}`), 'a\n![[a.png|400x200]]', 'words for other apps have no mark');
+  // Not only a picture on its own line: among words, in a list item, a table cell and a title; code keeps its text.
+  const BARE = '![[a.png|400x200]]';
+  assert.equal(shareText(`see ${LINE} here`), `see ${BARE} here`);
+  assert.equal(shareText(`- ${LINE}`), `- ${BARE}`);
+  assert.equal(shareText(`| ${LINE.replace('|', '\\|')} | b |\n| --- | --- |`).includes('crop'), false);
+  assert.equal(shareTitle(`see ${LINE}`), `see ${BARE}`);
+  assert.equal(shareText(`\`\`\`\n${LINE}\n\`\`\``), `\`\`\`\n${LINE}\n\`\`\``);
+  // Copy as outline is words too: the whole picture's size and no mark.
+  const branch: RawTopic = { id: 'h', title: 'H', children: { attached: [{ ...newPicture(SHOWN, { x: 0, y: 0 }), id: 'p', formaFile: { crop: CROP } }] } };
+  assert.equal(outlineText({ id: 's', rootTopic: { id: 'r', title: 'R', children: { attached: [branch] } } }, ['h']), `1. H\n\ta. ${BARE}`);
 }
 
 // ---------------------------------------------------------------- how big it is drawn: the part shown

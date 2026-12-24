@@ -29,6 +29,7 @@ import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
 import { blocksToInner, withOwnText } from './note/tohtml';
 import { shareInline, shareText, shareTitle } from './note/share';
+import { stripCropMarks } from './note/syntax/crop';
 import { stripLineIds } from './note/syntax/lineid';
 import { FILE_KEY, hasFileKey, pictureLine, settleCrop, titleForNote } from './attach/free';
 import { titlePieces } from './note/titletext';
@@ -633,7 +634,7 @@ export function outlineText(sheet: RawSheet, ids: string[]): string {
     wordsOnly(copy, isNoteAt(root, t.id) || (madeFromNote(t) && attached(t).length === 0));
     return copy;
   });
-  return treeToOutline(topics);
+  return stripCropMarks(treeToOutline(topics));
 }
 
 /** [t] and its children with titles and notes as words (note/share.ts); a note box's text is read as one piece. */
