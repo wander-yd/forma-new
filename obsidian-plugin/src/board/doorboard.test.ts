@@ -283,7 +283,7 @@ const tests: [string, () => Promise<void> | void][] = [
     // The DoorJoin of the open file: nothing copied (the hung Nodes are the read file's own), made once per change.
     let rev = 0;
     const sheets = new DoorSheets({
-      fileOf: async (file) => (w.map.has(file) ? file : null), versionOf: (p) => (w.map.has(p) ? 'v1' : null), sheetOf: async (p) => readMap(w.map.get(p)!).sheets[0],
+      fileOf: async (file) => (w.map.has(file) ? file : null), versionOf: (p) => (w.map.has(p) ? 'v1' : null), sheetOf: async (p) => ({ sheet: readMap(w.map.get(p)!).sheets[0], whole: true }),
     }, () => {});
     const join = new DoorJoin(sheets, () => 'Master.forma', () => rev);
     const sheet = w.host.doc!.sheets[0];
@@ -338,7 +338,7 @@ const tests: [string, () => Promise<void> | void][] = [
     const sheets = new DoorSheets({
       fileOf: async (file) => (w.map.has(file) ? file : null),
       versionOf: (p) => (w.map.has(p) ? 'v1' : null),
-      sheetOf: async (p) => readMap(w.map.get(p)!).sheets[0],
+      sheetOf: async (p) => ({ sheet: readMap(w.map.get(p)!).sheets[0], whole: true }),
     }, () => { drawn++; });
     const join = new DoorJoin(sheets, () => 'Master.forma', () => rev);
     const sheet = w.host.doc!.sheets[0];

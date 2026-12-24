@@ -198,6 +198,9 @@ export interface IndexSource {
  * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
  * [docs]: the .md files it shows (dockey.ts); [names]: the names its links have for a file (filelinks.ts).
  */
+/** The version of a file that shows an .md whose read failed: never the file's, so it is read again when it is next asked for. */
+const UNREAD = '?';
+
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
   peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
@@ -250,10 +253,10 @@ export class FormaIndex {
     return docs.length === 0 || !this.src.note ? own : [own, ...docs.map((p) => this.src.note!.version(p) ?? '')].join('|');
   }
 
-  /** The words of the .md files that [sheets] show go into them (one that cannot be read stays a name). */
-  private async unfold(sheets: RawSheet[]): Promise<void> {
+  /** The words of the .md files that [sheets] show go into them (one that is not there stays a name); false when a read failed. */
+  private async unfold(sheets: RawSheet[]): Promise<boolean> {
     const { note } = this.src;
-    if (note) await unfoldDocs(sheets, async (file) => (note.version(file) === null ? null : { at: note.at?.(file) ?? 0, text: await note.read(file) }));
+    return !note || unfoldDocs(sheets, async (file) => (note.version(file) === null ? null : { at: note.at?.(file) ?? 0, text: await note.read(file) }));
   }
 
   private async parse(path: string, own: string, version: string, entries: boolean): Promise<Cached> {
@@ -266,16 +269,16 @@ export class FormaIndex {
       const root = doc.sheets[0].rootTopic;
       if (known) {
         // A failure of the entries alone leaves the places as they are.
-        await this.unfold(doc.sheets);
+        const whole = await this.unfold(doc.sheets);
         let made: SearchEntry[] | null;
         try { made = entriesIn(root); } catch { made = null; }
-        c = { ...known, entries: made };
+        c = { ...known, entries: made, ...(whole ? {} : { version: UNREAD }) };
       } else {
         const names = namesOf(doc);
         // (The links in an .md are the app's to tell: they are read before its words go in.)
         const docs = docHolders(doc.sheets).map((x) => docOf(x.holder)!.file), refs = refsIn(root), named = linkedNames(root);
         version = this.withNotes(own, docs); // as it is before the texts are read: one that changes meanwhile is read again
-        await this.unfold(doc.sheets);
+        if (!(await this.unfold(doc.sheets))) version = UNREAD;
         c = {
           version, refs, peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs, names: named, places: placesIn(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
@@ -437,11 +440,11 @@ export class FormaIndex {
     return f ? this.withNotes(`${f.mtime}:${f.size}`, this.cache.get(path)?.docs ?? []) : null;
   }
 
-  /** The first sheet of file [path] as it is saved now, with the words of the .md files it shows (the master map's joined read, LV4b and EM7). */
-  async sheetOf(path: string): Promise<RawSheet> {
+  /** The first sheet of file [path] as it is saved now, with the words of the .md files it shows (the master map's joined read, LV4b and EM7). [whole]: false when one of those could not be read just now. */
+  async sheetOf(path: string): Promise<{ sheet: RawSheet; whole: boolean }> {
     const { sheets } = readMap(await this.src.read(path));
-    await this.unfold(sheets);
-    return sheets[0];
+    const whole = await this.unfold(sheets);
+    return { sheet: sheets[0], whole };
   }
 
   /** Does a Forma file show the .md [path], as last read? */

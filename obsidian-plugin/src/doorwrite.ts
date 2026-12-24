@@ -193,7 +193,10 @@ export class DoorWrites {
       others.push({ path, steps, store });
       if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
       store.settle(null); // what a tab of it is typing goes in first
-      if (!canApply(store.doc.sheets[0].rootTopic, steps)) {
+      const fits = (): boolean => canApply(store.doc.sheets[0].rootTopic, steps);
+      // (Changed on disk a moment ago: a tab that has it open may not have taken that yet. Looked at once more.)
+      if (!fits()) { store.check(); await store.idle(); }
+      if (!fits()) {
         this.d.wrote(path, store.doc.sheets[0]); // what it has now is what "Try again" is made on
         this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`);
         return false;

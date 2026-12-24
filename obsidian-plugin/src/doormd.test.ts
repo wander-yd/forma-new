@@ -22,6 +22,7 @@ import { captureToFile, doorBranches, readDoorBranches, undoCapture } from './ca
 import { settleDocs } from './docsettle';
 import { whenOf } from './when';
 import { docHolders } from './store/fold';
+import { unfoldDocs } from './store/unfold';
 
 const DAY = '2026-12-24';
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -110,7 +111,7 @@ void (async () => {
     assert.equal(fileUnder(j, 'plan'), 'Plan.md');
     assert.deepEqual([fileUnder(j, 'n'), fileUnder(j, id)], [null, 'Plan.md']);
     assert.equal(taskOf(w.at('Topic')).done, DAY, 'done on the day the .md was changed');
-    const fresh = await w.index.sheetOf('RA.forma');
+    const { sheet: fresh } = await w.index.sheetOf('RA.forma');
     const store = await w.stores.openWhole('RA.forma');
     const ids = (t: RawTopic): string[] => [t.id, ...attached(t).flatMap(ids)];
     assert.deepEqual(ids(fresh.rootTopic), ids(store.doc.sheets[0].rootTopic), 'read twice and opened: the same ids');
@@ -228,6 +229,58 @@ void (async () => {
     await w.refresh();
     assert.deepEqual(joinNotes(w.join()), []);
     assert.equal(w.at('Papers').id, id);
+  }
+
+  // One .md that cannot be read just now (held by another program): the others are shown, and it is tried again though no file changed.
+  {
+    const w = await world([board(), board('other', 'Other.md')]);
+    w.disk.set('Other.md', '- [ ] Another card\n');
+    w.disk.set('Plan.md', PLAN.replace('Papers', 'More papers'));
+    const read = w.disk.read.bind(w.disk);
+    let held = true;
+    w.disk.read = async (p) => { if (held && p === 'Plan.md') throw new Error('busy'); return read(p); };
+    await w.refresh();
+    assert.equal(statusOf(w.at('Another card')), 'backlog');
+    assert.deepEqual(joinNotes(w.join()), ['Plan.md cannot be read: the cards in it are not shown.']);
+    assert.ok((await w.index.places('RA.forma'))!.some((p) => p.title === 'Another card'));
+    const drawn = w.drawn;
+    await w.refresh();
+    assert.equal(w.drawn, drawn, 'still held: nothing new to draw');
+    held = false;
+    await w.refresh();
+    assert.equal(statusOf(w.at('More papers')), 'backlog');
+    assert.deepEqual(joinNotes(w.join()), []);
+    assert.ok((await w.index.places('RA.forma'))!.some((p) => p.title === 'More papers'), 'links and search too');
+  }
+
+  // An .md that no Nodes can be made of takes nothing else of its map with it, and leaves its own Node as it was.
+  {
+    const bad = board(), was = JSON.stringify(bad);
+    const sheet = { id: 's', title: 's', rootTopic: { id: 'r', title: 'r', children: { attached: [bad, board('other', 'Other.md')] } } } as unknown as RawSheet;
+    await unfoldDocs([sheet], async (f) => ({ at: 0, text: f === 'Plan.md' ? (7 as unknown as string) : '- [ ] Another card\n' }));
+    assert.equal(JSON.stringify(bad), was);
+    assert.deepEqual(attached(attached(sheet.rootTopic)[1]).map((t) => t.title), ['Another card']);
+  }
+
+  // Two Nodes that name one .md (two devices): it is shown by the first, and not said to be missing.
+  {
+    const w = await world([board(), board('twice')]);
+    assert.equal(statusOf(w.at('Papers')), 'backlog');
+    assert.deepEqual(joinNotes(w.join()), []);
+  }
+
+  // The map is open in a tab that has not taken a newer .md yet: a tick on a new line goes in at once, and nothing goes back to the older text.
+  {
+    const w = await world();
+    const tab = await w.stores.openWhole('RA.forma');
+    w.disk.set('Plan.md', `${PLAN}- [ ] New line\n`);
+    await w.refresh();
+    assert.equal(await w.write((sh) => statusOn(sh.rootTopic, [w.at('New line').id], 'done', DAY)), true, w.told.join('; '));
+    await tab.idle();
+    assert.equal(w.disk.text('Plan.md'), `${PLAN}- [x] New line\n`);
+    assert.equal(statusOf(w.at('New line')), 'done');
+    w.stores.release(tab);
+    await w.quiet();
   }
 
   // Equal lines, and a line equal to a Node that was moved out of the board: each its own id.

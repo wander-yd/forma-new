@@ -25,24 +25,34 @@ function wordsFor(t: RawTopic, there: DocText | null): string | null {
 
 /**
  * Puts the words of every .md that [sheets] (as saved) show into them, those of a file in a file too. [read]: what such a
- * file holds, null when it is not there; one that is not there or cannot be read stays a name. A file is shown once in a map, by the first
- * topic that names it.
+ * file holds, null when it is not there; one that is not there or cannot be read stays a name (the others are shown). A
+ * file is shown once in a map, by the first topic that names it. False when a read failed: the same files may give
+ * more the next time.
  */
-export async function unfoldDocs(sheets: readonly RawSheet[], read: (path: string) => Promise<DocText | null>): Promise<void> {
+export async function unfoldDocs(sheets: readonly RawSheet[], read: (path: string) => Promise<DocText | null>): Promise<boolean> {
   const names = new Set(docHolders(sheets).map((x) => docOf(x.holder)!.file));
-  if (names.size === 0) return;
+  if (names.size === 0) return true;
   const texts = new Map<string, DocText | null>();
-  await Promise.all([...names].map(async (file) => { try { texts.set(file, await read(file)); } catch { texts.set(file, null); } }));
+  let whole = true;
+  await Promise.all([...names].map(async (file) => { try { texts.set(file, await read(file)); } catch { whole = false; } }));
   const done = new Set<string>();
   for (;;) {
     const t = docTopics(sheets).find((x) => !openOf(x) && !done.has(docOf(x)!.file));
     if (!t) break;
     const { file } = docOf(t)!, there = texts.get(file) ?? null;
     done.add(file);
-    const text = wordsFor(t, there);
-    if (text === null) continue;
-    setDoc(t, { draft: undefined });
-    expandDoc(sheets.find((s) => docTopics([s]).includes(t))!, t, text, 0, there && there.at > 0 ? today(new Date(there.at)) : undefined);
+    const sheet = sheets.find((s) => docTopics([s]).includes(t))!, before = JSON.stringify(t);
+    try {
+      const text = wordsFor(t, there);
+      if (text === null) continue;
+      setDoc(t, { draft: undefined });
+      expandDoc(sheet, t, text, 0, there && there.at > 0 ? today(new Date(there.at)) : undefined);
+    } catch {
+      // A text Forma cannot make Nodes of: a name only, as before.
+      for (const k of Object.keys(t)) delete (t as Record<string, unknown>)[k];
+      Object.assign(t, JSON.parse(before));
+    }
   }
-  relinkDocs(sheets);
+  try { relinkDocs(sheets); } catch { /* a link is drawn as it stands */ }
+  return whole;
 }

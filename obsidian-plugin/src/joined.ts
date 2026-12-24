@@ -131,7 +131,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const notes = new Set<string>();
   const hung = new Map<string, Hung>();
   const leafDoors = new Set<string>();
-  const words = new Map<string, string>(), missing = new Set<string>();
+  const words = new Map<string, string>(), missing = new Set<string>(), opened = new Set<string>();
 
   /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
   const nodes = new Map<string, string>();
@@ -155,7 +155,8 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     }
     const doc = docOf(t);
-    if (doc && !openOf(t) && doc.view !== 'note' && path !== master.path) missing.add(doc.file);
+    if (doc && openOf(t)) opened.add(doc.file); // (a file is shown once in a map: another Node that names it has none of its words)
+    else if (doc && doc.view !== 'note' && path !== master.path) missing.add(doc.file);
     const goes = follow && !isReference(t) && !isViewBox(t) && !hasFileKey(t);
     const hung = goes ? hang(t) : null;
     // Its own children first (they live here), then what the door's file hangs under it.
@@ -226,7 +227,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   Object.defineProperty(sheet.rootTopic, 'toJSON', never);
   freeze(sheet);
   joinedSheets.add(sheet);
-  return { sheet, home, files, doors, dupes, notes, hung, leafDoors, words, missing: [...missing] };
+  return { sheet, home, files, doors, dupes, notes, hung, leafDoors, words, missing: [...missing].filter((f) => !opened.has(f)) };
 }
 
 /**

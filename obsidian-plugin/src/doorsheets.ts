@@ -17,8 +17,8 @@ export interface DoorSource {
   fileOf(file: string, id: string, here: string): Promise<string | null>;
   /** The file's version as the vault has it now, with that of the .md files it shows; null when it is not there. */
   versionOf(path: string): string | null;
-  /** What the file holds now: its first sheet, with the words of the .md files it shows in it (store/unfold.ts, EM7). */
-  sheetOf(path: string): Promise<RawSheet>;
+  /** What the file holds now: its first sheet, with the words of the .md files it shows in it (store/unfold.ts, EM7); not [whole] when one of those could not be read just now. */
+  sheetOf(path: string): Promise<{ sheet: RawSheet; whole: boolean }>;
 }
 
 interface Entry {
@@ -26,7 +26,7 @@ interface Entry {
   version: string | null;
   /** The file as read: null when it cannot be found or read. */
   file: { path: string; sheet: RawSheet } | null;
-  /** The read failed (it is tried again at the next refresh). */
+  /** The read failed, or that of an .md it shows (it is tried again at the next refresh). */
   failed: boolean;
 }
 
@@ -115,13 +115,17 @@ export class DoorSheets {
           // Not read again: the same file, the same version (a read that failed is tried again).
           if (had && !had.failed && had.path === path && had.version === version) continue;
           if (path !== null && version !== null) {
-            try { file = { path, sheet: await this.src.sheetOf(path) }; } catch { failed = true; }
+            try {
+              const got = await this.src.sheetOf(path);
+              file = { path, sheet: got.sheet };
+              failed = !got.whole;
+            } catch { failed = true; }
           }
         } catch { failed = true; }
         const had = this.entries.get(k);
         this.entries.set(k, { path, version, file, failed });
         // Told only when what [read] answers differs (a file that still cannot be read is no change).
-        if (!had || had.path !== path || had.version !== version || (had.file === null) !== (file === null)) changed = true;
+        if (!had || had.path !== path || had.version !== version || (had.file === null) !== (file === null) || (had.failed && !failed)) changed = true;
       }
       if (!changed) break;
       any = true;
