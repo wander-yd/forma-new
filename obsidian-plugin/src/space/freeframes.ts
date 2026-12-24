@@ -296,6 +296,9 @@ export class FreeFrames {
 
   is(id: string): boolean { return !!this.now?.at.has(id); }
 
+  /** Is [id] a frame of the file, in sight or not? */
+  has(id: string): boolean { const t = this.root && findTopic(this.root, id); return !!t && isFreeFrame(t); }
+
   /** Where frame [id] is drawn, or null when it is not. */
   area(id: string): Area | null { return this.now?.drawn.get(id) ?? null; }
 

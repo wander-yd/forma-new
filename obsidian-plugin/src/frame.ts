@@ -38,6 +38,28 @@ export function saveArea(t: RawTopic, at: Area): void {
   t[FRAME_KEY] = { ...(t[FRAME_KEY] as object), width: tenth(at.w), height: tenth(at.h) };
 }
 
+/**
+ * Frame [base] was changed on two devices, to [mine] and [theirs]: each edge as the one that changed it has it; carried on one and pulled
+ * on the other, it is both. [clash]: both changed an edge, and that one is taken ([later]).
+ */
+export function mergeAreas(base: Area, mine: Area, theirs: Area, later: 'mine' | 'theirs', clash: () => void): Area {
+  const axis = (b: readonly [number, number], m: readonly [number, number], t: readonly [number, number]): [number, number] => {
+    const by = (a: readonly [number, number]): [number, number] => [a[0] - b[0], a[1] - b[1]], went = by(m), did = by(t);
+    const same = (p: number, q: number): boolean => Math.abs(p - q) < 0.05, carried = (d: [number, number]): boolean => same(d[0], d[1]);
+    if (carried(went) !== carried(did)) return [b[0] + went[0] + did[0], b[1] + went[1] + did[1]];
+    const edge = (i: 0 | 1): number => {
+      if (same(went[i], 0) || same(went[i], did[i])) return t[i];
+      if (same(did[i], 0)) return m[i];
+      clash();
+      return later === 'mine' ? m[i] : t[i];
+    };
+    return [edge(0), edge(1)];
+  };
+  const [x, r] = axis([base.x, right(base)], [mine.x, right(mine)], [theirs.x, right(theirs)]);
+  const [y, b] = axis([base.y, bottom(base)], [mine.y, bottom(mine)], [theirs.y, bottom(theirs)]);
+  return { x, y, w: Math.max(FREE.leastW, r - x), h: Math.max(FREE.leastH, b - y) };
+}
+
 /** A new frame with no name. It goes at the end of the floating Nodes, so none of them changes its colour. */
 export function addFrame(root: RawTopic, id: string, at: Area): void {
   const t: RawTopic = { id, title: '', [FRAME_KEY]: {} };

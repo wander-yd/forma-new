@@ -99,7 +99,7 @@ export class ScreenBars {
       get titleTyped() { return s.editing.titleTyped; },
       get boundaryTyped() { return s.boundaries.naming !== null; },
       bracketOf: (id) => s.boundaries.bracketOf(id),
-      isBox: (id) => s.objects.staysOut(id) || s.freeFrames.is(id), // (a free frame takes no child and no sibling either)
+      isBox: (id) => s.objects.staysOut(id) || s.freeFrames.has(id), // (a free frame takes no child and no sibling either)
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },
       get topBarShown() { return !!bars.topBar?.shown; },

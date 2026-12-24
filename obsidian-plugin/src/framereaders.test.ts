@@ -4,7 +4,8 @@
 // the answers must be the same. The first floating Nodes are frames: what counts by place would show it. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { FRAME_KEY } from './frame';
+import { FRAME_KEY, saveArea, savedArea } from './frame';
+import type { Area } from './treeframes';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { priorityMap } from './board/priority';
 import { badgeMap, settleTasks } from './board/model';
@@ -172,10 +173,27 @@ for (const page of [false, true]) {
   findTopic(theirs.sheets[0].rootTopic, 'u')!.position = { x: 150, y: 400 };
   const got = mergeMaps(base, mine, theirs, 'mine'), f = findTopic(got.doc.sheets[0].rootTopic, 'f')!;
   assert.deepEqual([f.title, f[FRAME_KEY], findTopic(got.doc.sheets[0].rootTopic, 'u')!.position], ['Trip to town', { width: 900, height: 400 }, { x: 150, y: 400 }]);
+  // Two corners of it pulled, or it was carried here and pulled there: both, never the corner of one with the size of the other.
+  const rect = (edit: (a: Area) => Area, edit2: (a: Area) => Area, later: 'mine' | 'theirs' = 'theirs'): [Area, number, unknown] => {
+    const [m, t] = [structuredClone(base), structuredClone(base)], at = (d: XmindDoc): RawTopic => findTopic(d.sheets[0].rootTopic, 'f')!;
+    saveArea(at(m), edit(was));
+    saveArea(at(t), edit2(was));
+    (at(m)[FRAME_KEY] as { later?: number }).later = 1;
+    const r = mergeMaps(base, m, t, later);
+    return [savedArea(at(r.doc)), r.clashes.length, (at(r.doc)[FRAME_KEY] as { later?: number }).later];
+  };
+  const was = savedArea(findTopic(base.sheets[0].rootTopic, 'f')!);
+  const left = (by: number) => (a: Area): Area => ({ ...a, x: a.x - by, w: a.w + by }), down = (a: Area): Area => ({ ...a, h: a.h + 90 }), gone200 = (a: Area): Area => ({ ...a, x: a.x + 200, y: a.y + 30 });
+  assert.deepEqual(rect(left(200), down), [{ ...was, x: was.x - 200, w: was.w + 200, h: was.h + 90 }, 0, 1]);
+  assert.deepEqual(rect(gone200, down), [{ ...was, x: was.x + 200, y: was.y + 30, h: was.h + 90 }, 0, 1]);
+  assert.deepEqual(rect(left(200), gone200, 'mine'), [{ x: was.x, y: was.y + 30, w: was.w + 200, h: was.h }, 0, 1]);
+  assert.deepEqual(rect(left(200), left(50)), [{ ...was, x: was.x - 50, w: was.w + 50 }, 1, 1], 'the same edge: the later one, and it is said');
+  assert.deepEqual(rect(left(50), left(50)), [{ ...was, x: was.x - 50, w: was.w + 50 }, 0, 1]);
+  assert.deepEqual(rect(gone200, left(0)), [{ ...was, x: was.x + 200, y: was.y + 30 }, 0, 1]);
   const gone = structuredClone(base);
   gone.sheets[0].rootTopic.children!.detached = detachedOf(gone.sheets[0].rootTopic).filter((t) => t.id !== 'f');
-  const left = detachedOf(mergeMaps(base, gone, structuredClone(base), 'mine').doc.sheets[0].rootTopic).map((t) => t.id);
-  assert.deepEqual([left.includes('f'), left.includes('n')], [false, true]);
+  const kept = detachedOf(mergeMaps(base, gone, structuredClone(base), 'mine').doc.sheets[0].rootTopic).map((t) => t.id);
+  assert.deepEqual([kept.includes('f'), kept.includes('n')], [false, true]);
 }
 
 // A place to jump to: a link to a frame is found in the file.

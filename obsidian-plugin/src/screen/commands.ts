@@ -161,7 +161,7 @@ export class ScreenCommands {
   addChild(): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
-    if (id && this.s.freeFrames.is(id)) return;
+    if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
     if (id && this.s.objects.keyOn(id, 'Tab') === 'subtask') {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
@@ -173,7 +173,7 @@ export class ScreenCommands {
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
-    if (id && this.s.freeFrames.is(id)) return;
+    if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.takesSibling(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
