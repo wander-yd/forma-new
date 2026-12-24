@@ -139,6 +139,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     ok((await heads())[0] !== undefined && !(await heads()).includes('July'), `› still works (${await heads()})`);
     await gantt.getByRole('button', { name: 'Today' }).click();
 
+    // The Gantt itself selected: no Node is added that could not be typed in, by key or button.
+    const was = await m(() => map.mapText());
+    await m(() => map.selectIds(['thesis']));
+    await page.keyboard.press('Tab');
+    await settle();
+    const bars = await page.locator('button').evaluateAll((es) => es.filter((e) => e.offsetParent).map((e) => e.textContent.trim()));
+    same([await m(() => map.mapText()), bars.includes('More'), bars.filter((b) => ['Sibling', 'Child', 'Edit'].includes(b))], [was, true, []], 'nothing is added to a Gantt, and the bar does not offer it');
+
     // A click selects, on the name and on the bar; typing keys do nothing to a row; the bar at the top offers no typing.
     let q = await middle(gantt.locator('[data-gantt-row="ethics"] .fg-rowname'));
     await page.mouse.click(q.x, q.y);
@@ -320,6 +328,11 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.mouse.click(again.x, again.y);
     await settle();
     same(await m(() => map.selected()), ['A1'], 'a card whose row is folded away stays selected');
+    const now = await m(() => map.mapText());
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('/');
+    await settle();
+    same(await m(() => map.mapText()), now, 'and Enter and / write nothing there either');
     await page.close();
   });
 

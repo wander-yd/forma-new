@@ -8,6 +8,7 @@ import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/displa
 import { changeLevel } from '../board/level';
 import { takesTags } from '../viewmenu';
 import { belowPage } from '../placement';
+import { turnIntoNote } from '../note';
 import { BRANCH_COLOURS, DIRECT_COLOUR } from '../core/colours';
 import { canShowGantt, canTurnIntoGantt, openGantt, openGantts } from './open';
 import { MANY_ROWS, type RowInput, ganttRows, isLarge, rowColours, rowsDays } from './rows';
@@ -50,6 +51,15 @@ const TODAY = '2027-08-12';
   assert.equal(takesTags(all, g), false);
   openBoard(over);
   assert.equal(takesTags(all, g), true);
+}
+
+// ------------------------------------------------------------------ back to a note
+
+{
+  // A branch of the map that folds into a note is a Node again, not a Gantt of one row.
+  const a = T('a', [T('b')], { [GANTT_KEY]: { open: true, scale: 'weeks' } });
+  assert.deepEqual(turnIntoNote({ id: 's', title: 's', rootTopic: T('root', [a]) } as never, ['a']), ['a']);
+  assert.deepEqual([a.children, a[GANTT_KEY]], [undefined, { scale: 'weeks' }]);
 }
 
 // ------------------------------------------------------------------ a page that is not open

@@ -259,9 +259,17 @@ export class Gantts implements SpaceObject {
     return this.fx.drawn().some((b) => b.id === id);
   }
 
-  /** Is [id] a Node that only a row shows? */
+  /** The Gantt that Node [id] is in, with a row of its own or folded away in it; null for any other. */
+  private holder(id: string): string | null {
+    const frame = this.shown.get(id), root = this.host.doc?.sheets[0].rootTopic;
+    if (frame !== undefined || !this.laid.size || !root) return frame ?? null;
+    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) if (this.laid.has(up.parent.id)) return up.parent.id;
+    return null;
+  }
+
+  /** Is [id] a Node that only a Gantt shows, or folds away? */
   private isRow(id: string): boolean {
-    return this.shown.has(id) && !this.onMap(id);
+    return !this.onMap(id) && this.holder(id) !== null;
   }
 
   /** What is hidden inside a Gantt (under a folded row, or with no row) becomes the nearest row above it. */
@@ -278,7 +286,7 @@ export class Gantts implements SpaceObject {
   }
 
   owners(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => (this.isRow(id) ? this.shown.get(id)! : id)))];
+    return [...new Set(ids.map((id) => (this.isRow(id) ? this.holder(id)! : id)))];
   }
 
   /** Explicit navigation to a Node of a Gantt goes to it on the map: the Gantt closes for now. */
@@ -469,9 +477,9 @@ export class Gantts implements SpaceObject {
     return ['Enter', ' ', 'F2', 'Tab', '/'].includes(key) || key.startsWith('Arrow') ? 'stop' : 'pass';
   }
 
-  /** Is [id] selected as a row, whose words are not typed in here (the bars then offer no Edit, Child or Sibling)? */
+  /** Is [id] a Gantt or a row of one, where nothing is typed (the bars then offer no Edit, Child or Sibling)? */
   readsOnly(id: string): boolean {
-    return this.isRow(id);
+    return this.laid.has(id) || this.isRow(id);
   }
 
   /** Nodes are not let go on a Gantt yet (G2): over one they go nowhere. */
@@ -486,7 +494,7 @@ export class Gantts implements SpaceObject {
   run(c: Command): boolean {
     if (c.do === 'toggle-gantt') this.turn(c.id);
     else if (c.do === 'board-open') return this.openBehind(c.id);
-    else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.isRow(this.host.selected) && !(c.do === 'add-child' && this.pressedCard);
+    else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.readsOnly(this.host.selected) && !(c.do === 'add-child' && this.pressedCard);
     else return false;
     return true;
   }
