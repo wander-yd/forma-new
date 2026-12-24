@@ -328,4 +328,92 @@ export async function noteFileChecks({ part, open, ok, same }) {
     same(await m(() => map.textOf('From vault.md')), 'From the vault\nsecond line\n', 'the file is as it was');
     await page.close();
   });
+
+  const PROPS = '---\n# mine\ntopic: "[[Sleep]]"   # main\nrelated_to:\n  - "[[Memory]]"\ndone: false\n---\n';
+
+  await part('note file: properties shown and changed where the box is (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const id = await box(m, 'Study\nnotes', { x: 320, y: 320 });
+    await m((i) => map.send({ do: 'doc', act: 'make', id: i }), id); await settle(page, m);
+    await m(([p, t]) => { map.putText('Dreams.md', 'x\n'); map.putText(p, t); }, ['Study.md', `${PROPS}Study\nnotes\n`]); await settle(page, m);
+    const row = await m((i) => map.noteFilePoint(i, 'props'), id);
+    ok(row, 'a box whose file has properties has a row for them');
+    same(await page.locator('[data-forma="note-doc"][data-act="props"]').textContent().then((t) => t.includes('Properties (3)')), true, 'it says how many');
+    await page.mouse.click(row.x, row.y); await page.waitForTimeout(300);
+    const win = page.locator('.fn-props'), field = (k) => win.locator(`[data-prop="${k}"]`);
+    same(await field('topic').locator('input').inputValue(), '[[Sleep]]', 'the window shows the values');
+    // A link picked from the list typed for.
+    const topic = field('topic').locator('input');
+    await topic.click(); await topic.press('Control+a'); await page.keyboard.type('[[Dre'); await page.waitForTimeout(100);
+    same(await win.locator('.forma-inline-row').first().getAttribute('data-row'), 'Dreams', '[[ offers the notes');
+    await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await settle(page, m);
+    const text = () => m(() => map.textOf('Study.md'));
+    const want = (p) => `${p}Study\nnotes\n`;
+    same(await text(), want(PROPS.replace('[[Sleep]]', '[[Dreams]]')), 'only that line of the file changes');
+    await field('done').locator('input').click(); await settle(page, m);
+    await field('related_to').locator('.fn-propadd').fill('[[Naps]]'); await page.keyboard.press('Enter'); await settle(page, m);
+    await win.getByPlaceholder('New property').fill('rating'); await win.getByPlaceholder('Value').fill('5'); await page.keyboard.press('Enter'); await settle(page, m);
+    const after = PROPS.replace('[[Sleep]]', '[[Dreams]]').replace('"[[Memory]]"\n', '"[[Memory]]"\n  - "[[Naps]]"\n').replace('done: false\n', 'done: true\nrating: 5\n');
+    same(await text(), want(after), 'a tick, a link added to a list and a new property');
+    // A link opens what it names.
+    await field('related_to').getByRole('button', { name: 'Open Memory' }).click(); await settle(page, m);
+    same([await win.count(), (await m(() => map.vaultLinks())).at(-1)], [0, 'Memory'], 'a click on a link closes the window and opens the note');
+    // Words still in a field are written when the window closes.
+    await page.mouse.click(...Object.values(await m((i) => map.noteFilePoint(i, 'props'), id)).slice(0, 2)); await page.waitForTimeout(300);
+    await field('done').locator('.fn-propremove').click(); await settle(page, m);
+    await field('rating').locator('input').fill('4');
+    await page.keyboard.press('Escape'); await settle(page, m);
+    same(await win.count(), 0, 'Escape closes the window');
+    same(await text(), want(after.replace('done: true\n', '').replace('rating: 5', 'rating: 4')), 'a changed field and a removed property');
+    await m(() => map.focus()); await page.keyboard.press('Control+z'); await settle(page, m);
+    same(await text(), want(after.replace('done: true\n', '')), 'Ctrl+Z takes back the last change only');
+    // Escape puts the list of notes away and not the window; a date being retyped is not lost; the × of a list takes a
+    // click while words wait in its field.
+    await m((p) => map.putText(p, '---\ndue: 2026-12-24\ntags:\n  - study\n---\nStudy\nnotes\n'), 'Study.md'); await settle(page, m);
+    const again = await m((i) => map.noteFilePoint(i, 'props'), id);
+    await page.mouse.click(again.x, again.y); await page.waitForTimeout(300);
+    const tags = field('tags').locator('.fn-propadd'), due = field('due').locator('input');
+    await tags.click(); await page.keyboard.type('[[Dre'); await page.waitForTimeout(100);
+    await page.keyboard.press('Escape'); await settle(page, m);
+    same([await win.count(), await win.locator('.forma-inline-row').first().isVisible().catch(() => false)], [1, false], 'Escape closes the list only');
+    await tags.fill(''); await due.focus(); await page.keyboard.press('Backspace'); await settle(page, m);
+    same([await due.getAttribute('type'), (await text()).includes('due: 2026-12-24')], ['date', true], 'a date half typed is not written');
+    await tags.click(); await page.keyboard.type('x');
+    await field('tags').getByRole('button', { name: 'Take out study' }).click(); await settle(page, m);
+    ok(!(await text()).includes('study'), `the × takes its item out (${await text()})`);
+    await page.keyboard.press('Escape'); await settle(page, m);
+    same(await text(), '---\ndue: 2026-12-24\ntags:\n  - x\n---\nStudy\nnotes\n', 'and the words that waited are added');
+
+    // A Node that shows a file has the row too, and the board keeps its place above it.
+    await nodeMenu(page, m, await at('A'), ['Turn into', 'Turn into Markdown file']);
+    await m(([p, t]) => map.putText(p, t), ['A.md', `${PROPS}- [x] A1\n- [ ] A2\n`]); await settle(page, m);
+    const node = await m(() => map.noteFilePoint('a', 'props'));
+    ok(node, 'the Node has the row');
+    await page.mouse.click(node.x, node.y); await page.waitForTimeout(300);
+    same(await win.locator('.fn-proprow').count(), 3, 'and it opens the window');
+    await page.close();
+  });
+
+  await part('note file: properties with a finger (phone)', async () => {
+    const { page, m } = await open(true);
+    const id = await box(m, 'Buy', { x: 0, y: 1000, width: 180 });
+    await m(() => map.look(-60, 900, 1)); await settle(page, m);
+    await m((i) => map.send({ do: 'doc', act: 'make', id: i }), id); await settle(page, m);
+    await m(([p, t]) => map.putText(p, t), ['Buy.md', `${PROPS}Buy\n`]); await settle(page, m);
+    // As the file's mark: a finger selects the box, and then its row takes a finger's 44 px.
+    const words = await rect(m, id);
+    await page.touchscreen.tap((words.left + words.right) / 2, words.top + 12); await settle(page, m);
+    const row = await m((i) => map.noteFilePoint(i, 'props'), id);
+    ok(row && row.h >= 43, `the row of the selected box takes a finger (${row?.h})`);
+    await page.touchscreen.tap(row.x, row.y); await page.waitForTimeout(300);
+    const done = page.locator('.fn-props [data-prop="done"] input');
+    same(await done.count(), 1, 'a tap on the row opens the window');
+    await done.tap(); await settle(page, m);
+    same(await m(() => map.textOf('Buy.md')), `${PROPS.replace('done: false', 'done: true')}Buy\n`, 'and a tap ticks it in the file');
+    const small = await page.locator('.fn-props button, .fn-props input[type=text]').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().height < 43).length);
+    same(small, 0, 'every button and field takes a finger');
+    const tick = await page.locator('.fn-props .fn-propcheck').boundingBox();
+    ok(tick && tick.width >= 43 && tick.height >= 43, `so does a tick box (${tick?.width} x ${tick?.height})`);
+    await page.close();
+  });
 }

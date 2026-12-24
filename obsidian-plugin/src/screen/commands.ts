@@ -119,12 +119,13 @@ export class ScreenCommands {
   }
 
   /** Note box [id] and the .md it shows (menus): what was typed is kept first. */
-  private noteFile(act: 'make' | 'back' | 'open' | 'choose', id: string): void {
+  private noteFile(act: 'make' | 'back' | 'open' | 'choose' | 'props', id: string): void {
     this.s.host.finishEditing?.(true);
     const files = this.s.noteFiles;
     if (act === 'make') void files.toFile(id);
     else if (act === 'back') void files.bringBack(id);
     else if (act === 'open') files.open(id);
+    else if (act === 'props') files.properties(id);
     else files.choose(id);
   }
 

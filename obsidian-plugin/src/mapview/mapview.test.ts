@@ -187,11 +187,11 @@ assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'mak
   const bx = (state: 'open' | 'gone') => boxes.map((b) => (b.id === 'note' ? { ...b, doc: { file: 'Shop.md', state } } : b));
   const desk = (state: 'open' | 'gone') => topicMenu(r, bx(state), ['note'], bx(state).find((b) => b.id === 'note')!);
   const phone = (state: 'open' | 'gone') => moreMenu(r, t, false, bx(state).find((b) => b.id === 'note'));
-  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', ['Turn into', ['Turn into Kanban', 'Turn into mind map']], 'Boundary', '-',
+  assert.deepEqual(shape(desk('open')), ['Open in Obsidian', 'Add property…', '-', 'Copy link', '-', 'Copy as outline', 'Bring back into this map', ['Turn into', ['Turn into Kanban', 'Turn into mind map']], 'Boundary', '-',
     ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
     ['More', ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…']]], 'a note box that shows an .md');
   assert.deepEqual(item(desk('open'), 'Bring back into this map'), { do: 'doc', act: 'back', id: 'note' });
-  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Duplicate', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
+  assert.deepEqual(shape(phone('open')), ['Open in Obsidian', 'Add property…', 'Duplicate', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Bring back into this map', 'Copy as outline', 'Copy link'], 'the same on a phone');
   delete t.formaDocOpen;
   assert.equal(shape(desk('gone'))[0], 'Choose file…', 'its file is not there: another can be chosen');
   assert.equal(shape(phone('gone'))[0], 'Choose file…');
@@ -204,7 +204,7 @@ assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'mak
   (r.children!.detached as RawTopic[]).push(f);
   const at = (over: Partial<Box>): Box => ({ ...box('a'), id: 'f', title: 'Plan', floating: true, docMark: { file: 'Plan.md', state: 'open' }, ...over });
   const desk = (b: Box) => topicMenu(r, [...boxes, b], ['f'], b), into = (m: MenuEntry[]) => shape(find(m, 'Turn into')?.sub ?? []);
-  assert.deepEqual(shape(desk(at({}))).slice(0, 8), ['Open in Obsidian', '-', 'Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', 'Bring back into this map']);
+  assert.deepEqual(shape(desk(at({}))).slice(0, 9), ['Open in Obsidian', 'Add property…', '-', 'Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', 'Bring back into this map']);
   assert.deepEqual(into(desk(at({}))), ['Turn into Kanban', 'Turn into Gantt', 'Back to note']);
   assert.ok(shape(find(desk(at({})), 'More')!.sub).includes('Add child'));
   f.formaKanban = { open: true };
@@ -218,9 +218,9 @@ assert.deepEqual(item(onNote, 'Turn into Markdown file'), { do: 'doc', act: 'mak
   assert.deepEqual(into(desk(at({ floating: undefined }))), ['Turn into Kanban', 'Turn into Gantt']);
   const two = at({ floating: undefined });
   assert.ok(!JSON.stringify(shape(topicMenu(r, [...boxes, two], ['f', 'a'], two))).includes('Back to note'), 'nor with another Node selected too');
-  assert.deepEqual(shape(cardMenu(r, ['f'])).slice(0, 4), ['Open in Obsidian', 'Bring back into this map', '-', 'Copy link']);
-  assert.deepEqual(shape(cardMenu(r, ['f'], null, false)).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);
-  assert.deepEqual(shape(ganttRowMenu(r, ['f'])).slice(0, 3), ['Open in Obsidian', 'Bring back into this map', '-']);
+  assert.deepEqual(shape(cardMenu(r, ['f'])).slice(0, 5), ['Open in Obsidian', 'Add property…', 'Bring back into this map', '-', 'Copy link']);
+  assert.deepEqual(shape(cardMenu(r, ['f'], null, false)).slice(0, 4), ['Open in Obsidian', 'Add property…', 'Bring back into this map', '-']);
+  assert.deepEqual(shape(ganttRowMenu(r, ['f'])).slice(0, 4), ['Open in Obsidian', 'Add property…', 'Bring back into this map', '-']);
   // The file is not there.
   delete f.formaDocOpen; delete f.children;
   const gone = desk(at({ docMark: { file: 'Plan.md', state: 'gone' } }));

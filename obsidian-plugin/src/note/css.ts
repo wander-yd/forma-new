@@ -285,6 +285,25 @@ ${fillCss()}
 /* The phone's sheet for the path bar (mapview/pathsheet.ts): over the space, from the bottom; the dark part outside closes it. */
 .fn-psback { position: absolute; inset: 0; z-index: 35; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0, 0, 0, 0.35); }
 .fn-psheet { box-sizing: border-box; max-height: 60%; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px var(--fn-room, 24px); font: 15px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-radius: 12px 12px 0 0; box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.25); }
+.fn-props { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: min(420px, 100%); font-size: 14px; }
+.fn-proprows { display: flex; flex-direction: column; gap: 4px; }
+.fn-proprow, .fn-propnew { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
+.fn-propkey { flex: 0 0 7.5em; min-width: 0; overflow-wrap: anywhere; line-height: 44px; color: var(--forma-text-muted, #5f6068); }
+.fn-propval { flex: 1 1 11em; min-width: 0; display: flex; flex-direction: column; justify-content: center; min-height: 44px; gap: 4px; }
+.fn-props input[type=text], .fn-props input[type=date], .fn-props input[type=datetime-local] { box-sizing: border-box; width: 100%; min-width: 0; height: 44px; font-size: 16px; }
+.fn-propcheck { display: flex; align-items: center; width: 44px; height: 44px; cursor: pointer; }
+.fn-props input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+.fn-propnew input[type=text] { flex: 1 1 8em; width: auto; }
+.fn-props button { min-height: 44px; }
+.fn-propx { flex: 0 0 auto; min-width: 44px; padding: 0 8px; border: none; box-shadow: none; background: transparent; color: var(--forma-text-muted, #5f6068); cursor: pointer; }
+.fn-propchips, .fn-proplinks { display: flex; flex-wrap: wrap; gap: 4px; }
+.fn-proplinks:empty, .fn-propchips:empty { display: none; }
+.fn-propchip { display: inline-flex; align-items: center; max-width: 100%; padding-left: 8px; overflow-wrap: anywhere; border-radius: 8px; background: var(--forma-background-secondary, #f2f3f5); }
+.fn-props button.fn-proplink { height: auto; max-width: 100%; white-space: normal; text-align: left; border: none; box-shadow: none; background: transparent; padding: 0 4px; color: var(--forma-text-accent, #2f6fd8); cursor: pointer; }
+.fn-propother { overflow-wrap: anywhere; font-family: monospace; }
+.fn-prophint, .fn-propnone { margin: 0; font-size: 12px; color: var(--forma-text-muted, #5f6068); }
+.fn-prophint:empty { display: none; }
+.fn-propfoot { display: flex; justify-content: flex-end; }
 .fn-pshead { margin: 8px 8px 2px; font-size: 12px; color: var(--forma-text-muted, #5f6068); }
 .fn-psrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 4px 8px; border: none; border-radius: 6px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fn-psrow[aria-current] .fn-pwords { font-weight: 600; }

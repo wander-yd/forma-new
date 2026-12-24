@@ -120,6 +120,19 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('free frame: copied while one note is looked at alone (desktop)', async () => {
+    const { page, m, settle } = await setup(false);
+    await m(() => { map.addNotes([{ text: 'Only', x: 300, y: 300, width: 120 }, { text: 'Under', x: 300, y: 400, width: 120 }]); map.centreAt(400, 400, 1); map.select(['note:Only']); }); await settle();
+    const menu = async (path) => { const p = await m(() => map.point('note:Only')); await page.mouse.click(p.x, p.y, { button: 'right' }); await settle(); await m((x) => map.pick(x), path); await settle(); };
+    await menu(['Branch', 'Show this only']);
+    await m(() => { map.select(['note:Only']); map.command('boundary'); }); await settle(); await page.keyboard.press('Enter'); await settle();
+    const lone = (await m(() => map.freeFrames()))[0];
+    await page.mouse.click(line(lone).x, line(lone).y, { button: 'right' }); await settle(); await m(() => map.pick(['Duplicate'])); await settle();
+    await menu(['Branch', 'Show all branches']);
+    same((await m(() => map.freeFrames())).map((x) => x.inside), [['Only'], ['Only']], 'clear of the note that was out of sight');
+    await page.close();
+  });
+
   await part('free frame: a picture, a board and a frame in a frame; on a page; zoomed far out (desktop)', async () => {
     const { page, m, settle, frame, drag } = await setup(false);
     await m(() => {

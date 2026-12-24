@@ -15,6 +15,7 @@ import { checkOf, drawnAsNote, isNoteBox, noteOf, noteText, type Check } from '.
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { docOf, openOf } from './dockey';
+import { propsOf } from './note/props';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
@@ -138,8 +139,8 @@ export interface Box {
   balanced?: true;
 }
 
-/** The file a Node or board shows; the state is as for a note box (DocBox). */
-export type DocPill = Pick<DocBox, 'file' | 'state'>;
+/** The file a Node or board shows; the state and the properties are as for a note box (DocBox). */
+export type DocPill = Pick<DocBox, 'file' | 'state' | 'props'>;
 
 /** Is the .md that [b] shows, as a note box, as Nodes or as a board, known not to be there? */
 export const fileGone = (b: Pick<Box, 'doc' | 'docMark'> | undefined): boolean => (b?.doc ?? b?.docMark)?.state === 'gone';
@@ -156,10 +157,18 @@ export interface DocBox {
   row?: 'more' | 'less' | 'choose';
   /** How tall the text above that row is drawn. */
   textH?: number;
+  /** How many properties the file has, when it has any: a row "Properties (n)" at the foot of the box (EM6, space/propsrow.ts). */
+  props?: number;
 }
 
 /** A note box that shows an .md: how tall it is drawn before the rest is behind Show all, the row at its foot, and its width while its text is not there. */
 export const DOC = { maxH: 600, row: 28, emptyW: 240, emptyMinW: 160 };
+
+/** The row "Properties (n)" at the foot of a box that shows an .md with properties: its height, and the width the box or Node has at least for it. */
+export const PROPS_ROW = { h: 24, minW: 104 };
+
+/** How many properties the file [t] shows has, as unfolded into it. */
+const propCount = (t: RawTopic): number => propsOf(openOf(t)?.head).length;
 
 /** A note box that shows an .md is placed by its top-left corner (its words, and so its size, change without the map being open). */
 const DOC_ANCHOR = { w: 0, h: 0 };
@@ -262,7 +271,9 @@ export const endRoom = (b: Pick<Box, 'doorMark' | 'docMark'>): number => (b.door
 /** The mark of the .md that [t] shows as Nodes or as a board (a box with no such file is 'wait': whoever draws knows more). */
 function docPill(t: RawTopic): DocPill | null {
   const ref = docOf(t);
-  return ref && ref.view !== 'note' ? { file: ref.file, state: openOf(t) ? 'open' : 'wait' } : null;
+  if (!ref || ref.view === 'note') return null;
+  const props = propCount(t);
+  return { file: ref.file, state: openOf(t) ? 'open' : 'wait', ...(props ? { props } : {}) };
 }
 
 /** Tabs to spaces, to the next stop every 4 columns (the typing box uses the same tab size). */
@@ -396,7 +407,11 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const { lines, rich, tableTitle, pictures } = sized;
     // A panel (a board, a Sprint box) and a table title show no chips.
     const tagged = panel || !tagBlock || tableTitle ? null : tagBlock(tagsOf(t), depth, sized, cw);
-    const { w, h } = tagged ?? sized;
+    const pill = sized.docMark ?? (panel ? docPill(t) : null);
+    // (A file with properties has a row for them at the foot of the box.)
+    const size = tagged ?? sized;
+    const w = pill?.props && !panel ? Math.max(size.w, PROPS_ROW.minW) : size.w;
+    const h = pill?.props ? size.h + PROPS_ROW.h : size.h;
     const kids = panel || isFolded(t) ? [] : attached(t);
     const box: Box = {
       id: t.id, title, depth, x, y: 0, w, h, parentId: pid,
@@ -412,7 +427,6 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
-    const pill = sized.docMark ?? (panel ? docPill(t) : null);
     if (pill) box.docMark = pill;
     if (sized.num) box.num = sized.num;
     if (sized.when) box.when = sized.when;
@@ -703,13 +717,16 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, by: Laying, mea
       const text = noteText(f);
       const ref = docOf(f);
       const sized = measureNote(text, customWidthOf(f), f.id, ref ? { file: ref.file, open: openOf(f) !== null } : undefined);
-      const m = ref ? { ...sized, anchor: DOC_ANCHOR } : sized;
+      let m = ref ? { ...sized, anchor: DOC_ANCHOR } : sized;
       const c = cornerOf(m, positionOf(f) ?? floatingFallback(i));
       const title = f.title ?? '';
       // The chips go at the foot; the position is still the centre of the plain text's size, so the corner stays.
       const tagged = tagBlock ? tagBlock(tagsOf(f), 'note', m, customWidthOf(f)) : null;
+      const props = m.doc ? propCount(f) : 0;
+      // (textH: the words end where they ended before the row was under them.)
+      if (props) m = { ...m, doc: { ...m.doc!, props, textH: m.doc!.textH ?? m.h - 2 * NOTE.padY } };
       boxes.push({
-        id: f.id, title, depth: 1, x: c.x, y: c.y, w: tagged?.w ?? m.w, h: tagged?.h ?? m.h, parentId: null,
+        id: f.id, title, depth: 1, x: c.x, y: c.y, w: Math.max(tagged?.w ?? m.w, props ? PROPS_ROW.minW : 0), h: (tagged?.h ?? m.h) + (props ? PROPS_ROW.h : 0), parentId: null,
         folded: false, hiddenChildren: 0, foldable: false, floating: true, lines: title.split('\n'), side: 1,
         noteLines: m.lines, noteText: text, ...((m.anchor ?? tagged) ? { anchor: m.anchor ?? { w: m.w, h: m.h } } : {}),
         ...(m.doc ? { doc: m.doc } : {}),

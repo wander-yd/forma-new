@@ -29,7 +29,7 @@
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { CHILD_LISTS, type RawTopic, childrenIn, findTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, hangsFrom, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote } from '../layout';
+import { detached, layoutTree, customWidthOf, hangsFrom, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote, PROPS_ROW } from '../layout';
 import { docOf, openOf } from '../dockey';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
@@ -45,6 +45,7 @@ import { whenRect } from './whenmark';
 import { type MarkRect, markRect } from './notemark';
 import { doorLabel, doorRect } from './doormark';
 import { docLabel, docReach, docRect, docTip } from './docmark';
+import { drawPropsRow, propsIn } from './propsrow';
 import type { DoorLook } from '../door';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
@@ -1253,6 +1254,12 @@ export class MapRender {
     g.appendChild(mark);
   }
 
+  /** The row of the properties of the .md of a Node or board: pressed with a mouse, or with a finger on the one selected, as its mark. */
+  private drawProps(g: SVGGElement, b: Box, c: DrawContext): void {
+    const touch = this.docTouch(b);
+    drawPropsRow(g, b, touch || !this.s.mobile(), touch ? c.scale : 0, b.depth === 0 && !b.panel ? '#fff' : 'var(--forma-text-muted)');
+  }
+
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
   private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
     const s = this.s, linked = c.links.get(b.id);
@@ -1303,8 +1310,10 @@ export class MapRender {
       rect.setAttribute('rx', '10');
       rect.setAttribute('stroke', sel ? '#568bde' : colour);
       rect.setAttribute('stroke-width', sel ? '4' : '2');
-      s.objects.draw(g, rect, b, sel);
+      // (The row of its file's properties is below what the object draws.)
+      s.objects.draw(g, rect, propsIn(b) ? { ...b, h: b.h - PROPS_ROW.h } : b, sel);
       this.drawDocMark(g, b, c);
+      this.drawProps(g, b, c);
       this.linkCount(g, b, c);
       return g;
     }
@@ -1338,6 +1347,7 @@ export class MapRender {
     this.drawNoteMark(g, b);
     this.drawDoorMark(g, b, c);
     this.drawDocMark(g, b, c);
+    this.drawProps(g, b, c);
     if (b.depth >= 2) {
       // Xmind draws sub-topics as text on an underline.
       const u = page.createElementNS(SVG_NS, 'path');

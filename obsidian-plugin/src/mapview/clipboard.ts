@@ -176,7 +176,7 @@ export class PasteTool {
         // Not on top of what is already there (the fallback spot, or a tap right beside a note). In a packed view
         // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight.
         // (Never with a free frame: what it overlaps would be in it. It goes below, and the view follows.)
-        placeClear(sheet, [made], () => h.layout(), undefined, framed ? {} : { maxBottom: viewBottom(h, at) });
+        placeClear(sheet, [made], () => (framed ? h.wholeLayout?.() : null) ?? h.layout(), undefined, framed ? {} : { maxBottom: viewBottom(h, at) });
         first = made[0] ?? '';
         return made[0] ?? null;
       });

@@ -65,6 +65,8 @@ export interface MapHost {
   readonly liftBottom: string;
   /** The current sheet laid out afresh (with any edit just made), without drawing it. */
   layout(): Box[];
+  /** The same with what a look at one branch, Hide Done or a filter leaves out: a free frame must not come down on that either. */
+  wholeLayout?(): Box[];
   /** Moves the view, when it has to, so that what is selected is in it. */
   showSelected?(): void;
   /** Adds a picture on the system clipboard as an attachment (mapview/attachtool.ts); false when there is none. */

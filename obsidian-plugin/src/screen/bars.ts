@@ -105,6 +105,7 @@ export class ScreenBars {
       get topBarShown() { return !!bars.topBar?.shown; },
       liftBottom: this.s.shell.liftBottom,
       layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
+      wholeLayout: () => [...this.s.drawing.everything(this.s.host.doc!.sheets[0].rootTopic).boxes],
       showSelected: () => s.revealSoon('navigate'),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
       addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),

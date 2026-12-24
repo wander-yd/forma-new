@@ -284,7 +284,7 @@ export class MapScreen {
     unpin: (id) => { this.pins.drop(id); },
     settled: (edited) => this.freeFrames.settle(edited),
     withContents: (ids) => this.freeFrames.withContents(ids),
-    placeCopies: (made, ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [made], () => this.mapLayout(sheet.rootTopic), undefined, { apart: this.freeFrames.others(ids) }); },
+    placeCopies: (made, ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [made], () => [...this.drawing.everything(sheet.rootTopic).boxes], undefined, { apart: this.freeFrames.others(ids) }); },
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
       if (this.kinds.registry.edit(id)) return;
