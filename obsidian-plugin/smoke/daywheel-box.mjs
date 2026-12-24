@@ -820,25 +820,10 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const tab = '.smoke-levels-tab', card = (id) => page.locator(`${tab} .ft-card[data-tcard=${id}]`);
     same([await path(page), await page.locator(`${tab} .fpl-tasks .fs-title`).allTextContents()], ['2027 › Q3 Jul – Sep › August › W2 › Mon 9', ['Interviews', 'Ethics form', 'Renew passport']], 'the tab opens on today, its tasks over the hours');
-    // TEMPORARY: what the page does when WebKit's tap times out in CI.
-    const probe = () => page.evaluate(() => new Promise((done) => {
-      const find = () => [...document.querySelectorAll('.smoke-levels-tab .fpl-step')].find((e) => e.textContent.includes('Q3'));
-      const seen = [], t0 = performance.now(); let frames = 0, timers = 0, last = null, swaps = 0;
-      const tick = () => { frames++; const b = find(); if (last && b !== last) swaps++; last = b; const r = b?.getBoundingClientRect(); const s = r ? [r.x, r.y, r.width, r.height].map(Math.round).join() : 'gone'; if (seen[seen.length - 1] !== s) seen.push(s); if (frames < 30) requestAnimationFrame(tick); };
-      requestAnimationFrame(tick);
-      const beat = setInterval(() => timers++, 100);
-      setTimeout(() => { clearInterval(beat); const b = find(), r = b?.getBoundingClientRect(), at = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        done(JSON.stringify({ frames, timers, swaps, ms: Math.round(performance.now() - t0), seen: seen.slice(0, 6), visibility: document.visibilityState, focus: document.hasFocus(), at: at?.className, anims: document.getAnimations().length })); }, 1500);
-    }));
-    try {
-      await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap();
-    } catch (e) {
-      console.log('PROBE as it was', await probe(), 'pages open', page.context().browser().contexts().length);
-      await page.bringToFront();
-      console.log('PROBE in front', await probe());
-      await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap().then(() => console.log('PROBE second tap ok'), (x) => console.log('PROBE second tap', x.message.slice(0, 600)));
-      throw e;
-    }
+    // TEMPORARY: how long WebKit's first tap takes in CI.
+    const t0 = Date.now();
+    await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap({ timeout: 20000 });
+    console.log('PROBE first tap took', Date.now() - t0, 'ms');
     await settle(page);
     same(await listed(page, tab), ['Any time in Q3: Thesis chapter 2', 'July5 weeks: ', 'August4 weeks: Literature review, Interviews, Renew passport, Ethics form', 'September5 weeks: '], 'a quarter is one list, the month of today open');
     same([await page.locator(`${tab} .fpl-looks button`).allTextContents(), await page.locator(`${tab} .fpl-add`).count()], [['List', 'Wheel'], 0], 'a list or a wheel; nothing is added by carrying');
