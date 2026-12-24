@@ -397,6 +397,7 @@ export class MapScreen {
     drawn: () => this.drawing.drawn(),
     widthOf: (name) => this.measuring.boundaryName(name),
     leaveOut: (ids) => this.kinds.registry.leaveOut(ids),
+    unpin: (id) => this.pins.drop(id),
   });
 
   /** The boundaries round Nodes: the selected one, made, named, their ends pulled (space/boundaries.ts). */

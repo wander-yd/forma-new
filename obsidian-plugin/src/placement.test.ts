@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic } from './xmind';
 import { type Box, layoutTree } from './layout';
-import { placeClear, putUnder } from './placement';
+import { belowPage, placeClear, putUnder } from './placement';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const measureNote = (t: string): { w: number; h: number; lines: string[] } => ({ w: 100, h: 20 * t.split('\n').length, lines: t.split('\n') });
@@ -109,5 +109,10 @@ console.log('ok - put under');
   m = map();
   placeClear(m, [['n2']], layoutOf(m), undefined, { apart: ['large'] });
   assert.equal(posY(m, 'n2'), 200);
+}
+// A page that is not open: a new Node under a frame at its left edge is all on the page.
+{
+  const root = { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'f', title: '', position: { x: 0, y: 100 }, formaFrame: { width: 300, height: 200 } }] } } as unknown as RawTopic;
+  assert.deepEqual(belowPage(root), { x: 40, y: 350 });
 }
 console.log('ok - frames and frames');

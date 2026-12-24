@@ -25,6 +25,9 @@ export const sizeOf = (t: RawTopic): number => { const a = savedArea(t); return 
 /** The free frames of the file. */
 export const freeFrames = (root: RawTopic): RawTopic[] => detachedOf(root).filter(isFreeFrame);
 
+/** Is [id] a free frame of the file? (The field on a Node in a tree, dragged there in an older Forma, makes none.) */
+export const isFrameOf = (root: RawTopic, id: string): boolean => detachedOf(root).some((t) => t.id === id && isFreeFrame(t));
+
 /** Where frame [t] is, as saved; [index]: its place among the floating Nodes (for one saved without a position). */
 export function savedArea(t: RawTopic, index = 0): Area {
   const v = t[FRAME_KEY] as { width?: unknown; height?: unknown }, at = positionOf(t) ?? floatingFallback(index);

@@ -318,9 +318,9 @@ export class NodeDrag {
         const parent = inside && next !== null ? findTopic(root, target.parentId) : null;
         if (parent) dropInBoundaries(root, parent, new Set(moved), inside!, (x) => !drawn.has(x));
         if (free.length > 0) floatTopics(root, free, at(free));
+        for (const x of free) this.view.unpin(x);
         return next;
       });
-      for (const x of free) this.view.unpin(x);
     } else {
       const positions = at(d.ids);
       // Not yet drawn as a note box (a note that was made a Node): it may turn back into one where it lands.
@@ -334,10 +334,11 @@ export class NodeDrag {
           const b = drawn.get(x)!;
           this.view.keepCorner(sheet, x, { x: b.x + d.to.x - d.from.x, y: b.y + d.to.y - d.from.y });
         }
+        // The dragged position already holds the shift, so it must not be applied twice (nor in the draw that ends the edit:
+        // a free frame grows round what that shows).
+        for (const x of d.ids) this.view.unpin(x);
         return next;
       });
-      // The dragged position already holds the shift, so it must not be applied twice.
-      for (const x of d.ids) this.view.unpin(x);
     }
     // Xmind: the dropped topics stay selected.
     if (allExist(root, d.ids)) {

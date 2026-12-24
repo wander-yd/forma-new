@@ -9,13 +9,14 @@ import { boundariesOf } from '../spans';
 import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { FRAME_KEY, savedArea } from '../frame';
-import { copyTopics, paste, pasteFloating } from '../paste';
+import { copyTopics, cut, paste, pasteFloating } from '../paste';
 import { placeClear } from '../placement';
 import { ViewHost } from '../viewhost';
 import { Boundaries } from './boundaries';
 import { FreeFrames } from './freeframes';
 import { Gestures, type GesturesSurface } from './gestures';
 import { NodeDrag } from './nodedrag';
+import { CornerPins } from './pins';
 import { Viewport } from './viewport';
 
 const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -35,6 +36,7 @@ function make(mobile = false) {
   const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
   viewport.jumpTo({ tx: 100, ty: 100, scale: 1 });
   let font = 20;
+  const pins = new CornerPins();
   const boards = { right: null, measure: (t: RawTopic) => (t.id.startsWith('kb') ? { w: 100, h: 20 + 20 * (t.children?.attached?.length ?? 0) } : undefined) };
   let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, focus: string | null = null, hidden: string[] = [], drawn = 0;
   const without = (t: RawTopic): RawTopic => ({ ...t, children: { ...t.children, attached: (t.children?.attached ?? []).filter((x) => !hidden.includes(x.id)).map(without), ...(t.children?.detached ? { detached: detachedOf(t).filter((x) => !hidden.includes(x.id)).map(without) } : {}) } });
@@ -43,6 +45,7 @@ function make(mobile = false) {
     drawn++;
     const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
     boxes = lay(without(root));
+    pins.apply(boxes, host.doc!.sheets); // (as the map's draw does)
     const tree = framesIn(specs, boxes, true);
     laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
     const ids = new Set(boxes.map((b) => b.id));
@@ -57,7 +60,7 @@ function make(mobile = false) {
     placeCopies: (made, ids) => placeClear(host.doc!.sheets[0], [made], () => lay(host.doc!.sheets[0].rootTopic), undefined, { apart: free.others(ids) }),
   });
   const free = new FreeFrames({
-    host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
+    host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids, unpin: (id) => pins.drop(id),
     drawn: () => ({ boxes, reach: framesIn(frameSpecs(host.doc!.sheets[0].rootTopic, () => 0, null, null), boxes, true).reach }),
     everything: (root) => { const all = lay(root); return { boxes: all, reach: framesIn(frameSpecs(root, () => 0, null, null), all, true).reach }; },
   });
@@ -70,7 +73,7 @@ function make(mobile = false) {
   bounds.rename = () => { if (bounds.selected) named.push(bounds.selected.key); }; // (the text box needs a page)
   const lift = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }), render: () => draw(), updateChrome: () => {}, boundaries: bounds, freeFrames: free, reach: () => laid.reach,
-    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: (id) => { pins.drop(id); }, keepCorner: () => {},
   });
   let holds: (() => void)[] = [];
   const fresh: Pt[] = [];
@@ -122,6 +125,10 @@ function make(mobile = false) {
     /** A finger held on [from], then slid to [to]. */
     lift(from: Pt, to: Pt): void { t += 1000; gestures.down(event(from)); for (const f of holds.splice(0)) f(); gestures.move(event({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 })); gestures.move(event(to)); gestures.up(event(to)); },
     escape: () => gestures.escape(),
+    /** Board [id] shifted on screen by [dy], as when it got another height and kept its corner. */
+    pin(id: string, dy: number): void { const b = boxes.find((x) => x.id === id)!; pins.hold(boxes, id, b.x, b.y + dy); draw(); },
+    /** The file opened again: nothing is shifted. */
+    reopen(): void { pins.clear(); draw(); },
   };
 }
 
@@ -461,6 +468,34 @@ function make(mobile = false) {
   assert.deepEqual(clip.topics.find((t) => t.id === f)!.position, findTopic(v.root(), f)!.position, 'the frame has its own place');
 }
 
+// A frame made round a board that is shifted on screen, or pulled over it: the board is where it was seen when the file is opened again.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 1000, 300, 'c1')); return 'kb'; });
+  v.pin('kb', 60);
+  const seen = v.box('kb').y, f = v.make('kb');
+  assert.deepEqual([v.pos('kb'), v.box('kb').y], [{ x: 1000, y: 360 }, seen]);
+  v.reopen();
+  assert.deepEqual([v.box('kb').y, v.inside(f), v.free.area(f)], [seen, 'kb', v.saved(f)]);
+  v.host.undo();
+  assert.deepEqual(v.pos('kb'), { x: 1000, y: 300 }, 'the same undo step');
+}
+
+// A shifted board dragged into a frame: the frame grows round where it is let go, not round where the shift would put it.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 900, 600, 'c1')); return 'kb'; });
+  const f = v.make('n1', 'n2', 't'), a = v.saved(f);
+  v.pin('kb', 20);
+  v.host.selected = null;
+  v.draw();
+  const from = v.box('kb').c, to = { x: v.box('n2').cx, y: v.on(f).b - 36 };
+  v.slide(from, to);
+  assert.equal(v.inside(f), 'kb n1 n2 t');
+  assert.ok(Math.abs(v.box('kb').cy - to.y) < 2);
+  assert.deepEqual(v.saved(f), a, 'the board has room in it: it is as large as it was');
+}
+
 // A copy of a frame does not come down on another frame, an empty one either: neither would stay as it was.
 {
   const v = make();
@@ -471,6 +506,14 @@ function make(mobile = false) {
   v.host.duplicateSelected();
   const copy = v.host.selected!;
   assert.deepEqual([v.inside(copy).split(' ').length, v.inside(other), v.inside(f)], [2, '', 'n1 n2']);
+}
+
+// A frame that an older Forma let into a tree is a plain Node there: cut and pasted under another Node it is one still.
+{
+  const v = make(), sheet = v.host.doc!.sheets[0];
+  v.host.change(() => { (findTopic(v.root(), 'a')!.children!.attached as RawTopic[]).push({ ...node('was'), formaFrame: { width: 200, height: 90 } }); return 'was'; });
+  const clip = cut(sheet, ['was']);
+  assert.deepEqual(paste(sheet, ['t'], clip).map((id) => findTopic(v.root(), id)!.title), ['was']);
 }
 
 console.log('free frames on the map ok');

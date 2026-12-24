@@ -3,9 +3,12 @@
 // looking at what is there. This moves each new group down until nothing is under it. Pure: it changes the
 // sheet's positions only, and asks [layout] where everything is drawn.
 
-import { type Box, hangsFrom } from './layout';
+import { type Box, customWidthOf, hangsFrom } from './layout';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { floatKind, positionOf } from './floating';
+import { freeFile } from './attach/free';
+import { docOf } from './dockey';
+import { noteText } from './note/model';
 import { minOf, maxOf } from './core/extent';
 import { homeSide, isBalanced } from './sides';
 import { ganttOf } from './ganttkey';
@@ -142,7 +145,8 @@ export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' |
   const placed = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
   if (placed.length === 0) return { x: NEW_NODE.w / 2, y: 140 };
   const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t, root) / 2));
-  return { x: minOf(placed.map(({ p }) => p.x)), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
+  // (A frame's place is its corner, not its middle.)
+  return { x: minOf(placed.map(({ t, p }) => (isFreeFrame(t) ? p.x + NEW_NODE.w / 2 : p.x))), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
 }
 
 /** About how wide floating Node [t] is drawn when nothing is measured: wide letters, never past a Node's longest line (300 plus its padding); the width is only used to keep it inside the page's left edge. */
@@ -155,8 +159,17 @@ function guessWidth(t: RawTopic): number {
 
 /** About how far floating Node [t] reaches with everything under it, when nothing is laid out: its rows, and the widest Node of each level beside the one before. */
 export function guessArea(root: RawTopic, t: RawTopic): { x: number; y: number; w: number; h: number } | null {
-  const p = positionOf(t), own = guessWidth(t), h = guessHeight(t, root);
+  const p = positionOf(t), kind = floatKind(t);
   if (!p) return null;
+  // Some are placed by their corner, and say how large they are.
+  if (kind === 'picture') { const e = freeFile(t, true)!, w = e.width ?? 320; return { ...p, w, h: e.height ?? w * 0.6 }; }
+  if (kind === 'daywheel' || (kind === 'view' && viewLook(t) === 'daywheel')) { const box = kind === 'view' ? viewDaywheel(t) : daywheelBoxInfo(t)!; return { ...p, w: box.width, h: box.height }; }
+  if (kind === 'sprint' || kind === 'view') return { ...p, w: 480, h: 480 };
+  if (kind === 'note') {
+    const w = customWidthOf(t) ?? Math.min(300, guessWidth(t)), h = 12 + 22 * noteText(t).split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * 8) / w)), 0);
+    return docOf(t) ? { ...p, w, h } : { x: p.x - w / 2, y: p.y - h / 2, w, h };
+  }
+  const own = guessWidth(t), h = guessHeight(t, root);
   let level = attached(t), out = 0;
   while (level.length > 0) { out += 40 + maxOf(level.map(guessWidth)); level = level.flatMap(attached); }
   const left = isBalanced(t) || homeSide(root, t) < 0 ? out : 0, right = isBalanced(t) || homeSide(root, t) > 0 ? out : 0;
@@ -174,7 +187,7 @@ export function placeColumn(root: RawTopic, topics: readonly RawTopic[]): void {
   let top = start.y - NEW_NODE.h / 2;
   // The left edge of what is on the page (the page's own edge when nothing is): the column lines up with it.
   const there = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
-  const left = there.length > 0 ? Math.max(0, minOf(there.map(({ t, p }) => p.x - guessWidth(t) / 2))) : 0;
+  const left = there.length > 0 ? Math.max(0, minOf(there.map(({ t, p }) => (isFreeFrame(t) ? p.x : p.x - guessWidth(t) / 2)))) : 0;
   const tenth = (v: number): number => Math.round(v * 10) / 10;
   for (const t of topics) {
     const h = guessHeight(t, root), w = guessWidth(t);

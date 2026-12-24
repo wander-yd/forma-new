@@ -676,4 +676,20 @@ void (async () => {
   bringIn(sheet, 'ra', file);
   assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => b.ids), [['short']]);
 }
+{
+  // A picture (placed by its corner) in it with a tree: the frame floats here. Two round the same trees: both names stay.
+  const back = (...detached: unknown[]): RawTopic => {
+    const sheet = academic();
+    takeBranches(sheet, 'ra');
+    findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+    bringIn(sheet, 'ra', { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached } } } as unknown as RawSheet);
+    return sheet.rootTopic;
+  };
+  const frame = (title: string, x: number, y: number, width: number, height: number): unknown => ({ id: `F${width}`, title, position: { x, y }, formaFrame: { width, height } });
+  const tree = (id: string, x: number, y: number): unknown => ({ id, title: id, position: { x, y } });
+  const a = back(frame('Trip', 84, 170, 340, 320), { id: 'pic', title: '![[pic.png|300x169]]', formaFile: {}, position: { x: 100, y: 200 } }, tree('Train', 150, 430));
+  assert.deepEqual(detachedOf(a).map((t) => t.id).filter((id) => id !== 'note'), ['F340', 'pic']);
+  const names = (inner: string, outer = 'Trip'): unknown => boundariesOf(back(frame(inner, 80, 80, 200, 200), frame(outer, 50, 50, 400, 400), tree('Train', 180, 120), tree('Bus', 180, 200))).map((b) => [b.entry.title, b.ids]);
+  assert.deepEqual([names(''), names('Day 1'), names('Trip'), names('Day 1', '')], [[['Trip', ['Train', 'Bus']]], [['Trip / Day 1', ['Train', 'Bus']]], [['Trip', ['Train', 'Bus']]], [['Day 1', ['Train', 'Bus']]]]);
+}
 console.log('ok - bringing back a page with frames');

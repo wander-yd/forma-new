@@ -88,7 +88,7 @@ export class ScreenCommands {
     const done = this.s.host.change(() => {
       const sheet = this.s.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, id);
       if (!t || (view === 'note' && !detachedOf(sheet.rootTopic).includes(t)) || !showAs(sheet, t, view)) return null; // (a Node in a tree is no note box)
-      if (view === 'note') t.position = corner; // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
+      if (view === 'note') { t.position = corner; this.s.pins.drop(id); } // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
       else this.s.keepCorner(sheet, id, corner);
       return id;
     });

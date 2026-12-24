@@ -16,7 +16,7 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { isFreeFrame, savedArea, sizeOf } from './frame';
+import { FRAME_KEY, isFrameOf, isFreeFrame, savedArea, sizeOf } from './frame';
 import { type Side, SIDE_KEY, homeSide } from './sides';
 import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
@@ -130,9 +130,10 @@ export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic)
     const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
     return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
   });
-  const topics = top.map(clone), sides: { id: string; side: Side }[] = [], loose: string[] = [];
-  if (top.some(isFreeFrame)) {
-    const tops = new Set(detachedOf(sheet.rootTopic));
+  const topics = top.map(clone), sides: { id: string; side: Side }[] = [], loose: string[] = [], tops = new Set(detachedOf(sheet.rootTopic));
+  // (A frame that an older Forma let into a tree is a plain Node there, and is copied as one.)
+  top.forEach((t, i) => { if (!tops.has(t) && isFreeFrame(t)) delete topics[i][FRAME_KEY]; });
+  if (topics.some(isFreeFrame)) {
     top.forEach((t, i) => {
       if (!tops.has(t)) { loose.push(t.id); return; }
       const at = isFreeFrame(t) ? null : drawn?.(t);
@@ -314,7 +315,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
   // The root is never duplicated, and must not hide the topics under it.
   const all = topLevelSelection(root, ids.filter((id) => id !== root.id));
   // With a free frame everything goes down together, past the lowest frame, so the copies are not in the frame they came from.
-  const frames = all.filter(isFreeFrame).map((t) => savedArea(t));
+  const frames = all.filter((t) => isFrameOf(root, t.id)).map((t) => savedArea(t));
   const down = frames.length > 0 ? Math.ceil(Math.max(...frames.map((a) => a.y + a.h)) - Math.min(...frames.map((a) => a.y))) + PAST_FRAME : DUPLICATE_FLOATING_OFFSET;
   for (const t of all) {
     const at = parentOf(root, t.id);

@@ -34,6 +34,8 @@ export interface FreeFramesSurface {
   widthOf(name: string): number;
   /** The ids of [ids] without those that are never copied (a Sprint box, a view box). */
   leaveOut(ids: string[]): string[];
+  /** The place of floating Node [id] is in the file as it is seen: a shift on screen that held its corner (space/pins.ts) goes. Was there one? */
+  unpin(id: string): boolean;
 }
 
 const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set() };
@@ -154,7 +156,22 @@ export class FreeFrames {
       saveAll(root, this.now!, grew);
       this.relay(framesAt(root).filter((f) => this.is(f.id)));
     }
+    this.placeAsSeen(root, edited);
     return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
+  }
+
+  /**
+   * A board can be shifted on screen for this session (space/pins.ts). A frame is saved round what is seen, so when it, or
+   * what is in it, was edited the board's place is saved as it is seen too: it is there again when the file is opened.
+   */
+  private placeAsSeen(root: RawTopic, edited: (id: string) => boolean): void {
+    const now = this.now!, seen = this.seen();
+    const asked = (id: string | undefined): boolean => id !== undefined && (edited(id) || asked(now.things.get(id)?.home));
+    for (const t of detachedOf(root)) {
+      if (isFreeFrame(t) || now.things.get(t.id)?.home === undefined || !asked(t.id)) continue;
+      const p = seen(t);
+      if (p && this.view.unpin(t.id)) t.position = { x: hundredth(p.x), y: hundredth(p.y) };
+    }
   }
 
   /** The same for the frames that are out of sight, when what is in one was edited (a tree looked at alone): on the whole map, as it was last seen. */
