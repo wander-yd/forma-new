@@ -78,6 +78,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same([await row('h1').inputValue(), await row('h2').inputValue()], ['Sleep', 'Read a book'], 'typed in the tab, the box shows it, and nothing is written over');
     same(await m(() => map.writes()), saves, 'an edit of the day writes no map file');
 
+    const tree = await m(() => map.tree());
     // Ctrl+Z: the last press was in the box, so it is the day's; after a press on the map it is the map's.
     await box().locator('.pl-holder').click({ position: { x: 4, y: 4 } });
     await page.keyboard.press('Control+z');
@@ -86,6 +87,10 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+y');
     await settle(page);
     same(await row('h1', tab).inputValue(), 'Sleep', 'Ctrl+Y brings it back, in the tab too');
+    await m(() => navigator.clipboard.writeText('From elsewhere'));
+    await page.keyboard.press('Control+v');
+    await settle(page);
+    same(await m(() => map.tree()), tree, 'a paste in the box puts nothing on the map');
     await page.keyboard.press('Delete');
     await settle(page);
     same(await box().count(), 1, 'Delete in the box does not delete the box');
@@ -137,9 +142,23 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same((await file()).formaDaywheel, { width: Math.round(b2.width), height: Math.round(b2.height) }, 'and the file keeps the size');
     const parts = await box().evaluate((el) => ['.pl-holder', '.pl-list'].map((s) => { const r = el.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
     ok(parts[1][0] >= parts[0][1] - 1, `narrow: the list is under the wheel (${JSON.stringify(parts)})`);
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    ok(near((await box().boundingBox()).width, 720), 'one undo: the size it had (Ctrl+Z after a handle is the map\'s)');
+    // A low box: its ⋯ panel is longer than the box, and the wheel of the mouse over it scrolls the panel, not the map.
+    const id = (await m(() => map.daywheelBoxIds()))[0];
+    await m((i) => { map.resizeDaywheel(i, 720, 320); map.look(-160, 130, 1); }, id);
+    await settle(page);
+    await box().locator('.pl-view-btn').click();
+    const panel = box().locator('.pl-viewpanel'), pb = await panel.boundingBox(), v = await m(() => map.viewport());
+    ok(await panel.evaluate((p) => p.scrollHeight > p.clientHeight), 'the panel is longer than a low box');
+    await page.mouse.move(pb.x + 40, pb.y + 60);
+    await page.mouse.wheel(0, 80);
+    await settle(page);
+    same([await panel.evaluate((p) => p.scrollTop > 0), await m(() => map.viewport())], [true, v], 'the mouse wheel scrolls it, and the map stays');
+    await box().locator('.pl-view-btn').click();
     await m(() => map.undo());
     await settle(page);
-    ok(near((await box().boundingBox()).width, 720), 'one undo: the size it had');
     // A Node let go on it does not go in.
     const tree = await m(() => map.tree());
     await m(() => map.look(-160, -60, 1));
@@ -197,6 +216,12 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
   });
 
   await scenario('pan, tap, scroll and type', async ({ page, m, box, row, days, hour }) => {
+    // Obsidian's keyboard events, as on a real phone (Capacitor), fired by hand.
+    await m(() => {
+      const heard = {};
+      window.Capacitor = { Plugins: { Keyboard: { addListener: (e, f) => { (heard[e] ??= []).push(f); return { remove() {} }; } } } };
+      window.keyboard = (e) => (heard[e] ?? []).forEach((f) => f());
+    });
     await m(() => { const id = map.addDaywheel(0, 200); map.resizeDaywheel(id, 360, 640); map.look(-15, 130, 1); });
     await settle(page);
     const view = () => m(() => map.viewport());
@@ -235,11 +260,20 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     // The keyboard comes up over the lower half: the row being typed in is brought above it.
     const low = await box().locator('.pl-list .pl-list-text').evaluateAll((all) => { const l = all[0].closest('.pl-list').getBoundingClientRect(); return all.filter((i) => i.getBoundingClientRect().bottom < l.bottom - 4 && i.getBoundingClientRect().top > l.top).pop().dataset.key; });
     await row(low).tap();
+    const listAt = await top();
     await page.setViewportSize({ width: 411, height: 520 });
+    await m(() => { keyboard('keyboardWillShow'); keyboard('keyboardDidShow'); });
     await settle(page);
     const typed = await row(low).boundingBox();
     ok(typed.y > 0 && typed.y + typed.height < 520, `the row typed in stays above the keyboard (${typed.y})`);
     same(await row(low).evaluate((i) => i === document.activeElement), true, 'and keeps the caret');
+    same([await box().locator('.is-kb').count(), await top()], [0, listAt], 'the map moves for it, not the list as well');
+    await page.keyboard.type('Late');
+    await m(() => keyboard('keyboardWillHide'));
+    await settle(page);
+    ok((await days()).includes('Late'), 'the keyboard closed (Back): what was typed is saved');
+    await page.setViewportSize({ width: 411, height: 917 });
+    await settle(page);
     for (const [name, sel] of [['a tool', '.pl-tool-colour'], ['the next day', '.pl-bar > .clickable-icon >> nth=-1']]) {
       const r = await box().locator(sel).boundingBox();
       ok(r.width >= 43.5 && r.height >= 43.5, `${name} is big enough for a finger (${r.width} x ${r.height})`);

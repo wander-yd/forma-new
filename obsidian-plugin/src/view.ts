@@ -75,8 +75,7 @@ export class XmindView extends FileView {
         if ('clientX' in at) m.showAtMouseEvent(at);
         else m.showAtPosition(at);
       },
-      // (The map keeps the text being typed clear of the keyboard, so the Daywheel does not watch it: isMobile false.)
-      daywheel: daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, isMobile: false, followsToday: true })),
+      daywheel: daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, isMobile: false, inMap: true })),
       // Bottom offset clearing Obsidian mobile's nav bar (about 100px, no CSS variable).
       liftBottom: Platform.isMobile ? '100px' : '16px',
       // Obsidian also ends both when the view closes (registerEvent); offref twice is harmless.

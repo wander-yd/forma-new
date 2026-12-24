@@ -60,19 +60,19 @@ export class SharedDays {
   async read(date: string): Promise<void> { await this.readDays([date, addDays(date, 1)]); }
 
   private async readDays(dates: string[]): Promise<void> {
-    const changed = await Promise.all(dates.map(async (date) => {
-      const before = this.one(date).edits;
-      const { day, corrupt, text } = await this.store.load(date);
-      const h = this.one(date);
+    const before = dates.map((date) => this.one(date).edits);
+    const read = await Promise.all(dates.map((date) => this.store.load(date)));
+    // All at once from here: a day that is held new while a Daywheel still shows the old one would be saved over by its next edit.
+    this.tell(dates.filter((date, i) => {
+      const h = this.one(date), { day, corrupt, text } = read[i];
       // Edited while it was read: the edit's own save checks the file against what the edit was made on.
-      if (h.edits !== before) return false;
+      if (h.edits !== before[i]) return false;
       this.store.remember(date, text);
       if (h.corrupt === corrupt && serializeDay(h.day) === serializeDay(day)) return false;
       h.day = day;
       h.corrupt = corrupt;
       return true;
     }));
-    this.tell(dates.filter((_, i) => changed[i]));
   }
 
   /** [day] (from joined(date), edited) is the day now: everyone is told at once, then what changed is saved. One undo step. */

@@ -262,7 +262,8 @@ export class DaywheelApp implements DaywheelScreen {
     });
     // Soft keyboard: one owner (keyboard.ts). Up = typing layout, down (Back too) = the row is let go.
     this.kb = new DaywheelKeyboard({ root, list: this.panel.el, register: (f) => this.register(f) });
-    this.kb.start(this.platform.isMobile);
+    if (this.platform.inMap) this.kb.startInMap();
+    else this.kb.start(this.platform.isMobile);
     this.debugReadout(root);
     // long-press a row, drag, let go: insert there and shift the rows in between
     const dp = this.panel, L = dp.el;
@@ -286,13 +287,13 @@ export class DaywheelApp implements DaywheelScreen {
     await this.go(this.lastToday = this.today().date);
   }
 
-  /** The planner's today when it was last looked at (followsToday). */
+  /** The planner's today when it was last looked at (platform.inMap). */
   private lastToday = this.date;
 
   /** A minute went by: the hand moves, and nothing else (a row being typed in is kept, panel.ts). */
   private tick(): void {
     const today = this.today().date;
-    if (this.platform.followsToday && today !== this.lastToday && this.date === this.lastToday) {
+    if (this.platform.inMap && today !== this.lastToday && this.date === this.lastToday) {
       // The day it showed is over. Not while something is typed or drawn: the next minute asks again.
       if (this.root.contains(activeDocument.activeElement) && activeDocument.activeElement?.instanceOf(HTMLInputElement) || this.sel || this.gesture.active || this.lift) { this.draw(); return; }
       this.lastToday = today;

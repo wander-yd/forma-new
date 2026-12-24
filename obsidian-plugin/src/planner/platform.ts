@@ -18,8 +18,11 @@ export interface DaywheelPlatform {
   isActive(): boolean;
   /** Calls `f` each time the Daywheel comes back on screen (a day file may have synced in). Returns a stop function. */
   onShow(f: () => void): () => void;
-  /** Showing today, it goes on to the next day by itself when that begins (a box in a Forma space stays open for days). */
-  followsToday?: boolean;
+  /**
+   * It is a box in a Forma space: open for days, so showing today it goes on to the next day by itself; and the map keeps
+   * the text being typed clear of a phone's keyboard, so its own list does not (keyboard.ts).
+   */
+  inMap?: boolean;
   /** It was closed. */
   closed?(): void;
 }

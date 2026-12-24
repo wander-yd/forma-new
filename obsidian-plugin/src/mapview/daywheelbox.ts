@@ -35,7 +35,12 @@ export interface DaywheelBoxEffects {
 /** A box's position is its top-left corner. */
 const CORNER = { w: 0, h: 0 };
 /** What inside a box takes a press itself; the rest (the bar with the date, the edge) selects and moves the box. */
-const OWN = 'button,input,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip,.fdw-resize,.fdw-edge';
+const CONTROLS = 'button,input,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
+/** The edges and the corner, too; but resizing is a step of the map, so after it the keys are the map's. */
+const HANDLES = '.fdw-resize,.fdw-edge';
+const OWN = `${CONTROLS},${HANDLES}`;
+/** What scrolls by itself inside a box. */
+const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip';
 
 /** What an event is on, as a part of the page (null: the page itself). */
 const partOf = (t: EventTarget | null): Element | null => ((t as Node | null)?.instanceOf?.(Element) ? (t as Element) : null);
@@ -181,12 +186,13 @@ export class DaywheelBoxes implements SpaceObject {
       if (!own || e.button !== 0) return;
       // A title or a note being typed on the map ends, as a press anywhere else on the map ends it.
       this.host.finishEditing?.(true);
-      if (!partOf(e.target)?.instanceOf(HTMLInputElement)) root.focus({ preventScroll: true });
+      if (partOf(e.target)?.closest(HANDLES)) this.fx.container.focus({ preventScroll: true });
+      else if (!partOf(e.target)?.instanceOf(HTMLInputElement)) root.focus({ preventScroll: true });
     }, { capture: true });
     // The keys are the box's while it was the last thing used; a press or the focus anywhere else gives them back.
     const used = (e: Event): void => {
       const at = partOf(e.target);
-      if (at && el.contains(at) && (e.type === 'focusin' || at.closest(OWN) !== null)) this.inUse = id;
+      if (at && el.contains(at) && (e.type === 'focusin' || at.closest(CONTROLS) !== null)) this.inUse = id;
       else if (this.inUse === id) this.inUse = null;
     };
     on(doc, 'pointerdown', used, { capture: true });
@@ -198,24 +204,28 @@ export class DaywheelBoxes implements SpaceObject {
       e.stopPropagation();
       this.fx.container.focus({ preventScroll: true });
     }, { capture: true });
-    // The wheel of the mouse over the list scrolls the list (with Ctrl it zooms the map, as anywhere).
+    // A paste here is not for the map (text pasted in a row stays in the row).
+    for (const type of ['copy', 'cut', 'paste']) on(el, type, (e) => e.stopPropagation());
+    // The wheel of the mouse over the list or a panel scrolls that (with Ctrl it zooms the map, as anywhere).
     on<WheelEvent>(el, 'wheel', (e) => {
-      const list = partOf(e.target)?.closest('.pl-list');
-      if (list && !e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && list.scrollHeight > list.clientHeight) e.stopPropagation();
+      const list = partOf(e.target)?.closest(SCROLLS);
+      if (!list || e.ctrlKey || e.metaKey) return;
+      const up = Math.abs(e.deltaY) >= Math.abs(e.deltaX);
+      if (up ? list.scrollHeight > list.clientHeight : list.scrollWidth > list.clientWidth) e.stopPropagation();
     }, { passive: true });
     if (!this.fx.desktop) on(el, 'focusin', () => this.fx.revealTyped());
     on(el, 'scroll', (e) => {
       const shown = this.shown.get(id), list = partOf(e.target);
       if (shown && list?.classList.contains('pl-list') && el.isConnected && !this.lost.has(id)) shown.top = list.scrollTop;
     }, { capture: true, passive: true });
-    // The list scrolls under a finger by itself: the map (and the app's side panels) must not hear that touch.
-    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (partOf(e.target)?.closest('.pl-list')) e.stopPropagation(); }, { passive: true });
+    // They scroll under a finger by themselves: the map (and the app's side panels) must not hear that touch.
+    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
     on<PointerEvent>(el, 'pointerdown', (e) => {
-      const handle = partOf(e.target)?.closest<HTMLElement>('.fdw-resize,.fdw-edge');
+      const handle = partOf(e.target)?.closest<HTMLElement>(HANDLES);
       if (handle && e.button === 0) this.resize(e, id, el, handle.dataset.edge);
     });
     on<MouseEvent>(el, 'dblclick', (e) => {
-      if (partOf(e.target)?.closest('.fdw-resize,.fdw-edge')) this.host.setDaywheelBoxSize(id, null); // the size of a new box
+      if (partOf(e.target)?.closest(HANDLES)) this.host.setDaywheelBoxSize(id, null); // the size of a new box
     });
     return () => { for (const f of undo) f(); };
   }

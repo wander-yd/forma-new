@@ -126,6 +126,27 @@ class Screen {
     assert.match(files.data.get(path(FRI))!, /"hour": 10,\s+"category": "relax"/);
   }
 
+  // Another device's hour, and an edit made while only the first of the two files is read again: nothing is written over.
+  for (const second of ['reads', 'fails']) {
+    const files = new FakeFiles(), days = new SharedDays(files);
+    const tab = new Screen(days, FRI);
+    await days.read(FRI);
+    await tab.edit((d) => setNextNote(setRange(d, 9, 9, 'work'), 'Tomorrow'));
+    files.data.set(path(FRI), serializeDay(setRange(emptyDay(FRI), 20, 20, 'sleep'))); // (synced in)
+    let go = () => {};
+    const read = files.read.bind(files), waiting = new Promise<void>((r) => { go = r; });
+    files.read = async (p) => { if (p === path(SAT)) { await waiting; if (second === 'fails') throw new Error('disk'); } return read(p); };
+    const reading = days.read(FRI).catch(() => {});
+    await new Promise((r) => setTimeout(r, 5));
+    const edit = tab.edit((d) => setRange(d, 10, 10, 'relax'));
+    await new Promise((r) => setTimeout(r, 5));
+    go();
+    await reading;
+    assert.deepEqual((await edit).clashed, [FRI], `${second}: the other device's version is found, not written over`);
+    assert.match(files.data.get(path(FRI))!, /"hour": 20,\s+"category": "sleep"/, second);
+    assert.equal(hourAt(tab.day, 20)?.category, 'sleep', `${second}: and shown`);
+  }
+
   // A day file that cannot be read is shown empty and never written, whichever Daywheel edits it.
   {
     const files = new FakeFiles(), days = new SharedDays(files);

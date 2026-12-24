@@ -18,7 +18,7 @@ export class Daywheels {
   constructor(private readonly host: PlannerHost, private readonly days: SharedDays) {}
 
   /** A Daywheel in [root]; [o]: what only the place it stands in knows. */
-  make(root: HTMLElement, o: Pick<DaywheelPlatform, 'isActive' | 'onShow' | 'isMobile' | 'followsToday'>): DaywheelApp {
+  make(root: HTMLElement, o: Pick<DaywheelPlatform, 'isActive' | 'onShow' | 'isMobile' | 'inMap'>): DaywheelApp {
     const app: DaywheelApp = new DaywheelApp(root, this.host, {
       days: this.days,
       notice: (message, ms) => { new Notice(message, ms); },
