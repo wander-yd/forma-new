@@ -37,6 +37,9 @@ export class MapStore {
   /** True while views hand in their typing, so a view that edits from there does not ask the others again. */
   private settling = false;
 
+  /** The views are drawing an undo or redo step now. */
+  stepping = false;
+
   /** The map as a snapshot, kept true by a walk of the map each time it is asked for (I7b). */
   private readonly live: LiveSnapshot;
 

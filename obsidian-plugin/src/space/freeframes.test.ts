@@ -230,6 +230,21 @@ for (const mobile of [false, true]) {
   assert.ok(copy !== f && v.inside(copy).split(' ').length === 1 && v.inside(copy) !== '' && v.inside(f) === 'n1', JSON.stringify([v.inside(copy), v.inside(f)]));
 }
 
+// The same in another tab of the file: undone in one, what is in the frame is the same in both.
+{
+  const v = make(), w = make(), f = v.make('n1');
+  w.free.reset(); // (another file)
+  w.host.attach(v.store());
+  w.draw();
+  v.font(150);
+  w.font(150);
+  assert.deepEqual([v.inside(f), w.inside(f)], ['n1', 'n1']);
+  v.grip('n1', { x: 900, y: 700 });
+  assert.deepEqual([v.inside(f), w.inside(f)], ['', '']);
+  v.host.undo();
+  assert.deepEqual([v.inside(f), w.inside(f)], ['n1', 'n1']);
+}
+
 // Round a note that is in a frame and something outside it: the frame it is in goes along, so all that was selected is in the new one. Asked again, it is that one.
 {
   const v = make(), f = v.make('n1', 'n2', 'far'), g = v.make('n1', 't');

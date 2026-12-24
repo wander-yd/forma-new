@@ -810,8 +810,8 @@ export class ViewHost implements StoreView {
   }
   redo(): void { this.step(true); }
 
-  /** Is the map being drawn as an undo or redo step left it? */
-  stepping = false;
+  /** Is the map being drawn as an undo or redo step left it, in this view or another one of the file? */
+  get stepping(): boolean { return this.store?.stepping === true; }
 
   /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */
   private step(redo: boolean): void {
@@ -829,9 +829,9 @@ export class ViewHost implements StoreView {
       this.selectedIds = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(now, id)));
     }
     else this.selected = r.selected;
-    this.stepping = true;
-    try { this.effects.render(); } finally { this.stepping = false; }
-    this.store.changed(this);
+    const store = this.store;
+    store.stepping = true;
+    try { this.effects.render(); store.changed(this); } finally { store.stepping = false; }
     this.bus.emit('stepped');
     speed.add(redo ? 'redo' : 'undo', performance.now() - started);
   }
