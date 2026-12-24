@@ -10,7 +10,8 @@ import { findTopic, type XmindDoc } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
 import { MapStores } from './registry';
 import { MemoryVersions, savesOf } from './saves';
-import { type FrameGate, sameBytes } from './mapstore';
+import { sameBytes } from './mapcopy';
+import type { FrameGate } from './saver';
 
 /** A frame that comes when the test says so. */
 class ManualFrame implements FrameGate {

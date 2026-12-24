@@ -5,7 +5,9 @@
 import { readMap } from '../forma';
 import { speed } from '../core/speedlog';
 import type { Files } from '../core/files';
-import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
+import { FileSaver } from './filesaver';
+import { MapStore, type StoreView } from './mapstore';
+import { ReadOnlySaver, type SaverOptions } from './saver';
 import { isConflictCopy, syncOriginal } from './saves';
 import { namesOf } from './filename';
 import { isPage } from '../page';

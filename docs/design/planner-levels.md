@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）、B3w（Columns / Wheel 切换）和 G1（一个分支变成 Gantt，只看）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）、B3w（Columns / Wheel 切换）、G1（一个分支变成 Gantt）和 G2（在 Gantt 上拖横条改时间）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -225,6 +225,15 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - 手指左右滑：`SpaceObject.swipeAt` 说“这里左右滑归我”，`space/gestures.ts` 先看是横是竖，竖的还是移动导图。
 - **G2 从这里接着做**：横条是 `[data-bar]`，那一行的时间区是 `[data-line]`，空行也有；`axis.ts` 的 `dayAt` 把位置变成哪一天；写时间用 `cardedits.ts` 的 `whenOn`。现在在横条上按住拖动是左右移动时间，G2 要让横条先接。把 Node 拖进 Gantt 现在不收（`dropAt`）。
 
+### G2 做了什么，后面的步骤怎么用
+
+- **拖一下变成什么时间：`gantt/bardrag.ts`**（只计算，`dragged(原来的时间, 抓住哪里, 从哪天, 到哪天)`）。实心条按整天走，长度不变；斜纹条去鼠标所在的那一段（同一层）；拖一头变成确切日期，最短一天；空行得到鼠标经过的那几天。没有新的字段，写的还是 `formaDate`。
+- **鼠标跟着走：`gantt/hold.ts`**（`BarDrag`）：到了时间区的边上，时间自己往那边走，用的是导图拖动的 `edgeScroll`。B3 拖卡片是“放进哪一列”，不是同一种拖法，所以只共用 `edgeScroll`、`MOUSE_SLOP` 和 `setWhenOf`。
+- **放手之前什么都不写**：`ganttRows` 和 `timeMarks` 可以带一个“正在拖的那个 Node 现在算几号”（`Moved`），所以上面的跨度、红色的标签都跟着变。放手时一步 Ctrl+Z；Esc 放回去；拖的时候那个 Node 的时间被别处改了，就不写。
+- `GanttRow.drags` 说这一行能不能拖（门后面的、中心 Node、图片、手机都不能）。V4 的 Gantt 直接能用。
+
+**和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Gantt bars are dragged”。
+
 ## 11. 分步计划（已同意，按顺序做）
 
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
@@ -238,7 +247,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | **B4** | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 自己合并 |
 | **B5** | 任务拖到小时，打勾时问一次 | 任务进 Daywheel | Sonnet 5.6 high | 合并卡（每天的文件） |
 | **G1** ✓ | Turn into Gantt，只看，手机也能看 | 看到横条 | Opus 5.6 high | 合并卡（新字段） |
-| **G2** | 拖横条改时间，空行拖出一条 | 能改 | Opus 5.6 high | 自己合并 |
+| **G2** ✓ | 拖横条改时间，空行拖出一条 | 能改 | Opus 5.6 high | 自己合并 |
 
 **顺序：** A1 → A2，同时 B1（两条互不挡）→ B2 → B3 → B3w → B4 → B5；G1、G2 只要 A2 做完就能开始。想先看到 Daywheel 在 space 里，就先做 B1。
 

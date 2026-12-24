@@ -561,6 +561,17 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await go('2027-W32'), ['2027 › Q3 Jul – Sep › August › W2', 7], 'a week: its 7 days');
     same(await go('2027-08-10'), ['2027 › Q3 Jul – Sep › August › W2 › Tue 10', 0], 'a day: the Daywheel');
     ok(await box().locator('.pl-holder').isVisible(), 'which shows');
+    // A double click on a day, with the colour tool on: the second press is not one on the hours that came under it.
+    await box().locator('.pl-tool-colour').click();
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    const wed = await spot('2027-08-11');
+    await page.mouse.dblclick(wed.x, wed.y);
+    await settle(page);
+    same([await path(page), await m(() => Object.keys(map.dayFiles()))], ['2027 › Q3 Jul – Sep › August › W2 › Wed 11', []], 'a double click on a day opens it, and paints nothing');
+    await page.mouse.click(wed.x, wed.y);
+    await settle(page);
+    same(await m(() => Object.keys(map.dayFiles())), ['planner/2027-08-11.json'], 'the next press does');
     // Undo of the switch, from the page: columns again, and the head says so.
     await page.locator('.fpl-step', { hasText: 'August' }).click();
     await page.keyboard.press('Control+z');
@@ -587,6 +598,10 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const w = await page.locator('.fpw').boundingBox(), l = await page.locator('.fpl-scroll').boundingBox(), b = await box().boundingBox();
     ok(l.y >= w.y + w.height && w.height > 180 && l.height > 120 && l.y + l.height <= b.y + b.height, `a narrow box: the wheel is over the list (${JSON.stringify([w, l])})`);
+    await m((i) => map.resizeDaywheel(i, 300, 560), id);
+    await settle(page);
+    const edge = await box().boundingBox();
+    ok(await page.locator('.fpl-nav button').evaluateAll((all, right) => all.every((x) => x.getBoundingClientRect().right <= right), edge.x + edge.width), 'in the narrowest box every button of its head is inside it');
     await page.getByLabel('Next month').click();
     await page.getByLabel('Next month').click();
     await settle(page);

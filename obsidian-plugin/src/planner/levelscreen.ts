@@ -68,6 +68,8 @@ const CARD = '[data-tcard]';
 const OVER = 'fpl-over';
 /** The key of the Add cards list among the lists opened with "+ N more", and of the list of what was not done. */
 const ADD = 'add', LEFT = 'left';
+/** Two presses in one place within this time (ms, px) are a double click. */
+const DOUBLE_MS = 500, DOUBLE_PX = 10;
 const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel']];
 
 export class LevelScreen {
@@ -455,6 +457,24 @@ export class LevelScreen {
 
   // ------------------------------------------------------------ presses
 
+  /**
+   * A click at [e] opened a day, and its hours came under the mouse: a second press of a double click there is not for
+   * them (with the colour tool on it would paint one).
+   */
+  private spare(e: MouseEvent): void {
+    const doc = this.page.ownerDocument;
+    const press = (p: PointerEvent): void => {
+      stop();
+      if (Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < DOUBLE_PX) p.stopPropagation();
+    };
+    const timer = doc.defaultView!.setTimeout(() => stop(), DOUBLE_MS);
+    const stop = (): void => {
+      doc.defaultView?.clearTimeout(timer);
+      doc.removeEventListener('pointerdown', press, true);
+    };
+    doc.addEventListener('pointerdown', press, true);
+  }
+
   private listen(list: HTMLElement): void {
     let link: ReturnType<typeof linkPress> | null = null;
     let down = { x: 0, y: 0 };
@@ -472,7 +492,12 @@ export class LevelScreen {
       // A piece of the wheel goes in, as the name of a column does. Not twice for a double click (another piece is there
       // by then), nor at the end of a drag: a piece is large.
       const to = at.closest<SVGElement>('.fpw-cell')?.dataset.go;
-      if (to) { if (e.detail <= 1 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) this.go(to); return; }
+      if (to) {
+        if (e.detail > 1 || Math.hypot(e.clientX - down.x, e.clientY - down.y) >= DOUBLE_PX) return;
+        this.go(to);
+        if (this.level === 'day') this.spare(e);
+        return;
+      }
       if (href !== null) { if (e.detail <= 1) this.hooks.link(href, id); return; }
       if (id && e.detail === 2) this.hooks.open(id);
       else if (id) this.hooks.click(id, e);

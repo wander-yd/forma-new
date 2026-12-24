@@ -11,7 +11,9 @@ import { ViewHost, type ViewEffects } from '../viewhost';
 import { findTopic, type RawSheet, type RawTopic } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
 import { MapStores } from './registry';
-import { FileSaver, type FrameGate, MapStore } from './mapstore';
+import { FileSaver } from './filesaver';
+import { MapStore } from './mapstore';
+import type { FrameGate } from './saver';
 import { FUSE_EVERY, FUSE_SMALL, type SnapshotTools, fuse } from './livesnap';
 import { share, thaw } from './snapshot';
 

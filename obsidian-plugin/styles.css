@@ -831,7 +831,7 @@ body {
 .fdw .has-levels .fpl-step[aria-current] { color: var(--forma-text-normal); font-weight: 600; white-space: nowrap; }
 .fpl-step[aria-current]::after { content: ""; display: inline-block; margin: 0 0 2px 6px; border: 4px solid transparent; border-top-color: var(--forma-text-faint); border-bottom: 0; }
 .fpl-range { color: var(--forma-text-faint); font-size: 12px; white-space: nowrap; }
-.fpl-nav { display: flex; gap: 4px; margin: 0 8px 0 auto; }
+.fpl-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0 8px 0 auto; }
 .fdw .has-levels .fpl-nav button { height: 26px; min-width: 28px; padding: 0 8px; border: 1px solid var(--fb-line); font-size: 13px; line-height: 1; }
 .fdw .has-levels .fpl-today.is-today { opacity: .5; }
 .fpl-page { grid-area: page; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -1234,6 +1234,9 @@ body {
 .fg-fold text { fill: var(--forma-text-muted); }
 .fg-row.fg-done text.fg-rowname, .fg-gantt text.fg-beside, .fg-off text { fill: var(--forma-text-muted); }
 .fg-off, .fg-bar { cursor: pointer; }
+.fg-bar.fg-drags { cursor: move; }
+.fg-edge { cursor: ew-resize; }
+.fg-free { cursor: crosshair; }
 /* Words over the grid keep a rim of paper round them. */
 .fg-gantt text.fg-beside, .fg-off text { paint-order: stroke; stroke: var(--forma-background-primary); stroke-width: 4px; stroke-linejoin: round; }
 .fg-off:hover text { fill: var(--forma-text-normal); }

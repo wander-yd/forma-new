@@ -224,8 +224,9 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 - `note/linkindex.ts`：读别的地图时，连它显示的 `.md` 一起读，所以链到框里某一行的链接照样有效，搜索也找得到（链接本身由 Obsidian 告诉）。
 - 真实鼠标和触控的测试：`smoke/note-file.mjs`。
 
-给 EM4 以后的人：
+给 EM4 以后的人（2026-12-24，保存的代码从 `store/mapstore.ts` 拆开以后）：
 
+- `.md` 跟着地图保存、打开、检查的部分都在 `store/docsaver.ts`；写不进去、存了副本这些提示的字在 `store/savewords.ts`；两台设备合并时叫 `.md` 的地方在 `store/incoming.ts`，合并的规则还在 `store/merge.ts`。备注放不下的提示（下面第一条）从 `docsaver.ts` 的 `write` 说最合适，但 `foldSheets` 现在只在 `store/fold.ts` 里面知道 `silent`，要先让它在 `FoldedDoc` 里交出来。
 - **一段备注 Markdown 放不下时（泳道下面的备注，`foldSheets` 的 `silent`），要在原地告诉主人**，不能一声不响只留在 `.forma` 里。EM3 遇不到（笔记框的文字原样写），EM4 做看板和 Node 时、EM5 放进已有的 `.md` 时一定要做。
 - 笔记框和 Node、看板互转的菜单，在显示文件的框上没有给：`view` 要一起换，EM4 做。`docsettle.ts` 会让换了样子的框放开文件并提示。
 - 两台设备合并时，一边把框变成文件、另一边改了它的字：`store/merge.ts` 的 `filedOnOne` 取有文件的那边，另一边整张图存副本；另一边把它变成了 Node 时，留 Node，框放开文件（文件还在库里）。这只对笔记框（`view: 'note'`）做了；看板和 Node 的字在下面的 Node 里，EM4 要补上。
