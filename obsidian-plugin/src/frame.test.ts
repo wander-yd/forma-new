@@ -67,6 +67,17 @@ const homes = (now: FramesNow): Record<string, string> => Object.fromEntries([..
   assert.equal(layFrames([f], [thing('p', { ...small, x: 380 })], were).things.size, 0);
 }
 
+// Something that grows stays in its frame, though one as large or smaller beside it would hold half of it now; a new frame, or one that was moved there, takes it.
+{
+  const f = { id: 'f', at: at(0, 0, 300, 66) }, g = { id: 'g', at: at(0, 70, 300, 64) }, n = at(20, 30, 100, 20), long = at(20, 30, 100, 100);
+  const were = layFrames([f, g], [thing('n', n)], null), now = layFrames([f, g], [thing('n', long)], were);
+  assert.equal(now.things.get('n')?.home, 'f');
+  assert.ok(encloses(now.drawn.get('f')!, long));
+  assert.equal(layFrames([{ id: 'f', at: now.drawn.get('f')! }, g], [thing('n', long)], null).things.get('n')?.home, 'f', 'and when the file is opened again');
+  const small = { id: 's', at: at(10, 20, 120, 40) };
+  assert.equal(layFrames([f, small], [thing('n', n)], were).things.get('n')?.home, 's');
+}
+
 // A corner pulled: the opposite one stays, and there is a least size.
 for (const c of CORNERS) {
   const a = at(100, 100, 300, 200), p = cornerAt(a, c);
@@ -104,9 +115,15 @@ for (const c of CORNERS) {
         if (same) break;
       }
       assert.equal(now.changed.size, 0, `${say}: nothing left to save`);
+      // Opened again, only what stands nearly whole in a smaller frame too can be in that one instead.
+      const opened = layFrames(frames, things, null);
+      for (const t of things) {
+        const a = homes(now)[t.id], b = homes(opened)[t.id];
+        if (a !== b) assert.ok(a !== undefined && b !== undefined && holds(opened.at.get(b)!, t.at, 0.8), `${say}: ${t.id} is where it was when opened again`);
+      }
       // Carried with all that is in it, everything keeps its home.
       const f = frames[rnd(frames.length)], going = contentsOf(now, [f.id]).add(f.id), far = (a: Area): Area => ({ ...a, x: a.x + 100000 });
-      const alone = layFrames(frames.filter((x) => going.has(x.id)).map((x) => ({ id: x.id, at: far(x.at) })), things.filter((t) => going.has(t.id)).map((t) => thing(t.id, far(t.at))), null);
+      const alone = layFrames(frames.filter((x) => going.has(x.id)).map((x) => ({ id: x.id, at: far(x.at) })), things.filter((t) => going.has(t.id)).map((t) => thing(t.id, far(t.at))), now);
       for (const id of going) if (id !== f.id) assert.equal(homes(alone)[id], homes(now)[id], `${say}: ${id} is where it was`);
       // One thing gets larger or is moved.
       if (things.length > 0) {

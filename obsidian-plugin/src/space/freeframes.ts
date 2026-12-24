@@ -9,7 +9,7 @@
 import { type Box, centreFor, hangsFrom } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
 import {
-  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
+  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea, unmoved,
 } from '../frame';
 import { positionOf } from '../floating';
 import { homeSide } from '../sides';
@@ -192,7 +192,8 @@ export class FreeFrames {
   private takeIn(root: RawTopic, edited: (id: string) => boolean): void {
     const now = this.now!, size = (a: Area): number => a.w * a.h, into = new Set<string>();
     for (const t of this.things) {
-      if (!edited(t.id)) continue;
+      const was = this.before?.now?.things.get(t.id);
+      if (!edited(t.id) || (was && was.home === now.things.get(t.id)?.home && unmoved(was.own, t.own))) continue; // (only what was put there)
       const home = now.things.get(t.id)?.home, least = home === undefined ? Infinity : size(now.at.get(home)!);
       const seen = [...now.drawn].filter(([id, a]) => !sameArea(a, now.at.get(id)!) && size(now.at.get(id)!) < least && holds(a, t.at)).sort((a, b) => size(a[1]) - size(b[1]))[0];
       if (seen) into.add(seen[0]);
@@ -349,7 +350,7 @@ export class FreeFrames {
   pulled(id: string, c: Corner, p: Pt): Area {
     const at = pulledCorner(this.area(id)!, c, p);
     const frames = [...this.now!.at].map(([x, a]) => ({ id: x, at: x === id ? at : a }));
-    return layFrames(frames, this.things, null).drawn.get(id) ?? at;
+    return layFrames(frames, this.things, this.now).drawn.get(id) ?? at;
   }
 
   /** Frame [id] is [at] from now on, as one undo step. */
@@ -421,7 +422,7 @@ export class FreeFrames {
     const things = [...this.things.map((t) => ({ id: t.id, own: by(t.id, t.own), at: by(t.id, t.at) }))];
     const known = new Set(things.map((t) => t.id));
     for (const id of ids) { const a = known.has(id) || now.at.has(id) ? undefined : reach.get(id); if (a) things.push({ id, own: by(id, a), at: by(id, a) }); }
-    const then = layFrames([...now.at.keys()].map((id) => ({ id, at: by(id, now.drawn.get(id)!) })), things, null);
+    const then = layFrames([...now.at.keys()].map((id) => ({ id, at: by(id, now.drawn.get(id)!) })), things, now);
     const out = new Map<string, Area>();
     for (const t of then.things.values()) {
       if (going.has(t.home) && !going.has(t.id)) out.set(t.id, t.at);

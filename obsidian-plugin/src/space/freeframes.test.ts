@@ -627,6 +627,17 @@ function make(mobile = false) {
   assert.deepEqual([v.inside(f), v.saved(f).h > a.h], ['late n1 n2', true]);
 }
 
+// A note typed longer over the copy of its frame just below stays in its own frame, which grows.
+{
+  const v = make(), f = v.make('n1', 'n2');
+  v.host.selected = f;
+  v.host.duplicateSelected();
+  const copy = v.host.selected!, had = v.saved(copy);
+  v.host.change(() => { findTopic(v.root(), 'n1')!.title = Array(6).fill('x').join('\n'); return 'n1'; });
+  assert.ok(v.inside(f).split(' ').includes('n1') && !v.inside(copy).split(' ').includes('n1'), JSON.stringify([v.inside(f), v.inside(copy)]));
+  assert.deepEqual(v.saved(copy), had);
+}
+
 // Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.
 {
   const v = make(), f = v.make('t'), sheet = v.host.doc!.sheets[0];

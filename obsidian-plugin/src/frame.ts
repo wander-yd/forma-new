@@ -55,9 +55,9 @@ export function frameRound(areas: readonly Area[]): Area | null {
 }
 
 /** Is [a] in frame [f]: is half of it, or more? (Not all of it: a font of another device makes a note a little larger.) */
-export function holds(f: Area, a: Area): boolean {
+export function holds(f: Area, a: Area, part = 0.5): boolean {
   const w = Math.min(right(f), right(a)) - Math.max(f.x, a.x), h = Math.min(bottom(f), bottom(a)) - Math.max(f.y, a.y);
-  return w > 0 && h > 0 && w * h * 2 >= a.w * a.h;
+  return w > 0 && h > 0 && w * h >= a.w * a.h * part;
 }
 
 /** Is point [p] in [f]? (For a tree with nothing laid out: does its first Node stand in it.) */
@@ -85,6 +85,8 @@ export interface Thing { id: string; own: Area; at: Area }
 export interface FramesWere {
   at: ReadonlyMap<string, Area>;
   things: ReadonlyMap<string, Thing & { home: string }>;
+  /** Where each was drawn: one saved as large as that was not moved. */
+  drawn?: ReadonlyMap<string, Area>;
 }
 
 /** The frames laid out: where each is drawn, and the frame each thing (another frame too) is in. */
@@ -95,7 +97,13 @@ export interface FramesNow extends FramesWere {
 }
 
 /** Was the thing not moved between [a] and [b], only made larger or smaller (by a side or a corner, so another corner stayed; a Node from its middle)? */
-const unmoved = (a: Area, b: Area): boolean => ((near(a.x, b.x) || near(right(a), right(b))) && (near(a.y, b.y) || near(bottom(a), bottom(b)))) || (near(a.x + a.w / 2, b.x + b.w / 2) && near(a.y + a.h / 2, b.y + b.h / 2));
+export const unmoved = (a: Area, b: Area): boolean => ((near(a.x, b.x) || near(right(a), right(b))) && (near(a.y, b.y) || near(bottom(a), bottom(b)))) || (near(a.x + a.w / 2, b.x + b.w / 2) && near(a.y + a.h / 2, b.y + b.h / 2));
+
+/**
+ * Which of [frames], smallest first, [a] is in. With nothing known from before, one that holds nearly all of it goes first: a saved
+ * frame goes round what is in it, so a smaller one that only half holds it was grown over by its own (nearly: another font).
+ */
+const NEARLY = 0.8;
 
 /**
  * Lays out [frames] (where they are saved) with [things] on the space. A thing is in the smallest frame that holds half of
@@ -107,12 +115,22 @@ export function layFrames(frames: readonly { id: string; at: Area }[], things: r
   // The smallest first, so what is in a frame is known before the frame is put in a larger one. Of two as large, the later one is inside.
   const order = frames.map((f, i) => ({ ...f, i })).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h || b.i - a.i);
   const inside = new Map<string, Thing[]>(order.map((f) => [f.id, []]));
-  const stays = (t: Thing, f: { id: string; at: Area }): boolean => {
-    const was = were?.things.get(t.id), saved = were?.at.get(f.id);
-    return !!was && was.home === f.id && !!saved && sameArea(saved, f.at) && unmoved(was.own, t.own);
+  // How far a frame went as it is; null: it is new, or was pulled. (Saved as large as it was drawn, it did not go.)
+  const went = (f: { id: string; at: Area }): Pt | null => {
+    for (const a of [were?.at.get(f.id), were?.drawn?.get(f.id)]) if (a && near(a.w, f.at.w) && near(a.h, f.at.h)) return { x: f.at.x - a.x, y: f.at.y - a.y };
+    return null;
   };
+  // (Carried together, a frame and what is in it did not move against each other.)
+  const stays = (t: Thing, f: { id: string; at: Area }): boolean => {
+    const was = were?.things.get(t.id), by = was?.home === f.id ? went(f) : null;
+    return !!was && !!by && unmoved({ ...was.own, x: was.own.x + by.x, y: was.own.y + by.y }, t.own);
+  };
+  const together = (a: { id: string; at: Area }, b: { id: string; at: Area }): boolean => { const p = went(a), q = went(b); return !!p && !!q && near(p.x, q.x) && near(p.y, q.y); };
+  const fits = (a: Area, among: typeof order): (typeof order)[number] | undefined => (were ? undefined : among.find((x) => holds(x.at, a, NEARLY))) ?? among.find((x) => holds(x.at, a));
   const settle = (t: Thing, among: typeof order): void => {
-    const f = among.find((x) => holds(x.at, t.at) || stays(t, x));
+    // (Where it was in, if it did not move; a smaller one takes it from there only when that one is new or was moved.)
+    const home = among.findIndex((x) => stays(t, x));
+    const f = home < 0 ? fits(t.at, among) : among.slice(0, home).find((x) => holds(x.at, t.at) && !together(x, among[home])) ?? among[home];
     if (!f) return;
     inside.get(f.id)!.push(t);
     kept.set(t.id, { ...t, home: f.id });
