@@ -531,6 +531,23 @@ const tied = await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, 
     // Dragged onto the map here, and its line back with the phone's text.
     copied(await mdFirst((s) => { titled(s, 'Papers').labels = ['p']; titled(s, 'Outline').title = 'Plan'; }, (s) => { at(s, 'a').children = { attached: [out(s, 'Book')] }; }), 'dragged out and read again');
   }
+  // A card typed outside Forma, so the .forma both have knows nothing of it: tagged here, dragged onto the map on the phone.
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Papers').labels = ['p']; return true; }); // (both have a saved map)
+    await w.stores.settled();
+    await outside(w, 'Board.md', `${BOARD}- [ ] Typed\n`);
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    move(phone.store, 'Typed', 'a');
+    await phone.stores.settled();
+    w.store.edit(() => { titled(w.store, 'Typed').labels = ['t']; return true; });
+    await w.stores.settled();
+    w.disk.data.set('Board.md', phone.disk.data.get('Board.md')!);
+    await copyIn(w, phone.disk, 'Life.forma');
+    assert.ok(w.told.join().includes('was moved out of Board.md'), w.told.join());
+  }
   // A Boundary renamed on the phone, whose cards were taken out of the lane here: it is in two places, or nowhere, and that is said.
   for (const away of ['a', '']) {
     const w = await world(), take = (s: MapStore): void => {

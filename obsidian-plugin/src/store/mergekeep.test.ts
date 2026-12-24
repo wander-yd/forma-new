@@ -238,6 +238,24 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     assert.deepEqual(s.relationships ?? [], [], say);
   }
 
+  // Found by the sixth review.
+  {
+    // Another card deleted on each: the others got their colours pinned, which nobody did.
+    s = clean('two deleted', remove('w'), remove('z'));
+    assert.deepEqual([attached(at(s, 'top')).map((t) => t.id), waitingCount(at(s, 'top'))], [['x', 'y'], 0], say);
+    s = clean('two dragged out', move('w', 'a', 0), move('z', 'root', 0));
+    assert.deepEqual([ids(s), attached(at(s, 'top')).map((t) => t.id)], [ids(start), ['x', 'y']], say);
+    // Reworded before, which the .forma may not say yet: that is no change of the card that is gone.
+    const older = clone(base);
+    (at(older.sheet, 'top').formaKeep as { lines: { id: string; h: string }[] }).lines.find((r) => r.id === 'y')!.h = 'before';
+    s = clean('reworded before, deleted now', title('a', 'A2'), remove('y'), older);
+    assert.deepEqual([findTopic(s.rootTopic, 'y'), waitingCount(at(s, 'top'))], [null, 0], say);
+    // The Node cut on one, a card in it changed on the other: it comes back with its connections.
+    const linked = save(edited(open(base), (m) => { m.relationships = [{ id: 'r', end1Id: 'x', end2Id: 'y' }, { id: 'q', end1Id: 'x', end2Id: 'a' }]; }), base.files);
+    const r = merge(all(remove('top'), (m) => { m.relationships = []; }), tag('x'), linked);
+    assert.deepEqual([at(r.s, 'x').labels, (r.s.relationships as { id: string }[]).map((l) => l.id).sort()], [['food'], ['q', 'r']], say);
+  }
+
   // What a newer Forma keeps there stays, and what this one cannot read is chosen as a whole, as before.
   {
     const odd = (f: (keep: Record<string, unknown>) => void): Disk => { const d = clone(base); f(at(d.sheet, 'top').formaKeep as Record<string, unknown>); return d; };

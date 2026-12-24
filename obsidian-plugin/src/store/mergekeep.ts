@@ -106,6 +106,24 @@ function bare(r: Json): Json {
   return out;
 }
 
+/**
+ * What a person gave a card, for one that is gone on the other side: not its words, which are in the .md (a clash there is said
+ * there, and what the .forma has of them may be older), nor the colour its branch has, which every card of a list gets when one of them goes.
+ */
+function given(r: Json): string {
+  const strip = (x: Json): Json => {
+    const { h: _h, ...out } = bare(x);
+    if (x.nt === undefined) { delete out.title; delete out.tl; }
+    if (!isObject(out.more)) return out;
+    const { formaColour: _colour, ...more } = out.more, keep = more[KEEP_KEY];
+    const list = (v: unknown): unknown => (Array.isArray(v) ? v.map((y) => (isObject(y) ? strip(y) : y)) : v);
+    if (isObject(keep)) more[KEEP_KEY] = { ...keep, lines: list(keep.lines), orphans: list(keep.orphans) };
+    if (Object.keys(more).length) out.more = more; else delete out.more;
+    return out;
+  };
+  return canon(strip(r));
+}
+
 const titleOf = (...rs: (Json | undefined)[]): string => {
   for (const r of rs) if (typeof r?.title === 'string' && r.title.trim() !== '') return r.title.split('\n')[0].trim();
   return '';
@@ -190,21 +208,24 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
 
 // ------------------------------------------------------------------ connections
 
-/** Every connection of [sheet], also those kept for the lines of an .md because an end is one: the lists they are in. */
-function linkLists(sheet: RawSheet | undefined): Json[][] {
+/** Every connection of [sheet], also those kept for the lines of an .md because an end is one: the lists they are in, each with the Node that has it ('' for the map). */
+function linksIn(sheet: RawSheet | undefined): { on: string; list: Json[] }[] {
   if (!sheet) return [];
-  const out: unknown[] = [sheet.relationships];
+  const out: { on: string; list: unknown }[] = [{ on: '', list: sheet.relationships }];
   const kept = (t: RawTopic): void => {
-    if (isObject(t[KEEP_KEY])) out.push(t[KEEP_KEY].links);
-    for (const r of keptRecords(t)) if (isObject(r.more)) kept(r.more as unknown as RawTopic);
+    if (isObject(t[KEEP_KEY])) out.push({ on: t.id, list: t[KEEP_KEY].links });
+    for (const r of keptRecords(t)) if (isObject(r.more)) kept({ ...r.more, id: String(r.id) } as RawTopic);
   };
   const walk = (t: RawTopic): void => {
     kept(t);
     for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk);
   };
   walk(sheet.rootTopic);
-  return out.filter((l): l is Json[] => Array.isArray(l));
+  return out.filter((l): l is { on: string; list: Json[] } => Array.isArray(l.list));
 }
+const linkLists = (sheet: RawSheet | undefined): Json[][] => linksIn(sheet).map((l) => l.list);
+/** Where each connection of [sheet] is, by its id. */
+const linkPlaces = (sheet: RawSheet | undefined): Map<unknown, string> => new Map(linksIn(sheet).flatMap(({ on, list }) => list.filter(isObject).map((x): [unknown, string] => [x.id, on])));
 
 /**
  * A connection goes from the map to what is kept for a file when its card is dragged into the file, and back: one that is
@@ -219,12 +240,12 @@ export function joinLinks(merged: RawSheet, base: RawSheet | undefined, mine: Ra
     for (const x of linkLists(s).flat()) if (isObject(x) && typeof x.id === 'string' && !out.has(x.id)) out.set(x.id, x);
     return out;
   };
-  const [B, M, T] = [read(base), read(mine), read(theirs)];
+  const [B, M, T] = [read(base), read(mine), read(theirs)], was = linkPlaces(base), is = linkPlaces(merged);
   const now = new Map<unknown, Json | null>();
   for (const [id, xs] of at) {
     // Deleted on one side, and only in another place on the other: it is gone.
     const b = B.get(id), one = M.get(id) ?? T.get(id);
-    if (b && M.has(id) !== T.has(id) && canon(b) === canon(one)) { for (const x of xs) now.set(x, null); continue; }
+    if (b && M.has(id) !== T.has(id) && canon(b) === canon(one) && was.get(id) !== is.get(id)) { for (const x of xs) now.set(x, null); continue; }
     if (xs.every((x) => canon(x) === canon(xs[0]))) continue;
     const v = pick(B.get(id), M.get(id), T.get(id), later, () => clash(typeof xs[0].title === 'string' ? xs[0].title : '')) ?? xs[0];
     for (const x of xs) now.set(x, v);
@@ -396,7 +417,7 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
       continue;
     }
     if (b && !known.has(id)) {
-      if (canon(bare(b.r)) === canon(bare(one.r))) {
+      if (given(b.r) === given(one.r)) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
         // was kept for it waits, so that it has it again. One that is somewhere else has it there.
         if (there || !words[side] || !holds(one.r)) continue;
@@ -408,6 +429,10 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
       // It is somewhere else on the other one (dragged out of the file): never twice.
       if (there) { say.leftOut('taken', id, title, side); continue; }
       say.clash(id, title, 'deleted');
+    } else if (there?.on === '' && !say.where('base', id)) {
+      // Its line was typed outside Forma, so the base has no record of it: the other one dragged it onto the map.
+      if (holds(one.r)) say.leftOut('taken', id, titleOf(one.r), side);
+      continue;
     } else if (there && there.on !== '' && there.on !== say.where('base', id)?.on) {
       // Both dragged it, each into another file: it is where the later one put it. (Its words are a line of both files.)
       say.clash(id, titleOf(one.r), 'place');
