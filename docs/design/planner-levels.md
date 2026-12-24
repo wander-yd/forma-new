@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）和 G1（一个分支变成 Gantt，只看）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）、B2（框里的年、季、月、周）、B3（拖卡片换时间、Add cards、“没做完”那一行）、B3w（Columns / Wheel 切换）和 G1（一个分支变成 Gantt，只看）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -207,6 +207,15 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 **和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box, step B3”。
 
+### B3w 做了什么，后面的步骤怎么用
+
+- **转盘：`planner/levelwheel.ts`**（只计算，给出一段 SVG）。`wheelCells(列, 今天)` 是转盘的格子：年是 12 个月，其余和那一页的列一样。每一格、年的四个季、正中间都有 `data-col`，所以拖放走 B3 的 `dropAt`，不用另写；有 `data-go` 的点一下就进去。
+- **`LevelScreen` 问 `look()`，切换时叫 `setLook()`**：框把它写进 `formaDaywheel.look`（B1 定好的字段，Columns 不写），一次撤销。两种样子用同一批卡片、同一段画列的代码；转盘旁边的清单就是那些列竖着排，空的不画。V5 和 B4 只要回答 `look()`。
+- **年的一格是一个月，清单的一组是一季**：卡片已经在那个月里（9 Aug 放到 Aug），日子不变；这由 `moves.ts` 的 `partOf` 判断。
+- **窄的框**：转盘在上、清单在下（B4 手机可以直接用）。
+
+**和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box, step B3w”。
+
 ### G1 做了什么，后面的步骤怎么用
 
 - **看哪个分支、画在哪里，从第一天就分开**：`src/gantt/open.ts` 的 `openGantts` 给出“画在哪个 Node 的位置（frame）→ 看哪个 Node（source）”。原地的 Gantt 两个是同一个 Node。Add view V4 只要在这里多给几对，再说框有多大。
@@ -225,7 +234,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | **B1** ✓ | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
 | **B2** ✓ | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
 | **B3** ✓ | 拖卡片换时间，Add cards，“没做完”那一行 | 能安排 | Opus 5.6 high | 自己合并 |
-| **B3w** | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |
+| **B3w** ✓ | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |
 | **B4** | 手机的清单，标签页里也有五层 | 手机能看 | Sonnet 5.6 high | 自己合并 |
 | **B5** | 任务拖到小时，打勾时问一次 | 任务进 Daywheel | Sonnet 5.6 high | 合并卡（每天的文件） |
 | **G1** ✓ | Turn into Gantt，只看，手机也能看 | 看到横条 | Opus 5.6 high | 合并卡（新字段） |

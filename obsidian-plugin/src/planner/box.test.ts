@@ -1,6 +1,6 @@
 // Daywheel boxes in the map file (src/planner/box.ts). Run with `npm test`.
 import assert from 'node:assert/strict';
-import { DAYWHEEL_BOX_KEY, DAYWHEEL_SIZE, addDaywheelBox, daywheelBoxInfo, daywheelBoxes, isWide, setDaywheelBoxSize } from './box';
+import { DAYWHEEL_BOX_KEY, DAYWHEEL_SIZE, addDaywheelBox, daywheelBoxInfo, daywheelBoxes, isWide, setDaywheelBoxLook, setDaywheelBoxSize } from './box';
 import { floatKind } from '../floating';
 import { isViewBox } from '../viewbox';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
@@ -29,6 +29,15 @@ const field = (v: unknown): RawTopic => ({ id: 'd', title: 'Daywheel', [DAYWHEEL
   assert.equal(setDaywheelBoxSize(t, null), true);
   assert.deepEqual(t[DAYWHEEL_BOX_KEY], { look: 'wheel', later: 1 });
 }
+{
+  const t = field({ width: 800, later: 1 });
+  assert.equal(setDaywheelBoxLook(t, 'columns'), false, 'columns is what it has');
+  assert.equal(setDaywheelBoxLook(t, 'wheel'), true);
+  assert.deepEqual(t[DAYWHEEL_BOX_KEY], { width: 800, later: 1, look: 'wheel' });
+  assert.equal(setDaywheelBoxLook(t, 'columns'), true);
+  assert.deepEqual(t[DAYWHEEL_BOX_KEY], { width: 800, later: 1 }, 'columns is left out of the file');
+  assert.equal(setDaywheelBoxLook({ id: 'n', title: 'n' } as RawTopic, 'wheel'), false, 'no box');
+}
 for (const v of [{ width: 'x', height: -3, look: 7 }, { width: NaN }]) assert.deepEqual(daywheelBoxInfo(field(v)), { ...DAYWHEEL_SIZE, look: 'columns' }, 'a damaged field is a plain box');
 for (const v of [null, 'x', true, []]) assert.equal(daywheelBoxInfo(field(v)), null);
 assert.equal(setDaywheelBoxSize({ id: 'n', title: 'n' } as RawTopic, null), false);
@@ -50,6 +59,10 @@ assert.ok(isWide(720, 440) && !isWide(360, 600));
   assert.deepEqual([daywheelBoxInfo(now()[0])!.width, host.selectedIds], [500, ['root']]);
   assert.equal(host.setDaywheelBoxSize(id, { width: 500, height: 400 }), false, 'no change, no step');
   assert.equal(host.setDaywheelBoxSize('gone', null), false);
+  assert.equal(host.setDaywheelBoxLook(id, 'wheel'), true);
+  assert.deepEqual([daywheelBoxInfo(now()[0])!.look, daywheelBoxInfo(now()[0])!.width, host.selectedIds], ['wheel', 500, ['root']]);
+  host.undo();
+  assert.equal(daywheelBoxInfo(now()[0])!.look, 'columns', 'one undo: the look');
   host.undo();
   assert.equal(daywheelBoxInfo(now()[0])!.width, DAYWHEEL_SIZE.width, 'one undo: the size');
   host.undo();

@@ -7,6 +7,9 @@
 // Planning (step B3): Nodes carried over it land in a column (dropAt says where, and what their times become: moves.ts),
 // "+ Add cards" lists the Nodes with no time beside the columns, and the page of now says what was not done before it.
 // The times are given to the caller, which writes them.
+//
+// A page has two looks (step B3w), with a switch in its head: columns, or a wheel (levelwheel.ts) with the same columns as
+// one list beside it. The list leaves out the empty ones: the wheel has a place for each.
 
 import type { RawSheet } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
@@ -20,6 +23,8 @@ import { drawAddCards } from '../cards/addcards';
 import { type CandidateFilter, NO_FILTER, usableFilter } from '../sprint/cards';
 import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, leftOver, levelPage, rangeLabel, untimedCards } from './levels';
 import { broughtTo, movedTo, movesTo } from './moves';
+import { renderLevelWheel } from './levelwheel';
+import type { DaywheelLook } from './box';
 
 export interface LevelHooks {
   /** The map as it is now, with its version: while both are the same, the cards are. [notes]: what to say under them (a file behind a door that cannot be read). Null: none. */
@@ -30,6 +35,9 @@ export interface LevelHooks {
   day(day: string | null): void;
   /** Another level is shown now: kept on this device. */
   keep(level: Level): void;
+  /** How the levels above the day are drawn, and another choice of it (the caller keeps it, and draws again). */
+  look(): DaywheelLook;
+  setLook(look: DaywheelLook): void;
   menu(items: MenuItem[], at: MenuPoint): void;
   /** The tick of card [id], which shows [status] now. */
   tick(id: string, status: Status): void;
@@ -60,6 +68,7 @@ const CARD = '[data-tcard]';
 const OVER = 'fpl-over';
 /** The key of the Add cards list among the lists opened with "+ N more", and of the list of what was not done. */
 const ADD = 'add', LEFT = 'left';
+const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel']];
 
 export class LevelScreen {
   readonly head: HTMLElement;
@@ -69,6 +78,8 @@ export class LevelScreen {
   private at = '';
   /** Today when last looked at. */
   private day = '';
+  /** The look last drawn. */
+  private look: DaywheelLook = 'columns';
   /** What the cards were last made from; and the cards as text, so that a change elsewhere in the map leaves them alone. */
   private made: { sheet: RawSheet | null; version: number; at: string; day: string } | null = null;
   private drawn = '';
@@ -105,6 +116,7 @@ export class LevelScreen {
   start(): void {
     this.day = this.hooks.today();
     this.at = periodAt(this.first, this.day);
+    this.look = this.hooks.look();
     if (this.level !== 'day') this.hooks.day(null);
     this.drawHead();
     this.refresh();
@@ -172,6 +184,8 @@ export class LevelScreen {
     if (range) part(head, 'fpl-range', range);
     const nav = part(head, 'fpl-nav');
     if (this.level !== 'day') {
+      const looks = part(nav, 'fpl-looks');
+      for (const [look, name] of LOOKS) this.press(looks, name, () => this.hooks.setLook(look)).setAttribute('aria-pressed', String(look === this.look));
       const add = this.press(nav, '+ Add cards', () => { this.adding = !this.adding; this.drawHead(); this.redo(); });
       add.className = 'fpl-add';
       add.title = 'The Nodes that have no time yet';
@@ -211,18 +225,26 @@ export class LevelScreen {
   /** The map was drawn: the cards are made again when what they show changed. */
   refresh(): void {
     if (this.held) return;
-    const now = this.hooks.read();
+    const now = this.hooks.read(), look = this.hooks.look();
+    const turned = look !== this.look;
+    if (turned) {
+      this.look = look;
+      this.made = null;
+      this.toCurrent = true;
+      this.drawHead();
+    }
     const was = this.made;
     if (was && was.sheet === (now?.sheet ?? null) && was.version === (now?.version ?? 0) && was.at === this.at && was.day === this.day) return;
     this.made = { sheet: now?.sheet ?? null, version: now?.version ?? 0, at: this.at, day: this.day };
     if (this.level === 'day') this.drawTasks(now);
     else this.drawPage(now);
     this.mark(this.hooks.selected());
+    if (turned) this.settle();
   }
 
   /** Is what is drawn still [key] (then nothing is drawn)? Notes it when not. */
   private same(what: unknown): boolean {
-    const key = JSON.stringify([this.at, this.day, [...this.whole], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
+    const key = JSON.stringify([this.at, this.day, this.look, [...this.whole], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
     if (key === this.drawn) return true;
     this.drawn = key;
     return false;
@@ -236,19 +258,23 @@ export class LevelScreen {
     if (this.same([columns, left, untimed, this.filter, now?.notes])) return;
     this.clear();
     this.tasks.replaceChildren();
-    const { page } = this;
+    const { page } = this, wheel = this.look === 'wheel';
     // The same page drawn again stays where it was scrolled.
-    const stays = page.dataset.at === this.at;
-    const was = stays ? page.querySelector('.fpl-scroll')?.scrollLeft ?? 0 : 0;
+    const stays = page.dataset.at === this.at && page.dataset.look === this.look;
+    const pane = stays ? page.querySelector('.fpl-scroll') : null;
+    const was = { left: pane?.scrollLeft ?? 0, top: pane?.scrollTop ?? 0 };
     const tops = new Map(stays ? [...page.querySelectorAll<HTMLElement>('[data-list]')].map((l) => [l.dataset.list, l.scrollTop]) : []);
     page.dataset.at = this.at;
+    page.dataset.look = this.look;
     page.replaceChildren();
     if (left) this.drawLeft(page, left);
     const body = part(page, 'fpl-body');
     if (now && untimed) this.drawAdd(body, now.sheet, untimed);
+    if (wheel && columns.length) part(body, 'fpw').innerHTML = renderLevelWheel(this.at, columns, this.day);
     const scroll = part(body, 'fpl-scroll');
     const row = part(scroll, 'fpl-cols');
     for (const c of columns) {
+      if (wheel && c.cards.length === 0) continue;
       const col = part(row, 'fpl-col');
       col.dataset.col = c.key;
       if (c.any) col.dataset.any = '';
@@ -269,9 +295,10 @@ export class LevelScreen {
       // A long list ends in "+ N more": it opens the period, where they stand in columns; where there is none below, the rest shows.
       this.cards(list, c.cards, c.key, MOST, c.any || childrenOf(c.key).length === 0 ? null : () => this.go(c.key));
     }
-    if (columns.length && here.size === 0) part(scroll, 'fpl-empty', 'Nothing here yet. Drag a Node into a column, or press + Add cards.');
+    if (columns.length && here.size === 0) part(scroll, 'fpl-empty', `Nothing here yet. Drag a Node ${wheel ? 'onto the wheel' : 'into a column'}, or press + Add cards.`);
     for (const note of now?.notes ?? []) part(page, 'fpl-note', note);
-    scroll.scrollLeft = was;
+    scroll.scrollLeft = was.left;
+    scroll.scrollTop = was.top;
     for (const list of page.querySelectorAll<HTMLElement>('[data-list]')) { const top = tops.get(list.dataset.list); if (top) list.scrollTop = top; }
   }
 
@@ -375,6 +402,7 @@ export class LevelScreen {
     const scroll = this.page.querySelector<HTMLElement>('.fpl-scroll');
     if (!this.toCurrent || !scroll?.isConnected || scroll.clientWidth === 0) return;
     this.toCurrent = false;
+    if (this.look === 'wheel') return; // (one list, from its start: the wheel shows where today is)
     const col = this.page.querySelector<HTMLElement>('.fpl-col[data-current]');
     if (!col) return;
     const right = col.offsetLeft + col.offsetWidth - scroll.clientWidth;
@@ -385,13 +413,13 @@ export class LevelScreen {
 
   /**
    * Nodes [ids] carried over [at], a part of this screen or of the Daywheel under it: the times they get when they are let
-   * go there, with the column marked; null (and no mark) where they cannot go or nothing would change. A day is one place
+   * go there, with the column (or the piece of the wheel) marked; null (and no mark) where they cannot go or nothing would change. A day is one place
    * (the wheel and the hours), beside its list for any day of the week.
    */
   dropAt(ids: readonly string[], at: Element): Map<string, When> | null {
     this.endDrop();
     const root = this.hooks.read()?.sheet.rootTopic;
-    const col = at.closest<HTMLElement>('[data-col]');
+    const col = at.closest<HTMLElement | SVGElement>('[data-col]');
     const el = col ?? (this.level === 'day' && !at.closest('.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
     if (!root || !el) return null;
     const key = col?.dataset.col ?? this.at;
@@ -403,7 +431,7 @@ export class LevelScreen {
     return times;
   }
 
-  private over: HTMLElement | null = null;
+  private over: Element | null = null;
 
   endDrop(): void {
     this.over?.classList.remove(OVER);
@@ -429,7 +457,9 @@ export class LevelScreen {
 
   private listen(list: HTMLElement): void {
     let link: ReturnType<typeof linkPress> | null = null;
+    let down = { x: 0, y: 0 };
     list.addEventListener('pointerdown', (e) => {
+      down = { x: e.clientX, y: e.clientY };
       const card = (e.target as Element).closest<HTMLElement>(CARD);
       link = linkPress(e);
       if (card && e.button === 0 && !(e.target as Element).closest('button')) this.hooks.press(card.dataset.tcard!, e, 'shadow' in card.dataset ? null : card);
@@ -439,6 +469,10 @@ export class LevelScreen {
       const href = link?.(e) ?? null;
       link = null;
       if (at.closest('button')) return;
+      // A piece of the wheel goes in, as the name of a column does. Not twice for a double click (another piece is there
+      // by then), nor at the end of a drag: a piece is large.
+      const to = at.closest<SVGElement>('.fpw-cell')?.dataset.go;
+      if (to) { if (e.detail <= 1 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 10) this.go(to); return; }
       if (href !== null) { if (e.detail <= 1) this.hooks.link(href, id); return; }
       if (id && e.detail === 2) this.hooks.open(id);
       else if (id) this.hooks.click(id, e);

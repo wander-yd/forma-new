@@ -484,3 +484,10 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
   - **A Node let go on the bar of the box does nothing** (before, it landed on the map under the box).
   - **A board's card can be carried onto a column too** and stays on its board; a Sprint box's card cannot (its drag means other things there).
   - **A finger lifts a card after a 300 ms hold**, as on a board; on a phone the box is still the day only (B4).
+- 2026-12-24 (Daywheel box, step B3w of [design/planner-levels.md](design/planner-levels.md), owner go; writes `look` in the field `formaDaywheel`, settled with B1): Columns / Wheel on the box, for the year, quarter, month and week. The wheel has a piece for each part of the period, the same cards are a list beside it, and a card let go on a piece gets that time. Deviations and what the design left open, each the careful choice:
+  - **The colour is the quarter's on every level**, not only in the year: August and its weeks have the colour of Q3. A piece with nothing in it is pale; a small number says how many cards stand there (long ones in every piece they go over, as over a column).
+  - **A card of the year let go on the month it is in keeps its day.** On another month, or from "some time in Q3", it is for some time in that month.
+  - **The middle takes a card too**: any time in the whole period. A click on it does nothing.
+  - **The list leaves out what is empty**: the wheel has a place for it. It opens at its start, not at today; the red hand shows where today is.
+  - **The switch is a change of the file** (each box keeps its look, on every device), so Ctrl+Z takes it back.
+  - **With + Add cards open** the list of Nodes stands left of the wheel, which gets smaller.

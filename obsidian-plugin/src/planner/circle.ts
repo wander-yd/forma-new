@@ -131,7 +131,8 @@ function soft(attrs: string, d: string, c: string, inner = '', outline = d): str
   if (c !== NONE_COLOUR) return `<path ${attrs} d="${d}" fill="${c}" stroke="${c}" ${SOFT}>${inner}</path>`;
   return `<path ${attrs} d="${outline}" fill="${BG_COLOUR}" ${emptyStroke()}>${inner}</path>`;
 }
-const FELT_DEFS = '<defs><filter id="pl-felt" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="3" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="g"/><feComposite in="g" in2="SourceGraphic" operator="in" result="gm"/><feBlend in="SourceGraphic" in2="gm" mode="multiply" result="t"/><feDropShadow in="t" dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".6"/></filter></defs>';
+/** The felt look, as the filter [id] of one SVG. */
+export const feltDefs = (id: string): string => `<defs><filter id="${id}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="2" seed="3" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="g"/><feComposite in="g" in2="SourceGraphic" operator="in" result="gm"/><feBlend in="SourceGraphic" in2="gm" mode="multiply" result="t"/><feDropShadow in="t" dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".6"/></filter></defs>`;
 
 /** Quarter start ending at line position `p` (0/3/6/9) on ring `ring` of `mode`. */
 export const quarterEndingAt = (p: number, mode: ClockMode, ring = 0): number => faceQuarterStart(mode, ring, ((p + 9) % 12) / 3);
@@ -210,7 +211,7 @@ export function renderCircle(day: Day, o: CircleOptions): string {
   const rs = rings(o.mode);
   const inner = Math.min(...rs.map((g) => g.r0));
   const out: string[] = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}" class="planner-circle" font-family="sans-serif">${HATCH_DEFS}${FELT_DEFS}`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}" class="planner-circle" font-family="sans-serif">${HATCH_DEFS}${feltDefs('pl-felt')}`);
   out.push(`<rect class="pl-bg" width="${SIZE}" height="${SIZE}" rx="16" fill="${BG_COLOUR}"/>`);
   out.push('<g class="pl-pieces" filter="url(#pl-felt)">');
 
