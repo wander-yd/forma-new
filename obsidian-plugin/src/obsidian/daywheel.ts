@@ -3,14 +3,44 @@
 
 import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from 'obsidian';
 import { DaywheelApp, PlannerHost } from '../planner/app';
-import { ObsidianFiles } from './files';
+import type { SharedDays } from '../planner/shareddays';
+import type { DaywheelPlatform } from '../planner/platform';
 
 export const PLANNER_VIEW = 'day-planner-view';
+
+/**
+ * Every Daywheel that is open, the tab's and the ones in the Forma spaces: made here, so that they share the days and
+ * the settings, and all follow when a setting changes.
+ */
+export class Daywheels {
+  private readonly open = new Set<DaywheelApp>();
+
+  constructor(private readonly host: PlannerHost, private readonly days: SharedDays) {}
+
+  /** A Daywheel in [root]; [o]: what only the place it stands in knows. */
+  make(root: HTMLElement, o: Pick<DaywheelPlatform, 'isActive' | 'onShow' | 'isMobile' | 'inMap' | 'levels'>): DaywheelApp {
+    const app: DaywheelApp = new DaywheelApp(root, this.host, {
+      days: this.days,
+      notice: (message, ms) => { new Notice(message, ms); },
+      icon: setIcon,
+      closed: () => { this.open.delete(app); },
+      ...o,
+    });
+    this.open.add(app);
+    return app;
+  }
+
+  /** Redraw after a setting changed (templates, colours, the Sun/Night split). */
+  redraw(): void { for (const d of this.open) d.redraw(); }
+
+  /** Settings → Debug readout turned on or off. */
+  syncDebug(): void { for (const d of this.open) d.syncDebug(); }
+}
 
 export class PlannerView extends ItemView {
   private daywheel: DaywheelApp | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private host: PlannerHost) {
+  constructor(leaf: WorkspaceLeaf, private daywheels: Daywheels) {
     super(leaf);
   }
 
@@ -24,10 +54,7 @@ export class PlannerView extends ItemView {
     // back to this tab, or Obsidian back in front with this tab showing (a day file may have synced in meanwhile)
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) show(); }));
     this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) show(); });
-    this.daywheel = new DaywheelApp(this.contentEl, this.host, {
-      files: new ObsidianFiles(this.app.vault),
-      notice: (message, ms) => { new Notice(message, ms); },
-      icon: setIcon,
+    this.daywheel = this.daywheels.make(this.contentEl, {
       isMobile: Platform.isMobile,
       isActive: () => this.app.workspace.getActiveViewOfType(PlannerView) === this,
       onShow: (f) => { shown.add(f); return () => { shown.delete(f); }; },
@@ -39,10 +66,4 @@ export class PlannerView extends ItemView {
     this.daywheel?.close();
     this.daywheel = null;
   }
-
-  /** Redraw after the template changed in settings. */
-  redraw(): void { this.daywheel?.redraw(); }
-
-  /** Settings → Debug readout turned on or off. */
-  syncDebug(): void { this.daywheel?.syncDebug(); }
 }

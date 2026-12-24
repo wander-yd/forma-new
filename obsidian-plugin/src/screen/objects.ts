@@ -3,6 +3,7 @@
 // map screen (src/mapscreen.ts).
 import { LocalBoards } from '../mapview/localboards';
 import { SprintBoxes } from '../mapview/sprintboxes';
+import { DaywheelBoxes } from '../mapview/daywheelbox';
 import type { CardEditorEffects } from '../space/cardeditor';
 import { type RawTopic, type RawSheet, findTopic } from '../xmind';
 import { type Box, centreFor, layoutTree, NOTE } from '../layout';
@@ -24,7 +25,7 @@ import type { ScreenParts } from './parts';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
 
   /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
   private readonly cardEditing: CardEditorEffects = {
@@ -132,6 +133,27 @@ export class ScreenObjects {
     keptWrong: () => this.s.drawSoon(),
   });
 
+  /** The Daywheel boxes of the master map (docs/design/planner-levels.md, B1). */
+  readonly daywheelBoxes = new DaywheelBoxes(this.s.host, {
+    container: this.s.contentEl,
+    desktop: !this.s.shell.platform.isPhone,
+    master: () => isMasterMap(this.s.shell.file()?.path),
+    make: this.s.shell.daywheel,
+    onFront: (f) => this.s.shell.onFront(f),
+    here: () => this.s.gestures.floatingPoint,
+    redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
+    revealTyped: () => this.s.revealSoon('keyboard'),
+    // The cards of the time levels are the Sprint boxes' (the joined read of the files behind doors, and the way back to them).
+    colours: BRANCH_COLOURS,
+    read: () => { const sheet = this.sprintBoxes.readNow(); return sheet ? { sheet, version: this.s.host.revision, notes: this.sprintBoxes.doorNotes } : null; },
+    setStatus: (ids, status) => this.sprintBoxes.setStatus(ids, status),
+    open: id => { if (this.sprintBoxes.behindDoor(id)) this.sprintBoxes.openIn(id); else this.s.places.show(id); },
+    openLink: (href, from) => this.s.links.open(href, false, from),
+    sprints: () => this.sprintBoxes.forMenu(),
+    menu: (items, at) => this.s.shell.menu(items, at),
+    kept: this.s.kept,
+  });
+
   /** A phone's view goes to a box: the note page closes, nothing waits to be brought on screen, the last blank tap is forgotten. */
   private leave(): void {
     this.s.notePages.leave();
@@ -186,6 +208,7 @@ export class ScreenObjects {
   readonly registry = new SpaceObjects([
     this.localBoards,
     this.sprintBoxes,
+    this.daywheelBoxes,
     this.freeFiles,
     new NoteBoxes({
       drawNote,

@@ -62,3 +62,13 @@ export function sprintBoxMenu(box: RawTopic, open: Sprint[] | null): MenuEntry[]
   m.push(DELETE);
   return m;
 }
+
+/**
+ * Right-click on a card of the time levels (a Daywheel box), for the selected cards [ids]: Status, Priority, When, Tags,
+ * Add to Sprint or Remove from Sprint as on the map ([open]: the open Sprints), and Open in map for one card.
+ */
+export function timeCardMenu(root: RawTopic, ids: string[], open: Sprint[] | null): MenuEntry[] {
+  const m = sprintCardMenu(root, ids, { subtask: true });
+  m.splice(ids.length === 1 ? m.length - 1 : m.length, 0, ...sprintItems(root, ids, open));
+  return m;
+}

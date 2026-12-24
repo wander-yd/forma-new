@@ -430,6 +430,8 @@ console.log('ok - map view modules');
   assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', false, 'Back to top'], 'empty space on a page');
   assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', false, 'Recentre', 'Turn into page'], 'empty space of a mind map: it can be turned into a page');
   assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', false, 'Back to top', 'Turn back into mind map'], 'empty space of a page made from a map');
+  assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 3).map((e) => e !== '-' && 'title' in e && e.title), ['New Sprint here…', 'Daywheel here', false], 'the master map on a desktop: a Daywheel box there');
+  assert.deepEqual(item(blankMenu({ canNew: false, without: [], daywheel: true }), 'Daywheel here'), { do: 'daywheel-new' });
   assert.deepEqual(blankMenu(null, true, 'page').slice(-1).map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'turn', to: 'page' }]);
   assert.deepEqual(item(blankMenu(null, true), 'Back to top'), { do: 'recentre' });
   assert.ok(shape(blankMenu()).includes('Recentre'), 'a mind map keeps Recentre');

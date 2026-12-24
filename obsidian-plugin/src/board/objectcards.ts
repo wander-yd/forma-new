@@ -1,7 +1,7 @@
 // Edits made from one object's board. A row is the scope's own tasks or one lane, and its parent is a real topic.
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
-import { addChild, contains, moveTopic } from '../edit';
+import { addChild, contains, moveTopic, moveTopics } from '../edit';
 import { type Status, STATUSES, isLane, isReference, setStatus, taskOf, today } from './model';
 import { type Display, displayOf, openBoard, setDisplay } from './display';
 import { type Card, type Grouping, type Subtasks } from './projection';
@@ -150,7 +150,7 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
   if (next.every((id, i) => id === kids[i].id)) return null;
   const d = display ?? displayOf(scope);
   pinLaneColours(root, { id: scopeId, grouping: d.grouping, subtasks: d.subtasks });
-  return moveTopic(root, laneId, scopeId, at);
+  return moveTopics(root, [laneId], scopeId, at);
 }
 
 /**

@@ -110,12 +110,26 @@ export interface SpaceObject<Drop extends object = object> {
    * other pictures, and let go on a Node (F3)? Otherwise it only lands free, as in a mixed drag.
    */
   canBeChild?(id: string): boolean;
+  /**
+   * Is the person working inside the object (a Daywheel box pressed last), so that keys are its own? The map then leaves
+   * every key alone, until something else is pressed.
+   */
+  hasKeys?(): boolean;
+  /** Where text is being typed in a box of the object's own (not the map's editor), on the page: kept on screen while a phone's keyboard is up. */
+  typedAt?(): DOMRect | null;
+  /** The map was drawn, or the group of box [only] was added to it: what moving an element to a new frame lost (how far a list was scrolled) is put back. */
+  placed?(only?: string): void;
   /** Escape: a drag inside the object stops. True when one was running (the key is then used up). */
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */
   reset?(): void;
   /** The theme's fonts or styles changed: whatever the object measured or built for the layout is out of date (Q4). */
   restyle?(): void;
+  /**
+   * Was Node [id] last picked on a card of this kind, that still shows? A Node can be drawn inside two kinds (a card of a
+   * board and of the time levels): this one then keeps it selected, and is asked first what a key does.
+   */
+  picks?(id: string): boolean;
   /** The ids of [ids] that are still shown; one hidden inside an object becomes what shows it. */
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */

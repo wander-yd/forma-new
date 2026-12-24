@@ -6,6 +6,7 @@ import type { Point } from './layout';
 import { isNoteBox } from './note/model';
 import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
+import { isDaywheelBox } from './daywheelboxkey';
 import { isViewFrame } from './viewkey';
 import { freeFile } from './attach/free';
 
@@ -20,7 +21,7 @@ export const FLOATING_ID = '/floating';
 export const FLOATING_LABEL = 'Floating';
 
 /** What a floating top-level object is. */
-export type FloatKind = 'node' | 'note' | 'board' | 'sprint' | 'view' | 'picture';
+export type FloatKind = 'node' | 'note' | 'board' | 'sprint' | 'view' | 'daywheel' | 'picture';
 
 /** The position a floating Node was put at (where its middle is), or null when it has none (an old file). */
 export function positionOf(t: RawTopic): Point | null {
@@ -34,11 +35,12 @@ export function floatingFallback(index: number): Point {
   return { x: 0, y: 200 + 60 * index };
 }
 
-/** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a view box, a note box, an open board. */
+/** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a view box, a Daywheel box, a note box, an open board. */
 export function floatKind(t: RawTopic): FloatKind {
   if (freeFile(t, true)) return 'picture';
   if (isSprintBox(t)) return 'sprint';
   if (isViewFrame(t)) return 'view';
+  if (isDaywheelBox(t)) return 'daywheel';
   if (isNoteBox(t, true)) return 'note';
   if (displayOf(t).open) return 'board';
   return 'node';

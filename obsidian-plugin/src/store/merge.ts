@@ -14,7 +14,9 @@ import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY, docOf } from '../dockey';
 import { NOTE_FLAG, isNoteBox } from '../note/model';
-import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
+import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { setReference } from '../board/model';
+import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -79,6 +81,15 @@ function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, cla
   return later === 'mine' ? mine : theirs;
 }
 
+/** The frames or the summaries over a Node's children, three ways: each on its own (spans.ts). */
+function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void, M: Tree, T: Tree): unknown {
+  if (canon(mine) === canon(theirs)) return mine;
+  const one = (b: unknown, m: unknown, t: unknown): unknown => pick(b, m, t, later, clash);
+  const all = mergeSpans(base, mine, theirs, later, one, (a, b) => canon(a) === canon(b), { mine: (id) => M.has(id), theirs: (id) => T.has(id) });
+  if (all === null) return one(base, mine, theirs);
+  return all.length > 0 ? all : undefined;
+}
+
 /** The words of a Node and what they are shown as: with a file they are its name only (fold.ts foldDoc). */
 const WORDS = ['title', 'notes', NOTE_FLAG];
 
@@ -120,13 +131,46 @@ const parentOfPlace = (p: string): { parent: string | null; list: string } => {
   return { parent: parent === '' ? null : parent, list };
 };
 
+/** Is [s] the Node of a summary ([b], in the base) that had nothing left to sum up, and stands among the children now? */
+const stoodUp = (b: Flat | undefined, s: Flat): boolean => b?.list === 'summary' && s.list === 'attached' && b.parent === s.parent;
+
+/**
+ * On [side] the Nodes of a summary were deleted, so its words became a plain Node; on [other] one of them was changed or
+ * a new one put among them, and that one stays. Then [side] is read as if the words were still the summary's: whether
+ * anything is left to sum up is seen when both are together (settleSpans).
+ */
+function wordsBack(base: Tree, side: Tree, other: Tree): void {
+  type Entry = Record<string, unknown>;
+  const entry = (tree: Tree, parent: string, id: string): Entry | undefined => {
+    const list = tree.get(parent)?.fields.summaries;
+    return Array.isArray(list) ? (list as Entry[]).find((e) => e?.topicId === id) : undefined;
+  };
+  for (const [id, s] of side) {
+    const b = base.get(id), p = s.parent;
+    if (!b || p === null || !stoodUp(b, s)) continue;
+    const was = entry(base, p, id), ids = entry(other, p, id)?.[IDS_KEY], up = side.get(p)!;
+    if (!was || entry(side, p, id) || !Array.isArray(ids)) continue;
+    if (!(ids as string[]).some((x) => !side.has(x) && other.has(x) && changed(base, other, x))) continue;
+    const marked = { ...b.fields };
+    setReference(marked as unknown as RawTopic, true);
+    if (canon(marked) === canon(s.fields)) s.fields = { ...b.fields };
+    s.list = 'summary';
+    up.kids = { ...up.kids, attached: (up.kids.attached ?? []).filter((x) => x !== id), summary: [...(up.kids.summary ?? []), id] };
+    up.fields = { ...up.fields, summaries: [...((up.fields.summaries as Entry[] | undefined) ?? []), was] };
+  }
+}
+
 /** Did [side] change Node [id] from the base (or add it)? */
 function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  const fields = (f: Flat): unknown => (DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields);
-  return canon(fields(b)) !== canon(fields(s)) || placeOf(b) !== placeOf(s);
+  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields, s.kids.attached ?? []));
+  // (The Node of a summary with nothing left to sum up stands among the children, as Reference: spans.ts did that, no person.)
+  const stood = stoodUp(b, s);
+  const was: Flat = stood ? { ...b, fields: { ...b.fields } } : b;
+  if (stood) setReference(was.fields as unknown as RawTopic, true);
+  return canon(fields(was)) !== canon(fields(s)) || (placeOf(b) !== placeOf(s) && !stood);
 }
 
 /** Every Node under [id] in [tree], [id] included. */
@@ -184,6 +228,8 @@ interface Left { ids: Set<string>; sides: Set<Side> }
 function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left): RawTopic {
   const B = base ? flatten(base) : new Map<string, Flat>();
   const M = flatten(mine), T = flatten(theirs);
+  wordsBack(B, M, T);
+  wordsBack(B, T, M);
   const L = later === 'mine' ? M : T;
   const rootId = later === 'mine' ? mine.id : theirs.id;
   const ids = new Set<string>([...M.keys(), ...T.keys()]);
@@ -259,7 +305,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         if (one && WORDS.includes(k)) continue;
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
-        const v = k === DOC_KEY
+        const v = isSpanList(k)
+          ? pickSpans(bl, ml, tl, later, () => note(id, k), M, T)
+          : k === DOC_KEY
           ? doc
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
@@ -369,6 +417,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     const lists = under.get(id);
     const kids: Record<string, unknown> = { ...other.get(id) };
     for (const [list, keep] of lists ?? []) kids[list] = childrenOf(id, list, keep).map(build);
+    // Each summary with its Node, and each Node of a summary with its bracket, whichever side changed the one or the other.
+    const sums = matchSummaries(t.summaries, [...(lists?.get('summary') ?? [])], (x) => M.has(x) || T.has(x) || B.has(x), [L, M, T, B].map((tree) => tree.get(id)?.fields.summaries));
+    if (sums) t.summaries = sums; else if ('summaries' in t) delete t.summaries;
     const hadChildren = order.get(id)!.includes('children');
     if (Object.keys(kids).length > 0 || hadChildren) {
       // Insert children where the file had them (key order), so an unchanged Node writes back the same.
@@ -471,7 +522,7 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
   };
   index(into);
   let added = false;
-  const walk = (t: RawTopic, parent: RawTopic | null, list: string): void => {
+  const walk = (t: RawTopic, parent: RawTopic | null, list: string, above: RawTopic | null = null): void => {
     let here = byId.get(t.id) ?? null;
     if (!here && parent) {
       const own: Record<string, unknown> = {};
@@ -481,9 +532,12 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
       ch[list] = [...((ch[list] as RawTopic[] | undefined) ?? []), here];
       byId.set(t.id, here);
       added = true;
+      // The Node of a summary comes with its bracket.
+      const sums = list === 'summary' ? matchSummaries(parent.summaries, ((ch.summary as RawTopic[]) ?? []).map((x) => x.id), () => false, [above?.summaries]) : undefined;
+      if (sums) parent.summaries = JSON.parse(JSON.stringify(sums));
     }
     if (here && doorOf(here) && !doorOf(t)) return;
-    for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached');
+    for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached', t);
   };
   walk(from, null, '');
   return added;
@@ -498,6 +552,41 @@ const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined): boolea
  * map, plus what only the other one has (counted as a clash, so the other map is kept in a copy).
  */
 export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
+  // Frames and summaries are compared by the ids of their Nodes (a file from XMind has only numbers, spans.ts).
+  const byIds = (d: XmindDoc): XmindDoc => ({ ...d, sheets: d.sheets.map(comparable) });
+  const B = base && byIds(base), M = byIds(mine), T = byIds(theirs);
+  const r = mergeNamed(B, M, T, later);
+  // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
+  r.doc.sheets = r.doc.sheets.map((s) => {
+    if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
+    const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
+    if (m && t) holdCommon(s.rootTopic, m, t, later);
+    const went = settleSpans(s.rootTopic);
+    if (b && m && t) dropTakenAway(s.rootTopic, b, m, t, (x, y) => canon(x) === canon(y));
+    if (m && t) {
+      const clash = (on: RawTopic, what: string, lost: Side): void => {
+        if (!r.clashes.some((c) => c.id === on.id)) r.clashes.push({ id: on.id, title: String(on.title ?? ''), what });
+        if (!r.keep.includes(lost)) r.keep.push(lost);
+      };
+      joinTwins(s.rootTopic, b, m, t, (holder, kind, was, mineNow, theirsNow) => pick(was, mineNow, theirsNow, later, () => clash(holder, kind, later === 'mine' ? 'theirs' : 'mine')));
+      // A frame that went because one side took all of its Nodes away: what the other side changed about it is in a copy.
+      const said = (root: RawTopic | undefined, { t: on, entry }: (typeof went)[number]): string | null => {
+        const holder = root && findTopic(root, on.id), e = Array.isArray(holder?.boundaries) ? (holder.boundaries as Record<string, unknown>[]).find((x) => x?.id === entry.id) : undefined;
+        return e ? canon(withoutRounds({ boundaries: [e] })) : null;
+      };
+      for (const w of went) for (const [side, root] of [['mine', m], ['theirs', t]] as const) { const now = said(root, w); if (now !== null && now !== said(b, w)) clash(w.t, 'boundaries', side); }
+    }
+    for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
+      const i = now.sheets.findIndex((x) => x.id === s.id);
+      if (i >= 0 && now.sheets[i] !== d.sheets[i] && canon(now.sheets[i]) === canon(s)) return d.sheets[i];
+    }
+    return s;
+  });
+  return r;
+}
+
+/** mergeMaps on versions whose frames and summaries all name their Nodes. */
+function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
   const clashes: Clash[] = [];
   if (!base) {
     // Nothing is known to be deleted: the later map, plus every Node only the other map has, under the same parent

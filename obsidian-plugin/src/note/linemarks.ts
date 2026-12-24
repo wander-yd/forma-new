@@ -8,7 +8,8 @@ import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from './keep';
 import { noteText } from './model';
 import { srcOf } from './source';
-import { turnIntoCard } from './convert';
+import { turnIntoCard, turnIntoMap } from './convert';
+import { hasStructure } from './parse';
 import { readMarkdown } from './markdown';
 import { displayOf } from '../board/display';
 import { type Status, isReference, rolledStatus } from '../board/model';
@@ -32,11 +33,44 @@ export function lineStatuses(note: RawTopic): Map<number, Status> | null {
   return out;
 }
 
-function compute(note: RawTopic): Map<number, Status> | null {
+/** What [turn] would make of [note] now, on a scratch copy: its parts, the first with the note's id; none when its text makes none. */
+function readNow(note: RawTopic, turn: (sheet: RawSheet, id: string) => string[]): RawTopic[] {
   const copy = clone(note) as RawTopic;
   const root: RawTopic = { id: `${copy.id}~root`, title: '', children: { detached: [copy] } };
   const sheet = { id: 'scratch', title: '', rootTopic: root, relationships: [] } as unknown as RawSheet;
-  if (!turnIntoCard(sheet, copy.id).length) return null;
+  return turn(sheet, copy.id).length ? (root.children!.detached as RawTopic[]) : [];
+}
+
+const words = new WeakMap<object, { text: string; split: boolean; out: ReadonlyMap<string, string> }>();
+
+/**
+ * The Nodes [note] keeps for its lines (formaKeep) whose line is still in its text, by id, with the title the line has
+ * now: the records themselves only follow the text when the note becomes a map again. A line counts when any way to
+ * read the note as Nodes finds it.
+ */
+export function keptTitles(note: RawTopic): ReadonlyMap<string, string> {
+  const keep = note[KEEP_KEY];
+  if (keep === null || typeof keep !== 'object') return new Map();
+  const text = noteText(note), split = displayOf(note).split;
+  const hit = words.get(keep);
+  if (hit && hit.text === text && hit.split === split) return hit.out;
+  const out = new Map<string, string>();
+  const add = (id: string, title: string | undefined): void => { if (!out.has(id)) out.set(id, title ?? ''); };
+  const walk = (t: RawTopic): void => {
+    add(t.id, t.title);
+    // (Lines of the note of a Node that was folded itself.)
+    if (t.id !== note.id) for (const r of keptOf(t)?.lines ?? []) add(r.id, r.title);
+    for (const c of attached(t)) walk(c);
+  };
+  const byLine = (sheet: RawSheet, id: string): string[] => turnIntoMap(sheet, id, true);
+  for (const turn of split ? [turnIntoCard] : hasStructure(text) ? [turnIntoMap, byLine] : [byLine]) readNow(note, turn).forEach(walk);
+  words.set(keep, { text, split, out });
+  return out;
+}
+
+function compute(note: RawTopic): Map<number, Status> | null {
+  const [copy] = readNow(note, turnIntoCard);
+  if (!copy) return null;
   const out = new Map<number, Status>();
   const walk = (t: RawTopic): void => {
     for (const c of attached(t)) {
