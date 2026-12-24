@@ -1,14 +1,19 @@
-// Note boxes, Nodes and boards that show an .md of the vault (docs/design/embedded-markdown.md §5 and §6, EM3 and EM4):
-// Turn into Markdown file and Bring back into this map, opening the file, choosing another when it is not there, and finding one again that was
-// moved. As with a door's move, the words are on disk in the new place before they leave the old one, and neither way is
+// Note boxes, Nodes and boards that show an .md of the vault (docs/design/embedded-markdown.md §5 and §6, EM3 to EM5):
+// Turn into Markdown file and Bring back into this map, putting a note that is there already into the space, opening the
+// file, choosing another when it is not there, and finding one again that was moved. As with a door's move, the words are on disk in the new place before they leave the old one, and neither way is
 // an undo step (the map's undo starts again; the other menu item is the way back). Which files are made, read and taken
 // to the trash is store/notefile.ts; what is typed in the box is an ordinary edit (store/mapdocs.ts writes it).
 
 import type { BranchItem } from '../branchpick';
 import { isAttachment } from '../attach/inuse';
 import { docName, docOf, openOf, setDoc } from '../dockey';
+import type { Point } from './host';
 import { letGoOfDoc } from '../docsettle';
 import { namesIn } from '../note/filelinks';
+import { addNoteAt } from '../newnote';
+import type { Box } from '../layout';
+import { placeClear } from '../placement';
+import { inFolder, COPY_FOLDER } from '../search/folder';
 import { isNoteAt, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
@@ -28,7 +33,8 @@ export interface NoteFilesFlowDeps {
   /** The open map's vault path ('' when none). */
   path(): string;
   /** One undo step (viewhost.ts change): [edit] returns the id to select, null when nothing changed. */
-  change(edit: () => string | null): boolean;
+  /** One undo step. The selection stays, or ([select]) goes to what [edit] returns. */
+  change(edit: () => string | null, select?: boolean): boolean;
   /** The same as what follows from elsewhere: saved and drawn, no undo step. */
   derive(edit: () => string | null): boolean;
   saves(): Saves | null;
@@ -59,6 +65,14 @@ export interface NoteFilesFlowDeps {
   ask(q: KeepQuestion): Promise<'keep' | 'trash' | null>;
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
   notice(message: string): void;
+  /** The map's boxes as they are drawn (map coordinates, the central Node first). */
+  layout(): Box[];
+  /** The bottom of the view in map units, for what is put at [at] (mapview/host.ts viewBottom). */
+  viewBottom(at: Point): number | undefined;
+  /** Selects Node or box [id] and brings it into view. */
+  show(id: string): void;
+  /** Where Add note… puts its box: the empty spot pressed last, else a place in view. */
+  spot(): Point;
 }
 
 /** Conflict copies the person was told about (by any tab). */
@@ -204,9 +218,11 @@ export class NoteFilesFlow {
     if (disk === null ? await this.d.files.there(file) : !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet, or cannot be read now; try again in a moment`); return; }
     // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
     const files = this.holds(text, file);
+    const added = docOf(t)!.added === true;
     let trash = disk !== null && !files;
     if (trash) {
       const why = await this.needs(file, text);
+      if (added) why.unshift('It was in your vault before you put it into a space.');
       if (why.length > 0) {
         const answer = await this.d.ask({ file, why });
         if (answer === null) return;
@@ -271,7 +287,7 @@ export class NoteFilesFlow {
     const doc = this.d.doc(), here = this.d.path(), t = this.topic(id);
     if (!doc || !t || !docOf(t) || openOf(t) || this.readOnly()) return;
     const shown = this.shown();
-    const items: BranchItem[] = this.d.notes().filter((p) => !shown.has(p) && conflictOriginal(p) === null).map((p) => ({ id: p, title: docName(p), path: p }));
+    const items = this.pickable().filter((i) => !shown.has(i.id));
     if (items.length === 0) { this.d.notice('Forma: there is no other note to choose'); return; }
     this.d.pick(items, (item) => {
       if (this.d.path() !== here || this.d.doc() !== doc) return;
@@ -280,11 +296,77 @@ export class NoteFilesFlow {
         if (!at || !docOf(at) || openOf(at) || this.shown().has(item.id)) return null;
         // (A Node or board called after its file still is; another name of its own stays.)
         if (docOf(at)!.view === 'note' || at.title === docName(docOf(at)!.file)) at.title = docName(item.id);
-        setDoc(at, { file: item.id, seen: undefined });
+        setDoc(at, { file: item.id, seen: undefined, added: true });
         return id;
       });
       if (ok) this.d.check();
     }, 'Which note does it show?');
+  }
+
+  /** The notes to choose from, by name: not a search copy (Forma writes those over), nor a conflict copy. */
+  private pickable(): BranchItem[] {
+    return this.d.notes()
+      .filter((p) => !inFolder(COPY_FOLDER, p) && conflictOriginal(p) === null)
+      .map((p) => ({ id: p, title: docName(p), path: p }))
+      .sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
+  }
+
+  /** Add note…: the note picked is shown in a note box where the space was last pressed (ScreenShell's spot). */
+  pickAdd(): void {
+    const at = this.d.spot();
+    const doc = this.d.doc(), here = this.d.path();
+    if (!doc || here === '' || this.readOnly()) return;
+    const items = this.pickable();
+    if (items.length === 0) { this.d.notice('Forma: there is no note to add'); return; }
+    this.d.pick(items, (item) => { if (this.d.path() === here && this.d.doc() === doc) void this.add([item.id], at); }, 'Which note?');
+  }
+
+  /**
+   * The .md files [paths], which are there already, are shown in note boxes of this space, the first one's top-left corner
+   * at [at] (Add note…, a drag from the file list; EM5). The files are only read. One that the space shows already is gone
+   * to instead: a file is in a space once. One undo step for all of them.
+   */
+  add(paths: readonly string[], at: Point): Promise<void> { return this.queue(() => this.doAdd(paths, at)); }
+
+  private async doAdd(paths: readonly string[], at: Point): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path();
+    if (!doc || here === '' || this.readOnly()) return;
+    const fresh: { path: string; text: string }[] = [];
+    let there: string | null = null;
+    for (const path of new Set(paths)) {
+      if (inFolder(COPY_FOLDER, path)) { this.d.notice(`Forma: ${nameOf(path)} is a search copy, which Forma writes itself; it was not added`); continue; }
+      if (this.shown().has(path)) { there ??= path; continue; }
+      const text = await this.d.files.read(path);
+      if (text === null) this.d.notice(`Forma: cannot read ${nameOf(path)}`);
+      else fresh.push({ path, text });
+    }
+    if (this.d.path() !== here || this.d.doc() !== doc) return;
+    if (fresh.length > 0) { this.d.change(() => this.put(doc, fresh, at), true); return; }
+    const box = there === null ? undefined : docTopics(doc.sheets).find((t) => docOf(t)!.file === there);
+    if (!box) return;
+    this.d.show(box.id);
+    this.d.notice(`Forma: ${nameOf(there!)} is in this space already`);
+  }
+
+  /** A note box for each of [notes], from [at] downwards and clear of what is there. Returns the first one's id. */
+  private put(doc: XmindDoc, notes: { path: string; text: string }[], at: Point): string | null {
+    const sheet = doc.sheets[0], ids: string[] = [];
+    for (const { path, text } of notes) {
+      if (this.shown().has(path)) continue;
+      const id = addNoteAt(sheet, at, { w: 0, h: 0 }), t = findTopic(sheet.rootTopic, id)!;
+      showDoc(sheet, t, path, 'note', text);
+      setDoc(t, { added: true });
+      // How big it is is known now: its top-left corner goes to [at].
+      const boxes = this.d.layout(), root = boxes[0], box = boxes.find((b) => b.id === id);
+      if (box && root) {
+        const p = t.position as Point, corner = { x: box.x - (root.x + root.w / 2), y: box.y - (root.y + root.h / 2) };
+        t.position = { x: Math.round(p.x + at.x - corner.x), y: Math.round(p.y + at.y - corner.y) };
+      }
+      ids.push(id);
+    }
+    if (ids.length === 0) return null;
+    placeClear(sheet, ids.map((id) => [id]), () => this.d.layout(), undefined, { maxBottom: this.d.viewBottom(at) });
+    return ids[0];
   }
 
   /** The files this map shows. */

@@ -20,7 +20,7 @@ import type { ScreenParts } from './parts';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'dialogs' | 'editing' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -80,7 +80,7 @@ export class ScreenOtherFiles {
   readonly noteFiles: NoteFilesFlow = new NoteFilesFlow({
     doc: () => this.s.host.doc,
     path: () => this.s.shell.file()?.path ?? '',
-    change: (edit) => this.s.host.change(edit, false, true),
+    change: (edit, select) => this.s.host.change(edit, false, !select),
     derive: (edit) => this.s.host.change(edit, false, true, true, true),
     saves: () => this.saves(),
     restartUndo: () => this.s.store?.restartUndo(),
@@ -103,6 +103,19 @@ export class ScreenOtherFiles {
     ask: (q) => askKeepFile(this.s.dialogs, q),
     pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-notes', items, onPick, placeholder); },
     notice: (message) => { this.s.shell.platform.notice(message); },
+    layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
+    viewBottom: () => {
+      const size = this.s.viewSize();
+      return size ? this.s.viewport.toWorld({ x: 0, y: size.h }).y : undefined;
+    },
+    show: (id) => { this.s.places.show(id); },
+    // The spot pressed last while it is in view; else near the top middle of the view, as New note does.
+    spot: () => {
+      const last = this.s.gestures.floatingPoint, size = this.s.viewSize() ?? { w: 0, h: 0 };
+      const seen = this.s.viewport.visible(size);
+      if (last && last.x >= seen.x && last.x < seen.x + seen.w && last.y >= seen.y && last.y < seen.y + seen.h) return last;
+      return this.s.viewport.toWorld({ x: size.w / 2, y: Math.max(120, size.h / 3) });
+    },
   });
 
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */

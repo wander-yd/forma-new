@@ -1,6 +1,6 @@
 # 笔记框、Node、看板变成独立的 Markdown 文件（还能变回去）
 
-**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已合并；EM4（看板和 Node ↔ `.md`）已做（PR 开着，等合并卡），真的 Obsidian 里只有主人能试（第 11 节）；EM5 以后还没有代码。** 第 3 节的 6 个问题主人都选了建议的那一个。EM2 到 EM7 主人 2026-12-23 都说了 go，照顺序做，每步一张合并卡。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
+**状态：已决定（2026-12-23）。EM1（`[/]` = WIP）已合并；EM2（保存的部分，看不见）已合并；EM3（笔记框 ↔ `.md`，电脑和手机）已合并；EM4（看板和 Node ↔ `.md`）已合并；EM5（把已有的 `.md` 放进空间）已做（PR 开着，等合并卡）；EM6、EM7 还没有代码。真的 Obsidian 里只有主人能试（第 11 节）。** 第 3 节的 6 个问题主人都选了建议的那一个。EM2 到 EM7 主人 2026-12-23 都说了 go，照顺序做，每步一张合并卡。重构第 3 步（附件模块）和第 4 步（富文本 Node 用笔记的画法）要预留的东西在第 8 节。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门：一个 Node 代表另一个 Forma 文件）、[file-sync.md](file-sync.md)（保存和 Syncthing）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（文字和看板来回转）、[undo-save-shared.md](undo-save-shared.md)（撤销）、[internal-links.md](internal-links.md)（链接）。
 
@@ -259,6 +259,18 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 和这份设计不同的地方见 [decisions.md](../decisions.md)（2026-12-24，EM4）。
 
+**EM5 已做（2026-12-24）**：库里已有的 `.md` 放进空间。
+
+- **拖进来**（电脑）：从 Obsidian 的文件列表拖一个或几个 `.md` 到空间里，放手的地方出现显示它的笔记框。正在打字的框仍按原来的办法接住拖来的东西。
+- **Add note…**：右键空白处（电脑）、点一下空白处出现的深色菜单（手机，44 px）、或命令面板。列出库里的 `.md`（不含搜索副本和冲突副本），选一个。
+- **只读**：放进来、移除、撤销、重做、重开都不写这个 `.md`；只有在框里打字才改。
+- **同一个空间里一个文件只放一次**：再放一次就跳到已有的框并提示。多个一起放是一步撤销。
+- **变回地图里（Bring back into this map）**：这种文件在放进来之前就在库里，所以**每次都先问** Keep the file 还是 Move to trash，默认 Keep。为此 `.forma` 的 `formaDoc` 多一个 `added: true`。
+- 放进来的总是笔记框，之后可以 Turn into 看板、Node、Gantt（用的还是同一个文件）。
+- 代码：`mapview/notedrop.ts`（拖放）、`obsidian/dragged.ts`（认出 Obsidian 正在拖什么，`app.dragManager` 没有公开类型）、`mapview/notefiles.ts`（`add`、`pickAdd`）。标题里图片的相对路径现在从它所在的 `.md` 找（`space/measure.ts` 的 `titleFile`）。
+
+给 EM6 以后的人：属性还没有显示；放进来的文件常常带 properties，原样留着。
+
 ## 10. 不做
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
@@ -277,6 +289,7 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 - 手机上很多 `.md` 时打开多快，没有量。
 - EM4：一台设备把 Node 或看板变成文件，另一台还没同步就改了里面的卡。应该留下文件，另一台整张图存成副本并提示。
 - EM4：在 Obsidian 里改 `.md` 看板的行和卡（加一张卡、改一个框），空间里的位置、优先级、Sprint 还在。
+- EM5：从真的文件列表（原版的和 Notebook Navigator）拖 `.md` 进来。拖动认的是 Obsidian 内部的 `app.dragManager`，没有公开文档；如果某个列表拖不进来，Add note… 一样能用。
 
 ## Deviations
 

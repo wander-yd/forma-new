@@ -46,6 +46,7 @@ export class ScreenCommands {
       case 'unfold-all': this.foldBranch(c.id, null); break;
       case 'balance': this.balance(c.id, c.on); break;
       case 'reset-width': this.resetWidth(); break;
+      case 'add-note': this.s.noteFiles.pickAdd(); break;
       case 'move-to': this.s.filing.moveTo(); break;
       case 'tags': this.s.filing.openTags(); break;
       case 'when-pick': this.s.filing.openWhen(); break;

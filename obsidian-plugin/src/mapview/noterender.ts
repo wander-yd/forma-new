@@ -89,7 +89,7 @@ export interface Drawing {
 
 /** What is drawn in box [b]: its title when the notes draw it, else its note. */
 function drawingOf(b: Box): Drawing {
-  if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check, asNote: b.rich.asNote } };
+  if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check, asNote: b.rich.asNote }, ...(b.rich.from !== undefined ? { from: b.rich.from } : {}) };
   return { text: b.noteText ?? '', customWidth: b.customWidth, ...(b.doc ? { from: b.doc.file } : {}) };
 }
 
@@ -457,7 +457,7 @@ export class NoteRenderer {
   titles(asks: readonly TitleAsk[]): TitleSize[] {
     const host = this.measureHost(), all = host.ownerDocument.createElement('div');
     const els = asks.map((a) => {
-      const d: Drawing = { text: a.text, customWidth: a.customWidth, title: { depth: a.depth, check: a.check, asNote: a.asNote } };
+      const d: Drawing = { text: a.text, customWidth: a.customWidth, title: { depth: a.depth, check: a.check, asNote: a.asNote }, ...(a.from !== undefined ? { from: a.from } : {}) };
       const el = this.build(host.ownerDocument, d), row = host.ownerDocument.createElement('div');
       row.appendChild(el);
       all.appendChild(row);

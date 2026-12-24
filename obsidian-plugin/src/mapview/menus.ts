@@ -28,7 +28,7 @@ import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
-  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
+  ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
@@ -328,6 +328,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
     ...(here.length ? [...here, '-' as const] : []),
     PASTE,
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
+    ADD_NOTE,
     '-',
     page ? BACK_TO_TOP : RECENTRE,
     ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]

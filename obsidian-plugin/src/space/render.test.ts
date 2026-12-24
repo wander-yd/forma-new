@@ -25,6 +25,7 @@ import { drawRange, plan } from './cull';
 import { FOLD_DISTANCE } from '../fold';
 import { SpaceDisplay } from './display';
 import { setManual, setStatus } from '../board/model';
+import type { Pictures } from '../attach/shown';
 
 // ---------------------------------------------------------------- a stand-in page: SVG elements that keep what was set
 class Node {
@@ -109,6 +110,26 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   const long = m.title('word '.repeat(80), 2, 200, 'x');
   assert.ok(long.lines!.length > 1 && long.h > 2 * font(2).size, 'a custom width wraps the title');
   assert.ok(m.title('A', 0, undefined, 'x').w >= 2 * font(0).padX, 'the central Node has its own padding');
+}
+
+// A title unfolded from an .md looks for its pictures from that file, not from the map's folder (EM5: a note added from
+// another folder, with a relative path in a line).
+{
+  let home: string | null = 'Notes/Plan.md';
+  const asked: (string | undefined)[] = [];
+  const pics = (from: string | null): Pictures => ({ of: pics, path: () => (from === null ? 'near-the-map.png' : 'near-the-file.png'), url: () => null, natural: () => null }) as unknown as Pictures;
+  const { m } = measuring({
+    pictures: pics(null),
+    titleFile: () => home,
+    notes: {
+      measure: () => ({ w: 1, h: 1, lines: [] }), size: () => ({ w: 1, h: 1 }), record: () => {},
+      titles: (asks) => { asked.push(...asks.map((a) => a.from)); return asks.map(() => ({ w: 100, h: 20, pictures: [] })); },
+    },
+  });
+  assert.equal(m.title('![[../pic.png]]', 2, undefined, 'x').rich!.from, 'Notes/Plan.md');
+  home = null; // (the same words in the map itself are another title)
+  assert.equal(m.title('![[../pic.png]]', 2, undefined, 'y').rich!.from, undefined);
+  assert.deepEqual(asked, ['Notes/Plan.md', undefined]);
 }
 
 // The title being typed counts a space just typed, a saved title does not.
