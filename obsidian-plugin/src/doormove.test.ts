@@ -687,6 +687,7 @@ void (async () => {
   };
   const frame = (title: string, x: number, y: number, width: number, height: number): unknown => ({ id: `F${width}`, title, position: { x, y }, formaFrame: { width, height } });
   const tree = (id: string, x: number, y: number): unknown => ({ id, title: id, position: { x, y } });
+  assert.deepEqual(boundariesOf(back(frame('Small', 80, 80, 110, 80), { id: 'fold', title: 'fold', branch: 'folded', position: { x: 130, y: 120 }, children: { attached: [{ id: 'k1', title: 'a long name under it' }, { id: 'k2', title: 'and another' }] } })).map((b) => b.ids), [['fold']]);
   const a = back(frame('Trip', 84, 170, 340, 320), { id: 'pic', title: '![[pic.png|300x169]]', formaFile: {}, position: { x: 100, y: 200 } }, tree('Train', 150, 430));
   assert.deepEqual(detachedOf(a).map((t) => t.id).filter((id) => id !== 'note'), ['F340', 'pic']);
   const names = (inner: string, outer = 'Trip'): unknown => boundariesOf(back(frame(inner, 80, 80, 200, 200), frame(outer, 50, 50, 400, 400), tree('Train', 180, 120), tree('Bus', 180, 200))).map((b) => [b.entry.title, b.ids]);

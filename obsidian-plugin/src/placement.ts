@@ -4,7 +4,7 @@
 // sheet's positions only, and asks [layout] where everything is drawn.
 
 import { type Box, customWidthOf, hangsFrom } from './layout';
-import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic, isFolded } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { freeFile } from './attach/free';
 import { docOf } from './dockey';
@@ -125,7 +125,7 @@ function guessHeight(t: RawTopic, root: RawTopic): number {
   if (kind === 'board' || kind === 'sprint' || kind === 'view') return 480;
   if (kind === 'picture') return 320;
   if (ganttOf(t).open) return gantt(t);
-  const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
+  const rows = (n: RawTopic): number => { const k = isFolded(n) ? [] : attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
   return Math.max(60, rows(t) * 44);
 }
 
@@ -170,8 +170,9 @@ export function guessArea(root: RawTopic, t: RawTopic): { x: number; y: number; 
     return docOf(t) ? { ...p, w, h } : { x: p.x - w / 2, y: p.y - h / 2, w, h };
   }
   const own = guessWidth(t), h = guessHeight(t, root);
-  let level = attached(t), out = 0;
-  while (level.length > 0) { out += 40 + maxOf(level.map(guessWidth)); level = level.flatMap(attached); }
+  const shown = (n: RawTopic): RawTopic[] => (isFolded(n) ? [] : attached(n));
+  let level = shown(t), out = 0;
+  while (level.length > 0) { out += 40 + maxOf(level.map(guessWidth)); level = level.flatMap(shown); }
   const left = isBalanced(t) || homeSide(root, t) < 0 ? out : 0, right = isBalanced(t) || homeSide(root, t) > 0 ? out : 0;
   return { x: p.x - own / 2 - left, y: p.y - h / 2, w: own + left + right, h };
 }

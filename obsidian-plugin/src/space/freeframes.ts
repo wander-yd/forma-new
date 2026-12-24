@@ -133,7 +133,7 @@ export class FreeFrames {
   private holdCorners(root: RawTopic, edited: (id: string) => boolean): boolean {
     const b = this.before;
     if (!b?.now || b.now.things.size === 0) return false;
-    const was = new Map(b.boxes.map((x) => [x.id, x])), byId = new Map(this.boxes.map((x) => [x.id, x])), held = new Set<string>();
+    const was = new Map(b.boxes.map((x) => [x.id, x])), byId = new Map(this.boxes.map((x) => [x.id, x])), held = new Map<string, { t: RawTopic; p: Pt; board: Box }>();
     for (const box of this.boxes) {
       const old = was.get(box.id);
       if (!box.panel || box.anchor || !old?.panel || (Math.abs(old.w - box.w) < 0.5 && Math.abs(old.h - box.h) < 0.5)) continue;
@@ -143,8 +143,19 @@ export class FreeFrames {
       if ((Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) || held.has(top.id) || !b.now.things.has(top.id) || !edited(top.id)) continue;
       const t = findTopic(root, top.id), p = t && positionOf(t);
       if (!t || !p) continue;
-      t.position = { x: hundredth(p.x + dx), y: hundredth(p.y + dy) };
-      held.add(top.id);
+      // (Standing by itself it went by half of what it grew; the layout may also have moved it clear of a neighbour, which is no part of its place.)
+      const by = top === box ? { x: (box.w - old.w) / 2, y: (box.h - old.h) / 2 } : { x: dx, y: dy };
+      t.position = { x: hundredth(p.x + by.x), y: hundredth(p.y + by.y) };
+      held.set(top.id, { t, p, board: old });
+    }
+    if (held.size === 0) return false;
+    // Not drawn at its corner so (a neighbour is in the way): its place stays as it was, as for a board in no frame.
+    const then = new Map(this.view.everything(root).boxes.map((x) => [x.id, x]));
+    for (const [id, { t, p, board }] of held) {
+      const at = then.get(board.id);
+      if (at && Math.abs(at.x - board.x) < 1 && Math.abs(at.y - board.y) < 1) continue;
+      t.position = p;
+      held.delete(id);
     }
     // (The draw with it where it jumped to never was.)
     if (held.size > 0) { this.now = b.now; this.last = b.last; }

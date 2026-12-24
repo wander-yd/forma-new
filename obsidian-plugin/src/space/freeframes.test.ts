@@ -462,6 +462,17 @@ function make(mobile = false) {
   assert.equal(v.text(), was, 'one undo step');
 }
 
+// One that stands close above a note is moved clear of it by the layout: its saved place is left alone, so it stays above it.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 1000, 300, 'c1', 'c2'), note('close', 940, 325)); return 'kb'; });
+  const f = v.make('kb', 'close');
+  for (const c of ['c3', 'c4', 'c5']) {
+    v.host.change(() => { (findTopic(v.root(), 'kb')!.children!.attached as RawTopic[]).push(node(c)); return 'kb'; });
+    assert.deepEqual([v.box('kb').b <= v.box('close').y, v.inside(f)], [true, 'close kb'], c);
+  }
+}
+
 // A board shifted on screen (its corner was held) is copied with its frame from where it is seen.
 {
   const v = make();
