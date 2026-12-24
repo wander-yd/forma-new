@@ -28,7 +28,7 @@ import type { DaywheelLook } from './box';
 
 export interface LevelHooks {
   /** The map as it is now, with its version: while both are the same, the cards are. [notes]: what to say under them (a file behind a door that cannot be read). Null: none. */
-  read(): { sheet: RawSheet; version: number; notes: readonly string[] } | null;
+  read(): { sheet: RawSheet; version: number; notes: readonly string[]; only?: ReadonlySet<string> | null } | null;
   /** The Daywheel's today (with Sun/Night a day starts at 06:00). */
   today(): string;
   /** Show the Daywheel, on [day]; null: put it away, a page is shown instead. */
@@ -278,10 +278,10 @@ export class LevelScreen {
   }
 
   private drawPage(now: ReturnType<LevelHooks['read']>): void {
-    const columns = now ? levelPage(now.sheet, this.at, this.day) : [];
-    const left = now && leftOver(now.sheet, this.at, this.day);
+    const columns = now ? levelPage(now.sheet, this.at, this.day, now.only) : [];
+    const left = now && leftOver(now.sheet, this.at, this.day, now.only);
     const here = new Set(columns.flatMap((c) => c.cards.map((k) => k.card.topic.id)));
-    const untimed = now && this.adding ? untimedCards(now.sheet, usableFilter(now.sheet, this.filter), here) : null;
+    const untimed = now && this.adding ? untimedCards(now.sheet, usableFilter(now.sheet, this.filter), here, now.only) : null;
     if (this.same([columns, left, untimed, this.filter, now?.notes])) return;
     this.clear();
     this.tasks.replaceChildren();
@@ -387,7 +387,7 @@ export class LevelScreen {
 
   /** The tasks of the day over its hours, then the ones for any day of its week, paler. Nothing at all when there are none. */
   private drawTasks(now: ReturnType<LevelHooks['read']>): void {
-    const tasksNow = now ? dayTasks(now.sheet, this.at, this.day) : { own: [], week: [] };
+    const tasksNow = now ? dayTasks(now.sheet, this.at, this.day, now.only) : { own: [], week: [] };
     // A task that has hours today says them, before what else the card says of its time.
     const hours = this.hours?.day === this.at ? this.hours.by : null;
     const withHours = (c: LevelCard): LevelCard => {
@@ -395,7 +395,7 @@ export class LevelScreen {
       return of ? { ...c, time: { text: [hoursLabel(of), c.time?.text].filter(Boolean).join(' · '), late: c.time?.late ?? false } } : c;
     };
     const own = tasksNow.own.map(withHours), week = tasksNow.week.map(withHours);
-    const left = now && leftOver(now.sheet, this.at, this.day);
+    const left = now && leftOver(now.sheet, this.at, this.day, now.only);
     if (this.same([own, week, left, now?.notes])) return;
     this.clear();
     this.page.replaceChildren();
@@ -466,9 +466,11 @@ export class LevelScreen {
    */
   dropAt(ids: readonly string[], at: Element): Map<string, When> | null {
     this.endDrop();
-    const root = this.hooks.read()?.sheet.rootTopic;
+    const now = this.hooks.read(), root = now?.sheet.rootTopic;
+    // A view of one branch takes only the Nodes of that branch: one from elsewhere would not be seen here.
+    if (now?.only && ids.some((id) => !now.only!.has(id))) return null;
     const col = at.closest<HTMLElement | SVGElement>('[data-col]');
-    const el = col ?? (this.level === 'day' && !at.closest('.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
+    const el = col ?? (this.level === 'day' && !at.closest('.fdw-name,.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
     if (!root || !el) return null;
     const key = col?.dataset.col ?? this.at;
     const any = this.level === 'day' ? key !== this.at : key === this.at;

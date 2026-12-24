@@ -16,12 +16,20 @@
 // A card carried to another column gets the time of it (B3), and so does a Node of the map let go on one (dropAt, dropIn).
 // On a day, one card or Node let go on an hour (of the list or the wheel) is put into that hour (B5, planner/hourput.ts);
 // a phone picks the hour in the sheet a card opens.
+//
+// Add view > Daywheel (docs/design/add-view.md, V5) is the same box beside a branch, in any Forma file: a view box
+// (board/branchview.ts) whose cards are that branch's Nodes only, with the branch's name over it. A day's hours are the
+// same in every Daywheel.
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import type { DaywheelMaker, DaywheelScreen } from '../planner/platform';
 import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
+import { LOOK_WORDS, sourceName, viewBoxes, viewDaywheel, viewLook, viewProblem, viewSource } from '../board/branchview';
+import { holdsDoor } from '../board/doorboard';
+import { branchIds } from '../planner/levels';
+import { button, part as child } from '../cards/dom';
 import { dragResize } from '../ui/resize-drag';
 import { LevelScreen } from '../planner/levelscreen';
 import { type TaskSource, drawHourChoices, hourTasks, putInHour } from '../planner/hourput';
@@ -74,6 +82,10 @@ export interface DaywheelBoxEffects {
   /** The Sprints for the cards' menu. */
   sprints(): Sprint[] | null;
   menu(items: MenuItem[], at: MenuPoint): void;
+  /** The menu of view box [id] itself (Open in map, Remove view); null when it is none. */
+  viewMenu(id: string): MenuEntry[] | null;
+  /** Its ⋯ button was pressed, at a point of the page. */
+  viewDots(id: string, x: number, y: number): void;
   /** This device's store: the level each box was left on. */
   kept: KeyValue;
 }
@@ -83,7 +95,7 @@ const CORNER = { w: 0, h: 0 };
 /** What inside a box takes a press itself; the rest (the bar with the date, the edge) selects and moves the box. */
 const CONTROLS = 'button,input,select,.fpw-cell,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
 /** The time levels in it: their cards and buttons take their presses too, but the keys stay the map's. */
-const LEVELS = '.fpl-head,.fpl-page,.fpl-tasks';
+const LEVELS = '.fpl-head,.fpl-page,.fpl-tasks,.fdw-name';
 const CARD = '[data-tcard]';
 /** The edges and the corner, too; but resizing is a step of the map, so after it the keys are the map's. */
 const HANDLES = '.fdw-resize,.fdw-edge';
@@ -91,6 +103,11 @@ const OWN = `${CONTROLS},${HANDLES},.ft-card`;
 /** What scrolls by itself inside a box. */
 const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks';
 const LEVEL_KEY = 'forma-daywheel-levels';
+/** The height of the row with the branch's name over a view box (styles.css .fdw-name has the same numbers). */
+const NAME = { desktop: 32, phone: 44 };
+
+/** A box of the file as laid out; [view]: it stands beside a branch and shows that one. */
+interface Here extends DaywheelBoxInfo { view: { of: string; name: string } | null }
 
 /** What an event is on, as a part of the page (null: the page itself). */
 const partOf = (t: EventTarget | null): Element | null => ((t as Node | null)?.instanceOf?.(Element) ? (t as Element) : null);
@@ -115,7 +132,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   readonly placement = 'floating';
 
   /** The boxes of the file as last laid out. */
-  private boxes = new Map<string, DaywheelBoxInfo>();
+  private boxes = new Map<string, Here>();
   /** The Daywheels made for them. */
   private readonly shown = new Map<string, Shown>();
   /** The box being worked in: pressed or typed in last, and nothing else since. Keys are its own, not the map's. */
@@ -161,15 +178,30 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   }
 
   /** Can a box be put here: the master map, on a desktop, in an app that has the Daywheel. */
-  get canAdd(): boolean { return this.fx.desktop && !!this.fx.make && this.fx.master(); }
+  get canAdd(): boolean { return this.fx.desktop && this.canView && this.fx.master(); }
+
+  /** Can one be put beside a branch (Add view), in any file, desktop or phone: in an app that has the Daywheel. */
+  get canView(): boolean { return !!this.fx.make; }
 
   // ------------------------------------------------------------ the layout and the drawing
 
   panels(): BranchPanels | undefined {
     this.boxes.clear();
     const sheet = this.host.doc?.sheets[0];
-    if (sheet && this.fx.make && this.fx.master()) for (const t of daywheelBoxes(sheet)) this.boxes.set(t.id, daywheelBoxInfo(t)!);
-    for (const id of [...this.shown.keys()]) if (!this.boxes.has(id)) this.close(id);
+    if (sheet && this.fx.make) {
+      if (this.fx.master()) for (const t of daywheelBoxes(sheet)) this.boxes.set(t.id, { ...daywheelBoxInfo(t)!, view: null });
+      const root = sheet.rootTopic;
+      // (A view box with nothing to show says why: board/viewboxes.ts.)
+      for (const t of viewBoxes(root)) {
+        if (viewLook(t) !== 'daywheel' || viewProblem(root, t) !== null) continue;
+        this.boxes.set(t.id, { ...viewDaywheel(t), view: { of: viewSource(t)!, name: sourceName(root, t) } });
+      }
+    }
+    for (const [id, shown] of [...this.shown]) {
+      const view = this.boxes.get(id)?.view;
+      if (!this.boxes.has(id)) this.close(id);
+      else if (view) this.named(shown.el, view.name);
+    }
     if (this.boxes.size === 0) return undefined;
     return {
       right: null,
@@ -241,7 +273,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   private size(el: HTMLElement, w: number, h: number): void {
     el.style.width = `${w}px`;
     el.style.height = `${h}px`;
-    el.style.setProperty('--pl-box-h', `${h}px`);
+    const name = el.classList.contains('has-name') ? NAME[this.fx.desktop ? 'desktop' : 'phone'] : 0;
+    el.style.setProperty('--pl-box-h', `${h - name}px`);
     el.classList.toggle('is-wide', isWide(w, h));
   }
 
@@ -256,6 +289,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const el = doc.createElement('div');
     el.className = this.fx.desktop ? 'fdw' : 'fdw fdw-phone';
     el.dataset.daywheelBox = id;
+    const view = this.boxes.get(id)?.view;
+    if (view) this.nameRow(id, el, view.name);
     const root = part('fdw-view', el);
     root.tabIndex = -1; // (takes the focus from the map or a text box when the wheel is pressed)
     const on = this.listen(id, el, root);
@@ -285,9 +320,11 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   /** The time levels of box [id], on the level this device left it on. [app]: its Daywheel, made right after. */
   private makeLevels(id: string, doc: Document, root: HTMLElement, app: () => DaywheelScreen): LevelScreen {
     root.classList.add('has-levels');
-    return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id), {
+    // A view of a branch is there to see its tasks: it opens on the month, not on a day of hours.
+    const first = this.boxes.get(id)?.view ? 'month' : 'day';
+    return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id, first), {
       list: !this.fx.desktop,
-      read: () => this.fx.read(),
+      read: () => this.read(id),
       day: (day) => {
         const typed = doc.activeElement;
         // What is typed in a row is kept (as when it is left by a press) before the row goes out of sight.
@@ -318,6 +355,48 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       colours: this.fx.colours,
     });
   }
+
+  /** The row over a view box: the branch it shows, as a way to it on the map, what this look is, and on a desktop the box's ⋯. */
+  private nameRow(id: string, el: HTMLElement, name: string): void {
+    el.classList.add('has-name');
+    const row = child(el, 'fdw-name');
+    const go = button(row, name, () => { go.blur(); const of = this.boxes.get(id)?.view?.of; if (of) this.fx.open(of); });
+    go.className = 'fdw-home';
+    go.title = 'Go to it on the map';
+    child(row, 'fdw-viewkind', `· ${LOOK_WORDS.daywheel.box}`);
+    if (!this.fx.desktop) return;
+    const dots = button(row, '⋯', () => { dots.blur(); const r = dots.getBoundingClientRect(); this.fx.viewDots(id, r.left, r.bottom); });
+    dots.className = 'fdw-dots';
+    dots.setAttribute('aria-label', 'View menu');
+  }
+
+  /** The branch may be called otherwise now. */
+  private named(el: HTMLElement, name: string): void {
+    const go = el.querySelector<HTMLElement>('.fdw-home');
+    if (go && go.textContent !== name) go.textContent = name;
+  }
+
+  /** What box [id] reads: the map, and for a view box only the Nodes of its branch. */
+  private read(id: string): ReturnType<DaywheelBoxEffects['read']> & { only?: ReadonlySet<string> | null } | null {
+    const view = this.boxes.get(id)?.view;
+    const now = this.fx.read();
+    if (!view || !now) return now;
+    const root = now.sheet.rootTopic;
+    // In the master map the files behind doors are read too. Elsewhere they are not: said, so nothing seems to be missing.
+    const master = this.fx.master();
+    // (Asked at every draw and every move of a drag over the box: the branch is walked once for a state of the map.)
+    let scope = this.scopes.get(id);
+    if (!scope || scope.sheet !== now.sheet || scope.version !== now.version || scope.of !== view.of) {
+      const source = master ? null : findTopic(root, view.of);
+      scope = { sheet: now.sheet, version: now.version, of: view.of, only: branchIds(root, view.of), shut: !!source && holdsDoor(source) };
+      this.scopes.set(id, scope);
+    }
+    const notes = master ? now.notes : scope.shut ? ['Tasks behind ↘ are shown only in the master map.'] : [];
+    return { ...now, only: scope.only, notes };
+  }
+
+  /** The Nodes of each view box's branch, for the state of the map they were read from; [shut]: a door in it is not followed here. */
+  private readonly scopes = new Map<string, { sheet: RawSheet; version: number; of: string; only: ReadonlySet<string> | null; shut: boolean }>();
 
   /** Card [node] is the one selected, and was picked here. */
   private pick(node: string): void {
@@ -416,7 +495,9 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const box = at?.closest<HTMLElement>('.fdw')?.dataset.daywheelBox;
     const shown = box ? this.shown.get(box) : undefined;
     const hour = shown && shown.levels.level === 'day' && ids.length === 1 ? shown.app.hourUnder(x, y) : null;
-    const root = hour === null ? null : this.fx.read()?.sheet.rootTopic;
+    // A view of one branch takes only its own Nodes into an hour, as into a column (the hours are every Daywheel's).
+    const now = hour === null ? null : this.read(box!);
+    const root = !now || (now.only && !now.only.has(ids[0])) ? null : now.sheet.rootTopic;
     const put = root ? hourPut(root, ids[0], shown!.levels.period) : null;
     this.markHour(put ? box! : null, put ? hour : null);
     if (put) return { times: new Map(put.time ? [[ids[0], put.time]] : []), hour: { box: box!, hour: hour! } };
@@ -545,6 +626,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     if (!s) return;
     this.shown.delete(id);
     this.lost.delete(id);
+    this.scopes.delete(id);
     if (this.inUse === id) this.inUse = null;
     s.levels.close();
     s.app.close();
@@ -634,7 +716,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       return timeCardMenu(root, this.host.selectedIds, this.fx.sprints());
     }
     this.host.selected = b.id;
-    return [DELETE];
+    return this.fx.viewMenu(b.id) ?? [DELETE];
   }
 
   moreMenu(id: string): MenuEntry[] | null { return this.boxes.has(id) ? [DELETE] : null; }

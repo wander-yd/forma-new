@@ -818,6 +818,18 @@ body {
   grid-template: "bar" auto "strip" auto "wheel" minmax(0, 1fr) "list" minmax(0, 42%) "dock" auto / minmax(0, 1fr); column-gap: 12px; }
 .fdw.is-wide .fdw-view.pl-view { grid-template: "bar bar" auto "strip list" auto "wheel list" minmax(0, 1fr) "wheel dock" auto / minmax(0, 1fr) minmax(0, 1fr); }
 .fdw .fdw-view > .pl-bar { grid-area: bar; cursor: grab; }
+/* Beside a branch (Add view): the branch's name over the Daywheel, in the room the box has. */
+.fdw.has-name { display: flex; flex-direction: column; }
+.fdw.has-name > .fdw-view.pl-view { flex: 1; height: auto; min-height: 0; border-radius: 0 0 10px 10px; }
+.fdw-name { display: flex; flex: none; align-items: center; gap: 6px; box-sizing: border-box; height: 32px; padding: 0 12px; overflow: hidden; border-radius: 10px 10px 0 0;
+  background: var(--forma-background-primary); font: 14px/1.45 var(--forma-font-interface); cursor: grab; user-select: none; white-space: nowrap; }
+.fdw .fdw-name button { flex: none; height: auto; min-height: 0; margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; box-shadow: none; font: inherit; cursor: pointer; }
+.fdw .fdw-name button.fdw-home { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--forma-text-normal); font-weight: 600; text-overflow: ellipsis; }
+.fdw .fdw-name button:hover { background: var(--forma-background-modifier-hover); }
+.fdw-viewkind { flex: 1; min-width: 0; overflow: hidden; color: var(--forma-text-muted); font-size: 13px; }
+.fdw .fdw-name button.fdw-dots { color: var(--forma-text-muted); }
+.fdw-phone .fdw-name { height: 44px; }
+.fdw.fdw-phone .fdw-name button { min-height: 44px; }
 .fdw .fdw-view > .pl-tpl-strip { grid-area: strip; }
 .fdw .fdw-view > .pl-holder { grid-area: wheel; justify-content: center; min-width: 0; }
 .fdw .fdw-view > .pl-holder svg { max-width: none; max-height: none; }

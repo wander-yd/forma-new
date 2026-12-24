@@ -3,7 +3,8 @@
 // that have a time of their own, and in a week also the cards of the Sprint that runs then. Reads the map and writes
 // nothing: which page is shown is asked, not kept. Only calculates.
 
-import { type RawSheet, type RawTopic, indexTopics } from '../xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic, indexTopics } from '../xmind';
+import { keptOf } from '../note/keep';
 import { type TimeMark, takesWhen, timeMarks } from '../whenmarks';
 import { type When, DATE_KEY, LEVELS, childrenOf, columnOf, daysLabel, daysOf, holds, isOver, levelOf, oneDay, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
 import { type CandidateFilter, type SprintCard, cardsOf, cardsToAdd, pinnedCards } from '../sprint/cards';
@@ -40,6 +41,23 @@ export interface LevelColumn {
 /** How a card is found again when the tree is walked once for a page. */
 interface Entry { at: LevelCard; when: When | null; order: number }
 
+/**
+ * The Nodes of the branch of Node [id], by id: itself, everything under it, and the cards its notes keep (Add view >
+ * Daywheel shows only these). Null for the central Node: its branch is the whole map.
+ */
+export function branchIds(root: RawTopic, id: string): ReadonlySet<string> | null {
+  if (id === root.id) return null;
+  const out = new Set<string>();
+  const walk = (t: RawTopic): void => {
+    out.add(t.id);
+    for (const line of keptOf(t)?.lines ?? []) out.add(line.id);
+    for (const c of [...attached(t), ...detachedOf(t)]) walk(c);
+  };
+  const top = findTopic(root, id);
+  if (top) walk(top);
+  return out;
+}
+
 /** What a page reads of the map: every card with a time, and what the marks and pins of the Nodes are. */
 class Reading {
   private readonly root: RawTopic;
@@ -49,13 +67,18 @@ class Reading {
   private readonly pins: ReadonlySet<string>;
   readonly timed: SprintCard[];
 
-  constructor(sheet: RawSheet, today: string) {
+  /** [only]: the Nodes whose cards are read (one branch); null: all of the map. */
+  constructor(sheet: RawSheet, today: string, only: ReadonlySet<string> | null = null) {
     this.root = sheet.rootTopic;
     this.marks = timeMarks(this.root, today);
     this.sprints = openSprints(sheet).map((s) => ({ start: s.start, end: s.end, cards: pinnedCards(sheet, s.id) }));
     // (The cards too: one folded into a note is no Node of the map.)
     this.pins = new Set([...pinMap(sheet).keys(), ...this.sprints.flatMap((s) => s.cards.map((c) => c.topic.id))]);
     this.timed = cardsOf(sheet, (t) => this.marks.has(t.id), (line) => whenOf({ id: line.id, [DATE_KEY]: line.more?.[DATE_KEY] }) !== null);
+    if (only) {
+      this.timed = this.timed.filter((c) => only.has(c.topic.id));
+      for (const s of this.sprints) s.cards = s.cards.filter((c) => only.has(c.topic.id));
+    }
   }
 
   /** The time of [card], when it counts (a note box in a Sprint takes none, whatever its file says). */
@@ -131,8 +154,8 @@ function headOf(key: string): { name: string; sub: string } {
 }
 
 /** The page of period [page] (a year, quarter, month or week): "Any time in …" first, then its parts in order. */
-export function levelPage(sheet: RawSheet, page: string, today: string): LevelColumn[] {
-  const r = new Reading(sheet, today);
+export function levelPage(sheet: RawSheet, page: string, today: string, only: ReadonlySet<string> | null = null): LevelColumn[] {
+  const r = new Reading(sheet, today, only);
   const week = levelOf(page) === 'week';
   const parts = childrenOf(page);
   const lists = new Map<string, Entry[]>([page, ...parts].map((k) => [k, []]));
@@ -188,8 +211,8 @@ export interface DayTasks {
   week: LevelCard[];
 }
 
-export function dayTasks(sheet: RawSheet, day: string, today: string): DayTasks {
-  const r = new Reading(sheet, today);
+export function dayTasks(sheet: RawSheet, day: string, today: string, only: ReadonlySet<string> | null = null): DayTasks {
+  const r = new Reading(sheet, today, only);
   const week = periodAt('week', day);
   const own: Entry[] = [], any: Entry[] = [];
   const here = new Set<string>();
@@ -218,10 +241,10 @@ export interface LeftOver {
  * does not hold [today] (only the page of now asks). One that is over but stands on the page itself is not in it: it is
  * seen there. (One folded into a note is no Node: its time cannot be changed from here.)
  */
-export function leftOver(sheet: RawSheet, page: string, today: string): LeftOver | null {
+export function leftOver(sheet: RawSheet, page: string, today: string, only: ReadonlySet<string> | null = null): LeftOver | null {
   const here = spanOf(page);
   if (!holds(here, { start: today, end: today })) return null;
-  const r = new Reading(sheet, today);
+  const r = new Reading(sheet, today, only);
   const list: Entry[] = [];
   const from = new Set<string>();
   const level = levelOf(page)!;
@@ -242,10 +265,12 @@ export function leftOver(sheet: RawSheet, page: string, today: string): LeftOver
  * take, pinned or not. Not one that stands on the page already ([here]: a Sprint's card in its week), nor one under a Node
  * with a time: that Node's card holds it.
  */
-export function untimedCards(sheet: RawSheet, filter: CandidateFilter, here: ReadonlySet<string>): LevelCard[] {
+export function untimedCards(sheet: RawSheet, filter: CandidateFilter, here: ReadonlySet<string>, only: ReadonlySet<string> | null = null): LevelCard[] {
   const root = sheet.rootTopic, pins = pinMap(sheet), index = indexTopics(root);
   const timed = (t: RawTopic): boolean => whenOf(t) !== null;
-  return cardsToAdd(sheet, filter, (t, above) => timed(t) || here.has(t.id) || !takesWhen(root, t, index) || above.some(timed))
+  // (A Node above one branch may have a time: it has no card in a view of that branch, so it holds nothing there.)
+  const held = (a: RawTopic): boolean => (!only || only.has(a.id)) && timed(a);
+  return cardsToAdd(sheet, filter, (t, above) => timed(t) || here.has(t.id) || (!!only && !only.has(t.id)) || !takesWhen(root, t, index) || above.some(held))
     .map((card) => ({ card, time: null, pinned: pins.has(card.topic.id), ticks: false, shadow: false }));
 }
 

@@ -6,7 +6,7 @@ import type { RawTopic } from '../xmind';
 import { findTopic } from '../xmind';
 import { type When, setWhen, whenOf } from '../when';
 import { setStatus } from '../board/model';
-import { emptyDay, hourAt, joinDays, moveSlot, parseDay, setHourDone, setLabel, setRange, setTask, splitDays, swapSlots, tickedTasks, type Day, type HourLink } from './model';
+import { emptyDay, hourAt, joinDays, moveSlot, parseDay, setHourDone, setLabel, setRange, setTask, splitDays, swapSlots, tickedTasks, type HourLink } from './model';
 import { serializeDay } from './store';
 import type { Files } from './store';
 import { SharedDays } from './shareddays';

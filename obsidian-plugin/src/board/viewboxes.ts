@@ -1,6 +1,6 @@
-// The view boxes on the map (docs/design/add-view.md): a branch shown a second time, beside it, as a Kanban board or a Gantt.
-// What is in one is drawn and handled by the in-place boards (mapview/localboards.ts) or the Gantts (mapview/gantts.ts), which
-// draw for any frame; here is what a view box has of its own: which boxes there are, what one says when it has no board to show, its menu, and adding
+// The view boxes on the map (docs/design/add-view.md): a branch shown a second time, beside it, as a Kanban board, a Gantt or
+// a Daywheel. What is in one is drawn and handled by the in-place boards (mapview/localboards.ts), the Gantts (mapview/gantts.ts)
+// or the Daywheel boxes (mapview/daywheelbox.ts); here is what a view box has of its own: which boxes there are, what one says when it has no board to show, its menu, and adding
 // one beside a branch. What the file holds is branchview.ts.
 import type { Box } from '../layout';
 import type { RawTopic } from '../xmind';
@@ -11,6 +11,7 @@ import { isPage } from '../page';
 import { type ViewLook, addView, besideBranch, canAddView, placeView, problemWords, viewBoxes, viewLook, viewProblem, viewSource } from './branchview';
 import { BOARD_WIDTH } from './display';
 import { metricsOf } from '../gantt/draw';
+import { DAYWHEEL_SIZE } from '../planner/box';
 
 export interface ViewBoxEffects {
   container: HTMLElement;
@@ -31,8 +32,8 @@ const LOST = { desktop: { w: 300, h: 104 }, phone: { w: 300, h: 120 } };
 export class ViewBoxes {
   /** The view boxes of the map as the last layout found it, each with what it says instead of a board (null: it has one). */
   private boxes = new Map<string, string | null>();
-  /** Those whose Gantt is drawn (mapview/gantts.ts). */
-  private gantts = new Set<string>();
+  /** Those another kind draws: a Gantt (mapview/gantts.ts) or a Daywheel (mapview/daywheelbox.ts) with something to show. */
+  private others = new Set<string>();
   /** The page elements of those with something to say, kept while the words are the same. */
   private readonly lost = new Map<string, { words: string; el: HTMLElement }>();
 
@@ -44,20 +45,20 @@ export class ViewBoxes {
       const why = viewProblem(root!, t);
       return [t.id, why === null ? null : problemWords(root!, t, why)];
     }));
-    this.gantts = new Set((root ? viewBoxes(root) : []).filter((t) => viewLook(t) === 'gantt' && this.boxes.get(t.id) === null).map((t) => t.id));
+    this.others = new Set((root ? viewBoxes(root) : []).filter((t) => viewLook(t) !== 'kanban' && this.boxes.get(t.id) === null).map((t) => t.id));
     for (const id of this.lost.keys()) if (this.boxes.get(id) == null) this.lost.delete(id);
   }
 
   reset(): void {
     this.boxes.clear();
-    this.gantts.clear();
+    this.others.clear();
     this.lost.clear();
   }
 
   has(id: string): boolean { return this.boxes.has(id); }
 
-  /** Is view box [id] a Gantt that is drawn? Its rows have their own menu. */
-  isGantt(id: string): boolean { return this.gantts.has(id); }
+  /** Is view box [id] drawn by another kind than the boards? What is in it has its own menu. */
+  drawnElsewhere(id: string): boolean { return this.others.has(id); }
 
   /** Has view box [id] no board to show? It then says why. */
   isLost(id: string): boolean { return this.boxes.get(id) != null; }
@@ -117,7 +118,7 @@ export class ViewBoxes {
       if (!t) return null;
       const boxes = this.fx.everywhere(sheet.rootTopic);
       const own = boxes.find((b) => b.id === t.id);
-      const least = look === 'gantt' ? metricsOf(true).width : BOARD_WIDTH; // what a desktop draws, at least
+      const least = look === 'gantt' ? metricsOf(true).width : look === 'daywheel' ? DAYWHEEL_SIZE.width : BOARD_WIDTH; // what a desktop draws, at least
       placeView(t, besideBranch(boxes.filter((b) => b.id !== t.id), of, own ?? { w: 0, h: 0 }, isPage(sheet.rootTopic), least));
       return made = t.id;
     });
