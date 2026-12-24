@@ -66,6 +66,20 @@ assert.equal(timesOn(some, movesTo(some, ['form', 'talk'], '2027-W33', false, no
 const at = (id: string): When | null => whenOf(some.children!.attached![0].children!.attached!.find((t) => t.id === id)!);
 assert.deepEqual([at('form'), at('talk')], [{ in: '2027-W33' }, days('2027-08-17', '2027-08-27')], 'written, each its own');
 
+// A month on a year's wheel is a part of the column of its quarter (B3w): a card with a day in it keeps the day.
+{
+  const s = sheet([node('A', { kids: [
+    node('monday', { when: { start: '2027-08-09' } }), node('w2', { when: { in: '2027-W32' } }), node('q3', { when: { in: '2027-Q3' } }),
+    node('july', { when: { start: '2027-07-20' } }), node('from june', { when: { start: '2027-06-21', end: '2027-07-09' } }),
+  ] })]).rootTopic;
+  const column = (id: string): string => (id === 'from june' ? '2027-Q2' : '2027-Q3');
+  const to = (id: string, key: string): When | undefined => movesTo(s, [id], key, false, column)?.get(id);
+  assert.deepEqual([to('monday', '2027-08'), to('w2', '2027-08')], [undefined, undefined], 'in its own month: nothing changes');
+  assert.deepEqual([to('q3', '2027-08'), to('july', '2027-08')], [{ in: '2027-08' }, { in: '2027-08' }], 'some time in the quarter, or in another month of it: that month now');
+  assert.deepEqual(to('monday', '2027-Q3'), undefined, 'its own quarter');
+  assert.deepEqual(to('from june', '2027-07'), days('2027-07-19', '2027-08-06'), 'days that began before: they move, as long as they were');
+}
+
 // ------------------------------------------------------------------ not done in time
 const late = sheet([node('A', { kids: [
   node('q2', { when: { in: '2027-Q2' } }), node('q2 done', { when: { in: '2027-Q2' }, done: true }),
