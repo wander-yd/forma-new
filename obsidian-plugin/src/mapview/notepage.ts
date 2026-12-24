@@ -21,7 +21,9 @@ import { pictureSize } from '../attach/size';
 import { storedSize } from '../attach/imagesize';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
-import { PAGE, PageMode, neighbours, pageLabel, pictureAt, setPicture, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
+import { PAGE, PageMode, neighbours, pageLabel, pictureAt, setPicture, sheetHeight, snapAfterDrag, taskCount, unsizedWhole } from '../note/page';
+import { readMarkdown } from '../note/markdown';
+import { DEPTH_PX } from '../note/htree';
 import type { Embed } from '../note/syntax/embed';
 import { barRoom } from '../planner/keyboard';
 import { PictureViewer } from '../ui/pictureview';
@@ -63,6 +65,8 @@ export interface NotePageHost {
   write(id: string, text: string): void;
   /** Puts the picture [target] names in note [id] on the clipboard, cut as [crop] says. */
   copyPicture(id: string, target: string, crop?: Crop): void;
+  /** The width (px) the map draws a picture with no size in its line at, at most, in note box [id] (not indented). */
+  pictureRoom(id: string): number;
   /** Draws the icon of Lucide name [name] into [el] (the buttons under a full-screen picture). */
   icon?: IconFn;
   /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
@@ -100,7 +104,7 @@ export interface NotePageHost {
 }
 
 /** The picture of the page that is full screen: its note, the block it is, and its file. */
-interface PictureAt { id: string; index: number; src: string; alt: string }
+interface PictureAt { id: string; index: number; target: string; src: string; alt: string }
 
 /** What was picked from "#tag" typed in [editor] (none when nothing was). */
 function picksOf(editor: NoteEditor): Picked | undefined {
@@ -454,17 +458,18 @@ export class NotePage {
     const index = this.blockAt(img);
     const text = this.host.text(id);
     // (A Node's note has the picture only, as on a desktop: the buttons are a note box's.)
-    if (this.nodeNote || text === null || !pictureAt(text, index)) {
+    const pic = this.nodeNote || text === null ? null : pictureAt(text, index);
+    if (!pic) {
       this.viewer.open(img.src, img.alt, cropFromData(pictureBoxOf(img).dataset.crop));
       return;
     }
-    this.viewPicture({ id, index, src: img.src, alt: img.alt });
+    this.viewPicture({ id, index, target: pic.target, src: img.src, alt: img.alt });
   }
 
   private viewPicture(at: PictureAt): void {
     const text = this.host.text(at.id);
     const pic = text === null ? null : pictureAt(text, at.index);
-    if (text === null || !pic) return;
+    if (text === null || !pic || pic.target !== at.target) return; // the note changed: another picture is on that line now
     this.viewer.open(at.src, at.alt, pic.crop, {
       icon: this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined,
       room: this.navRoom(),
@@ -479,9 +484,12 @@ export class NotePage {
   /** The crop screen over the picture; Done writes it (one undo step) and shows what is left, Cancel shows it as it was. */
   private cropPicture(at: PictureAt, text: string, pic: Embed, img: HTMLImageElement): void {
     if (!img.complete || !img.naturalWidth) return; // not read yet: its shape is not known
-    // A size the line does not have is the one the note draws.
-    const whole = pictureSize({ width: pic.width, height: pic.height }, { w: img.naturalWidth, h: img.naturalHeight }, 'text');
     const from = pic.crop ?? NO_CROP;
+    const natural = { w: img.naturalWidth, h: img.naturalHeight };
+    // A size the line does not have is the one the map draws.
+    const depth = readMarkdown(text).blocks[at.index];
+    const whole = pic.width !== undefined ? pictureSize({ width: pic.width, height: pic.height }, natural, 'text')
+      : unsizedWhole(natural, from, this.host.pictureRoom(at.id) - (depth?.type === 'embed' ? depth.depth * DEPTH_PX : 0));
     this.viewer.close();
     this.cropper.open({
       src: at.src, alt: at.alt, whole, from,
@@ -497,14 +505,15 @@ export class NotePage {
 
   /** The picture back at its own size (as much as a new picture gets); its crop stays. The page shows it. */
   private resetPicture(at: PictureAt, text: string, pic: Embed, img: HTMLImageElement): void {
-    if (!img.complete || !img.naturalWidth) return;
-    const size = storedSize({ w: img.naturalWidth, h: img.naturalHeight });
+    if (!img.complete) return;
+    // (A file with no size of its own, some SVGs, gets none in its line, as on a desktop.)
+    const size = storedSize(img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null);
     this.viewer.close();
-    if (size) this.writePicture(at, text, { width: size.w, height: size.h, crop: pic.crop });
+    this.writePicture(at, text, { width: size?.w, height: size?.h, crop: pic.crop });
   }
 
   /** Writes the picture's line, only if the note is still what it was when the picture was opened. */
-  private writePicture(at: PictureAt, was: string, to: { width: number; height: number; crop?: Crop }): void {
+  private writePicture(at: PictureAt, was: string, to: { width?: number; height?: number; crop?: Crop }): void {
     if (this.host.text(at.id) !== was) { this.host.notice('The note changed meanwhile, so the picture was left as it is.'); return; }
     const next = setPicture(was, at.index, to);
     if (next !== null && next !== was) this.host.write(at.id, next);

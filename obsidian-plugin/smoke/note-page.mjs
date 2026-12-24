@@ -727,4 +727,28 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await press('reset');
     same([await text(), await rect('[data-picture-view]')], [was, null], 'phone picture: Reset size gives its own size back and shows the note');
   });
+  // A line with no size gets the size the map draws it at, not the file's own (which would blow the note box up).
+  await part('picture tools phone unsized (P4)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const mid = (sel) => m(([s]) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [sel]);
+    await m((png) => map.vaultPut('Attachments/big.png', png), [...makePng(800, 400, [70, 120, 200])]);
+    const [A] = await m(() => map.addNotes([{ text: 'Big\n![[big.png]]', x: 0, y: 1000 }]));
+    await m(() => map.look(-10, 950, 0.7));
+    await settle(page);
+    await tap(await at('note:Big'));
+    await tap(await at('note:Big'));
+    await tap(await mid('[data-note-page] img.fn-img'));
+    await tap(await mid('[data-pic="crop"]'));
+    const cdp = await page.context().newCDPSession(page);
+    const h = await mid('.fn-crophandle-left');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...h, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: h.x + 90, y: h.y, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await tap(await mid('[data-pic="done"]'));
+    const text = await m(([i]) => map.noteTextOf(i), [A]);
+    ok(/^Big\n!\[\[big\.png\|(\d+)x(\d+)\]\]<!--crop:0\.\d+,0,0,0-->$/.test(text), `phone crop, no size: a size and the crop are written (${JSON.stringify(text)})`);
+    const [w, h2] = (/\|(\d+)x(\d+)/.exec(text) ?? [0, 0, 0]).slice(1).map(Number);
+    ok(w < 450 && Math.abs(w / h2 - 2) < 0.02, `phone crop, no size: the size the map draws, not the file's 800 (${w}x${h2})`);
+  });
 }

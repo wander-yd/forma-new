@@ -3,7 +3,7 @@
 // Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { PAGE, PICTURE_MAX, clampZoom, clipToTop, neighbours, pageLabel, readingOrder, sheetHeight, snapAfterDrag, swipeCloses, taskCount, toggleTask, pictureAt, setPicture } from './page';
+import { PAGE, PICTURE_MAX, clampZoom, clipToTop, neighbours, pageLabel, readingOrder, sheetHeight, snapAfterDrag, swipeCloses, taskCount, toggleTask, pictureAt, setPicture, unsizedWhole } from './page';
 
 // ---- the sheet's size: a bit more than half the view when it opens, all of it when pulled up
 assert.equal(sheetHeight('half', 800), Math.round(800 * PAGE.half));
@@ -87,3 +87,9 @@ assert.equal(setPicture(shot, 3, { width: 100, height: 50, crop: { l: 0.25, t: 0
   shot.replace('|400x200]]<!--', '|100x50]]<!--'), 'a new size keeps the crop');
 assert.equal(setPicture(shot, 5, { width: 60, height: 40 }), shot.replace('![[b.png]]', '![[b.png|60x40]]'), 'a picture with no size gets one, its indent kept');
 assert.equal(setPicture(shot, 1, { width: 1, height: 1 }), null);
+assert.equal(setPicture('![[a.svg|600x600]]', 0, {}), '![[a.svg]]', 'no size takes the size off the line');
+// A line with no size gets the size the map draws it at, not the file's (a photo would blow the note box up).
+const uncut = { l: 0, t: 0, r: 0, b: 0 };
+assert.deepEqual(unsizedWhole({ w: 4032, h: 3024 }, uncut, 300), { w: 300, h: 225 });
+assert.deepEqual(unsizedWhole({ w: 200, h: 100 }, uncut, 300), { w: 200, h: 100 }, 'a small one stays its own size');
+assert.deepEqual(unsizedWhole({ w: 800, h: 400 }, { l: 0.25, t: 0, r: 0.25, b: 0 }, 300), { w: 600, h: 300 }, 'the part left is what fits the room');

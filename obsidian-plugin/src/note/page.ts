@@ -91,15 +91,24 @@ export function pictureAt(text: string, index: number): Embed | null {
 }
 
 /**
- * The note text with the picture that is block [index] at size [to] (the whole picture's) and cut as [to] says; null
- * when that block is no picture. Only that line changes: everything else is written back as it was typed.
+ * The whole picture's size for a line that has none, as the map draws it: the file's own ([natural]), made small enough
+ * that the part [crop] leaves is no wider than [room] px. It is what gets written with a crop, so the note box keeps its width.
  */
-export function setPicture(text: string, index: number, to: { width: number; height: number; crop?: Crop }): string | null {
+export function unsizedWhole(natural: { w: number; h: number }, crop: Crop, room: number): { w: number; h: number } {
+  const s = Math.min(1, Math.max(1, room) / (natural.w * (1 - crop.l - crop.r)));
+  return { w: Math.max(1, Math.round(natural.w * s)), h: Math.max(1, Math.round(natural.h * s)) };
+}
+
+/**
+ * The note text with the picture that is block [index] at size [to] (the whole picture's; none: no size in the line)
+ * and cut as [to] says; null when that block is no picture. Only that line changes: everything else is written back as it was typed.
+ */
+export function setPicture(text: string, index: number, to: { width?: number; height?: number; crop?: Crop }): string | null {
   const doc = readMarkdown(text);
   const b = doc.blocks[index];
   if (b?.type !== 'embed' || fileKind(b.target) !== 'image') return null;
-  b.width = to.width;
-  b.height = to.height;
+  if (to.width !== undefined) b.width = to.width; else delete b.width;
+  if (to.height !== undefined) b.height = to.height; else delete b.height;
   if (to.crop && isCropped(to.crop)) b.crop = to.crop; else delete b.crop;
   return writeMarkdown(doc);
 }
