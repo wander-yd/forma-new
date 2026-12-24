@@ -86,7 +86,7 @@
 - 以后跨文件：多一个可选的 `file`。现在读到有 `file` 的就写 “This view is in another Forma space”，不猜。
 - 框的 `title` 写成 “Thesis · Kanban view”，只为了旧版本看得懂；新版本不读它。
 - 一个共用的判断 `isViewBox(t)`（Sprint 框、Daywheel 框、view 框都算），放在只计算的模块里。**V1 已做好**：`obsidian-plugin/src/viewbox.ts`，新的一种框在它的 `KINDS` 里加一项，任务计算就会跳过它；还要在 `floatKind`（`floating.ts`）里给它名字。屏幕上“这个 id 现在画成框了吗”问画出来的对象（`SpaceObjects.staysOut`），新的框要实现 `staysOut`。
-- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
+- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写（G1 已做好：`obsidian-plugin/src/gantt/open.ts` 的 `openGantts`，V4 在那里多给一对）。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
 - V3 从这里接着做：
   - `LocalBoards.viewOf` 现在对每个 Node 都答“不是 view 框”；V3 让它读 `formaView`。分支不见了、或变成 Reference，`openFrames` 就不画这个框，V3 在这里写那句话。
   - Display 现在从 frame 的 `formaKanban` 读（`LocalBoards.board`、`show`、`keysOf`、`build`）；改放 `formaView.display` 只动这几处。

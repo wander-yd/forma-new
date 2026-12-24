@@ -16,7 +16,8 @@ import { type MapHost, viewBottom } from './host';
 import { drawMenu } from '../viewmenu';
 import { copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
-import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './menus';
+import { ganttRowMenu, blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './menus';
+import { GANTT_KEY } from '../ganttkey';
 
 // ---------------------------------------------------------------- bus
 
@@ -98,7 +99,7 @@ const PRIORITY: Shape = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 
 const WHEN: Shape = ['When', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month', 'This quarter', '-', 'Pick…', 'No time']];
 const KEYS: Shape[] = ['Edit', 'Add child', 'Add sibling', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-'];
 assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
-  ['Add link…', 'Copy link', '-', 'Copy as outline', ['Turn into', ['Turn into Kanban']], '-',
+  ['Add link…', 'Copy link', '-', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], '-',
     ['Branch', [LEVELS, 'Unfold all', '-', ['Select', ['All Descendants', '-', 'Select All']]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '-', 'Copy', 'Paste', '-', 'Tags…']]], 'central topic');
 const onA = topicMenu(root, boxes, ['a'], box('a'));
@@ -111,7 +112,7 @@ const onA = topicMenu(root, boxes, ['a'], box('a'));
   assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
 }
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
-assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '-', WHEN, 'Reference', '-',
+assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note']], '-', WHEN, 'Reference', '-',
   ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '-', ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', '-', 'Select All']]]],
   ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], PRIORITY, 'Tags…', '-', 'Move to its own file', 'Make it a door to a file…']]], 'main topic');
 // Key hints: the rows that have a key say it ('Mod' is Ctrl, or Cmd on a Mac); a submenu has none.
@@ -234,8 +235,8 @@ assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do
 
 // The phone's ⋮ menu.
 const t = (id: string) => findTopic(root, id)!;
-assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link'], '⋮ on the central topic');
-assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], '⋮ on a main topic');
+assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', 'Copy as outline', 'Add link…', 'Copy link'], '⋮ on the central topic');
+assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], '⋮ on a main topic');
 assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
 assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link', 'Reset width', 'Make it a door to a file…'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
@@ -250,6 +251,26 @@ const onBoard = moreMenu(root, t('a'), false, asBoard);
 assert.ok(shape(onBoard).includes('Turn into Mind Map'), '⋮ on a board offers Turn into Mind Map');
 assert.deepEqual(item(onBoard, 'Turn into Mind Map'), { do: 'toggle-kanban', id: 'a' });
 assert.ok(!shape(onBoard).includes('Fold'), 'a board has no branches to fold');
+
+// A Gantt (planner-levels.md section 7, G1): a Node, a board and a Gantt can each become the two other forms, on a desktop and a
+// phone; a Node with nothing under it has nothing to list. A row's menu gives its Node a time and has no typing in it.
+{
+  const r = map(), a = findTopic(r, 'a')!, panel = { ...box('a'), panel: true };
+  const into = (m: MenuEntry[]): MenuEntry[] => { const s = m.find((e) => e !== '-' && 'sub' in e && e.title === 'Turn into'); return s && s !== '-' && 'sub' in s ? s.sub : []; };
+  assert.deepEqual(item(into(topicMenu(r, boxes, ['a'], box('a'))), 'Turn into Gantt'), { do: 'toggle-gantt', id: 'a' });
+  assert.ok(!names(into(topicMenu(r, boxes, ['a2'], box('a2')))).includes('Turn into Gantt'), 'a leaf has nothing to list');
+  assert.deepEqual(names(into(topicMenu(r, boxes, ['a'], panel))).slice(0, 2), ['Turn into Mind Map', 'Turn into Gantt'], 'a board');
+  a[GANTT_KEY] = { open: true };
+  for (const m of [into(topicMenu(r, boxes, ['a'], panel)), moreMenu(r, a, false, panel)]) {
+    assert.deepEqual(item(m, 'Turn into Mind Map'), { do: 'toggle-gantt', id: 'a' }, 'a Gantt goes back by its own command');
+    assert.deepEqual(item(m, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'a' });
+    assert.ok(!names(m).includes('Turn into Gantt'));
+  }
+  const row = ganttRowMenu(r, ['a1']);
+  assert.equal(names(row)[0], 'When');
+  for (const no of ['Edit', 'Add subtask', 'Turn into']) assert.ok(!JSON.stringify(row).includes(`"${no}"`), no);
+  assert.deepEqual(contextItems(r, boxes, ['a1'], null, () => false, () => false, (id) => id === 'a1').filter((i) => i.group === 'add'), [], 'the bar offers no typing for a row');
+}
 
 // Show note (NP3): a phone's ⋮ menu and a card's menu offer the note of a Node that holds one, first; not for a Node with no
 // note, not for a note box (its text is in view), and not on a desktop's right-click.

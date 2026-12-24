@@ -131,6 +131,25 @@ void (async () => {
     assert.equal(w.writes.undoKey(), false);
   }
 
+  // The first change of a file from XMind gives its frames ids. That is no part of the change: Undo works though the framed Nodes
+  // changed since. Nor is it that a frame whose Nodes an older Forma deleted says so.
+  for (const formaIds of [undefined, ['zz']]) {
+    const w = await world();
+    const root = raRoot();
+    Object.assign(node(root, 'dry'), { children: { attached: [{ id: 'y1', title: 'Y1' }] }, boundaries: [{ id: 'f', range: '(0,0)', title: 'F', ...(formaIds ? { formaIds } : {}) }] });
+    w.v.map.set('RA.forma', bytes(root));
+    const tab = await w.stores.open('RA.forma');
+    await w.writes.write(w.join(), (sheet) => statusOn(sheet.rootTopic, ['drj'], 'done', DAY), '"Dr J" → Done');
+    await settle(w);
+    tab.edit((doc) => { node(doc.sheets[0].rootTopic, 'dry').title = 'Dr Y 2'; return true; });
+    await tab.idle();
+    w.undos[0]();
+    await settle(w);
+    assert.notEqual(rolledStatus(node(w.ra(), 'drj')), 'done', w.told.join(' | '));
+    assert.equal(node(w.ra(), 'dry').title, 'Dr Y 2');
+    w.stores.release(tab);
+  }
+
   // Undo on the notice after Dr J was changed in RA since: nothing is undone, and it says so.
   {
     const w = await world();

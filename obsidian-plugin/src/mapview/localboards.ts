@@ -568,6 +568,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return changed;
   }
 
+  /** Was board [t] closed by that, so that its Nodes are drawn on the map for now? (It may have become a Gantt since.) */
+  closedNow(t: RawTopic): boolean {
+    return this.hidden.has(t.id) && displayOf(t).open;
+  }
+
   // The file Board, undo and arrow keys can select a child hidden inside a panel.
   // Keep subsequent map commands on what is visible: its card, or else the board that owns it.
   // Detached branches are independent.
@@ -578,7 +583,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       let at = parentOf(root, id);
       while (at?.list === 'attached') {
         const parent = at.parent.id;
-        if (boxes.get(parent)?.panel) return parent;
+        if (boxes.get(parent)?.panel) return this.active.has(parent) ? parent : id; // (a Gantt says itself what it shows)
         at = parentOf(root, parent);
       }
       return id;
@@ -1146,7 +1151,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const id = row?.dataset.row;
       if (!row || !id || id === DIRECT || id === lane || frameOf(row) !== frame) {
         over = null;
-        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
+        out = hit && !hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
         ghost.classList.toggle('fk-ghost-out', out !== null);
         return mark(null);
       }
@@ -1340,13 +1345,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /**
    * Where a card let go over [hit] lands off its board: null for the empty map, a Node's id to go under it, or
-   * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
+   * undefined when it does not leave (its own or another board, a Gantt, a Sprint box, a note box, anything that is not the
    * map's own picture, such as a toolbar icon). Nothing leaves a view box: its Nodes are on the map already.
    */
   private landing(hit: Element, frame = this.dragFrame): string | null | undefined {
     const map = this.elements.get(frame)?.closest('svg');
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
+    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]')) return undefined;
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
     if (!id) return null;
     const t = findTopic(root, id);

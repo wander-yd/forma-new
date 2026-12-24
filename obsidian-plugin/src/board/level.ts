@@ -7,6 +7,7 @@ import { type RawTopic, attached, findTopic } from '../xmind';
 import { contains, floatTopic, moveTopic, parentOf } from '../edit';
 import { type Status, isLane, isLeafDoor, isLeafTask, setDoorStatus, isReference, laneByRule, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
 import { KANBAN_KEY, displayOf } from './display';
+import { setGantt } from '../ganttkey';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt } from './cards';
 import { pinColours } from '../core/colours';
@@ -81,10 +82,13 @@ export const slotBefore = (rest: Card[], before: string | null): number =>
 
 /**
  * A board that comes into a board is a board no more, and its own display choices go: it takes the look of the board
- * it joins (owner's answer 2026-12-15). Only an open board: a closed one keeps what it remembers.
+ * it joins (owner's answer 2026-12-15). Only an open board: a closed one keeps what it remembers. A Gantt closes too, and
+ * those under it: a board draws none.
  */
 function joinBoard(t: RawTopic): void {
   if (displayOf(t).open) delete t[KANBAN_KEY];
+  const close = (x: RawTopic): void => { setGantt(x, { open: false }); attached(x).forEach(close); };
+  close(t);
 }
 
 /**
