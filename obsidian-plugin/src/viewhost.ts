@@ -810,6 +810,9 @@ export class ViewHost implements StoreView {
   }
   redo(): void { this.step(true); }
 
+  /** Is the map being drawn as an undo or redo step left it? */
+  stepping = false;
+
   /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */
   private step(redo: boolean): void {
     this.finishEditing?.(true); // a note made by a double tap is only in history once it is typed in
@@ -826,7 +829,8 @@ export class ViewHost implements StoreView {
       this.selectedIds = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(now, id)));
     }
     else this.selected = r.selected;
-    this.effects.render();
+    this.stepping = true;
+    try { this.effects.render(); } finally { this.stepping = false; }
     this.store.changed(this);
     this.bus.emit('stepped');
     speed.add(redo ? 'redo' : 'undo', performance.now() - started);

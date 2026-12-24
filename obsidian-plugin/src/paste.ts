@@ -16,7 +16,8 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { isFreeFrame, savedArea, sizeOf } from './frame';
+import { isFreeFrame, saveArea, savedArea, sizeOf } from './frame';
+import type { Area } from './treeframes';
 import { type Side, SIDE_KEY, homeSide } from './sides';
 import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
@@ -118,7 +119,7 @@ export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
 
 /**
  * Copy: the selected branches plus relationships that stay inside them. With a free frame among them, what stands on the
- * space by itself is copied from where it is seen ([drawn]: a page may draw a tree away from its stored place, and a board may be shifted on screen).
+ * space by itself is copied from where it is seen, a frame as large as it is seen too ([drawn]: a page may draw a tree away from its stored place, and a board may be shifted on screen).
  */
 export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const top = topLevelSelection(sheet.rootTopic, ids);
@@ -136,7 +137,8 @@ export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic)
     const tops = new Set(detachedOf(sheet.rootTopic));
     top.forEach((t, i) => {
       if (!tops.has(t)) { loose.push(t.id); return; }
-      const at = isFreeFrame(t) ? null : drawn?.(t);
+      const at = drawn?.(t);
+      if (isFreeFrame(t)) { if (at && 'w' in at) saveArea(topics[i], at as Area); return; }
       if (at) topics[i].position = { x: at.x, y: at.y };
       if (attached(t).length > 0) sides.push({ id: t.id, side: homeSide(sheet.rootTopic, t) });
     });
@@ -315,12 +317,12 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
   // The root is never duplicated, and must not hide the topics under it.
   const all = topLevelSelection(root, ids.filter((id) => id !== root.id));
   // With a free frame everything goes down together, past the lowest frame, so the copies are not in the frame they came from.
-  const frames = all.filter(isFreeFrame).map((t) => savedArea(t));
+  const frames = all.filter(isFreeFrame).map((t) => { const at = drawn?.(t); return at && 'w' in at ? (at as Area) : savedArea(t); });
   const down = frames.length > 0 ? Math.ceil(Math.max(...frames.map((a) => a.y + a.h)) - Math.min(...frames.map((a) => a.y))) + PAST_FRAME : DUPLICATE_FLOATING_OFFSET;
   for (const t of all) {
     const at = parentOf(root, t.id);
     if (!at) continue; // the root (or a topic we cannot place) is not duplicated
-    const fresh = materialize(copyTopics(sheet, [t.id]));
+    const fresh = materialize(copyTopics(sheet, [t.id], isFreeFrame(t) ? drawn : undefined));
     if (at.list === 'detached') {
       // A floating topic's copy goes a little below it (Flutter's offset;
       // Xmind puts it just under the original's branch).

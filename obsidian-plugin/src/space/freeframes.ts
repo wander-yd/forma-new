@@ -23,7 +23,7 @@ export interface Laid { boxes: readonly Box[]; reach: ReadonlyMap<string, Area> 
 /** What the free frames ask of the view. */
 export interface FreeFramesSurface {
   /** The open document, its selection and undo steps. */
-  readonly host: Pick<ViewHost, 'doc' | 'change'>;
+  readonly host: Pick<ViewHost, 'doc' | 'change' | 'stepping'>;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The whole map laid out, with what Hide Done, a filter or a look at one branch hides. */
@@ -40,6 +40,8 @@ export interface FreeFramesSurface {
   unpin(id: string): boolean;
 }
 
+/** How many layouts are remembered for undo and redo. */
+const PAST = 60;
 const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set() };
 const tenth = (v: number): number => Math.round(v * 10) / 10;
 const hundredth = (v: number): number => Math.round(v * 100) / 100;
@@ -65,6 +67,9 @@ export class FreeFrames {
   /** What was drawn last, and what was known before that draw. */
   private boxes: readonly Box[] = [];
   private before: { boxes: readonly Box[]; now: FramesNow | null; last: FramesNow | null } | null = null;
+
+  /** The last layouts, for undo and redo. */
+  private past: FramesNow[] = [];
 
   constructor(private readonly view: FreeFramesSurface) {}
 
@@ -107,8 +112,30 @@ export class FreeFrames {
 
   private relay(frames: readonly { id: string; at: Area }[]): void {
     // (Back from a look that hid every frame: what is known is from before it.)
-    this.now = layFrames(frames, this.things, this.now === NONE ? this.last : this.now);
+    const were = this.now === NONE ? this.last : this.now;
+    this.now = layFrames(frames, this.things, (this.view.host.stepping ? this.knownAt(frames) : null) ?? were);
+    if (this.now.at.size === 0) return;
+    if (this.past.length > 0 && this.sameAs(this.past[this.past.length - 1], frames)) this.past.pop();
+    this.past.push(this.now);
+    if (this.past.length > PAST) this.past.shift();
     if (this.root && this.allSeen(this.root)) this.last = this.now;
+  }
+
+  /** Do [frames] and what [then] had in them stand where they stood in it? */
+  private sameAs(then: FramesNow, frames: readonly { id: string; at: Area }[]): boolean {
+    if (then.at.size !== frames.length || !frames.every((f) => { const a = then.at.get(f.id); return !!a && sameArea(a, f.at); })) return false;
+    const now = new Map(this.things.map((t) => [t.id, t.own]));
+    return [...then.things.values()].every((t) => { const own = now.get(t.id); return then.at.has(t.id) || (!!own && unmoved(t.own, own)); });
+  }
+
+  /**
+   * Undo and redo put frames and Nodes back where they were: what was in which frame then, the layout that knew most. (From where
+   * things are alone it could be another one: a frame that was drawn larger than saved holds less than half of what is in it.)
+   */
+  private knownAt(frames: readonly { id: string; at: Area }[]): FramesNow | null {
+    let best: FramesNow | null = null;
+    for (const then of this.past) if (then.things.size >= (best?.things.size ?? 0) && this.sameAs(then, frames)) best = then;
+    return best;
   }
 
   /**
@@ -261,6 +288,7 @@ export class FreeFrames {
     this.last = null;
     this.boxes = [];
     this.before = null;
+    this.past = [];
     this.things = [];
   }
 
@@ -338,11 +366,31 @@ export class FreeFrames {
     }) ?? null;
   }
 
-  /** Puts a new frame [id] round [ids] into the file (inside an edit). */
-  add(root: RawTopic, id: string, ids: readonly string[]): void {
+  /**
+   * [ids] for a new frame round them: one that is in a smaller frame than that would stay in it alone, so that frame goes in
+   * instead of it. (The new one is in a frame that is larger.)
+   */
+  gathered(ids: readonly string[]): string[] {
+    const now = this.now, size = (a: Area): number => a.w * a.h;
+    let out = [...ids];
+    // (Each time round one goes a frame further out.)
+    for (let n = 0; now && n <= now.at.size; n++) {
+      const at = this.round(out), next = [...new Set(out.map((id) => { const home = now.things.get(id)?.home; return home !== undefined && at && size(now.at.get(home)!) < size(at) ? home : id; }))];
+      if (next.length === out.length && next.every((id, i) => id === out[i])) break;
+      out = next;
+    }
+    return out;
+  }
+
+  private round(ids: readonly string[]): Area | null {
     // (No frame yet: the things are not kept.)
     const things = new Map((this.things.length > 0 ? this.things : thingsIn(this.view.drawn())).map((t) => [t.id, t.at]));
-    const at = frameRound(ids.flatMap((x) => this.area(x) ?? things.get(x) ?? []));
+    return frameRound(ids.flatMap((x) => this.area(x) ?? things.get(x) ?? []));
+  }
+
+  /** Puts a new frame [id] round [ids] into the file (inside an edit). */
+  add(root: RawTopic, id: string, ids: readonly string[]): void {
+    const at = this.round(ids);
     if (at) addFrame(root, id, at);
   }
 
@@ -382,10 +430,10 @@ export class FreeFrames {
     return { x: Math.round(Math.max(dx, Math.min(0, -x))), y: Math.round(Math.max(dy, Math.min(0, -y))) };
   }
 
-  /** Where a floating Node is seen now, as a stored position says it (a board may be shifted on screen, a page may draw a tree lower); null for what is not drawn. */
-  seen(): (t: RawTopic) => Pt | null {
+  /** Where a floating Node or a frame (with its size) is seen now, as a stored position says it (a board may be shifted on screen, a page may draw a tree lower); null for what is not drawn. */
+  seen(): (t: RawTopic) => Pt | Area | null {
     const boxes = new Map(this.view.boxes().map((b) => [b.id, b]));
-    return (t) => { const b = boxes.get(t.id); return !b ? null : b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+    return (t) => { const b = boxes.get(t.id); return !b ? this.area(t.id) : b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
   }
 
   /** The frames that none of [ids] is in, for a copy of [ids]: it is to be in no other frame than they are. */

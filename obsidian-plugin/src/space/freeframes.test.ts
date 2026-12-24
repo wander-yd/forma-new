@@ -60,7 +60,7 @@ function make(mobile = false) {
   };
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
-    settled: (edited) => free.settle(edited), unpin: (id) => { pins.drop(id); }, withContents: (ids) => free.withContents(ids),
+    drawnPlaces: () => free.seen(), settled: (edited) => free.settle(edited), unpin: (id) => { pins.drop(id); }, withContents: (ids) => free.withContents(ids),
     placeCopies: (made, ids) => placeClear(host.doc!.sheets[0], [made], () => lay(host.doc!.sheets[0].rootTopic), undefined, { apart: free.others(ids) }),
   });
   const free = new FreeFrames({
@@ -202,6 +202,40 @@ for (const mobile of [false, true]) {
   v.slide(at, { x: at.x + 2, y: at.y + 1 });
   v.host.redo();
   assert.deepEqual([v.saved(f), findTopic(v.root(), 'n2')!.title], [was, 'y']);
+}
+
+// A picture that came in late made its note larger than its frame is saved: a copy is as large as the frame is seen, and undo and
+// redo of a move leave in the frame what was in it.
+{
+  const v = make(), f = v.make('n1');
+  v.font(150);
+  assert.equal(v.inside(f), 'n1');
+  const seen = v.on(f), saved = v.saved(f);
+  v.slide(seen.line, { x: seen.line.x + 40, y: seen.line.y - 40 });
+  v.host.undo();
+  assert.deepEqual([v.inside(f), v.on(f), v.saved(f)], ['n1', seen, saved]);
+  v.host.redo();
+  assert.equal(v.inside(f), 'n1');
+  v.host.undo();
+  // (A pull is taken back as before: what it took in is out.)
+  v.slide(v.corner(f, 'se'), { x: v.box('n2').r + 30, y: v.box('n2').b + 30 });
+  assert.equal(v.inside(f), 'n1 n2');
+  v.host.undo();
+  assert.equal(v.inside(f), 'n1');
+  v.host.selected = f;
+  v.host.duplicateSelected();
+  const copy = v.host.selected!;
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f]), v.host.drawnPlaces()), framed = savedArea(clip.topics.find(isFreeFrame)!);
+  assert.deepEqual([framed.w, framed.h], [seen.r - seen.x, seen.b - seen.y], 'copied and cut as large too');
+  assert.ok(copy !== f && v.inside(copy).split(' ').length === 1 && v.inside(copy) !== '' && v.inside(f) === 'n1', JSON.stringify([v.inside(copy), v.inside(f)]));
+}
+
+// Round a note that is in a frame and something outside it: the frame it is in goes along, so all that was selected is in the new one. Asked again, it is that one.
+{
+  const v = make(), f = v.make('n1', 'n2', 'far'), g = v.make('n1', 't');
+  assert.ok(g !== f && ['n1', 't', f].every((x) => v.inside(g).split(' ').includes(x)), v.inside(g));
+  assert.equal(v.make('n1', 't'), g);
+  assert.equal(v.inside(f), 'far n1 n2');
 }
 
 // Its corners: covering a thing takes it in, letting it go leaves it where it is. The least size holds; one undo step.

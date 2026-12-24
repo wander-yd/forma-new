@@ -241,11 +241,12 @@ export class Boundaries {
     const under = new Set(detachedOf(root).filter((t) => tops.includes(t.id)).flatMap((t) => [...walk(t)].map((x) => x.id)));
     const nodes = host.selectedIds.filter((id) => drawn.has(id) && !under.has(id));
     const bound = nodes.length > 0 && canBound(root, nodes);
-    let key = free.roundOf(tops);
+    const all = free.gathered(tops);
+    let key = free.roundOf(tops) ?? free.roundOf(all);
     host.multiMode = false;
     host.change(() => {
       const had = boundariesOf(root).length, made = key === null;
-      if (key === null) free.add(root, key = randomId(26), tops);
+      if (key === null) free.add(root, key = randomId(26), all);
       if (bound) addBoundaries(root, nodes, () => randomId(26), (id) => !drawn.has(id));
       return made || boundariesOf(root).length > had ? key : null;
     });
