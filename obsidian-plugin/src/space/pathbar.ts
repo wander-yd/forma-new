@@ -50,7 +50,7 @@ export function pathSteps(root: RawTopic, focusId: string | null, label: (title:
 }
 
 /** What a floating top-level object is called when it has no words. */
-const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', daywheel: 'Daywheel', picture: 'Picture' };
+const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', view: 'View', daywheel: 'Daywheel', picture: 'Picture' };
 
 /**
  * What the › after [step] lists, and the level row under the last step: after ⌂ the whole file's top things (a map: the

@@ -9,6 +9,7 @@ import { tagsOf } from '../tags';
 import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
 import { isPage } from '../page';
+import { isViewFrame } from '../viewkey';
 
 /** One note box or node the search can take you to. */
 export interface SearchEntry {
@@ -50,6 +51,7 @@ export function entriesIn(root: RawTopic): SearchEntry[] {
 export function entriesAt(root: RawTopic): EntryAt[] {
   const out: EntryAt[] = [];
   const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean, depth: number): void => {
+    if (floating && isViewFrame(t)) return; // it shows Nodes that are listed where they are
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
     let text = note ? plainNote(noteText(t)) : plainNote(noteOf(t));

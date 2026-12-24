@@ -83,6 +83,11 @@ export interface SpaceObject<Drop extends object = object> {
    */
   drawsInside?(id: string): boolean;
   /**
+   * Is Node [id], which the map draws too, selected inside this object (a card of a box beside its branch)? Its own box on
+   * the map then has a pale edge: the selected one is the card.
+   */
+  pickedInside?(id: string): boolean;
+  /**
    * Does a main-button press at [target] belong to the object's own controls (a card, a button, its corner)? The map then
    * leaves the press alone. [ctrl]: the Ctrl key is down.
    */
@@ -93,6 +98,11 @@ export interface SpaceObject<Drop extends object = object> {
    * the tap, and still pans when the finger moves.
    */
   tapAt?(target: EventTarget | null): (() => void) | null;
+  /**
+   * A finger pressed on a part of the object that is moved sideways (the time axis of a Gantt): what a move of [dx] map
+   * px does, or null. Asked at the press. A finger that sets off sideways then moves that part, any other pans the map.
+   */
+  swipeAt?(target: EventTarget | null): ((dx: number) => void) | null;
   /** Is Node [id] drawn as this kind, so that it moves only with others of its kind and never goes into a branch? */
   alone?(id: string): boolean;
   /**
@@ -129,6 +139,8 @@ export interface SpaceObject<Drop extends object = object> {
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */
   reveal?(root: RawTopic, id: string): boolean;
+  /** Did that close object [t] for now: the file says it is one of this kind, its Nodes are drawn on the map? */
+  closedNow?(t: RawTopic): boolean;
   /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
   edit?(id: string): boolean;
   /** Add subtask: opens an empty editor for a new child of Node [id] when this kind draws it inside (a card). False when it does not. */

@@ -15,7 +15,8 @@ import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnInto
 import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
-import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
+import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard } from '../board/display';
+import { multiSelectItem } from '../menuitems';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, setStatusFollowingTasks, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
@@ -32,7 +33,8 @@ import { type Pictures, type PicturesOf, shownKey } from '../attach/shown';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
 import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
-import { type Frames, DrawnCards, isInPlace, openFrames } from '../board/frame';
+import { type Frames, DrawnCards, frameDisplay, isInPlace, openFrames, setFrameDisplay } from '../board/frame';
+import { ViewBoxes, type ViewBoxEffects } from '../board/viewboxes';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
 import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
 import type { SpaceObject } from '../space/objects/object';
@@ -48,7 +50,7 @@ import { fileLabel } from '../door';
 
 export type { LaneStyle };
 
-export interface LocalBoardEffects extends CardEditorEffects {
+export interface LocalBoardEffects extends CardEditorEffects, Omit<ViewBoxEffects, 'container'> {
   /** The Sprints of the master map while this file is behind one of its doors (sprint/outside.ts): their pins show on the cards. */
   outsideSprints?(): readonly Sprint[] | null;
   /** The Nodes, notes and panels as drawn now. */
@@ -61,16 +63,16 @@ export interface LocalBoardEffects extends CardEditorEffects {
   keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
   /** The screen shift that held board [id]'s corner (pin) goes: its corner is in the file now. */
   unpin(id: string): void;
-  /** The board's own menu (its Node's right-click menu) at [x], [y]: the board's ⋯ button. */
-  boardMenu(id: string, x: number, y: number): void;
+  /** The board's own menu (its Node's right-click menu, or [own]) at [x], [y]: the board's ⋯ button. */
+  boardMenu(id: string, x: number, y: number, own: MenuEntry[] | null): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
   /** The vault's pictures: a card behind a door shows those of its own file. */
   pictures: PicturesOf;
   /** A desktop draws a board as columns; a phone (or tablet) as one list with a tick on each card (Kanban on a phone). */
   desktop: boolean;
-  /** A phone tapped the text of card [id] in board [frame]: it is selected and its menu opens under it. */
-  openCard(id: string, frame: string): void;
+  /** A phone tapped the text of card [id] in board [frame]: it is selected and its menu opens under it. [view]: that board is a box beside its branch. */
+  openCard(id: string, frame: string, view: boolean): void;
   /** A board's top-left corner on the map now, and a call that keeps it there after the board changed size. */
   corner(id: string): { x: number; y: number } | null;
   pin(id: string, x: number, y: number): void;
@@ -87,8 +89,8 @@ export interface LocalBoardEffects extends CardEditorEffects {
    * true; with [drop] the card is pinned there now (one undo step). The Sprint boxes live in their own module.
    */
   sprint(id: string, x: number, y: number, drop: boolean): boolean;
-  /** The menu of the cards [ids] (mapview/menus.ts cardMenu, with the Sprints this file can add them to). */
-  cardMenu(ids: string[]): MenuEntry[];
+  /** The menu of the cards [ids] (mapview/menus.ts cardMenu, with the Sprints this file can add them to). [view]: the box beside the map they are in. */
+  cardMenu(ids: string[], view?: string): MenuEntry[];
   /** This file's box sizes kept on the device and the device's look (G2); null when none are in use. */
   kept(): KeptLook | null;
   /** A kept size was wrong: lay the map out again soon (not during this draw). */
@@ -193,8 +195,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // call, so undo, redo and a reopened file agree. [hidden] holds boards that navigation closed for now (reveal); the file
   // is not touched.
   private active = new Map<string, string>();
-  /** The Node a view box shows, null for any other Node. No Node is a view box yet: Add view (V3) reads its field here. */
-  viewOf: (t: RawTopic) => string | null = () => null;
+  /** The boxes beside a branch (Add view): what is theirs alone. */
+  private readonly views: ViewBoxes;
   // The board the last press was in (null: on the map itself). A card drawn in several boards is dealt with in that one.
   private pressedIn: string | null = null;
   private readonly hidden = new Set<string>();
@@ -254,6 +256,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private stopLaneDrag: (() => void) | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: LocalBoardEffects) {
+    this.views = new ViewBoxes(host, fx);
     this.kept = new KeptPanels('board', () => fx.kept(), () => fx.container, () => fx.keptWrong(), (el, size) => readGhost(el, size, BOARD_GHOST));
     // Seen before anything handles the press, whatever button or finger. A press beside the drawing (a bar, an open card
     // editor) changes nothing: it acts on what is selected.
@@ -302,6 +305,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.stopHold?.();
     this.stopLaneDrag?.();
     this.active.clear();
+    this.views.reset();
     this.pressedIn = null;
     this.built.clear();
     this.kept.clear();
@@ -378,15 +382,26 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return this.shown.has(id);
   }
 
-  /** A draw begins (I4): each card drawn shows whether it is selected now, whether the boards were laid out again or not. */
+  /**
+   * A draw begins (I4): each card drawn shows whether it is selected now, whether the boards were laid out again or not. A
+   * Node drawn in more than one place is selected where it was picked; its other cards have a pale edge ('other').
+   */
   drawing(selected: readonly string[]): void {
-    const on = new Set(selected);
-    for (const cards of this.marked.values()) {
+    const views = [...this.active.keys()].some(frame => !isInPlace(this.active, frame));
+    const onMap = views && selected.length > 0 ? new Set(this.fx.drawn().map(b => b.id)) : undefined;
+    // Each selected Node with the board it was picked in (null: on the map itself).
+    const on = new Map(selected.map(id => [id, onMap && this.asCard(id, onMap) ? this.frameFor(id) : null]));
+    for (const [frame, cards] of this.marked) {
       for (const [el, card] of cards) {
-        const value = String(on.has(card));
+        const value = !on.has(card) ? 'false' : !onMap || on.get(card) === frame ? 'true' : 'other';
         if (el.dataset.selected !== value) el.dataset.selected = value;
       }
     }
+  }
+
+  /** Is Node [id], which the map draws too, selected in a box beside the map? Its own box on the map then has a pale edge. */
+  pickedInside(id: string): boolean {
+    return this.pressedIn !== null && this.shown.inFrame(id, this.pressedIn) && !isInPlace(this.active, this.pressedIn);
   }
 
   /** Arrow keys walk the map: a step into a board stops at the board itself. A Node the map draws too is itself. */
@@ -408,9 +423,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * Is [id] a card for the keys and the editor? A card in a view box may be a Node of the map too: it is a card when it was
    * pressed in the box, or when the map does not draw it (its branch is folded).
    */
-  private asCard(id: string): boolean {
+  private asCard(id: string, onMap?: ReadonlySet<string>): boolean {
     if (!this.shown.has(id)) return false;
-    return this.shown.inPlace(id, this.active) !== null || (this.pressedIn !== null && this.shown.inFrame(id, this.pressedIn)) || !this.onMap(id);
+    return this.shown.inPlace(id, this.active) !== null || (this.pressedIn !== null && this.shown.inFrame(id, this.pressedIn)) || !(onMap ? onMap.has(id) : this.onMap(id));
   }
 
   /** Board [frame] as the file has it now; null when it is not open, or gone. */
@@ -419,7 +434,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const source = this.active.get(frame);
     const at = root && source !== undefined ? findTopic(root, frame) : null;
     const t = root && source !== undefined ? findTopic(root, source) : null;
-    return root && at && t ? { root, source: t, display: displayOf(at) } : null;
+    return root && at && t ? { root, source: t, display: frameDisplay(at) } : null;
+  }
+
+  /** Is board [frame] beside its branch, so that a Node dragged on the map may be one of its own? */
+  private within(frame: string): boolean {
+    return this.active.has(frame) && !isInPlace(this.active, frame);
   }
 
   /** The Node that board [frame] shows. */
@@ -429,15 +449,23 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /**
    * A desktop right-click on a card or a lane title of a board (N7): it becomes the selection, unless it is in it already,
-   * and the card's or lane's menu acts on the selection. A Sprint box is not a board (it has its own menu).
+   * and the card's or lane's menu acts on the selection. A Sprint box is not a board (it has its own menu). A box beside a
+   * branch has a menu of its own, for that box alone.
    */
   menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!b?.panel || !root || isViewBox(findTopic(root, b.id))) return null;
+    if (!b?.panel || !root) return null;
+    const view = this.views.has(b.id) ? b.id : undefined;
+    if (view === undefined && isViewBox(findTopic(root, b.id))) return null;
     const card = this.cardAt(x, y);
     const lane = card ? null : this.laneAt(x, y);
     const at = card ?? lane;
-    if (!at) return null;
+    if (!at) {
+      if (view === undefined) return null;
+      this.host.finishEditing?.(true);
+      this.host.selected = view;
+      return this.views.menu(root, view);
+    }
     this.pressedIn = b.id;
     this.host.finishEditing?.(true);
     if (!this.host.selectedIds.includes(at)) this.host.selected = at;
@@ -447,17 +475,38 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       this.host.selected = at;
       return [{ title: `Open in ${fileLabel(home)}`, icon: 'map', cmd: { do: 'board-open', id: at } }];
     }
-    return card ? this.fx.cardMenu(this.host.selectedIds) : laneMenu(root, this.host.selectedIds);
+    return card ? this.fx.cardMenu(this.host.selectedIds, view) : laneMenu(root, this.host.selectedIds, view);
   }
+
+  /** The phone's ⋮ on a box beside a branch: the box's own menu. While several are picked, only the way out: Remove view would delete them all. */
+  moreMenu(id: string, multi: boolean): MenuEntry[] | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root || !this.views.has(id)) return null;
+    return multi ? [multiSelectItem(true)] : this.views.menu(root, id);
+  }
+
+  /** The ⋯ of board [id]: a box beside a branch has its own menu, which is about that box alone. */
+  private openMenu(id: string, x: number, y: number): void {
+    const own = this.moreMenu(id, false);
+    if (own) this.host.selected = id;
+    this.fx.boardMenu(id, x, y, own);
+  }
+
+  /** A box beside a branch is another look, not a Node: it is not cut, copied or duplicated, and nothing goes under it. */
+  staysOut(id: string): boolean { return this.views.has(id); }
+
+  /** It moves on its own: never into a branch, and lifted only with other boxes. */
+  alone(id: string): boolean { return this.views.has(id); }
 
   /** The card or lane title under the mouse (the quick keys act on it). */
   nodeAt(x: number, y: number): string | null {
     return this.cardAt(x, y) ?? this.laneAt(x, y);
   }
 
-  /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), and Split by line. */
+  /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), Split by line, and Add view. */
   run(c: Command): boolean {
-    if (c.do === 'toggle-kanban') this.act(c.id, true);
+    if (c.do === 'toggle-kanban') { if (!this.views.has(c.id)) this.act(c.id, true); }
+    else if (c.do === 'add-view') this.views.add(c.id, c.as);
     else if (c.do === 'split-lines') this.splitLines(c.id, c.on);
     else if (c.do === 'board-open' && this.openBehind(c.id)) return true;
     else return false;
@@ -568,6 +617,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return changed;
   }
 
+  /** Was board [t] closed by that, so that its Nodes are drawn on the map for now? (It may have become a Gantt since.) */
+  closedNow(t: RawTopic): boolean {
+    return this.hidden.has(t.id) && displayOf(t).open;
+  }
+
   // The file Board, undo and arrow keys can select a child hidden inside a panel.
   // Keep subsequent map commands on what is visible: its card, or else the board that owns it.
   // Detached branches are independent.
@@ -578,7 +632,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       let at = parentOf(root, id);
       while (at?.list === 'attached') {
         const parent = at.parent.id;
-        if (boxes.get(parent)?.panel) return parent;
+        if (boxes.get(parent)?.panel) return this.active.has(parent) ? parent : id; // (a Gantt says itself what it shows)
         at = parentOf(root, parent);
       }
       return id;
@@ -616,7 +670,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, frame) : null;
-      return t && setDisplay(t, change) ? frame : null;
+      return t && setFrameDisplay(t, change) ? frame : null;
     }, false, true);
     // A board that got taller or shorter keeps its corner, like a note box.
     if (was) this.fx.pin(frame, was.x, was.y);
@@ -650,8 +704,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // The file says which Nodes are boards. A Node that became Reference material (or sits under one) is no board,
     // though the file keeps the choice: unmarking it brings the board back.
     const root = this.host.doc?.sheets[0].rootTopic;
-    const open = root ? openFrames(root, this.hidden, this.viewOf) : new Map<string, string>();
+    const open = root ? openFrames(root, this.hidden) : new Map<string, string>();
     this.active = open;
+    this.views.read(root);
     this.pins = null;
     this.times = null;
     // The joined read (a copy of the whole map) only when an open board holds a door.
@@ -660,7 +715,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const frames = new Set(open.keys());
     this.built.keepOnly(frames);
     this.kept.keepOnly(frames);
-    if (!this.active.size || !root) {
+    if ((!this.active.size && !this.views.anyLost) || !root) {
       this.right = null;
       return;
     }
@@ -672,15 +727,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return {
       right: this.right,
       measure: t => {
+        if (this.views.isLost(t.id)) return this.measureLost(t.id);
         if (!this.active.has(t.id)) return;
         const parts = this.partsOf(root, t);
         if (!parts) return;
         this.laidOut.add(t.id);
         // Laid out with the size this device kept (built when drawn), or used again or built now (its cards are known).
         const size = ready?.kept.get(t.id) ?? this.measureOne(parts, ready?.keys.get(t.id));
-        return { ...size };
+        // A box's place in the file is its top-left corner: it grows down and right.
+        return this.views.has(t.id) ? { ...size, anchor: { w: 0, h: 0 } } : { ...size };
       },
     };
+  }
+
+  /** A box beside a branch that has no board to show: what it says. */
+  private measureLost(id: string): ReturnType<BranchPanels['measure']> {
+    this.laidOut.add(id);
+    this.elements.set(id, this.views.lostElement(id)!);
+    return { ...this.views.lostSize, anchor: { w: 0, h: 0 } };
   }
 
   /** The board drawn for Node [frame]: it and the Node it shows. */
@@ -761,7 +825,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Does the press at [target] belong to a board (a card, a button)? Not with Ctrl down: that press is the map's. */
   ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
-    if (!(target instanceof Element) || !target.closest('[data-local-board]')) return false;
+    if (!(target instanceof Element)) return false;
+    // A box with no board to show: only its button is its own.
+    if (target.closest('.fk-lost')) return !!target.closest('button');
+    if (!target.closest('[data-local-board]')) return false;
     // A phone's list scrolls and pans with the map: only its buttons (the ticks, the folds) are its own.
     if (!this.fx.desktop) return !!target.closest('button');
     // The title bar moves the board like any Node: the map takes a press on it, except on its buttons.
@@ -783,7 +850,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A card behind a door opens its own file at it (as in the Sprint box).
     if (id && this.shown.has(id) && homeBehind(this.join, id)) return () => { this.openBehind(id); };
     const frame = frameOf(row);
-    return row && id && frame !== undefined && this.shown.has(id) ? () => this.fx.openCard(id, frame) : null;
+    return row && id && frame !== undefined && this.shown.has(id) ? () => this.fx.openCard(id, frame, this.views.has(frame)) : null;
   }
 
   /** The boards the last layout measured are the ones drawn (built already, or built when drawn). */
@@ -833,7 +900,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const drawn = boardScope(this.join, source);
     const through = drawn === source ? null : this.fx.doors?.()?.generation ?? 0;
     // (A board in place has its Display choices in [source]; a view box has its own.)
-    const json = JSON.stringify([desktop, source, state, sheet ? sprintsOf(sheet) : null, through, ...(frame === source ? [] : [displayOf(frame)])]);
+    const json = JSON.stringify([desktop, source, state, sheet ? sprintsOf(sheet) : null, through, ...(frame === source ? [] : [frameDisplay(frame)])]);
     // A file that comes, goes or loads later changes what its card shows: the board is built again then.
     const pictures: string[] = [];
     // The time labels as drawn: their words change with the day's year, and red with the time of a Node above the board.
@@ -863,7 +930,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private build({ frame, source: real }: Parts, cards: [HTMLElement, string][]): HTMLElement {
     // A door on the board lists the tasks of its file: drawn from the joined read (LV4e part 2).
     const source = boardScope(this.join, real);
-    const id = frame.id, display = displayOf(frame);
+    const id = frame.id, display = frameDisplay(frame);
     if (source === real) this.throughBoards.delete(id);
     else this.throughBoards.add(id);
     const selected = new Set(this.host.selectedIds);
@@ -873,7 +940,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = buildBoard(this.fx.container.ownerDocument, id, source, this.preferences.get(id)!, display, {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
-      more: (x, y) => this.fx.boardMenu(id, x, y),
+      more: (x, y) => this.openMenu(id, x, y),
+      home: () => this.host.send({ do: 'board-open', id: source.id }),
       add: (row, status) => this.add({ frame: id, row, status }),
       auto: nodeId => this.auto(nodeId, id),
       tick: nodeId => this.tick(nodeId, id),
@@ -902,6 +970,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         cards.push([el, t.id]);
       },
       redraw: () => this.fx.redraw(),
+      home: () => this.host.send({ do: 'board-open', id: source.id }),
       pictures: t => this.picturesFor(t),
       time: nodeId => this.timeOf(nodeId),
     });
@@ -1072,10 +1141,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const cards = this.host.selectedIds.filter(x => this.shown.has(x));
     if (e.shiftKey) this.host.selectedIds = toggle(cards, id, true);
     else this.host.selected = id;
-    const ids = new Set(this.host.selectedIds);
-    this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach(el => {
-      el.dataset.selected = String(ids.has(idOf(el)!));
-    });
+    this.drawing(this.host.selectedIds);
     this.fx.container.focus({ preventScroll: true });
     // A card is carried, and so is a subtask (out of its card, B1). Shift only selects.
     const card = target.closest<HTMLElement>(CARD)!;
@@ -1146,7 +1212,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const id = row?.dataset.row;
       if (!row || !id || id === DIRECT || id === lane || frameOf(row) !== frame) {
         over = null;
-        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
+        out = hit && !hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
         ghost.classList.toggle('fk-ghost-out', out !== null);
         return mark(null);
       }
@@ -1340,13 +1406,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /**
    * Where a card let go over [hit] lands off its board: null for the empty map, a Node's id to go under it, or
-   * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
+   * undefined when it does not leave (its own or another board, a Gantt, a Sprint box, a note box, anything that is not the
    * map's own picture, such as a toolbar icon). Nothing leaves a view box: its Nodes are on the map already.
    */
   private landing(hit: Element, frame = this.dragFrame): string | null | undefined {
     const map = this.elements.get(frame)?.closest('svg');
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
+    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]')) return undefined;
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
     if (!id) return null;
     const t = findTopic(root, id);
@@ -1448,7 +1514,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A Note Box comes in too, as the one card its text makes. The answer is kept for the rest of this drag: judging
     // a note means converting a copy of the file.
     const key = ids.join(',') + '|' + frame + '|' + row;
-    const fits = this.dropFits.get(key) ?? canDropIntoBoard(root, source, display.grouping, ids, row, display.subtasks, true);
+    const fits = this.dropFits.get(key) ?? canDropIntoBoard(root, source, display.grouping, ids, row, display.subtasks, true, this.within(frame));
     this.dropFits.set(key, fits);
     if (!fits) return null;
     const before = markCell(cell, y, MARKS);
@@ -1480,7 +1546,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (this.joinedDoor(id) || behindDoor(this.join, id)) return null;
       // Asked on every move: the answer is kept for the rest of this drag.
       const key = ids.join(',') + '|' + frame + '|onto|' + id;
-      const fits = this.dropFits.get(key) ?? canDropOnCard(root, source, display.grouping, ids, id, true);
+      const fits = this.dropFits.get(key) ?? canDropOnCard(root, source, display.grouping, ids, id, true, this.within(frame));
       this.dropFits.set(key, fits);
       if (fits) return card;
     }
@@ -1643,7 +1709,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // Let go on a lit card: its subtasks (K1). Resting on a card that never lit, over no cell: nothing.
     const onto = to.onto;
     if (onto) {
-      this.intoCard(to.frame, onto, () => dropNodesOnCard(this.host.doc!.sheets[0], source, display.grouping, ids, onto), true);
+      this.intoCard(to.frame, onto, () => dropNodesOnCard(this.host.doc!.sheets[0], source, display.grouping, ids, onto, this.within(to.frame)), true);
       return;
     }
     if (to.wait) return;
@@ -1652,7 +1718,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // The dropped Nodes stay selected, as after a map drop (the map drag selected them).
     this.host.change(() => {
       const next = to.lane ? dropAsLanes(root, source, display.grouping, ids, to.before)
-        : dropNodesIntoBoard(this.host.doc!.sheets[0], source, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
+        : dropNodesIntoBoard(this.host.doc!.sheets[0], source, display.grouping, ids, to.row, to.status, to.before, display.subtasks, this.within(to.frame));
       moved = next !== null;
       return next;
     }, false, true);

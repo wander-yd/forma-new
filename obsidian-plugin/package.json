@@ -1,6 +1,6 @@
 {
   "name": "forma",
-  "version": "0.5.26",
+  "version": "0.5.28",
   "private": true,
   "description": "Mind map, canvas and Daywheel day planner.",
   "scripts": {

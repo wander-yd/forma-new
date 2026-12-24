@@ -21,6 +21,7 @@ import { isCentre } from './centre';
 import { isNoteBox } from './note/model';
 import { floatingInOrder } from './floating';
 import { keptOf } from './note/keep';
+import { isViewFrame } from './viewkey';
 
 /** A file a door leads to, as read: its vault path (where it is now) and its sheet (the first). */
 export interface DoorFile { path: string; sheet: RawSheet }
@@ -72,12 +73,13 @@ export interface Joined {
 /**
  * The first level of a file whose central Node is [root]: its branches, then what floats on it in the order the map shows
  * it (top to bottom). On a page, what stands on it, a central Node kept there giving its branches in its place (and
- * branches an old Forma put on the page's title first, as the Sprint walk reads them).
+ * branches an old Forma put on the page's title first, as the Sprint walk reads them). Not a view box: it only shows
+ * Nodes that are here already.
  */
 // The page's central Node itself is left out, as the Sprint walk leaves it out (sprint/cards.ts visits): it stands for the
 // file, as the door does.
 export function firstLevel(root: RawTopic): RawTopic[] {
-  const floating = floatingInOrder(root);
+  const floating = floatingInOrder(root).filter((f) => !isViewFrame(f));
   return [...attached(root), ...(isPage(root) ? floating.flatMap((f) => (isCentre(f) ? attached(f) : [f])) : floating)];
 }
 

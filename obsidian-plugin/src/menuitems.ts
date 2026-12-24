@@ -4,6 +4,7 @@
 // editor's bars have their own table, note/pm/format.ts.
 
 import type { Command, MenuEntry, MenuItem } from './viewhost';
+import { type ViewLook, LOOK_WORDS } from './board/branchview';
 
 const item = (title: string, icon: string, cmd: Command): MenuItem => ({ title, icon, cmd });
 
@@ -50,6 +51,17 @@ export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', '
 
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });
+export const ganttItem = (id: string): MenuItem => item('Turn into Gantt', 'gantt-chart', { do: 'toggle-gantt', id });
+/** The same words as for a board, for a Node shown as a Gantt. */
+export const ganttToMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-gantt', id });
+
+/** Another look at the branch of Node [id], beside it (docs/design/add-view.md); each look is one item of the list. */
+export const ADD_VIEW_HEAD = { title: 'Add view', icon: 'panel-right-open' };
+export const addViewItem = (id: string, as: ViewLook): MenuItem => item(LOOK_WORDS[as].menu, 'kanban', { do: 'add-view', id, as });
+/** The box of a view goes; the Nodes it shows stay. */
+export const REMOVE_VIEW = item('Remove view', 'x', { do: 'delete' });
+/** A card drawn in a box beside the map, or the branch a box shows: goes to the Node itself. */
+export const openInMapItem = (id: string): MenuItem => item('Open in map', 'map', { do: 'board-open', id });
 
 /** The phone's way into and out of selecting several. */
 export const multiSelectItem = (on: boolean): MenuItem => item(on ? 'Done selecting' : 'Multi-select', on ? 'check' : 'list-checks', { do: 'multi-select' });

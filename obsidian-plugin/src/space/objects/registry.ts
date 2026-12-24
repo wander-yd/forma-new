@@ -70,6 +70,11 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.drawsInside?.(id) ?? false);
   }
 
+  /** Is Node [id] selected inside a kind (a card of a box beside its branch), not on the map? */
+  pickedInside(id: string): boolean {
+    return this.kinds.some((k) => k.pickedInside?.(id) ?? false);
+  }
+
   /** Does a kind draw box [b] (a note box, a picture...)? */
   draws(b: Box): boolean {
     return this.kinds.some((x) => x.draws(b));
@@ -115,6 +120,15 @@ export class SpaceObjects {
     for (const k of this.kinds) {
       const act = k.tapAt?.(target);
       if (act) return act;
+    }
+    return null;
+  }
+
+  /** What a finger moving sideways from [target] moves in an object, asked at the press: the first answer, or null (the map pans). */
+  swipeAt(target: EventTarget | null): ((dx: number) => void) | null {
+    for (const k of this.kinds) {
+      const move = k.swipeAt?.(target);
+      if (move) return move;
     }
     return null;
   }
@@ -178,6 +192,11 @@ export class SpaceObjects {
   /** Explicit navigation to [id]: every kind opens what hides it. True when any did. */
   reveal(root: RawTopic, id: string): boolean {
     return this.kinds.map((k) => k.reveal?.(root, id) ?? false).some(Boolean);
+  }
+
+  /** Is object [t] closed for now by that? */
+  closedNow(t: RawTopic): boolean {
+    return this.kinds.some((k) => k.closedNow?.(t) ?? false);
   }
 
   /** Opens the editor over [id] if a kind draws it inside. */

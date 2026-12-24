@@ -4,7 +4,9 @@ import { RawTopic, TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind'
 import { canShowNumbers, isNoteAt, noteActions, showsNumbers } from './note';
 import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
-import { displayOf } from './board/display';
+import { displayOf, isInPlaceView } from './board/display';
+import type { Grouping } from './board/projection';
+import { viewDisplay, viewSource } from './board/branchview';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
 import { addTag } from './tags';
@@ -17,7 +19,7 @@ import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
 import { readMarkdown } from './note/markdown';
-import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem } from './menuitems';
+import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem, openInMapItem } from './menuitems';
 import { type WhenChoice, sameWhen, whenChoices, whenOf } from './when';
 import { takesWhen } from './whenmarks';
 import { dayOf } from './core/days';
@@ -108,33 +110,42 @@ export function referenceItem(root: RawTopic, ids: string[]): MenuEntry | null {
   return { title: 'Reference', icon: 'bookmark', checked: on, cmd: { do: 'reference', on: !on } };
 }
 
-/** Can [t] show as a lane or a card? It sits directly under a board that has lanes on, and is no Reference. */
-export function canSetLane(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  if (!t || isReference(t)) return false;
+/**
+ * How the board directly above [t] groups its rows, or null when there is none. [view]: the box beside the map that [t]
+ * was picked in (board/branchview.ts): its board shows the branch and has lanes of its own choice.
+ */
+function groupingOver(root: RawTopic, t: RawTopic, view?: string): Grouping | null {
   const at = parentOf(root, t.id);
-  if (at?.list !== 'attached') return false;
+  if (at?.list !== 'attached' || !canBeBoard(root, at.parent)) return null;
+  const box = view === undefined ? null : findTopic(root, view);
+  if (box && viewSource(box) !== null) return viewSource(box) === at.parent.id ? viewDisplay(box).grouping : null;
   const board = displayOf(at.parent);
-  return board.open && board.grouping !== 'none' && !underReference(root, t.id) && canBeBoard(root, at.parent);
+  return board.open ? board.grouping : null;
+}
+
+/** Can [t] show as a lane or a card? It sits directly under a board ([view]: the one of that box) that has lanes on, and is no Reference. */
+export function canSetLane(root: RawTopic, t: RawTopic | null, view?: string): t is RawTopic {
+  if (!t || isReference(t) || underReference(root, t.id)) return false;
+  return (groupingOver(root, t, view) ?? 'none') !== 'none';
 }
 
 /** Does the board [t] sits under make every Node a lane (Lanes All)? */
-export function laneRuleAll(root: RawTopic, t: RawTopic): boolean {
-  const at = parentOf(root, t.id);
-  return !!at && at.list === 'attached' && displayOf(at.parent).grouping === 'all';
+export function laneRuleAll(root: RawTopic, t: RawTopic, view?: string): boolean {
+  return groupingOver(root, t, view) === 'all';
 }
 
 /** Make lane / Show as card, for one Node directly under a board with lanes. Display only: the map is not touched. */
-export function laneItem(root: RawTopic, ids: string[]): MenuEntry | null {
+export function laneItem(root: RawTopic, ids: string[], view?: string): MenuEntry | null {
   if (ids.length !== 1) return null;
   const t = findTopic(root, ids[0]);
-  if (!canSetLane(root, t)) return null;
-  const lane = isLane(t, laneRuleAll(root, t));
-  return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane } };
+  if (!canSetLane(root, t, view)) return null;
+  const lane = isLane(t, laneRuleAll(root, t, view));
+  return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane, ...(view === undefined ? {} : { view }) } };
 }
 
-/** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. */
-export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
-  return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids)].filter((x): x is MenuEntry => !!x);
+/** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. In a box beside the map ([view]) also Open in map. */
+export function laneMenu(root: RawTopic, ids: string[], view?: string): MenuEntry[] {
+  return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids, view), view !== undefined && ids.length === 1 && openInMapItem(ids[0])].filter((x): x is MenuEntry => !!x);
 }
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
@@ -150,19 +161,25 @@ const tableTitle = (t: RawTopic): boolean => {
 
 /**
  * Add link… for Node [t] (drawn as [box] when known): a Node or the central Node whose title is words. Not a note box (it
- * has Ctrl+K and 🔗 while typed in), a board that is open, a Sprint box, a picture Node, or a title that is a table.
+ * has Ctrl+K and 🔗 while typed in), a board or a Gantt that is open, a Sprint box, a picture Node, or a title that is a table.
  */
 export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: boolean }): t is RawTopic {
-  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isViewBox(t) && !hasFileKey(t) && !isInPlaceView(root, t) && childPicture(t) === null && !tableTitle(t);
 }
 
 /**
  * Can [t] take tags? Any Node, card or note box (the central Node too). Not a page's title (docs/design/page-space.md), a Sprint box, a free picture or file, or what has
- * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
+ * no place to draw the chips: a board or a Gantt that is open, a picture Node and a Node whose title is a table. A tag a person
  * cannot see could not be found again to take away.
  */
 export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !(t.id === root.id && isPage(root)) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !(t.id === root.id && isPage(root)) && !isViewBox(t) && !hasFileKey(t) && !(isInPlaceView(root, t) && (displayOf(t).open || !coveredByView(root, t))) && childPicture(t) === null && !tableTitle(t);
+}
+
+/** Is [t] a card or a row of a board or a Gantt above it? What it was turned into itself is then not drawn. */
+function coveredByView(root: RawTopic, t: RawTopic): boolean {
+  for (let at = parentOf(root, t.id); at?.list === 'attached'; at = parentOf(root, at.parent.id)) if (isInPlaceView(root, at.parent)) return true;
+  return false;
 }
 
 /** What was picked from "#waiting" and "!1" while text was typed (src/tokenpick.ts). */

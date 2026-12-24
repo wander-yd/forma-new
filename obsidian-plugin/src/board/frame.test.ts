@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { colourIndexes } from '../core/colours';
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { DEFAULT_DISPLAY, displayOf, setDisplay } from './display';
-import { DrawnCards, isInPlace, openFrames } from './frame';
+import { DrawnCards, frameDisplay, isInPlace, openFrames, setFrameDisplay } from './frame';
 import { dragOutLane, reorderLane } from './objectcards';
 
 const make = (): RawTopic => ({ id: 'root', title: 'Root', children: {
@@ -15,22 +15,30 @@ const make = (): RawTopic => ({ id: 'root', title: 'Root', children: {
     { id: 'plan', title: 'Plan', formaKanban: { open: true } },
     { id: 'ref', title: 'Ref', formaTask: { kind: 'reference' }, formaKanban: { open: true }, children: { attached: [{ id: 'inref', title: 'In ref' }] } },
   ],
-  detached: [{ id: 'box', title: 'Thesis · Kanban view' }, { id: 'box2', title: 'Thesis · Kanban view' }],
+  detached: [],
 } });
-const none = (): null => null;
-const views = (of: Record<string, string>) => (t: RawTopic): string | null => of[t.id] ?? null;
+/** The map with a box beside each branch named (box id: branch id). */
+const withViews = (of: Record<string, string>, root = make()): RawTopic => {
+  root.children!.detached = Object.entries(of).map(([id, source]) => ({ id, title: 'View', formaView: { of: source, as: 'kanban' } }));
+  return root;
+};
+const frames = (root: RawTopic, hidden: string[] = []): [string, string][] => [...openFrames(root, new Set(hidden))];
 
 {
-  const root = make();
-  assert.deepEqual([...openFrames(root, new Set(), none)], [['plan', 'plan']], 'a board in place is its own source; Reference material is no board');
-  assert.deepEqual([...openFrames(root, new Set(['plan']), none)], [], 'one that navigation closed is left out');
-  const open = openFrames(root, new Set(), views({ box: 'thesis', box2: 'thesis' }));
-  assert.deepEqual([...open], [['plan', 'plan'], ['box', 'thesis'], ['box2', 'thesis']], 'one branch in two boxes, and in place nowhere');
+  assert.deepEqual(frames(make()), [['plan', 'plan']], 'a board in place is its own source; Reference material is no board');
+  assert.deepEqual(frames(make(), ['plan']), [], 'one that navigation closed is left out');
+  const root = withViews({ box: 'thesis', box2: 'thesis' });
+  const open = openFrames(root, new Set(['box']));
+  assert.deepEqual([...open], [['plan', 'plan'], ['box', 'thesis'], ['box2', 'thesis']], 'one branch in two boxes, and in place nowhere; navigation closes no box');
   assert.deepEqual([isInPlace(open, 'plan'), isInPlace(open, 'box'), isInPlace(open, 'thesis')], [true, false, false]);
   setDisplay(findTopic(root, 'thesis')!, { open: true });
-  assert.equal(openFrames(root, new Set(), views({ box: 'thesis' })).size, 3, 'in place and beside at once');
-  assert.deepEqual([...openFrames(root, new Set(), views({ box: 'gone', box2: 'inref' })).keys()], ['thesis', 'plan'], 'no board for a branch that is gone, or is Reference material');
-  assert.equal([...openFrames(root, new Set(), views({ box: 'root' })).values()][2], 'root', 'the central Node has a board beside it too');
+  assert.equal(frames(root).length, 4, 'in place and beside at once');
+  assert.deepEqual(frames(withViews({ box: 'gone', box2: 'inref' })).map(([f]) => f), ['plan'], 'no board for a branch that is gone, or is Reference material');
+  assert.deepEqual(frames(withViews({ box: 'root' }))[1], ['box', 'root'], 'the central Node has a board beside it too');
+  // Each frame has its own Display.
+  const box = findTopic(root, 'box')!;
+  assert.equal(setFrameDisplay(box, { compact: true }), true);
+  assert.deepEqual([frameDisplay(box).compact, frameDisplay(findTopic(root, 'box2')!).compact, frameDisplay(findTopic(root, 'thesis')!).compact], [true, false, false]);
 }
 {
   // One card in several boards.
