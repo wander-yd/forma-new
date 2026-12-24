@@ -750,6 +750,84 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same((await m(() => map.openedFiles())).at(-1).sub, '#^drj', 'a double click opens its file at it');
   });
 
+  await scenario('beside a branch (Add view): only its Nodes', async ({ page, m, box, at }) => {
+    await plan(page, m);
+    await m(() => { map.graft('thesis', { id: 'exam', title: 'Find examiner' }); map.look(0, 0, 1); });
+    await settle(page);
+    const branch = await at('Thesis');
+    await page.mouse.click(branch.x, branch.y, { button: 'right' });
+    await m(([a, b]) => map.contextMenu(a, b), [branch.x, branch.y]);
+    const before = await m(() => map.mapText());
+    await m(() => map.pick(['Add view', 'Daywheel']));
+    await settle(page);
+    const view = async () => JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached?.find((t) => t.formaView);
+    same((await view()).formaView, { of: 'thesis', as: 'daywheel' }, 'one field on a floating Node');
+    const name = () => box().locator('.fdw-name').textContent();
+    same([await name(), await path(page)], ['Thesis· Daywheel view⋯', '2027 › Q3 Jul – Sep › August'], 'named after the branch, on the month');
+    same(await columns(page), { 'Any time in August': ['Literature review'], 'W29 – 15*': ['Interviews', 'Ethics form'], 'W316 – 22': ['Interviews ~'] }, 'only the Nodes of the branch');
+    await m(() => map.undo());
+    same(await m(() => map.mapText()), before, 'Add view is one undo step');
+    await m(() => map.send({ do: 'redo' }));
+    await settle(page);
+
+    await page.locator('.fpl-step', { hasText: '2027' }).click();
+    await settle(page);
+    same(await columns(page), { 'Q3Jul – Sep*': ['Thesis chapter 2', 'Literature review', 'Interviews', 'Ethics form'] }, 'the year of the branch: no Learn to swim');
+    await page.locator('.fpl-add').click();
+    await settle(page);
+    same(await box().locator('.fsb-add .fs-title, [data-list=add] .fs-title').allTextContents(), ['Find examiner'], 'Add cards offers the branch\'s Nodes with no time, no other');
+    await page.locator('.fpl-add').click();
+
+    // A Node of another branch cannot be let go in it; one of its own cards is dragged as in any Daywheel box.
+    const tree = await m(() => map.tree());
+    const other = await at('Answer emails'), q4 = await box().locator('.fpl-col[data-col="2027-Q4"]').boundingBox();
+    await mouseDrag(page, other, { x: q4.x + q4.width / 2, y: q4.y + 80 });
+    same(await m(() => map.tree()), tree, 'a Node of another branch stays where it was, with no time');
+    const card = await box().locator('[data-tcard=ethics]').boundingBox();
+    await mouseDrag(page, { x: card.x + 40, y: card.y + 10 }, { x: q4.x + q4.width / 2, y: q4.y + 80 });
+    same((await columns(page))['Q4Oct – Dec'], ['Ethics form'], 'a card of the branch gets the time of the column');
+
+    await page.locator('.fpl-looks button', { hasText: 'Wheel' }).click();
+    await settle(page);
+    same([(await view()).formaView.display, await box().locator('.fpw svg').count()], [{ look: 'wheel' }, 1], 'its look is the box\'s own');
+    await page.locator('.fpl-looks button', { hasText: 'Columns' }).click();
+    await settle(page);
+
+    // The day: the hours are the day's, the tasks beside them the branch's.
+    await page.locator('.fpl-colname[data-go="2027-Q3"]').click();
+    await page.locator('.fpl-colname[data-go="2027-08"]').click();
+    await page.locator('.fpl-colname[data-go="2027-W32"]').click();
+    await page.locator('.fpl-colname[data-go="2027-08-09"]').click();
+    await settle(page);
+    same([await box().locator('.pl-holder').isVisible(), await box().locator('.fpl-tasks .fs-title').allTextContents()], [true, ['Interviews']], 'no Renew passport: it is of another branch');
+    const fits = await box().evaluate((el) => { const a = el.getBoundingClientRect(); return [...el.querySelectorAll('.fdw-name, .fdw-view')].map((p) => { const b = p.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; }); });
+    same(fits, [true, true], 'the name and the Daywheel fit in the box');
+
+    // Its corner sizes it, in its own field.
+    const b = await box().boundingBox();
+    await mouseDrag(page, { x: b.x + b.width - 6, y: b.y + b.height - 6 }, { x: b.x + b.width - 106, y: b.y + b.height + 34 });
+    const sized = (await view()).formaView;
+    ok(near(sized.width, 620, 3) && near(sized.height, 480, 3), `resized (${JSON.stringify(sized)})`);
+
+    // The name goes to the branch, and follows its name.
+    await box().locator('.fdw-home').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['Thesis'], 'its name goes to the branch');
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('PhD');
+    await page.keyboard.press('Enter');
+    await settle(page);
+    ok((await name()).startsWith('PhD'), 'the box follows the name of the branch');
+
+    // Its menu; Remove view leaves the branch.
+    const row = await box().locator('.fdw-viewkind').boundingBox();
+    same(await rightClick(page, m, row.x + 4, row.y + 6), ['Open in map', 'Remove view'], 'its menu');
+    await m(() => map.pick(['Remove view']));
+    await settle(page);
+    same([await box().count(), await view() ?? null, (await m(() => map.tree())).includes('Interviews')], [0, null, true], 'Remove view takes the box only');
+  });
+
   await scenario('levels: long lists, a small box', async ({ page, m, box }) => {
     await page.clock.setSystemTime(new Date(2027, 7, 14, 10, 0)); // (Saturday: its column is far to the right)
     const id = await m(() => {

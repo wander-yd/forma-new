@@ -7,7 +7,8 @@ import { SPRINTS_KEY } from '../sprint/model';
 import { TASK_KEY } from '../board/model';
 import { noteText, setNoteText, turnIntoNote } from '../note';
 import { levelFor, withLevel } from './levelkeep';
-import { type LevelCard, besideLabel, besides, dayTasks, levelPage, rangeLabel, timeIn } from './levels';
+import { type LevelCard, besideLabel, besides, branchIds, dayTasks, leftOver, levelPage, rangeLabel, timeIn, untimedCards } from './levels';
+import { NO_FILTER } from '../sprint/cards';
 
 const TODAY = '2027-08-09';
 type Extra = { when?: object; done?: boolean; p?: number; sprint?: string; ref?: boolean; kids?: RawTopic[] };
@@ -166,6 +167,7 @@ for (let y = 2026; y <= 2027; y++) for (const q of childrenOf(String(y))) for (c
 // The level a box was left on, on this device: the ones used last, and a store with anything else in it is no harm.
 let kept: string | null = null;
 assert.equal(levelFor(kept, 'a'), 'day', 'a new box shows the day');
+assert.equal(levelFor(kept, 'a', 'month'), 'month', 'a view of a branch shows the month');
 kept = withLevel(withLevel(kept, 'a', 'week'), 'b', 'year');
 kept = withLevel(kept, 'a', 'month');
 assert.deepEqual([levelFor(kept, 'a'), levelFor(kept, 'b')], ['month', 'year']);
@@ -174,3 +176,31 @@ assert.deepEqual([levelFor(kept, 'x39'), levelFor(kept, 'a'), (JSON.parse(kept!)
 for (const bad of ['', '{}', '[1,["a"],["a","soon"]]', 'null']) assert.equal(levelFor(bad, 'a'), 'day', bad);
 
 console.log('ok - planner levels');
+
+{ // Add view > Daywheel (docs/design/add-view.md, V5): only the Nodes of one branch, on every page.
+  const titles = (cards: readonly LevelCard[]): string[] => cards.map((c) => c.card.title);
+  const root = map.rootTopic;
+  const thesis = branchIds(root, 'Thesis')!;
+  assert.deepEqual([...thesis], ['Thesis', 'Thesis chapter 2', 'Read', 'Write', 'Interviews', 'Ethics form']);
+  assert.equal(branchIds(root, 'root'), null, 'the branch of the central Node is the whole map');
+  const all = (only: ReadonlySet<string>, key: string): string[] => levelPage(map, key, TODAY, only).flatMap((c) => titles(c.cards)).sort();
+  assert.deepEqual(all(thesis, '2027'), ['Ethics form', 'Interviews', 'Thesis chapter 2']);
+  assert.deepEqual(all(branchIds(root, 'Admin')!, '2027'), ['Renew passport', 'Tax form']);
+  assert.deepEqual(titles(dayTasks(map, TODAY, TODAY, thesis).own), ['Interviews', 'Ethics form']);
+  assert.deepEqual(titles(dayTasks(map, TODAY, TODAY, thesis).week), []);
+
+  // A Sprint's cards, and what was not done, are the branch's too.
+  const inSprint = sheet([
+    node('A', { kids: [node('mine', { sprint: 'sp' }), node('late', { when: { in: '2027-07' } })] }),
+    node('B', { kids: [node('other', { sprint: 'sp' }), node('old', { when: { in: '2027-07' } })] }),
+  ], [{ id: 'sp', name: 'S', start: '2027-08-09', end: '2027-08-22' }]);
+  const a = branchIds(inSprint.rootTopic, 'A')!;
+  assert.deepEqual(levelPage(inSprint, '2027-W32', TODAY, a).flatMap((c) => titles(c.cards)), ['mine']);
+  assert.deepEqual(titles(leftOver(inSprint, '2027-08', TODAY, a)!.cards), ['late']);
+
+  // Add cards lists the branch's Nodes with no time. A time on a Node above the branch holds none of them back.
+  const under = sheet([node('Top', { when: { in: '2027' }, kids: [node('Part', { kids: [node('loose')] })] }), node('Else')]);
+  const part = branchIds(under.rootTopic, 'Part')!;
+  assert.deepEqual(titles(untimedCards(under, NO_FILTER, new Set(), part)), ['loose']);
+  assert.deepEqual(titles(untimedCards(under, NO_FILTER, new Set())), ['Else']);
+}

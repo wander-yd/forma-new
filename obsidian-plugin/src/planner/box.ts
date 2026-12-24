@@ -27,10 +27,12 @@ const read = (v: unknown, axis: 'width' | 'height'): number =>
 
 /** What the box field of [t] says, or null when [t] is no Daywheel box. A damaged value counts as not set. */
 export function daywheelBoxInfo(t: RawTopic): DaywheelBoxInfo | null {
-  if (!isDaywheelBox(t)) return null;
-  const v = t[DAYWHEEL_BOX_KEY] as Record<string, unknown>;
-  return { width: read(v.width, 'width'), height: read(v.height, 'height'), look: v.look === 'wheel' ? 'wheel' : 'columns' };
+  return isDaywheelBox(t) ? boxInfo(t[DAYWHEEL_BOX_KEY] as Record<string, unknown>) : null;
 }
+
+/** The size and look that the values [v] of a box's field say (a view box keeps them too, board/branchview.ts). */
+export const boxInfo = (v: { width?: unknown; height?: unknown; look?: unknown }): DaywheelBoxInfo =>
+  ({ width: read(v.width, 'width'), height: read(v.height, 'height'), look: v.look === 'wheel' ? 'wheel' : 'columns' });
 
 /** A size as the handles set it, kept in range. */
 export const clampDaywheelSize = (width: number, height: number): { width: number; height: number } =>

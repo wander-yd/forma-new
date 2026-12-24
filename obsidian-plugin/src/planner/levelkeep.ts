@@ -14,8 +14,8 @@ const read = (text: string | null): [string, Level][] => {
   return v.filter((x): x is [string, Level] => Array.isArray(x) && typeof x[0] === 'string' && LEVELS.includes(x[1] as Level));
 };
 
-/** The level box [id] was left on, from the kept [text]; a new box shows the day. */
-export const levelFor = (text: string | null, id: string): Level => read(text).find(([box]) => box === id)?.[1] ?? 'day';
+/** The level box [id] was left on, from the kept [text]; a new box shows [first] (the day, unless said). */
+export const levelFor = (text: string | null, id: string, first: Level = 'day'): Level => read(text).find(([box]) => box === id)?.[1] ?? first;
 
 /** [text] with box [id] on [level]. */
 export const withLevel = (text: string | null, id: string, level: Level): string =>

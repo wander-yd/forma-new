@@ -21,7 +21,7 @@ import { canDropIntoBoard, canDropOnCard, dropNodesIntoBoard, dropNodesOnCard } 
 import { objectBoard } from './projection';
 import { badgeMap, progressOf, rolledStatus, statusOf } from './model';
 import {
-  addView, besideBranch, canAddView, placeView, problemWords, setViewDisplay, settleViews, sourceName, viewBoxes, viewDisplay, viewFrames, viewProblem, viewScale, viewSource,
+  addView, besideBranch, canAddView, placeView, problemWords, setViewDaywheelLook, setViewDaywheelSize, setViewDisplay, settleViews, sourceName, viewBoxes, viewDaywheel, viewDisplay, viewFrames, viewProblem, viewScale, viewSource,
 } from './branchview';
 
 const task = (id: string, status: string, kids: RawTopic[] = []): RawTopic =>
@@ -244,4 +244,24 @@ const at = { x: 10.04, y: 20 };
   addView(sheet, 'home', 'gantt', { x: 0, y: 3000 }, 'box');
   assert.ok(belowPage(root).y > 3000 + 41 * 44, `under its rows (${belowPage(root).y})`);
 }
+{ // Add view > Daywheel (V5): the field, its size and its look, and what a newer Forma keeps there stays.
+  const sheet = make(), root = sheet.rootTopic;
+  assert.deepEqual(['root', 'thesis', 'email', 'note', 'ref'].map((id) => canAddView(root, id, 'daywheel')), [true, true, true, false, false]);
+  const t = addView(sheet, 'thesis', 'daywheel', at, 'box')!;
+  assert.deepEqual(t, { id: 'box', title: 'Thesis · Daywheel view', position: { x: 10, y: 20 }, formaView: { of: 'thesis', as: 'daywheel' } });
+  assert.deepEqual([viewProblem(root, t), viewFrames(root, 'daywheel'), viewFrames(root, 'kanban'), isViewBox(t), floatKind(t)], [null, [['box', 'thesis']], [], true, 'view']);
+  assert.deepEqual([...openFrames(root, new Set()), ...openGantts(root, new Set())], [], 'no board and no Gantt are drawn in it');
+  assert.deepEqual(viewDaywheel(t), { width: 720, height: 440, look: 'columns' });
+
+  Object.assign(t.formaView as object, { later: 1 });
+  assert.equal(setViewDaywheelLook(t, 'columns'), false);
+  assert.equal(setViewDaywheelLook(t, 'wheel'), true);
+  assert.equal(setViewDaywheelSize(t, { width: 900.4, height: 10 }), true);
+  assert.equal(setViewDaywheelSize(t, { width: 900, height: 10 }), false, 'the same again changes nothing');
+  assert.deepEqual(t.formaView, { of: 'thesis', as: 'daywheel', later: 1, display: { look: 'wheel' }, width: 900, height: 320 });
+  assert.deepEqual(viewDaywheel(t), { width: 900, height: 320, look: 'wheel' });
+  assert.deepEqual([setViewDaywheelSize(t, null), setViewDaywheelLook(t, 'columns')], [true, true]);
+  assert.deepEqual(t.formaView, { of: 'thesis', as: 'daywheel', later: 1 }, 'the defaults are not written');
+}
+
 console.log('Add view tests passed');
