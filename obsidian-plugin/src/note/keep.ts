@@ -561,7 +561,11 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     const { of: _of, at: _at, fold, ...rest } = r;
     // A Node that was folded on its own: what it kept about itself (its manual status, its fold) goes with it.
     if (fold?.task) rest.task = { ...clone(fold.task), ...(rest.task ?? {}), ...(fold.task.manual !== undefined ? { manual: fold.task.manual } : {}) };
-    if (fold?.more) rest.more = { ...clone(fold.more), ...(rest.more ?? {}) };
+    if (fold?.more) {
+      rest.more = { ...clone(fold.more), ...(rest.more ?? {}) };
+      // (Frames both have: those round its lines, and one round itself.)
+      for (const k of ['boundaries', 'summaries'] as const) if (fold.more[k]) putSpansBack(rest.more as unknown as RawTopic, k, clone(fold.more[k]));
+    }
     // A line that is gone is not brought back only because its numbers were off.
     if (rest.more?.[NUMBERS_KEY] !== undefined) {
       const { [NUMBERS_KEY]: _numbers, ...others } = rest.more;

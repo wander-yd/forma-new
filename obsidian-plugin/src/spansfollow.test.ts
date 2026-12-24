@@ -9,7 +9,7 @@ import { docOf } from './dockey';
 import { keepDocs } from './store/docundo';
 import { expandDoc, foldSheets } from './store/fold';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
-import { addChild, addSibling, deleteTopics, floatTopics, moveTopics } from './edit';
+import { addChild, addSibling, deleteTopics, floatTopics, moveTopic, moveTopics } from './edit';
 import { copyTopics, cut, paste } from './paste';
 import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { capture } from './capture';
@@ -231,6 +231,27 @@ for (const [name, edit, want] of cases) {
   assert.equal(s.host.canUndo, false);
   s.host.change(() => moveTopics(s.root(), ['b'], 'p', 2));
   assert.equal(s.host.canUndo, true);
+}
+
+// Several Nodes let go on a board card or a Sprint card go one after another, in one edit: the frame goes with all of them.
+for (const [to, want] of [['x', ['x F: b c d', 'x S: c d']], ['p', START]] as const) {
+  const s = open();
+  s.host.change(() => { for (const id of ['b', 'c', 'd']) moveTopic(s.root(), id, to, 99); return to; });
+  assert.deepEqual(s.at(), want);
+}
+
+// A Node folded inside a note, with a frame of its own and one round its lines, whose lines are deleted: both wait for it.
+{
+  const wip = (id: string): RawTopic => ({ ...node(id), formaTask: { status: 'wip' } });
+  const a = node('a', wip('a1'), wip('a2'));
+  a.boundaries = [{ id: 'm', range: 'master', title: 'M' }, { id: 'f', range: '(0,1)', title: 'F' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', node('p', a, node('b'))) });
+  s.host.change(() => turnIntoNote(s.sheet(), 'a')[0] ?? null);
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- B'); return 'p'; });
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => restoreKept(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at().sort(), ['a M: itself', 'p F: a1 a2']);
 }
 
 // A note among the children that becomes several Nodes: they are all in the frame the note was in.

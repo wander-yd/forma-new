@@ -152,6 +152,7 @@ function placeIn(index: TopicIndex, id: string, gone?: ReadonlySet<string>): Par
  * [parentId], before the [slot]-th of its other children (slot = their
  * count means last). Works for floating topics too. Not allowed for the
  * root, or into the topic itself or its descendants. Returns [id].
+ * (Boards and Sprint boxes move several one by one with this in one edit: their frames are put right after it, spans.ts.)
  */
 export function moveTopic(root: RawTopic, id: string, parentId: string, slot: number): string | null {
   const t = findTopic(root, id);
@@ -160,13 +161,11 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   if (!t || !parent || !at || contains(t, parentId)) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, parent);
-  const spans = [...new Set([at.parent, parent])].map(movingSpans);
   siblingsOf(at).splice(at.index, 1);
   delete t.position; // only floating topics have one
   delete t[SIDE_KEY]; // it lands on its new parent's own side
   const kids = attached(parent);
   insert(parent, Math.max(0, Math.min(slot, kids.length)), t);
-  for (const done of spans) done(new Set([id]));
   return id;
 }
 
