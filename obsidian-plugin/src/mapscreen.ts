@@ -263,6 +263,7 @@ export class MapScreen {
     undoElsewhere: () => this.otherFiles.doorWrites.undoKey(),
     outsideSprints: () => this.otherFiles.outside.open,
     deleting: (ids) => [this.kinds.sprintBoxes.doorsGoing(ids), this.otherFiles.noteFiles.going(ids)].filter((x) => x !== null).join('\n') || null,
+    linkRules: { resolve: (name, from) => this.linkFiles.rules.resolve(name, from), textFor: (path, from) => this.linkFiles.rules.textFor(path, from) },
     docsLeft: (files) => this.otherFiles.noteFiles.left(files),
     titled: (id, was) => { void this.otherFiles.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),

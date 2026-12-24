@@ -68,6 +68,7 @@
     "src/note/barplace.ts",
     "src/note/checkbox.ts",
     "src/note/convert.ts",
+    "src/note/filelinks.ts",
     "src/note/fill.ts",
     "src/note/href.ts",
     "src/note/htmltree.ts",

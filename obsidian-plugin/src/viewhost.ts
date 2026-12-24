@@ -21,6 +21,7 @@ import { Bus } from './core/bus';
 import { pinOn, priorityOn, statusOn, tagOn } from './cardedits';
 import { ViewClipboard } from './viewclipboard';
 import { settleDocs } from './docsettle';
+import { type LinkRules, moveLinks } from './note/movelinks';
 import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
@@ -166,6 +167,8 @@ export interface ViewEffects {
   deleting?(ids: readonly string[]): string | null;
   /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
   docsLeft?(files: readonly string[]): void;
+  /** How the app finds a file by a link's words, for words that move between the map and an .md (none: they stay as written). */
+  readonly linkRules?: LinkRules;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -204,6 +207,12 @@ export class ViewHost implements StoreView {
 
   /** The open file's path in the vault, or null for a file not saved yet. */
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
+
+  /** [text] of the file [from] (null: this map) as it is to be written in the file [to]: its links and pictures lead where they led. */
+  movedText(text: string, from: string | null, to: string | null): string {
+    const own = this.ownPath, rules = this.effects.linkRules;
+    return own === null || !rules || from === to ? text : moveLinks(text, from ?? own, to ?? own, own, rules);
+  }
 
   get doc(): XmindDoc | null { return this.store?.doc ?? null; }
   /** Moves with every change of the document (see MapStore.revision). */
@@ -630,7 +639,7 @@ export class ViewHost implements StoreView {
     if (next === null || this.store.snapshot() === before) return false;
     // What follows only reads the map from before (a write to it would throw: it is the undo step too).
     const previous = reading(before);
-    const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote);
+    const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote, this.effects.linkRules);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
     const root = this.doc.sheets[0].rootTopic;

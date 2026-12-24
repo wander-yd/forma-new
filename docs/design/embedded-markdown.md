@@ -216,7 +216,8 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 - `store/notefile.ts`：名字（第一行，去掉不能用的字符，重名加数字）、建文件并读回、变回去、找回搬走的文件（先同名，再内容完全一样的唯一一个，内容至少 20 个字）。
 - `note/movelinks.ts`：文字换了住处时改写附件和链接的路径，指的还是同一个文件。
 - `mapview/notefiles.ts`：转过去、转回来、删框、灰框、冲突副本提示的流程；`ui/keepfile.ts` 是唯一的窗口（Keep the file / Move to trash）。
-- `docsettle.ts`：框变成别的东西、复制、剪切时，哪个框还拿着文件。
+- `docsettle.ts`：框变成别的东西、复制、剪切时，哪个框还拿着文件；文字回到地图里时，图片和链接改写成从地图看的路径。
+- `note/filelinks.ts`：别的 Node、别的 Forma 文件有没有链接到这个 `.md`（Obsidian 只知道 Markdown 笔记的链接），放进回收站之前也问。
 - 框里的链接、图片、拖进来的文件都从 `.md` 自己的位置找（`dockey.ts` 的 `wordsHere`、`space/links.ts` 的 `textFile`）。
 - 高于 600 的框先收起，底下 Show all / Show less（只在这个标签页记着）。
 - `store/linemerge.ts`：先按有字的行对齐，空行和重复的行后面才算；结果的顺序两边都没有，或者删掉的行又回来时，算冲突，存副本（EM2 留下的问题，随机测试发现）。

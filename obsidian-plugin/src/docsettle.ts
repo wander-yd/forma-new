@@ -3,6 +3,7 @@
 // - one file is shown once in a map: a copy pasted beside its box is a note box of its own, with the same words;
 // - a box that is no note box any more (it became a Node, a branch, a card) lets go of the file: its words are in the
 //   map now, and the file stays in the vault as it was;
+// - words that come into the map in either way are written for the map's folder: a link or picture leads where it led;
 // - a link to a place of this map that was put into such a box names the map: in the .md, [[#^id]] would mean the .md.
 // Only calculates.
 
@@ -10,16 +11,38 @@ import { type RawSheet, type RawTopic, detachedOf, findTopic } from './xmind';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from './dockey';
 import { centreFor, customWidthOf, type MeasureNote } from './layout';
 import { positionOf } from './floating';
-import { isNoteBox, noteText, setNoteText } from './note/model';
+import { isNoteBox, noteOf, noteText, setNote, setNoteText } from './note/model';
+import { type LinkRules, moveLinks } from './note/movelinks';
 import { retarget } from './note/syntax/link';
 import { lineIdsOf } from './note/syntax/lineid';
 import { parseWiki } from './note/wikilink';
-import { docTopics } from './store/fold';
+import { docTopics, under } from './store/fold';
 
 /** Topic [t] shows its .md no more: what it has in the map stays. */
 export function letGoOfDoc(t: RawTopic): void {
   delete t[DOC_KEY];
   delete t[OPEN_KEY];
+}
+
+/** The words of [t] and of the Nodes under it that [was] did not have, once in the .md [file], are written for the map [own] now. */
+function comeHome(t: RawTopic, was: RawTopic | null, file: string, own: string, rules: LinkRules): void {
+  const old = was ? idsIn(was) : null;
+  const visit = (x: RawTopic): void => {
+    if (x !== t && old?.has(x.id)) return;
+    const title = x.title ?? '', words = noteOf(x);
+    const next = moveLinks(title, file, own, own, rules), body = moveLinks(words, file, own, own, rules);
+    if (next !== title) x.title = next;
+    if (body !== words) setNote(x, body);
+    under(x).forEach(visit);
+  };
+  visit(t);
+}
+
+function idsIn(root: RawTopic): Set<string> {
+  const out = new Set<string>();
+  const visit = (t: RawTopic): void => { out.add(t.id); under(t).forEach(visit); };
+  visit(root);
+  return out;
 }
 
 /** The links of [text] to places of this map, that are none of its own lines. */
@@ -32,17 +55,25 @@ function here(text: string): Set<string> {
 
 /**
  * Puts [after] (the sheet just edited; [before]: as it was) right. [own]: the open map's path (null: none yet); [plain]:
- * a note box's size as plain text, which says where one with no file is placed (layout.ts). Returns the files that
+ * a note box's size as plain text, which says where one with no file is placed (layout.ts); [rules]: how the app finds a
+ * file by a link's words (none: links stay as written). Returns the files that
  * boxes let go of because they are no note boxes any more.
  */
-export function settleDocs(before: RawSheet, after: RawSheet, own: string | null, plain: MeasureNote): string[] {
+export function settleDocs(before: RawSheet, after: RawSheet, own: string | null, plain: MeasureNote, rules?: LinkRules): string[] {
   const docs = docTopics([after]);
   const old = new Map(docTopics([before]).map((t) => [t.id, t]));
   if (docs.length === 0 && old.size === 0) return [];
   const floating = new Set(detachedOf(after.rootTopic));
   // (Some edits make a Node of a box by taking everything of the box off it.)
   const still = new Set(docs.map((t) => t.id));
-  const left = [...old.values()].filter((t) => openOf(t) && !still.has(t.id) && findTopic(after.rootTopic, t.id)).map((t) => docOf(t)!.file);
+  const home = (t: RawTopic, file: string): void => { if (own !== null && rules) comeHome(t, before.rootTopic, file, own, rules); };
+  const left: string[] = [];
+  for (const t of old.values()) {
+    const now = openOf(t) && !still.has(t.id) ? findTopic(after.rootTopic, t.id) : null;
+    if (!now) continue;
+    left.push(docOf(t)!.file);
+    home(now, docOf(t)!.file);
+  }
   const shown = new Map<string, RawTopic>();
   for (const t of docs) {
     const file = docOf(t)!.file, there = shown.get(file);
@@ -53,12 +84,14 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     if (shown.get(file) !== t) {
       const corner = positionOf(t);
       const placed = view === 'note' && floating.has(t) && corner;
+      const words = openOf(t);
       letGoOfDoc(t);
+      if (words) home(t, file);
       if (placed) t.position = centreFor(plain(noteText(t), customWidthOf(t)), corner);
       continue;
     }
     if (view !== 'note' || !openOf(t)) continue;
-    if (!isNoteBox(t, floating.has(t))) { letGoOfDoc(t); left.push(file); continue; }
+    if (!isNoteBox(t, floating.has(t))) { letGoOfDoc(t); home(t, file); left.push(file); continue; }
     if (own === null) continue;
     const text = noteText(t);
     if (!text.includes('[[#^')) continue;

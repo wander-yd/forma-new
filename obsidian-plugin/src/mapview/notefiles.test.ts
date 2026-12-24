@@ -8,6 +8,7 @@ import { docOf, openOf } from '../dockey';
 import { newForma, readMap, writeMap } from '../forma';
 import type { MeasureNote } from '../layout';
 import { noteText, setNoteText } from '../note/model';
+import type { LinkRules } from '../note/movelinks';
 import type { MapStore } from '../store/mapstore';
 import { NoteFiles } from '../store/notefile';
 import { MapStores } from '../store/registry';
@@ -35,7 +36,7 @@ const plain: MeasureNote = (text, width) => ({ w: width ?? 100, h: text.split('\
 const MAP = 'Plans/Life.forma';
 const TEXT = 'Trip to Japan\n- [ ] Book the flight\nsee [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]]';
 
-interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[] }
+interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[] }
 async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promise<World> {
   if (!disk.data.has(MAP)) {
     const doc = readMap(newForma());
@@ -49,8 +50,9 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
   const stores = new MapStores(disk, (_p, m) => notices.push(m));
   const store = await stores.open(MAP);
   await stores.settled();
-  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[] } as unknown as World;
-  const host = new ViewHost({ render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
+  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[] } as unknown as World;
+  const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p };
+  const host = new ViewHost({ linkRules, render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
   host.attach(store);
   w.host = host;
   w.t = (id = 'n') => findTopic(store.doc.sheets[0].rootTopic, id)!;
@@ -63,9 +65,10 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
     saves: () => ({ get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => stores.settled(), asFile: (s) => s }),
     restartUndo: () => store.restartUndo(),
     files: new NoteFiles({ files: disk, notes: () => mds().map((path) => ({ path, size: disk.data.get(path)!.length })) }),
-    links: { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p },
+    links: linkRules,
     notes: mds,
     linkedFrom: () => w.links,
+    naming: async () => w.naming,
     showing: async () => w.spaces,
     gone: (t) => !!store.saver.docGone?.(t),
     foundMoved: (a, b) => stores.foundMoved(a, b),
@@ -126,6 +129,10 @@ void (async () => {
   assert.deepEqual(w.asked.map((q) => [q.file, q.why.length]), [[MD, 3]]);
   assert.match(w.asked[0].why.join(' '), /properties.*Day\.md.*Work\.forma/);
   assert.ok(docOf(w.t()), 'closed without an answer: still the file');
+  // Nodes and note boxes that link to it, here and in other Forma files, are asked about too.
+  w.naming = { here: true, spaces: ['Trips.forma'] };
+  await w.flow.bringBack('n');
+  assert.match(w.asked[1].why.join(' '), /in this map links to it.*Trips\.forma/);
   w.answer = 'keep';
   await w.flow.bringBack('n');
   await w.stores.settled();
@@ -233,6 +240,7 @@ void (async () => {
     const before = q.notices.length;
     q.flow.noteCame('Diary.sync-conflict-20261223-101010-ABC1234.md');
     q.flow.loaded();
+    q.flow.noteCame('Diary (conflict 2026-12-23 1312).md'); // Forma's own: said when it was made
     q.flow.noteCame('Other.sync-conflict-20261223-101010-ABC1234.md');
     assert.deepEqual(q.notices.slice(before), ['Forma: Diary.md was changed on two devices; the other version is in Diary.sync-conflict-20261223-101010-ABC1234.md']);
   }

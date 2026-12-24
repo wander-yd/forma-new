@@ -7,6 +7,7 @@ import { readMap } from '../forma';
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isPage } from '../page';
 import { isNoteBox, noteText } from './model';
+import { linkedNames } from './filelinks';
 import { linkable, wordsOf } from './lines';
 import { readMarkdown } from './markdown';
 import { linkTitle } from './linkcopy';
@@ -189,11 +190,11 @@ export interface IndexSource {
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
  * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
  * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
- * [docs]: the .md files it shows (dockey.ts).
+ * [docs]: the .md files it shows (dockey.ts); [names]: the names its links have for a file (filelinks.ts).
  */
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
-  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[];
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
 }
 
 /**
@@ -253,13 +254,13 @@ export class FormaIndex {
       } else {
         const names = namesOf(doc);
         c = {
-          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs: docHolders(doc.sheets).map((x) => docOf(x.holder)!.file),
+          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs: docHolders(doc.sheets).map((x) => docOf(x.holder)!.file), names: linkedNames(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
         if (entries) c.entries = entriesIn(root);
       }
-    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], ...(entries ? { entries: null } : {}) }; }
+    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(entries ? { entries: null } : {}) }; }
     // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
     const now = this.cache.get(path);
     if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
@@ -397,6 +398,11 @@ export class FormaIndex {
   /** The Forma files (but [except]) that show the .md [file], as last read (call readAll first). */
   showing(file: string, except: string): string[] {
     return this.src.files().map((f) => f.path).filter((p) => p !== except && (this.cache.get(p)?.docs ?? []).includes(file));
+  }
+
+  /** The Forma files (but [except]) with a link whose name for a file [means] it, as last read (call readAll first). */
+  naming(means: (name: string, from: string) => boolean, except: string): string[] {
+    return this.src.files().map((f) => f.path).filter((p) => p !== except && (this.cache.get(p)?.names ?? []).some((n) => means(n, p)));
   }
 
   /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */

@@ -5,16 +5,17 @@
 // to the trash is store/notefile.ts; what is typed in the box is an ordinary edit (store/mapdocs.ts writes it).
 
 import type { BranchItem } from '../branchpick';
-import { attachmentsOf } from '../attach/inuse';
+import { isAttachment } from '../attach/inuse';
 import { docName, docOf, openOf, setDoc } from '../dockey';
 import { letGoOfDoc } from '../docsettle';
-import { isNoteAt, noteText, setNoteText } from '../note/model';
+import { namesIn } from '../note/filelinks';
+import { isNoteAt, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
 import { docText, docTopics, hasProperties, newDocText } from '../store/fold';
 import { showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
-import { conflictOriginal } from '../store/saves';
+import { conflictOriginal, syncOriginal } from '../store/saves';
 import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
 
 /** What is asked before a file that something else needs goes: which file, and what needs it. */
@@ -36,6 +37,8 @@ export interface NoteFilesFlowDeps {
   notes(): string[];
   /** The notes that link to the file [path]; null when the app cannot say. */
   linkedFrom(path: string): string[] | null;
+  /** Whether the words of this map link to the file [path], and the other Forma files whose words do. */
+  naming(path: string): Promise<{ here: boolean; spaces: string[] }>;
   /** The other Forma files that show the .md [path]. */
   showing(path: string): Promise<string[]>;
   /** Is it known that the file of [t] is not there? */
@@ -149,7 +152,7 @@ export class NoteFilesFlow {
     const disk = await this.d.files.read(file);
     if (disk !== null && !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet; try again in a moment`); return; }
     // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
-    const files = attachmentsOf(text).length > 0;
+    const files = [...namesIn(text)].some(isAttachment);
     let trash = disk !== null && !files;
     if (trash) {
       const why = await this.needs(file, text);
@@ -165,9 +168,7 @@ export class NoteFilesFlow {
       ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
         const at = findTopic(doc.sheets[0].rootTopic, id);
         if (!at || docOf(at)?.file !== file || !openOf(at) || docText(at) !== text) return null;
-        const words = moveLinks(noteText(at), file, here, here, this.d.links);
-        letGoOfDoc(at);
-        setNoteText(at, words);
+        letGoOfDoc(at); // (docsettle.ts writes its links for this map)
         return id;
       });
     } finally { this.bringing = false; }
@@ -193,6 +194,9 @@ export class NoteFilesFlow {
     if (hasProperties(text)) why.push('It has properties. They have no place in the Forma space and are only in the file.');
     const notes = this.d.linkedFrom(file)?.filter((p) => p !== file) ?? [];
     if (notes.length > 0) why.push(`${notes.length === 1 ? 'A note links' : `${notes.length} notes link`} to it: ${list(notes)}.`);
+    const linked = await this.d.naming(file);
+    if (linked.here) why.push('Something in this map links to it.');
+    if (linked.spaces.length > 0) why.push(`${linked.spaces.length === 1 ? 'A Forma space links' : `${linked.spaces.length} Forma spaces link`} to it: ${list(linked.spaces)}.`);
     const spaces = await this.d.showing(file);
     if (spaces.length > 0) why.push(`It is also shown in ${list(spaces)}.`);
     return why;
@@ -273,7 +277,7 @@ export class NoteFilesFlow {
   }
 
   private tellCopy(path: string): void {
-    const original = conflictOriginal(path);
+    const original = syncOriginal(path); // (one Forma made is said when it is made)
     if (original === null || told.has(path) || !this.shown().has(original)) return;
     told.add(path);
     this.d.notice(`Forma: ${nameOf(original)} was changed on two devices; the other version is in ${nameOf(path)}`);

@@ -89,7 +89,7 @@ export class NotePictures {
       // (One that shows an .md stays: the file is still there.)
       if (out.text.trim() === '' && !docOf(t)) deleteTopics(sheet.rootTopic, [out.id]);
       else setNoteText(t, out.text);
-      return addPictures(sheet, [out.line], { x: tenth(at.x), y: tenth(at.y) })[0] ?? null;
+      return addPictures(sheet, [v.host.movedText(out.line, docOf(t)?.file ?? null, null)], { x: tenth(at.x), y: tenth(at.y) })[0] ?? null;
     });
   }
   /** The surface the note box asks about, for the pictures dragged onto it. */

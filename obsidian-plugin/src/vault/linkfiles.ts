@@ -9,6 +9,9 @@ import type { Vault, VaultFile, VaultPlatform } from '../core/platform';
 import { randomId } from '../core/ids';
 import type { Others, NoteRef } from '../note/backlinks';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, firstPlaces, hitsFor, placesIn } from '../note/linkindex';
+import { linkPath } from '../attach/inuse';
+import { linkedNames } from '../note/filelinks';
+import type { LinkRules } from '../note/movelinks';
 import { newLineId } from '../note/syntax/lineid';
 import type { SearchEntry } from '../search/entries';
 import { WikiParts, parseWiki } from '../note/wikilink';
@@ -71,6 +74,12 @@ export class LinkFiles implements LinkSource {
   ) {
     this.index = index ?? newVaultIndex(platform.files, platform.vault);
   }
+
+  /** Finding a file by a link's words and writing a link to one, for words that move to another file (note/movelinks.ts). */
+  readonly rules: LinkRules = {
+    resolve: (name, from) => this.resolvePath(name, from),
+    textFor: (path, from) => this.platform.links.textFor(path, from),
+  };
 
   /** What the search finds in the other Forma files (read once per version of a file, with the links: note/linkindex.ts). */
   searchEntries(): Promise<{ path: string; entries: SearchEntry[] }[]> {
@@ -140,6 +149,14 @@ export class LinkFiles implements LinkSource {
     const notes: NoteRef[] = [];
     for (const l of this.platform.links.placeLinks()) notes.push({ path: l.path, link: l.link });
     return { forma, notes, resolve: (name, from) => this.resolvePath(name, from) };
+  }
+
+  /** Whether the words of the open file link to the file [path], and the other Forma files whose words do (read first when they changed). */
+  async naming(path: string): Promise<{ here: boolean; spaces: string[] }> {
+    await this.index.readAll();
+    const own = this.own(), root = this.sheet();
+    const means = (name: string, from: string): boolean => this.named(linkPath(name, from), from) === path;
+    return { here: root !== null && linkedNames(root).some((n) => means(n, own)), spaces: this.index.naming(means, own) };
   }
 
   /** Is [file] a Forma file? */

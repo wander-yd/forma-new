@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { settleDocs } from './docsettle';
 import { type MeasureNote, layoutTree, preserveFloatingPositions } from './layout';
+import type { LinkRules } from './note/movelinks';
 import { noteText } from './note/model';
 import { showDoc } from './store/mapdocs';
 import { docOf, openOf } from './dockey';
@@ -15,8 +16,14 @@ const sheet = (...floats: RawTopic[]): RawSheet => ({ id: 's', title: 'S', rootT
 const box = (id: string, text: string, x = 100, y = 200): RawTopic => ({ id, title: text, formaNote: true, position: { x, y } });
 const at = (s: RawSheet, id: string): RawTopic => findTopic(s.rootTopic, id)!;
 const OWN = 'Plans/Life.forma';
+/** A picture of the same name in each folder: a name means the one beside the file it is in. */
+const PICS = ['Plans/a.png', 'Notes/a.png', 'Notes/b.png'];
+const rules: LinkRules = {
+  resolve: (name, from) => (name === OWN ? OWN : PICS.find((p) => p === from.slice(0, from.lastIndexOf('/') + 1) + name) ?? PICS.find((p) => p === name || p.endsWith(`/${name}`)) ?? null),
+  textFor: (path) => path,
+};
 const settle = (before: RawSheet, after: RawSheet): string[] => {
-  const left = settleDocs(before, after, OWN, plain);
+  const left = settleDocs(before, after, OWN, plain, rules);
   preserveFloatingPositions(before.rootTopic, after.rootTopic, plain);
   return left;
 };
@@ -96,5 +103,34 @@ assert.deepEqual(cornerIn(doc, 'n'), corner, 'drawn where it was');
   at(s, 'n').title = 'old [[#^old123|block]] new [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]] [[#^lin3id|line]] ^lin3id';
   settle(was, s);
   assert.equal(at(s, 'n').title, `old [[#^old123|block]] new [[${OWN}#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]] [[#^lin3id|line]] ^lin3id`);
+}
+// Words that come into the map this way still lead where they led from the .md's own folder: a copy, a box that became a
+// Node, and one read into a branch (its new Nodes, not one that was there).
+{
+  const lines = 'pic\n![[a.png]]\n![[b.png]]\n[x](a.png)';
+  const moved = '![[Notes/a.png]]\n![[b.png]]\n[x](Notes/a.png)';
+  const s = sheet(box('n', ''));
+  showDoc(s, at(s, 'n'), 'Notes/pic.md', 'note', `${lines}\n`);
+  const two = copy(s);
+  (two.rootTopic.children!.detached as RawTopic[]).push({ ...copy(at(two, 'n')), id: 'm', position: { x: 400, y: 50 } });
+  settle(s, two);
+  assert.equal(noteText(at(two, 'm')), `pic\n${moved}`);
+  assert.equal(noteText(at(two, 'n')), lines, 'the box with the file is as it was');
+  const node = copy(s);
+  const t = at(node, 'n');
+  node.rootTopic.children!.detached = [];
+  node.rootTopic.children!.attached!.push(t);
+  settle(s, node);
+  assert.equal(noteText(t), `pic\n${moved}`);
+  const branch = copy(s);
+  const b = at(branch, 'n');
+  delete b.formaDoc; delete b.formaDocOpen; delete b.notes; delete b.formaNote;
+  b.title = 'pic';
+  b.children = { attached: [{ id: 'k1', title: '![[a.png]]' }, { id: 'k2', title: 'x', notes: { plain: { content: '![[a.png]]' } } }, at(branch, 'a')] };
+  at(branch, 'a').title = 'old ![[a.png]]';
+  branch.rootTopic.children!.attached = [];
+  assert.deepEqual(settle(s, branch), ['Notes/pic.md']);
+  assert.deepEqual([b.title, b.children.attached![0].title, noteText(b.children.attached![1])], ['pic', '![[Notes/a.png]]', 'x\n![[Notes/a.png]]']);
+  assert.equal(b.children.attached![2].title, 'old ![[a.png]]', 'a Node that was in the map');
 }
 console.log('docsettle.test.ts: ok');

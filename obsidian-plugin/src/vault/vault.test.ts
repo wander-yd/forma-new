@@ -58,6 +58,15 @@ const platform = { files, vault, links };
     assert.deepEqual(lf.here().map((p) => p.id), ['root', 'a']);
     assert.equal(await lf.has('Plans/Japan.forma', 'nope'), false, 'a Forma file is read through the platform files');
     assert.ok(reads > 0);
+    // Which maps link to a note, asked before it goes to the trash: this one as it is now, and the others.
+    const map = readMap(newForma());
+    map.sheets[0].rootTopic.title = 'see [[Day 1]]';
+    bytes.set('Trips/Other.forma', writeMap(map, 'forma'));
+    assert.deepEqual(await lf.naming('Notes/Day 1.md'), { here: false, spaces: ['Trips/Other.forma'] });
+    const linking = new LinkFiles(platform, () => own, () => ({ id: 'root', title: 'x', notes: { plain: { content: '[a](../Notes/Day%201.md)' } } }));
+    assert.deepEqual(await linking.naming('Notes/Day 1.md'), { here: true, spaces: ['Trips/Other.forma'] });
+    assert.deepEqual(await linking.naming('Pics/cat.png'), { here: false, spaces: [] });
+    bytes.delete('Trips/Other.forma');
     assert.equal(await lf.has('Plans/Missing.forma', 'a'), null, 'a file that is not there');
     assert.equal(await lf.has('Broken.forma', 'a'), null, 'a file that cannot be read');
     assert.equal(await lf.titleOf({ file: '', id: 'a' } as never), 'Day 1', 'this file: its own places');

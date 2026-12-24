@@ -66,16 +66,16 @@ export function goesInNote(t: RawTopic | null | undefined, floating: boolean): b
 /**
  * Lets go of the free pictures [ids] on note box [noteId], as the lines from source line [at] of its text, in the order
  * of [ids], each with its size. The picture Nodes are gone. Returns the note's id, or null (and nothing changes) when
- * [noteId] is no note box or one of [ids] is no free picture.
+ * [noteId] is no note box or one of [ids] is no free picture. [written]: a line as it is to be written in that note.
  */
-export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: number): string | null {
+export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: number, written: (line: string) => string = (l) => l): string | null {
   const note = findTopic(root, noteId);
   if (!note || !isNoteBox(note, detachedOf(root).includes(note)) || ids.length === 0 || !wordsHere(note)) return null;
   const lines: string[] = [];
   for (const id of ids) {
     const t = findTopic(root, id);
     if (!t || !detachedOf(root).includes(t) || !goesInNote(t, true)) return null;
-    lines.push(t.title ?? '');
+    lines.push(written(t.title ?? ''));
   }
   setNoteText(note, insertLines(noteText(note), lines, at));
   deleteTopics(root, ids);

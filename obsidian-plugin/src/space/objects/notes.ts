@@ -8,6 +8,7 @@ import type { Status } from '../../board/model';
 import { NOTE_FLAG } from '../../note';
 import type { ViewHost } from '../../viewhost';
 import { type Span, dropPictures, gapAt, goesInNote } from '../../attach/intonote';
+import { docOf } from '../../dockey';
 import { detachedOf, findTopic } from '../../xmind';
 import type { SpaceObject } from './object';
 
@@ -67,7 +68,7 @@ export interface PictureDrop { note: string; line: number }
 /** What taking free pictures asks of the view (F2, docs/design/free-attachments.md). */
 export interface NotePictureSurface {
   /** The open document and its undo steps. */
-  readonly host: Pick<ViewHost, 'doc' | 'change'>;
+  readonly host: Pick<ViewHost, 'doc' | 'change' | 'movedText'>;
   /** The note box under window point (x, y), and that point's height (px) below the top of its text; null over none. */
   noteAt(x: number, y: number): { box: Box; y: number } | null;
   /** Where each block of note [b] starts when it is drawn (px below the top of its text). */
@@ -155,6 +156,7 @@ export class NoteBoxes implements SpaceObject {
     const p = this.pictures;
     this.pictures?.mark(null);
     if (!p?.host.doc) return;
-    p.host.change(() => dropPictures(p.host.doc!.sheets[0].rootTopic, to.note, ids, to.line));
+    const root = p.host.doc.sheets[0].rootTopic, file = docOf(findTopic(root, to.note))?.file ?? null;
+    p.host.change(() => dropPictures(root, to.note, ids, to.line, (l) => p.host.movedText(l, null, file)));
   }
 }

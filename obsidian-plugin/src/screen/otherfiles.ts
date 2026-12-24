@@ -85,10 +85,8 @@ export class ScreenOtherFiles {
     saves: () => this.saves(),
     restartUndo: () => this.s.store?.restartUndo(),
     files: new NoteFiles({ files: this.s.vaultPlatform.files, notes: () => this.s.vaultPlatform.vault.list(['md']) }),
-    links: {
-      resolve: (name, from) => this.s.linkFiles.resolvePath(name, from),
-      textFor: (path, from) => this.s.vaultPlatform.links.textFor(path, from),
-    },
+    links: this.s.linkFiles.rules,
+    naming: (path) => this.s.linkFiles.naming(path),
     notes: () => this.s.vaultPlatform.vault.list(['md']).map((f) => f.path),
     linkedFrom: (path) => this.s.vaultPlatform.links.linksTo?.(path) ?? null,
     showing: async (path) => {
