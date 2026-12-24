@@ -2,7 +2,7 @@
 // "Back to note", and pasting into a selected note.
 
 import { RawSheet, RawTopic, attached, findTopic, inSummary } from '../xmind';
-import { wordsHere } from '../dockey';
+import { docOf, holdsDoc, wordsHere } from '../dockey';
 import { parentOf, siblingsOf } from '../edit';
 import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
 import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './parse';
@@ -131,7 +131,7 @@ export function cardTree(t: RawTopic): RawTopic | null {
 export function canSplitBoard(root: RawTopic, id: string): boolean {
   const t = findTopic(root, id);
   const at = t ? parentOf(root, id) : null;
-  return !!t && !!at && at.list === 'detached' && at.parent === root && srcOf(t)?.from === id && displayOf(t).open && canTurnIntoNote(root, id);
+  return !!t && !!at && at.list === 'detached' && at.parent === root && srcOf(t)?.from === id && displayOf(t).open && !holdsDoc(t) && canTurnIntoNote(root, id);
 }
 
 /**
@@ -219,7 +219,8 @@ function canvasOrder(ts: RawTopic[]): RawTopic[] {
  * selected stay as they are, even if they came from the same note. Each topic gives its text as typed
  * when it is unchanged (so the whole group, untouched, gives the original note exactly) and is written
  * from its current content with the same format rules when not (write.ts). Relationships to the
- * removed topics go. Returns the note's id.
+ * removed topics go. Returns the note's id; nothing when a Node among them shows an .md, whose words are that file's
+ * (it is brought back into the map first).
  */
 export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] {
   const root = sheet.rootTopic;
@@ -227,7 +228,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   // Not inside another selected topic (it folds in with that one), and able to go back.
   const picked = [...want].map((id) => findTopic(root, id)).filter((t): t is RawTopic => !!t && canTurnIntoNote(root, t.id));
   const parts = canvasOrder(picked.filter((t) => !picked.some((o) => o !== t && findTopic(o, t.id))));
-  if (parts.length === 0) return [];
+  if (parts.length === 0 || parts.some((p) => docOf(p) || holdsDoc(p))) return [];
   // The topmost takes the note's place; if the topic that was the note itself is among them, it keeps its id.
   const keep = parts.find((p) => p.id === srcOf(p)?.from) ?? parts[0];
   const { text, at: lineOf } = branchLines(parts); // in canvas order, whichever topic hosts it

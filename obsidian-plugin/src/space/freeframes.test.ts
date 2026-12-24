@@ -44,6 +44,7 @@ function make(mobile = false) {
     laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
     const ids = new Set(boxes.map((b) => b.id));
     host.selectedIds = host.selectedIds.filter((id) => ids.has(id) || free.is(id));
+    host.selectedIds = free.behind(host.selectedIds); // (as the map's draw does)
     if (mobile && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true; // (as the map's draw does)
     bounds.chosen();
   };
@@ -54,6 +55,7 @@ function make(mobile = false) {
   });
   const free = new FreeFrames({
     host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
+    drawn: () => ({ boxes, reach: framesIn(frameSpecs(host.doc!.sheets[0].rootTopic, () => 0, null, null), boxes, true).reach }),
     everything: (root) => { const all = lay(root); return { boxes: all, reach: framesIn(frameSpecs(root, () => 0, null, null), all, true).reach }; },
   });
   let cursor = '';
@@ -297,6 +299,33 @@ function make(mobile = false) {
   assert.deepEqual([v.inside(f), v.free.area(f)], ['n1 t', grown], 'the tree is in it (and the note it grew over)');
   v.host.undo();
   assert.deepEqual(v.saved(f), at);
+}
+
+// The first frame of a file is as large as what is seen, not as what Hide Done hides.
+{
+  const v = make();
+  v.hide('t2');
+  const f = v.make('t'), at = v.saved(f);
+  assert.ok(at.y + at.h < v.box('t1').b + 40, JSON.stringify([at, v.box('t1')]));
+  v.host.undo();
+  const first = v.make('n1');
+  const second = v.make('t');
+  assert.ok(first !== second);
+  assert.deepEqual(v.saved(second), at, 'as one made when there is a frame already');
+}
+
+// Selected with others, a frame is never the one the buttons and keys are for, however it was selected.
+{
+  const v = make();
+  const f = v.make('n1'), up = v.on(f);
+  v.host.selected = null;
+  v.draw();
+  v.slide({ x: up.x - 10, y: up.y - 10 }, { x: up.r + 10, y: up.b + 10 });
+  assert.deepEqual([[...v.host.selectedIds].sort(), v.host.selected], [[f, 'n1'].sort(), 'n1'], 'a selection box');
+  v.host.selected = 'n2';
+  v.draw();
+  v.tap(v.on(f).line, true);
+  assert.deepEqual(v.host.selectedIds, [f, 'n2'], 'Ctrl and a click');
 }
 
 // A Node of a tree pressed while a frame is selected too is moved as ever; the frame stays. Pressed on what is in the frame, the frame goes.

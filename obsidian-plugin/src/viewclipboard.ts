@@ -1,22 +1,24 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, clipToText, clipWords, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipNote, clipToText, clipWords, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
-import { findTopic } from './xmind';
+import { attached, findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
 import { exactCopy, forgetCopy } from './note/share';
 import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
 import type { LineClaim } from './note/linkindex';
-import { noteText } from './note/model';
+import { noteText, setNoteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
-import { docOf } from './dockey';
+import { docOf, holdsDoc } from './dockey';
+import { wordsOfCopies } from './docsettle';
+import { fileWith, titleFile } from './store/fold';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
-import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
+import { type OutPicture, clipRichHtml, copyHtml, inFile, pictureUses, useKey } from './attach/richcopy';
 import { NO_CROP } from './attach/free';
 import type { RawTopic } from './xmind';
 
@@ -147,14 +149,24 @@ export class ViewClipboard {
     });
   }
 
-  private fromHere(clip: Clip): Clip { return { ...clip, path: this.filePath() ?? undefined }; }
+  private fromHere(clip: Clip, files: Record<string, string>): Clip {
+    return { ...clip, path: this.filePath() ?? undefined, ...(Object.keys(files).length ? { files } : {}) };
+  }
+
+  /** The .md files that have the words of the Nodes [ids] (their titles: one that shows a file has its own in the file it is in, or the map). */
+  private filesOf(ids: readonly string[]): Record<string, string> {
+    const root = this.host.doc!.sheets[0].rootTopic, out: Record<string, string> = {};
+    for (const id of ids) { const file = titleFile(root, id); if (file) out[id] = file; }
+    return out;
+  }
 
   private async copy(): Promise<void> {
     const { doc, selected, selectedIds } = this.host;
     if (!selected || !doc) return;
-    const clip = this.fromHere(copyTopics(doc.sheets[0], this.host.withContents(selectedIds), this.host.drawnPlaces()));
+    const ids = this.host.withContents(selectedIds);
+    const clip = this.fromHere(copyTopics(doc.sheets[0], ids, this.host.drawnPlaces()), this.filesOf(ids));
     if (clip.topics.length === 0) return;
-    const words = clipWords(clip), image = this.pictureOf(words.topics);
+    const words = clipWords(clip), image = this.pictureOf(words);
     const text = clipboard.put(clip, image !== null);
     await writeClipboard(text, image ? null : this.htmlOf(words), image);
     this.notice('Copied');
@@ -164,10 +176,10 @@ export class ViewClipboard {
    * The PNG to copy with the text when the copy is one picture (a Node that shows only its picture): null for anything
    * else; otherwise a promise that fails when the file cannot be read, then the line goes alone, as before.
    */
-  private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
+  private pictureOf({ topics, files = {} }: Clip): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return quiet(this.pictureFile(pic.target, docOf(topics[0])?.file ?? this.filePath()).then(async (file) => {
+    return quiet(this.pictureFile(pic.target, (docOf(topics[0])?.view === 'note' ? docOf(topics[0])!.file : files[topics[0].id]) ?? this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
@@ -282,13 +294,14 @@ export class ViewClipboard {
     let text = '';
     let html: string | Promise<string> | null = null;
     let image: Promise<Blob> | null = null;
+    const files = this.filesOf(ids);
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
-      const clip = this.fromHere(cut(doc.sheets[0], ids, drawn));
+      const clip = this.fromHere(cut(doc.sheets[0], ids, drawn), files);
       if (clip.topics.length === 0) return null;
       const words = clipWords(clip);
-      image = this.pictureOf(words.topics);
+      image = this.pictureOf(words);
       text = clipboard.put(clip, image !== null);
       html = image ? null : this.htmlOf(words);
       return next;
@@ -315,16 +328,52 @@ export class ViewClipboard {
   forNote(text: string, into: RawTopic | null): string {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
-    if (!clip || (to === null && !clip.topics.some((t) => docOf(t)))) return text; // (from map to map: as it is written)
-    // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
-    const runs: { from: string | null; topics: RawTopic[] }[] = [];
-    for (const t of clipWords(clip).topics) {
-      const from = docOf(t)?.file ?? clip.path ?? null, last = runs[runs.length - 1];
-      if (last?.from === from) last.topics.push(t);
-      else runs.push({ from, topics: [t] });
+    if (!clip) return text;
+    const own = clipWords(clip), words = this.asWords(own, to);
+    if (words === own) return text;
+    return clipToText({ ...words, relationships: [] });
+  }
+
+  /** [clip] with its words as the text of the file [to] (null: this map) has them, for a paste that takes them as text. */
+  asWords(clip: Clip, to: string | null): Clip {
+    if (to === null && !clip.files && !clip.topics.some((t) => docOf(t) || holdsDoc(t))) return clip; // (from map to map: as it is written)
+    // Each text is from one file: a Node's title from the one the Node is in, those under it from the one it shows.
+    const topics = structuredClone(clip.topics);
+    const each = (change: (text: string, from: string | null) => string): void => {
+      const title = (t: RawTopic, from: string | undefined): void => {
+        if (t.title) t.title = change(t.title, from ?? clip.path ?? null);
+        for (const c of attached(t)) title(c, inFile(t, from));
+      };
+      for (const t of topics) {
+        if (clipNote(clip, t)) setNoteText(t, change(noteText(t), docOf(t)?.file ?? clip.path ?? null));
+        else title(t, clip.files?.[t.id]);
+      }
+    };
+    // A link to a line that comes along stays with that line.
+    const along = new Map<string | null, string>();
+    each((s, from) => { along.set(from, `${along.get(from) ?? ''}${s}\n`); return s; });
+    each((s, from) => this.host.movedText(s, from, to, along.get(from)));
+    return { ...clip, topics };
+  }
+
+  /**
+   * [clip] as it is to be pasted under Node [into] (null: on the map itself): the links and pictures of Nodes that come
+   * out of an .md, or go into one, are written for where they will be. Between maps they stay as they are written.
+   */
+  forNodes(clip: Clip, into: string | null): Clip {
+    const root = this.host.doc!.sheets[0].rootTopic, to = into === null ? null : fileWith(root, into);
+    const from = (t: RawTopic): string | null => clip.files?.[t.id] ?? clip.path ?? null;
+    if (clip.path === undefined || (to === null && !clip.files)) return clip; // (text from another app: nobody knows where from)
+    const topics = structuredClone(clip.topics), own = topics.map(from);
+    for (const file of new Set(own)) {
+      if (file === to || (to === null && file === clip.path)) continue;
+      const mine = topics.filter((_, i) => own[i] === file), along: string[] = [];
+      wordsOfCopies(mine, (s) => { along.push(s); return s; });
+      wordsOfCopies(mine, (s) => this.host.movedText(s, file, to, along.join('\n')));
     }
-    const words = runs.map((r) => ({ from: r.from, text: clipToText({ ...clip, topics: r.topics, relationships: [] }) }));
-    return words.map((w) => this.host.movedText(w.text, w.from, to, words.filter((x) => x.from === w.from).map((x) => x.text).join('\n'))).join('\n\n\n');
+    const made = { ...clip, topics };
+    clip.keepIds = false; // (this one is the paste that has them)
+    return made;
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */

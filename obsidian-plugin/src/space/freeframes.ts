@@ -28,6 +28,8 @@ export interface FreeFramesSurface {
   boxes(): readonly Box[];
   /** The whole map laid out, with what Hide Done, a filter or a look at one branch hides. */
   everything(root: RawTopic): Laid;
+  /** What is on the page now, with how far each Node reaches. */
+  drawn(): Laid;
   /** How wide a frame's name is drawn. */
   widthOf(name: string): number;
   /** The ids of [ids] without those that are never copied (a Sprint box, a view box). */
@@ -178,6 +180,12 @@ export class FreeFrames {
     return this.now && this.allSeen(root) ? this.now : layFrames(framesAt(root), thingsIn(this.view.everything(root)), this.last ?? this.now);
   }
 
+  /** [ids] with the free frames before the others: the last one is what the buttons and keys are for, and a frame has a menu of its own. */
+  behind(ids: string[]): string[] {
+    const first = ids.filter((id) => this.is(id));
+    return first.length === 0 || first.every((id, i) => ids[i] === id) ? ids : [...first, ...ids.filter((id) => !this.is(id))];
+  }
+
   /** The free frames among [ids]. */
   private framesOf(root: RawTopic, ids: readonly string[]): string[] {
     const free = new Set(detachedOf(root).filter(isFreeFrame).map((t) => t.id));
@@ -215,8 +223,8 @@ export class FreeFrames {
 
   /** Puts a new frame [id] round [ids] into the file (inside an edit). */
   add(root: RawTopic, id: string, ids: readonly string[]): void {
-    const laid = this.things.length > 0 ? null : this.view.everything(root);
-    const things = new Map((laid ? thingsIn(laid) : this.things).map((t) => [t.id, t.at]));
+    // (No frame yet: the things are not kept.)
+    const things = new Map((this.things.length > 0 ? this.things : thingsIn(this.view.drawn())).map((t) => [t.id, t.at]));
     const at = frameRound(ids.flatMap((x) => this.area(x) ?? things.get(x) ?? []));
     if (at) addFrame(root, id, at);
   }

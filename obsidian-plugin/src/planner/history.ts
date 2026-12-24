@@ -7,7 +7,9 @@ import { Day } from './model';
 import { serializeDay } from './store';
 
 export { MAX_STEPS };
-export interface Step { before: [Day, Day]; after: [Day, Day] }
+/** What an edit changed outside the day files (a task's time, when it was put into an hour): taken back and done again with it. */
+export interface Also { undo(): void; redo(): void }
+export interface Step { before: [Day, Day]; after: [Day, Day]; also?: Also }
 
 const same = (a: Day, b: Day) => serializeDay(a) === serializeDay(b);
 
@@ -15,7 +17,7 @@ const same = (a: Day, b: Day) => serializeDay(a) === serializeDay(b);
 export const changedDays = (a: [Day, Day], b: [Day, Day]): number[] => [0, 1].filter((i) => !same(a[i], b[i]));
 
 export class History {
-  private steps = new CoreHistory<Step>({ isEmpty: (s) => changedDays(s.before, s.after).length === 0 });
+  private steps = new CoreHistory<Step>({ isEmpty: (s) => !s.also && changedDays(s.before, s.after).length === 0 });
 
   get canUndo(): boolean { return this.steps.canUndo; }
   get canRedo(): boolean { return this.steps.canRedo; }
@@ -33,6 +35,9 @@ export class History {
     const from = dir === 'undo' ? step.after : step.before;
     return changedDays(step.before, step.after).every((i) => same(from[i], cur[i]));
   }
+
+  /** What goes with the step that undo (or redo) takes next. */
+  also(dir: 'undo' | 'redo'): Also | undefined { return (this.steps.stacks[dir].slice(-1)[0] as Step | undefined)?.also; }
 
   /** The days after undoing (or redoing) one step from `cur`, or null if there is nothing to do. */
   travel(dir: 'undo' | 'redo', cur: [Day, Day]): [Day, Day] | null {

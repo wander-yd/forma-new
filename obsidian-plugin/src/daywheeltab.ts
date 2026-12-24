@@ -22,8 +22,10 @@ import { LevelScreen } from './planner/levelscreen';
 import { levelFor, withLevel } from './planner/levelkeep';
 import type { DaywheelLevels, DaywheelScreen } from './planner/platform';
 import type { DaywheelLook } from './planner/box';
-import { holdToLift } from './board/drag';
-import { drawWhenPicker, type WhenPickerOptions } from './ui/whenpicker';
+import { BoardDrag, holdToLift } from './board/drag';
+import { type TaskSource, drawHourChoices, hourTasks, putInHour } from './planner/hourput';
+import { hourPut } from './planner/moves';
+import { drawWhenPicker, type WhenExtra, type WhenPickerOptions } from './ui/whenpicker';
 import { WhenSheet } from './mapview/whensheet';
 
 export interface DaywheelTabDeps {
@@ -76,6 +78,8 @@ export class DaywheelTabLevels {
   private failed: string | null = null;
   private selected: string | null = null;
   private stopHold: (() => void) | null = null;
+  /** A card of a day carried onto an hour (a computer: the columns take none). */
+  private readonly drag: BoardDrag;
   private readonly off: (() => void)[] = [];
   private closed = false;
   /** What the Master map's document tells: drawn again after an edit anywhere, or a newer file. */
@@ -96,6 +100,15 @@ export class DaywheelTabLevels {
     d.root.classList.add('pl-tab', 'has-levels');
     d.root.classList.toggle('pl-phone', d.phone);
     this.sheet = new WhenSheet(d.root);
+    this.drag = new BoardDrag(d.root, () => {}, {
+      card: 'tcard', row: 'col', prefix: 'fs', title: '.fs-title', add: '.fs-add', ordered: false,
+      cell: () => null,
+      takes: (_id, x, y) => { const hour = this.app().hourUnder(x, y); this.app().markHour(hour); return hour !== null; },
+      take: (id, x, y) => { const hour = this.app().hourUnder(x, y); if (hour !== null) this.put(id, hour); },
+      list: (x, y) => d.root.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>('.pl-list') ?? null,
+      started: () => this.screen.hold(true),
+      ended: () => { this.app().markHour(null); this.screen.hold(false); },
+    });
     this.screen = new LevelScreen(d.root.ownerDocument, levelFor(d.kept.get(LEVEL_KEY), TAB), {
       list: d.phone,
       drags: false,
@@ -109,7 +122,7 @@ export class DaywheelTabLevels {
       setLook: (look) => { d.kept.set(LOOK_KEY, look); this.screen.refresh(); },
       keep: (level) => d.kept.set(LEVEL_KEY, withLevel(d.kept.get(LEVEL_KEY), TAB, level)),
       menu: (items, at) => d.menu(items, at),
-      tick: (node, status) => this.setStatus(node, status === 'done' ? 'backlog' : 'done'),
+      tick: (node, status) => this.setStatus([node], status === 'done' ? 'backlog' : 'done'),
       press: (node, e, el) => this.press(node, e, el),
       click: () => {},
       setTimes: (times) => this.setTimes(times),
@@ -127,6 +140,10 @@ export class DaywheelTabLevels {
       e.preventDefault();
       if (!d.phone) this.cardMenu(card.dataset.tcard!, card.dataset.status, { x: e.clientX, y: e.clientY });
     };
+    // While a finger carries a card, the list it was lifted from must not scroll away with it (the browser would take the touch).
+    const still = (e: TouchEvent): void => { if (this.drag.holding) e.preventDefault(); };
+    d.root.addEventListener('touchmove', still, { passive: false });
+    this.off.push(() => d.root.removeEventListener('touchmove', still));
     for (const list of [this.screen.page, this.screen.tasks]) {
       list.addEventListener('contextmenu', menu);
       this.off.push(() => list.removeEventListener('contextmenu', menu));
@@ -136,7 +153,23 @@ export class DaywheelTabLevels {
   /** What the Daywheel is made with (DaywheelPlatform.levels). */
   get levels(): DaywheelLevels {
     const s = this.screen;
-    return { head: s.head, tasks: s.tasks, page: s.page, shown: (day, corrupt) => s.shown(day, corrupt) };
+    return { head: s.head, tasks: s.tasks, page: s.page, shown: (day, corrupt) => s.shown(day, corrupt), links: hourTasks(this.tasks(), (day, hours) => s.timed(day, hours)) };
+  }
+
+  /** The tasks hours are linked to: the Master map with the files behind its doors. */
+  private tasks(): TaskSource {
+    return {
+      root: () => this.joined()?.sheet.rootTopic ?? null,
+      fileOf: (id) => this.homeOf(id) ?? this.d.master(),
+      setTimes: (times) => this.setTimes(times),
+      setStatus: (ids, status) => this.setStatus(ids, status),
+      go: (id, file) => this.d.open(this.homeOf(id) ?? file, id),
+      alive: () => !this.closed,
+    };
+  }
+
+  private put(id: string, hour: number): void {
+    putInHour(this.app(), this.tasks(), id, hour, this.screen.period);
   }
 
   /** Is a year, quarter, month or week shown, and not a day? */
@@ -165,6 +198,7 @@ export class DaywheelTabLevels {
   close(): void {
     this.closed = true;
     this.stopHold?.();
+    this.drag.cancel();
     this.sheet.close();
     this.screen.close();
     this.doors.close();
@@ -248,8 +282,8 @@ export class DaywheelTabLevels {
     void this.writes.write(() => this.joined(), edit, what).catch((e: unknown) => { this.d.notice(`Forma: could not save: ${(e as Error).message}`); });
   }
 
-  private setStatus(id: string, status: Status): void {
-    this.write((sh) => statusOn(sh.rootTopic, [id], status, today()), `${this.named([id])} → ${STATUS_TITLES[status]}`);
+  private setStatus(ids: string[], status: Status): void {
+    this.write((sh) => statusOn(sh.rootTopic, ids, status, today()), `${this.named(ids)} → ${STATUS_TITLES[status]}`);
   }
 
   private setTimes(times: ReadonlyMap<string, When | null>): void {
@@ -269,7 +303,17 @@ export class DaywheelTabLevels {
     this.select(id);
     this.stopHold?.();
     this.stopHold = null;
-    if (el && this.d.phone && e.pointerType === 'touch') this.stopHold = holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pick(id); });
+    if (!el) return;
+    const touch = e.pointerType === 'touch';
+    if (this.d.phone) {
+      if (touch) this.stopHold = holdToLift(e, el.ownerDocument, () => { this.stopHold = null; this.pick(id); });
+      return;
+    }
+    // A computer carries a card of a day to an hour (a finger lifts it after a hold, as in a box).
+    if (this.screen.level !== 'day') return;
+    const lift = (): void => { const card = el.isConnected ? el : this.screen.card(id); if (card) this.drag.start(e, card); };
+    if (touch) this.stopHold = holdToLift(e, el.ownerDocument, () => { this.stopHold = null; lift(); });
+    else lift();
   }
 
   private homeOf(id: string): string | null { return this.joined()?.home.get(id) ?? null; }
@@ -282,7 +326,7 @@ export class DaywheelTabLevels {
   /** [now]: the status the card shows (a Node with tasks under it shows theirs). */
   private cardMenu(id: string, now: string | undefined, at: MenuPoint): void {
     this.select(id);
-    const items: MenuItem[] = (['backlog', 'wip', 'done'] as const).map((s) => ({ title: STATUS_TITLES[s], checked: now === s, onClick: () => this.setStatus(id, s) }));
+    const items: MenuItem[] = (['backlog', 'wip', 'done'] as const).map((s) => ({ title: STATUS_TITLES[s], checked: now === s, onClick: () => this.setStatus([id], s) }));
     const open = openInMapItem(id);
     items.push(
       { separator: true },
@@ -290,6 +334,15 @@ export class DaywheelTabLevels {
       { title: open.title, icon: open.icon, onClick: () => this.openNode(id) },
     );
     this.d.menu(items, at);
+  }
+
+  /** The hours in the sheet of card [id]: only for a card of the day shown. */
+  private hourChoices(id: string): WhenExtra | undefined {
+    const root = this.joined()?.sheet.rootTopic;
+    if (!root || this.screen.level !== 'day' || !this.screen.has(id)) return undefined;
+    const hours = this.app().listHours();
+    if (hours.length === 0 || !hourPut(root, id, this.screen.period)) return undefined;
+    return (el, close) => drawHourChoices(el, hours, id, (hour) => { close(); this.put(id, hour); });
   }
 
   /** The window (a sheet on a phone) that picks the time of Node [id]. */
@@ -304,7 +357,7 @@ export class DaywheelTabLevels {
       today: dayOf(),
       pick: (when) => { if (!sameWhen(when, current)) this.setTimes(new Map([[id, when]])); },
     };
-    if (this.d.phone) { this.sheet.open(title, options); return; }
+    if (this.d.phone) { this.sheet.open(title, options, this.hourChoices(id)); return; }
     void this.d.dialogs.open({ title, build: (el, close) => { drawWhenPicker(el, { ...options, pick: (when) => { close(); options.pick(when); } }); return () => this.d.root.focus({ preventScroll: true }); } });
   }
 }

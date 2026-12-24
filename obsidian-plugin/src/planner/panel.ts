@@ -11,7 +11,7 @@
 // Quarter's hours is a coloured rail and its row has a round stop where the rail ends. With "Time labels"
 // (••• View panel) the hours also show their end ("00–01") and the Quarter row its deadline ("by 03:00").
 
-import { COMMIT_PHRASE, Day, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
+import { COMMIT_PHRASE, Day, HourLink, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
 import { hourPieceLen } from './circle';
 import { NONE_COLOUR, colourOf, quarterTint } from './colours';
 import { halfIcon } from './icons';
@@ -43,6 +43,8 @@ export interface PanelHost {
   apply(d: Day): void;
   /** ••• View panel → Time labels: hour spans ("00–01") and Quarter deadlines ("by 03:00"). */
   timeLabels(): boolean;
+  /** Goes to the task of an hour; left out where there is no map to go to. */
+  openTask?(node: HourLink): void;
 }
 
 /** One kept row: its elements, so an edit only changes what it shows. */
@@ -56,6 +58,8 @@ interface Row {
   field: HTMLElement;
   input: HTMLInputElement;
   box: HTMLInputElement;
+  /** An hour that has a task: the way to it. */
+  go?: HTMLButtonElement;
 }
 
 export class ActivityPanel {
@@ -67,6 +71,8 @@ export class ActivityPanel {
   quarters = false;
   /** The row a plain tap on the clock picked: `h9` or `q9`. */
   mark: string | null = null;
+  /** The hour a carried task would land in. */
+  over: number | null = null;
   /** The slots in list order, for moving rows. */
   slots: { kind: SlotKind; slots: number[] } = { kind: 'hour', slots: [] };
 
@@ -194,9 +200,11 @@ export class ActivityPanel {
       const d = this.host.day;
       if ((hourAt(d, h)?.label ?? '') !== v.trim()) this.host.apply(setLabel(d, h, h, v));
     });
+    const go = this.host.openTask && field.createEl('button', { cls: 'pl-list-go', text: '↗', attr: { 'aria-label': 'Open the task', type: 'button' } });
+    if (go) go.onclick = (e) => { e.stopPropagation(); go.blur(); const node = hourAt(this.host.day, h)?.node; if (node) this.host.openTask?.(node); };
     const box = field.createEl('input', { type: 'checkbox', attr: { 'aria-label': 'Done' } });
     box.onclick = (e) => { e.stopPropagation(); this.host.apply(setHourDone(this.host.day, h, box.checked)); };
-    this.rows.push({ kind: 'hour', at: h, row, field, input, box });
+    this.rows.push({ kind: 'hour', at: h, row, field, input, box, ...(go ? { go } : {}) });
   }
 
   /**
@@ -248,6 +256,8 @@ export class ActivityPanel {
         this.paintField(r.field, colourOf(hourCategory(day, tpl, r.at)), done);
         setValue(r.input, hr?.label ?? '');
         r.box.checked = done;
+        r.go?.toggle(!!hr?.node);
+        r.row.toggleClass('is-over', this.over === r.at);
         r.row.toggleClass('is-sel', (sel?.kind === 'hours' && r.at >= sel.from && r.at <= sel.to) || this.mark === `h${r.at}`);
       } else {
         const cp = checkpointAt(day, r.at), done = cp?.done === true;
@@ -355,7 +365,7 @@ export class ActivityPanel {
   down(e: PointerEvent): void {
     const t = e.target as HTMLElement;
     const row = t.closest<HTMLElement>('.pl-list-row');
-    if (!row || row.dataset.idx === undefined || (t as HTMLInputElement).type === 'checkbox' || e.button !== 0) return; // a Quarter row under its hours does not move
+    if (!row || row.dataset.idx === undefined || (t as HTMLInputElement).type === 'checkbox' || t.hasClass('pl-list-go') || e.button !== 0) return; // a Quarter row under its hours does not move
     const from = Number(row.dataset.idx);
     this.ldrag = { row, from, to: from, x0: e.clientX, y0: e.clientY, s0: this.el.scrollTop, cy: e.clientY, active: false, timer: window.setTimeout(() => this.lift(), PLANNER_LONG_PRESS_MS) };
   }

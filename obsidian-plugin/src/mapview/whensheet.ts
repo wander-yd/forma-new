@@ -3,7 +3,7 @@
 // part outside, or Esc, closes it. Plain DOM over the space; the map hears none of it.
 
 import { ensureNoteStyles } from '../note/css';
-import { drawWhenPicker, type WhenPickerOptions } from '../ui/whenpicker';
+import { drawWhenPicker, type WhenExtra, type WhenPickerOptions } from '../ui/whenpicker';
 import { stopMapEvents } from './ui';
 
 export class WhenSheet {
@@ -12,7 +12,8 @@ export class WhenSheet {
 
   constructor(private readonly parent: HTMLElement) {}
 
-  open(title: string, options: WhenPickerOptions): void {
+  /** [first]: something drawn above the picker, which may close the sheet (the hours of a day, planner B5). */
+  open(title: string, options: WhenPickerOptions, first?: WhenExtra): void {
     this.close();
     const doc = this.parent.ownerDocument;
     ensureNoteStyles(doc); // (the sheet's look is there: the Daywheel tab may be open with no map beside it)
@@ -29,10 +30,14 @@ export class WhenSheet {
     const head = sheet.appendChild(doc.createElement('div'));
     head.className = 'fn-pshead';
     head.textContent = title;
+    first?.(sheet, () => this.close());
     drawWhenPicker(sheet, { ...options, pick: (when) => { this.close(); options.pick(when); } });
-    // As the path sheet: only a press that began on the dark part closes it (not the end of the press that opened it).
-    let armed = false;
-    back.addEventListener('pointerdown', (e) => { armed = e.target === back; });
+    // The finger that opened it (a hold on a card) may be over one of its buttons by now: a click whose press did not
+    // begin here chooses nothing. (A key's click has no press, and detail 0.)
+    let began = false, armed = false;
+    back.addEventListener('pointerdown', (e) => { began = true; armed = e.target === back; }, true);
+    back.addEventListener('click', (e) => { if (!began && e.detail !== 0) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    // As the path sheet: only a press that began on the dark part closes it.
     back.addEventListener('click', (e) => { const mine = armed && e.target === back; armed = false; if (mine) this.close(); });
     this.parent.appendChild(back);
     this.dom = back;

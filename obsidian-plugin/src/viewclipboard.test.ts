@@ -6,6 +6,7 @@ import { clipToText } from './paste';
 import { ViewClipboard } from './viewclipboard';
 import { ViewHost } from './viewhost';
 import type { RawTopic } from './xmind';
+import { noteOf } from './note/model';
 
 const LINE = '![[gone.png]]';
 
@@ -72,6 +73,29 @@ void (async () => {
   const other = { file: 'Other.md' }, shown = { ...box, formaDoc: { ...(box.formaDoc as object), ...other } };
   (sheet.rootTopic.children.detached as RawTopic[]).splice(3, 0, { ...shown, id: 'mid', title: 'M' });
   assert.equal(view.forNote(both('l1', 'mid', 'l2'), box), `see [[#^${lid}|line]]\n\n\nM\n\n\nx ^${lid}`, 'also with a box of another file between them');
+  // Nodes into a branch that shows an .md in another folder, out of it, and to another map (EM4).
+  {
+    const link = `[x](./pic.png) [[#^${id}|A]]`, there = `[x](Plans/pic.png) [[${map}#^${id}|A]]`;
+    const plan: RawTopic = { id: 'plan', title: 'Plan', formaDoc: { file: 'Other/Plan.md', view: 'branch' }, formaDocOpen: { rev: 1 }, children: { attached: [{ id: 'in', title: there, notes: { plain: { content: there } } }] } };
+    const out: RawTopic = { id: 'out', title: link, children: { attached: [{ id: 'k', title: 'k', notes: { plain: { content: link } } }] } };
+    (sheet.rootTopic.children.attached as RawTopic[]).push(plan, out);
+    const paste = (t: string, into: string | null): RawTopic => { copied({ id: t, title: '' }); return view.forNodes(view.decode(null, false, false, 'note').clip!, into).topics[0]; };
+    const inFile = paste('out', 'in');
+    assert.deepEqual([inFile.title, noteOf((inFile.children!.attached as RawTopic[])[0])], [there, there]);
+    assert.deepEqual([paste('out', null).title, paste('out', 'a').title], [link, link], 'on the map: as it is');
+    const home = paste('in', null), home2 = paste('in', 'a');
+    for (const t of [home, home2]) assert.deepEqual([t.title, noteOf(t)], [`[x](Plans/pic.png) [[#^${id}|A]]`, `[x](Plans/pic.png) [[#^${id}|A]]`]);
+    assert.equal(paste('in', 'plan').title, there, 'in the same file: as it is');
+    assert.equal(paste('plan', null).title, 'Plan');
+    // Into a note box, as text: a Node's own title is the map's, what is under it is the file's, also further down.
+    const rel = '[x](./pic.png)';
+    const two: RawTopic = { id: 'two', title: rel, formaDoc: { file: 'Other/Two.md', view: 'branch' }, formaDocOpen: { rev: 1 }, children: { attached: [{ id: 'two1', title: rel }] } };
+    (sheet.rootTopic.children.attached as RawTopic[]).push(two, { id: 'up', title: 'up', children: { attached: [{ ...two, id: 'three' }] } });
+    const plain: RawTopic = { ...own, id: 'plain' };
+    assert.equal(view.forNote(both('two'), plain), `${rel}\n\t[x](Other/pic.png)`);
+    assert.equal(clipToText(view.asWords(view.decode(null, false, false, 'note').clip!, null)), `${rel}\n\t[x](Other/pic.png)`, 'redone as text');
+    assert.equal(view.forNote(both('up'), plain), `up\n\t${rel}\n\t\t[x](Other/pic.png)`);
+  }
   // Copied in another map: its links and pictures are that map's.
   copiedIn = 'Notes/A.forma';
   const pic: RawTopic = { id: 'p', title: `![](./pic.png) [[#^${id}|A]]`, formaNote: true };

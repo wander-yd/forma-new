@@ -137,6 +137,16 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
   assert.equal(ownText(html), text);
 }
 
+// Nodes whose words are in an .md: their pictures are named as seen from there; the title of one that shows it is not.
+{
+  const shows = node('![[a.png]]', { id: 'x', formaDoc: { file: 'B/Plan.md', view: 'branch' }, children: { attached: [node('![[b.png]]')] } });
+  const clip = { ...clipOf(shows), files: { x: 'Out.md' } };
+  assert.deepEqual(pictureUses(clip).map((u) => [u.target, u.from]), [['a.png', 'Out.md'], ['b.png', 'B/Plan.md']]);
+  const asked: unknown[] = [];
+  clipRichHtml(clip, (target, _crop, from) => { asked.push([target, from]); return null; });
+  assert.deepEqual(asked, [['a.png', 'Out.md'], ['b.png', 'B/Plan.md']]);
+}
+
 // Quotes and tags in words and names are escaped.
 assert.doesNotMatch(clipRichHtml(clipOf(node('<b>x</b> ![[a.png]]')), lookup), /<b>x/);
 assert.doesNotMatch(clipRichHtml(clipOf(node('say "hi" ![[a.png]]')), lookup).split(' data-forma-text="')[1].split('"')[0], /"/);

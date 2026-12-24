@@ -33,10 +33,10 @@ export class ScreenObjects {
   private readonly cardEditing: CardEditorEffects = {
     container: this.s.contentEl, pictures: this.s.pictures,
     editor: editor => this.s.editing.lend(editor),
-    openLink: (href, newTab, from) => this.s.links.open(href, newTab, from),
+    openLink: (href, newTab, from, under) => this.s.links.open(href, newTab, from, under),
     ownFile: () => this.s.shell.file()?.path ?? null,
     links: this.s.linkFiles,
-    pastePictures: files => this.s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    pastePictures: (files, from) => this.s.bars.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     otherTags: () => this.s.filing.otherTags(),
     above: this.s.shell.platform.isPhone,
   };
@@ -162,7 +162,8 @@ export class ScreenObjects {
     read: () => { const sheet = this.sprintBoxes.readNow(); return sheet ? { sheet, version: this.s.host.revision, notes: this.sprintBoxes.doorNotes } : null; },
     setStatus: (ids, status) => this.sprintBoxes.setStatus(ids, status),
     setTimes: (times) => this.sprintBoxes.setTimes(times),
-    whenPick: (root, ids, apply) => this.s.filing.whenBox(root, ids, apply),
+    whenPick: (root, ids, apply, first) => this.s.filing.whenBox(root, ids, apply, first),
+    homeOf: id => this.sprintBoxes.homeOf(id) ?? this.s.shell.file()?.path ?? '',
     open: id => { if (this.sprintBoxes.behindDoor(id)) this.sprintBoxes.openIn(id); else this.s.places.show(id); },
     openLink: (href, from) => this.s.links.open(href, false, from),
     sprints: () => this.sprintBoxes.forMenu(),

@@ -104,6 +104,15 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     const a = await m(() => { const all = [...document.querySelectorAll('g[data-id]')].filter((g) => g.querySelector('text')?.textContent === 'A').map((g) => g.getBoundingClientRect()); return all.map((r) => ({ x: r.left, y: r.top })); });
     ok(a.length === 2 && close(a[1].x, all[1].left, 200) && a[1].y > all[1].bottom && a[1].y < all[1].bottom + 250, `under the frame: ${JSON.stringify([a, all[1]])}`);
     await page.keyboard.press('Control+z'); await settle();
+    // Pasted where there is no room above the bottom of the view: below what is there, never over it, and the view follows.
+    await m(([f]) => map.selectIds([f]), [id]); await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle(); await m(() => map.pick(['Copy'])); await settle();
+    await m(() => map.addNotes([{ text: 'Low', x: 620, y: 560, width: 140 }])); await m(() => map.select([])); await settle();
+    const lowAt = await m(() => map.rect('note:Low'));
+    await page.mouse.click(lowAt.left + 20, lowAt.top - 40); await page.keyboard.press('Control+v'); await settle(); await settle();
+    all = await m(() => map.freeFrames());
+    same(all.map((x) => x.inside.includes('Low')), [false, false], 'the note there is not in it');
+    ok(all[1].top > (await m(() => map.rect('note:Low'))).bottom && all[1].bottom <= 801, `below it, in view: ${JSON.stringify(all[1])}`);
+    await page.keyboard.press('Control+z'); await settle();
     // Deleted alone: the note stays.
     f = (await m(() => map.freeFrames()))[0];
     await page.mouse.click(line(f).x, line(f).y); await page.keyboard.press('Delete'); await settle();

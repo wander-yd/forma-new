@@ -5,6 +5,9 @@
 
 import { type When, childrenOf, daysLabel, levelOf, nextTo, oneDay, parentOf, pathLabel, pathTo, periodAt, periodLabel, sameWhen, whenChoices } from '../when';
 
+/** Something a phone's sheet shows above the picker, which may close the sheet (the hours of a day, planner B5). */
+export type WhenExtra = (sheet: HTMLElement, close: () => void) => void;
+
 export interface WhenPickerOptions {
   /** The time the picked Nodes have now; null when they have none or differ. */
   current: When | null;

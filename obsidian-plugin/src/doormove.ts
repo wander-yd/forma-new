@@ -17,10 +17,12 @@ import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
-import { floatKind, floatingInOrder } from './floating';
+import { floatKind, floatingInOrder, positionOf } from './floating';
+import { newId } from './edit';
 import { isCentre } from './centre';
 import { placeColumn } from './placement';
-import { hasSpans, moveSpans } from './spans';
+import { addBoundaries, hasSpans, moveSpans, nameBoundary } from './spans';
+import { freeFrames, holdsPoint, isFreeFrame, savedArea, sizeOf } from './frame';
 
 type Json = Record<string, unknown>;
 
@@ -192,6 +194,15 @@ function joinNote(t: RawTopic, theirs: string): void {
   else setNote(t, `${own}\n\n${theirs}`);
 }
 
+/** The free frames of page [fr] that have some of [trees] in them, the largest first, and whether something else is in them too. */
+function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic; ids: string[]; stays: boolean }[] {
+  const inside = (frame: RawTopic, t: RawTopic): boolean => { const p = positionOf(t); return !!p && holdsPoint(savedArea(frame), p); };
+  return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({
+    frame, ids: trees.filter((t) => inside(frame, t)).map((t) => t.id),
+    stays: detachedOf(fr).some((t) => !trees.includes(t) && !isFreeFrame(t) && inside(frame, t)),
+  })).filter((f) => f.ids.length > 0);
+}
+
 /**
  * "Bring back into this map": what the file [file] holds goes into door [id] of [sheet], and the door is a plain Node
  * again. The central Node's branches go under the Node (after any it has of its own), what floats on that file floats
@@ -209,10 +220,13 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
+  const frames = framesOver(fr, standing);
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
-  const floating = detachedOf(fr).filter((k) => !standing.includes(k));
+  // (A frame round trees only is a boundary round those branches now; one with a note in it, or with nothing, floats here.)
+  for (const f of frames) for (const key of addBoundaries(sheet.rootTopic, f.ids, newId)) nameBoundary(sheet.rootTopic, key, f.frame.title ?? '');
+  const floating = detachedOf(fr).filter((k) => !standing.includes(k) && !frames.some((f) => f.frame === k && !f.stays));
   followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now
   if (floating.length > 0) {
     sheet.rootTopic.children ??= {};

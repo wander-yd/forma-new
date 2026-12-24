@@ -35,6 +35,7 @@ import { NO_FILTER, areaChoices, candidates, pinnedCards, sprintBoxRows } from '
 import { canDropOnSprint } from './sprint/drop';
 import { SPRINTS_KEY, canPin } from './sprint/model';
 import { sprintReads } from './sprint/reads';
+import { boundariesOf } from './spans';
 import { mergeMaps } from './store/merge';
 import { allTags } from './tags';
 import { isViewBox } from './viewbox';
@@ -154,11 +155,12 @@ for (const page of [false, true]) {
   assert.ok(moveToBranch(root, ['u'], 'b'));
 }
 
-// Brought back from a file of its own: frames float here, with their size.
+// Brought back from a file of its own: a frame with a note box in it floats here, one round trees only is a boundary round those branches.
 {
   const here: RawSheet = { id: 'h', title: 'H', rootTopic: node('hr', {}, node('door', { formaDoor: { file: 'x.forma', id: 'root' } })) };
   assert.ok(bringIn(here, 'door', sheet(true, true)));
-  assert.deepEqual(detachedOf(here.rootTopic).filter((t) => FRAME_KEY in t).map((t) => t.id), ['f', 'g']);
+  assert.deepEqual(detachedOf(here.rootTopic).filter((t) => FRAME_KEY in t).map((t) => t.id), ['f']);
+  assert.ok(boundariesOf(here.rootTopic).length > 0 && boundariesOf(here.rootTopic).every((b) => b.ids.every((id) => findTopic(findTopic(here.rootTopic, 'door')!, id))));
 }
 
 // Two devices: one pulls the frame larger, the other names it and moves a note into it; both stay. Deleted on one, untouched on the other: gone, its notes not.

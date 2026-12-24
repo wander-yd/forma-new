@@ -15,7 +15,7 @@ import { takesWhen } from '../whenmarks';
 import { type When, sameWhen, whenOf } from '../when';
 import { dayOf } from '../core/days';
 import { plainTitle } from '../note/words';
-import { drawWhenPicker, type WhenPickerOptions } from '../ui/whenpicker';
+import { drawWhenPicker, type WhenPickerOptions, type WhenExtra } from '../ui/whenpicker';
 import { WhenSheet } from '../mapview/whensheet';
 import { isPage } from '../page';
 import type { ScreenParts } from './parts';
@@ -71,7 +71,7 @@ export class ScreenFiling {
    * The picker over the Nodes [from] of the tree [read] gives now (this map, or a Sprint box's joined read for cards behind
    * doors) that take a time; [apply] writes what was picked. A sheet from the bottom on a phone, a window on a desktop.
    */
-  whenBox(read: () => RawTopic | null, from: readonly string[], apply: (when: When | null) => void): void {
+  whenBox(read: () => RawTopic | null, from: readonly string[], apply: (when: When | null) => void, extra?: WhenExtra): void {
     this.s.host.finishEditing?.(true);
     const root = read();
     const picked = root ? from.map((x) => findTopic(root, x)).filter((t): t is RawTopic => takesWhen(root, t ?? null)) : [];
@@ -85,7 +85,7 @@ export class ScreenFiling {
       pick: apply,
     };
     if (this.s.shell.platform.isPhone) {
-      (this.whenSheet ??= new WhenSheet(this.s.contentEl)).open(title, options);
+      (this.whenSheet ??= new WhenSheet(this.s.contentEl)).open(title, options, extra);
       return;
     }
     void this.s.dialogs.open({

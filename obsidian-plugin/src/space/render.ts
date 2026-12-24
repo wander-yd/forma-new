@@ -42,8 +42,9 @@ import { entersMultiSelect } from '../selection';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
 import { whenRect } from './whenmark';
-import { markRect } from './notemark';
+import { type MarkRect, markRect } from './notemark';
 import { doorLabel, doorRect } from './doormark';
+import { docLabel, docReach, docRect, docTip } from './docmark';
 import type { DoorLook } from '../door';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
@@ -189,7 +190,7 @@ export interface RenderSurface {
   /** The boundaries: which is selected, whose name is being typed (space/boundaries.ts). Absent: drawn, but never selected. */
   boundaries?: Pick<Boundaries, 'chosen' | 'naming' | 'lookedAt'>;
   /** The free frames (space/freeframes.ts): where each is drawn. Absent: there are none. */
-  freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is'>;
+  freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is' | 'behind'>;
   /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
   far?: FarPainter;
 }
@@ -304,8 +305,12 @@ export class MapRender {
   /** Everything the file has, laid out with nothing hidden and no look at one branch (what is in a free frame, out of sight or not). */
   everything(root: RawTopic): LaidOut {
     const specs = this.specsOf(root), boxes = this.layWith(root, specs, this.s.measuring.note, false, true);
+    this.s.pins.apply(boxes, this.s.host.doc?.sheets); // (as they are seen)
     return { boxes, reach: framesIn(specs, boxes, true).reach };
   }
+
+  /** What is drawn now, with how far each Node reaches. */
+  drawn(): LaidOut { return { boxes: this.boxes, reach: framesIn(this.specs, this.boxes, true).reach }; }
 
   /** The boundaries round the boxes as laid out now, the free frames before them: they are under the others. */
   private layFrames(root: RawTopic): FramesLaid {
@@ -333,6 +338,7 @@ export class MapRender {
     const measuring = this.s.measuring;
     const title = measuring.titles(root);
     const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, title, measureNote, panels, measuring.tags, specs));
+    for (const b of boxes) if (b.docMark?.state === 'wait' && measuring.fileGone(b.id)) b.docMark = { ...b.docMark, state: 'gone' };
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
         if (hid.grey.has(b.id)) b.dim = true;
@@ -392,7 +398,8 @@ export class MapRender {
     }
     if (!again) this.frames = this.layFrames(root);
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
-    host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
+    const seen = s.objects.visibleSelection(root, host.selectedIds, byId);
+    host.selectedIds = s.freeFrames?.behind(seen) ?? seen;
     // What the objects show of the selection is set by the draw, laid out or not (I4).
     s.objects.drawing(host.selectedIds);
     const topics = new Map<string, RawTopic>();
@@ -990,11 +997,13 @@ export class MapRender {
     // (A phone's count of who links takes no tap: see linkCount.)
     const common = [c.colourOf(b), sel && s.objects.pickedInside(b.id) ? 'other' : sel, faded, linked && c.scale >= LINK_BADGE_MIN_SCALE ? linked : 0, s.mobile()];
     const object = s.objects.draws(b);
+    // (The zoom only while a finger's area is sized by it.)
+    const doc = b.docMark ? [b.docMark, this.docTouch(b) ? c.scale : 0] : [];
     if (b.panel || object) {
       // Around a space object the drawing itself reads only the box's place, size, level and tags; what the object reads
       // more of the box (a note's text) is in what the object says (a long note is not written out here at every draw).
       const own = object ? s.objects.keyOf(b, sel) : '';
-      return own === null ? null : JSON.stringify([b.id, b.x, b.y, b.w, b.h, b.depth, b.side, !!b.panel, b.tags ?? null, ...common, own]);
+      return own === null ? null : JSON.stringify([b.id, b.x, b.y, b.w, b.h, b.depth, b.side, !!b.panel, b.tags ?? null, ...common, own, ...doc]);
     }
     const typed = b.id === c.ed?.id;
     let inside: unknown = null;
@@ -1011,7 +1020,7 @@ export class MapRender {
     }
     // A plain Node is drawn from its own corner, put in place by its group (I3): where it is, is not part of how it looks.
     const at = this.movable(b) ? { ...b, x: 0, y: 0 } : b;
-    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), hiddenShown(b, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null]);
+    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), hiddenShown(b, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null, ...doc]);
   }
 
   /** The chips of a Node's tags (layout.ts Box.tags): a tinted pill for each, the colour from its name; "+N" is plain. */
@@ -1173,14 +1182,20 @@ export class MapRender {
   private drawDoorMark(g: SVGGElement, b: Box, c: DrawContext): void {
     const r = doorRect(b);
     if (!r) return;
-    const page = this.s.page;
     const look = c.doors.get(b.id) ?? null;
     const lost = !!look?.lost;
     const ink = lost ? 'var(--forma-text-faint, #999)' : b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)';
-    const mark = page.createElementNS(SVG_NS, 'g');
+    const mark = this.pill(r, doorLabel(look?.count ?? null, lost), ink, lost, look?.tip);
     mark.dataset.forma = 'door-mark';
     mark.dataset.door = b.id;
     if (lost) mark.dataset.lost = '1';
+    g.appendChild(mark);
+  }
+
+  /** A mark in a title: [label] in a pill at [r], dashed when what it leads to is lost. */
+  private pill(r: MarkRect, label: string, ink: string, lost: boolean, tip?: string): SVGGElement {
+    const page = this.s.page;
+    const mark = page.createElementNS(SVG_NS, 'g');
     const pill = page.createElementNS(SVG_NS, 'rect');
     pill.setAttribute('x', `${r.x}`);
     pill.setAttribute('y', `${r.y}`);
@@ -1202,12 +1217,38 @@ export class MapRender {
     t.setAttribute('font-family', 'sans-serif');
     t.setAttribute('fill', ink);
     t.setAttribute('pointer-events', 'none');
-    t.textContent = doorLabel(look?.count ?? null, lost);
+    t.textContent = label;
     mark.appendChild(t);
-    if (look?.tip) {
-      const tip = page.createElementNS(SVG_NS, 'title');
-      tip.textContent = look.tip;
-      mark.appendChild(tip);
+    if (tip) {
+      const says = page.createElementNS(SVG_NS, 'title');
+      says.textContent = tip;
+      mark.appendChild(says);
+    }
+    return mark;
+  }
+
+  /** Can the mark of the .md of [b] be pressed: always with a mouse; with a finger on the one selected Node, as a door's. */
+  private docTouch(b: Box): boolean {
+    const { host } = this.s;
+    return this.s.mobile() && host.selected === b.id && host.selectedIds.length === 1;
+  }
+
+  /** The mark of a Node or board that shows an .md (space/docmark.ts): a press on it is a note box's (space/objects/notes.ts tapAt). */
+  private drawDocMark(g: SVGGElement, b: Box, c: DrawContext): void {
+    const r = docRect(b);
+    if (!r) return;
+    const d = b.docMark!, gone = d.state === 'gone', touch = this.docTouch(b);
+    const ink = d.state !== 'open' ? 'var(--forma-text-faint, #999)' : b.depth === 0 && !b.floating && !b.panel ? '#fff' : 'var(--forma-text-normal)';
+    const mark = this.pill(r, docLabel(d), ink, gone, docTip(d));
+    mark.dataset.docMark = d.state;
+    if (touch || !this.s.mobile()) {
+      const to = docReach(b, c.scale, touch)!;
+      const area = this.s.page.createElementNS(SVG_NS, 'rect');
+      for (const [k, v] of [['x', to.x], ['y', to.y], ['width', to.w], ['height', to.h]] as const) area.setAttribute(k, `${v}`);
+      area.setAttribute('fill', 'transparent');
+      mark.insertBefore(area, mark.firstChild);
+      Object.assign(mark.dataset, { forma: 'note-doc', id: b.id, act: gone ? 'choose' : 'open' });
+      mark.style.cursor = 'pointer';
     }
     g.appendChild(mark);
   }
@@ -1263,6 +1304,7 @@ export class MapRender {
       rect.setAttribute('stroke', sel ? '#568bde' : colour);
       rect.setAttribute('stroke-width', sel ? '4' : '2');
       s.objects.draw(g, rect, b, sel);
+      this.drawDocMark(g, b, c);
       this.linkCount(g, b, c);
       return g;
     }
@@ -1295,6 +1337,7 @@ export class MapRender {
     this.drawWhen(g, b);
     this.drawNoteMark(g, b);
     this.drawDoorMark(g, b, c);
+    this.drawDocMark(g, b, c);
     if (b.depth >= 2) {
       // Xmind draws sub-topics as text on an underline.
       const u = page.createElementNS(SVG_NS, 'path');

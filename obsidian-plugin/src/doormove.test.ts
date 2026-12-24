@@ -6,6 +6,7 @@ import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, canBeDoor, doorOf } from './door';
+import { boundariesOf } from './spans';
 import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
 import { KANBAN_KEY } from './board/display';
 import { newForma, newFormaPage, readMap, writeMap } from './forma';
@@ -644,3 +645,22 @@ void (async () => {
   assert.ok(h.last().includes('could not be saved'), h.last());
   console.log('ok - edge cases of moving to a file');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
+{
+  // A free frame on the file's page: its trees are branches here, with a boundary of that name round them; it floats here
+  // itself only when a note is in it too, or when nothing was.
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  takeBranches(sheet, 'ra');
+  ra[DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const tree = (id: string, x: number, y: number): RawTopic => ({ id, title: id, position: { x, y }, children: { attached: [{ id: `${id}1`, title: 'x' }] } });
+  const frame = (id: string, x: number, y: number, h: number): RawTopic => ({ id, title: id, position: { x, y }, formaFrame: { width: 300, height: h } });
+  const file = { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached: [
+    tree('a', 100, 100), tree('b', 100, 200), tree('c', 100, 400), tree('d', 900, 500), { id: 'n', title: 'note', formaNote: true, position: { x: 100, y: 450 } },
+    frame('Phase 1', 50, 50, 200), frame('Phase 2', 50, 350, 200), frame('Empty', 2000, 50, 200),
+  ] } } } as unknown as RawSheet;
+  assert.equal(bringIn(sheet, 'ra', file), true);
+  assert.deepEqual(attached(ra).map((t) => t.id), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids]), [['Phase 1', ['a', 'b']], ['Phase 2', ['c']]]);
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => t.id).filter((id) => id !== 'note'), ['n', 'Phase 2', 'Empty']);
+}
+console.log('ok - bringing back a page with frames');

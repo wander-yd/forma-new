@@ -8,6 +8,8 @@ import { addChild, addSibling, toggleFold, resetWidth } from '../edit';
 import type { Command } from '../viewhost';
 import { foldToLevel, unfoldAll } from '../space/focus';
 import { isPage } from '../page';
+import { docOf } from '../dockey';
+import { showAs } from '../store/makedoc';
 import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
@@ -52,6 +54,12 @@ export class ScreenCommands {
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.s.host.doc) break;
+        if (a.key === 'note' && this.s.noteFiles.holdsFiles(this.s.host.selectedIds.includes(c.id) ? this.s.host.selectedIds : [c.id], c.id)) break;
+        if (docOf(findTopic(this.s.host.doc.sheets[0].rootTopic, c.id))) {
+          // (The other two make something else of the words than the file says.)
+          if (a.key === 'note' || a.key === 'map') this.showFile(c.id, a.key === 'note' ? 'note' : 'branch');
+          break;
+        }
         // A note that is only a picture turned into one node is a picture Node, drawn where it was (a plain Node would show the raw ![[…]] line).
         if (a.key === 'topic' && this.s.notePictures.takeOut(c.id)) break;
         // A board folded back into a note keeps its top-left corner, as the note did when it became the board (6b).
@@ -69,6 +77,22 @@ export class ScreenCommands {
         break;
       }
     }
+  }
+
+  /** [id], which shows an .md, shows it as a note box or as Nodes from now on: one undo step, the words and the top-left corner stay. */
+  private showFile(id: string, view: 'note' | 'branch'): void {
+    const box = this.s.boxes.find((b) => b.id === id);
+    if (!box) return;
+    this.s.host.finishEditing?.(true);
+    const corner = { x: box.x, y: box.y };
+    const done = this.s.host.change(() => {
+      const sheet = this.s.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, id);
+      if (!t || (view === 'note' && !detachedOf(sheet.rootTopic).includes(t)) || !showAs(sheet, t, view)) return null; // (a Node in a tree is no note box)
+      if (view === 'note') t.position = corner; // (such a box is placed by its corner: layout.ts DOC_ANCHOR)
+      else this.s.keepCorner(sheet, id, corner);
+      return id;
+    });
+    if (done) { this.s.pins.drop(id); this.s.render(); }
   }
 
   /** Runs a note action; the maps it makes keep clear of the notes and maps already on the canvas. */
@@ -141,14 +165,14 @@ export class ScreenCommands {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
       return;
     }
-    if (id && !this.s.freeFiles.has(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
+    if (id && !this.s.freeFiles.has(id) && this.s.noteFiles.takesNodes(id)) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
   }
 
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
     if (id && this.s.freeFrames.is(id)) return;
-    if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
+    if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.takesSibling(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
   toggleFold(): void {

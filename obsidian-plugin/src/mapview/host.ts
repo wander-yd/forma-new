@@ -65,6 +65,8 @@ export interface MapHost {
   readonly liftBottom: string;
   /** The current sheet laid out afresh (with any edit just made), without drawing it. */
   layout(): Box[];
+  /** Moves the view, when it has to, so that what is selected is in it. */
+  showSelected?(): void;
   /** Adds a picture on the system clipboard as an attachment (mapview/attachtool.ts); false when there is none. */
   pasteFiles?(): Promise<boolean>;
   /** Adds [files] as pasted: free pictures, or the selected Node's picture children. */

@@ -7,7 +7,7 @@
 import { addDays } from '../core/days';
 import type { TextFiles } from '../core/files';
 import { Day, emptyDay, joinDays, splitDays } from './model';
-import { History, changedDays } from './history';
+import { type Also, History, changedDays } from './history';
 import { PlannerStore, serializeDay } from './store';
 
 /** How the files of an edit went; all empty = saved (or nothing to save). */
@@ -75,10 +75,13 @@ export class SharedDays {
     }));
   }
 
-  /** [day] (from joined(date), edited) is the day now: everyone is told at once, then what changed is saved. One undo step. */
-  async edit(date: string, day: Day, by?: unknown): Promise<EditResult> {
+  /**
+   * [day] (from joined(date), edited) is the day now: everyone is told at once, then what changed is saved. One undo step;
+   * [also] goes back and forth with it.
+   */
+  async edit(date: string, day: Day, by?: unknown, also?: Also): Promise<EditResult> {
     const before = this.split(date), after = splitDays(day, addDays(date, 1));
-    this.historyOf(date).record({ before, after });
+    this.historyOf(date).record({ before, after, ...(also ? { also } : {}) });
     return this.put(date, before, after, by);
   }
 
@@ -90,8 +93,10 @@ export class SharedDays {
     const now = this.split(date);
     const h = this.histories.get(date);
     if (!h?.can(dir, now)) return null;
-    const to = h.travel(dir, now);
-    return to && this.put(date, now, to, by);
+    const also = h.also(dir), to = h.travel(dir, now);
+    if (!to) return null;
+    also?.[dir]();
+    return this.put(date, now, to, by);
   }
 
   private split(date: string): [Day, Day] { return splitDays(this.joined(date), addDays(date, 1)); }
@@ -119,7 +124,8 @@ export class SharedDays {
         out.failed.push((e as Error).message);
       }
     });
-    this.tell(changed.map((d) => d.date), by);
+    // (A step with only an [Also] changes no day: the Daywheels still hear of it, for their ↶ ↷.)
+    this.tell(changed.length ? changed.map((d) => d.date) : [date], by);
     await Promise.all(saves);
     if (out.clashed.length) {
       this.histories.delete(date); // its steps no longer match the file

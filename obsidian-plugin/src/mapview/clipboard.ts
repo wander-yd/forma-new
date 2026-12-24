@@ -6,6 +6,7 @@ import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
 import { isFreeFrame, savedArea } from '../frame';
 import { docOf, wordsHere } from '../dockey';
+import { fileWith } from '../store/fold';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
@@ -101,9 +102,8 @@ export class PasteTool {
       // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
       if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
       const before = h.view.doc;
-      // (Into a selected note box: for the file it shows, which can come, go or move while they are saved.)
-      const target = id !== null && isNoteAt(top, id) && h.view.selectedIds.length <= 1 ? id : null;
-      const fileNow = (): string | null => (target === null ? null : docOf(findTopic(h.view.doc!.sheets[0].rootTopic, target))?.file ?? null);
+      // (Into a note box, or under a Node: for the .md their words are in, which can come, go or move while they are saved.)
+      const fileNow = (): string | null => (id === null ? null : fileWith(h.view.doc!.sheets[0].rootTopic, id));
       const from = fileNow();
       let lines = await h.pastePictures(pictureFiles(read.pictures), from ?? undefined);
       if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
@@ -142,7 +142,7 @@ export class PasteTool {
         h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own && !docOf(box) ? stripOwnFile(words, own) : words) ? id : null));
         return;
       }
-      h.view.change(() => paste(doc.sheets[0], [id], clip)[0] ?? null);
+      h.view.change(() => paste(doc.sheets[0], [id], h.view.clipboard.forNodes(clip, id))[0] ?? null);
       return;
     }
     const at = pastePoint(h);
@@ -150,37 +150,40 @@ export class PasteTool {
     // Like OneNote's (Ctrl) chip: the paste can be redone another way until the next action. A copy made in
     // Forma starts as "Keep as copied".
     if (first && external) this.showChip(first, text!, how, at, null);
-    else if (first) this.showChip(first, clipSourceText(clip), 'copy', at, clip);
+    else if (first) this.showChip(first, clipSourceText(h.view.clipboard.asWords(clip, null)), 'copy', at, clip);
   }
 
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */
   private pasteFloating(clip: Clip, at: Point): string {
     const h = this.host;
-    let first = '';
+    let first = '', framed = false;
     this.pasting = true;
     try {
       h.view.change(() => {
         const sheet = h.view.doc!.sheets[0];
-        const made = pasteFloating(sheet, clip, at);
+        const here = h.view.clipboard.forNodes(clip, null), made = pasteFloating(sheet, here, at);
+        framed = here.topics.some(isFreeFrame);
         // Several notes (paste as separate notes): one under the other.
         // (With a free frame among them they keep their places in it; what was in a tree goes under the frame.)
-        const loose = looseOf(clip, made);
+        const loose = looseOf(here, made);
         if (loose.length > 0) {
           const areas = made.map((id) => findTopic(sheet.rootTopic, id)!).filter(isFreeFrame).map((t) => savedArea(t));
           putUnder(sheet, loose, h.layout(), { x: areas[0].x, y: Math.max(...areas.map((a) => a.y + a.h)) + PLACE_GAP });
-        } else if (made.length > 1 && !clip.topics.some(isFreeFrame)) {
+        } else if (made.length > 1 && !framed) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }
         // Not on top of what is already there (the fallback spot, or a tap right beside a note). In a packed view
         // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight.
-        placeClear(sheet, [made], () => h.layout(), undefined, { maxBottom: viewBottom(h, at) });
+        // (Never with a free frame: what it overlaps would be in it. It goes below, and the view follows.)
+        placeClear(sheet, [made], () => h.layout(), undefined, framed ? {} : { maxBottom: viewBottom(h, at) });
         first = made[0] ?? '';
         return made[0] ?? null;
       });
     } finally {
       this.pasting = false;
     }
+    if (framed) h.showSelected?.();
     return first;
   }
 

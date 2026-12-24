@@ -923,7 +923,7 @@ export class Gestures {
     this.dragPointer = { ...p };
     const { tx, ty, scale } = v.viewport;
     const now = v.viewport.toWorld(p);
-    const area = spanned(b.start, now), hits = [...boxHits(v.boxes(), area), ...(v.framesIn?.(area) ?? [])];
+    const area = spanned(b.start, now), hits = [...(v.framesIn?.(area) ?? []), ...boxHits(v.boxes(), area)];
     const next = boxSelection(b.original, hits, b.mode);
     v.selectBox()?.show({ x: b.start.x * scale + tx, y: b.start.y * scale + ty }, p);
     if (next.length === host.selectedIds.length && next.every((id, i) => id === host.selectedIds[i])) return;

@@ -66,6 +66,9 @@ function newRev(base: string | null): number {
   return revs;
 }
 
+/** The number of a text that was just written to its .md (dockey.ts DocOpen): the changes made after it start from it. */
+export const revOf = (text: string): number => newRev(text);
+
 /**
  * [t] (a note box, a Node or a board of [sheet]) shows the file [file], which was just written with [text], from now on
  * (EM3, Turn into Markdown file): its own words go and the file's are unfolded into it.
@@ -157,6 +160,9 @@ export class MapDocs implements MdUser {
     const ref = docOf(t), e = ref && !openOf(t) ? this.entryFor(t.id, ref.file) : undefined;
     return !!e?.gone && e.md.text === null;
   }
+
+  /** The ids of the topics whose file is known not to be there. */
+  lost(): string[] { return [...this.entries].flatMap(([id, e]) => (e.gone && e.md.text === null ? [id] : [])); }
 
   /** Topic [id] shows no file any more, and its words are saved in the map (Bring back into this map): what was known of the file goes. */
   forget(id: string): void {
@@ -328,7 +334,7 @@ export class MapDocs implements MdUser {
     const top = { id: '', rootTopic: t } as RawSheet;
     for (const x of docTopics([top]).filter((y) => openOf(y)).reverse()) {
       const { rev } = openOf(x)!;
-      const text = foldDoc(sheet, x);
+      const { text } = foldDoc(sheet, x);
       if (x !== t) { inside.set(x.id, rev); texts.set(x.id, text); }
     }
     return inside;

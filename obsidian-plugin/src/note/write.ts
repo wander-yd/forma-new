@@ -13,7 +13,7 @@ import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
 import { LineSrc, NUMBERS_KEY, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
 import { boxOf, takesBox, withBox } from './checkbox';
-import { rolledStatus } from '../board/model';
+import { isLeafTask, isReference, isTaskChild, rolledStatus, taskOf } from '../board/model';
 import { withLineId } from './syntax/lineid';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
@@ -128,6 +128,10 @@ export interface ListHow {
   even: ReadonlySet<string>;
   /** The topics whose note (and the other lines of their title) is left out: it would be read as topics. */
   silent: ReadonlySet<string>;
+  /** They are a board's: a card with no neighbour to copy gets a box, and with 'lanes' one at the top is a heading. */
+  board?: 'lanes' | 'cards';
+  /** The Node they are all under shows numbers, or did. */
+  numbered?: boolean;
 }
 
 interface Ctx {
@@ -144,6 +148,8 @@ interface Ctx {
   how?: ListHow;
   /** These children are written evenly (how.even). */
   evenly?: boolean;
+  /** The line ids that one topic alone has, in an .md: such a topic keeps its own wherever it is moved to. */
+  lids?: ReadonlySet<string>;
   /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
   numbered?: boolean;
 }
@@ -170,16 +176,24 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     if (!s || !inPlace) return undefined;
     return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s, sync: s.bx };
   });
-  return sibs.map((_, i) => {
+  return sibs.map((_, i): Tpl => {
     if (own[i]) return own[i]!;
     // A topic added (or moved) here: like the nearest sibling that has a line of its own.
     for (let d = 1; d < sibs.length; d++) {
-      const near = own[i - d] ?? own[i + d];
-      if (near) return { ...near, own: undefined };
+      const at = own[i - d] ? i - d : i + d, near = own[at];
+      if (!near) continue;
+      // On a board Reference material has no box and a card has one, whatever is beside it.
+      const ref = isReference(sibs[i]), boxed = boxOf(near.head) !== null;
+      const other = ctx.how?.board && (ref ? boxed : !boxed && isReference(sibs[at]) && LIST_HEAD.test(near.head));
+      return { ...near, own: undefined, ...(other ? { head: ref ? '- ' : '- [ ] ', style: 'bullet' as const, mark: undefined, ord: undefined } : {}) };
     }
     if (ctx.numbered) {
       const deeper = ctx.parent ? ctx.parentIsItem : ctx.depth > 0;
       return { indent: deeper ? `${ctx.toIndent}\t` : ctx.toIndent, head: '1. ', style: 'num', mark: '1', ord: 1 };
+    }
+    if (ctx.above !== undefined) {
+      if (ctx.depth === 0 && ctx.how?.board === 'lanes') return { indent: ctx.toIndent, head: '## ' };
+      return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: bullet(sibs, i, ctx), style: 'bullet' };
     }
     if (ctx.parent) {
       return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: '- ', style: 'bullet' };
@@ -238,6 +252,15 @@ function noteLines(note: string, s: LineSrc | undefined, indent: string, deeper:
   for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : at + n.replace(/\s+$/, '') });
 }
 
+/** A list item's marker, a bullet or a number. */
+const LIST_HEAD = /^(?:[-*+]|\d+[.)])[ \t]+$/;
+
+/** Was list item [t] given a status of its own? In an .md it gets a box: without one the file would not say it. */
+const hasStatus = (t: RawTopic): boolean => isTaskChild(t) && isLeafTask(t) && taskOf(t).status !== undefined;
+
+/** The marker of a list item with none to copy, in an .md: with a box on a board, and beside one that has a status. */
+const bullet = (sibs: RawTopic[], i: number, ctx: Ctx): string => (!isReference(sibs[i]) && (ctx.how?.board || (ctx.how && sibs.some(hasStatus))) ? '- [ ] ' : '- ');
+
 const hashes = (t: Tpl): number => /^(#{1,6})[ \t]/.exec(t.head)?.[1].length ?? 0;
 
 /**
@@ -245,10 +268,10 @@ const hashes = (t: Tpl): number => /^(#{1,6})[ \t]/.exec(t.head)?.[1].length ?? 
  * item after its brother with a heading, or a heading inside a list item, would be read as another tree. Such a topic
  * gets the marker its place needs.
  */
-function placed(tpls: Tpl[], ctx: Ctx): void {
+function placed(tpls: Tpl[], sibs: RawTopic[], ctx: Ctx): void {
   const above = ctx.above!;
   let before = 0; // how many # the brother in front has
-  for (const t of tpls) {
+  for (const [i, t] of tpls.entries()) {
     const now = hashes(t);
     const most = before || 6;
     // (Under six # there is no smaller heading: a list.)
@@ -256,7 +279,7 @@ function placed(tpls: Tpl[], ctx: Ctx): void {
     if (want !== now) {
       t.mark = t.ord = t.sync = undefined;
       if (want) { t.head = `${'#'.repeat(want)} `; t.style = undefined; t.indent = ctx.toIndent; }
-      else { t.head = '- '; t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
+      else { t.head = bullet(sibs, i, ctx); t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
     }
     else if (ctx.evenly && !want) {
       const box = boxOf(t.head);
@@ -271,10 +294,29 @@ function placed(tpls: Tpl[], ctx: Ctx): void {
   }
 }
 
+/** The line id of a topic that was moved to another parent: links to its line still lead to it. */
+function movedId(t: RawTopic, ctx: Ctx): string | undefined {
+  const lid = srcOf(t)?.lid;
+  return lid !== undefined && ctx.lids?.has(lid) ? lid : undefined;
+}
+
+/** The line ids that one topic of [tops] and all under them has, and no other (a copy has them too). */
+function ownLids(tops: RawTopic[]): Set<string> {
+  const once = new Set<string>(), twice = new Set<string>();
+  const walk = (t: RawTopic): void => {
+    const lid = srcOf(t)?.lid;
+    if (lid !== undefined) (once.has(lid) ? twice : once).add(lid);
+    attached(t).forEach(walk);
+  };
+  tops.forEach(walk);
+  for (const lid of twice) once.delete(lid);
+  return once;
+}
+
 function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
   const tpls = templates(sibs, ctx);
   const shown = ctx.above !== undefined; // (every box will be read as a status)
-  if (shown) placed(tpls, ctx);
+  if (shown) placed(tpls, sibs, ctx);
   renumber(tpls);
   sibs.forEach((t, i) => {
     const tp = tpls[i];
@@ -282,9 +324,11 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const { note, ...own1 } = lead(t);
     // A Node with no words yet would be no line at all when the file is read, and what is under it another Node's.
     const title = shown && own1.title.trim() === '' ? 'Untitled' : own1.title;
-    // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
+    // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes. In an .md so does
+    // that of a card with subtasks (EM4): whoever reads only the file sees the status the card has here.
+    if (shown && boxOf(tp.head) === null && LIST_HEAD.test(tp.head) && hasStatus(t)) tp.head = `${tp.head.trimEnd()} [ ] `;
     const box = boxOf(tp.head);
-    if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && !s)) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
+    if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && (!s || !isReference(t)))) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
     // (A code block of its own is a title with all its lines; one line alone is words.)
     const fence = !!ctx.evenly && FENCE.test(title) && !(t.title ?? '').trim().includes('\n');
     let line: string;
@@ -293,15 +337,15 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     } else if (!fence && s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid); // an edited title keeps the line's id
+      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid ?? movedId(t, ctx)); // an edited title keeps the line's id
     }
-    out.push({ gap: s?.gap ?? [], line, id: t.id });
+    out.push({ gap: s ? s.gap ?? [] : shown && isHead(tp.head) && out.length > 0 ? [''] : [], line, id: t.id });
     const own = srcOf(t);
     if (!ctx.how?.silent.has(t.id)) noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
-      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, how: ctx.how, evenly: ctx.how?.even.has(t.id) }),
+      ...(ctx.above === undefined ? {} : { lids: ctx.lids, above: hashes(tp) || ctx.above, how: ctx.how?.board && isReference(t) ? { ...ctx.how, board: undefined } : ctx.how, evenly: ctx.how?.even.has(t.id) }),
     }, out);
   });
 }
@@ -352,7 +396,7 @@ export function branchLines(all: RawTopic[], list = false, how?: ListHow): { tex
   if (plain) {
     out = plainBranch(t);
   } else if (list || parts.length > 1 || s?.up === -1) {
-    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, how, evenly: how?.even.has('') } : {}) }, out);
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, lids: ownLids(parts), how, evenly: how?.even.has(''), numbered: how?.numbered } : {}) }, out);
   } else {
     const { title, note } = lead(t);
     out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });

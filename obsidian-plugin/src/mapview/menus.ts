@@ -3,11 +3,11 @@ import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { isFreeFrame } from '../framekey';
 import { canBeBoard } from '../board/model';
 import { canAddView } from '../board/branchview';
-import { canSplitBoard, canTurnIntoBoard, isNoteAt, noteText } from '../note';
+import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
 import { displayOf } from '../board/display';
 import { ganttOf } from '../ganttkey';
 import { canTurnIntoGantt } from '../gantt/open';
-import { type Box, hasNote } from '../layout';
+import { type Box, fileGone, hasNote } from '../layout';
 import { selectAll, selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry, MenuItem } from '../viewhost';
 import type { ContextItem } from './host';
@@ -15,7 +15,8 @@ import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
-import { docOf, openOf } from '../dockey';
+import { docOf, openOf, wordsHere } from '../dockey';
+import { canMakeDoc, hasNodes } from '../store/makedoc';
 import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
@@ -60,6 +61,9 @@ function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
   return t && hasNote(t) && !isNoteAt(root, t.id) ? [{ title: 'Show note', icon: 'file-text', cmd: { do: 'show-note', id: t.id } }] : [];
 }
 
+/** What a note box, Node or board that shows an .md is for: opening the file, or choosing another for one that is not there. */
+const fileFirst = (t: RawTopic, box: Box | undefined): MenuEntry[] => (fileGone(box) ? [chooseNoteItem(t.id)] : [openNoteItem(t.id)]);
+
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
@@ -74,11 +78,20 @@ const boundaryItems = (root: RawTopic, ids: string[]): MenuEntry[] => {
   return [...(bound || ids.some((id) => tops.has(id)) ? [BOUNDARY] : []), ...(bound ? [SUMMARY] : [])];
 };
 
-/** Can note box [t] become an .md: it has words, and shows none yet? */
-const canMakeFile = (root: RawTopic, t: RawTopic | null): t is RawTopic => !!t && isNoteAt(root, t.id) && docOf(t) === null && noteText(t).trim() !== '';
+/** The same for a card or a row, which may show one too (EM4), with the way back. */
+const fileOfCard = (t: RawTopic | null): MenuEntry[] => (!t || !docOf(t) ? [] : openOf(t) ? [openNoteItem(t.id), fileBackItem(t.id)] : [chooseNoteItem(t.id)]);
 
-/** What a note box that shows an .md is for: opening the file, or choosing another for one that is not there. */
-const fileFirst = (t: RawTopic, box: Box | undefined): MenuEntry[] => (box?.doc?.state === 'gone' ? [chooseNoteItem(t.id)] : [openNoteItem(t.id)]);
+/**
+ * What else [t], whose .md has its words, can be shown as: a note box as a board or as Nodes (when the text has something to
+ * make Nodes of), a floating Node or board as a note box. (A Node as a board or a Gantt: inPlaceForms, as for any.)
+ */
+function fileForms(root: RawTopic, t: RawTopic): MenuEntry[] {
+  if (!openOf(t)) return [];
+  const note = docOf(t)!.view === 'note';
+  if (note ? !hasNodes(t) : !detachedOf(root).includes(t)) return [];
+  const other = noteConversions(root, t.id).filter((e) => e !== '-' && 'cmd' in e && e.cmd.do === 'note' && e.cmd.key === (note ? 'map' : 'note'));
+  return note ? [kanbanItem(t.id), ...other] : other;
+}
 
 const hasChildren = (t: RawTopic | null): boolean => (t?.children?.attached?.length ?? 0) > 0;
 
@@ -137,9 +150,9 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   const isRoot = selectedIds.includes(root.id);
   const out: ContextItem[] = [];
   if (one && !noText(one)) {
-    if (!freeFile(one) && docOf(t) === null) {
+    if (!freeFile(one) && docOf(t)?.view !== 'note') {
       // Shorter words than the menu's: the bar has little room.
-      out.push(button('sibling', 'add', ADD_SIBLING, 'Sibling'), button('child', 'add', ADD_CHILD, 'Child'));
+      out.push(...(wordsHere(t) || !box?.floating ? [button('sibling', 'add', ADD_SIBLING, 'Sibling')] : []), ...(wordsHere(t) ? [button('child', 'add', ADD_CHILD, 'Child')] : []));
     }
     if (!box?.doc || box.doc.state === 'open') out.push(button('edit', 'add', EDIT));
   }
@@ -177,8 +190,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // First, what is about the very thing under the pointer: a door's file, a picture inside a Node.
   const first: MenuEntry[] = [];
   if (one && !box.panel && doorOf(t)) first.push(openDoorItem(box.id));
-  // (A note box that shows an .md: the file, and the way back. It takes no other form while the file has its words.)
-  const file = one && t && docOf(t) !== null;
+  // (A note box, Node or board that shows an .md: the file, and the way back.)
+  const file = one && !!t && docOf(t) !== null;
   if (file) first.push(...fileFirst(t, box));
   if (picture && one) first.push(picture);
   // Edit, Add child, Add sibling: for one Node. A board takes none of them (its keys are swallowed); a note box only Edit
@@ -186,7 +199,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const add: MenuEntry[] = [];
   if (one && !box.panel) {
     if (!box.doc || box.doc.state === 'open') add.push(keyed(EDIT));
-    if (!box.noteLines) add.push(keyed(ADD_CHILD), keyed(ADD_SIBLING));
+    // (Under a Node whose .md is not here nothing can be put: it would not be in the file. A floating Node's sibling goes under it.)
+    if (!box.noteLines) add.push(...(wordsHere(t) ? [keyed(ADD_CHILD)] : []), ...(wordsHere(t) || !box.floating ? [keyed(ADD_SIBLING)] : []));
   }
   const clip: MenuEntry[] = [];
   if (!isRoot) clip.push(keyed(CUT));
@@ -220,16 +234,17 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
   // that is open can always be closed. A Note Box becomes one board too (Kanban 6b): its text read as a tree.
   const into: MenuEntry[] = [];
-  if (file) { if (openOf(t)) into.push(fileBackItem(box.id)); }
+  if (file && docOf(t)!.view === 'note') into.push(...fileForms(root, t));
   else if (one && box.noteLines && canTurnIntoBoard(root, box.id)) {
     into.push(kanbanItem(box.id));
   } else if (one && !box.noteLines) into.push(...inPlaceForms(root, t, box));
   // A board that came from a note can read the note's text by line (Kanban 6c): the headings stay lanes, every other line a card.
-  if (one && box.panel && box.floating && displayOf(t!).open && canSplitBoard(root, box.id)) {
+  if (one && !file && box.panel && box.floating && displayOf(t!).open && canSplitBoard(root, box.id)) {
     into.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
-  if (!file) into.push(...noteConversions(root, box.id));
-  if (one && canMakeFile(root, t)) into.push(makeFileItem(box.id));
+  if (!t || docOf(t) === null) into.push(...noteConversions(root, box.id));
+  else if (one && docOf(t)!.view !== 'note') into.push(...fileForms(root, t));
+  if (one && canMakeDoc(root, box.id)) into.push(makeFileItem(box.id));
   // Add view: another look at this branch, beside it. A board in place has one too: the branch then shows twice.
   const views: MenuEntry[] = one ? viewItems(root, box.id, daywheel) : [];
   const ref = isRoot ? null : referenceItem(root, selectedIds);
@@ -250,7 +265,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
-    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...boundaryItems(root, selectedIds)],
+    [COPY_OUTLINE, !isRoot && docOf(t)?.view !== 'note' && MOVE_TO, file && openOf(t) && fileBackItem(box.id), into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...boundaryItems(root, selectedIds)],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
@@ -290,10 +305,11 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const timed = selectedIds.some((id) => takesWhen(root, findTopic(root, id)));
   const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
-  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
+  const file = one ? fileOfCard(findTopic(root, selectedIds[0])) : [];
+  if (!edit) return joined(file, one ? showNote(root, findTopic(root, selectedIds[0])) : [], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
-    picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
+    picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : file,
     [link, linkedHere, move, inMap],
     [when, ...pins, ref, lane],
     [{ ...MORE_HEAD, sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
@@ -309,7 +325,7 @@ export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Spr
   // A box beside the central Node lists it as a row: it is not cut, moved or deleted from there either.
   const isRoot = selectedIds.includes(root.id);
   return joined(
-    [doorOf(t) && openDoorItem(t!.id)],
+    [doorOf(t) && openDoorItem(t!.id), ...fileOfCard(t)],
     [whenMenu(root, selectedIds), ...sprintItems(root, selectedIds, sprints), referenceItem(root, selectedIds)],
     [one && COPY_LINK, one && linked, !isRoot && childPicture(t) === null && MOVE_TO, one && view && openInMapItem(selectedIds[0])],
     [{ ...MORE_HEAD, sub: joined(isRoot ? [COPY] : [CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
@@ -352,7 +368,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   const file = docOf(t) !== null;
   if (file && !multiMode) m.unshift(...fileFirst(t, box));
   if (picture) m.push(picture);
-  if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t) !== null ? [] : [MOVE_TO]));
+  if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t)?.view === 'note' ? [] : [MOVE_TO]));
   m.push(...boundaryItems(root, selectedIds));
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
@@ -369,14 +385,16 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
   if (!multiMode && !box?.panel) m.push(...branchItems(root, t, focused));
   m.push(multiSelectItem(multiMode));
-  if (file) { if (openOf(t) && !multiMode) m.push(fileBackItem(t.id)); }
+  if (docOf(t)?.view === 'note') { if (!multiMode) m.push(...fileForms(root, t)); }
   else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
   else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
   else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
   const views = !multiMode && box ? viewItems(root, t.id, daywheel) : [];
   if (views.length > 0) m.push({ ...ADD_VIEW_HEAD, sub: views });
   if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
-  if (!multiMode && canMakeFile(root, t)) m.push(makeFileItem(t.id));
+  else if (!multiMode && docOf(t)!.view !== 'note') m.push(...fileForms(root, t));
+  if (!multiMode && canMakeDoc(root, t.id)) m.push(makeFileItem(t.id));
+  if (!multiMode && file && openOf(t)) m.push(fileBackItem(t.id));
   m.push(...noteExtras(!multiMode && takesLink(root, t, box)));
   if (goesInNote(t, detachedOf(root).includes(t))) m.push(intoNoteItem(t.id));
   // Xmind offers "reset width" only when the topic has one.

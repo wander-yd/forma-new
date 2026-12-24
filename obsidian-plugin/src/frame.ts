@@ -60,6 +60,9 @@ export function holds(f: Area, a: Area): boolean {
   return w > 0 && h > 0 && w * h * 2 >= a.w * a.h;
 }
 
+/** Is point [p] in [f]? (For a tree with nothing laid out: does its first Node stand in it.) */
+export const holdsPoint = (f: Area, p: Pt): boolean => p.x >= f.x && p.x <= right(f) && p.y >= f.y && p.y <= bottom(f);
+
 /** Is all of [a] in [f]? */
 export const encloses = (f: Area, a: Area): boolean => a.x >= f.x && a.y >= f.y && right(a) <= right(f) && bottom(a) <= bottom(f);
 

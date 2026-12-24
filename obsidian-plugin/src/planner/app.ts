@@ -7,13 +7,15 @@
 // Every edit is saved at once to `planner/YYYY-MM-DD.json`; a Night face also edits the next day's file (hours 24–29).
 // The days are shared with every other Daywheel that is open (shareddays.ts): an edit in one shows in the others at once.
 
-import { Day, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, swapSlots, SlotKind, brushHours, clearRange, emptyDay, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
+import { Day, HourLink, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, setTask, tickedTasks, swapSlots, SlotKind, brushHours, clearRange, emptyDay, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
 import { addDays, dayOf } from '../core/days';
 import type { EditResult } from './shareddays';
+import type { Also } from './history';
 import type { DaywheelPlatform, DaywheelScreen } from './platform';
 import { ringFace } from './circle';
 import { colourOf } from './colours';
-import { ClockMode, Split, clockMode, faceQuarterStart, faceQuarterStarts, halfAt, planNow, positionOf, quarterName } from './clock';
+import { ClockMode, Split, clockMode, faceQuarterStart, faceQuarterStarts, halfAt, planNow, positionOf, quarterName, ringHours } from './clock';
+import { hh } from './svg';
 import { Face } from './face';
 import { squareFace } from './square';
 import { Action, CircleGesture } from './gesture';
@@ -73,6 +75,10 @@ export class DaywheelApp implements DaywheelScreen {
   private liftTimer = 0;
   private liftStart: { x: number; y: number; hit: { kind: SlotKind; at: number }; p: [number, number] } | null = null;
   private draft: Day | null = null;
+  /** The ticks of hours with a task that were not answered yet ("Mark it Done too?"), and what the question says now. */
+  private asking: { date: string; ticks: { hour: number; node: HourLink }[] } | null = null;
+  private ask!: HTMLElement;
+  private asked = '';
   private brushed: number[] = []; // hours a colour stroke has passed over (kept even when the finger goes back)
   private tool: Tool | null = null; // null: no tool, taps on the face change nothing
   private colour: Brush = 'work';
@@ -264,6 +270,7 @@ export class DaywheelApp implements DaywheelScreen {
       today: () => this.now(),
       apply: (d) => void this.apply(d),
       timeLabels: () => this.host.plannerTimeLabels === true,
+      ...(this.platform.levels?.links ? { openTask: (node: HourLink) => this.platform.levels?.links?.go(node) } : {}),
     });
     // Soft keyboard: one owner (keyboard.ts). Up = typing layout, down (Back too) = the row is let go.
     this.kb = new DaywheelKeyboard({ root, list: this.panel.el, register: (f) => this.register(f) });
@@ -279,6 +286,8 @@ export class DaywheelApp implements DaywheelScreen {
     this.on(L, 'touchmove', (e) => { if (dp.dragging) e.preventDefault(); }, { passive: false }); // no scrolling while dragging
     this.on(L, 'scroll', () => dp.track());
     this.on(L, 'contextmenu', (e) => { if (dp.pressed) e.preventDefault(); });
+    this.ask = root.createDiv({ cls: 'pl-ask', attr: { role: 'status' } });
+    this.ask.toggle(false);
     this.dock = root.createDiv({ cls: 'pl-dock' });
     if (levels) { this.panel.el.before(levels.tasks); root.append(levels.page); }
     this.renderTools();
@@ -434,6 +443,84 @@ export class DaywheelApp implements DaywheelScreen {
     this.holder.replaceChildren(activeDocument.importNode(svg, true));
     this.outlinePicked();
     if (this.lift) this.drawLift();
+    this.tellHours();
+    this.drawAsk();
+  }
+
+  /** The hours each task has on the day shown, for its card beside them (the hours the list shows). */
+  private tellHours(): void {
+    const links = this.platform.levels?.links;
+    if (!links) return;
+    const hours = new Map<string, number[]>();
+    for (const at of ringHours(this.clock).flat().sort((a, b) => a - b)) {
+      const id = hourAt(this.day, at)?.node?.id;
+      if (id) hours.set(id, [...(hours.get(id) ?? []), at]);
+    }
+    links.timed(this.date, hours);
+  }
+
+  /** "Mark “Ethics form” Done too?", once an hour with a task was ticked and the task is not Done. */
+  private drawAsk(): void {
+    const links = this.platform.levels?.links, a = this.asking;
+    const open = new Map<string, { node: HourLink; title: string }>();
+    if (links && a && a.date === this.date) {
+      for (const { hour, node } of a.ticks) {
+        const h = hourAt(this.day, hour);
+        const title = h?.done && h.node?.id === node.id ? links.todo(node) : null;
+        if (title !== null) open.set(node.id, { node, title });
+      }
+    }
+    const names = [...open.values()].map((o) => `“${o.title}”`);
+    const words = names.length === 0 ? '' : names.length === 1 ? `Mark ${names[0]} Done too?` : `Mark ${names.length} tasks Done too? ${names.join(', ')}`;
+    const asked = words && `${words}\n${[...open.keys()].join(' ')}`; // (two tasks may have one name)
+    if (asked === this.asked) return; // (a button under the finger is not made anew)
+    this.asked = asked;
+    this.ask.empty();
+    this.ask.toggle(words !== '');
+    if (!words) return;
+    this.ask.createSpan({ cls: 'pl-ask-words', text: words });
+    const answer = (text: string, yes: boolean) => {
+      const b = this.ask.createEl('button', { cls: yes ? 'pl-ask-yes' : 'pl-ask-no', text, attr: { type: 'button' } });
+      b.onclick = () => {
+        this.asking = null;
+        this.drawAsk();
+        if (yes) links!.done([...open.values()].map((o) => o.node));
+      };
+    };
+    answer('Mark Done', true);
+    answer('Not now', false);
+  }
+
+  listHours(): { hour: number; label: string; task?: string }[] {
+    if (this.corrupt) return [];
+    return ringHours(this.clock).flat().sort((a, b) => a - b).map((hour) => {
+      const h = hourAt(this.day, hour);
+      return { hour, label: h?.label ?? '', ...(h?.node ? { task: h.node.id } : {}) };
+    });
+  }
+
+  hourUnder(x: number, y: number): number | null {
+    const at = this.root.ownerDocument.elementFromPoint(x, y);
+    if (!at || !this.root.contains(at) || this.corrupt) return null;
+    if (this.holder.contains(at)) {
+      const p = this.local({ clientX: x, clientY: y }), hit = p && this.face.hitTest(p[0], p[1]);
+      return hit && hit.kind === 'hour' ? hit.hour : null;
+    }
+    const row = at.closest<HTMLElement>('.pl-list-row:not(.pl-list-qrow)');
+    return row && this.panel.el.contains(row) ? Number(row.dataset.slot) : null;
+  }
+
+  markHour(hour: number | null): void {
+    if (this.panel.over === hour) return;
+    this.panel.over = hour;
+    this.draw();
+  }
+
+  putTask(hour: number, node: HourLink, title: string, also?: Also): Promise<boolean> {
+    if (this.corrupt) return Promise.resolve(false);
+    const was = hourAt(this.day, hour);
+    if (was?.label && was.node?.id !== node.id && was.label !== title) this.platform.notice(`Daywheel: ${hh(hour % 24)}:00 had “${was.label}”. ↶ brings it back.`);
+    return this.saved(this.platform.days.edit(this.date, setTask(this.day, hour, node, title), this, also));
   }
 
   /** A plain tap on the middle or a Quarter dot: outline it too (hours are outlined by the face's selection). */
@@ -489,6 +576,8 @@ export class DaywheelApp implements DaywheelScreen {
   private highlight(): [number, number] | null {
     if (this.lift) { const at = this.lift.over ?? this.lift.at; return this.lift.kind === 'hour' ? [at, at] : [at, at + 2]; } // where it will land
     if (this.drag) return this.drag;
+    const over = this.panel.over;
+    if (over !== null) return [over, over];
     const sel = this.sel;
     if (sel?.kind === 'hours') return [sel.from, sel.to];
     if (sel?.kind === 'quarter') {
@@ -747,21 +836,25 @@ export class DaywheelApp implements DaywheelScreen {
   /** Show `d` (today joined with the next day) here and in every other Daywheel, save what changed, and record it for undo. */
   private async apply(d: Day): Promise<void> {
     if (d.date !== this.date) return; // navigated away meanwhile
+    const ticks = tickedTasks(this.day, d);
+    if (ticks.length) this.asking = { date: this.date, ticks: [...(this.asking?.date === this.date ? this.asking.ticks : []), ...ticks] };
     await this.saved(this.platform.days.edit(this.date, d, this));
   }
 
   /** Says what went wrong with an edit's files, if anything did. */
-  private async saved(edit: Promise<EditResult | null>): Promise<void> {
+  /** Says what of an edit could not be saved; false: something was not. */
+  private async saved(edit: Promise<EditResult | null>): Promise<boolean> {
     const r = await edit;
-    if (!r) return;
+    if (!r) return true;
     for (const date of r.unreadable) this.platform.notice(`Daywheel: not saved, planner/${date}.json is unreadable. Fix or delete it first.`);
     for (const why of r.failed) this.platform.notice(`Daywheel: could not save (${why}).`);
-    if (!r.clashed.length) return;
+    if (!r.clashed.length) return !r.unreadable.length && !r.failed.length;
     // A day file changed on another device (or in another app) since it was read: it was not overwritten, and the new
     // version is on screen already.
     const [y, m, d] = r.clashed[0].split('-');
     this.platform.notice(`Daywheel: ${d}/${m}/${y.slice(2)} changed on another device. Reloaded it; please redo your last change.`, 8000);
     this.renderDock(); // what was typed belongs to the old version
+    return false;
   }
 
   /** Undo / redo one step on this date: only the day(s) that step changed go back (or forward). */

@@ -7,6 +7,7 @@
 // indents and blank lines all stay, so noteText gives back the very text.
 
 import { RawTopic, TopicIndex, attached } from '../xmind';
+import { docOf } from '../dockey';
 import { newId, parentOf } from '../edit';
 import { readMarkdown } from './markdown';
 import { SRC_KEY } from './source';
@@ -39,10 +40,11 @@ export function setNote(t: RawTopic, text: string): void {
  * space, Back to note) or, from older files, carrying a note. A topic made
  * from a note's lines (it has a formaSrc) is a map topic, never a note box,
  * even with a note of its own; nor is one marked as not a note (false: Turn
- * into one node; in files of 0.5.4 to 0.5.13 such a Node has a note too).
+ * into one node; in files of 0.5.4 to 0.5.13 such a Node has a note too),
+ * nor one that shows an .md as Nodes or as a board.
  */
 export function isNoteBox(t: RawTopic, floating: boolean): boolean {
-  return floating && attached(t).length === 0
+  return floating && attached(t).length === 0 && (docOf(t)?.view ?? 'note') === 'note'
     && (t[NOTE_FLAG] === true || (t[NOTE_FLAG] !== false && noteOf(t) !== '' && t[SRC_KEY] === undefined));
 }
 

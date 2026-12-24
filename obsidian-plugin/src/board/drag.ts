@@ -23,6 +23,8 @@ export interface DragMarks {
   ordered?: boolean;
   /** What scrolls while the pointer, now at client point ([x], [y]), is near its left or right edge; left out: nothing does. */
   scroller?(x: number, y: number): HTMLElement | null;
+  /** What scrolls up and down while the pointer is near its top or bottom (a Daywheel's list of hours). */
+  list?(x: number, y: number): HTMLElement | null;
   /**
    * The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. [at] is
    * the element right under the pointer, inside [hit].
@@ -55,6 +57,8 @@ export interface DragMarks {
 }
 
 export { NEST_MS };
+/** How long a pointer rests at the top or bottom of a list before it scrolls. */
+const EDGE_REST_MS = 250;
 
 interface Press {
   id: number;
@@ -68,6 +72,9 @@ export class BoardDrag {
   private press?: Press;
   private ghost?: HTMLElement;
   private frame = 0;
+  /** The top or bottom edge of a list the pointer is at (its scroll step; 0: none), and since when. */
+  private edge = 0;
+  private edgeSince = 0;
   // B2: the card the pointer rests on, its timer, and the card that lit up (a drop there nests).
   private resting: HTMLElement | null = null;
   private restTimer = 0;
@@ -123,6 +130,7 @@ export class BoardDrag {
   cancel(): void {
     const p = this.press;
     this.press = undefined;
+    this.edge = 0;
     if (!p) return;
     const owner = p.card ?? this.pane;
     if (owner.hasPointerCapture(p.id)) owner.releasePointerCapture(p.id);
@@ -153,7 +161,7 @@ export class BoardDrag {
       ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? p.card.querySelector('img')?.alt ?? p.card.querySelector<HTMLElement>('[title]')?.title ?? '';
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
-      if (this.marks.scroller) this.frame = window.requestAnimationFrame(() => this.scroll());
+      if (this.marks.scroller || this.marks.list) this.frame = window.requestAnimationFrame(() => this.scroll());
       this.marks.started?.();
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
@@ -243,7 +251,14 @@ export class BoardDrag {
     const dx = !r ? 0 : this.x < r.left + 35 ? -10 : this.x > r.right - 35 ? 10 : 0;
     const was = pane?.scrollLeft;
     if (pane && dx) pane.scrollBy(dx, 0);
-    if (pane && pane.scrollLeft !== was) {
+    const list = this.marks.list?.(this.x, this.y), at = list?.getBoundingClientRect();
+    const edge = !at ? 0 : this.y < at.top + 22 ? -6 : this.y > at.bottom - 22 ? 6 : 0;
+    // Only a pointer that stays there scrolls: the way into the list crosses its edge.
+    if (edge !== this.edge) { this.edge = edge; this.edgeSince = performance.now(); }
+    const dy = edge && performance.now() - this.edgeSince >= EDGE_REST_MS ? edge : 0;
+    const top = list?.scrollTop;
+    if (list && dy) list.scrollTop += dy;
+    if ((pane && pane.scrollLeft !== was) || (list && list.scrollTop !== top)) {
       // The cards slide under a still pointer: what it rests on is asked again.
       this.rest(this.under(this.x, this.y));
       if (!this.armed) this.taken(this.x, this.y, !this.target(this.x, this.y));

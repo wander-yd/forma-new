@@ -559,7 +559,7 @@ for (const how of ['bring back', 'typed again', 'copied'] as const) {
   assert.ok(docOf(p));
   const [doc] = foldSheets([sheet]);
   assert.equal(attached(p).length, 0);
-  expandDoc(sheet, p, `1. first\n${doc.text}`, 2);
+  expandDoc(sheet, p, `- first\n${doc.text}`, 2);
   assert.deepEqual(round(sheet.rootTopic), START);
 }
 

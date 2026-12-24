@@ -10,7 +10,7 @@
 // ([lend]) so its keys reach it.
 
 import { ownText } from '../note/pasted';
-import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf, textLeft, whenRoom } from '../layout';
+import { Box, MeasureNote, NOTE, NOTE_MARK, centreFor, endRoom, positionOf, textLeft, whenRoom } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
@@ -19,6 +19,7 @@ import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
 import type { PicturesOf } from '../attach/shown';
 import { docOf } from '../dockey';
+import { titleFile } from '../store/fold';
 import type { LinkSource } from '../note/linkindex';
 import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
@@ -522,6 +523,7 @@ export class Editing {
     }
     const topicRoot = host.doc?.sheets[0].rootTopic;
     const topic = topicRoot ? findTopic(topicRoot, box.id) : null;
+    const home = topicRoot ? titleFile(topicRoot, box.id) : null; // the .md the title is in: its links and pictures are as seen from there
     // Every other Node title is typed in the note editor too on a desktop (design node-title-editing.md, A2): bold,
     // highlight, links, both format bars, formatted paste. A picture Node keeps the text box (its title is its picture
     // line), and so does a phone (the typing bar hands one text box from Node to Node).
@@ -579,7 +581,7 @@ export class Editing {
         // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
         // (With a time label the box holds it, and the marks after it: the text stops before them, so it never runs under the label.)
-        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0) - (b.when ? whenRoom(b) + (b.noteMark ? NOTE_MARK.reserve : 0) + (b.doorMark ? DOOR_MARK.reserve : 0) : 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
+        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0) - (b.when ? whenRoom(b) + (b.noteMark ? NOTE_MARK.reserve : 0) + endRoom(b) : 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
         // The chips of its tags sit under the text: the editor stops above them.
         height: `${(b.page ? b.page.textH : b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
@@ -638,7 +640,7 @@ export class Editing {
       e.preventDefault();
       // Where the picture goes is the selection at the paste, unless the words changed while the file was saved.
       const typed = input.value, from = input.selectionStart, to = input.selectionEnd;
-      void this.view.pastePictures(files).then((lines) => {
+      void this.view.pastePictures(files, home ?? undefined).then((lines) => {
         if (lines.length === 0 || this.editingInput !== input) return; // the title was closed while the file was saved
         const same = input.value === typed;
         input.setRangeText(lines.join('\n'), same ? from : input.selectionStart, same ? to : input.selectionEnd, 'end');
@@ -670,7 +672,7 @@ export class Editing {
       }, listeners.signal);
     }
     // "[[" lists the places to link to. Not in a page's title: it is the file's name.
-    const links = this.view.links;
+    const links = home === null ? this.view.links : this.view.links.of?.(home) ?? this.view.links;
     if (!box.page && links) {
       linking = new TitleLinks(input, {
         parent: container,
@@ -778,6 +780,8 @@ export class Editing {
     // "#waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
     // A Node's table title takes none: words typed in a table cell never start a pick.
     const first = host.doc?.sheets[0].rootTopic, firstTopic = first ? findTopic(first, box.id) : null;
+    // The .md that the words are in (the note box's own, or the one the Node's title is in): links and pictures are as seen from there.
+    const home = box.doc?.file ?? (mode !== 'note' && first ? titleFile(first, box.id) : null);
     // Looked up again at each use: the file may be replaced while the note is typed in (an undo, a sync).
     const now = () => { const root = host.doc?.sheets[0].rootTopic; return root ? { root, topic: findTopic(root, box.id) } : null; };
     // A Node's title takes what the text box offered: tags and a priority, where the Node takes them.
@@ -824,8 +828,8 @@ export class Editing {
         this.view.revealSoon(moveCaret ? 'caret' : 'resize');
       },
       openLink: (href, newTab) => this.view.openLink(href, newTab, this.editingPreview?.id),
-      ownFile: () => box.doc?.file ?? this.view.ownFile(),
-      links: box.doc ? this.view.links.of?.(box.doc.file) ?? this.view.links : this.view.links,
+      ownFile: () => home ?? this.view.ownFile(),
+      links: home === null ? this.view.links : this.view.links.of?.(home) ?? this.view.links,
       suggest: { parent: container, above: this.view.mobile(), self: box.id },
       // The line with an attachment's link is in the editor: the note box or Node is laid out around it, its corner kept.
       resized: () => {
@@ -848,13 +852,13 @@ export class Editing {
       // A phone's title (one with files): its link box fills the screen, and a selected file has a button for its link.
       ...(title && mobile ? { touch: { linkScreen: () => container } } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
-      pastePictures: (files) => this.view.pastePictures(files, box.doc?.file),
+      pastePictures: (files) => this.view.pastePictures(files, home ?? undefined),
       notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
-    }, box.doc ? this.view.pictures.of(box.doc.file) : this.view.pictures);
+    }, home === null ? this.view.pictures : this.view.pictures.of(home));
     const wrap = editor.dom;
     // The central Node's table sits on its dark fill: the editor gets the same white page as the drawn table (render.ts).
     if (mode === 'table') wrap.classList.toggle('fn-central-table', box.depth === 0);
@@ -902,7 +906,7 @@ export class Editing {
         left: `${viewport.tx + textLeft(b, padX) * sc}px`,
         top: `${viewport.ty + (b.y + padY) * sc}px`,
         // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
-        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look ? whenRoom(b) : 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
+        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look ? whenRoom(b) : 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look ? endRoom(b) : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };

@@ -2,6 +2,8 @@
 // a new one goes, and that no number of the map changes with it. Run with `npm test`.
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
+import { expandDoc, foldDoc } from '../store/fold';
+import { makeDoc, takeDoc } from '../store/makedoc';
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { deleteTopics } from '../edit';
 import { cut, duplicate, paste } from '../paste';
@@ -89,6 +91,22 @@ const at = { x: 10.04, y: 20 };
   assert.equal(problemWords(root, t, viewProblem(root, t)!), 'Update Forma to see this view');
   t.formaView = { as: 'kanban' };
   assert.equal(viewProblem(root, t), 'gone', 'a damaged field is still a box');
+}
+
+{ // The branch shows an .md, or is in one: the box has its board while the file's words are here, and says so while they are not.
+  for (const of of ['thesis', 'write']) {
+    const sheet = make(), root = sheet.rootTopic;
+    const t = addView(sheet, of, 'kanban', at, 'box')!, file = 'thesis';
+    const made = makeDoc(sheet, file, 'Notes/Plan.md', 'Life.forma', 'Life.forma', { resolve: () => null, textFor: (p) => p }, () => 1)!;
+    takeDoc(sheet, made.sheet, file);
+    assert.equal(viewProblem(root, t), null, of);
+    const title = t.title;
+    foldDoc(sheet, findTopic(root, file)!);
+    settleViews(root);
+    assert.deepEqual([viewProblem(root, t), problemWords(root, t, 'away'), t.title], ['away', 'Plan.md is not here now', title], of);
+    expandDoc(sheet, findTopic(root, file)!, made.text, 2);
+    assert.equal(viewProblem(root, t), null, `${of}: the file is back`);
+  }
 }
 
 { // A box that got a Node under it in a Forma that does not know it is drawn as that Node: nothing is hidden.

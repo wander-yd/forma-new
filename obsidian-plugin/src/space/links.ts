@@ -92,8 +92,8 @@ export interface LinksSurface {
   revealLocal(root: RawTopic, id: string): boolean;
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   openInVault(link: string, newTab: boolean, from: string | null): void;
-  /** The .md whose text note box [id] shows; null: its text is this map's. */
-  textFile?(id: string): string | null;
+  /** The .md that has the words of [id] drawn on the map (a note box's text, a Node's title), or with [note] the ones of its note; null: this map has them. */
+  textFile?(id: string, note: boolean): string | null;
   /** The browser (or Obsidian, for obsidian://) opens a web or mail address. */
   openExternal(href: string): void;
   /** The Forma file [path] opens and shows its note [id] (nothing happens when the vault has no such file). */
@@ -144,12 +144,12 @@ export class Links {
   /**
    * Opens a note's link: a web or mail link in the browser, an obsidian:// link in Obsidian, a [[#^id|text]] link on
    * the map or in another Forma file, anything else as a note of the vault (relative to this map). [newTab]: in a new
-   * tab (Ctrl+click). [from]: the note the link is in, which a link to a moved note is mended in.
+   * tab (Ctrl+click). [from]: the note the link is in, which a link to a moved note is mended in ([note]: in the note of that Node, not in its title).
    */
-  open(href: string, newTab = false, from?: string): void {
-    const file = this.fileOf(from);
+  open(href: string, newTab = false, from?: string, note = false): void {
+    const file = this.fileOf(from, note);
     const wiki = wikiOf(href);
-    if (wiki !== null) { void this.openWiki(wiki, newTab, from); return; }
+    if (wiki !== null) { void this.openWiki(wiki, newTab, from, file); return; }
     const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(href)?.[1]?.toLowerCase();
     if (scheme !== undefined && OPEN_SCHEMES.includes(scheme)) { this.view.openExternal(href); return; }
     let link = href;
@@ -157,8 +157,8 @@ export class Links {
     this.view.openInVault(link, newTab, file);
   }
 
-  /** The .md the text of note [from] is in, null when it is in this map. */
-  private fileOf(from: string | undefined): string | null { return from === undefined ? null : this.view.textFile?.(from) ?? null; }
+  /** The .md the text of [from] is in ([note]: of its note, not its title), null when it is in this map. */
+  private fileOf(from: string | undefined, note = false): string | null { return from === undefined ? null : this.view.textFile?.(from, note) ?? null; }
 
   /** Does a link's target name this file? No name does, and so does its path; a bare name only if Obsidian resolves it to this file. */
   private namesThisFile(parts: WikiParts, from: string | null = null): boolean {
@@ -170,10 +170,10 @@ export class Links {
   /**
    * A [[target]] link. To a note box or node: shown on this map when this file has it; else in the Forma file the link
    * names; when that file was renamed or moved, or the note went to another file, the note is looked for in every Forma
-   * file by its id, and the link is mended. Anything else is a note of the vault (Obsidian opens it).
+   * file by its id, and the link is mended. Anything else is a note of the vault (Obsidian opens it). [at]: the .md the link is in.
    */
-  private async openWiki(target: string, newTab: boolean, from?: string): Promise<void> {
-    const parts = parseWiki(target), at = this.fileOf(from);
+  private async openWiki(target: string, newTab: boolean, from: string | undefined, at: string | null): Promise<void> {
+    const parts = parseWiki(target);
     if (parts.id === null) {
       // "[[RA]]" with no note RA is the Forma file RA (Obsidian would make a new note).
       const forma = parts.sub === '' && parts.file !== '' && !this.view.files.resolve(parts, at ?? undefined) ? this.view.files.named(parts.file, at ?? undefined) : null;
@@ -324,8 +324,9 @@ export class Links {
   /**
    * Links to a note or node this file no longer has show grey and struck through (their text stays; undoing the
    * delete brings the note and the link back). Only links of this file are checked: another file's are not read.
+   * [of]: the Node whose note [scope] is, when it is not drawn on the map.
    */
-  mark(scope: ParentNode): void {
+  mark(scope: ParentNode, of?: string): void {
     const links = scope.querySelectorAll<HTMLElement>('a.fn-wiki');
     if (links.length === 0) return;
     const root = this.view.root();
@@ -333,7 +334,7 @@ export class Links {
     for (const a of Array.from(links)) {
       const target = wikiOf(a.getAttribute('data-href') ?? '') ?? '';
       const parts = parseWiki(target);
-      const at = this.fileOf(ownerUnder(a) ?? undefined);
+      const at = this.fileOf(of ?? ownerUnder(a) ?? undefined, a.closest('.fn-title') === null); // (the cards of a board are in its file)
       if (parts.id === null || !this.namesThisFile(parts, at)) { a.classList.remove('fn-broken'); continue; }
       this.titles ??= new Map(this.view.files.here().map((p) => [p.id, p.title]));
       this.ids ??= new Set([...walk(root)].map((t) => t.id));

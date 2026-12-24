@@ -48,6 +48,8 @@ export interface Clip {
   keepIds?: boolean;
   /** The vault path of the map it was copied from (unset: not known). */
   path?: string;
+  /** The .md files that had the words of copied topics (EM4), by the topic's id; one that is not in it was in [path]. */
+  files?: Record<string, string>;
   /** Ids of the copied topics that were note boxes where they were copied from (unset: judge each topic as floating). */
   notes?: string[];
   /** The copied topics that are the summary of others copied with them: which ones. */
