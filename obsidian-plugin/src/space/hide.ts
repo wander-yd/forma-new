@@ -72,7 +72,7 @@ export interface HideInput {
   /** Spots opened by hand: what would be hidden right under them is shown, greyed. */
   open?: ReadonlySet<string>;
   /** A board or Gantt that navigation closed for now: its Nodes are on the map, so they are judged as others are. */
-  closedNow?(id: string): boolean;
+  closedNow?(t: RawTopic): boolean;
 }
 
 export interface HideResult {
@@ -156,8 +156,8 @@ function fieldsOf(root: RawTopic, hung?: HungOf): Map<string, Fields> {
 }
 
 /** Drawn as a thing of its own, with nothing inside judged: a note box, an in-place board or Gantt, a Sprint box. */
-function drawnApart(t: RawTopic, floating: boolean, input: HideInput): boolean {
-  return isNoteBox(t, floating) || isViewBox(t) || (isInPlaceView(t) && !input.closedNow?.(t.id));
+function drawnApart(root: RawTopic, t: RawTopic, floating: boolean, input: HideInput): boolean {
+  return isNoteBox(t, floating) || isViewBox(t) || (isInPlaceView(root, t) && !input.closedNow?.(t));
 }
 
 /**
@@ -165,7 +165,7 @@ function drawnApart(t: RawTopic, floating: boolean, input: HideInput): boolean {
  * file. [root]: the file's own tree, whose statuses count (a branch looked at alone is a copy with parts left out).
  */
 export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, input: HideInput = {}): HideResult {
-  const untouched = (t: RawTopic, floating: boolean): boolean => drawnApart(t, floating, input);
+  const untouched = (t: RawTopic, floating: boolean): boolean => drawnApart(root, t, floating, input);
   const hidden = new Set<string>(), grey = new Set<string>(), marks = new Map<string, number>(), forced = new Set<string>();
   const same = (n: number | null): number | null => n;
   if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, right: same };

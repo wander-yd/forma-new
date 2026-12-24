@@ -187,9 +187,9 @@ export class SpaceObjects {
     return this.kinds.map((k) => k.reveal?.(root, id) ?? false).some(Boolean);
   }
 
-  /** Is object [id] closed for now by that? */
-  closedNow(id: string): boolean {
-    return this.kinds.some((k) => k.closedNow?.(id) ?? false);
+  /** Is object [t] closed for now by that? */
+  closedNow(t: RawTopic): boolean {
+    return this.kinds.some((k) => k.closedNow?.(t) ?? false);
   }
 
   /** Opens the editor over [id] if a kind draws it inside. */

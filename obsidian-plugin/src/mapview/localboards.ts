@@ -568,9 +568,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return changed;
   }
 
-  /** Was board [id] closed by that, so that its Nodes are drawn on the map for now? */
-  closedNow(id: string): boolean {
-    return this.hidden.has(id);
+  /** Was board [t] closed by that, so that its Nodes are drawn on the map for now? (It may have become a Gantt since.) */
+  closedNow(t: RawTopic): boolean {
+    return this.hidden.has(t.id) && displayOf(t).open;
   }
 
   // The file Board, undo and arrow keys can select a child hidden inside a panel.

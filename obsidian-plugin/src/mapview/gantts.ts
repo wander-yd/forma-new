@@ -15,6 +15,7 @@ import type { Box, BranchPanels } from '../layout';
 import { plainTitle } from '../note/words';
 import { boardScope, holdsDoor, homeBehind } from '../board/doorboard';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
+import { displayOf } from '../board/display';
 import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
 import { ganttRows, isLarge, rowColours, rowsDays } from '../gantt/rows';
 import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
@@ -301,9 +302,9 @@ export class Gantts implements SpaceObject {
     return changed;
   }
 
-  /** Was Gantt [id] closed by that, so that its Nodes are drawn on the map for now? */
-  closedNow(id: string): boolean {
-    return this.hidden.has(id);
+  /** Was Gantt [t] closed by that, so that its Nodes are drawn on the map for now? (It may have become a board since.) */
+  closedNow(t: RawTopic): boolean {
+    return this.hidden.has(t.id) && ganttOf(t).open && !displayOf(t).open;
   }
 
   // ------------------------------------------------------------- presses
@@ -427,13 +428,11 @@ export class Gantts implements SpaceObject {
   }
 
   private act(frame: string, act: GanttAct, button: Element): void {
-    if (this.laid.get(frame)?.model.today !== dayOf()) this.fx.redraw(); // (left open past midnight)
+    const r = button.getBoundingClientRect();
+    if (this.laid.get(frame)?.model.today !== dayOf()) this.fx.redraw(); // (left open past midnight: a new drawing, with a new button)
     const l = this.laid.get(frame);
     if (!l) return;
-    if (act === 'more') {
-      const r = button.getBoundingClientRect();
-      return this.fx.ownMenu(frame, r.left, r.bottom + 2);
-    }
+    if (act === 'more') return this.fx.ownMenu(frame, r.left, r.bottom + 2);
     if (act === 'today') return this.showFrom(frame, aroundToday(l.model.scale, chartWidth(l.model.desktop), l.model.today));
     if (act === 'earlier' || act === 'later') return this.showFrom(frame, stepFrom(l.from, l.model.scale, act === 'later' ? 1 : -1));
     const scale = SCALES.find((s) => s === act);

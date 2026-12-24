@@ -100,7 +100,7 @@ export class SpaceDisplay {
    * What to lay out of [shown] (the file's tree, or the branch looked at alone) for the file [root], with [keep] shown
    * whatever the options say (the selection, the branch looked at alone); [closedNow]: hide.ts. Null when nothing is on.
    */
-  hide(shown: RawTopic, root: RawTopic, keep: readonly string[], hung?: HungOf, closedNow?: (id: string) => boolean): HideResult | null {
+  hide(shown: RawTopic, root: RawTopic, keep: readonly string[], hung?: HungOf, closedNow?: (t: RawTopic) => boolean): HideResult | null {
     if (!this.on) { this.last = null; return null; }
     this.last = hideView(shown, root, this.now, { keep: new Set([...keep, ...this.revealed]), open: this.opened, hung, closedNow });
     return this.last;

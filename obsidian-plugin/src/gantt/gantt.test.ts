@@ -8,6 +8,8 @@ import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/displa
 import { changeLevel } from '../board/level';
 import { takesTags } from '../viewmenu';
 import { belowPage } from '../placement';
+import { canMoveOut } from '../doormove';
+import { isReference } from '../board/model';
 import { turnIntoNote } from '../note';
 import { BRANCH_COLOURS, DIRECT_COLOUR } from '../core/colours';
 import { canShowGantt, canTurnIntoGantt, openGantt, openGantts } from './open';
@@ -53,6 +55,19 @@ const TODAY = '2027-08-12';
   assert.equal(takesTags(all, g), true);
 }
 
+// ------------------------------------------------------------------ Reference material is no Gantt
+
+{
+  // Drawn as branches again while it is Reference, though the file keeps the choice: it is a Node like others for the menus too.
+  for (const open of [{ [GANTT_KEY]: { open: true } }, { formaKanban: { open: true } }]) {
+    const g = T('g', [T('k', [T('l')])], open), root = T('root', [g]);
+    assert.deepEqual([takesTags(root, g), canMoveOut(root, 'k')], [false, false]);
+    g.formaTask = { kind: 'reference' };
+    assert.ok(isReference(g));
+    assert.deepEqual([takesTags(root, g), canMoveOut(root, 'k')], [true, true]);
+  }
+}
+
 // ------------------------------------------------------------------ back to a note
 
 {
@@ -76,18 +91,18 @@ const TODAY = '2027-08-12';
 {
   const t = T('a', [T('b')]);
   openBoard(t);
-  assert.ok(isInPlaceView(t));
+  assert.ok(isInPlaceView(T('root', [t]), t));
   openGantt(t);
   assert.ok(ganttOf(t).open && !displayOf(t).open);
   openBoard(t);
   assert.ok(!ganttOf(t).open && displayOf(t).open);
   closeBoard(t);
-  assert.ok(!isInPlaceView(t));
+  assert.ok(!isInPlaceView(T('root', [t]), t));
   // A merge of two devices may leave both open: a board.
   const both = T('a', [T('b')], { [GANTT_KEY]: { open: true }, formaKanban: { open: true } });
   assert.equal(openGantts(T('root', [both]), new Set()).size, 0);
   closeBoard(both);
-  assert.ok(!isInPlaceView(both), 'Turn into Mind Map gives the map back at once');
+  assert.ok(!isInPlaceView(T('root', [both]), both), 'Turn into Mind Map gives the map back at once');
 }
 {
   const note = T('note', [], { formaNote: true });

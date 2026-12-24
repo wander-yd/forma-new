@@ -129,8 +129,8 @@ export interface SpaceObject<Drop extends object = object> {
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */
   reveal?(root: RawTopic, id: string): boolean;
-  /** Did that close object [id] for now: the file says it is one, its Nodes are drawn on the map? */
-  closedNow?(id: string): boolean;
+  /** Did that close object [t] for now: the file says it is one of this kind, its Nodes are drawn on the map? */
+  closedNow?(t: RawTopic): boolean;
   /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
   edit?(id: string): boolean;
   /** Add subtask: opens an empty editor for a new child of Node [id] when this kind draws it inside (a card). False when it does not. */

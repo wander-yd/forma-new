@@ -4,6 +4,7 @@
 // Forma that does not know the field keeps it when it saves (xmind.ts keeps unknown fields). Not formaBoard:
 // that name is the whole-file Board's sheet settings.
 
+import { canBeBoard } from './model';
 import type { RawTopic } from '../xmind';
 import { ganttOf, setGantt } from '../ganttkey';
 
@@ -166,5 +167,8 @@ export function closeBoard(t: RawTopic): boolean {
   return true;
 }
 
-/** Is Node [t] shown in place as something that holds its whole branch (a board or a Gantt), as the file says? */
-export const isInPlaceView = (t: RawTopic): boolean => displayOf(t).open || ganttOf(t).open;
+/**
+ * Is Node [t] of the map [root] shown in place as something that holds its whole branch (a board or a Gantt)? As the file
+ * says; while it is Reference material it is drawn as branches, whatever the file keeps.
+ */
+export const isInPlaceView = (root: RawTopic, t: RawTopic): boolean => (displayOf(t).open || ganttOf(t).open) && canBeBoard(root, t);

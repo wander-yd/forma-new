@@ -277,6 +277,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     await m(() => map.showTopic('Interviews'));
     await settle();
     same(await gantt.count(), 0, 'going to a Node inside shows the branch as a map');
+    // Turned into a board then, it is one piece again: nothing in it counts as hidden.
+    await m(() => map.send({ do: 'toggle-kanban', id: 'thesis' }));
+    await m(() => map.command('toggle-hide-done'));
+    await settle();
+    same([await page.locator('[data-local-board="thesis"]').count(), await page.locator('.fn-hidmark').count()], [1, 0], 'a board after a Gantt that was closed for now');
+    await m(() => map.command('toggle-hide-done'));
+    await m(() => map.undo());
+    await settle();
     await m(() => map.command('toggle-hide-done'));
     await settle();
     const shown = await page.locator('g[data-id]').evaluateAll((es) => es.map((e) => e.dataset.id));

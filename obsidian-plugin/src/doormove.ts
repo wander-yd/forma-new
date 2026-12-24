@@ -75,7 +75,7 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
   // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
   if (hasSpans(t)) return false;
-  return !path.some((p) => isInPlaceView(p));
+  return !path.some((p) => isInPlaceView(root, p));
 }
 
 /** A copy of Node [id]'s branches and the relationships inside them (what a move would take), or null without the Node. */
