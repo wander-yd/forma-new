@@ -528,10 +528,8 @@ export class Gantts implements SpaceObject {
     if (!root || !t) return;
     const on = !this.active.has(id);
     if (on && !canTurnIntoGantt(root, t)) return;
-    if (on && !this.active.size) {
-      const first = this.fx.drawn().filter((b) => b.depth === 1 && !b.floating);
-      this.right = first.length ? first.filter((b) => b.side === 1).length : null;
-    }
+    // The main branches stay on their sides: counted on the whole map (only a part of it may be drawn now), before the change.
+    if (on && !this.active.size) this.right = this.fx.sides();
     this.hidden.delete(id);
     // (Closed by navigation, it is still one in the file: nothing changes there, it is drawn again.)
     this.host.change(() => ((on ? openGantt(t) : setGantt(t, { open: false })) ? id : null), false, true);

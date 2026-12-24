@@ -292,6 +292,26 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.close();
   });
 
+  await part('a Gantt made while one branch is shown alone (desktop)', async () => {
+    const { page, m, settle } = await session(false);
+    await m(() => { for (const id of ['c', 'd', 'e', 'f']) map.graft('root', { id, title: id.toUpperCase(), children: { attached: [{ id: id + '1', title: id + '1' }] } }); map.look(-600, -400, 1); map.select([]); });
+    await settle();
+    const lefts = () => m(() => { const c = map.point('Central').x; return ['A', 'B', 'C', 'D', 'E', 'F'].filter((t) => map.point(t).x < c); });
+    const before = await lefts();
+    ok(before.length === 3, `three branches on each side (${before})`);
+    await m(() => map.send({ do: 'focus-branch', id: 'f' }));
+    await settle();
+    await m(() => map.send({ do: 'toggle-gantt', id: 'f1' }));
+    await m(() => map.graft('f1', { id: 'f2', title: 'f2' }));
+    await m(() => map.send({ do: 'toggle-gantt', id: 'f1' }));
+    await settle();
+    ok(await page.locator('[data-local-gantt="f1"]').count() === 1, 'a Node of the branch is a Gantt');
+    await m(() => map.send({ do: 'focus-branch', id: null }));
+    await settle();
+    same(await lefts(), before, 'back on the whole map every branch is on its side');
+    await page.close();
+  });
+
   await part('a door in a Gantt (desktop)', async () => {
     const { page, m, gantt, settle, names, bar, middle } = await session(false);
     const RA = 'Areas/RA.forma';
