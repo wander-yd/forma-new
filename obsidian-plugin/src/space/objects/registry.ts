@@ -119,6 +119,15 @@ export class SpaceObjects {
     return null;
   }
 
+  /** What a finger moving sideways from [target] moves in an object, asked at the press: the first answer, or null (the map pans). */
+  swipeAt(target: EventTarget | null): ((dx: number) => void) | null {
+    for (const k of this.kinds) {
+      const move = k.swipeAt?.(target);
+      if (move) return move;
+    }
+    return null;
+  }
+
   /** Is Node [id] an object that moves on its own (never into a branch, and lifted only with its own kind)? */
   alone(id: string): boolean {
     return this.kinds.some((k) => k.alone?.(id) ?? false);

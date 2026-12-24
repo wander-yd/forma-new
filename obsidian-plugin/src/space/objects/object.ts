@@ -93,6 +93,11 @@ export interface SpaceObject<Drop extends object = object> {
    * the tap, and still pans when the finger moves.
    */
   tapAt?(target: EventTarget | null): (() => void) | null;
+  /**
+   * A finger pressed on a part of the object that is moved sideways (the time axis of a Gantt): what a move of [dx] map
+   * px does, or null. Asked at the press. A finger that sets off sideways then moves that part, any other pans the map.
+   */
+  swipeAt?(target: EventTarget | null): ((dx: number) => void) | null;
   /** Is Node [id] drawn as this kind, so that it moves only with others of its kind and never goes into a branch? */
   alone?(id: string): boolean;
   /**

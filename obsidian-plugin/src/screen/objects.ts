@@ -2,6 +2,7 @@
 // added to the registry below; the drawing, the pointers, the menus, the keys and the commands ask the registry. Part of the
 // map screen (src/mapscreen.ts).
 import { LocalBoards } from '../mapview/localboards';
+import { Gantts } from '../mapview/gantts';
 import { SprintBoxes } from '../mapview/sprintboxes';
 import type { CardEditorEffects } from '../space/cardeditor';
 import { type RawTopic, type RawSheet, findTopic } from '../xmind';
@@ -10,7 +11,7 @@ import { keptProgress, lineStatuses } from '../note';
 import { wikiHref } from '../note/wikilink';
 import type { Status } from '../board/model';
 import { toggle } from '../selection';
-import { cardMenu, topicMenu } from '../mapview/menus';
+import { cardMenu, ganttRowMenu, topicMenu } from '../mapview/menus';
 import { BRANCH_COLOURS } from '../space/render';
 import { SpaceObjects } from '../space/objects/registry';
 import { NoteBoxes } from '../space/objects/notes';
@@ -43,29 +44,18 @@ export class ScreenObjects {
     outsideSprints: () => this.s.outside.open,
     show: (src, alt) => this.viewer.open(src, alt),
     desktop: !this.s.shell.platform.isPhone,
-    corner: id => { const b = this.s.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
+    corner: id => this.cornerOf(id),
     pin: (id, x, y) => this.pinCorner(id, x, y),
     onDrawing: at => this.s.svg.contains(at),
     world: (x, y) => { const r = this.s.svg.getBoundingClientRect(); return this.s.viewport.toWorld({ x: x - r.left, y: y - r.top }); },
-    sides: () => {
-      const root = this.s.host.doc?.sheets[0].rootTopic;
-      if (!root) return null;
-      const kids = this.s.measuring.together(() => layoutTree(root, this.s.measuring.titles(root), this.s.measuring.note, undefined, this.s.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
-      return kids.length ? kids.filter(b => b.side === 1).length : null;
-    },
+    sides: () => this.sides(),
     drawn: () => this.s.boxes,
     cancelReveal: () => this.s.cancelReveal(),
     forgetTap: () => this.s.gestures.forgetTap(),
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.s.pins.drop(id),
-    boardMenu: (id, x, y) => {
-      const doc = this.s.host.doc, box = this.s.boxes.find((b) => b.id === id);
-      if (!doc || !box) return;
-      this.s.host.finishEditing?.(true);
-      this.s.host.selected = id;
-      this.s.render();
-      this.s.menus.show(topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id), { x, y });
-    },
+    boardMenu: (id, x, y) => this.panelMenu(id, x, y),
+    elsewhere: (id) => this.gantts.drawsInside(id),
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
@@ -78,6 +68,24 @@ export class ScreenObjects {
     writes: () => this.s.doorWrites,
     openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
     notice: (message) => { this.s.shell.platform.notice(message); },
+  });
+
+  /** The Nodes shown as a Gantt (docs/design/planner-levels.md section 7). */
+  readonly gantts = new Gantts(this.s.host, {
+    container: this.s.contentEl,
+    desktop: !this.s.shell.platform.isPhone,
+    drawn: () => this.s.boxes,
+    scale: () => this.s.scale,
+    sides: () => this.sides(),
+    settle: () => { this.s.cancelReveal(); this.s.gestures.forgetTap(); },
+    redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
+    corner: id => this.cornerOf(id),
+    pin: (id, x, y) => this.pinCorner(id, x, y),
+    ownMenu: (id, x, y) => this.panelMenu(id, x, y),
+    rowMenu: ids => ganttRowMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), ids.length === 1 ? this.s.backlinks.menuItem(ids[0]) : null),
+    openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
+    doors: () => this.s.doorJoin,
+    openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
   });
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
@@ -168,6 +176,7 @@ export class ScreenObjects {
    */
   readonly registry = new SpaceObjects([
     this.localBoards,
+    this.gantts,
     this.sprintBoxes,
     this.freeFiles,
     new NoteBoxes({
@@ -186,6 +195,30 @@ export class ScreenObjects {
       docTap: (id, act) => this.docTap(id, act),
     }, this.notePictures.surface),
   ]);
+
+  /** The top-left corner of box [id] on the map now. */
+  private cornerOf(id: string): { x: number; y: number } | null {
+    const b = this.s.boxes.find((x) => x.id === id);
+    return b ? { x: b.x, y: b.y } : null;
+  }
+
+  /** How many of the root's branches go on the right, laid out without any board or Gantt. */
+  private sides(): number | null {
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    if (!root) return null;
+    const kids = this.s.measuring.together(() => layoutTree(root, this.s.measuring.titles(root), this.s.measuring.note, undefined, this.s.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
+    return kids.length ? kids.filter(b => b.side === 1).length : null;
+  }
+
+  /** The menu of the ⋯ button of board or Gantt [id]: its Node's right-click menu, at [x], [y]. */
+  private panelMenu(id: string, x: number, y: number): void {
+    const doc = this.s.host.doc, box = this.s.boxes.find((b) => b.id === id);
+    if (!doc || !box) return;
+    this.s.host.finishEditing?.(true);
+    this.s.host.selected = id;
+    this.s.render();
+    this.s.menus.show(topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id), { x, y });
+  }
 
   /**
    * The status mark by each card line of a note that was a board (Kanban 6c), where the lines are drawn now. Only a note

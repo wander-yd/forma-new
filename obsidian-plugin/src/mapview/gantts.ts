@@ -1,0 +1,492 @@
+// A Gantt is a space object (space/objects/object.ts): a Node drawn, in place of its subtree, as its branch over time
+// (docs/design/planner-levels.md section 7, G1). This is its control: which ones are open, what is folded, the window of
+// time each shows, the presses and the menus. What it lists is gantt/rows.ts, its time axis gantt/axis.ts, its drawing
+// gantt/draw.ts. What a Gantt shows (its source) and what it is drawn for (its frame) are two Nodes, one and the same for
+// one in place (gantt/open.ts), as for a board. Bars are only looked at: dragging them is step G2.
+//
+// Which Nodes are a Gantt and its scale are in the file (formaGantt); the window and what is folded in it are for this tab
+// and session. Its size follows from its rows, so nothing is measured on the page.
+import { dayOf } from '../core/days';
+import { fileLabel } from '../door';
+import { parentOf } from '../edit';
+import type { DoorJoin } from '../doorjoin';
+import type { Joined } from '../joined';
+import type { Box, BranchPanels } from '../layout';
+import { plainTitle } from '../note/words';
+import { behindDoor, boardScope, holdsDoor, homeBehind } from '../board/doorboard';
+import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
+import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
+import { ganttRows, rowColours, rowsDays } from '../gantt/rows';
+import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
+import { type GanttAct, type GanttDrawing, type GanttModel, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize } from '../gantt/draw';
+import { MOUSE_SLOP } from '../drag';
+import { toggle } from '../selection';
+import { nameOf } from '../space/builtcache';
+import type { Ghost } from '../space/ghost';
+import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import type { Command, MenuEntry, ViewHost } from '../viewhost';
+import { timeMarks } from '../whenmarks';
+import { type RawTopic, findTopic } from '../xmind';
+
+/** What the Gantts ask of the map. */
+export interface GanttEffects {
+  /** The element the map fills (keys go to it; a menu's place is asked of its page). */
+  container: HTMLElement;
+  desktop: boolean;
+  /** The Nodes, notes and panels as drawn now. */
+  drawn(): readonly Box[];
+  /** How much the map is zoomed: screen px for a map px. */
+  scale(): number;
+  /** How many of the root's branches go on the right, laid out without any panel. */
+  sides(): number | null;
+  /** Nothing waits to be brought on screen (an edit, a tap), and the next tap is no double tap. */
+  settle(): void;
+  /** Draw the map again and give it the keys. */
+  redraw(): void;
+  /** A Gantt's top-left corner on the map now, and a call that keeps it there after it changed size. */
+  corner(id: string): { x: number; y: number } | null;
+  pin(id: string, x: number, y: number): void;
+  /** The Gantt's own menu (its Node's right-click menu) at [x], [y]: its ⋯ button. */
+  ownMenu(id: string, x: number, y: number): void;
+  /** The menu of the rows [ids]. */
+  rowMenu(ids: string[]): MenuEntry[];
+  /** A phone tapped row [id] of Gantt [frame]: it is selected and its menu opens under it. */
+  openCard(id: string, frame: string): void;
+  /** This file's joined read: a door in a Gantt lists its file's tasks (src/doorjoin.ts). */
+  doors(): DoorJoin | null;
+  /** Opens file [path] at its Node [id]. */
+  openIn(path: string, id: string): void;
+}
+
+/** What a Gantt keeps for this session. */
+interface Session {
+  /**
+   * Its window: where it starts (gantt/axis.ts) and the scale that is for (the file's may change: a button, undo, another
+   * tab; the middle day then stays). Null until it is first shown with a time in it.
+   */
+  time: { from: number; scale: Scale } | null;
+  folded: Map<string, boolean>;
+}
+
+/** A Gantt as the last layout has it, and its drawing once it was drawn. */
+interface Laid {
+  model: GanttModel;
+  key: string;
+  source: string;
+  from: number;
+  drawing: GanttDrawing | null;
+}
+
+const at = (target: EventTarget | null, sel: string): (SVGElement | HTMLElement) | null => (target instanceof Element ? target.closest<SVGElement>(sel) : null);
+const frameOf = (target: EventTarget | null): string | undefined => at(target, '[data-local-gantt]')?.dataset.localGantt;
+
+export class Gantts implements SpaceObject {
+  readonly kind = 'gantt';
+  readonly field = GANTT_KEY;
+  readonly placement = 'in-place';
+
+  /** The Gantts drawn now, frame by frame, each with its source: read from the file by every panels() call. */
+  private active = new Map<string, string>();
+  /** Closed by navigation for now (reveal); the file is not touched. */
+  private readonly hidden = new Set<string>();
+  private readonly sessions = new Map<string, Session>();
+  private laid = new Map<string, Laid>();
+  /** Drawings of the layout before, used again while what they are drawn from is the same. */
+  private before = new Map<string, Laid>();
+  /** Every row that is drawn, with its Gantt. */
+  private readonly shown = new Map<string, string>();
+  private right: number | null = null;
+  private join: Joined | null = null;
+  private readonly text: TextWidths;
+  private selected: readonly string[] = [];
+  /** Ends a drag of the time by the mouse, while one runs. */
+  private stopDrag: (() => void) | null = null;
+
+  constructor(private readonly host: ViewHost, private readonly fx: GanttEffects) {
+    this.text = new TextWidths(fx.container.ownerDocument);
+  }
+
+  reset(): void {
+    this.stopDrag?.();
+    this.active.clear();
+    this.hidden.clear();
+    this.sessions.clear();
+    this.laid.clear();
+    this.before.clear();
+    this.shown.clear();
+    this.right = null;
+    this.join = null;
+  }
+
+  // ------------------------------------------------------------- the layout
+
+  panels(): BranchPanels | undefined {
+    this.before = this.laid;
+    this.laid = new Map();
+    this.shown.clear();
+    const sheet = this.host.doc?.sheets[0], root = sheet?.rootTopic;
+    this.active = root ? openGantts(root, this.hidden) : new Map();
+    this.join = null;
+    for (const id of this.sessions.keys()) if (!this.active.has(id) && !this.hidden.has(id)) this.sessions.delete(id);
+    if (!root || !this.active.size) {
+      this.right = null;
+      return undefined;
+    }
+    this.right ??= this.fx.sides();
+    // The joined read (a copy of the whole map) only when an open Gantt holds a door.
+    if ([...this.active.values()].some((id) => { const t = findTopic(root, id); return !!t && holdsDoor(t); })) this.join = this.fx.doors()?.of(sheet) ?? null;
+    const today = dayOf(), times = timeMarks(this.join?.sheet.rootTopic ?? root, today);
+    return {
+      right: this.right,
+      measure: (t) => {
+        const source = this.active.get(t.id), real = source === undefined ? null : source === t.id ? t : findTopic(root, source);
+        if (source === undefined || !real) return undefined;
+        const { folded } = this.session(t.id), look = ganttOf(t);
+        const scope = boardScope(this.join, real);
+        const rows = ganttRows(scope, { root: root.id, today, folded, colours: rowColours(root, source) }).map((r) => ({ ...r, late: times.get(r.id)?.late ?? false }));
+        const model: GanttModel = { frame: t.id, name: plainTitle(real.title ?? '').split('\n')[0].trim() || 'Untitled', scale: look.scale, desktop: this.fx.desktop, today, rows };
+        const key = JSON.stringify(model), was = this.before.get(t.id);
+        const from = this.windowOf(t.id, model);
+        const same = was && was.key === key && was.source === source;
+        this.laid.set(t.id, { model, key, source, from, drawing: same ? was.drawing : null });
+        for (const r of rows) this.shown.set(r.id, t.id);
+        return ganttSize(model);
+      },
+    };
+  }
+
+  private session(frame: string): Session {
+    let s = this.sessions.get(frame);
+    if (!s) this.sessions.set(frame, s = { time: null, folded: new Map() });
+    return s;
+  }
+
+  /** Where the window of Gantt [frame] starts, for the scale it has now. It stays put once it has shown something. */
+  private windowOf(frame: string, m: GanttModel): number {
+    const s = this.session(frame), width = chartWidth(m.desktop);
+    if (s.time === null) {
+      const days = rowsDays(m.rows), from = openAt(days, m.scale, width, m.today);
+      if (days) s.time = { from, scale: m.scale };
+      return from;
+    }
+    if (s.time.scale !== m.scale) s.time = { from: rescaled(s.time.from, s.time.scale, m.scale, width), scale: m.scale };
+    return s.time.from;
+  }
+
+  // ------------------------------------------------------------- the drawing
+
+  draws(b: Box): boolean {
+    return !!b.panel && this.laid.has(b.id);
+  }
+
+  willDraw(ids: readonly string[]): void {
+    for (const id of ids) if (this.laid.has(id)) this.drawingOf(id);
+  }
+
+  /** The drawing of Gantt [id], made now when the last one is out of date. */
+  private drawingOf(id: string): GanttDrawing {
+    const l = this.laid.get(id)!;
+    if (!l.drawing) {
+      const d = l.drawing = drawGantt(l.model, this.text, this.fx.container.ownerDocument);
+      d.show(l.from);
+      this.mark(d);
+      d.el.addEventListener('pointerdown', (e) => this.press(e, id));
+      d.el.addEventListener('click', (e) => this.click(e, id));
+    }
+    return l.drawing;
+  }
+
+  keyOf(b: Box): string | null {
+    const d = this.laid.get(b.id)?.drawing;
+    return d?.el.parentElement ? nameOf(d.el) : null;
+  }
+
+  draw(g: SVGGElement, _rect: SVGRectElement, b: Box): void {
+    const { el } = this.drawingOf(b.id);
+    el.setAttribute('transform', `translate(${b.x},${b.y})`);
+    g.appendChild(el);
+  }
+
+  ghost(id: string): Ghost | null {
+    const l = this.laid.get(id);
+    return l ? ganttGhost(l.model, l.from, this.text) : null;
+  }
+
+  drawing(selected: readonly string[]): void {
+    this.selected = selected;
+    for (const l of this.laid.values()) if (l.drawing) this.mark(l.drawing);
+  }
+
+  /** Each row shows whether it is selected. */
+  private mark(d: GanttDrawing): void {
+    const on = new Set(this.selected);
+    for (const [el, id] of d.rows) {
+      const value = String(on.has(id));
+      if (el.dataset.selected !== value) el.dataset.selected = value;
+    }
+  }
+
+  /** The window of Gantt [frame] starts at [from] now. Nothing else on the map changes, so only its axis and bars are painted. */
+  private showFrom(frame: string, from: number): void {
+    const l = this.laid.get(frame);
+    if (!l) return;
+    l.from = clampFrom(from);
+    this.session(frame).time = { from: l.from, scale: l.model.scale };
+    l.drawing?.show(l.from);
+  }
+
+  // ------------------------------------------------------------- the selection
+
+  drawsInside(id: string): boolean {
+    return this.shown.has(id);
+  }
+
+  /** Is row [id] drawn on the map itself too (the first row is the Gantt's own Node)? */
+  private onMap(id: string): boolean {
+    return this.fx.drawn().some((b) => b.id === id);
+  }
+
+  /** Is [id] a Node that only a row shows? */
+  private isRow(id: string): boolean {
+    return this.shown.has(id) && !this.onMap(id);
+  }
+
+  /** What is hidden inside a Gantt (under a folded row) becomes the Gantt. */
+  visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
+    if (!this.laid.size || ids.every((id) => boxes.has(id) || this.shown.has(id))) return ids;
+    return [...new Set(ids.map((id) => {
+      if (boxes.has(id) || this.shown.has(id)) return id;
+      for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+        if (boxes.get(up.parent.id)?.panel) return this.laid.has(up.parent.id) ? up.parent.id : id;
+      }
+      return id;
+    }))];
+  }
+
+  owners(ids: string[]): string[] {
+    return [...new Set(ids.map((id) => (this.isRow(id) ? this.shown.get(id)! : id)))];
+  }
+
+  /** Explicit navigation to a Node of a Gantt goes to it on the map: the Gantt closes for now. */
+  reveal(root: RawTopic, id: string): boolean {
+    if (!this.active.size) return false;
+    let changed = false;
+    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+      if (this.active.delete(up.parent.id)) changed = true;
+      this.hidden.add(up.parent.id);
+    }
+    return changed;
+  }
+
+  // ------------------------------------------------------------- presses
+
+  /**
+   * On a desktop the rows, the axis and the buttons are the Gantt's (a click selects a row, a drag on the axis moves the
+   * time); its title bar and the first row, its own Node, are the map's, which moves the Gantt by them. On a phone a
+   * finger pans the map as anywhere, so only the buttons and arrows are.
+   */
+  ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
+    const frame = frameOf(target);
+    if (frame === undefined) return false;
+    if (at(target, '[data-act],[data-fold]')) return true;
+    if (!this.fx.desktop || ctrl) return false;
+    if (at(target, '[data-axis]')) return true;
+    const row = at(target, '[data-gantt-row]')?.dataset.ganttRow;
+    return row !== undefined && row !== frame;
+  }
+
+  tapAt(target: EventTarget | null): (() => void) | null {
+    const frame = this.fx.desktop ? undefined : frameOf(target);
+    if (frame === undefined || at(target, '[data-act],[data-fold]')) return null;
+    const off = at(target, '[data-off]')?.dataset.off;
+    if (off !== undefined) return () => this.showBar(frame, off);
+    const id = this.rowUnder(target, frame);
+    if (id === null || id === frame) return null;
+    if (homeBehind(this.join, id)) return () => { this.openBehind(id); };
+    return () => this.fx.openCard(id, frame);
+  }
+
+  /** A finger that moves sideways over the axis or the bars moves the time. */
+  swipeAt(target: EventTarget | null): ((dx: number) => void) | null {
+    const frame = this.fx.desktop || !at(target, '[data-axis]') ? undefined : frameOf(target);
+    return frame === undefined ? null : (dx) => this.drag(frame, dx);
+  }
+
+  /** The time of Gantt [frame] moves with a pointer that moved [dx] map px. */
+  private drag(frame: string, dx: number): void {
+    const l = this.laid.get(frame);
+    if (l) this.showFrom(frame, l.from - dx / DAY_WIDTH[l.model.scale]);
+  }
+
+  /** The row that [target] is on: its name, its bar, or beside it. */
+  private rowUnder(target: EventTarget | null, frame: string): string | null {
+    const id = at(target, '[data-gantt-row]')?.dataset.ganttRow ?? at(target, '[data-bar]')?.dataset.bar ?? at(target, '[data-line]')?.dataset.line;
+    return id !== undefined && this.laid.get(frame)?.model.rows.some((r) => r.id === id) ? id : null;
+  }
+
+  private rowAt(x: number, y: number): { id: string; frame: string } | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const frame = this.fx.container.contains(hit) ? frameOf(hit) : undefined;
+    const id = frame === undefined ? null : this.rowUnder(hit, frame);
+    return frame !== undefined && id !== null && id !== frame ? { id, frame } : null;
+  }
+
+  private press(e: PointerEvent, frame: string): void {
+    if (e.button !== 0 || !this.ownsPress(e.target, e.ctrlKey) || at(e.target, '[data-act],[data-fold],[data-off]')) return;
+    this.host.finishEditing?.(true);
+    const id = this.rowUnder(e.target, frame);
+    if (id !== null && !at(e.target, '[data-line]')) return this.pick(id, frame, e.shiftKey);
+    // Beside the bars the mouse takes hold of the time; let go where it was, it was a click on the row.
+    this.fx.container.focus({ preventScroll: true });
+    this.stopDrag?.();
+    const win = this.fx.container.ownerDocument.defaultView!, k = this.fx.scale();
+    let x = e.clientX, moving = false;
+    const move = (m: PointerEvent): void => {
+      if (m.pointerId !== e.pointerId || (!moving && Math.abs(m.clientX - x) <= MOUSE_SLOP)) return;
+      moving = true;
+      this.drag(frame, (m.clientX - x) / k);
+      x = m.clientX;
+    };
+    const stop = (): void => {
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      win.removeEventListener('pointercancel', stop);
+      this.stopDrag = null;
+    };
+    const up = (): void => {
+      stop();
+      if (!moving && id !== null) this.pick(id, frame, e.shiftKey);
+    };
+    this.stopDrag = stop;
+    win.addEventListener('pointermove', move);
+    win.addEventListener('pointerup', up);
+    win.addEventListener('pointercancel', stop);
+  }
+
+  /** A click on row [id]: it is selected, with [more] added to the rows that are, or taken out. */
+  private pick(id: string, frame: string, more: boolean): void {
+    if (more && id !== frame) this.host.selectedIds = toggle(this.host.selectedIds.filter((x) => this.shown.has(x)), id, true);
+    else this.host.selected = id;
+    this.fx.settle();
+    this.fx.redraw();
+  }
+
+  private click(e: MouseEvent, frame: string): void {
+    const button = at(e.target, '[data-act]'), fold = at(e.target, '[data-fold]')?.dataset.fold, off = at(e.target, '[data-off]')?.dataset.off;
+    if (!button && fold === undefined && off === undefined) return;
+    e.stopPropagation();
+    if (button) this.act(frame, button.dataset.act as GanttAct, button);
+    else if (fold !== undefined) this.fold(frame, fold);
+    else if (off !== undefined) this.showBar(frame, off);
+  }
+
+  private act(frame: string, act: GanttAct, button: Element): void {
+    const l = this.laid.get(frame);
+    if (!l) return;
+    if (act === 'more') {
+      const r = button.getBoundingClientRect();
+      return this.fx.ownMenu(frame, r.left, r.bottom + 2);
+    }
+    if (act === 'today') return this.showFrom(frame, aroundToday(l.model.scale, chartWidth(l.model.desktop), l.model.today));
+    if (act === 'earlier' || act === 'later') return this.showFrom(frame, stepFrom(l.from, l.model.scale, act === 'later' ? 1 : -1));
+    const scale = SCALES.find((s) => s === act);
+    if (!scale) return;
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, frame) : null;
+      return t && setGantt(t, { scale }) ? frame : null;
+    }, false, true);
+  }
+
+  /** Folds row [id], or opens it: in this Gantt only, not on the map and not in the file. */
+  private fold(frame: string, id: string): void {
+    const row = this.laid.get(frame)?.model.rows.find((r) => r.id === id);
+    if (!row) return;
+    this.host.finishEditing?.(true);
+    this.session(frame).folded.set(id, !row.folded);
+    const was = this.fx.corner(frame);
+    this.fx.redraw();
+    if (was) this.fx.pin(frame, was.x, was.y);
+  }
+
+  /** Moves the time to where the bar of row [id] begins. */
+  private showBar(frame: string, id: string): void {
+    const l = this.laid.get(frame), days = l && barDays(l.model, id);
+    if (l && days) this.showFrom(frame, showing(days, l.model.scale, chartWidth(l.model.desktop)));
+  }
+
+  // ------------------------------------------------------------- menus, keys and commands
+
+  menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
+    if (!b?.panel || !this.laid.has(b.id)) return null;
+    const row = this.rowAt(x, y);
+    if (!row) return null; // its title bar, its axis and its own row: the Node's menu
+    this.host.finishEditing?.(true);
+    // A row behind a door is changed in its own file: its menu opens it there.
+    const home = homeBehind(this.join, row.id);
+    if (home || !this.host.selectedIds.includes(row.id)) this.host.selected = row.id;
+    if (home) return [{ title: `Open in ${fileLabel(home)}`, icon: 'map', cmd: { do: 'board-open', id: row.id } }];
+    return this.fx.rowMenu(this.host.selectedIds);
+  }
+
+  nodeAt(x: number, y: number): string | null {
+    const id = this.rowAt(x, y)?.id ?? null;
+    return behindDoor(this.join, id) ? null : id;
+  }
+
+  /** A row is only looked at here: typing and adding are on the map (Turn into Mind Map). */
+  keyOn(id: string, key: string): ObjectKey | undefined {
+    if (!this.isRow(id)) return undefined;
+    return ['Enter', ' ', 'F2', 'Tab', '/'].includes(key) || key.startsWith('Arrow') ? 'stop' : 'pass';
+  }
+
+  /** Is [id] selected as a row, whose words are not typed in here (the bars then offer no Edit, Child or Sibling)? */
+  readsOnly(id: string): boolean {
+    return this.isRow(id);
+  }
+
+  /** Nodes are not let go on a Gantt yet (G2): over one they go nowhere. */
+  dropAt(ids: string[], x: number, y: number): null | undefined {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y), frame = frameOf(hit);
+    const root = this.host.doc?.sheets[0].rootTopic;
+    // Over the faded original of a Gantt that is itself being dragged: the map's own rules.
+    if (frame === undefined || !root || ids.some((id) => { const t = findTopic(root, id); return !!t && !!findTopic(t, frame); })) return undefined;
+    return null;
+  }
+
+  run(c: Command): boolean {
+    if (c.do === 'toggle-gantt') this.turn(c.id);
+    else if (c.do === 'board-open') return this.openBehind(c.id);
+    else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.isRow(this.host.selected);
+    else return false;
+    return true;
+  }
+
+  /** Node [id] of a Gantt lives in a file behind a door: that file opens at it. False when it does not. */
+  private openBehind(id: string): boolean {
+    const path = this.shown.has(id) ? homeBehind(this.join, id) : null;
+    if (!path) return false;
+    this.host.finishEditing?.(true);
+    this.fx.openIn(path, id);
+    return true;
+  }
+
+  /** Turns Node [id] into a Gantt, or back into branches, as one undo step. The file remembers it. */
+  private turn(id: string): void {
+    this.host.finishEditing?.(true);
+    this.fx.settle();
+    const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
+    if (!root || !t) return;
+    const on = !this.active.has(id);
+    if (on && !canTurnIntoGantt(root, t)) return;
+    if (on && !this.active.size) {
+      const first = this.fx.drawn().filter((b) => b.depth === 1 && !b.floating);
+      this.right = first.length ? first.filter((b) => b.side === 1).length : null;
+    }
+    this.hidden.delete(id);
+    // (Closed by navigation, it is still one in the file: nothing changes there, it is drawn again.)
+    this.host.change(() => ((on ? openGantt(t) : setGantt(t, { open: false })) ? id : null), false, true);
+    this.host.selected = id;
+    this.fx.redraw();
+  }
+}

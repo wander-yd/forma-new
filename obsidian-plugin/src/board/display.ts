@@ -5,6 +5,7 @@
 // that name is the whole-file Board's sheet settings.
 
 import type { RawTopic } from '../xmind';
+import { ganttOf, setGantt } from '../ganttkey';
 
 export const KANBAN_KEY = 'formaKanban';
 
@@ -142,11 +143,13 @@ export function splitDone<T>(d: Display, parentId: string, children: T[], isDone
 }
 
 /**
- * Opens [t] as a board. A Node that has no board settings yet is a new board: its Lanes start as All and its lane
- * style as Top bar. A saved board keeps its style (no style field reads as Left column, as before).
+ * Opens [t] as a board; a Gantt there closes (gantt/open.ts). A Node that has no board settings yet is a new board: its
+ * Lanes start as All and its lane style as Top bar. A saved board keeps its style (no style field reads as Left column, as
+ * before).
  */
 export function openBoard(t: RawTopic): boolean {
-  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' });
+  const closed = setGantt(t, { open: false });
+  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' }) || closed;
 }
 
 /**
@@ -160,3 +163,6 @@ export function closeBoard(t: RawTopic): boolean {
   t[KANBAN_KEY] = { ...(field !== null && typeof field === 'object' && !Array.isArray(field) ? field : {}), grouping: 'auto' };
   return true;
 }
+
+/** Is Node [t] shown in place as something that holds its whole branch (a board or a Gantt), as the file says? */
+export const isInPlaceView = (t: RawTopic): boolean => displayOf(t).open || ganttOf(t).open;

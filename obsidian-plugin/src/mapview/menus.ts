@@ -3,6 +3,8 @@ import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { canBeBoard } from '../board/model';
 import { canSplitBoard, canTurnIntoBoard, isNoteAt, noteText } from '../note';
 import { displayOf } from '../board/display';
+import { ganttOf } from '../ganttkey';
+import { canTurnIntoGantt } from '../gantt/open';
 import { type Box, hasNote } from '../layout';
 import { selectAll, selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry, MenuItem } from '../viewhost';
@@ -25,7 +27,7 @@ import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, WHEN_PICK, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openNoteItem, removeDoorItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
 
 /**
@@ -34,6 +36,17 @@ import {
  */
 const pageTitleMenu = (): MenuEntry[] => [RENAME, COPY_LINK];
 const onPageTitle = (root: RawTopic, ids: readonly string[]): boolean => ids.length === 1 && ids[0] === root.id && isPage(root);
+
+/**
+ * The other forms Node [t] can take in place, drawn as [box]: a board, a Gantt, or its branches again. (A file may leave it
+ * both: it is then drawn as a board.)
+ */
+function inPlaceForms(root: RawTopic, t: RawTopic | null, box: Box | undefined): MenuEntry[] {
+  if (!t) return [];
+  const gantt = !!box?.panel && ganttOf(t).open && !displayOf(t).open;
+  if (box?.panel) return gantt ? [ganttToMapItem(t.id), kanbanItem(t.id)] : [mindMapItem(t.id), ...(canTurnIntoGantt(root, t) ? [ganttItem(t.id)] : [])];
+  return [...(canBeBoard(root, t) ? [kanbanItem(t.id)] : []), ...(canTurnIntoGantt(root, t) ? [ganttItem(t.id)] : [])];
+}
 
 /** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
@@ -79,9 +92,10 @@ function button(id: ContextItem['id'], group: ContextItem['group'], e: MenuItem,
  * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
  * [isBox]: is that id drawn as a box, such as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
- * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not).
+ * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not); [noText]: is it a row of a
+ * Gantt, which is not typed in (no Edit either).
  */
-export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false): ContextItem[] {
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, noText: (id: string) => boolean = () => false): ContextItem[] {
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
@@ -95,7 +109,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   const box = one ? boxes.find((b) => b.id === one) : undefined;
   const isRoot = selectedIds.includes(root.id);
   const out: ContextItem[] = [];
-  if (one) {
+  if (one && !noText(one)) {
     if (!freeFile(one) && docOf(t) === null) {
       // Shorter words than the menu's: the bar has little room.
       out.push(button('sibling', 'add', ADD_SIBLING, 'Sibling'), button('child', 'add', ADD_CHILD, 'Child'));
@@ -180,11 +194,9 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (file) { if (openOf(t)) into.push(fileBackItem(box.id)); }
   else if (one && box.noteLines && canTurnIntoBoard(root, box.id)) {
     into.push(kanbanItem(box.id));
-  } else if (one && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
-    into.push(box.panel ? mindMapItem(box.id) : kanbanItem(box.id));
-  }
+  } else if (one && !box.noteLines) into.push(...inPlaceForms(root, t, box));
   // A board that came from a note can read the note's text by line (Kanban 6c): the headings stay lanes, every other line a card.
-  if (one && box.panel && box.floating && canSplitBoard(root, box.id)) {
+  if (one && box.panel && box.floating && displayOf(t!).open && canSplitBoard(root, box.id)) {
     into.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
   if (!file) into.push(...noteConversions(root, box.id));
@@ -255,6 +267,20 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
 }
 
 /**
+ * Right-click on a row of a Gantt: what can be done to its Node without typing (a row's words are typed on the map), its
+ * time first; in the groups of the Node menu.
+ */
+export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, linked: MenuEntry | null = null): MenuEntry[] {
+  const one = selectedIds.length === 1, t = one ? findTopic(root, selectedIds[0]) : null;
+  return joined(
+    [doorOf(t) && openDoorItem(t!.id)],
+    [whenMenu(root, selectedIds), ...sprintItems(root, selectedIds, sprints), referenceItem(root, selectedIds)],
+    [one && COPY_LINK, one && linked, childPicture(t) === null && MOVE_TO],
+    [{ ...MORE_HEAD, sub: joined([CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
+  );
+}
+
+/**
  * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), and Show Sprint ▸ with the Sprints that have no box, to put one there.
  */
@@ -307,7 +333,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   m.push(multiSelectItem(multiMode));
   if (file) { if (openOf(t) && !multiMode) m.push(fileBackItem(t.id)); }
   else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
-  else if (box?.panel && !box.noteLines) m.push(mindMapItem(t.id));
+  else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
+  else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
   if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
   if (!multiMode && canMakeFile(root, t)) m.push(makeFileItem(t.id));
   m.push(...noteExtras(!multiMode && takesLink(root, t, box)));

@@ -50,6 +50,9 @@ export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', '
 
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });
+export const ganttItem = (id: string): MenuItem => item('Turn into Gantt', 'gantt-chart', { do: 'toggle-gantt', id });
+/** The same words as for a board, for a Node shown as a Gantt. */
+export const ganttToMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-gantt', id });
 
 /** The phone's way into and out of selecting several. */
 export const multiSelectItem = (on: boolean): MenuItem => item(on ? 'Done selecting' : 'Multi-select', on ? 'check' : 'list-checks', { do: 'multi-select' });

@@ -13,6 +13,7 @@ import type { RawSheet, RawTopic } from '../xmind';
 import type { Doors } from '../mapview/doors';
 import type { LocalBoards } from '../mapview/localboards';
 import type { NoteRenderer } from '../mapview/noterender';
+import type { Gantts } from '../mapview/gantts';
 import type { SprintBoxes } from '../mapview/sprintboxes';
 import type { NotePictures } from '../mapview/notepictures';
 import type { NoteFilesFlow } from '../mapview/notefiles';
@@ -130,6 +131,7 @@ export interface ScreenParts {
   readonly objects: SpaceObjects;
   readonly localBoards: LocalBoards;
   readonly sprintBoxes: SprintBoxes;
+  readonly gantts: Gantts;
   readonly freeFiles: FreeFiles;
   readonly notePictures: NotePictures;
   /** The window with a Node's note, open while the mouse rests on it. */

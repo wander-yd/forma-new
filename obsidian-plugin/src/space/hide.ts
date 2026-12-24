@@ -27,7 +27,7 @@ import { tagsOf } from '../tags';
 import { isNoteBox } from '../note/model';
 import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
-import { displayOf } from '../board/display';
+import { isInPlaceView } from '../board/display';
 import { type Fields, type SearchFilter, filtering, fitsFilter } from '../search/match';
 import { UNBALANCED, savedRightNumber } from '../sides';
 
@@ -153,9 +153,9 @@ function fieldsOf(root: RawTopic, hung?: HungOf): Map<string, Fields> {
   return out;
 }
 
-/** Drawn as a thing of its own, with nothing inside judged: a note box, an in-place board, a Sprint box. */
+/** Drawn as a thing of its own, with nothing inside judged: a note box, an in-place board or Gantt, a Sprint box. */
 function untouched(t: RawTopic, floating: boolean): boolean {
-  return isNoteBox(t, floating) || isViewBox(t) || displayOf(t).open;
+  return isNoteBox(t, floating) || isViewBox(t) || isInPlaceView(t);
 }
 
 /**

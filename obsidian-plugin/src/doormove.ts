@@ -11,7 +11,7 @@ import { attached, detachedOf, findTopic } from './xmind';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
-import { displayOf } from './board/display';
+import { isInPlaceView } from './board/display';
 import { isViewBox } from './viewbox';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
@@ -65,7 +65,7 @@ function hasSpans(t: RawTopic): boolean {
 /**
  * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a Node that shows an .md
  * (its branches are that file's words), a note box, a picture,
- * a Sprint box, a board or part of one (a board's lanes and cards stay with their board).
+ * a Sprint box, a board or a Gantt, or part of one (a board's lanes and cards stay with their board).
  */
 export function canMoveOut(root: RawTopic, id: string): boolean {
   const path = pathTo(root, id);
@@ -75,7 +75,7 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
   // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
   if (hasSpans(t)) return false;
-  return !path.some((p) => displayOf(p).open);
+  return !path.some((p) => isInPlaceView(p));
 }
 
 /** A copy of Node [id]'s branches and the relationships inside them (what a move would take), or null without the Node. */
