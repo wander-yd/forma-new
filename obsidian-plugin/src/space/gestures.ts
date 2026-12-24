@@ -322,7 +322,7 @@ export class Gestures {
       }
       // A selected boundary's round handle: its end follows, at once.
       const finger = e.pointerType === 'touch', main = finger || e.button === 0;
-      const onBound = main && !host.multiMode ? v.boundaries?.at(w, finger) ?? null : null;
+      const onBound = main && !host.multiMode && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.boundaries?.at(w, finger) ?? null : null;
       if (onBound?.handle) {
         this.downAt = null;
         v.boundaries!.startPull(onBound.frame, onBound.handle);
@@ -550,7 +550,7 @@ export class Gestures {
     }
     const box = this.hit(this.local(e));
     const now = e.timeStamp;
-    if (host.doc && !box && !host.multiMode && !v.notePage.isOpen && this.tapBoundary(at, now, e.pointerType === 'touch')) return;
+    if (host.doc && !box && !host.multiMode && !v.notePage.isOpen && !e.ctrlKey && !e.metaKey && !e.shiftKey && this.tapBoundary(at, now, e.pointerType === 'touch')) return;
     if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
     if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
       // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.

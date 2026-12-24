@@ -413,6 +413,24 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
   return { boxes, height: nextY - V_GAP };
 }
 
+/** How tall a branch laid out by [layoutBranch] would be with no boundary in it (the same rules, with only the heights). */
+function heightWithoutFrames(boxes: readonly Box[]): number {
+  let i = 0, nextY = 0;
+  const place = (): number => {
+    const b = boxes[i++], start = nextY;
+    let first: number | null = null, last = 0;
+    while (i < boxes.length && boxes[i].parentId === b.id) { last = place(); first ??= last; }
+    if (first === null) { nextY += b.h + V_GAP; return start + b.h / 2; }
+    let centre = (first + last) / 2;
+    const down = Math.max(0, start - (centre - b.h / 2));
+    centre += down;
+    nextY = Math.max(nextY + down, centre + b.h / 2 + V_GAP);
+    return centre;
+  };
+  place();
+  return nextY - V_GAP;
+}
+
 /** Flips a right-growing branch so it grows left from x = 0. */
 function mirror(branch: Box[]): void {
   for (const b of branch) {
@@ -520,13 +538,12 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
  */
 function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, by: Laying, panel = false, kidDepth = 1): Box[] {
   const kids = panel || isFolded(hub) ? [] : attached(hub);
-  const lay = (how: Laying): { boxes: Box[]; height: number }[] => kids.map((k) => layoutBranch(k, kidDepth, hub.id, how));
-  const branches = lay(by);
+  const branches = kids.map((k) => layoutBranch(k, kidDepth, hub.id, by));
   const heights = branches.map((br) => br.height);
   // The boundaries do not count for the sides: putting one round some Nodes never moves a branch across.
   const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
-    : rightCount(by.frames && right === null ? lay({ ...by, frames: undefined }).map((br) => br.height) : heights, right);
+    : rightCount(by.frames && right === null ? branches.map((br) => heightWithoutFrames(br.boxes)) : heights, right);
   const onRight = new Set(kids.slice(0, nRight).map((k) => k.id));
 
   // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).

@@ -35,7 +35,7 @@ export type FrameSpecs = ReadonlyMap<string, FrameSpec[]>;
 /** [name] on one line, as much of it as fits in [max] px. */
 function fitted(name: string, widthOf: (s: string) => number, max: number): string {
   const line = name.replace(/\s+/g, ' ').trim();
-  if (widthOf(line) <= max) return line;
+  if (line === '' || widthOf(line) <= max) return line;
   const chars = [...line];
   let lo = 0, hi = chars.length;
   while (lo < hi) {
@@ -142,15 +142,26 @@ export function framesIn(specs: FrameSpecs, boxes: readonly Box[]): FramesLaid {
     return done.flatMap((d) => d.pieces);
   };
   // Children come after their parents: from the last to the first, what is under a Node is known when it is reached.
+  // (Every Node of the map at every layout: one rectangle a Node, grown in place.)
+  const grow = (id: string, b: Area): void => {
+    const a = reach.get(id);
+    if (!a) { reach.set(id, { x: b.x, y: b.y, w: b.w, h: b.h }); return; }
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    a.w = Math.max(a.x + a.w, b.x + b.w) - x;
+    a.h = Math.max(a.y + a.h, b.y + b.h) - y;
+    a.x = x;
+    a.y = y;
+  };
   for (let i = boxes.length - 1; i >= 0; i--) {
     const b = boxes[i];
-    let at = join(reach.get(b.id), b);
-    if (specs.has(b.id)) for (const p of lay(b.id)) at = join(at, p);
-    reach.set(b.id, at);
-    if (b.parentId && byId.has(b.parentId)) reach.set(b.parentId, join(reach.get(b.parentId), at));
+    grow(b.id, b);
+    if (specs.has(b.id)) for (const p of lay(b.id)) grow(b.id, p);
+    if (b.parentId && byId.has(b.parentId)) grow(b.parentId, reach.get(b.id)!);
   }
   lay('');
-  return { frames: ['', ...boxes.map((b) => b.id)].flatMap((id) => made.get(id) ?? []), reach };
+  const frames = made.get('') ?? [];
+  for (const b of boxes) if (specs.has(b.id)) frames.push(...(made.get(b.id) ?? []));
+  return { frames, reach };
 }
 
 const inside = (p: Pt, a: Area, by = 0): boolean => p.x >= a.x - by && p.x <= a.x + a.w + by && p.y >= a.y - by && p.y <= a.y + a.h + by;

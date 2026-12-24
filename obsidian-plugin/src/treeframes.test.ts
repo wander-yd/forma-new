@@ -9,7 +9,7 @@ import { moveTopics } from './edit';
 type Json = Record<string, unknown>;
 const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}) });
 const right = (t: RawTopic): RawTopic => ({ ...t, structureClass: 'org.xmind.ui.logic.right' });
-const measure = (text: string, depth: number): { w: number; h: number } => ({ w: 20 + text.length * 7, h: depth === 0 ? 40 : 20 });
+const measure = (text: string, depth: number): { w: number; h: number } => ({ w: 20 + text.length * 7, h: text.startsWith('tall') ? 150 : depth === 0 ? 40 : 20 });
 const widthOf = (s: string): number => s.length * 7;
 let n = 0;
 const fresh = (): string => `f${++n}`;
@@ -174,6 +174,7 @@ for (let run = 0; run < 400; run++) {
   const all: RawTopic[] = [];
   const walk = (t: RawTopic): void => { all.push(t); attached(t).forEach(walk); };
   walk(root);
+  for (const t of all) if (rnd(6) === 0) t.title = `tall ${t.id}`; // (a table: its few children are centred on it)
   const sides = new Map(lay(root).boxes.map((b) => [b.id, b.side]));
   for (let k = rnd(5); k >= 0; k--) {
     const t = all[rnd(all.length)], kids = attached(t);
