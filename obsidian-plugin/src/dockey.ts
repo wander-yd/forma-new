@@ -79,6 +79,11 @@ export function setDoc(t: RawTopic, patch: Partial<DocRef>): void {
 /** The name of an .md without its folder and ending. */
 export const docName = (file: string): string => file.slice(file.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
+/** Does a Node under [t] show an .md? */
+export function holdsDoc(t: RawTopic): boolean {
+  return Object.values(t.children ?? {}).some((list) => Array.isArray(list) && (list as RawTopic[]).some((c) => docOf(c) !== null || holdsDoc(c)));
+}
+
 /** Can [t]'s words be read and changed: it shows no .md, or the .md's text is here (not missing, not still to be read)? */
 export function wordsHere(t: RawTopic | null | undefined): boolean {
   return docOf(t) === null || openOf(t) !== null;

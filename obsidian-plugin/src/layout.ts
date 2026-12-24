@@ -111,6 +111,11 @@ export interface Box {
   /** The Node is a door to another file (door.ts): its mark sits at the very end of its title, in DOOR_MARK.reserve (space/doormark.ts). */
   doorMark?: true;
   /**
+   * The Node or board shows an .md (docs/design/embedded-markdown.md, EM4): its mark, at the end of the title in the width
+   * DOC_PILL.reserve gave it, or beside the corner of a board (space/docmark.ts); the file, and whether its words are here.
+   */
+  docMark?: DocPill;
+  /**
    * The title of a page (src/page.ts): the root of a page, drawn at the top left as words, a line and the date it was
    * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
    */
@@ -122,6 +127,12 @@ export interface Box {
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
 }
+
+/** The file a Node or board shows; the state is as for a note box (DocBox). */
+export type DocPill = Pick<DocBox, 'file' | 'state'>;
+
+/** Is the .md that [b] shows, as a note box, as Nodes or as a board, known not to be there? */
+export const fileGone = (b: Pick<Box, 'doc' | 'docMark'> | undefined): boolean => (b?.doc ?? b?.docMark)?.state === 'gone';
 
 /** How a note box that shows an .md is drawn. */
 export interface DocBox {
@@ -229,6 +240,18 @@ export const NOTE_MARK = { size: 14, gap: 6, reserve: 20 };
  */
 export const DOOR_MARK = { w: 28, h: 16, gap: 6, reserve: 34 };
 
+/** The mark of a Node or board that shows an .md: a pill "md" where a door has its own (a Node is never both), in the same way. */
+export const DOC_PILL = { w: 26, h: 16, gap: 6, reserve: 32 };
+
+/** The room at the end of a title's first line for the mark of a door or a file. */
+export const endRoom = (b: Pick<Box, 'doorMark' | 'docMark'>): number => (b.doorMark ? DOOR_MARK.reserve : b.docMark ? DOC_PILL.reserve : 0);
+
+/** The mark of the .md that [t] shows as Nodes or as a board (a box with no such file is 'wait': whoever draws knows more). */
+function docPill(t: RawTopic): DocPill | null {
+  const ref = docOf(t);
+  return ref && ref.view !== 'note' ? { file: ref.file, state: openOf(t) ? 'open' : 'wait' } : null;
+}
+
 /** Tabs to spaces, to the next stop every 4 columns (the typing box uses the same tab size). */
 export function expandTabs(text: string): string {
   return text.split('\n').map((line) => {
@@ -255,6 +278,8 @@ export type Measure = (text: string, depth: number, customWidth?: number, id?: s
   noteMark?: true;
   /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
   doorMark?: true;
+  /** Set by the layout, not the measuring: the mark of the Node's .md is in [w]. */
+  docMark?: DocPill;
   /** The number of a numbered list is in [w] (withNumbers). */
   num?: TitleNumber;
   /** The label of the Node's time is in [w] (withTimes). */
@@ -316,16 +341,16 @@ export function hasNote(t: RawTopic): boolean {
 
 /**
  * A Node's size from its measured title. A Node with a note is [NOTE_MARK.reserve] wider for the page icon, a door
- * [DOOR_MARK.reserve] wider for its mark (the words of one with a set width wrap that much earlier, so its width holds);
+ * [DOOR_MARK.reserve] and one that shows an .md [DOC_PILL.reserve] wider for its mark (the words of one with a set width wrap that much earlier, so its width holds);
  * a table title and a panel show neither.
  */
 function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | undefined, panel: ReturnType<BranchPanels['measure']>, measure: Measure): ReturnType<Measure> {
   if (panel) return panel;
   const withNote = hasNote(t);
-  const isDoor = doorOf(t) !== null;
+  const isDoor = doorOf(t) !== null, pill = isDoor ? null : docPill(t);
   const asNote = drawnAsNote(t);
-  if (!withNote && !isDoor) return measure(title, depth, cw, t.id, checkOf(t), asNote);
-  const reserve = (withNote ? NOTE_MARK.reserve : 0) + (isDoor ? DOOR_MARK.reserve : 0);
+  if (!withNote && !isDoor && !pill) return measure(title, depth, cw, t.id, checkOf(t), asNote);
+  const reserve = (withNote ? NOTE_MARK.reserve : 0) + (isDoor ? DOOR_MARK.reserve : pill ? DOC_PILL.reserve : 0);
   const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t), asNote);
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t), asNote);
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
@@ -334,6 +359,7 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw === undefined ? m.w + reserve : m.when ? Math.max(cw, m.w + reserve) : cw };
   if (withNote) out.noteMark = true;
   if (isDoor) out.doorMark = true;
+  if (pill) out.docMark = pill;
   return out;
 }
 
@@ -366,6 +392,8 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
+    const pill = sized.docMark ?? (panel ? docPill(t) : null);
+    if (pill) box.docMark = pill;
     if (sized.num) box.num = sized.num;
     if (sized.when) box.when = sized.when;
     if (cw !== undefined) box.customWidth = cw;

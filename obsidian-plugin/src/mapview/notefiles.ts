@@ -95,6 +95,13 @@ export class NoteFilesFlow {
     return doc ? fileWith(doc.sheets[0].rootTopic, id!) : null;
   }
 
+  /** Says it when Nodes under [ids] show files of their own, whose words cannot become text of a note box; returns whether. */
+  holdsFiles(ids: readonly string[]): boolean {
+    const files = ids.flatMap((id) => { const t = this.topic(id); return t ? docTopics([{ id: '', rootTopic: t } as never]).filter((x) => x !== t).map((x) => docOf(x)!.file) : []; });
+    if (files.length > 0) this.d.notice(`Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} shown in it. Bring ${files.length === 1 ? 'it' : 'them'} back into this map first`);
+    return files.length > 0;
+  }
+
   /** Can [id] get Nodes under it: not a note box that shows a file, nor a Node whose file is not here. */
   takesNodes(id: string): boolean {
     const t = this.topic(id), ref = docOf(t);

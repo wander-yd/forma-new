@@ -47,6 +47,8 @@ import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
 import { behindDoor, boardScope, holdsDoor, homeBehind, rollsThroughDoor } from '../board/doorboard';
 import { fileLabel } from '../door';
+import { docOf } from '../dockey';
+import { showAs } from '../store/makedoc';
 
 export type { LaneStyle };
 
@@ -542,7 +544,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const corner = { x: before.x, y: before.y };
     const sheet = doc.sheets[0];
     this.host.change(() => {
-      if (!turnIntoBoard(sheet, id).length) return null;
+      const t = findTopic(sheet.rootTopic, id);
+      // (One that shows an .md goes on showing it: the same words as a board.)
+      if (docOf(t) ? !showAs(sheet, t!, 'board') : !turnIntoBoard(sheet, id).length) return null;
       this.fx.keepCorner(sheet, id, corner);
       return id;
     });

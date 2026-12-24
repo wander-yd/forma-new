@@ -156,6 +156,9 @@ export class Measuring {
     return Math.ceil(ctx.measureText(text).width) + 2 * WHEN_MARK.padX;
   }
 
+  /** Is the .md that [id] shows known not to be there? */
+  fileGone(id: string): boolean { return this.s.docBox?.(id).gone === true; }
+
   /** A note measured as drawn (the finished note). One that shows an .md: see docNote. */
   readonly note: MeasureNote = (text, width, id, doc) => (doc ? this.docNote(text, width, id, doc) : this.s.notes.measure(text, width, id));
 

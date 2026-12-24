@@ -9,7 +9,7 @@ import { speed } from './core/speedlog';
 import { RawTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
-import { Box, NOTE } from './layout';
+import { Box, NOTE, fileGone } from './layout';
 import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
 import { MAP_EXTENSIONS } from './forma';
@@ -602,7 +602,7 @@ export class MapScreen {
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
         this.otherFiles.noteFiles.noteCame(f.path);
-        if (this.boxes.some((b) => b.doc?.state === 'gone')) this.drawSoon(); // (it may be the file one of them shows, moved)
+        if (this.boxes.some(fileGone)) this.drawSoon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.
       const own = f?.path !== undefined && f.path === this.shell.file()?.path;
@@ -896,7 +896,7 @@ export class MapScreen {
       this.applyTransform();
       this.notePages.sync();
       this.bars.update();
-      this.otherFiles.noteFiles.missing(this.boxes.filter((b) => b.doc?.state === 'gone').map((b) => b.id));
+      this.otherFiles.noteFiles.missing(this.boxes.filter(fileGone).map((b) => b.id));
     },
   });
   /** Where block [index] of the note drawn as [b] is, in map units (the box's width, the block's height); null when the note is not measured. */
