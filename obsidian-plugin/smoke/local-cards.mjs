@@ -2213,11 +2213,11 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     ok(!(await m(() => map.notices().join(' | '))).includes('is a door'), 'with no notice');
   });
 
-  // What a board shows and where it is drawn are two things (docs/design/add-view.md, V2): the branch stays on the map as
-  // Nodes and a floating Node draws the same tasks as a board. No menu makes one yet, so the page says which Node does.
+  // What a board shows and where it is drawn are two things (docs/design/add-view.md): the branch stays on the map as
+  // Nodes and a box beside it draws the same tasks as a board.
+  const viewOf = (of, display = { grouping: 'all' }) => ({ id: 'boxv', title: 'Research Project · Kanban view', position: { x: 2200, y: 780 }, formaView: { of, as: 'kanban', display } });
   await scenario('one branch on the map and in a board beside it', async ({ m, page, card, board, cell, cards, topic, saved, at, drag }) => {
-    const box = { id: 'boxv', title: 'View', position: { x: 2500, y: 1000 }, formaKanban: { grouping: 'all' } };
-    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.viewBoard('boxv', 'project'); map.select([]); }, [[project, box]]);
+    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.select([]); }, [[project, viewOf('project')]]);
     const inBox = id => board('boxv').locator('[data-task="' + id + '"]');
     const click = async (p, count = 1) => page.mouse.click(p.x, p.y, { clickCount: count });
     // Brings a board's top-left corner on screen.
@@ -2272,7 +2272,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     await disp(board('boxv'));
     await board('boxv').getByRole('button', { name: 'None', exact: true }).first().click();
     same([await board('boxv').locator('[data-lane-title]').count(), await board('project').locator('[data-lane-title]').count() > 0], [0, true], 'lanes off in the box only');
-    same([(await topic('boxv')).formaKanban.grouping, (await topic('project')).formaKanban.grouping ?? 'auto'], ['none', 'auto'], 'kept on the box');
+    same([(await topic('boxv')).formaView.display.grouping, (await topic('project')).formaKanban.grouping ?? 'auto'], ['none', 'auto'], 'kept on the box');
     await shut(board('boxv'));
     for (const where of ['boxv', 'project']) {
       await show(where);
@@ -2288,6 +2288,124 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     await m(() => { map.select(['Research Project']); map.send({ do: 'toggle-kanban', id: 'project' }); map.send({ do: 'fold' }); });
     same([await m(() => { try { map.laidOut('Methods'); return true; } catch { return false; } }), await inBox('contact').count()], [false, 1], 'a folded branch stays in its box');
     same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
+  });
+
+  await scenario('Add view: a Kanban beside a branch from the right-click menu', async ({ m, page, board, topic, saved, at }) => {
+    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.select([]); }, [[project, { id: 'near', title: 'In the way', position: { x: 2420, y: 1000 } }]]);
+    const p = await at('Research Project');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    const before = await m(() => map.mapText());
+    await m(() => map.pick(['Add view', 'Kanban']));
+    await page.waitForTimeout(500);
+    const root = JSON.parse(await m(() => map.current()))[0].rootTopic;
+    const box = root.children.detached.find(t => t.formaView);
+    same(box.formaView, { of: 'project', as: 'kanban', display: { grouping: 'all', style: 'top' } }, 'one field on a floating Node: which branch, and how');
+    same((await saved(box.id)).title, 'Research Project · Kanban view', 'saved, with a name for a Forma that does not know it');
+    same(await m(() => map.selected()), ['Research Project · Kanban view'], 'the new box is selected');
+    const seen = await board(box.id).boundingBox(), branch = await m(() => ['Research Project', 'Scopus', 'In the way'].map(t => map.laidOut(t)));
+    ok(branch.every(r => r.right < seen.x || r.bottom < seen.y || r.top > seen.y + seen.height), 'beside the branch, over nothing');
+    const view = page.viewportSize();
+    ok(seen.x >= 0 && seen.y >= 0 && seen.x < view.width - 200 && seen.y < view.height - 100, 'and on screen');
+
+    // Its head: the branch's name goes to the branch; Display and ⋯ are the box's own.
+    same([await board(box.id).locator('.fk-home').innerText(), await board(box.id).locator('.fk-viewkind').innerText()], ['Research Project', '· Kanban view'], 'named after the branch, then what it is');
+    await board(box.id).locator('.fk-morebutton').click();
+    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view'], 'the box has a menu of its own');
+    await m(() => map.send({ do: 'undo' }));
+    same(await m(() => map.mapText()), before, 'Add view is one undo step');
+    await m(() => map.send({ do: 'redo' }));
+    await board(box.id).locator('.fk-home').click();
+    await page.waitForTimeout(500);
+    same(await m(() => map.selectedIds()), ['project'], 'the name goes to the branch on the map');
+
+    // Its corner stays when it gets another size, and with nothing under it is still a box.
+    const corner = (await topic(box.id)).position;
+    await m(([x, y]) => map.look(x - 60, y - 80, 0.8), [corner.x, corner.y]);
+    const at0 = await board(box.id).boundingBox(), handle = { x: at0.x + at0.width - 2, y: at0.y + at0.height / 2 };
+    await page.mouse.move(handle.x, handle.y); await page.mouse.down(); await page.mouse.move(handle.x + 60, handle.y, { steps: 4 }); await page.mouse.up();
+    const at1 = await board(box.id).boundingBox();
+    ok(Math.abs(at1.x - at0.x) < 1 && Math.abs(at1.y - at0.y) < 1 && at1.width > at0.width + 40, 'the right edge makes it wider; its corner stays');
+    same([(await topic(box.id)).position, typeof (await topic(box.id)).formaView.width], [corner, 'number'], 'the place in the file is its corner; the width is the box\'s own');
+    same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
+  });
+
+  await scenario('a card in a box beside its branch: edges, delete, and Nodes dragged in', async ({ m, page, board, cell, cards, topic, at, drag }) => {
+    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.select([]); }, [[project, viewOf('project')]]);
+    const inBox = id => board('boxv').locator('[data-task="' + id + '"]');
+    const edge = id => inBox(id).getAttribute('data-selected');
+    const mapEdge = title => m(t => map.edge(t), title);
+    await inBox('read').locator('.fk-text').first().click();
+    same([await edge('read'), await mapEdge('Read papers')], ['true', 'pale'], 'picked in the box: the card has the edge, the Node a pale one');
+    const p = await at('Read papers');
+    await page.mouse.click(p.x, p.y);
+    same([await edge('read'), await mapEdge('Read papers')], ['other', 'full'], 'picked on the map: the other way round');
+
+    // A map Node of the branch, let go in the box, moves there; one from elsewhere joins the branch.
+    await drag(await at('Contact Dr J'), cell('boxv', 'write', 'wip'));
+    same([(await topic('write')).children.attached.map(t => t.id), (await topic('contact')).formaTask.status], [['draft', 'contact'], 'wip'], 'its own Node: into the row and column it was let go in');
+    same(await cards('boxv', 'write', 'wip'), ['contact'], 'once in the box');
+    await page.keyboard.press('Control+z');
+
+    // Delete on a card deletes the Node; one undo brings both back.
+    const text = await m(() => map.mapText());
+    await inBox('read').click({ button: 'right' });
+    ok((await m(() => map.menu())).some(i => i.title === 'Open in map'), 'a card offers Open in map');
+    await inBox('read').locator('.fk-text').first().click();
+    await page.keyboard.press('Delete');
+    same([await topic('read'), await inBox('read').count()], [null, 0], 'gone from the map and from the box');
+    await page.keyboard.press('Control+z');
+    same([await m(() => map.mapText()), await inBox('read').count()], [text, 1], 'one undo brings both back');
+
+    // The branch deleted: the box says so; undone, the board is back. Remove view takes the box only.
+    await m(() => { map.select(['Research Project']); map.send({ do: 'delete' }); });
+    const lost = page.locator('[data-lost-view="boxv"]');
+    same([await lost.locator('.fk-losttext').innerText(), await board('boxv').count()], ['Research Project was deleted', 0], 'the box stays and says what happened');
+    await page.keyboard.press('Control+z');
+    same([await lost.count(), await board('boxv').count()], [0, 1], 'undo: the board is back');
+    await m(() => { map.select(['Research Project']); map.send({ do: 'delete' }); });
+    await lost.getByRole('button', { name: 'Remove view' }).click();
+    same([await topic('boxv'), await lost.count()], [null, 0], 'Remove view');
+    await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+
+    // The box deleted: its Nodes stay. It is not copied either.
+    await board('boxv').click({ button: 'right', position: { x: 8, y: 8 } });
+    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view'], 'a right-click beside the cards: the box');
+    await m(() => map.pick(['Remove view']));
+    same([await topic('boxv'), (await topic('project')).children.attached.length], [null, 3], 'the box is gone, the branch is as it was');
+    same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
+  });
+
+  await part('phone: Add view shows the branch\'s list, and a tick there is on the map', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2500);
+    await page.context().newCDPSession(page); // real Chromium touch, as below
+    try {
+      const tap = async target => { const b = await target.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(350); };
+      const tapNode = async () => { const p = await m(() => map.point('Research Project')); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(350); };
+      await m(([items]) => { map.addFloating(items); map.look(1700, 800, 1); map.select([]); }, [[project]]);
+      await tapNode();
+      await m(() => map.clickButton('⋮'));
+      await page.waitForTimeout(100);
+      ok((await m(() => map.menu())).some(i => i.title === 'Add view'), '⋮ on a branch offers Add view');
+      await m(() => map.pick(['Add view', 'Kanban']));
+      await page.waitForTimeout(450);
+      const root = JSON.parse(await m(() => map.current()))[0].rootTopic, id = root.children.detached.find(t => t.formaView).id;
+      const list = page.locator('[data-local-board="' + id + '"]'), r = await list.boundingBox(), width = page.viewportSize().width;
+      ok(Math.abs(r.x - 8) < 2 && Math.abs(r.width - (width - 16)) < 3 && r.y >= 0 && r.y < 120, 'the view goes to the list, as wide as the screen');
+      await tap(list.locator('.fsp-tick[data-tick="draft"]'));
+      const find2 = async x => find(JSON.parse(await m(() => map.current()))[0].rootTopic, x);
+      same((await find2('draft')).formaTask.status, 'done', 'a tick in the list is the Node\'s status');
+      await tap(list.locator('[data-task="read"] .fsp-title'));
+      ok((await m(() => map.menu())).some(i => i.title === 'Open in map'), 'a tapped card offers Open in map');
+      const home = await list.locator('.fk-home').boundingBox();
+      ok(home.height >= 43, 'the branch\'s name is a 44 px touch area');
+      await tap(list.locator('.fk-home'));
+      same(await m(() => map.selectedIds()), ['project'], 'and goes to the branch');
+      await m(([x, y]) => { map.send({ do: 'delete' }); map.look(x - 20, y - 80, 1); }, await find2(id).then(t => [t.position.x, t.position.y]));
+      await page.waitForTimeout(100);
+      const lost = page.locator('[data-lost-view]');
+      ok((await lost.innerText()).startsWith('Research Project was deleted') && (await lost.locator('button').boundingBox()).height >= 43, 'the branch deleted: the box says so, with a button for a finger');
+    } finally { await page.close(); }
   });
 
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
