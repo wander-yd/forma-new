@@ -1,6 +1,6 @@
 // A branch shown as a Gantt in place (docs/design/planner-levels.md section 7, G1), with real mouse and touch input: turned into one
 // and back from the menu, the scales, ‹ › and Today, a drag on the time axis, folding, a row's menu; on a phone a swipe
-// sideways moves the time, up and down the map. Where bars and columns are is worked out in src/gantt/gantt.test.ts.
+// sideways moves the time, up and down the map. On a desktop bars are dragged, and drawn on empty rows (G2). Where bars and columns are is worked out in src/gantt/gantt.test.ts.
 export async function ganttChecks({ part, open, same, ok }) {
   const at = (time, more = {}) => ({ formaDate: time, ...more });
   const plan = (more = {}) => ({
@@ -189,13 +189,17 @@ export async function ganttChecks({ part, open, same, ok }) {
     same([await m(() => map.selected()), words(await m(() => map.menu())).includes('When')], [['Viva'], true], 'a right-click on the words that point to a bar: its row');
     await page.keyboard.press('Escape');
 
-    // A drag that starts on a bar moves the time.
-    const held = await bar('talk');
-    await page.mouse.move(held.mid.x, held.mid.y);
-    await page.mouse.down();
-    await page.mouse.move(held.mid.x + 40, held.mid.y, { steps: 4 });
-    await page.mouse.up();
-    ok((await bar('talk')).x - held.x > 30, 'a drag on a bar moves the time');
+    // A drag that starts beside a bar, or on a span, moves the time.
+    const held = await bar('talk'), span = await middle(gantt.locator('[data-bar="field"] .fg-hit'));
+    for (const from of [{ x: held.x + held.w + 90, y: held.mid.y }, span]) {
+      const x = (await bar('talk')).x;
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y, { steps: 4 });
+      await page.mouse.up();
+      ok(Math.abs((await bar('talk')).x - x - 40) < 1.5, 'a drag beside a bar or on a span moves the time');
+    }
+    same((await file('talk')).formaDate, { start: '2027-08-09', end: '2027-08-20' }, 'and no Node');
     await gantt.getByRole('button', { name: 'Today' }).click();
     q = (await bar('talk')).mid;
     await page.mouse.click(q.x, q.y);
@@ -240,7 +244,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same([(await names()).length, (await file('plan')).children.attached.length], [8, 1], 'a card let go on a Gantt stays on its board');
 
-    // A Node dragged over a Gantt does not go in (G2); search goes to a Node on the map.
+    // A Node dragged over a Gantt does not go in; search goes to a Node on the map.
     const pin = await m(() => { map.addFloating([{ id: 'pin', title: 'Pin', position: { x: 1700, y: 640 } }]); return null; });
     await settle();
     const from = await m(() => map.point('Pin')), to = (await bar('talk')).mid;
@@ -251,6 +255,121 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.mouse.up();
     await settle();
     same([pin, (await names()).length], [null, 8], 'a Node let go on a Gantt is not put in it');
+    await page.close();
+  });
+
+  await part('bars of a Gantt are dragged (desktop)', async () => {
+    const { page, m, gantt, settle, file, saved, bar, heads } = await session(false);
+    await m((p) => { map.addFloating([p]); map.look(1100, 750, 1); map.select([]); }, plan({ formaGantt: { open: true } }));
+    await settle();
+    const DAY = 7; // px at Months
+    const press = async (from) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); };
+    const drag = async (from, dx, dy = 0) => { await press(from); await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 }); await page.mouse.up(); await settle(); };
+    const label = (id) => gantt.locator(`[data-bar="${id}"] text`).textContent();
+    const view = await m(() => map.viewport());
+    let top = await heads();
+
+    // A solid bar by its middle: the days go with it, seen before it is let go; its length stays; one undo step.
+    let b = await bar('talk');
+    await press(b.mid);
+    await page.mouse.move(b.mid.x + 3 * DAY, b.mid.y + 14, { steps: 6 });
+    same([await label('talk'), await label('field')], ['12 – 23 Aug', '12 Aug – 10 Sep'], 'while it is dragged it says its new days, and the span above goes with it');
+    same((await file('talk')).formaDate, { start: '2027-08-09', end: '2027-08-20' }, 'nothing is written yet');
+    await page.mouse.up();
+    await settle();
+    same((await saved('talk')).formaDate, { start: '2027-08-12', end: '2027-08-23' }, 'let go, it is in the file');
+    ok(Math.abs((await bar('talk')).x - b.x - 3 * DAY) < 1 && Math.abs((await bar('talk')).w - b.w) < 1, 'the bar is where it was let go');
+    same([await m(() => map.selected()), await m(() => map.viewport()), await heads()], [['Interviews'], view, top], 'its Node is selected; the map and the time stay');
+    await m(() => map.undo());
+    await settle();
+    same((await file('talk')).formaDate, { start: '2027-08-09', end: '2027-08-20' }, 'one undo takes it back');
+
+    // Its ends; past the other end it stops.
+    b = await bar('talk');
+    await drag({ x: b.x + b.w - 2, y: b.mid.y }, 4 * DAY);
+    same((await saved('talk')).formaDate, { start: '2027-08-09', end: '2027-08-24' }, 'its end');
+    await drag({ x: b.x + 2, y: b.mid.y }, -2 * DAY);
+    same((await saved('talk')).formaDate, { start: '2027-08-07', end: '2027-08-24' }, 'its start');
+    b = await bar('talk');
+    await drag({ x: b.x + b.w + 3, y: b.mid.y }, -40 * DAY);
+    same((await saved('talk')).formaDate, { start: '2027-08-07' }, 'one day is the least');
+    // A bar of one day is moved by its middle, and made longer from just beside it.
+    b = await bar('ethics');
+    await drag(b.mid, 2 * DAY);
+    same((await saved('ethics')).formaDate, { start: '2027-08-11' }, 'one day goes to another day');
+    b = await bar('ethics');
+    await drag({ x: b.x + b.w + 3, y: b.mid.y }, 3 * DAY);
+    same((await saved('ethics')).formaDate, { start: '2027-08-11', end: '2027-08-14' }, 'and becomes more days');
+
+    // Escape puts it back, and the mouse that is still down does nothing more.
+    b = await bar('talk');
+    await press(b.mid);
+    await page.mouse.move(b.mid.x + 60, b.mid.y, { steps: 4 });
+    await page.keyboard.press('Escape');
+    ok(Math.abs((await bar('talk')).x - b.x) < 1, 'Escape puts the bar back');
+    await page.mouse.move(b.mid.x + 90, b.mid.y, { steps: 2 });
+    await page.mouse.up();
+    await settle();
+    same((await file('talk')).formaDate, { start: '2027-08-07' }, 'and writes nothing');
+
+    // A finger on the touch screen of a computer moves the time, as on a phone.
+    const cdp = await page.context().newCDPSession(page), touch = (type, dx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === null ? [] : [{ x: b.mid.x + dx, y: b.mid.y, id: 1 }] });
+    await touch('touchStart', 0);
+    for (const dx of [10, 20, 30, 42]) await touch('touchMove', dx);
+    await touch('touchEnd', null);
+    await settle();
+    ok((await bar('talk')).x - b.x > 25, 'a finger on a bar moves the time');
+    same((await file('talk')).formaDate, { start: '2027-08-07' }, 'and not the bar');
+    await gantt.getByRole('button', { name: 'Today' }).click();
+    top = await heads();
+    b = await bar('talk');
+
+    // An empty row: the days the mouse goes over.
+    const chart = await gantt.locator('.fg-axis').boundingBox(), row = await gantt.locator('[data-line="write"]').boundingBox(), y = row.y + row.height / 2;
+    const day = (iso) => b.x + ((Date.parse(iso) - Date.parse('2027-08-07')) / 864e5 + 0.5) * DAY;
+    await drag({ x: day('2027-09-01'), y }, 5 * DAY);
+    same((await saved('write')).formaDate, { start: '2027-09-01', end: '2027-09-06' }, 'a bar drawn on an empty row gives it dates');
+    same([await heads(), await m(() => map.selected())], [top, ['Write up']], 'the time stays, its Node is selected');
+    await page.mouse.click(day('2027-09-20'), y);
+    same((await file('write')).formaDate, { start: '2027-09-01', end: '2027-09-06' }, 'a click beside it changes nothing');
+
+    // A striped one goes from period to period; an end makes it exact.
+    b = await bar('ch2');
+    await drag({ x: b.x + b.w - 20, y: b.mid.y }, 60);
+    same((await saved('ch2')).formaDate, { in: '2027-Q4' }, 'a striped bar goes to the next quarter');
+    await m(() => map.undo());
+    await settle();
+    b = await bar('ch2');
+    await drag({ x: b.x + b.w - 2, y: b.mid.y }, -7 * DAY);
+    same((await saved('ch2')).formaDate, { start: '2027-06-28', end: '2027-09-26' }, 'its end makes it exact days');
+
+    // Held at the side of the window the time moves along, and the bar with it.
+    b = await bar('write');
+    await press(b.mid);
+    await page.mouse.move(chart.x + chart.width - 4, y, { steps: 6 });
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await settle();
+    ok((await saved('write')).formaDate.start > '2027-10-29', `at the side the time moves along (${JSON.stringify((await file('write')).formaDate)})`);
+    ok((await bar('write')) !== null, 'and the bar stays in sight');
+    await page.close();
+  });
+
+  await part('the first bar of a Gantt without times, zoomed out (desktop)', async () => {
+    const { page, m, gantt, settle, saved, bar, heads } = await session(false);
+    await m(() => { map.addFloating([{ id: 'thesis', title: 'Thesis', position: { x: 1700, y: 1000 }, formaGantt: { open: true }, children: { attached: [{ id: 'one', title: 'One' }, { id: 'two', title: 'Two' }] } }]); map.look(800, 500, 0.5); map.select([]); });
+    await settle();
+    const { scale } = await m(() => map.viewport()), top = await heads(), line = await gantt.locator('[data-line="one"]').boundingBox();
+    const x = line.x + 300 * scale, y = line.y + line.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 70 * scale, y, { steps: 5 });
+    await page.mouse.up();
+    await settle();
+    const b = await bar('one'), { start, end } = (await saved('one')).formaDate;
+    same((Date.parse(end) - Date.parse(start)) / 864e5, 10, 'ten days further at half the size');
+    ok(b.x <= x && x - b.x < 8 * scale && Math.abs(b.w - 77 * scale) < 1, `the bar is where it was drawn (${b.x}, ${x})`);
+    same(await heads(), top, 'and the time has not jumped');
     await page.close();
   });
 
@@ -327,6 +446,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     same(await names(), ['Thesis', 'Mine', 'RA', 'Dr J', 'Dr Y'], 'the Nodes of the file behind it are rows');
     ok((await bar('drj')) !== null && (await gantt.locator('[data-bar="door"].fg-span').count()) === 1, 'with their times, and the door has their span');
     const text = await m(() => map.mapText());
+    // A bar of that file is not dragged here: the time moves.
+    const theirs = await bar('drj');
+    await page.mouse.move(theirs.mid.x, theirs.mid.y);
+    await page.mouse.down();
+    await page.mouse.move(theirs.mid.x + 30, theirs.mid.y, { steps: 4 });
+    await page.mouse.up();
+    await settle();
+    same([Math.round((await bar('drj')).x - theirs.x), Math.round((await bar('drj')).w - theirs.w), await m(() => map.mapText())], [30, 0, text], 'a bar of the file behind it is not changed here');
     const q = await middle(gantt.locator('[data-gantt-row="drj"] .fg-rowname'));
     await page.mouse.click(q.x, q.y, { button: 'right' });
     same(words(await m(() => map.menu())), ['Open in RA'], 'such a row opens its own file');

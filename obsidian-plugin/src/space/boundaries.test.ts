@@ -25,11 +25,12 @@ function make(mobile = false) {
   const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [], ownerDocument: page } as unknown as SVGGElement;
   const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
   viewport.jumpTo({ tx: 200, ty: 400, scale: 1 });
-  let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, cursor = '', focus: string | null = null;
+  let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, cursor = '', focus: string | null = null, hidden: string[] = [];
+  const without = (t: RawTopic): RawTopic => (t.children?.attached ? { ...t, children: { ...t.children, attached: t.children.attached.filter((x) => !hidden.includes(x.id)).map(without) } } : t);
   const told: string[] = [];
   const draw = (): void => {
     const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
-    boxes = layoutTree(root, () => ({ w: 60, h: 20, lines: ['x'] }), plain, undefined, undefined, specs);
+    boxes = layoutTree(without(root), () => ({ w: 60, h: 20, lines: ['x'] }), plain, undefined, undefined, specs);
     laid = framesIn(specs, boxes);
     const ids = new Set(boxes.map((b) => b.id));
     host.selectedIds = host.selectedIds.filter((id) => ids.has(id));
@@ -68,6 +69,8 @@ function make(mobile = false) {
   return {
     host, bounds, viewport, gestures, event, told, named, root,
     cursor: () => cursor, fresh: () => pasted,
+    /** Hide Done hides these. */
+    hide: (...ids: string[]) => { hidden = ids; draw(); },
     focus: (id: string | null) => { focus = id; draw(); },
     kids: (id: string) => (findTopic(root(), id)?.children?.attached ?? []).map((x) => x.id).join(' '),
     round: () => boundariesOf(root()).map((b) => b.ids.join(' ')),
@@ -215,6 +218,48 @@ for (const mobile of [false, true]) {
   v.bounds.select(null);
   v.tap({ x: p.x + 20, y: p.y + 10 });
   assert.equal(v.bounds.selected, null, 'while Nodes are being picked, a tap on it is no tap on it');
+}
+
+// Nodes that Hide Done hides: touching an end, or letting a Node go just outside, changes nothing about them.
+{
+  const v = make();
+  v.make('a1', 'a2', 'a3', 'a4');
+  v.hide('a4');
+  const h = v.handle('to');
+  v.slide(h, { x: h.x, y: h.y + 3 });
+  assert.deepEqual(v.round(), ['a1 a2 a3 a4'], 'the end only touched');
+  v.slide(h, { x: h.x, y: v.box('a2').b });
+  assert.deepEqual(v.round(), ['a1 a2'], 'pulled in: what is past it is out');
+  v.host.undo();
+  // B let go below it: out of it, after the hidden one; the same upwards.
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box('a3').x + 20, y: v.piece().b + 3 });
+  assert.deepEqual([v.kids('a'), v.round()], ['a1 a2 a3 a4 b', ['a1 a2 a3 a4']]);
+  v.slide({ x: v.box('a3').cx, y: v.box('a3').cy }, { x: v.box('a3').x + 20, y: v.piece().b + 3 });
+  assert.deepEqual([v.kids('a'), v.round()], ['a1 a2 a4 a3 b', ['a1 a2 a4']], 'its last one in sight can be dragged out');
+  v.hide('a1');
+  v.slide({ x: v.box('b').cx, y: v.box('b').cy }, { x: v.box('a2').x + 20, y: v.piece().y - 3 });
+  assert.deepEqual([v.kids('a'), v.round()], ['b a1 a2 a4 a3', ['a1 a2 a4']], 'above it, before the hidden one');
+  // Carried whole: only what is in sight is selected (so nothing pops up while it is dragged), the hidden go along.
+  const p = v.piece(), from = { x: p.x + 40, y: p.b };
+  v.slide(from, { x: v.box('b').x + 20, y: v.box('b').y - 1 }, false);
+  assert.deepEqual(v.host.selectedIds, ['a2', 'a4']);
+  v.gestures.up(v.event({ x: v.box('b').x + 20, y: v.box('b').y - 1 }));
+  assert.deepEqual([v.kids('a'), v.round()], ['a1 a2 a4 b a3', ['a1 a2 a4']]);
+}
+
+// A press beside a round handle: the Node there is pressed, not the handle; and an end does not jump to where the press was.
+{
+  const v = make(true);
+  v.make('a1', 'a2');
+  const h = v.handle('to'), b = v.box('a3'), on = { x: h.x - 12, y: b.y + 4 };
+  assert.ok(Math.hypot(on.x - h.x, on.y - h.y) < 22 && on.x < b.r, 'a finger near both');
+  v.tap(on);
+  assert.deepEqual([v.host.selectedIds, v.round()], [['a3'], ['a1 a2']], 'the Node is tapped');
+  v.bounds.select(boundariesOf(v.root())[0].key);
+  v.viewport.jumpTo({ tx: 200, ty: 400, scale: 0.5 });
+  const g = v.handle('to'), off = { x: g.x + 10, y: g.y + 15 };
+  v.slide(off, { x: off.x, y: off.y + 1 });
+  assert.deepEqual(v.round(), ['a1 a2'], 'a press 15 px below the end, moved by 1');
 }
 
 console.log('boundaries ok');

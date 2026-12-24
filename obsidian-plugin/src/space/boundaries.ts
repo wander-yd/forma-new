@@ -50,7 +50,7 @@ export class Boundaries {
   /** The one whose name is being typed, and its text so far. */
   private typing: { key: string; text: string; box: ReturnType<typeof openNameBox> | null } | null = null;
   /** An end being pulled: what was drawn when it began, and the child it is at now. */
-  private pull: { frame: TreeFrame; handle: FrameHandle; boxes: readonly Box[]; laid: FramesLaid; id: string | null } | null = null;
+  private pull: { frame: TreeFrame; handle: FrameHandle; boxes: readonly Box[]; laid: FramesLaid; /** From the pointer to the end's edge, in map px. */ off: number; id: string | null } | null = null;
 
   constructor(private readonly view: BoundariesSurface) {}
 
@@ -200,10 +200,10 @@ export class Boundaries {
   /** Is an end being pulled? */
   get pulling(): boolean { return this.pull !== null; }
 
-  /** A press on [handle] of [frame]: its end follows the pointer. The map stays as it was drawn until it is let go. */
-  startPull(frame: TreeFrame, handle: FrameHandle): void {
+  /** A press at view point [p] on [handle] of [frame]: its end follows the pointer. The map stays as it was drawn until it is let go. */
+  startPull(frame: TreeFrame, handle: FrameHandle, p: Pt): void {
     this.view.host.finishEditing?.(true);
-    this.pull = { frame, handle, boxes: this.view.boxes(), laid: this.view.laid(), id: null };
+    this.pull = { frame, handle, boxes: this.view.boxes(), laid: this.view.laid(), off: handle.y - this.view.viewport.toWorld(p).y, id: null };
     this.view.cursor('ns-resize');
     this.view.updateChrome();
   }
@@ -212,8 +212,9 @@ export class Boundaries {
   movePull(p: Pt): void {
     const d = this.pull;
     if (!d) return;
-    const to = pulledTo(d.frame, d.handle, this.view.viewport.toWorld(p).y, d.boxes, d.laid.reach);
-    d.id = to.id;
+    const to = pulledTo(d.frame, d.handle, this.view.viewport.toWorld(p).y + d.off, d.boxes, d.laid.reach);
+    // (Back at the Node in sight it ended at: not changed, hidden ones past it stay in it.)
+    d.id = to.id === d.handle.id ? null : to.id;
     this.outline(to.area);
   }
 
@@ -242,13 +243,17 @@ export class Boundaries {
 
   // ------------------------------------------------------------ Nodes carried
 
-  /** The Nodes boundary [key] is round are about to be carried together: they are selected. The one to lift, or null. */
-  carry(key: string): string | null {
+  /**
+   * The Nodes boundary [key] is round are about to be carried together: those in sight are selected (selecting a hidden
+   * one would show it, and move the map under the pointer). The first of them, and all that go; null when it is gone.
+   */
+  carry(key: string): { first: string; all: readonly string[] } | null {
     const f = this.find(key);
     if (!f) return null;
     this.view.host.finishEditing?.(true);
-    this.view.host.selectedIds = [...f.ids];
-    return f.pieces[0].ids[0];
+    const seen = f.pieces.flatMap((p) => p.ids);
+    this.view.host.selectedIds = seen;
+    return { first: seen[0], all: f.ids };
   }
 
   /** The boundaries round children of [parent] that map point [p] is in: their keys, and the piece to light up (the innermost). */

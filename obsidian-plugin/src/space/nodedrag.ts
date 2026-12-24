@@ -72,7 +72,7 @@ export class NodeDrag {
    * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
    * where they would land (drag-in); then [drop] is null.
    */
-  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean; /** Several Nodes carried by their boundary: they stay together, so they never land free one by one. */ together?: boolean } | null = null;
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean; /** All that go: [ids], and with a boundary also its Nodes that Hide Done or a filter hides, in their order. */ all: readonly string[]; /** Several Nodes carried by their boundary: they stay together, so they never land free one by one. */ together: boolean } | null = null;
 
   /** The Nodes lifted, drawn faded with their branches while they are carried (space/render.ts draws them so). */
   private lifted: string[] = [];
@@ -93,9 +93,9 @@ export class NodeDrag {
 
   /**
    * Lifts Node [id] (see [can]) at [at] (view px): selects it, fades it and its branch, and adds the preview. False
-   * when nothing moves (only the central Node was selected). [byBoundary]: it is lifted with all the Nodes of its boundary.
+   * when nothing moves (only the central Node was selected). [bound]: all the Nodes of the boundary it is lifted by, the ones in sight selected.
    */
-  start(id: string, at: Point, byBoundary = false): boolean {
+  start(id: string, at: Point, bound: readonly string[] | null = null): boolean {
     const host = this.view.host;
     if (!host.doc) return false;
     host.finishEditing?.(true);
@@ -114,7 +114,7 @@ export class NodeDrag {
     this.view.render();
     const world = this.view.world();
     const from = this.view.viewport.toWorld(at);
-    this.drag = { id, ids, from, to: from, drop: null, together: byBoundary && ids.length > 1 };
+    this.drag = { id, ids, from, to: from, drop: null, all: bound ?? ids, together: bound !== null && bound.length > 1 };
     const overlay = activeDocument.createElementNS(SVG, 'g');
     overlay.classList.add('xmind-drag');
     overlay.style.pointerEvents = 'none';
@@ -169,7 +169,7 @@ export class NodeDrag {
     const objects = this.view.objects;
     const alone = d.ids.some((id) => objects.alone(id));
     // What lands by the map's rules: all but the Nodes that land free. With only those, the drag only moves them.
-    const rest = d.ids.filter((id) => !objects.landsFree(id));
+    const rest = d.all.filter((id) => !objects.landsFree(id));
     // Over an object that takes Nodes they go into it or nowhere (drag-in, K3); elsewhere the map's rules.
     const r = this.view.viewRect();
     // Only pictures: an object that takes pictures may take them (a note box); no other object does.
@@ -233,9 +233,9 @@ export class NodeDrag {
     this.view.objects.endDrop();
     this.view.render(); // clears the preview whatever happens
     // Undone (or deleted) while carried: nothing to drop.
-    if (d && host.doc && !allExist(host.doc.sheets[0].rootTopic, d.ids)) return;
+    if (d && host.doc && !allExist(host.doc.sheets[0].rootTopic, [...d.all])) return;
     const objects = this.view.objects;
-    const rest = d?.ids.filter((id) => !objects.landsFree(id)) ?? [];
+    const rest = d?.all.filter((id) => !objects.landsFree(id)) ?? [];
     if (drop && d?.into && host.doc) {
       // (A Node that lands free stays where it was when the others go into an object.)
       if (d.pictures) objects.pictureDropIn(d.ids, d.into);
@@ -264,7 +264,7 @@ export class NodeDrag {
       host.change(() => {
         const next = moveTopics(root, moved, target.parentId, target.slot, target.side);
         const parent = inside && next !== null ? findTopic(root, target.parentId) : null;
-        if (parent) dropInBoundaries(root, parent, new Set(moved), inside!);
+        if (parent) dropInBoundaries(root, parent, new Set(moved), inside!, (x) => !drawn.has(x));
         if (free.length > 0) floatTopics(root, free, at(free));
         return next;
       });

@@ -55,6 +55,7 @@
     "src/forma.ts",
     "src/formakeys.ts",
     "src/gantt/axis.ts",
+    "src/gantt/bardrag.ts",
     "src/gantt/open.ts",
     "src/gantt/rows.ts",
     "src/ganttkey.ts",

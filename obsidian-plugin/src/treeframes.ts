@@ -14,7 +14,7 @@ export interface Area { x: number; y: number; w: number; h: number }
  * height of the line its name is on, at the top inside, [size] px bold, [nameX] px from its side; no name is drawn wider
  * than [nameMax].
  */
-export const FRAME = { pad: 4, padX: 9, name: 18, size: 12, nameX: 9, nameMax: 320, radius: 8, stroke: 1.5 };
+export const FRAME = { pad: 4, padX: 9, name: 18, size: 12, nameX: 9, nameMax: 320, radius: 8, handle: 8, stroke: 1.5 };
 
 /** A boundary to lay out: the children [ids] of Node [parent] (null: one floating Node). */
 export interface FrameSpec {
@@ -179,7 +179,7 @@ export function nameArea(f: Pick<FrameSpec, 'line' | 'nameW'>, p: Area): Area {
 }
 
 /** One end of a boundary to pull: [end] of its Nodes, at [x], [y] on its outer corner. */
-export interface FrameHandle { end: 'from' | 'to'; x: number; y: number; piece: FramePiece; top: boolean }
+export interface FrameHandle { end: 'from' | 'to'; /** The Node in sight it is at. */ id: string; x: number; y: number; piece: FramePiece; top: boolean }
 
 /** Do the children on this side of the piece stand from the bottom up (the left side of the central Node)? */
 function upwards(piece: FramePiece, boxes: readonly Box[], parent: string): boolean {
@@ -196,7 +196,7 @@ export function handlesOf(f: TreeFrame, boxes: readonly Box[]): FrameHandle[] {
     const id = end === 'from' ? seen[0] : seen[seen.length - 1];
     const piece = f.pieces.find((p) => p.ids.includes(id))!;
     const top = (end === 'from') !== upwards(piece, boxes, parent);
-    return [{ end, piece, top, x: piece.side > 0 ? piece.x + piece.w : piece.x, y: top ? piece.y : piece.y + piece.h }];
+    return [{ end, id, piece, top, x: piece.side > 0 ? piece.x + piece.w : piece.x, y: top ? piece.y : piece.y + piece.h }];
   });
 }
 

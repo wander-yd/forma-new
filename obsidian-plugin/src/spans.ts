@@ -346,9 +346,24 @@ export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: str
 /**
  * Nodes [moved] were just let go among the children of [t], with the pointer inside the frames of the boundaries [inside]
  * (their keys) and of no other: they are in those and out of the others, as far as they stand at an end. (One put
- * between two Nodes of a boundary is in it; a boundary all of whose Nodes were moved goes with them.)
+ * between two Nodes of a boundary is in it; a boundary all of whose Nodes were moved goes with them.) Let go just
+ * outside a boundary that begins or ends with [hidden] Nodes, they stand between those and the ones in sight: they are
+ * put past them, which looks the same.
  */
-export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet<string>, inside: ReadonlySet<string>): void {
+export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet<string>, inside: ReadonlySet<string>, hidden: (id: string) => boolean = () => false): void {
+  for (const b of boundariesOf(root)) {
+    if ((b.own ? b.parent : b.t) !== t || inside.has(b.key)) continue;
+    const list = attached(t), mine = (x: RawTopic): boolean => b.ids.includes(x.id) && !moved.has(x.id);
+    const first = list.findIndex(mine), last = list.length - 1 - [...list].reverse().findIndex(mine);
+    const out = first < 0 ? [] : list.slice(first, last + 1).filter((x) => moved.has(x.id));
+    if (out.length === 0) continue;
+    const at = list.indexOf(out[0]), end = list.indexOf(out[out.length - 1]);
+    const after = list.slice(end + 1, last + 1).every((x) => hidden(x.id));
+    if (!after && !list.slice(first, at).every((x) => hidden(x.id))) continue;
+    // (In place: it is the list of the file.)
+    const stay = list.slice(first, last + 1).filter((x) => !moved.has(x.id));
+    list.splice(first, last + 1 - first, ...(after ? [...stay, ...out] : [...out, ...stay]));
+  }
   const kids = kidIds(t);
   for (const b of boundariesOf(root)) {
     if ((b.own ? b.parent : b.t) !== t) continue;

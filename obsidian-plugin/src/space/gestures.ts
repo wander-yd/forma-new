@@ -21,6 +21,7 @@ import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
 import type { NodeDrag } from './nodedrag';
 import type { Boundaries } from './boundaries';
+import { FRAME } from '../treeframes';
 import type { Viewport } from './viewport';
 import type { WidthDrag } from './widthdrag';
 
@@ -322,10 +323,12 @@ export class Gestures {
       }
       // A selected boundary's round handle: its end follows, at once.
       const finger = e.pointerType === 'touch', main = finger || e.button === 0;
+      const over = this.hit(p);
       const onBound = main && !host.multiMode && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.boundaries?.at(w, finger) ?? null : null;
-      if (onBound?.handle) {
+      // (A Node beside it stays as easy to press as ever: there only the drawn circle is the handle.)
+      if (onBound?.handle && (!over || Math.hypot(w.x - onBound.handle.x, w.y - onBound.handle.y) <= FRAME.handle)) {
         this.downAt = null;
-        v.boundaries!.startPull(onBound.frame, onBound.handle);
+        v.boundaries!.startPull(onBound.frame, onBound.handle, p);
         return;
       }
       this.downAt = { ...p, t: e.timeStamp };
@@ -338,7 +341,7 @@ export class Gestures {
       // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
       // click there edits. On a phone or tablet there is no grip: any finger, pen or mouse holds a note anywhere
       // for 300 ms to lift it, as it does a topic.
-      const hb = this.hit(p);
+      const hb = over;
       const byGrip = !!hb && this.gripShown(hb) && this.onGrip(hb, p);
       const phone = v.mobile();
       // Empty space: a left-drag with a mouse, or a 300 ms hold with a finger, draws a selection box; the
@@ -804,13 +807,14 @@ export class Gestures {
     const lift = this.view.lift;
     // A press on a boundary: all its Nodes are lifted, by the first of them.
     const bound = this.downBoundary;
-    const id = bound === null ? press : this.view.boundaries!.carry(bound) ?? press;
+    const whole = bound === null ? null : this.view.boundaries!.carry(bound);
+    const id = whole?.first ?? press;
     if (!lift.can(id)) {
       this.press = null;
       return;
     }
     this.downAt = null;
-    if (!lift.start(id, at, bound !== null)) {
+    if (!lift.start(id, at, whole?.all)) {
       this.press = null; // only the root was selected
       return;
     }
