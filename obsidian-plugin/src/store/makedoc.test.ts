@@ -124,6 +124,15 @@ const all = (t: RawTopic): unknown => {
   const back = at(s, a.id); // (under the words now above it: a line right before a list names it, as in any note box)
   assert.deepEqual([back.id, back.markers, statusOf(back)], [a.id, [{ markerId: 'flag' }], 'wip']);
   assert.equal(showAs(s, n(), 'branch'), false);
+  // A name of its own has no place in a note box: it is kept, also in the saved map, and there again after it.
+  n().title = 'My plan';
+  assert.ok(showAs(s, n(), 'note'));
+  assert.equal(noteText(n()).includes('My plan'), false);
+  const words = docText(n());
+  foldSheets([s]);
+  expandDoc(s, n(), words, 6);
+  assert.ok(showAs(s, n(), 'board'));
+  assert.deepEqual([n().title, docOf(n())], ['My plan', { file: 'Plan.md', view: 'board', seen: docOf(n())!.seen }]);
 }
 
 // A note that Markdown would read as Nodes stays in the map, also when the Node could hold it in the file later on.

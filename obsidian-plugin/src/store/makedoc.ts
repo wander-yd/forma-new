@@ -226,7 +226,7 @@ export function showAs(sheet: RawSheet, t: RawTopic, view: 'note' | 'branch' | '
     const { text } = foldDoc(sheet, t, true);
     if (displayOf(t).open) closeBoard(t);
     setGantt(t, { open: false });
-    setDoc(t, { view });
+    setDoc(t, { view, title: t.title === docName(ref.file) ? undefined : t.title });
     t.title = docName(ref.file);
     t[NOTE_FLAG] = true;
     expandDoc(sheet, t, text, rev);
@@ -234,7 +234,8 @@ export function showAs(sheet: RawSheet, t: RawTopic, view: 'note' | 'branch' | '
     const { text } = foldDoc(sheet, t);
     delete t[NOTE_FLAG];
     delete t[SRC_KEY];
-    setDoc(t, { view });
+    if (ref.title !== undefined) t.title = ref.title;
+    setDoc(t, { view, title: undefined });
     setDisplay(t, { split: false, ...(view === 'board' ? { open: true } : {}) });
     expandDoc(sheet, t, text, rev);
     markNumbered([t]);

@@ -63,9 +63,9 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     const same = openOf(was)?.rev === openOf(t)?.rev;
     const l = same ? was : likeStep(now, was, t);
     // A board or Node called after its file still is; another name of its own goes back with the step (a note box has only the file's).
-    const { view } = docOf(t)!;
+    const { view, title } = docOf(t)!;
     if (view === 'note') { if (!openOf(l)) t.title = docName(docOf(l)!.file); } else if (t.title === docName(docOf(t)!.file)) t.title = docName(docOf(l)!.file);
-    if (same) { t[DOC_KEY] = clone(l[DOC_KEY]); setDoc(t, { view }); continue; } // (its path may be another now)
+    if (same) { t[DOC_KEY] = clone(l[DOC_KEY]); setDoc(t, { view, title }); continue; } // (its path may be another now)
     for (const link of keptOf(t)?.links ?? []) cut.add(link.id);
     for (const k of TEXT) {
       if (l[k] === undefined) delete t[k];
@@ -73,7 +73,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     }
     if (l.notes === undefined) delete t.notes; // (of a Node: the lines above its first heading or list)
     else t.notes = clone(l.notes);
-    if (view === 'note') t.title = l.title;
+    if (view === 'note') { t.title = l.title; setDoc(t, { title }); }
     else {
       setDoc(t, { view: treeView(t) });
       const { attached: _a, summary: _s, ...rest } = t.children ?? {};

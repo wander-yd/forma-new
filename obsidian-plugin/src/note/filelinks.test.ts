@@ -1,7 +1,7 @@
 // Which files the words of a Forma file name (filelinks.ts). Run with `npm test`.
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
-import { linkedNames, namesIn } from './filelinks';
+import { linkedNames, linkedNow, namesIn } from './filelinks';
 
 const root: RawTopic = {
   id: 'r', title: 'see [[RA]] and [[RA|again]]',
@@ -19,10 +19,15 @@ const shown: RawTopic = {
   id: 'n', title: 'See [[Other.md]]', formaDoc: { file: 'P.md', view: 'branch' },
   formaKeep: { v: 1, lines: [{ n: 0, h: 'x', id: 'g', nt: '- [[Lane note]]' }] },
 };
-const kids = { attached: [{ id: 'g', title: 'g [[In the file]]', notes: { plain: { content: '- [[Lane note]]' } } }, { id: 'h', title: 'h', notes: { plain: { content: '[[Also there]]' } } }] };
 assert.deepEqual(linkedNames({ id: 'r', title: '', children: { attached: [shown] } }).sort(), ['Lane note', 'Other.md']);
-const { formaKeep: _kept, ...live } = shown;
-assert.deepEqual(linkedNames({ id: 'r', title: '', children: { attached: [{ ...live, children: kids, formaDocOpen: { rev: 1, silent: ['g'] } }] } }).sort(), ['Lane note', 'Other.md']);
+// The same map while it is open: which notes have no place is asked now, its own too.
+const { formaKeep: _kept, ...node } = shown;
+const live: RawTopic = { ...node, notes: { plain: { content: '- [[Own note]]' } }, formaDocOpen: { rev: 1 }, children: { attached: [
+  { id: 'g', title: 'g [[In the file]]', notes: { plain: { content: '- [[Lane note]]' } } }, { id: 'h', title: 'h', notes: { plain: { content: '[[Also there]]' } } },
+] } };
+const before = JSON.stringify(live);
+assert.deepEqual(linkedNow({ id: 'r', title: '', children: { attached: [live] } }).sort(), ['Lane note', 'Other.md', 'Own note']);
+assert.equal(JSON.stringify(live), before);
 assert.deepEqual(linkedNames({ id: 'e', title: '' }), []);
 assert.deepEqual([...namesIn('a [plan](files/plan.pdf) b')], ['files/plan.pdf']);
 console.log('filelinks.test.ts: ok');

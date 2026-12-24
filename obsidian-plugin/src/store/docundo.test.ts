@@ -52,6 +52,20 @@ for (const [before, after] of [['note', 'branch'], ['note', 'board'], ['branch',
   assert.equal(text(step), NEWER);
 }
 
+// A name of its own is there again when a note box that was a Node is one again, also after an undo in between.
+for (const file of [TEXT, NEWER]) {
+  const board = map('board');
+  at(board).title = 'My board';
+  const box = copy(board);
+  showAs(box, at(box), 'note');
+  const again = copy(box);
+  showAs(again, at(again), 'board');
+  const back = copy(box);
+  keepDocs([back], [file === TEXT ? again : changed(again, file)]);
+  assert.ok(showAs(back, at(back), 'board'));
+  assert.deepEqual([at(back).title, text(back)], ['My board', file]);
+}
+
 // The lines above the first heading are the Node's own note: they are the file's too.
 {
   const back = map('branch'), now = changed(back);

@@ -371,6 +371,7 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   assert.equal(made('', 'board', (d) => add(d, card('a'), card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r');
   assert.equal(made('## L\n', 'board', (d) => { add(attached(d)[0], card('a', { formaTask: { status: 'wip' } })); add(d, card('M')); }), '## L\n- [/] a\n\n## M\n');
   assert.equal(made('- [ ] a\n', 'board', (d) => add(d, card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r\n');
+  assert.equal(made('- r\n', 'board', (d) => { attached(d)[0].formaTask = { kind: 'reference' }; add(d, card('a')); }), '- r\n- [ ] a\n', 'a card beside Reference material');
   assert.equal(made('', 'branch', (d) => add(d, card('a'), card('b'))), '- a\n- b');
   // Nodes have a box only when one of them has a status (what was typed as a box counts).
   assert.equal(made('- a\n- b\n', 'branch', (d) => setStatus(titled(d, 'a'), 'wip', '2026-12-01')), '- [/] a\n- b\n');

@@ -180,8 +180,12 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     if (own[i]) return own[i]!;
     // A topic added (or moved) here: like the nearest sibling that has a line of its own.
     for (let d = 1; d < sibs.length; d++) {
-      const near = own[i - d] ?? own[i + d];
-      if (near) return { ...near, own: undefined, ...(ctx.how?.board && isReference(sibs[i]) && boxOf(near.head) !== null ? { head: '- ', style: 'bullet' as const, mark: undefined, ord: undefined } : {}) };
+      const at = own[i - d] ? i - d : i + d, near = own[at];
+      if (!near) continue;
+      // On a board Reference material has no box and a card has one, whatever is beside it.
+      const ref = isReference(sibs[i]), boxed = boxOf(near.head) !== null;
+      const other = ctx.how?.board && (ref ? boxed : !boxed && isReference(sibs[at]) && LIST_HEAD.test(near.head));
+      return { ...near, own: undefined, ...(other ? { head: ref ? '- ' : '- [ ] ', style: 'bullet' as const, mark: undefined, ord: undefined } : {}) };
     }
     if (ctx.numbered) {
       const deeper = ctx.parent ? ctx.parentIsItem : ctx.depth > 0;

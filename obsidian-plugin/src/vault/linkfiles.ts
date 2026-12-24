@@ -10,7 +10,7 @@ import { randomId } from '../core/ids';
 import type { Others, NoteRef } from '../note/backlinks';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, firstPlaces, hitsFor, placesIn } from '../note/linkindex';
 import { linkPath } from '../attach/inuse';
-import { linkedNames } from '../note/filelinks';
+import { linkedNow } from '../note/filelinks';
 import type { LinkRules } from '../note/movelinks';
 import { newLineId } from '../note/syntax/lineid';
 import type { SearchEntry } from '../search/entries';
@@ -158,7 +158,7 @@ export class LinkFiles implements LinkSource {
     await this.index.readAll();
     const own = this.own(), root = this.sheet();
     const means = (name: string, from: string): boolean => this.named(linkPath(name, from), from) === path;
-    return { here: root !== null && linkedNames(root).some((n) => means(n, own)), spaces: this.index.naming(means, own) };
+    return { here: root !== null && linkedNow(root).some((n) => means(n, own)), spaces: this.index.naming(means, own) };
   }
 
   /** Is [file] a Forma file? */

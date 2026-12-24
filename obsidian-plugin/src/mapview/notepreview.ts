@@ -32,7 +32,8 @@ export interface PreviewNode {
 
 export interface PreviewHost {
   contentEl: HTMLElement;
-  pictures: Pictures;
+  /** The pictures and files as seen from the file that has the note of Node [id]. */
+  pictures(id: string): Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
   target(e: { clientX: number; clientY: number; target?: EventTarget | null }): { id: string; via: 'icon' | 'node' } | null;
   /** Node [id] now, or null when it is gone or has no note. */
@@ -44,10 +45,10 @@ export interface PreviewHost {
   /** The window's note was built (the screen marks links to notes that are gone). */
   built(note: HTMLElement): void;
   /** What the note editor needs while the window is typed in (NP4), as the note page's host gives it. */
-  links?(): LinkSource | undefined;
-  ownFile(): string | null;
+  links?(id: string): LinkSource | undefined;
+  ownFile(id: string): string | null;
   otherLineIds(id: string): Set<string>;
-  pastePictures?(files: File[]): Promise<string[]>;
+  pastePictures?(files: File[], id: string): Promise<string[]>;
   notice?(message: string): void;
   /** How far the format bar at the top covers the view. */
   topInset(): number;
@@ -171,9 +172,10 @@ export class NotePreview {
     const head = doc.createElement('div');
     head.className = 'fn-preview-title';
     head.textContent = n.title;
-    const note = toDom(noteTree(n.note, this.host.pictures), doc) as HTMLElement;
+    const pictures = this.host.pictures(id);
+    const note = toDom(noteTree(n.note, pictures), doc) as HTMLElement;
     note.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
-    fillVideos(note, this.host.pictures);
+    fillVideos(note, pictures);
     this.host.built(note);
     if (n.title.trim() !== '') el.append(head);
     el.append(note);
@@ -238,15 +240,15 @@ export class NotePreview {
       resized: () => this.refit(),
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
-      links: this.host.links?.(),
+      links: this.host.links?.(id),
       suggest: { parent: this.host.contentEl, above: false, self: id },
-      ownFile: () => this.host.ownFile(),
+      ownFile: () => this.host.ownFile(id),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => this.stopEdit(true),
       escape: () => this.stopEdit(true), // the window keeps what was typed
-      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
+      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       notice: (m) => this.host.notice?.(m),
-    }, this.host.pictures);
+    }, this.host.pictures(id));
     this.editing = { id, editor, initial: n.note };
     old.replaceWith(editor.dom);
     el.classList.add('fn-editing');

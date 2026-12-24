@@ -214,6 +214,18 @@ const under = (s: RawSheet, id: string): RawTopic[] => at(s, id).children!.attac
   assert.ok(openOf(at(two, 'n')));
   assert.equal(under(two, 'n')[0].title, 'a ![[a.png]]');
 }
+// A note box with a file of its own that becomes a Node of another file: its words are written once, for where they are.
+{
+  const s = tree();
+  (s.rootTopic.children!.detached as RawTopic[]).push(box('q', 'Pic', 300, 300));
+  showDoc(s, at(s, 'q'), 'Plans/Pic.md', 'note', `![[b.png]] ![[a.png]] [[${OWN}#^${MAP_ID}]]\n`);
+  const drag = copy(s), q = (drag.rootTopic.children!.detached as RawTopic[]).pop()!;
+  delete q.formaNote;
+  delete q.position;
+  under(drag, 'n').push(q);
+  settle(s, drag);
+  assert.deepEqual([docOf(q), q.title], [null, `![[b.png]] ![[Plans/a.png]] [[${OWN}#^${MAP_ID}]]`]);
+}
 // How it is shown is written down beside the file, also while the file is not here.
 for (const here of [true, false]) {
   const s = tree(), board = copy(s);

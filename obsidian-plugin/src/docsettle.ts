@@ -29,11 +29,12 @@ export function letGoOfDoc(t: RawTopic): void {
   delete t[OPEN_KEY];
 }
 
-/** The words of [t] and of the Nodes under it that [was] did not have, once in the .md [file], are written for the map [own] now. */
-function comeHome(t: RawTopic, was: RawTopic | null, file: string, own: string, rules: LinkRules): void {
+/** The words of [t] and of the Nodes under it that [was] did not have, once in the .md [file], are written for the map [own] now ([homed]: the ids of those). */
+function comeHome(t: RawTopic, was: RawTopic | null, file: string, own: string, rules: LinkRules, homed: Set<string>): void {
   const old = was ? idsIn(was) : null;
   const visit = (x: RawTopic): void => {
     if (x !== t && old?.has(x.id)) return;
+    homed.add(x.id);
     const title = x.title ?? '', words = noteOf(x);
     const next = moveLinks(title, file, own, own, rules), body = moveLinks(words, file, own, own, rules);
     if (next !== title) x.title = next;
@@ -95,8 +96,11 @@ function placesIn(root: RawTopic): Map<string, Places> {
   return out;
 }
 
-/** The words of Nodes that are in another file than before, or new in one, are written for where they are ([before] and [after]: see settleDocs). */
-function settleWords(before: RawSheet, after: RawSheet, own: string, rules: LinkRules): void {
+/**
+ * The words of Nodes that are in another file than before, or new in one, are written for where they are ([before] and
+ * [after]: see settleDocs; [homed]: the ones written for the map just now, wherever they were).
+ */
+function settleWords(before: RawSheet, after: RawSheet, own: string, rules: LinkRules, homed: ReadonlySet<string>): void {
   const was = placesIn(before.rootTopic), now = placesIn(after.rootTopic);
   const files = new Map<string, RawTopic>();
   for (const { t } of now.values()) { const d = openOf(t) ? docOf(t)! : null; if (d && d.view !== 'note') files.set(d.file, t); }
@@ -116,7 +120,7 @@ function settleWords(before: RawSheet, after: RawSheet, own: string, rules: Link
     return named(text, own, (id) => !kept.has(id) && !mine.has(id) && place(after.rootTopic, id));
   };
   for (const [id, { title: at, note: noteAt, t }] of now) {
-    const old = was.get(id);
+    const old = homed.has(id) ? { title: '', note: '', t } : was.get(id);
     // A file that is new here: whoever put its words in wrote them for it.
     if (at === '' || had.has(at)) { const text = t.title ?? '', next = fix(text, old?.title, at, old?.t.title); if (next !== text) t.title = next; }
     if ((noteAt === '' || had.has(noteAt)) && docOf(t)?.view !== 'note') { const text = noteOf(t), next = fix(text, old?.note, noteAt, old && noteOf(old.t)); if (next !== text) setNote(t, next); }
@@ -166,7 +170,8 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
   const floating = new Set(detachedOf(after.rootTopic));
   // (Some edits make a Node of a box by taking everything of the box off it.)
   const still = new Set(docs.map((t) => t.id));
-  const home = (t: RawTopic, file: string): void => { if (own !== null && rules) comeHome(t, before.rootTopic, file, own, rules); };
+  const home = (t: RawTopic, file: string): void => { if (own !== null && rules) comeHome(t, before.rootTopic, file, own, rules, homed); };
+  const homed = new Set<string>();
   const left: string[] = [];
   const there = (t: RawTopic, file: string): boolean => !openOf(t) || rules?.exists?.(file) !== false || findTopic(before.rootTopic, t.id) !== null;
   for (const t of old.values()) {
@@ -217,6 +222,6 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     if (next !== text) setNoteText(t, next);
   }
   const trees = [...docs, ...old.values()].some((t) => openOf(t) && docOf(t)!.view !== 'note');
-  if (trees && own !== null && rules) settleWords(before, after, own, rules);
+  if (trees && own !== null && rules) settleWords(before, after, own, rules, homed);
   return left;
 }

@@ -28,6 +28,8 @@ export interface DocRef {
   view: DocView;
   /** A fingerprint of the text the file had when the .forma was last written (to know the file again after a move). */
   seen?: string;
+  /** While it is shown as a note box: what the Node was called, when that is not the file's name. */
+  title?: string;
   draft?: DocDraft;
 }
 
@@ -59,6 +61,7 @@ export function docOf(t: RawTopic | null | undefined): DocRef | null {
   if (d.view !== 'note' && d.view !== 'branch' && d.view !== 'board') return null;
   const out: DocRef = { file: d.file, view: d.view };
   if (typeof d.seen === 'string') out.seen = d.seen;
+  if (typeof d.title === 'string') out.title = d.title;
   if (isObject(d.draft) && typeof d.draft.text === 'string') {
     out.draft = { text: d.draft.text };
     if (typeof d.draft.base === 'string') out.draft.base = d.draft.base;

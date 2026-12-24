@@ -9,12 +9,14 @@ import { findTopic } from '../xmind';
 import type { ScreenParts } from './parts';
 
 /** The note window over the map [s]. */
-export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'otherLineIds' | 'pictures' | 'shell' | 'viewport' | 'widthDrag'>): NotePreview {
+export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'shell' | 'viewport' | 'widthDrag'>): NotePreview {
   /** The page icon of a card the mouse was last on (anchors the window). */
   let iconOver: HTMLElement | null = null;
+  const fileOf = (id: string): string | null => s.noteFiles.fileOf(id);
   return new NotePreview({
     contentEl: s.contentEl,
-    pictures: s.pictures,
+    // (The note of a Node may be in an .md: its links and pictures are as seen from there.)
+    pictures: (id) => { const file = fileOf(id); return file === null ? s.pictures : s.pictures.of(file); },
     target: (e) => {
       // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
       // (duck-typed: a node of a pop-out window is not an `Element` of this window)
@@ -49,10 +51,10 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     openLink: (href, id) => s.links.open(href, false, id),
     built: (note) => s.links.mark(note),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
-    links: () => s.linkFiles,
-    ownFile: () => s.shell.file()?.path ?? null,
+    links: (id) => { const file = fileOf(id); return file === null ? s.linkFiles : s.linkFiles.of(file); },
+    ownFile: (id) => fileOf(id) ?? s.shell.file()?.path ?? null,
     otherLineIds: (id) => s.otherLineIds(id),
-    pastePictures: (files) => s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    pastePictures: (files, id) => s.bars.attachTool?.pastedLines(files, fileOf(id) ?? undefined) ?? Promise.resolve([]),
     notice: (m) => s.shell.platform.notice(m),
     topInset: () => s.bars.topCover,
     icon: (el, name) => s.shell.platform.icon(el, name),
