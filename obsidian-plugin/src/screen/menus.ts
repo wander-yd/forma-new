@@ -16,6 +16,7 @@ import { isMasterMap } from '../sprint/master';
 import { isPage } from '../page';
 import { MAX_OPEN, openSprints } from '../sprint/model';
 import { sprintsWithoutBox } from '../sprint/box';
+import { openKeySheet } from '../ui/keysheetdialog';
 import type { ScreenParts } from './parts';
 
 /** The menus over the map: which one opens where, and whether one is open. */
@@ -98,6 +99,11 @@ export class ScreenMenus {
     if (!ids.some((id) => this.s.objects.staysOut(id)) || this.s.host.selectedIds.some((id) => !ids.includes(id))) return entries;
     const item: MenuEntry = { ...BOUNDARY, cmd: { do: 'boundary', act: 'make', ids } };
     return entries.includes(BOUNDARY) ? entries.map((e) => (e === BOUNDARY ? item : e)) : [...entries, '-', item];
+  }
+
+  /** The "Keys" window: every key and mouse action of a space. */
+  keys(): void {
+    openKeySheet(this.s.contentEl.ownerDocument, this.s.shell.ownKeys?.());
   }
 
   /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */

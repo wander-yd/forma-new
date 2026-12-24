@@ -283,7 +283,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 

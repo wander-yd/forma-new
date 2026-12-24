@@ -36,6 +36,7 @@ export class ScreenCommands {
       case 'title-link': this.s.editing.linkTitle(); break;
       case 'search': this.s.places.search(); break;
       case 'recentre': this.s.fitting.recentre(); break;
+      case 'keys': this.s.menus.keys(); break;
       case 'turn': if (c.to === 'page') this.s.pageTurn.turnIntoPage(); else this.s.pageTurn.turnBack(); break;
       case 'backlinks': this.s.backlinks.show(c.id); break;
       case 'door': this.door(c.act, c.id ?? this.s.host.selected); break;

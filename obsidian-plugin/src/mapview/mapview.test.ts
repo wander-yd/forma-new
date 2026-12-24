@@ -234,7 +234,7 @@ assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note
   assert.deepEqual(both, ['Copy link', '-', 'Copy as outline', ['Turn into', ['Back to note']], '-', ['Select', ['All Descendants', '-', 'Select All']], ['More', ['Copy', 'Paste', '-', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], 'Tags…']]],
     'root in the selection (no Edit, Cut, Duplicate, Delete, Fold or Priority; Status, for the parent a)');
 }
-assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }, { do: 'add-note' }, false, { do: 'recentre' }], 'empty space');
+assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }, { do: 'add-note' }, false, { do: 'recentre' }, false, { do: 'keys' }], 'empty space');
 
 // Add link… (A3, design node-title-editing.md): on one Node, right before Copy link, in both menus. Not on a note box
 // (it has Ctrl+K while typed in), a board, a picture Node, a table title, or several Nodes at once.
@@ -518,12 +518,12 @@ console.log('ok - map view modules');
   assert.deepEqual(shape(moreMenu(page, page, false, title)), ['Rename', 'Copy link'], 'the phone\'s ⋮ on the title');
   assert.deepEqual(contextItems(page, pb, ['page'], null, () => false).map((c) => c.label), ['Rename'], 'the top bar: Rename only (no Sibling, no Child)');
   assert.ok(JSON.stringify(shape(topicMenu(page, pb, ['n'], pb.find((b) => b.id === 'n')!))).includes('"Delete"'), 'a Node on the page has its usual menu');
-  assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top'], 'empty space on a page');
-  assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Recentre', 'Turn into page'], 'empty space of a mind map: it can be turned into a page');
-  assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top', 'Turn back into mind map'], 'empty space of a page made from a map');
+  assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top', false, 'All keys'], 'empty space on a page');
+  assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Recentre', 'Turn into page', false, 'All keys'], 'empty space of a mind map: it can be turned into a page');
+  assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top', 'Turn back into mind map', false, 'All keys'], 'empty space of a page made from a map');
   assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 3).map((e) => e !== '-' && 'title' in e && e.title), ['New Sprint here…', 'Daywheel here', false], 'the master map on a desktop: a Daywheel box there');
   assert.deepEqual(item(blankMenu({ canNew: false, without: [], daywheel: true }), 'Daywheel here'), { do: 'daywheel-new' });
-  assert.deepEqual(blankMenu(null, true, 'page').slice(-1).map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'turn', to: 'page' }]);
+  assert.deepEqual(blankMenu(null, true, 'page').slice(-3, -2).map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'turn', to: 'page' }]);
   assert.deepEqual(item(blankMenu(null, true), 'Back to top'), { do: 'recentre' });
   assert.ok(shape(blankMenu()).includes('Recentre'), 'a mind map keeps Recentre');
   console.log('ok - menus on a page');

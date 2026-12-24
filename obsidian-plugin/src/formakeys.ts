@@ -2,6 +2,8 @@
 // focus, like Excalidraw's hotkey overrides. Everywhere else Obsidian's own keys stay. This file only calculates: what a
 // key press is called, which one each command has, and what else uses it. src/obsidian/keys.ts registers them.
 
+import { SHEET } from './keysheet';
+
 /** The modifier names Obsidian uses: 'Mod' is Ctrl, or Cmd on a Mac. */
 export type KeyMod = 'Mod' | 'Ctrl' | 'Meta' | 'Alt' | 'Shift';
 
@@ -135,21 +137,6 @@ export function isTextKey(c: KeyCombo, mac: boolean): boolean {
   return shape === 'ctrl' && 'abdefhknopt'.split('').includes(key);
 }
 
-/** The keys Forma itself takes in a space (src/screen/keys.ts, src/note/pm/commands.ts), with what each does. */
-const FORMA_KEYS: [KeyMod[], string, string][] = [
-  [['Mod'], 'C', 'Copy'], [['Mod'], 'X', 'Cut'], [['Mod'], 'V', 'Paste'], [['Mod'], 'D', 'Duplicate'], [['Mod'], 'A', 'Select all'],
-  [['Mod'], '=', 'Zoom in'], [['Mod'], '-', 'Zoom out'], [['Mod'], '0', 'Zoom to 100%'],
-  [['Mod'], 'Z', 'Undo'], [['Mod'], 'Y', 'Redo'], [['Mod', 'Shift'], 'Z', 'Redo'], [['Mod'], 'F', 'Search this space'],
-  [['Mod'], '/', 'Fold (a numbered list while typing)'], [['Mod'], ';', 'Show branch only'], [['Mod'], '.', 'Bullet list'],
-  [['Mod'], 'B', 'Bold'], [['Mod'], 'I', 'Italic'], [['Mod'], 'U', 'Underline'], [['Mod'], 'K', 'Link'], [['Mod'], '1', 'To-do line'],
-  [['Mod', 'Alt'], 'H', 'Highlight'], [['Mod', 'Alt'], '1', 'Heading 1'], [['Mod', 'Alt'], '2', 'Heading 2'], [['Mod', 'Alt'], '3', 'Heading 3'],
-  [['Mod'], 'Enter', 'Enter in a title or note'], [['Ctrl'], 'Enter', 'Enter in a title or note'],
-  [[], 'F2', 'Edit the title'], [['Alt'], 'ArrowLeft', 'Go back'], [['Alt'], 'ArrowUp', 'Up one level'], [['Alt'], 'ArrowDown', 'Open a door'],
-  [['Mod'], 'N', 'New page (page list)'], [['Mod', 'Alt'], 'M', 'Move page (page list)'],
-  [['Alt', 'Shift'], 'ArrowUp', 'Move page (page list)'], [['Alt', 'Shift'], 'ArrowDown', 'Move page (page list)'],
-  [['Alt', 'Shift'], 'ArrowLeft', 'Move page (page list)'], [['Alt', 'Shift'], 'ArrowRight', 'Move page (page list)'],
-];
-
 export interface KeyRow { id: string; name: string }
 /** A key Obsidian has (its own command or a plugin's), for the warning; [own] is the Forma command it belongs to, if one. */
 export interface OtherKey { id: string; own?: string; name: string; combo: KeyCombo }
@@ -164,10 +151,10 @@ export function keyWarnings(id: string, rows: readonly KeyRow[], saved: SavedKey
     const other = keyOfCommand(r.id, saved, mac);
     if (other && sameKey(combo, other, mac)) out.push(`Also set for "${r.name}": the one higher in this list runs, when it applies.`);
   }
-  const own = FORMA_KEYS.find(([mods, key]) => sameKey(combo, { mods, key }, mac));
+  const own = SHEET.flatMap((s) => s.rows).find((r) => r.keys?.some((k) => sameKey(combo, k, mac)));
   if (own) out.push(isTextKey(combo, mac)
-    ? `Forma also uses it for "${own[2]}": this key takes its place, except while you type.`
-    : `Forma also uses it for "${own[2]}": this key takes its place.`);
+    ? `Forma also uses it for "${own.does}": this key takes its place, except while you type.`
+    : `Forma also uses it for "${own.does}": this key takes its place.`);
   else if (isTextKey(combo, mac)) out.push('While you type, this key keeps its typing use.');
   const taken = new Set(obsidian.filter((o) => o.own !== id && sameKey(combo, o.combo, mac)).map((o) => o.name));
   for (const name of taken) out.push(`Obsidian uses it for "${name}": in a Forma space this runs instead.`);
