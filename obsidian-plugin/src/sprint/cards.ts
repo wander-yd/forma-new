@@ -409,14 +409,18 @@ export function usableFilter(sheet: RawSheet, filter: CandidateFilter): Candidat
  * nor one under a Node pinned to [id]: that Node's card holds it. Sorted by priority, then map order.
  */
 export function candidates(sheet: RawSheet, id: string, filter: CandidateFilter): SprintCard[] {
-  const root = sheet.rootTopic;
   const pinned = pinMap(sheet);
+  return cardsToAdd(sheet, filter, (t, above) => pinned.has(t.id) || above.some((a) => sprintOf(a) === id));
+}
+
+/** The cards [candidates] looks among, without the Nodes [skip] says no to ([above]: the Nodes above one, from its main branch down). */
+export function cardsToAdd(sheet: RawSheet, filter: CandidateFilter, skip: (t: RawTopic, above: readonly RawTopic[]) => boolean): SprintCard[] {
+  const root = sheet.rootTopic;
   const areas = areasOf(root);
   const out: { card: SprintCard; order: number }[] = [];
   for (const v of visits(root)) {
     const t = v.topic;
-    if (pinned.has(t.id) || isNoteAt(root, t.id)) continue;
-    if (v.above.some((a) => sprintOf(a) === id)) continue;
+    if (skip(t, v.above) || isNoteAt(root, t.id)) continue;
     if (!isLeafTask(t) && !priorityOf(t)) continue;
     const card = cardOf(root, v, false, areas);
     if (filter.notDone && card.status === 'done') continue;

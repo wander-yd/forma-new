@@ -817,7 +817,9 @@ body {
 .fpl-nav { display: flex; gap: 4px; margin: 0 8px 0 auto; }
 .fdw .has-levels .fpl-nav button { height: 26px; min-width: 28px; padding: 0 8px; border: 1px solid var(--fb-line); font-size: 13px; line-height: 1; }
 .fdw .has-levels .fpl-today.is-today { opacity: .5; }
-.fpl-page { grid-area: page; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto hidden; overscroll-behavior: contain; position: relative; }
+.fpl-page { grid-area: page; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.fpl-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+.fpl-scroll { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto hidden; overscroll-behavior: contain; position: relative; }
 .fpl-cols { flex: 1; min-height: 0; min-width: min-content; display: flex; gap: 8px; }
 .fpl-col { flex: 1 1 0; min-width: 124px; display: flex; flex-direction: column; border-radius: 10px; background: var(--fb-soft); }
 .fpl-col[data-any] { background: color-mix(in srgb, var(--fb-accent) 10%, var(--fb-soft)); }
@@ -828,7 +830,8 @@ body {
 .fpl-colsub { display: inline-block; margin-left: 6px; font-weight: 400; font-size: 12px; color: var(--forma-text-muted); white-space: nowrap; }
 .fpl-count { flex: none; color: var(--forma-text-faint); font-size: 12px; }
 .fpl-cards { flex: 1; min-height: 0; padding: 2px 6px 6px; overflow: hidden auto; overscroll-behavior: auto contain; }
-.fdw .ft-card { margin-bottom: 6px; padding: 6px 6px 6px 7px; cursor: default; font-size: 13px; }
+.fdw .ft-card { margin-bottom: 6px; padding: 6px 6px 6px 7px; font-size: 13px; }
+.fdw .ft-card:is([data-shadow], [data-folded]) { cursor: default; }
 .fdw .ft-card .fs-foot { margin-top: 3px; gap: 6px; flex-wrap: wrap; }
 .ft-card .fs-cardtop { gap: 6px; }
 .ft-card .fs-title { line-height: 18px; }
@@ -839,6 +842,28 @@ body {
 .ft-card[data-shadow] .fs-title { font-weight: 400; }
 .fdw .has-levels button.fpl-more { font-size: 12px; }
 .fpl-empty { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: var(--forma-text-faint); pointer-events: none; }
+/* Planning (B3): where carried Nodes land, what was not done before this page, and the Add cards column (src/cards/addcards.ts). */
+.fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fdw .fdw-view.fpl-over { box-shadow: 0 0 0 2px var(--fb-accent); }
+.fdw .has-levels .fpl-nav .fpl-add { margin-right: 4px; }
+.fdw .has-levels .fpl-nav .fpl-add[aria-pressed=true] { border-color: var(--fb-accent); color: var(--forma-text-accent); }
+.fpl-left { flex: none; margin-bottom: 8px; padding: 4px 8px; border-radius: 8px; background: color-mix(in srgb, #f0a030 14%, var(--fb-base)); font-size: 13px; }
+.fpl-leftline { display: flex; align-items: center; gap: 8px; }
+.fpl-lefttext { color: var(--forma-text-normal); }
+.fdw .has-levels .fpl-left button:not(.fs-subtick) { color: var(--forma-text-accent); white-space: nowrap; }
+.fdw .has-levels .fpl-left .fpl-leftall { margin-left: auto; }
+.fpl-page > .fpl-left > .fpl-cards { max-height: calc(var(--pl-box-h) * .3); margin-top: 4px; padding: 2px; }
+.fpl-tasks > .fpl-left > .fpl-cards { margin-top: 4px; padding: 2px; overflow: visible; }
+.fpl-row { display: flex; align-items: center; gap: 4px; }
+.fpl-row > .ft-card { flex: 1; min-width: 0; }
+.fpl-page .fsb-side { box-sizing: border-box; width: 200px; min-height: 0; padding: 8px; gap: 8px; border-radius: 10px; }
+.fpl-page .fsb-side .fs-sidetitle { font-size: 13px; font-weight: 600; }
+.fpl-page .fsb-side .fs-list { gap: 0; padding: 2px; }
+.fpl-page .fs-filter { gap: 4px; }
+.fdw .has-levels .fpl-page .fs-chip { height: 24px; padding: 0 8px; border: 1px solid var(--fb-line); border-radius: 999px; background: var(--fb-base); font-size: 12px; }
+.fdw .has-levels .fpl-page .fs-chip[aria-pressed=true] { background: var(--fb-accent); color: var(--forma-text-on-accent); border-color: transparent; }
+.fpl-page .fs-area { height: 24px; min-width: 0; max-width: 104px; font-size: 12px; background: var(--fb-base); color: var(--forma-text-normal); border: 1px solid var(--fb-line); }
+.fdw .has-levels .fpl-page .fs-plus { flex: none; width: 24px; height: 24px; margin: -3px -3px 0 0; padding: 0; font-size: 16px; line-height: 1; color: var(--forma-text-accent); }
 .fpl-note { flex: none; padding-top: 6px; color: var(--forma-text-faint); font-size: 12px; }
 .fpl-tasks { grid-area: tasks; min-width: 0; margin-bottom: 8px; max-height: calc(var(--pl-box-h) * .26); overflow: hidden auto; overscroll-behavior: contain; }
 .fdw.is-wide .fpl-tasks { max-height: calc(var(--pl-box-h) * .45); }

@@ -469,3 +469,15 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
   - **The level is kept per box on this device**, not one for all boxes; the period is never kept.
   - **An empty page says how to fill it** ("Right-click a Node and pick When."); the list under the last step offers a year's neighbours from two before to three after.
   - **Enter and Tab on a card do nothing**: on the map they would make a Node far from sight.
+- 2026-12-24 (Daywheel box, step B3 of [design/planner-levels.md](design/planner-levels.md), owner go; no change of the file format, it writes `formaDate` as the When menu does): in the box a card is dragged to another time, + Add cards lists the Nodes with no time, and a line says what was not done before this page. Deviations, each the careful choice:
+  - **A task with a start and an end moves whole** (same length, same weekday), and "Any time in …" does not take it: its deadline would be lost.
+  - **One picked card that cannot go stops the whole drop**: nothing is moved by half.
+  - **A pale copy (a task that goes on into this column) is not dragged**; the card itself, in its first column, is.
+  - **A card let go in its own column keeps its day.**
+  - **The line counts everything not done from before the page**, also from long ago ("from before August"), and shows on the day too. It is closed at first and only on the page that holds today. Tasks folded into a note are not in it.
+  - **→ and Move all**: a task with an end starts today and keeps its length; the others are for any time in this page.
+  - **Add cards** has the filters of the Sprint box (priority, area, not done), but no Add all and no find line; it is not on the day.
+  - **On a day the whole day is one place to drop on**; an hour comes with B5.
+  - **A Node let go on the bar of the box does nothing** (before, it landed on the map under the box).
+  - **A board's card can be carried onto a column too** and stays on its board; a Sprint box's card cannot (its drag means other things there).
+  - **A finger lifts a card after a 300 ms hold**, as on a board; on a phone the box is still the day only (B4).

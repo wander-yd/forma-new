@@ -1,7 +1,8 @@
 // Daywheel boxes in the Forma space (docs/design/planner-levels.md, B1), in the real view with real mouse and touch input:
 // Daywheel here, the day shared with the Daywheel tab, the wheel at 50, 100 and 150 %, whose keys are whose, moving,
 // resizing and deleting the box, the minute that passes, and the phone (pan, tap, scroll, type). And the time levels around
-// it (B2, desktop): from the year to the day and back, their cards, the Sprint of the week, and that no file changes.
+// it (B2, desktop): from the year to the day and back, their cards, the Sprint of the week, and that no file changes; and
+// planning in them (B3): cards dragged to another time, Nodes carried in, Add cards, and what was not done in time.
 import { isWebkit } from './engine.mjs';
 
 export async function daywheelBoxChecks({ part, open, same, ok }) {
@@ -160,16 +161,13 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await box().locator('.pl-view-btn').click();
     await m(() => map.undo());
     await settle(page);
-    // A Node let go on it does not go in.
+    // A Node let go on its bar: no place there takes it, so nothing happens (on a column or a day it gets that time: "levels: carried").
     const tree = await m(() => map.tree());
     await m(() => map.look(-160, -60, 1));
     await settle(page);
     const a2 = await at('B'), on = await box().locator('.pl-bar').boundingBox();
     await mouseDrag(page, a2, { x: on.x + 200, y: on.y + 14 });
-    const after = await m(() => map.tree());
-    ok(!/Daywheel\(/.test(after), `a Node let go on the box is not put in it (${after})`);
-    await m(() => map.undo());
-    same(await m(() => map.tree()), tree, 'one undo');
+    same(await m(() => map.tree()), tree, 'a Node let go on its bar stays where it was');
     // Its menu.
     const d = await box().locator('.fpl-sep').first().boundingBox();
     same(await rightClick(page, m, d.x + 4, d.y + 6), ['Delete'], 'its menu');
@@ -352,6 +350,196 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Tab');
     await settle(page);
     ok((await m(() => map.tree())).length > before, 'and there Tab adds a child');
+  });
+
+  /** The time the Nodes [ids] have in the file. */
+  const times = (m, ids) => m((list) => {
+    const out = {};
+    const walk = (t) => { if (list.includes(t.id)) out[t.id] = t.formaDate ? t.formaDate.in ?? [t.formaDate.start, t.formaDate.end].filter(Boolean).join('/') : null; for (const k of ['attached', 'detached']) t.children?.[k]?.forEach(walk); };
+    walk(JSON.parse(map.mapText())[0].rootTopic);
+    return out;
+  }, ids);
+  const middle = async (l) => { const r = await l.boundingBox(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 60) }; };
+
+  await scenario('levels: a card dragged to another time', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 200); map.look(-160, 130, 1); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]:not([data-shadow])`);
+    const col = (key) => page.locator(`.fpl-col[data-col="${key}"]`);
+    const over = () => page.locator('.fpl-over').evaluateAll((l) => l.map((x) => x.dataset.col));
+    // Days with an end go as a whole; the column lights up under the mouse.
+    const from = await middle(card('talk')), w4 = await middle(col('2027-W34'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(w4.x, w4.y, { steps: 6 });
+    same([await over(), await page.locator('.fs-ghost').textContent()], [['2027-W34'], 'Interviews'], 'carried over a column, it lights up');
+    const any = await middle(col('2027-08'));
+    await page.mouse.move(any.x, any.y, { steps: 6 });
+    same(await over(), [], 'not "Any time in", which would lose the deadline');
+    await page.mouse.move(w4.x, w4.y, { steps: 3 });
+    await page.mouse.up();
+    await settle(page);
+    same([await times(m, ['talk']), await over(), await page.locator('.fs-ghost').count()], [{ talk: '2027-08-23/2027-09-03' }, [], 0], 'let go: two weeks later, as long as it was');
+    same(await m(() => map.selected()), ['Interviews'], 'it stays selected');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await times(m, ['talk']), { talk: '2027-08-09/2027-08-20' }, 'one Ctrl+Z, the map\'s');
+    // Let go in its own column, or with Escape: nothing.
+    await mouseDrag(page, await middle(card('ethics')), await middle(col('2027-W32')));
+    same(await times(m, ['ethics']), { ethics: '2027-08-09' }, 'in its own column: its day stays');
+    const e = await middle(card('ethics'));
+    await page.mouse.move(e.x, e.y);
+    await page.mouse.down();
+    await page.mouse.move(w4.x, w4.y, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await settle(page);
+    same([await times(m, ['ethics']), await over()], [{ ethics: '2027-08-09' }, []], 'Escape: nothing');
+    // Two at once, one undo step.
+    await card('ethics').click();
+    await page.keyboard.down('Control');
+    await card('pass').click();
+    await page.keyboard.up('Control');
+    await mouseDrag(page, await middle(card('pass')), w4);
+    same(await times(m, ['ethics', 'pass']), { pass: '2027-W34', ethics: '2027-W34' }, 'both selected cards go');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await times(m, ['ethics', 'pass']), { pass: '2027-W32', ethics: '2027-08-09' }, 'and come back together');
+    await card('pass').click();
+    same(await m(() => map.selected()), ['Renew passport'], 'a click on one of them picks that one');
+    // A week wider than the box: held at its edge, the page goes on under the card.
+    await page.locator('.fpl-colname[data-go="2027-W32"]').click();
+    await settle(page);
+    const c = await middle(card('ethics')), box = await page.locator('.fpl-scroll').boundingBox();
+    await page.mouse.move(c.x, c.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 12, c.y, { steps: 8 });
+    await page.waitForTimeout(1500);
+    same(await over(), ['2027-08-15'], 'held at the edge, the week scrolls to its Sunday');
+    await page.mouse.up();
+    await settle(page);
+    same(await times(m, ['ethics']), { ethics: '2027-08-15' }, 'and it goes there');
+    // On a day: from "any day in W2" onto the day.
+    await page.locator('.fpl-colname[data-go="2027-08-10"]').click();
+    await settle(page);
+    await mouseDrag(page, await middle(card('pass')), await middle(page.locator('.fdw .pl-holder')));
+    same(await times(m, ['pass']), { pass: '2027-08-10' }, 'a card for any day of the week let go on the day is for that day');
+  });
+
+  await scenario('levels: Nodes carried in, Add cards', async ({ page, m, at }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 260); map.look(-160, -90, 1); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    const col = (key) => page.locator(`.fpl-col[data-col="${key}"]`);
+    const tree = await m(() => map.tree());
+    // A Node of the map, let go on a week.
+    await mouseDrag(page, await at('Answer emails'), await middle(col('2027-W33')));
+    same([await times(m, ['email']), await m(() => map.tree()) === tree], [{ email: '2027-W33' }, true], 'a Node let go on a column gets its time, and stays in the map');
+    ok((await columns(page))['W316 – 22'].includes('Answer emails'), 'and is a card there');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await times(m, ['email']), { email: null }, 'one undo');
+    // Add cards: what has no time.
+    await page.locator('.fpl-add').click();
+    await settle(page);
+    const side = page.locator('.fpl-page .fsb-side'), listed = () => side.locator('.fs-title').allTextContents();
+    const names = await listed();
+    ok(names.includes('Answer emails') && !names.includes('Ethics form') && !names.includes('Read'), `it lists the Nodes with no time, not those under one that has (${names})`);
+    const plus = side.locator('[data-tcard=email] .fs-plus');
+    await plus.click();
+    await settle(page);
+    same([await times(m, ['email']), (await listed()).includes('Answer emails'), (await columns(page))['Any time in August']], [{ email: '2027-08' }, false, ['Answer emails', 'Literature review']], 'its + : any time in August');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await mouseDrag(page, await middle(side.locator('[data-tcard=email]')), await middle(col('2027-W32')));
+    same(await times(m, ['email']), { email: '2027-W32' }, 'or dragged into a week');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // A week that is out of sight behind the list: held at the edge, the weeks scroll by.
+    const from = await middle(side.locator('[data-tcard=email]')), pane = await page.locator('.fpl-scroll').boundingBox();
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(pane.x + pane.width - 8, from.y, { steps: 6 });
+    await page.waitForFunction(() => { const p = document.querySelector('.fpl-scroll'); return p.scrollLeft >= p.scrollWidth - p.clientWidth - 1; });
+    await page.mouse.up();
+    await settle(page);
+    same(await times(m, ['email']), { email: '2027-W34' }, 'or, held at the edge, into one that was out of sight');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // The filters: by priority, by branch.
+    await m(() => { map.select(['Answer emails']); map.send({ do: 'priority', priority: 1 }); });
+    await side.locator('[data-filter=p1]').click();
+    await settle(page);
+    same(await listed(), ['Answer emails'], 'P1 only');
+    await side.locator('[data-filter=p1]').click();
+    await side.locator('select').selectOption('b');
+    await settle(page);
+    same((await listed()).includes('Answer emails'), false, 'one branch only');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    ok(!(await m(() => map.mapText())).includes('priority-1'), 'after the list of branches the keys are the map\'s');
+  });
+
+  await scenario('levels: a board\'s card carried in', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => { map.graft('email', { id: 'reply', title: 'Reply to the bank' }); map.send({ do: 'toggle-kanban', id: 'a' }); map.addDaywheel(0, 300); map.look(-160, 0, 1); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    const tree = await m(() => map.tree());
+    await mouseDrag(page, await middle(page.locator('[data-task=reply]')), await middle(page.locator('.fpl-col[data-col="2027-W33"]')));
+    same([await times(m, ['reply']), await m(() => map.tree()) === tree, await page.locator('.fpl-over').count()], [{ reply: '2027-W33' }, true, 0], 'it gets the time and stays on its board');
+  });
+
+  await scenario('levels: not done in time', async ({ page, m, box }) => {
+    await plan(page, m);
+    await m(() => {
+      const kid = (id, title, formaDate, more = {}) => map.graft('b', { id, title, formaDate, ...more });
+      kid('tax', 'Tax form', { in: '2027-07' });
+      kid('trip', 'Book the trip', { start: '2027-07-05', end: '2027-07-09' });
+      kid('gone', 'Done in July', { in: '2027-07' }, { formaTask: { status: 'done' } });
+      map.addDaywheel(0, 200);
+      map.look(-160, 130, 1);
+    });
+    await settle(page);
+    const left = page.locator('.fpl-left');
+    const line = () => left.locator('.fpl-lefttext').textContent();
+    same(await line(), '2 not done from before today', 'the day says what was not done before it');
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    same([await line(), await left.locator('.ft-card').count()], ['2 not done from July', 0], 'and so does the month, closed');
+    await page.getByLabel('Next month').click();
+    same(await left.count(), 0, 'another month does not');
+    await page.getByLabel('Previous month').click();
+    await left.getByText('Show').click();
+    await settle(page);
+    same(await left.locator('.fs-title').allTextContents(), ['Tax form', 'Book the trip'], 'Show lists them');
+    await left.locator('.fpl-row', { hasText: 'Tax form' }).getByText('→ August').click();
+    await settle(page);
+    same([await times(m, ['tax', 'trip']), await line()], [{ tax: '2027-08', trip: '2027-07-05/2027-07-09' }, '1 not done from July'], 'one brought to August');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // Dragged out of the list into a week.
+    await mouseDrag(page, await middle(left.locator('[data-tcard=trip]')), await middle(page.locator('.fpl-col[data-col="2027-W33"]')));
+    same(await times(m, ['trip']), { trip: '2027-08-16/2027-08-20' }, 'or dragged into a week, as long as it was');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await left.locator('.fpl-row', { hasText: 'Tax form' }).getByText('Pick…').click();
+    await settle(page);
+    ok(await page.locator('.modal, .fn-when, [role=dialog]').first().isVisible(), 'Pick… opens the window that picks a time');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    await left.getByText('Move all to August').click();
+    await settle(page);
+    same([await times(m, ['tax', 'trip', 'gone']), await left.count()], [{ tax: '2027-08', trip: '2027-08-09/2027-08-13', gone: '2027-07' }, 0], 'Move all: what has days starts today, as long as it was');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await times(m, ['tax', 'trip']), { tax: '2027-07', trip: '2027-07-05/2027-07-09' }, 'one undo for all');
   });
 
   await scenario('levels: a card that a board has too', async ({ page, m }) => {
