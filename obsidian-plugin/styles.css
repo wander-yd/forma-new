@@ -1140,3 +1140,40 @@ body {
 .fn-psheet .fn-when-pick { padding: 4px 4px 0; }
 .fn-psheet .fn-when-pick button.fn-when-arrow, .fn-psheet .fn-when-pick button.fn-when-crumb, .fn-psheet .fn-when-pick button.fn-when-any, .fn-psheet .fn-when-pick button.fn-when-none, .fn-psheet .fn-when-pick button.fn-when-set, .fn-psheet .fn-when-pick button.fn-when-cell, .fn-psheet .fn-when-exact input { min-height: 44px; }
 .fn-psheet .fn-when-pick button.fn-when-arrow { min-width: 44px; }
+
+/* A Gantt in place of a branch (src/gantt/draw.ts): plain SVG in the map, so no font or colour comes from the page by itself. */
+.fg-gantt { font-family: sans-serif; user-select: none; -webkit-user-select: none; }
+.fg-gantt text { fill: var(--forma-text-normal); pointer-events: none; }
+.fg-paper { fill: var(--forma-background-primary); }
+.fg-hit { fill: transparent; }
+.fg-line { fill: none; stroke: var(--forma-background-modifier-border); stroke-width: 1; }
+.fg-heads, .fg-grid, .fg-now { pointer-events: none; }
+.fg-grid .fg-line { stroke-opacity: .55; }
+.fg-grid .fg-strong { stroke-opacity: 1; }
+.fg-axis { fill: var(--forma-background-secondary); }
+.fg-weekend { fill: var(--forma-text-normal); fill-opacity: .04; }
+.fg-gantt text.fg-kind, .fg-gantt text.fg-sub { fill: var(--forma-text-muted); }
+.fg-gantt text.fg-istoday { fill: var(--forma-text-error); font-weight: 700; }
+.fg-today { fill: none; stroke: var(--forma-color-red); stroke-width: 1.5; }
+.fg-chart { cursor: grab; }
+.fg-button { cursor: pointer; }
+.fg-button rect { fill: transparent; stroke: var(--forma-background-modifier-border); }
+.fg-button:hover rect { fill: var(--forma-background-modifier-hover); }
+.fg-button[aria-pressed=true] rect { fill: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); stroke: var(--forma-interactive-accent); }
+.fg-rowback { fill: transparent; }
+.fg-row:hover .fg-rowback { fill: var(--forma-background-modifier-hover); }
+.fg-row[data-selected=true] .fg-rowback { fill: color-mix(in srgb, var(--forma-interactive-accent) 16%, transparent); }
+.fg-fold { cursor: pointer; }
+.fg-fold text { fill: var(--forma-text-muted); }
+.fg-row.fg-done text.fg-rowname, .fg-gantt text.fg-beside, .fg-off text { fill: var(--forma-text-muted); }
+.fg-off, .fg-bar { cursor: pointer; }
+/* Words over the grid keep a rim of paper round them. */
+.fg-gantt text.fg-beside, .fg-off text { paint-order: stroke; stroke: var(--forma-background-primary); stroke-width: 4px; stroke-linejoin: round; }
+.fg-off:hover text { fill: var(--forma-text-normal); }
+.fg-barback { fill: var(--forma-background-primary); }
+.fg-tint { fill-opacity: .34; stroke-width: 1.5; }
+.fg-loose .fg-tint { fill-opacity: .12; stroke-dasharray: 5 3; }
+.fg-stripes { fill: none; stroke-width: 3; stroke-opacity: .3; }
+.fg-bar.fg-done { opacity: .55; }
+.fg-bracket { fill: none; stroke: var(--forma-text-muted); stroke-width: 3; }
+.fg-gantt text.fg-late { fill: var(--forma-text-error); }

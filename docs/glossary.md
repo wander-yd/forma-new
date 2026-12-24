@@ -11,6 +11,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Forma space | The whole working area of a file: its Nodes, note boxes, Kanban boards and Sprint boxes. |
 | Map | The default view: Nodes drawn as a mind map. Switch views from the right-click menu on blank space or the commands. |
 | Board | A Node turned into a Kanban board, shown in place on the map. The older full-screen Board tab is deleted. |
+| Gantt | A Node turned into a time chart, shown in place on the map: a row for each Node of the branch, a bar for its time. Scales: Weeks, Months, Quarters. |
 | Daywheel | The day planner. |
 | Master map | The main map that Quick capture, Inbox and Sprints use. |
 | Inbox | The branch Quick capture adds to when no `#` branch is given. |
@@ -23,7 +24,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Note box | A note standing on the Forma space, with no parent. Its text is Markdown. The UI calls it "Note". |
 | Floating node | A Node with no parent, placed freely (code: floating topic). |
 | Back to note | Turns a Node or board made from a note back into that note. |
-| Turn into mind map / Turn into Kanban | Turns a note into a Node tree, or into a board. |
+| Turn into mind map / Turn into Kanban / Turn into Gantt | Turns a note into a Node tree, or into a board; a Node into a board or a Gantt, and back. |
 | Split by line | A choice in the right-click menu of a board made from a note: every line under a heading is its own card. Does not change the text. |
 | Door | A Node that stands for another Forma file: its mark ↘N after the title opens that file in the same tab, and the path above the space leads back up (code: `formaDoor`). |
 | Link | Text that jumps to a note box, a Node, another Forma file or an Obsidian note. Made with Ctrl+K or Copy link. |

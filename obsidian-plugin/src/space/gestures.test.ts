@@ -19,7 +19,7 @@ import { markRect } from './notemark';
 // ---------------------------------------------------------------- a stand-in view
 
 /** What a press began on, as the view would read it from the page. */
-interface Target { typing?: boolean; textBox?: boolean; board?: boolean; sprint?: boolean; link?: string; play?: boolean; card?: string; owner?: string }
+interface Target { typing?: boolean; textBox?: boolean; board?: boolean; sprint?: boolean; link?: string; play?: boolean; card?: string; owner?: string; swipe?: boolean }
 
 interface Press {
   id?: number; type?: 'mouse' | 'touch'; button?: number; t?: number;
@@ -84,6 +84,7 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
       play: (t) => ((t as Target | null)?.play ? ({ card: true } as unknown as HTMLElement) : null),
       // A card in a phone's Sprint list: its tap is the object's own, asked at the press.
       object: (t) => { const id = (t as Target | null)?.card; return id ? () => { log.push(`card ${id}`); } : null; },
+      swipe: (t) => ((t as Target | null)?.swipe ? (dx) => { log.push(`swipe ${dx}`); } : null),
     },
     menuBusy: () => state.menuBusy,
     showMenu: () => { log.push('menu'); },
@@ -152,6 +153,32 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
     did(): string[] { const d = log.filter((l) => l !== 'render' && l !== 'apply' && !l.startsWith('capture')); log.length = 0; return d; },
     selected: () => [...host.selectedIds],
   };
+}
+
+// ---------------------------------------------------------------- a swipe over a Gantt's time
+
+{
+  const v = make({ mobile: true }), a = v.mid('a'), on = { swipe: true };
+  const go = (...to: [number, number][]): void => {
+    v.down(a.x, a.y, { type: 'touch', on });
+    for (const [x, y] of to) v.move(a.x + x, a.y + y, { type: 'touch', on });
+  };
+  v.viewport.jumpTo({ tx: 400, ty: 300, scale: 2 });
+  const before = v.pan();
+  go([20, 5], [40, 60]);
+  v.up(a.x + 40, a.y + 60, { type: 'touch', on });
+  assert.deepEqual(v.did(), ['swipe 10', 'swipe 10'], 'sideways first: the time moves, in map px, wherever the finger goes after');
+  assert.deepEqual([v.pan(), v.selected()], [before, []], 'the map does not, and it is no tap');
+  go([5, 20], [60, 30]);
+  assert.deepEqual([v.did(), v.pan()], [[], { ...before, tx: before.tx + 60, ty: before.ty + 30 }], 'up or down first: the map moves, sideways too');
+  v.up(a.x + 60, a.y + 30, { type: 'touch', on });
+  // A second finger ends it and zooms the map.
+  go([20, 0]);
+  assert.deepEqual(v.did(), ['swipe 10']);
+  v.down(a.x + 100, a.y, { type: 'touch', id: 2 });
+  v.move(a.x + 200, a.y, { type: 'touch', id: 2 });
+  assert.deepEqual(v.did(), []);
+  assert.ok(v.viewport.scale > 2);
 }
 
 // ---------------------------------------------------------------- a tap

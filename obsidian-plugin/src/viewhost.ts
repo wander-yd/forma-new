@@ -32,6 +32,8 @@ import { settleSpans } from './spans';
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
   | { do: 'toggle-kanban'; id: string }
+  /** Turn into Gantt, and back (mapview/gantts.ts). */
+  | { do: 'toggle-gantt'; id: string }
   | { do: 'board-open'; id: string }
   /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
   | { do: 'show-note'; id: string }

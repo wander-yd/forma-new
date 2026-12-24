@@ -50,6 +50,11 @@ export interface PressTargets {
    * taken by the view after it. The tap runs it and does nothing else; a press that moves still pans the map.
    */
   object?(target: EventTarget | null): (() => void) | null;
+  /**
+   * What a finger that sets off sideways moves where the press began (the time of a Gantt), by map px, instead of the
+   * map; or null. Asked at the press.
+   */
+  swipe?(target: EventTarget | null): ((dx: number) => void) | null;
 }
 
 /** What the gestures ask of the view. */
@@ -129,6 +134,8 @@ export class Gestures {
   private downPlay: HTMLElement | null = null;
   /** What a tap does where the press began, when that is a space object's own content (a card of a list), if anything. */
   private downObject: (() => void) | null = null;
+  /** What a finger moving sideways moves where the press began, if anything; [on]: it set off sideways and is moving it. */
+  private downSwipe: { move: (dx: number) => void; on: boolean } | null = null;
   /** Where the last tap on the map landed (screen), for placing the menu. */
   private tapPoint: Point | null = null;
   /** The last tap on a Node, for a double tap; [link]: it opened a link of the Node's title (desktop). */
@@ -194,6 +201,7 @@ export class Gestures {
     this.downLink = null;
     this.downPlay = null;
     this.downObject = null;
+    this.downSwipe = null;
     this.tapPoint = null;
     this.lastBlankTap = null;
     this.blankTapAt = null;
@@ -307,6 +315,8 @@ export class Gestures {
       this.downPlay = v.targets.play(e.target);
       this.downLinkOwner = this.downLink === null && this.downPlay === null ? null : v.targets.owner?.(e.target) ?? null;
       this.downObject = v.targets.object?.(e.target) ?? null;
+      const swipe = v.targets.swipe?.(e.target);
+      this.downSwipe = swipe ? { move: swipe, on: false } : null;
       // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
       // click there edits. On a phone or tablet there is no grip: any finger, pen or mouse holds a note anywhere
       // for 300 ms to lift it, as it does a topic.
@@ -374,6 +384,7 @@ export class Gestures {
       }
       // Holding still on a topic or empty space may become a drag or a box: don't nudge the map yet.
       if (mode === 'pending' && (this.press.topicId || this.press.box)) return;
+      if (mode === 'pan' && this.downSwipe && this.swipe(this.downSwipe, this.press.start, prev, p)) return;
     }
     if (this.pointers.size === 1) {
       if (this.downAt && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) > TAP_SLOP) {
@@ -389,6 +400,23 @@ export class Gestures {
       this.pinch.midX = mid.x;
       this.pinch.midY = mid.y;
     }
+  }
+
+  /**
+   * The press moves the map or, when it set off sideways on a part that takes that, that part: which one is settled as it
+   * starts to move and holds until the finger is up. True when the move was the part's.
+   */
+  private swipe(s: { move: (dx: number) => void; on: boolean }, start: Point, prev: Point, p: Point): boolean {
+    if (!s.on) {
+      if (Math.abs(p.x - start.x) <= Math.abs(p.y - start.y)) {
+        this.downSwipe = null;
+        return false;
+      }
+      s.on = true;
+      this.downAt = null; // not a tap
+    }
+    s.move((p.x - prev.x) / this.view.viewport.scale);
+    return true;
   }
 
   /** A pointer is up, or (with [cancelled]) was taken away by the system: nothing it began is written. */
@@ -773,6 +801,7 @@ export class Gestures {
     const v = this.view;
     v.timers.clearTimeout(this.holdTimer);
     this.press = null;
+    this.downSwipe = null;
     if (v.lift.active) this.endDrag(false);
     if (this.boxSel) this.endBox();
     if (v.width.active) v.width.end(false);

@@ -4,7 +4,7 @@ import { RawTopic, TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind'
 import { canShowNumbers, isNoteAt, noteActions, showsNumbers } from './note';
 import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
-import { displayOf } from './board/display';
+import { displayOf, isInPlaceView } from './board/display';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
 import { addTag } from './tags';
@@ -150,19 +150,25 @@ const tableTitle = (t: RawTopic): boolean => {
 
 /**
  * Add link… for Node [t] (drawn as [box] when known): a Node or the central Node whose title is words. Not a note box (it
- * has Ctrl+K and 🔗 while typed in), a board that is open, a Sprint box, a picture Node, or a title that is a table.
+ * has Ctrl+K and 🔗 while typed in), a board or a Gantt that is open, a Sprint box, a picture Node, or a title that is a table.
  */
 export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: boolean }): t is RawTopic {
-  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isViewBox(t) && !hasFileKey(t) && !isInPlaceView(root, t) && childPicture(t) === null && !tableTitle(t);
 }
 
 /**
  * Can [t] take tags? Any Node, card or note box (the central Node too). Not a page's title (docs/design/page-space.md), a Sprint box, a free picture or file, or what has
- * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
+ * no place to draw the chips: a board or a Gantt that is open, a picture Node and a Node whose title is a table. A tag a person
  * cannot see could not be found again to take away.
  */
 export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !(t.id === root.id && isPage(root)) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !(t.id === root.id && isPage(root)) && !isViewBox(t) && !hasFileKey(t) && !(isInPlaceView(root, t) && (displayOf(t).open || !coveredByView(root, t))) && childPicture(t) === null && !tableTitle(t);
+}
+
+/** Is [t] a card or a row of a board or a Gantt above it? What it was turned into itself is then not drawn. */
+function coveredByView(root: RawTopic, t: RawTopic): boolean {
+  for (let at = parentOf(root, t.id); at?.list === 'attached'; at = parentOf(root, at.parent.id)) if (isInPlaceView(root, at.parent)) return true;
+  return false;
 }
 
 /** What was picked from "#waiting" and "!1" while text was typed (src/tokenpick.ts). */

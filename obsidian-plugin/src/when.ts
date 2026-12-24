@@ -163,14 +163,15 @@ export const daysOf = (when: When): Span => ('in' in when ? spanOf(when.in) : wh
 
 /**
  * The days of the branch [t]: its own time when it has one, else from the first start to the last end of what is under it
- * (a Node there that has its own time stands for what is under it). Null when nothing has a time. Never stored.
+ * (a Node there that has its own time stands for what is under it). Null when nothing has a time. Never stored. [time],
+ * [under]: the time and the Nodes under it that count (a Gantt leaves out what is no task).
  */
-export function branchDays(t: RawTopic): Span | null {
-  const own = whenOf(t);
+export function branchDays(t: RawTopic, time: (t: RawTopic) => When | null = whenOf, under: (t: RawTopic) => RawTopic[] = attached): Span | null {
+  const own = time(t);
   if (own) return daysOf(own);
-  const under = attached(t).map(branchDays).filter((d) => d !== null);
-  if (under.length === 0) return null;
-  return { start: under.map((d) => d.start).sort()[0], end: under.map((d) => d.end).sort().pop()! };
+  const days = under(t).map((c) => branchDays(c, time, under)).filter((d) => d !== null);
+  if (days.length === 0) return null;
+  return { start: days.map((d) => d.start).sort()[0], end: days.map((d) => d.end).sort().pop()! };
 }
 
 /** Is [when] over on day [today]? Its last day still counts. (Whether the Node is done is not asked here.) */
