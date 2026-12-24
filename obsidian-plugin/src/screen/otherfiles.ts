@@ -7,6 +7,7 @@ import { DoorJoin } from '../doorjoin';
 import { pickBranch } from '../mapview/branchpicker';
 import { Doors } from '../mapview/doors';
 import { NoteFilesFlow } from '../mapview/notefiles';
+import { openProps } from '../ui/propsdialog';
 import { askKeepFile } from '../ui/keepfile';
 import { NoteFiles } from '../store/notefile';
 import { DoorFiles, type Saves } from '../store/doorfiles';
@@ -20,7 +21,7 @@ import type { ScreenParts } from './parts';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -100,6 +101,8 @@ export class ScreenOtherFiles {
     check: () => this.s.store?.check(),
     forget: (id) => this.s.store?.saver.forgetDoc?.(id),
     openNote: (path) => this.s.vaultPlatform.links.open({ path }, true),
+    showProperties: (source) => { void openProps(this.s.dialogs, source).then(() => this.s.contentEl.focus({ preventScroll: true })); },
+    follow: (target, from) => this.s.vaultPlatform.links.follow(target, from, true),
     ask: (q) => askKeepFile(this.s.dialogs, q),
     pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-notes', items, onPick, placeholder); },
     notice: (message) => { this.s.shell.platform.notice(message); },

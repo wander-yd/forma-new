@@ -61,8 +61,12 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
     // Only the newest dialog on the page answers; the ones under it stay.
     if (e.key === 'Escape' && !e.isComposing && stack(doc)[stack(doc).length - 1] === dialog) { e.preventDefault(); dialog.close(); }
   };
-  // A click on the backdrop closes; a text selection that ends outside the box is no click on it.
-  bg.addEventListener('click', () => dialog.close());
+  // A click on the backdrop closes; a text selection that ends outside the box is no click on it. Nor is the click a
+  // phone sends after the tap that opened this dialog, which lands here though the press began on what was under it
+  // (a click made by code has no press at all: detail 0).
+  let pressed = false;
+  bg.addEventListener('pointerdown', () => { pressed = true; });
+  bg.addEventListener('click', (e) => { if (pressed || e.detail === 0) dialog.close(); });
   closeButton.addEventListener('click', () => dialog.close());
   // Escape is heard on the page, not only inside the box: the big-file question has nothing to focus but the box.
   doc.addEventListener('keydown', onKey, true);

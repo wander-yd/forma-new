@@ -6,7 +6,9 @@
 
 import type { BranchItem } from '../branchpick';
 import { isAttachment } from '../attach/inuse';
-import { docName, docOf, openOf, setDoc } from '../dockey';
+import { OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
+import { canAddProp, changeProps, propsOf } from '../note/props';
+import type { PropsSource } from '../ui/propsdialog';
 import type { Point } from './host';
 import { letGoOfDoc } from '../docsettle';
 import { namesIn } from '../note/filelinks';
@@ -17,7 +19,7 @@ import { inFolder, COPY_FOLDER } from '../search/folder';
 import { isNoteAt, isNoteBox, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
-import { docHolders, docTopics, fileWith, hasProperties, newDocText, titleFile, under } from '../store/fold';
+import { docHolders, docText, docTopics, fileWith, hasProperties, newDocText, titleFile, under } from '../store/fold';
 import { canMakeDoc, fileText, makeDoc, takeDoc } from '../store/makedoc';
 import { revOf, showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
@@ -61,6 +63,10 @@ export interface NoteFilesFlowDeps {
   forget(id: string): void;
   /** Opens the note [path] in a new tab. */
   openNote(path: string): void;
+  /** Shows the window of a shown file's properties (ui/propsdialog.ts). */
+  showProperties(source: PropsSource): void;
+  /** Opens what the link [target], written in the file [from], names. */
+  follow(target: string, from: string): void;
   /** Whether a file goes to the trash or stays; null: the person closed the question, and nothing is done. */
   ask(q: KeepQuestion): Promise<'keep' | 'trash' | null>;
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
@@ -298,6 +304,43 @@ export class NoteFilesFlow {
     if (!t || !file) return;
     if (this.d.gone(t)) this.d.notice(`Forma: cannot find ${nameOf(file)}`);
     else this.d.openNote(file);
+  }
+
+  /**
+   * Properties…: the window that shows and changes the properties of the .md box [id] shows (EM6). A change writes into
+   * the block at the top of the file only the lines of its property (note/props.ts), as an ordinary undo step.
+   */
+  properties(id: string): void {
+    const doc = this.d.doc(), here = this.d.path(), t = this.topic(id), file = docOf(t)?.file;
+    if (!doc || !t || !file) return;
+    if (!openOf(t)) { this.d.notice(this.d.gone(t) ? `Forma: cannot find ${nameOf(file)}` : `Forma: ${nameOf(file)} is not read yet`); return; }
+    /** The box, while this map is still the one open and its file's words are in it. */
+    const at = (): RawTopic | null => {
+      const now = this.d.path() === here && this.d.doc() === doc ? this.topic(id) : null;
+      return openOf(now) ? now : null;
+    };
+    this.d.showProperties({
+      read: () => {
+        const now = at(), head = openOf(now)?.head ?? '';
+        // (A file whose block is among its words, as one with mixed line breaks is, gets no second one.)
+        return now && { file: docOf(now)!.file, props: propsOf(head), canChange: canAddProp(head) && (/^\uFEFF?---/.test(head) || !hasProperties(docText(now))) };
+      },
+      change: (c) => {
+        if (!at() || this.readOnly()) return;
+        this.d.change(() => {
+          const now = at(), open = openOf(now);
+          if (!now || !open) return null;
+          const head = changeProps(open.head ?? '', c);
+          if (head === (open.head ?? '')) return null;
+          now[OPEN_KEY] = { ...open, head };
+          return id;
+        });
+      },
+      notes: () => this.pickable().map((i) => ({ name: i.title, path: i.id })),
+      linkTo: (path) => this.d.links.textFor(path, docOf(at())?.file ?? file),
+      follow: (target) => this.d.follow(target, docOf(at())?.file ?? file),
+      openFile: () => { if (at()) this.open(id); },
+    });
   }
 
   /** Choose file…: box [id], whose file is not there, shows the .md picked instead. */

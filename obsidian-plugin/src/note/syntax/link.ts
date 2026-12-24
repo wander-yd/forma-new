@@ -31,6 +31,17 @@ export function wholeLink(text: string): Link | null {
   return l && l.end === t.length ? l : null;
 }
 
+/** Every link written in [text], in order (the shown words of one are its text, else its target). */
+export function linksIn(text: string): Link[] {
+  const out: Link[] = [];
+  for (let i = text.indexOf('[['); i >= 0; i = text.indexOf('[[', i)) {
+    const l = linkAt(text, i);
+    if (l) out.push(l);
+    i = l ? l.end : i + 1;
+  }
+  return out;
+}
+
 /** [[target|text]], or [[target]] when the text is the target or empty; brackets and line breaks cannot be in the text. */
 export function writeLink(target: string, text: string): string {
   const t = text.replace(/[[\]]+/g, ' ').replace(/\s*\n\s*/g, ' ');

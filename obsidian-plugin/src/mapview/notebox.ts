@@ -4,6 +4,7 @@
 
 import { Box, DOC, MeasureNote, NOTE, expandTabs } from '../layout';
 import { noteLook } from '../notelook';
+import { drawPropsRow } from '../space/propsrow';
 import { gripHeight, handleAt, HANDLE_R } from '../space/objects/notegeometry';
 import { trailingSpaceWidth, wrapLines } from '../wrap';
 import type { Status } from '../board/model';
@@ -78,6 +79,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   rect.removeAttribute('stroke-width');
   if (!o.editing && o.content) g.appendChild(o.content);
   if (b.doc) drawDoc(g, rect, b, o);
+  if (b.doc) drawPropsRow(g, b, true, o.docTouch ? o.scale : 0);
   if (o.progress) drawProgress(g, b, o.progress);
   if (o.marks?.length && !o.editing) drawMarks(g, b, o.marks);
   if (o.handle) {

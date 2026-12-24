@@ -15,6 +15,7 @@ import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { docOf, openOf, wordsHere } from '../dockey';
+import { propsOf } from '../note/props';
 import { canMakeDoc, hasNodes } from '../store/makedoc';
 import { isPage } from '../page';
 import { childPicture } from '../attach/free';
@@ -30,7 +31,7 @@ import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, removeDoorItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem,
 } from '../menuitems';
 
 /**
@@ -61,13 +62,16 @@ function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
 }
 
 /** What a note box, Node or board that shows an .md is for: opening the file, or choosing another for one that is not there. */
-const fileFirst = (t: RawTopic, box: Box | undefined): MenuEntry[] => (fileGone(box) ? [chooseNoteItem(t.id)] : [openNoteItem(t.id)]);
+const fileFirst = (t: RawTopic, box: Box | undefined): MenuEntry[] => (fileGone(box) ? [chooseNoteItem(t.id)] : [openNoteItem(t.id), ...propsOfFile(t)]);
+
+/** The properties of the file, once its words are here. */
+const propsOfFile = (t: RawTopic): MenuEntry[] => (openOf(t) ? [propertiesItem(t.id, propsOf(openOf(t)!.head).length > 0)] : []);
 
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
 /** The same for a card or a row, which may show one too (EM4), with the way back. */
-const fileOfCard = (t: RawTopic | null): MenuEntry[] => (!t || !docOf(t) ? [] : openOf(t) ? [openNoteItem(t.id), fileBackItem(t.id)] : [chooseNoteItem(t.id)]);
+const fileOfCard = (t: RawTopic | null): MenuEntry[] => (!t || !docOf(t) ? [] : openOf(t) ? [openNoteItem(t.id), ...propsOfFile(t), fileBackItem(t.id)] : [chooseNoteItem(t.id)]);
 
 /**
  * What else [t], whose .md has its words, can be shown as: a note box as a board or as Nodes (when the text has something to

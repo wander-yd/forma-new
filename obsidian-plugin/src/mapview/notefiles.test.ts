@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import type { Files } from '../core/files';
 import type { BranchItem } from '../branchpick';
-import { docOf, openOf } from '../dockey';
+import { docOf, openOf, setDoc } from '../dockey';
 import { newForma, readMap, writeMap } from '../forma';
 import { layoutTree, type MeasureNote } from '../layout';
 import { KEEP_KEY } from '../note/keep';
@@ -15,6 +15,7 @@ import { NoteFiles } from '../store/notefile';
 import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
+import type { PropsSource } from '../ui/propsdialog';
 import { type KeepQuestion, NoteFilesFlow } from './notefiles';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -37,7 +38,7 @@ const plain: MeasureNote = (text, width) => ({ w: width ?? 100, h: text.split('\
 const MAP = 'Plans/Life.forma';
 const TEXT = 'Trip to Japan\n- [ ] Book the flight\nsee [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]]';
 
-interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[]; showed: string[]; bottom: number | undefined }
+interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[]; showed: string[]; bottom: number | undefined; props: PropsSource | null; followed: [string, string][] }
 async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promise<World> {
   if (!disk.data.has(MAP)) {
     const doc = readMap(newForma());
@@ -51,7 +52,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
   const stores = new MapStores(disk, (_p, m) => notices.push(m));
   const store = await stores.open(MAP);
   await stores.settled();
-  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[], showed: [] as string[] } as unknown as World;
+  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[], showed: [] as string[], props: null, followed: [] as [string, string][] } as unknown as World;
   const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p, exists: (p) => disk.data.has(p) };
   const host = new ViewHost({ linkRules, render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
   host.attach(store);
@@ -77,6 +78,8 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
     check: () => store.check(),
     forget: (id) => store.saver.forgetDoc?.(id),
     openNote: (p) => w.opened.push(p),
+    showProperties: (source) => { w.props = source; },
+    follow: (target, from) => { w.followed.push([target, from]); },
     ask: async (q) => { w.asked.push(q); return w.answer; },
     pick: (items, onPick) => { w.picks = items; const i = items.find((x) => x.id === w.pickIt); if (i) onPick(i); },
     notice: (m) => notices.push(m),
@@ -634,6 +637,72 @@ void (async () => {
     await q.flow.idle();
     assert.deepEqual(q.picks.map((i) => [i.title, i.path]), [['Alpha', 'a/Alpha.md'], ['Zed', 'b/Zed.md']]);
     assert.deepEqual(detachedOf(q.store.doc.sheets[0].rootTopic).map((t) => docOf(t)?.file).filter(Boolean), ['b/Zed.md']);
+  }
+  // Properties (EM6): a change writes only its property's line, is one undo step, and works on the file as it is now.
+  for (const view of ['note', 'branch'] as const) {
+    const p = await world();
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    if (view === 'branch') {
+      p.host.change(() => { setDoc(p.t(), { view: 'branch' }); return 'n'; });
+      await p.stores.settled();
+      p.store.restartUndo();
+    }
+    const head = '---\n# mine\ntopic: "[[Sleep]]"\nrelated_to:\n  - "[[A]]"   # first\ndone: false\n---\n\n';
+    const words = p.disk.text(MD);
+    p.disk.put(MD, head + words);
+    p.stores.changedOutside(MD);
+    await p.stores.settled();
+    const map = p.disk.data.get(MAP);
+    p.flow.properties('n');
+    const src = p.props!;
+    assert.deepEqual([src.read()!.file, src.read()!.canChange, src.read()!.props.map((x) => x.key)], [MD, true, ['topic', 'related_to', 'done']], view);
+    src.change({ key: 'done', set: 'true' });
+    await p.stores.settled();
+    assert.equal(p.disk.text(MD), head.replace('done: false', 'done: true') + words, view);
+    assert.equal(p.host.canUndo, true);
+    if (view === 'note') assert.equal(docOf(findTopic(readMap(p.disk.data.get(MAP)!).sheets[0].rootTopic, 'n')!)?.file, docOf(findTopic(readMap(map!).sheets[0].rootTopic, 'n')!)?.file);
+    p.host.undo();
+    await p.stores.settled();
+    assert.equal(p.disk.text(MD), head + words, `${view}: Ctrl+Z takes it back in the file`);
+    // Changed in Obsidian with the window open: the change goes onto what the file has now.
+    const theirs = (head + words).replace('topic: "[[Sleep]]"', 'topic: "[[Dreams]]"').replace('done: false', 'done: false\nrating: 5');
+    p.disk.put(MD, theirs);
+    p.stores.changedOutside(MD);
+    await p.stores.settled();
+    src.change({ key: 'related_to', addItem: '[[B]]' });
+    await p.stores.settled();
+    assert.equal(p.disk.text(MD), theirs.replace('# first\n', '# first\n  - "[[B]]"\n'), view);
+    // Nothing to change: no undo step.
+    p.store.restartUndo();
+    src.change({ key: 'done', set: 'false' });
+    assert.equal(p.host.canUndo, false);
+    src.follow('Sleep');
+    assert.deepEqual(p.followed, [['Sleep', MD]]);
+    src.openFile();
+    assert.deepEqual(p.opened, [MD]);
+    // Another map's window, or the file let go: nothing is written.
+    await p.flow.bringBack('n');
+    p.answer = 'keep';
+    await p.flow.bringBack('n');
+    await p.stores.settled();
+    const after = p.disk.text(MD);
+    assert.equal(src.read(), null);
+    src.change({ key: 'done', set: 'true' });
+    await p.stores.settled();
+    assert.equal(p.disk.text(MD), after, view);
+  }
+
+  // A file without properties gets a block; its words stay.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    const words = p.disk.text(MD);
+    p.flow.properties('n');
+    assert.deepEqual(p.props!.read()!.props, []);
+    p.props!.change({ key: 'topic', add: '[[Sleep]]' });
+    await p.stores.settled();
+    assert.equal(p.disk.text(MD), `---\ntopic: "[[Sleep]]"\n---\n${words}`);
   }
   console.log('notefiles.test.ts: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

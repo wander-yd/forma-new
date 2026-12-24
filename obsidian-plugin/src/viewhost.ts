@@ -124,7 +124,7 @@ export type Command =
   | { do: 'sprint-lane'; box: string; ids: string[]; on: boolean }
   | { do: 'note'; key: NoteAction['key']; id: string }
   /** Note box [id] and the .md it shows (mapview/notefiles.ts): make one of its words, bring them back, open it, choose another for one that is gone. */
-  | { do: 'doc'; act: 'make' | 'back' | 'open' | 'choose'; id: string }
+  | { do: 'doc'; act: 'make' | 'back' | 'open' | 'choose' | 'props'; id: string }
   /**
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
