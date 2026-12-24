@@ -16,7 +16,7 @@ import { plainTitle } from '../note/words';
 import { boardScope, holdsDoor, homeBehind } from '../board/doorboard';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
-import { ganttRows, rowColours, rowsDays } from '../gantt/rows';
+import { ganttRows, isLarge, rowColours, rowsDays } from '../gantt/rows';
 import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
 import { type GanttAct, type GanttDrawing, type GanttModel, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize } from '../gantt/draw';
 import { MOUSE_SLOP } from '../drag';
@@ -50,6 +50,8 @@ export interface GanttEffects {
   ownMenu(id: string, x: number, y: number): void;
   /** Is Node [id] drawn as a card of a Sprint box? It is in sight there, whatever its row does. */
   elsewhere(id: string): boolean;
+  /** Opens the right-click menu for [e]. */
+  menu(e: MouseEvent): void;
   /** The menu of the rows [ids]. */
   rowMenu(ids: string[]): MenuEntry[];
   /** A phone tapped row [id] of Gantt [frame]: it is selected and its menu opens under it. */
@@ -68,6 +70,8 @@ interface Session {
    */
   time: { from: number; scale: Scale } | null;
   folded: Map<string, boolean>;
+  /** It opened with only its first level (gantt/rows.ts isLarge); null until it is first laid out. */
+  large: boolean | null;
 }
 
 /** A Gantt as the last layout has it, and its drawing once it was drawn. */
@@ -79,7 +83,8 @@ interface Laid {
   drawing: GanttDrawing | null;
 }
 
-const at = (target: EventTarget | null, sel: string): (SVGElement | HTMLElement) | null => (target instanceof Element ? target.closest<SVGElement>(sel) : null);
+// (Not `instanceof Element`: a pop-out window has its own Element.)
+const at = (target: EventTarget | null, sel: string): (SVGElement | HTMLElement) | null => (target as Partial<Element> | null)?.closest?.<SVGElement>(sel) ?? null;
 const frameOf = (target: EventTarget | null): string | undefined => at(target, '[data-local-gantt]')?.dataset.localGantt;
 
 export class Gantts implements SpaceObject {
@@ -108,6 +113,7 @@ export class Gantts implements SpaceObject {
 
   constructor(private readonly host: ViewHost, private readonly fx: GanttEffects) {
     this.text = new TextWidths(fx.container.ownerDocument);
+    // (Any other press ends it, one on a button over the map too: the Sprint box forgets what was picked in it then as well.)
     fx.container.addEventListener('pointerdown', (e) => { this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null; }, true);
   }
 
@@ -147,9 +153,10 @@ export class Gantts implements SpaceObject {
         // (The file's own Node: for one with two sides the layout asks with a copy that holds only some of its Nodes.)
         const source = this.active.get(t.id), real = source === undefined ? null : findTopic(root, source);
         if (source === undefined || !real) return undefined;
-        const { folded } = this.session(t.id), look = ganttOf(t);
+        const session = this.session(t.id), { folded } = session, look = ganttOf(t);
         const scope = boardScope(this.join, real);
-        const rows = ganttRows(scope, { root: root.id, today, folded, colours: rowColours(root, source) }).map((r) => ({ ...r, late: times.get(r.id)?.late ?? false }));
+        const large = session.large = isLarge(scope, session.large);
+        const rows = ganttRows(scope, { root: root.id, today, folded, large, colours: rowColours(root, source) }).map((r) => ({ ...r, late: times.get(r.id)?.late ?? false }));
         const model: GanttModel = { frame: t.id, name: plainTitle(real.title ?? '').split('\n')[0].trim() || 'Untitled', scale: look.scale, desktop: this.fx.desktop, today, rows };
         const key = JSON.stringify(model), was = this.before.get(t.id);
         const from = this.windowOf(t.id, model);
@@ -163,7 +170,7 @@ export class Gantts implements SpaceObject {
 
   private session(frame: string): Session {
     let s = this.sessions.get(frame);
-    if (!s) this.sessions.set(frame, s = { time: null, folded: new Map() });
+    if (!s) this.sessions.set(frame, s = { time: null, folded: new Map(), large: null });
     return s;
   }
 
@@ -325,9 +332,9 @@ export class Gantts implements SpaceObject {
     if (l) this.showFrom(frame, l.from - dx / DAY_WIDTH[l.model.scale]);
   }
 
-  /** The row that [target] is on: its name, its bar, or beside it. */
+  /** The row that [target] is on: its name, its bar, beside it, or the words that point to a bar out of sight. */
   private rowUnder(target: EventTarget | null, frame: string): string | null {
-    const id = at(target, '[data-gantt-row]')?.dataset.ganttRow ?? at(target, '[data-bar]')?.dataset.bar ?? at(target, '[data-line]')?.dataset.line;
+    const id = at(target, '[data-gantt-row]')?.dataset.ganttRow ?? at(target, '[data-bar]')?.dataset.bar ?? at(target, '[data-line]')?.dataset.line ?? at(target, '[data-off]')?.dataset.off;
     return id !== undefined && this.laid.get(frame)?.model.rows.some((r) => r.id === id) ? id : null;
   }
 
@@ -342,8 +349,8 @@ export class Gantts implements SpaceObject {
     if (e.button !== 0 || !this.ownsPress(e.target) || at(e.target, '[data-act],[data-fold],[data-off]')) return;
     this.host.finishEditing?.(true);
     const id = this.rowUnder(e.target, frame), more = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (id !== null && !at(e.target, '[data-line]')) return this.pick(id, frame, more);
-    // Beside the bars the mouse takes hold of the time; let go where it was, it was a click on the row.
+    if (id !== null && !e.ctrlKey && at(e.target, '[data-gantt-row]')) return this.pick(id, frame, more);
+    // On the bars and beside them the mouse takes hold of the time; let go where it was, it was a click on the row.
     this.fx.container.focus({ preventScroll: true });
     this.stopDrag?.();
     const win = this.fx.container.ownerDocument.defaultView!, k = this.fx.scale();
@@ -358,13 +365,22 @@ export class Gantts implements SpaceObject {
       win.removeEventListener('pointermove', move);
       win.removeEventListener('pointerup', up);
       win.removeEventListener('pointercancel', stop);
+      win.removeEventListener('contextmenu', menu, true);
       this.stopDrag = null;
     };
     const up = (): void => {
       stop();
       if (!moving && id !== null) this.pick(id, frame, more);
     };
+    // Mac: Ctrl+click is a right-click, and the system asks for the menu on the press. It is then no click and no drag.
+    const menu = (m: MouseEvent): void => {
+      stop();
+      m.preventDefault();
+      m.stopPropagation();
+      this.fx.menu(m);
+    };
     this.stopDrag = stop;
+    if (e.ctrlKey) win.addEventListener('contextmenu', menu, true);
     win.addEventListener('pointermove', move);
     win.addEventListener('pointerup', up);
     win.addEventListener('pointercancel', stop);

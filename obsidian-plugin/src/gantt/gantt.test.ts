@@ -7,9 +7,10 @@ import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/display';
 import { changeLevel } from '../board/level';
 import { takesTags } from '../viewmenu';
+import { belowPage } from '../placement';
 import { BRANCH_COLOURS, DIRECT_COLOUR } from '../core/colours';
 import { canShowGantt, canTurnIntoGantt, openGantt, openGantts } from './open';
-import { MANY_ROWS, type RowInput, ganttRows, rowColours, rowsDays } from './rows';
+import { MANY_ROWS, type RowInput, ganttRows, isLarge, rowColours, rowsDays } from './rows';
 import { DAY_WIDTH, aroundToday, columns, dayAt, dayNo, openAt, place, rescaled, showing, stepFrom, todayX } from './axis';
 
 const T = (id: string, kids: RawTopic[] = [], more: Record<string, unknown> = {}): RawTopic => ({ id, title: id, ...more, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -49,6 +50,15 @@ const TODAY = '2027-08-12';
   assert.equal(takesTags(all, g), false);
   openBoard(over);
   assert.equal(takesTags(all, g), true);
+}
+
+// ------------------------------------------------------------------ a page that is not open
+
+{
+  // What is put under everything on it goes under a Gantt's last row: a chain is one line as branches, a row each as a Gantt.
+  const chain = (n: number): RawTopic => T(`c${n}`, n > 0 ? [chain(n - 1)] : []);
+  const page = (gantt: boolean): RawTopic => ({ ...T('root'), children: { attached: [], detached: [{ ...chain(8), position: { x: 400, y: 400 }, ...(gantt ? { [GANTT_KEY]: { open: true } } : {}) }] } }) as unknown as RawTopic;
+  assert.ok(belowPage(page(true)).y > belowPage(page(false)).y + 9 * 30 / 2);
 }
 
 // ------------------------------------------------------------------ a Node is a board or a Gantt, never both
@@ -117,6 +127,8 @@ const input = (over: Partial<RowInput> = {}): RowInput => ({ root: 'root', today
   assert.deepEqual(rows[0].bar!.days, { start: '2027-08-09', end: '2027-08-09' });
   assert.equal(rows[0].bar!.kind, 'span');
   // Done: a task's status, a parent's roll-up.
+  // A Sprint box or a Daywheel box (of a file behind a door) is no task.
+  assert.equal(ganttRows(T('p', [T('x'), T('s', [], { formaSprintBox: { sprint: 'q' } }), T('d', [], { formaDaywheel: {} })]), input()).length, 2);
   const done = ganttRows(T('p', [T('x', [], { formaTask: { status: 'done' } })]), input());
   assert.deepEqual(done.map((r) => r.done), [true, true]);
   assert.equal(ganttRows(T('p', [T('x', [], { title: '**Bold**\nsecond line' }), T('y', [], { title: '' })]), input()).map((r) => r.name).join(), 'p,Bold,Untitled');
@@ -124,8 +136,12 @@ const input = (over: Partial<RowInput> = {}): RowInput => ({ root: 'root', today
 {
   const many = T('m', Array.from({ length: 60 }, (_, i) => T(`k${i}`, [T(`k${i}a`), T(`k${i}b`)])));
   assert.ok(60 * 3 > MANY_ROWS);
-  assert.equal(ganttRows(many, input()).length, 61, 'a big branch opens at its first level');
-  assert.equal(ganttRows(many, input({ folded: new Map([['k3', false]]) })).length, 63);
+  assert.equal(isLarge(many, null), true);
+  assert.equal(ganttRows(many, input({ large: true })).length, 61, 'a big branch opens at its first level');
+  assert.equal(ganttRows(many, input({ large: true, folded: new Map([['k3', false]]) })).length, 63);
+  assert.equal(isLarge(many, false), false, 'one that is open does not close when it grows past the limit');
+  assert.equal(isLarge(T('m', [T('x')]), true), true, 'nor opens by itself');
+  assert.equal(isLarge(T('m', [many, structuredClone(many)]), false), true, 'a whole file that came in: its first level');
 }
 {
   const root = T('root', [T('a', [T('a1', [T('a2')])]), T('b')]);

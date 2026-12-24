@@ -161,6 +161,34 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.up('Control');
     await settle();
     same(await m(() => map.selected()), ['Ethics form', 'Viva'], 'Ctrl+click adds a row, never the whole branch');
+    // On a Mac Ctrl+click is a right-click: the system asks for the menu on the press. The row's menu opens, for it alone.
+    await m(() => map.selectIds(['ethics']));
+    await page.keyboard.down('Control');
+    await page.mouse.move(first.x, first.y);
+    await page.mouse.down();
+    await page.evaluate(([x, y]) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, clientX: x, clientY: y })), [first.x, first.y]);
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    same([await m(() => map.selected()), words(await m(() => map.menu())).includes('When')], [['Viva'], true], 'Ctrl+click on a Mac: the menu of that row');
+    await m(() => map.pick(['When', 'No time'])).catch(() => {});
+    await m(() => map.undo());
+    await settle();
+
+    // What points to a bar out of sight is its row too.
+    await gantt.getByRole('button', { name: 'Today' }).click();
+    const off = await middle(gantt.locator('[data-off="viva"]'));
+    await page.mouse.click(off.x, off.y, { button: 'right' });
+    same([await m(() => map.selected()), words(await m(() => map.menu())).includes('When')], [['Viva'], true], 'a right-click on the words that point to a bar: its row');
+    await page.keyboard.press('Escape');
+
+    // A drag that starts on a bar moves the time.
+    const held = await bar('talk');
+    await page.mouse.move(held.mid.x, held.mid.y);
+    await page.mouse.down();
+    await page.mouse.move(held.mid.x + 40, held.mid.y, { steps: 4 });
+    await page.mouse.up();
+    ok((await bar('talk')).x - held.x > 30, 'a drag on a bar moves the time');
+    await gantt.getByRole('button', { name: 'Today' }).click();
     q = (await bar('talk')).mid;
     await page.mouse.click(q.x, q.y);
     await settle();

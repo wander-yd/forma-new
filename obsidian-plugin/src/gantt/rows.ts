@@ -9,6 +9,7 @@ import { isReference, rolledStatus } from '../board/model';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { hasFileKey } from '../filekey';
+import { isViewBox } from '../viewbox';
 import { plainTitle } from '../note/words';
 
 export interface Bar {
@@ -41,6 +42,8 @@ export interface RowInput {
   today: string;
   /** What was folded or unfolded by hand in this Gantt; else a branch is folded as it is on the map. */
   folded: ReadonlyMap<string, boolean>;
+  /** Only the first level is open, but for what [folded] says (isLarge). */
+  large?: boolean;
   colours: RowColours;
 }
 
@@ -52,10 +55,17 @@ const nameOf = (t: RawTopic): string => {
   return picture ? baseName(picture.target) : plainTitle(t.title ?? '').split('\n')[0].trim() || 'Untitled';
 };
 
-/** The Nodes under [t] that have a row. */
-const listed = (t: RawTopic): RawTopic[] => attached(t).filter((c) => !isReference(c) && !hasFileKey(c));
+/** The Nodes under [t] that have a row (what floats in a file behind a door is under the door: its boxes are no tasks). */
+const listed = (t: RawTopic): RawTopic[] => attached(t).filter((c) => !isReference(c) && !hasFileKey(c) && !isViewBox(c));
 
 const count = (t: RawTopic): number => listed(t).reduce((n, c) => n + 1 + count(c), 0);
+
+/**
+ * Does the Gantt that shows [scope] open with only its first level? [was] is what was said the last time it was laid out
+ * (null: never): one that is open stays as it is when a Node more is added, unless it becomes twice that long (a file behind
+ * a door that was read in).
+ */
+export const isLarge = (scope: RawTopic, was: boolean | null): boolean => was === true || count(scope) > (was === null ? MANY_ROWS : 2 * MANY_ROWS);
 
 /** The time of Node [t] that counts in a Gantt (as whenmarks.ts takesWhen says it): not of the central Node, Reference material or a picture. */
 const timeIn = (root: string) => (t: RawTopic): When | null =>
@@ -63,11 +73,11 @@ const timeIn = (root: string) => (t: RawTopic): When | null =>
 
 /** The rows of the Gantt that shows [scope]. */
 export function ganttRows(scope: RawTopic, input: RowInput): Row[] {
-  const time = timeIn(input.root), many = count(scope) > MANY_ROWS;
+  const time = timeIn(input.root), large = input.large ?? false;
   const out: Row[] = [];
   const add = (t: RawTopic, depth: number, colour: string): void => {
     const under = listed(t);
-    const folded = under.length > 0 && (input.folded.get(t.id) ?? (depth > 0 && (many || t.branch === 'folded')));
+    const folded = under.length > 0 && (input.folded.get(t.id) ?? (depth > 0 && (large || t.branch === 'folded')));
     out.push({ id: t.id, depth, name: nameOf(t), parent: under.length > 0, folded, done: t.id !== input.root && rolledStatus(t) === 'done', bar: barOf(t, time, input.today), colour });
     if (!folded) for (const c of under) add(c, depth + 1, (depth === 0 ? input.colours.each?.get(c.id) : null) ?? colour);
   };

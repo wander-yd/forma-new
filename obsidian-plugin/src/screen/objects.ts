@@ -83,6 +83,7 @@ export class ScreenObjects {
     pin: (id, x, y) => this.pinCorner(id, x, y),
     ownMenu: (id, x, y) => this.panelMenu(id, x, y),
     elsewhere: id => this.sprintBoxes.drawsInside(id),
+    menu: e => this.s.menus.onMap(e),
     rowMenu: ids => ganttRowMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), ids.length === 1 ? this.s.backlinks.menuItem(ids[0]) : null),
     openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
     doors: () => this.s.doorJoin,
