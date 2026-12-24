@@ -33,6 +33,8 @@ import { settleSpans } from './spans';
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
   | { do: 'toggle-kanban'; id: string }
+  /** Turn into Gantt, and back (mapview/gantts.ts). */
+  | { do: 'toggle-gantt'; id: string }
   | { do: 'board-open'; id: string }
   /** Another look at the branch of Node [id], in a box beside it (docs/design/add-view.md). */
   | { do: 'add-view'; id: string; as: ViewLook }

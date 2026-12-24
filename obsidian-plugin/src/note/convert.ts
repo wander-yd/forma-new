@@ -13,6 +13,7 @@ import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept, wholeTitles } fro
 import { readBoxes } from './checkbox';
 import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
+import { setGantt } from '../ganttkey';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
 import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
@@ -259,6 +260,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   // A board folded into a note box is no board any more: Turn into Kanban opens it again with its choices. A branch
   // that is no note box stays a board, so Turn into mind map gives the board back as before.
   if (noteBox && displayOf(keep).open) closeBoard(keep);
+  setGantt(keep, { open: false }); // nor a Gantt, a note box or not: there is nothing left to list (its scale stays)
   dropDanglingLines(sheet);
   return [keep.id];
 }

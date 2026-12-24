@@ -98,7 +98,7 @@ export class ScreenMenus {
   }
 
   /**
-   * A phone tapped the text of card [id] in the list of board [frame]: the card is selected, and its menu (status, priority, move, copy,
+   * A phone tapped the text of card [id] in the list of board [frame], or a row of Gantt [frame]: the card is selected, and its menu (status, priority, move, copy,
    * delete) opens under it. No Edit and no Sprint items: planning and typing in a card are for a desktop. [view]: the board is a
    * box beside the map (Open in map then).
    */
@@ -116,7 +116,7 @@ export class ScreenMenus {
     this.s.host.selected = id;
     this.s.render();
     // The redraw may have moved the list (the outline, a group that opened): the menu goes under the card where it is now.
-    const row = this.s.contentEl.querySelector<HTMLElement>(`[data-local-board="${CSS.escape(frame)}"] [data-task="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+    const row = this.s.contentEl.querySelector(`[data-local-board="${CSS.escape(frame)}"] [data-task="${CSS.escape(id)}"], [data-local-gantt="${CSS.escape(frame)}"] [data-gantt-row="${CSS.escape(id)}"]`)?.getBoundingClientRect();
     if (row) this.show(cardMenu(doc.sheets[0].rootTopic, this.s.host.selectedIds, null, false, this.s.backlinks.menuItem(id), view ? frame : undefined), { x: row.left + 12, y: row.bottom });
   }
 

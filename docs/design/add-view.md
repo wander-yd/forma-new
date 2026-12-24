@@ -86,12 +86,12 @@
 - 以后跨文件：多一个可选的 `file`。现在读到有 `file` 的就写 “This view is in another Forma space”，不猜。
 - 框的 `title` 就是分支的名字，分支改名时跟着改（`settleViews`，在同一步 undo 里）：旧版本看得懂，分支被删掉以后框也说得出是谁。框头的 “· Kanban view” 是画的，不存。
 - 一个共用的判断 `isViewBox(t)`（Sprint 框、Daywheel 框、view 框都算），放在只计算的模块里。**V1 已做好**：`obsidian-plugin/src/viewbox.ts`，新的一种框在它的 `KINDS` 里加一项，任务计算就会跳过它；还要在 `floatKind`（`floating.ts`）里给它名字。屏幕上“这个 id 现在画成框了吗”问画出来的对象（`SpaceObjects.staysOut`），新的框要实现 `staysOut`。
-- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
+- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写（G1 已做好：`obsidian-plugin/src/gantt/open.ts` 的 `openGantts`，V4 在那里多给一对）。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
 - **V3 已做好**：
   - 字段、放在哪里、看不到时写哪句话、改名：`src/board/branchview.ts`（只计算）；字段名和“是不是 view 框”：`src/viewkey.ts`。
   - 画框头：`src/board/boardname.ts`；没有东西看的框（“Thesis was deleted”、No tasks here、别的文件、不认识的样子）和菜单里的 Add view：`src/board/viewboxes.ts`。
   - 选中一个 Node，点的那一份是选中，别处画浅色的边（`pressedIn`；导图问画出来的对象 `pickedInside`）。
-- V4、V5 从这里接着做：新的样子加进 `branchview.ts` 的 `ViewLook` 和 `LOOK_WORDS`，`menuitems.ts` 的 `addViewItem` 就多一行；不认识的 `as` 现在写 “Update Forma to see this view”，框和字段都留着。
+- V4、V5 从这里接着做：新的样子加进 `branchview.ts` 的 `ViewLook` 和 `LOOK_WORDS`（Gantt 还要在 `openGantts` 里多给一对 source 和 frame），`menuitems.ts` 的 `addViewItem` 就多一行；不认识的 `as` 现在写 “Update Forma to see this view”，框和字段都留着。
 - 和原来写的不一样的地方，都选了保守的做法，在 [decisions.md](../decisions.md)（2026-12-24，V3）。
 - Add view、改 Display、删框，都是一步 undo。
 

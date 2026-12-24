@@ -51,6 +51,9 @@ export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', '
 
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });
+export const ganttItem = (id: string): MenuItem => item('Turn into Gantt', 'gantt-chart', { do: 'toggle-gantt', id });
+/** The same words as for a board, for a Node shown as a Gantt. */
+export const ganttToMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-gantt', id });
 
 /** Another look at the branch of Node [id], beside it (docs/design/add-view.md); each look is one item of the list. */
 export const ADD_VIEW_HEAD = { title: 'Add view', icon: 'panel-right-open' };

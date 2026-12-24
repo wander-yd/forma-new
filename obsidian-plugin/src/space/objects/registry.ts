@@ -124,6 +124,15 @@ export class SpaceObjects {
     return null;
   }
 
+  /** What a finger moving sideways from [target] moves in an object, asked at the press: the first answer, or null (the map pans). */
+  swipeAt(target: EventTarget | null): ((dx: number) => void) | null {
+    for (const k of this.kinds) {
+      const move = k.swipeAt?.(target);
+      if (move) return move;
+    }
+    return null;
+  }
+
   /** Is Node [id] an object that moves on its own (never into a branch, and lifted only with its own kind)? */
   alone(id: string): boolean {
     return this.kinds.some((k) => k.alone?.(id) ?? false);
@@ -183,6 +192,11 @@ export class SpaceObjects {
   /** Explicit navigation to [id]: every kind opens what hides it. True when any did. */
   reveal(root: RawTopic, id: string): boolean {
     return this.kinds.map((k) => k.reveal?.(root, id) ?? false).some(Boolean);
+  }
+
+  /** Is object [t] closed for now by that? */
+  closedNow(t: RawTopic): boolean {
+    return this.kinds.some((k) => k.closedNow?.(t) ?? false);
   }
 
   /** Opens the editor over [id] if a kind draws it inside. */

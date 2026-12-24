@@ -2375,6 +2375,29 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
   });
 
+  await scenario('a card in a box beside a branch that is a Gantt: typing goes where it was pressed', async ({ m, page, board, topic }) => {
+    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.select([]); }, [[project, viewOf('project')]]);
+    await m(() => map.send({ do: 'toggle-gantt', id: 'project' }));
+    await page.waitForTimeout(100);
+    const card = board('boxv').locator('[data-task="read"] .fk-text').first(), row = page.locator('[data-local-gantt="project"] [data-gantt-row="read"]');
+    same([await card.count(), await row.count()], [1, 1], 'the Node is a card and a row');
+    const typing = () => m(() => map.noteEditorOpen());
+    await card.click();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' now');
+    await page.keyboard.press('Escape');
+    same((await topic('read')).title, 'Read papers now', 'pressed in the box: Enter types in the card');
+    await m(() => map.look(1400, 700, 0.6)); await page.waitForTimeout(100);
+    const b = await row.boundingBox();
+    await page.mouse.click(b.x + 40, b.y + b.height / 2);
+    same(await m(() => map.selectedIds()), ['read'], 'the row picked');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    same(await typing(), false, 'pressed in the Gantt: Enter opens nothing, in the box neither');
+  });
+
   await part('phone: Add view shows the branch\'s list, and a tick there is on the map', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2500);

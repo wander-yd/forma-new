@@ -7,6 +7,7 @@ import type { Box } from './layout';
 import { RawSheet, RawTopic, attached, detachedOf } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
+import { ganttOf } from './ganttkey';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -88,6 +89,8 @@ function guessHeight(t: RawTopic): number {
   if (kind === 'note') return 200;
   if (kind === 'board' || kind === 'sprint' || kind === 'view' || kind === 'daywheel') return 480;
   if (kind === 'picture') return 320;
+  // (A Gantt: a row for every Node, at a phone's row height, which is the taller one.)
+  if (ganttOf(t).open) { const all = (n: RawTopic): number => attached(n).reduce((s, c) => s + all(c), 1); return 160 + all(t) * 44; }
   const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
   return Math.max(60, rows(t) * 44);
 }

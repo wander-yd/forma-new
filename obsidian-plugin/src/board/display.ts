@@ -4,7 +4,9 @@
 // Forma that does not know the field keeps it when it saves (xmind.ts keeps unknown fields). Not formaBoard:
 // that name is the whole-file Board's sheet settings.
 
+import { canBeBoard } from './model';
 import type { RawTopic } from '../xmind';
+import { ganttOf, setGantt } from '../ganttkey';
 
 export const KANBAN_KEY = 'formaKanban';
 
@@ -153,21 +155,31 @@ export function splitDone<T>(d: Display, parentId: string, children: T[], isDone
 }
 
 /**
- * Opens [t] as a board. A Node that has no board settings yet is a new board: its Lanes start as All and its lane
- * style as Top bar. A saved board keeps its style (no style field reads as Left column, as before).
+ * Opens [t] as a board; a Gantt there closes (gantt/open.ts). A Node that has no board settings yet is a new board: its
+ * Lanes start as All and its lane style as Top bar. A saved board keeps its style (no style field reads as Left column, as
+ * before).
  */
 export function openBoard(t: RawTopic): boolean {
-  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' });
+  const closed = setGantt(t, { open: false });
+  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' }) || closed;
 }
 
 /**
  * Closes the board on [t]. Auto is the unwritten default, so the choice is kept as an explicit `grouping: 'auto'`:
- * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All.
+ * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All. A Gantt that
+ * two devices left open under it closes too: the Node is branches again.
  */
 export function closeBoard(t: RawTopic): boolean {
-  const changed = setDisplay(t, { open: false });
+  const gantt = setGantt(t, { open: false });
+  const changed = setDisplay(t, { open: false }) || gantt;
   if (displayOf(t).grouping !== 'auto') return changed;
   const field = t[KANBAN_KEY];
   t[KANBAN_KEY] = { ...(field !== null && typeof field === 'object' && !Array.isArray(field) ? field : {}), grouping: 'auto' };
   return true;
 }
+
+/**
+ * Is Node [t] of the map [root] shown in place as something that holds its whole branch (a board or a Gantt)? As the file
+ * says; while it is Reference material it is drawn as branches, whatever the file keeps.
+ */
+export const isInPlaceView = (root: RawTopic, t: RawTopic): boolean => (displayOf(t).open || ganttOf(t).open) && canBeBoard(root, t);
