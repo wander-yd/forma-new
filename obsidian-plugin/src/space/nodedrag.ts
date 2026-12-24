@@ -279,9 +279,12 @@ export class NodeDrag {
     if (d?.whole) {
       const { ids, selected, by } = d.whole, root = host.doc?.sheets[0].rootTopic;
       if (drop && root && (by.x !== 0 || by.y !== 0)) {
-        // (A held corner goes first: the draw in the edit must show them where they are put. They move from where they are drawn now.)
-        for (const x of ids) this.view.unpin(x);
-        host.change(() => { this.view.freeFrames!.move(root, ids, by); return ''; }, false, true);
+        host.change(() => {
+          this.view.freeFrames!.move(root, ids, by);
+          // (They moved from where they were seen: a held corner is in that, and the draw that ends the edit must not add it again.)
+          for (const x of ids) this.view.unpin(x);
+          return '';
+        }, false, true);
       }
       if (host.doc && allExist(host.doc.sheets[0].rootTopic, selected)) { host.selectedIds = selected; this.view.render(); }
       return;

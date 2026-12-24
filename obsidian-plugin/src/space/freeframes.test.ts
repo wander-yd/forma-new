@@ -55,6 +55,7 @@ function make(mobile = false) {
     host.selectedIds = free.behind(host.selectedIds); // (as the map's draw does)
     if (mobile && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true; // (as the map's draw does)
     bounds.chosen();
+    free.drawn();
   };
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
@@ -131,7 +132,7 @@ function make(mobile = false) {
     /** Board [id] shifted on screen by [dy], as when it got another height and kept its corner. */
     pin(id: string, dy: number): void { const b = boxes.find((x) => x.id === id)!; pins.hold(boxes, id, b.x, b.y + dy); draw(); },
     /** The file opened again: nothing is shifted. */
-    reopen(): void { pins.clear(); draw(); },
+    reopen(...left: string[]): void { pins.clear(); free.reset(); hidden = left; draw(); },
   };
 }
 
@@ -518,6 +519,40 @@ function make(mobile = false) {
   assert.ok(v.saved(f).h > a.h && v.free.area(f)!.h === v.saved(f).h);
   v.host.undo();
   assert.equal(v.text(), was);
+}
+
+// So it is when a view that draws no map (the Daywheel tab) is asked first.
+{
+  const v = make(), f = v.make('t'), h = v.saved(f).h, store = v.store();
+  store.detach(v.host);
+  store.attach({ typing: false, settle: () => {}, changed: () => {} });
+  store.attach(v.host);
+  store.edit((doc) => { (findTopic(doc.sheets[0].rootTopic, 't')!.children!.attached as RawTopic[]).push(...['t3', 't4', 't5', 't6'].map((id) => node(id))); return true; });
+  assert.ok(v.saved(f).h > h);
+}
+
+// Opened as it was left, looking at one tree with its frame out of sight: the frame grows with what is added to the tree.
+{
+  const v = make(), f = v.make('t'), h = v.saved(f).h;
+  v.reopen(f, 'n1');
+  v.host.change(() => { (findTopic(v.root(), 't')!.children!.attached as RawTopic[]).push(...Array.from({ length: 12 }, (_, i) => node(`more${i}`))); return 't'; });
+  assert.ok(v.saved(f).h > h);
+  v.hide();
+  assert.ok(v.inside(f).split(' ').includes('t'));
+}
+
+// A shifted board carried in its frame, while another view hands in what is typed there: it lands as far as the frame does.
+{
+  const v = make();
+  v.host.change(() => { detachedOf(v.root()).push(board('kb', 1000, 300, 'c1')); return 'kb'; });
+  const f = v.make('kb'), a = v.saved(f);
+  v.pin('kb', 6);
+  const y = v.box('kb').y, x = v.box('kb').x;
+  let typed = false;
+  v.store().attach({ typing: true, changed: () => {}, settle: () => { if (!typed) { typed = true; v.draw(); } } });
+  v.host.selected = null;
+  v.slide(v.on(f).line, { x: v.on(f).line.x + 40, y: v.on(f).line.y + 60 });
+  assert.deepEqual([typed, v.box('kb').x - x, v.box('kb').y - y, v.saved(f).y - a.y], [true, 40, 60, 60]);
 }
 
 // Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.

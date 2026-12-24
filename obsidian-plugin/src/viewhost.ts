@@ -279,8 +279,8 @@ export class ViewHost implements StoreView {
   settle(): void { this.finishEditing?.(true); }
 
   /** StoreView: the document changed in another view (or quick capture): a Node deleted there is no longer selected here. */
-  changed(before?: Sheets): void {
-    if (!this.doc) return;
+  changed(before?: Sheets): boolean {
+    if (!this.doc) return false;
     const root = this.doc.sheets[0].rootTopic;
     const index = this.selectedIds.length > MANY_IDS ? indexTopics(root) : undefined;
     const kept = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(root, id)));
@@ -290,6 +290,7 @@ export class ViewHost implements StoreView {
     this.bus.emit('change');
     this.effects.render();
     if (before) this.settleDrawn(before);
+    return !!before;
   }
 
   insertInEditor(id: string, text: string): boolean {

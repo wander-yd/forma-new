@@ -93,6 +93,16 @@ export class FreeFrames {
     }).sort((a, b) => b.size - a.size).map((x) => x.frame);
   }
 
+  /**
+   * After a draw: what is in the frames is known once with everything in sight, also when the map was opened as it was left,
+   * looking at one branch (settleHidden asks what was in them before the edit).
+   */
+  drawn(): void {
+    const root = this.root;
+    if (this.last !== null || !root) return;
+    this.last = this.any(root) ? layFrames(framesAt(root), thingsIn(this.view.everything(root)), null) : NONE;
+  }
+
   private relay(frames: readonly { id: string; at: Area }[]): void {
     // (Back from a look that hid every frame: what is known is from before it.)
     this.now = layFrames(frames, this.things, this.now === NONE ? this.last : this.now);

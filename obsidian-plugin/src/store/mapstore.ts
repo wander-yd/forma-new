@@ -19,9 +19,10 @@ export interface StoreView {
   settle(): void;
   /**
    * The document changed outside this view (another view's edit or undo, quick capture, a newer file): draw it again.
-   * [before]: the map before an edit made in no view: this one also writes what the drawing shows the edit made grow (a free frame).
+   * [before]: the map before an edit made in no view: this one also writes what the drawing shows the edit made grow (a free frame),
+   * and says that it did (a view that draws no map cannot).
    */
-  changed(before?: Sheets): void;
+  changed(before?: Sheets): boolean | void;
   /** Text is being typed in this view (a newer file waits until it is handed in, FS11). */
   readonly typing: boolean;
 }
@@ -150,8 +151,9 @@ export class MapStore {
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
   changed(from: StoreView | null, before?: Sheets): void {
     this.revision++;
-    // (The first view is enough to write what grew: the others draw it.)
-    [...this.views].filter((v) => v !== from).forEach((v, i) => v.changed(i === 0 ? before : undefined));
+    // (One view is enough to write what grew: the others draw it.)
+    let grown = before;
+    for (const v of [...this.views]) if (v !== from && v.changed(grown) === true) grown = undefined;
     // The map as it is now (after the edit's settling): one more walk, and no text of it before the frame (I7c).
     this.saver.save(this.doc, this.live.keep(this.snapshot()));
   }

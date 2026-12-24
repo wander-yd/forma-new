@@ -967,6 +967,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.where.check();
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
+    this.freeFrames.drawn();
     this.where.drawn(); // back at all branches the view went where they were seen: that was used by this draw
     this.outline.changed();
     this.links.drawn();
