@@ -11,8 +11,8 @@
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
-import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
-import { comparable, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutRounds } from '../spans';
+import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { comparable, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -128,8 +128,10 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  const fields = (f: Flat): unknown => withoutRounds(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields);
-  return canon(fields(b)) !== canon(fields(s)) || placeOf(b) !== placeOf(s);
+  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields, s.kids.attached ?? []));
+  // (The Node of a summary with nothing left to sum up stands among the children: spans.ts did that, no person.)
+  const stood = b.list === 'summary' && s.list === 'attached' && b.parent === s.parent;
+  return canon(fields(b)) !== canon(fields(s)) || (placeOf(b) !== placeOf(s) && !stood);
 }
 
 /** Every Node under [id] in [tree], [id] included. */
@@ -484,14 +486,20 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
   // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
   r.doc.sheets = r.doc.sheets.map((s) => {
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
-    settleSpans(s.rootTopic);
+    const went = settleSpans(s.rootTopic);
     const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
     if (m && t) {
-      joinTwins(s.rootTopic, b, m, t, (holder, kind, was, mineNow, theirsNow) => pick(was, mineNow, theirsNow, later, () => {
-        if (!r.clashes.some((c) => c.id === holder.id)) r.clashes.push({ id: holder.id, title: String(holder.title ?? ''), what: kind });
-        const lost = later === 'mine' ? 'theirs' : 'mine';
+      const clash = (on: RawTopic, what: string, lost: Side): void => {
+        if (!r.clashes.some((c) => c.id === on.id)) r.clashes.push({ id: on.id, title: String(on.title ?? ''), what });
         if (!r.keep.includes(lost)) r.keep.push(lost);
-      }));
+      };
+      joinTwins(s.rootTopic, b, m, t, (holder, kind, was, mineNow, theirsNow) => pick(was, mineNow, theirsNow, later, () => clash(holder, kind, later === 'mine' ? 'theirs' : 'mine')));
+      // A frame that went because one side took all of its Nodes away: what the other side changed about it is in a copy.
+      const said = (root: RawTopic | undefined, { t: on, entry }: (typeof went)[number]): string | null => {
+        const holder = root && findTopic(root, on.id), e = Array.isArray(holder?.boundaries) ? (holder.boundaries as Record<string, unknown>[]).find((x) => x?.id === entry.id) : undefined;
+        return e ? canon(withoutRounds({ boundaries: [e] })) : null;
+      };
+      for (const w of went) for (const [side, root] of [['mine', m], ['theirs', t]] as const) { const now = said(root, w); if (now !== null && now !== said(b, w)) clash(w.t, 'boundaries', side); }
     }
     for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
       const i = now.sheets.findIndex((x) => x.id === s.id);

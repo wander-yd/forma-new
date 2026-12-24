@@ -6,7 +6,7 @@ import { ViewHost } from './viewhost';
 import { addChild, addSibling, deleteTopics, floatTopics, moveTopics } from './edit';
 import { mergeMaps } from './store/merge';
 import { topLevel } from './selection';
-import { IDS_KEY, copySpans, dropChildSpans, joinSpans, keepSpans, mergeSpans, settleSpans, spansOf, spansToKeep } from './spans';
+import { IDS_KEY, copySpans, dropSpans, joinSpans, keepSpans, mergeSpans, settleSpans, spansOf, spansToKeep } from './spans';
 
 type Json = Record<string, unknown>;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -54,10 +54,10 @@ assert.deepEqual(spansOf({ id: 'p', boundaries: 'damaged' }), []);
 // Entries that are no frames stay as they are; a list left empty goes.
 {
   const t = parent('ab', { id: '1', range: '(0,0)' }, { id: '2', range: 'master' });
-  dropChildSpans(t);
+  dropSpans(t);
   assert.deepEqual(t.boundaries, [{ id: '2', range: 'master' }]);
   const u = parent('ab', { id: '1', range: '(0,0)' });
-  dropChildSpans(u);
+  dropSpans(u);
   assert.ok(!('boundaries' in u));
 }
 // What a note keeps names the Nodes; only what is over the children when the frame round the Node itself stays.

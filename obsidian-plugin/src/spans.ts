@@ -9,7 +9,7 @@
 // Not every place that moves Nodes knows about this. After each edit settleSpans() compares the map with the one from
 // before it (ViewHost.change, MapStore.edit) and puts every span right. Only where the two maps cannot tell what was
 // meant (Enter on the last Node of a frame, or on the one after it?) does the edit itself say so: keepSpans() before it
-// changes a parent's children, joinSpans() or movedInSpans() after. Nothing is drawn here. A pure calculation.
+// changes a parent's children, joinSpans() after; movingSpans() round a drag. Nothing is drawn here. A pure calculation.
 
 import { type RawTopic, attached } from './xmind';
 import { align } from './core/align';
@@ -182,8 +182,22 @@ function movedStretch(kids: readonly string[], ids: readonly string[], moved: Re
   return [from, to];
 }
 
-/** The Nodes [moved] were just dragged from, to or along the children of [t] (keepSpans came before it). */
-export function movedInSpans(t: RawTopic, moved: ReadonlySet<string>): void {
+/**
+ * Before Nodes are dragged from, to or along the children of [t]: keepSpans, and what to call once they were ([moved]:
+ * which ones). Dropped where they were: [t] is as it was, without the ids too, so nothing counts as an edit.
+ */
+export function movingSpans(t: RawTopic): (moved: ReadonlySet<string>) => void {
+  if (!hasSpans(t)) return () => {};
+  const kids = kidIds(t), had = KINDS.map((k) => t[k]);
+  keepSpans(t);
+  return (moved) => {
+    const now = kidIds(t);
+    if (now.length === kids.length && now.every((id, i) => id === kids[i])) KINDS.forEach((k, i) => { if (had[i] !== undefined) t[k] = had[i]; });
+    else movedInSpans(t, moved);
+  };
+}
+
+function movedInSpans(t: RawTopic, moved: ReadonlySet<string>): void {
   if (!hasSpans(t)) return;
   const kids = kidIds(t);
   each(t, (e) => {
@@ -207,13 +221,13 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.lengt
  * there is none to compare with: Nodes just read from a text, two maps just merged). The Nodes a span was round are
  * still what it is round: one that went elsewhere is out of it, one put between them is in it. When all of them went
  * under another Node side by side, the span goes with them. When none is left, a frame goes; the words of a summary
- * become a plain Node where it was. A span the edit said more about (joinSpans, movedInSpans, a merge) is as it says.
- * [only]: just the spans on these Nodes.
+ * become a plain Node where it was. A span the edit said more about (joinSpans, movingSpans, a merge) is as it says.
+ * [only]: just the spans on these Nodes. Returns the frames that went, with the Node each was on.
  */
-export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly RawTopic[]): void {
+export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly RawTopic[]): { t: RawTopic; entry: Json }[] {
   const holders: RawTopic[] = only?.filter(hasSpans) ?? [];
   if (!only) walk(root, (t) => { if (hasSpans(t)) holders.push(t); });
-  if (holders.length === 0) return;
+  if (holders.length === 0) return [];
   const was = new Map<string, Was>();
   if (before) {
     walk(before, (t) => {
@@ -261,7 +275,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       return out;
     });
   }
-  if (lost.length > 0) rehome(root, lost, round);
+  return lost.length > 0 ? rehome(root, lost, round) : [];
 }
 
 /** Which children were moved among each other: those of both lists that are out of the order most of them kept. */
@@ -274,7 +288,9 @@ function movedAmong(was: readonly string[], now: readonly string[]): Set<string>
   return moved;
 }
 
-function rehome(root: RawTopic, lost: readonly Lost[], round: Map<Json, string[]>): void {
+/** Finds a place for each of [lost]; returns the frames that have none any more. */
+function rehome(root: RawTopic, lost: readonly Lost[], round: Map<Json, string[]>): { t: RawTopic; entry: Json }[] {
+  const went: { t: RawTopic; entry: Json }[] = [];
   const places = new Map<string, { t: RawTopic; parent: RawTopic; list: string }>();
   walk(root, (t, parent, list) => { if (parent && !places.has(t.id)) places.set(t.id, { t, parent, list }); });
   for (const { t, kind, entry, ids, kids } of lost) {
@@ -297,11 +313,12 @@ function rehome(root: RawTopic, lost: readonly Lost[], round: Map<Json, string[]
       if (ids.length === 1 && left.length === 1 && left[0].list === 'detached') {
         const { [IDS_KEY]: _ids, ...own } = entry;
         put(left[0].t, kind, [...((left[0].t[kind] as Json[] | undefined) ?? []), { ...own, range: 'master' }]);
-      }
+      } else went.push({ t, entry });
       continue;
     }
     if (topic) standAlone(t, topic, ids, kids, numbers(entry)?.[0] ?? 0, round);
   }
+  return went;
 }
 
 const holds = (t: RawTopic, what: RawTopic): boolean => {
@@ -390,9 +407,9 @@ export function putSpansBack(t: RawTopic, kind: Kind, kept: unknown): void {
   put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && have.has(e.id as string)))]);
 }
 
-/** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays. */
-export function dropChildSpans(t: RawTopic): void {
-  each(t, (e, kind) => (kind === 'boundaries' && e.range === 'master' ? e : null));
+/** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */
+export function dropSpans(t: RawTopic, own = false): void {
+  each(t, (e, kind) => (!own && kind === 'boundaries' && e.range === 'master' ? e : null));
 }
 
 /** All spans of [from] and the Nodes of its summaries go to [to], which has (or gets) its children too. */
@@ -426,6 +443,16 @@ export function withoutRounds(fields: Json): Json {
   if (!KINDS.some((k) => Array.isArray(fields[k]))) return fields;
   const out = { ...fields };
   for (const k of KINDS) if (Array.isArray(fields[k])) out[k] = (fields[k] as unknown[]).map(plain);
+  return out;
+}
+/** The fields of a Node without the spans whose Nodes all went from under it ([kids]: its children now): that is no change of the Node itself. */
+export function withoutLeft(fields: Json, kids: readonly string[]): Json {
+  const out = { ...fields };
+  for (const k of KINDS) {
+    if (!Array.isArray(fields[k])) continue;
+    const list = (fields[k] as unknown[]).filter((e) => !isObject(e) || !overChildren(e) || !idsOf(e)?.length || idsOf(e)!.some((id) => kids.includes(id)));
+    if (list.length > 0) out[k] = list; else delete out[k];
+  }
   return out;
 }
 const plain = (e: unknown): unknown => {

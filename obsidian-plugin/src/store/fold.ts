@@ -236,7 +236,8 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
     const now = attached(t); // the text's Nodes, and the words of a summary whose lines are gone (spans.ts)
-    if (extra.length) {
+    const more = now.length > parts.length; // (words the text does not have: they are to be written into it)
+    if (extra.length || more) {
       const used = idsUnder(t);
       for (const x of extra) if (used.has(x.id)) x.id = newId();
       t.children.attached = [...now, ...extra];

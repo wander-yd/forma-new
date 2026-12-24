@@ -14,7 +14,7 @@ import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
-import { dropChildSpans, joinSpans, keepSpans } from '../spans';
+import { dropSpans, joinSpans, keepSpans } from '../spans';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
 export const SPLIT_MAP_OFFSET = 160;
@@ -239,7 +239,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   if (kept && progress) kept.progress = progress;
   setNoteText(keep, text);
   delete keep[SRC_KEY];
-  dropChildSpans(keep); // round children that are gone now (keep.ts has them)
+  dropSpans(keep, parts.length > 1); // round children that are gone now, or round one part of several (keep.ts has them)
   if (keep.children) {
     delete keep.children.attached;
     delete keep.children.summary;

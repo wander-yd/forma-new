@@ -165,7 +165,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 
 ## 13. B1 做成什么样
 
-- `src/spans.ts` 管全部规则。每次编辑（画面里的 `ViewHost.apply`，和写到别的文件的 `MapStore.edit`）做完后都调用 `settleSpans(root, before)`，在同一个撤销步骤里。编辑自己知道得更清楚时先说一声：`keepSpans`（改之前）、`joinSpans`（在它旁边新建）、`movedInSpans`（拖过来的）。
+- `src/spans.ts` 管全部规则。每次编辑（画面里的 `ViewHost.apply`，和写到别的文件的 `MapStore.edit`）做完后都调用 `settleSpans(root, before)`，在同一个撤销步骤里。编辑自己知道得更清楚时先说一声：`keepSpans`（改之前）、`joinSpans`（在它旁边新建）、`movingSpans`（拖动的前后）。
 - `formaIds` 以外的情况：没有碰过的 Node 一直在框里；放进框中间的在框里；整段搬到别的 Node 下，框跟着走；一个不剩，框就去掉，Summary 写的字变成原处的一个普通 Node。
 - 从没编辑过的文件不会被改写；第一次编辑时才写上 `formaIds`。
 
@@ -173,9 +173,9 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 
 - B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
 - B1：拖到框的边上算在外面，等 B2 看得到指针和框时再细分。
-- B1：只框一个 Node 的框跟着这个 Node 走；它变成自由的 Node 时，框变成它自己的（`range: "master"`）。Node 自己身上的框，在它变成 note 时也留着。
+- B1：只框一个 Node 的框跟着这个 Node 走；它变成自由的 Node 时，框变成它自己的（`range: "master"`）。Node 自己身上的框，在它单独变成 note 时也留着；几个 Node 合成一个 note 时，框记在 note 里，变回来时回到原来的 Node。
 - B1：数字指不到任何 Node 的框原样留着，以后新加的 Node 不会被它框住。
-- B1：两台设备都往同一个框里加 Node，两边的都在；一边删了框就是删了，除非另一边改了它的名字。
+- B1：两台设备都往同一个框里加 Node，两边的都在；一边删了框就是删了，除非另一边改了它的名字。一边把框里的 Node 全拿走、另一边改了框的名字：框去掉，但留一份冲突副本，并在提示里说。
 - B1：把思维导图文件「Bring back into this map」时，中心 Node 上的框和 Summary 也一起回来（以前会丢）。「Move to its own file」遇到框还是不给做，留给 B6。
 - B1：旧版 Forma 不认识 `formaIds`，用旧版编辑后框可能又错位，所以两台设备都要更新。
 - B1：`parentOf` 认 `summary` 里的 Node 留给 B3，现在还点不到它们。

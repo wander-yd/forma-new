@@ -299,7 +299,8 @@ function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefi
  * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
  * of [text], the new text, each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box
  * (which takes no status) and not a topic under a parent. [silent]: the topics whose note is not in the text (given when
- * the text is an .md's: then all frames of [keep] are kept, as nothing of them stays on it). Changes nothing.
+ * the text is an .md's). With that, or with several [parts], a frame round [keep] itself is kept too: it is of that one
+ * line, not of the note. Changes nothing.
  */
 export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean, silent?: ReadonlySet<string>): Kept {
   const lines: KeptLine[] = [];
@@ -317,7 +318,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     const task: Json = clone(taskOf(x));
     // A "[/]" line carries its card's WIP itself: it is not kept a second time, so "[ ]" typed over it is not started.
     if (task.status === 'wip' && takesBox(x) && n >= 0 && saysWip(textLines[n])) delete task.status;
-    let more = moreOf(x, stays, silent !== undefined);
+    let more = moreOf(x, stays, silent !== undefined || parts.length > 1);
     if (top && !stays && more && isPoint(more.position)) {
       rec.at = more.position;
       delete more.position;

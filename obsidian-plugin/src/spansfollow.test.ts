@@ -213,6 +213,26 @@ for (const [name, edit, want] of cases) {
   assert.deepEqual(s.at().sort(), [...START, 'p M: itself'].sort());
 }
 
+// Two Nodes folded into one note, one with a frame of its own: the frame is that one's again, not the whole note's.
+{
+  const p = node('p', node('a')), q = node('q', node('x'));
+  p.boundaries = [{ id: 'm', range: 'master', title: 'M' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', p, q) });
+  s.host.change(() => turnIntoNote(s.sheet(), ['p', 'q'])[0] ?? null);
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  const framed = every(s.root()).filter((t) => t.boundaries);
+  assert.deepEqual(framed.map((t) => t.title), ['P']);
+}
+
+// Dropped where it was: no step to undo, nothing saved, also in a file that has no ids yet.
+{
+  const s = open();
+  s.host.change(() => moveTopics(s.root(), ['b'], 'p', 1));
+  assert.equal(s.host.canUndo, false);
+  s.host.change(() => moveTopics(s.root(), ['b'], 'p', 2));
+  assert.equal(s.host.canUndo, true);
+}
+
 // A note among the children that becomes several Nodes: they are all in the frame the note was in.
 {
   const sheet = sheetOf();
@@ -352,6 +372,9 @@ for (const more of [false, true]) {
     expandDoc(sheet, p, text, 2);
     assert.ok(attached(p).some((t) => t.title === 'S'), `the summary's words, text ${JSON.stringify(text)}, more ${more}`);
     assert.equal(attached(p).some((t) => t.id === 'z'), more);
+    const [doc] = foldSheets([sheet]); // saved, and read again
+    expandDoc(sheet, p, doc.text, 3);
+    assert.ok(every(p).some((t) => t.title === 'S1') && attached(p).some((t) => t.title === 'S'), 'also after a save');
   }
 }
 
@@ -409,6 +432,16 @@ for (const more of [false, true]) {
     assert.deepEqual([m.at, m.clashes], [['q New: b c d', 'q S: c d'], 0]);
     m = both((r) => { frame(r).title = 'One'; go(r); }, (r) => { frame(r).title = 'Two'; }, later);
     assert.deepEqual([m.at[0], m.clashes], [later === 'mine' ? 'q One: b c d' : 'q Two: b c d', 1]);
+  }
+  // One side deletes the whole branch, the other only what the frame and the summary were about: the branch goes, no clash.
+  const p1 = both((r) => deleteTopics(r, ['p']), (r) => deleteTopics(r, ['b', 'c', 'd']));
+  assert.deepEqual([attached(p1.root).map((t) => t.id), p1.clashes], [['q'], 0]);
+  // One side takes all of a frame's Nodes away, the other gives it a new name: the name is not lost without a word.
+  for (const later of ['mine', 'theirs'] as const) {
+    const r = mergeMaps(clone(base), side((x) => floatTopics(x, ['b', 'c', 'd'], [0, 300, 600].map((x0) => ({ x: x0, y: 900 })))), side((x) => { frame(x).title = 'New'; }), later);
+    assert.equal(round(r.doc.sheets[0].rootTopic).some((l) => / (F|New):/.test(l)), false);
+    assert.equal(r.clashes.length, 1);
+    assert.ok(r.keep.includes('theirs'), 'the map with the new name is kept in a copy');
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');
