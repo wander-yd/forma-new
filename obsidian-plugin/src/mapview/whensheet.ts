@@ -2,6 +2,7 @@
 // like the path bar's (mapview/pathsheet.ts, whose look it takes), holding the picker (ui/whenpicker.ts). A tap on the dark
 // part outside, or Esc, closes it. Plain DOM over the space; the map hears none of it.
 
+import { ensureNoteStyles } from '../note/css';
 import { drawWhenPicker, type WhenPickerOptions } from '../ui/whenpicker';
 import { stopMapEvents } from './ui';
 
@@ -14,6 +15,7 @@ export class WhenSheet {
   open(title: string, options: WhenPickerOptions): void {
     this.close();
     const doc = this.parent.ownerDocument;
+    ensureNoteStyles(doc); // (the sheet's look is there: the Daywheel tab may be open with no map beside it)
     const back = doc.createElement('div');
     back.className = 'fn-psback fn-whenback';
     stopMapEvents(back);
