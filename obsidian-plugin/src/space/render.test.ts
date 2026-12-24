@@ -117,10 +117,11 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
 {
   let home: string | null = 'Notes/Plan.md';
   const asked: (string | undefined)[] = [];
+  let walks = 0;
   const pics = (from: string | null): Pictures => ({ of: pics, path: () => (from === null ? 'near-the-map.png' : 'near-the-file.png'), url: () => null, natural: () => null }) as unknown as Pictures;
   const { m } = measuring({
     pictures: pics(null),
-    titleFile: () => home,
+    titleFiles: () => { walks++; return new Map(home ? [['x', home], ['z', home]] : []); },
     notes: {
       measure: () => ({ w: 1, h: 1, lines: [] }), size: () => ({ w: 1, h: 1 }), record: () => {},
       titles: (asks) => { asked.push(...asks.map((a) => a.from)); return asks.map(() => ({ w: 100, h: 20, pictures: [] })); },
@@ -130,6 +131,10 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   home = null; // (the same words in the map itself are another title)
   assert.equal(m.title('![[../pic.png]]', 2, undefined, 'y').rich!.from, undefined);
   assert.deepEqual(asked, ['Notes/Plan.md', undefined]);
+  home = 'Notes/Plan.md';
+  walks = 0;
+  m.together(() => [m.title('![[a.png]]', 2, undefined, 'x'), m.title('![[b.png]]', 2, undefined, 'z')]);
+  assert.equal(walks, 1, 'one layout walks the map once for this, not once a title');
 }
 
 // The title being typed counts a space just typed, a saved title does not.

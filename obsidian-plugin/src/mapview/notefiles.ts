@@ -12,17 +12,17 @@ import { letGoOfDoc } from '../docsettle';
 import { namesIn } from '../note/filelinks';
 import { addNoteAt } from '../newnote';
 import type { Box } from '../layout';
-import { placeClear } from '../placement';
+import { PLACE_GAP, placeClear } from '../placement';
 import { inFolder, COPY_FOLDER } from '../search/folder';
-import { isNoteAt, noteText } from '../note/model';
+import { isNoteAt, isNoteBox, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
-import { docTopics, fileWith, hasProperties, newDocText, titleFile } from '../store/fold';
+import { docHolders, docTopics, fileWith, hasProperties, newDocText, titleFile, under } from '../store/fold';
 import { canMakeDoc, fileText, makeDoc, takeDoc } from '../store/makedoc';
 import { revOf, showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
 import { conflictOriginal, syncOriginal } from '../store/saves';
-import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { parentOf } from '../edit';
 
 /** What is asked before a file that something else needs goes: which file, and what needs it. */
@@ -116,6 +116,24 @@ export class NoteFilesFlow {
   drawnFile(id: string | null): string | null {
     const root = this.d.doc()?.sheets[0].rootTopic;
     return !root || id === null ? null : isNoteAt(root, id) ? fileWith(root, id) : titleFile(root, id);
+  }
+
+  /**
+   * [drawnFile] for every Node that has one, from one walk of the map: a layout asks for each title that names a picture
+   * (space/measure.ts).
+   */
+  drawnFiles(): ReadonlyMap<string, string> {
+    const root = this.d.doc()?.sheets[0].rootTopic, out = new Map<string, string>();
+    if (!root) return out;
+    const floating = new Set(detachedOf(root));
+    const walk = (t: RawTopic, from: string | null): void => {
+      const here = docOf(t)?.file ?? from;
+      const file = t !== root && isNoteBox(t, floating.has(t)) ? here : from;
+      if (file !== null) out.set(t.id, file);
+      for (const c of under(t)) walk(c, here);
+    };
+    walk(root, null);
+    return out;
   }
 
   /** Says it when Nodes under [ids] (and those themselves, but not [id]) show files of their own, whose words cannot become text of a note box; returns whether. */
@@ -332,47 +350,56 @@ export class NoteFilesFlow {
     const doc = this.d.doc(), here = this.d.path();
     if (!doc || here === '' || this.readOnly()) return;
     const fresh: { path: string; text: string }[] = [];
-    let there: string | null = null;
+    const there: string[] = [];
     for (const path of new Set(paths)) {
       if (inFolder(COPY_FOLDER, path)) { this.d.notice(`Forma: ${nameOf(path)} is a search copy, which Forma writes itself; it was not added`); continue; }
-      if (this.shown().has(path)) { there ??= path; continue; }
+      if (this.shown().has(path)) { there.push(path); continue; }
       const text = await this.d.files.read(path);
       if (text === null) this.d.notice(`Forma: cannot read ${nameOf(path)}`);
       else fresh.push({ path, text });
     }
     if (this.d.path() !== here || this.d.doc() !== doc) return;
-    if (fresh.length > 0) { this.d.change(() => this.put(doc, fresh, at), true); return; }
-    const box = there === null ? undefined : docTopics(doc.sheets).find((t) => docOf(t)!.file === there);
-    if (!box) return;
-    this.d.show(box.id);
-    this.d.notice(`Forma: ${nameOf(there!)} is in this space already`);
+    if (fresh.length > 0) this.d.change(() => this.put(doc, fresh, at), true);
+    if (there.length === 0) return;
+    // Nothing new: go to the box that has the first one.
+    const box = fresh.length > 0 ? undefined : this.shown().get(there[0]);
+    if (box !== undefined) this.d.show(box);
+    this.d.notice(`Forma: ${list(there)} ${there.length === 1 ? 'is' : 'are'} in this space already`);
   }
 
   /** A note box for each of [notes], from [at] downwards and clear of what is there. Returns the first one's id. */
   private put(doc: XmindDoc, notes: { path: string; text: string }[], at: Point): string | null {
     const sheet = doc.sheets[0], ids: string[] = [];
+    let want = at; // where the next one's top-left corner goes: each is below the one before
     for (const { path, text } of notes) {
       if (this.shown().has(path)) continue;
       const id = addNoteAt(sheet, at, { w: 0, h: 0 }), t = findTopic(sheet.rootTopic, id)!;
       showDoc(sheet, t, path, 'note', text);
       setDoc(t, { added: true });
-      // How big it is is known now: its top-left corner goes to [at].
+      // How big it is is known now: its top-left corner goes where it is wanted.
       const boxes = this.d.layout(), root = boxes[0], box = boxes.find((b) => b.id === id);
       if (box && root) {
         const p = t.position as Point, corner = { x: box.x - (root.x + root.w / 2), y: box.y - (root.y + root.h / 2) };
-        t.position = { x: Math.round(p.x + at.x - corner.x), y: Math.round(p.y + at.y - corner.y) };
+        t.position = { x: Math.round(p.x + want.x - corner.x), y: Math.round(p.y + want.y - corner.y) };
       }
       ids.push(id);
+      // One at a time: where there is no room in view, it stays where it was wanted, which is below the others.
+      placeClear(sheet, [[id]], () => this.d.layout(), undefined, { maxBottom: this.d.viewBottom(at) });
+      const laid = this.d.layout(), placed = laid.find((b) => b.id === id);
+      if (placed) want = { x: at.x, y: Math.ceil(placed.y + placed.h - (laid[0].y + laid[0].h / 2)) + PLACE_GAP };
     }
-    if (ids.length === 0) return null;
-    placeClear(sheet, ids.map((id) => [id]), () => this.d.layout(), undefined, { maxBottom: this.d.viewBottom(at) });
-    return ids[0];
+    return ids[0] ?? null;
   }
 
-  /** The files this map shows. */
-  private shown(): Set<string> {
-    const doc = this.d.doc();
-    return new Set(doc ? docTopics(doc.sheets).map((t) => docOf(t)!.file) : []);
+  /** The files this map shows, each with the Node that shows it. */
+  private shown(): Map<string, string> {
+    const doc = this.d.doc(), out = new Map<string, string>();
+    for (const t of doc ? docTopics(doc.sheets) : []) {
+      // (What is in a file that is not here now is shown inside it: the .forma keeps which files those were.)
+      const holders = openOf(t) ? [t] : docHolders([{ id: '', rootTopic: t } as never]).map((h) => h.holder);
+      for (const h of holders) if (!out.has(docOf(h)!.file)) out.set(docOf(h)!.file, t.id);
+    }
+    return out;
   }
 
   /**
@@ -393,7 +420,7 @@ export class NoteFilesFlow {
     void this.queue(async () => {
       for (const x of due) {
         const doc = this.d.doc();
-        const to = await this.d.files.moved(x.file, x.seen, this.shown());
+        const to = await this.d.files.moved(x.file, x.seen, new Set(this.shown().keys()));
         if (to === null || this.d.doc() !== doc) continue;
         // (It may be back, or shown by another box, by now.)
         const still = doc ? docTopics(doc.sheets).find((t) => docOf(t)!.file === x.file) : undefined;

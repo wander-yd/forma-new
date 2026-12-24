@@ -10,7 +10,8 @@ export class NoteDrop {
     /** The notes of the drag that is over the map; none when it is not for this. */
     const notes = (e: DragEvent): string[] => {
       const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
-      if (!host.view.doc || (t?.instanceOf(HTMLElement) && (t.isContentEditable || t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement)))) return [];
+      // (closest: a picture inside the editor is not editable itself, but the drop on it is still the editor's.)
+      if (!host.view.doc || (t?.instanceOf(Element) && t.closest('[contenteditable="true"], textarea, input'))) return [];
       return dragged();
     };
     const hover = (e: DragEvent): void => {

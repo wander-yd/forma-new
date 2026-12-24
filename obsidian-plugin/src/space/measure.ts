@@ -50,8 +50,8 @@ export interface MeasureSurface {
   scale: () => number;
   /** The vault's pictures, for the ones written among the words of a title; without it every title is words only. */
   pictures?: Pictures & { of?(path: string): Pictures };
-  /** The .md that holds the title of Node [id]; null when the map does. */
-  titleFile?: (id: string) => string | null;
+  /** The .md that holds the title of each Node that is in one, by the Node's id. */
+  titleFiles?: () => ReadonlyMap<string, string>;
   /** What is known of note box [id] that shows an .md: the file is not there, and whether all of a long text is shown. */
   docBox?: (id: string) => { gone: boolean; all: boolean };
   /** Are the labels of Nodes' times shown (the tab's Display panel)? Absent: they are. */
@@ -244,6 +244,9 @@ export class Measuring {
     return copyOf(size);
   };
 
+  private laying = false;
+  private files: ReadonlyMap<string, string> | null = null;
+
   /**
    * Runs the layout [lay] so that the formatted titles not measured yet are measured together: measuring one makes the
    * browser lay out the page, and a map just opened may have thousands. When some were left for this, [lay] runs a second
@@ -251,6 +254,11 @@ export class Measuring {
    */
   together<T>(lay: () => T): T {
     if (this.waiting) return lay();
+    this.laying = true;
+    try { return this.laidTogether(lay); } finally { this.laying = false; this.files = null; }
+  }
+
+  private laidTogether<T>(lay: () => T): T {
     const waiting = this.waiting = new Map<string, TitleAsk>();
     this.asked = 0;
     let first: T;
@@ -335,7 +343,10 @@ export class Measuring {
 
   /** The .md whose files title [text] of Node [id] shows; asked only where a file is written in it. */
   private fileOfTitle(text: string, id: string | undefined): string | undefined {
-    return id !== undefined && this.s.pictures && text.includes('![[') ? this.s.titleFile?.(id) ?? undefined : undefined;
+    if (id === undefined || !this.s.pictures || !text.includes('![[')) return undefined;
+    // Within one layout the map does not change: it is walked once, not once a title.
+    const files = this.laying ? this.files ??= this.s.titleFiles?.() ?? null : this.s.titleFiles?.();
+    return files?.get(id);
   }
 
   /** The Node around what is drawn of its title. */

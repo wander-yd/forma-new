@@ -870,7 +870,7 @@ export class MapScreen {
     editor: () => this.editing.editor,
     scale: () => this.scale,
     pictures: this.pictures,
-    titleFile: (id) => this.otherFiles.noteFiles.drawnFile(id),
+    titleFiles: () => this.otherFiles.noteFiles.drawnFiles(),
     docBox: (id) => this.otherFiles.noteFiles.box(id),
     hint: () => pageHint(this.host.ownPath),
     times: () => !this.display.options.hideTimes,

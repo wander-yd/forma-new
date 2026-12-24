@@ -7,6 +7,7 @@ import type { BranchItem } from '../branchpick';
 import { docOf, openOf } from '../dockey';
 import { newForma, readMap, writeMap } from '../forma';
 import { layoutTree, type MeasureNote } from '../layout';
+import { KEEP_KEY } from '../note/keep';
 import { noteText, setNoteText } from '../note/model';
 import type { LinkRules } from '../note/movelinks';
 import type { MapStore } from '../store/mapstore';
@@ -36,7 +37,7 @@ const plain: MeasureNote = (text, width) => ({ w: width ?? 100, h: text.split('\
 const MAP = 'Plans/Life.forma';
 const TEXT = 'Trip to Japan\n- [ ] Book the flight\nsee [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]]';
 
-interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[]; showed: string[] }
+interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[]; showed: string[]; bottom: number | undefined }
 async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promise<World> {
   if (!disk.data.has(MAP)) {
     const doc = readMap(newForma());
@@ -80,7 +81,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
     pick: (items, onPick) => { w.picks = items; const i = items.find((x) => x.id === w.pickIt); if (i) onPick(i); },
     notice: (m) => notices.push(m),
     layout: () => layoutTree(store.doc.sheets[0].rootTopic, (t) => ({ w: 100, h: 30, lines: [t] }), plain),
-    viewBottom: () => undefined,
+    viewBottom: () => w.bottom,
     show: (id) => { w.showed.push(id); },
     spot: () => ({ x: 0, y: 900 }),
   });
@@ -580,6 +581,40 @@ void (async () => {
     assert.match(q.notices.slice(-2).join('\n'), /search copy[\s\S]*cannot read None\.md/);
     q.host.undo();
     assert.equal(boxes().length, 0, 'the files of one add are one undo step');
+  }
+
+  // Several let go low in the view, where there is no room below: still not on top of one another.
+  {
+    const q = await world();
+    for (const f of ['A', 'B', 'C']) q.disk.put(`${f}.md`, `${f}\none\ntwo\n`);
+    q.bottom = 910;
+    await q.flow.add(['A.md', 'B.md', 'C.md'], { x: 0, y: 900 });
+    await q.stores.settled();
+    const laid = layoutTree(q.store.doc.sheets[0].rootTopic, (t) => ({ w: 100, h: 30, lines: [t] }), plain);
+    const boxes = detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).map((t) => laid.find((x) => x.id === t.id)!);
+    assert.ok(boxes[1].y >= boxes[0].y + boxes[0].h && boxes[2].y >= boxes[1].y + boxes[1].h, `one below the other (${boxes.map((b) => b.y)})`);
+    // One that is here already, with a new one: the new one is added, and the other is said.
+    q.disk.put('D.md', 'D\n');
+    await q.flow.add(['A.md', 'D.md'], { x: 500, y: 900 });
+    await q.stores.settled();
+    assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 4);
+    assert.match(q.notices[q.notices.length - 1], /A\.md is in this space already/);
+  }
+
+  // A file that is shown inside an .md that is not here now is in the space too.
+  {
+    const q = await world();
+    q.disk.put('Inner.md', 'inner\n');
+    q.disk.put('Outer.md', 'outer\n');
+    await q.flow.add(['Outer.md'], { x: 0, y: 900 });
+    await q.stores.settled();
+    const outer = detachedOf(q.store.doc.sheets[0].rootTopic).find((t) => docOf(t))!;
+    q.host.change(() => { outer[KEEP_KEY] = { orphans: [{ id: 'x1', h: 'h', more: { formaDoc: { file: 'Inner.md', view: 'note' } } }] }; return outer.id; });
+    delete outer['formaDocOpen']; // as it is while Outer.md is away
+    q.showed.length = 0;
+    await q.flow.add(['Inner.md'], { x: 0, y: 1900 });
+    assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 1);
+    assert.deepEqual(q.showed, [outer.id]);
   }
 
   // Two asked at once before either is in the map: one box.
