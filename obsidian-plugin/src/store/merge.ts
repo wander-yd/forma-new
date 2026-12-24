@@ -20,7 +20,7 @@ import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, joinTwins, matchSummaries, settleSpans, withoutLeft, withoutRounds } from '../spans';
-import { type KeepClashes, idsKept, mergeKept, mergeShown, withShown } from './mergekeep';
+import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, withShown } from './mergekeep';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickDoc, pickField, unseen } from './threeway';
 
 export { type Side, canon } from './threeway';
@@ -192,6 +192,7 @@ const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): st
 interface Moved { file: string; by: Side; doc?: string }
 function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay: Set<string> } {
   const out = new Map<string, Moved>(), stay = new Set<string>();
+  const places = placesIn(B);
   const doorIn = (f: Flat | undefined, id: string) => (f ? doorOf({ ...f.fields, id } as RawTopic) : null);
   for (const [by, S, O] of [['mine', M, T], ['theirs', T, M]] as const) {
     for (const [id, f] of S) {
@@ -203,11 +204,14 @@ function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay:
       }
       // Dragged into one that was there already: the lines of its file have it now.
       if (doc) {
-        const had = idsKept(B.get(id)!.fields as unknown as RawTopic);
-        for (const [x, file] of idsKept(f.fields as unknown as RawTopic)) {
-          if (!B.has(x) || had.has(x) || S.has(x)) continue;
-          if (!O.has(id) || docIn(O.get(id))) out.set(x, { file, by, doc: id });
-          else stay.add(x);
+        const had = idsKept(id, B.get(id)!.fields as unknown as RawTopic);
+        const was = docsKept(id, B.get(id)!.fields as unknown as RawTopic), there = docsKept(id, (O.get(id)?.fields ?? {}) as unknown as RawTopic);
+        for (const [x, { on, file }] of idsKept(id, f.fields as unknown as RawTopic)) {
+          if (!places.has(x) || had.has(x) || S.has(x)) continue;
+          // (The other side does not show that file any more, or not the one it is in.)
+          const gone = O.has(id) && (!docIn(O.get(id)) || (on !== id && was.has(on) && !there.has(on)));
+          if (!gone) out.set(x, { file, by, doc: id });
+          else if (B.has(x)) stay.add(x);
         }
         continue;
       }
@@ -217,6 +221,14 @@ function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay:
     }
   }
   return { moved: out, stay };
+}
+
+/** Where each Node of [tree] is, also those in the .md files it shows. */
+function placesIn(tree: Tree): Map<string, Place> {
+  const out = new Map<string, Place>();
+  for (const [id, f] of tree) idsKept(id, f.fields as unknown as RawTopic, out);
+  for (const id of tree.keys()) out.set(id, { on: '', file: '' });
+  return out;
 }
 
 /** What a merge left out because it is in a door's file now: the ids, and the sides whose changes there were left out. */
@@ -235,15 +247,13 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const has: Has = { mine: (id) => M.has(id), theirs: (id) => T.has(id) };
   const { moved, stay } = movedOut(B, M, T);
   for (const id of moved.keys()) left.ids.add(id);
-  // The ids each side has anywhere: Nodes, and lines of the .md files they show.
-  const idsOf = (S: Tree): Set<string> => { const out = new Set(S.keys()); for (const f of S.values()) for (const id of idsKept(f.fields as unknown as RawTopic).keys()) out.add(id); return out; };
-  let known: Record<Side, Set<string>> | null = null;
-  const anywhere = (side: Side) => (id: string): boolean => (known ??= { mine: idsOf(M), theirs: idsOf(T) })[side].has(id);
+  let known: Record<Side | 'base', Map<string, Place>> | null = null;
+  const where = (side: Side | 'base', id: string): Place | undefined => (known ??= { base: placesIn(B), mine: placesIn(M), theirs: placesIn(T) })[side].get(id);
   /** What is said about the lines of the .md [file] that Node [id] shows. */
   const lines = (id: string, title: string, file: string): KeepClashes => ({
-    clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card)) clashes.push({ id: card, title: name || title, what }); },
-    leftOut: (what, card, name, side, its = file) => { left.sides.add(side); clashes.push({ id: card, title: name || title, what, file: its, side }); },
-    has: { mine: anywhere('mine'), theirs: anywhere('theirs') },
+    clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card && !ofOneSide(c))) clashes.push({ id: card, title: name || title, what }); },
+    leftOut: (what, card, name, side, its = file) => { if (clashes.some((c) => c.id === card && c.what === what && c.side === side)) return; left.sides.add(side); clashes.push({ id: card, title: name || title, what, file: its, side }); },
+    where,
   });
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {
@@ -348,7 +358,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       // Both show it as Nodes: what is kept for its lines is merged card by card, and its status follows from them (mergekeep.ts).
       const keeps = [b, m, t].map((f) => f?.fields[KEEP_KEY]);
       if (wayM && wayT && wayM !== 'note' && wayT !== 'note' && docIn(b) && docIn(b)!.view !== 'note') {
-        const kept = mergeKept(keeps[0], keeps[1], keeps[2], later, lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file));
+        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file));
         if (kept) {
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });
           const { task, shown } = mergeShown(said(b!), said(m!), said(t!), later, () => note(id, TASK_KEY));
@@ -524,6 +534,7 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
       return false;
     });
   }
+  joinLinks(out as RawSheet, base, mine, theirs, later, (title) => { clashes.push({ id: '', title, what: 'relationships' }); });
   return out as RawSheet;
 }
 

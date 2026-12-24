@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic } from '../xmind';
 import { DOC_KEY, docOf, openOf, setDoc } from '../dockey';
-import { settleDocs } from '../docsettle';
+import { letGoOfDoc, settleDocs } from '../docsettle';
 import { rolledStatus, setStatus } from '../board/model';
 import { waitingCount } from '../note/keep';
+import { setNote } from '../note/model';
 import { deleteTopics, moveTopic } from '../edit';
 import { setWhen, whenOf } from '../when';
 import { docTopics, expandDoc, foldSheets, under } from './fold';
@@ -155,6 +156,47 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     // Made a file on one, given a time on the other.
     s = clean('made a file and time', file('x'), time('x'));
     assert.deepEqual([docOf(at(s, 'x'))?.file, whenOf(at(s, 'x')), ids(s)], ['x.md', { in: '2026-12' }, ids(start)], say);
+  }
+
+  // Found by the review of the first version: each was gone without a word.
+  {
+    const other: Side = turned ? 'mine' : 'theirs', self: Side = turned ? 'theirs' : 'mine';
+    const parted = (what: string, r: Merged, sides: Side[]): void => assert.deepEqual([...r.keep].sort(), sides.sort(), `${what}: kept in a copy, ${say}`);
+    // Made a file and given a time on one, folded and given another time on the other: both versions that lost something are kept.
+    let r = merge(all(file('x'), time('x', '2027')), all((m) => { at(m, 'x').branch = 'folded'; }, time('x', '2028')));
+    parted('made a file, and two times', r, [...new Set([other, early])]);
+    assert.deepEqual([docOf(at(r.s, 'x'))?.file, whenOf(at(r.s, 'x'))], ['x.md', { in: (later === 'mine') !== turned ? '2027' : '2028' }], say);
+    // A connection given a name on one, its card dragged out of the file on the other.
+    const tied = clone(base);
+    {
+      const m = edited(open(base), (x) => { x.relationships = [{ id: 'r', end1Id: 'w', end2Id: 'a', title: 'old' }]; });
+      Object.assign(tied, save(m, base.files));
+    }
+    const name = (to: string): Edit => (m) => { (m.relationships as { title: string }[])[0].title = to; };
+    const called = (m: RawSheet): unknown => (m.relationships as { title: string }[]).map((x) => x.title);
+    r = merge(move('w', 'a', 0), name('new'), tied);
+    assert.deepEqual([called(r.s), r.clashes, r.keep], [['new'], [], []], say);
+    r = merge(all(move('w', 'a', 0), name('one')), name('two'), tied);
+    parted('two names', r, [early]);
+    assert.deepEqual(called(r.s), [(later === 'mine') !== turned ? 'one' : 'two'], say);
+    // One card dragged to two places. In two files its words are in both; what was kept for it is there once. (A file has it before the map.)
+    const two = save(edited(open(base), (m) => { at(m, 'a').children = { attached: [node('o', 'Other', [node('o1', 'One')]), node('q', 'Third', [node('q1', 'Two')])] }; }), base.files);
+    const files = save(edited(edited(open(two), file('o')), file('q')), two.files);
+    r = merge(all(time('w'), move('w', 'o', 0)), move('w', 'a', 0), files);
+    parted('into a file and onto the map', r, [other]);
+    assert.deepEqual([ids(r.s), attached(at(r.s, 'o')).map((t) => t.id), whenOf(at(r.s, 'w'))], [ids(open(files)), ['w', 'o1'], { in: '2026-12' }], say);
+    r = merge(move('w', 'o', 0), move('w', 'q', 0), files);
+    parted('into two files', r, [early]);
+    assert.deepEqual([r.clashes.map((c) => [c.id, c.what]), attached(at(r.s, (later === 'mine') !== turned ? 'o' : 'q'))[0].id], [[['w', 'place']], 'w'], say);
+    // Words typed in a file in the file, which the other one brought back into it; a Node dragged into it meanwhile.
+    const nested = save(edited(open(base), file('x')), base.files);
+    const back: Edit = (m) => { letGoOfDoc(at(m, 'x')); };
+    r = merge((m) => { setNote(at(m, 'x1'), 'typed words'); }, back, nested);
+    parted('words in a file that was let go of', r, [self]);
+    assert.match(clashNote(r.clashes, { [self]: 'copy.forma' }, later), /x\.md is not shown any more.*copy\.forma/);
+    r = merge(move('a', 'x', 0), back, nested);
+    parted('dragged into a file that was let go of', r, [self]);
+    assert.deepEqual(ids(r.s), ids(start), `it stays on the map, ${say}`);
   }
 
   // What a newer Forma keeps there stays, and what this one cannot read is chosen as a whole, as before.

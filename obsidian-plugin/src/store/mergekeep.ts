@@ -9,28 +9,42 @@ import { KANBAN_KEY } from '../board/display';
 import { DOC_KEY, docOf } from '../dockey';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { NOTE_FLAG } from '../note/model';
-import type { RawTopic } from '../xmind';
-import { type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
+import type { RawSheet, RawTopic } from '../xmind';
+import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
 
 type Json = Record<string, unknown>;
 
+/** Where a Node is: a line of the .md [file] that Node [on] shows, or in the map itself ('' for both). */
+export interface Place { on: string; file: string }
+
 /** Who is told what both sides changed. A record is named by its id and title ('' when neither is known). */
 export interface KeepClashes {
-  /** The later side's was kept; [what]: the field, or 'deleted'. */
+  /** The later side's was kept; [what]: the field, 'deleted' or 'place'. */
   clash(id: string, title: string, what: string): void;
-  /** What [side] changed on a card is left out: the other one took the card out of the file ('taken'), or shows the [file] of the card itself another way, or no more ('shown'). */
-  leftOut(what: 'taken' | 'shown', id: string, title: string, side: Side, file?: string): void;
-  /** Is there a Node [id] on that side, in its map or kept for a line of any file? */
-  has: Record<Side, (id: string) => boolean>;
+  /**
+   * What [side] changed on a card is left out: the other one took the card out of the file ('taken'), made it a file
+   * ('moved'), shows its [file] another way ('shown'), or no more ('unfiled').
+   */
+  leftOut(what: 'taken' | 'moved' | 'shown' | 'unfiled', id: string, title: string, side: Side, file?: string): void;
+  /** Where Node [id] is on that side, in its map or in any file. */
+  where(side: Side | 'base', id: string): Place | undefined;
 }
 
-/** All that [t], which shows an .md, keeps records of: each id with the file its line is in, also for the files in that file. */
-export function idsKept(t: RawTopic, out = new Map<string, string>()): Map<string, string> {
-  const file = docOf(t)?.file ?? '';
+/** All that Node [id], [t], which shows an .md, keeps records of, also for the files in its file: where the line of each is. */
+export function idsKept(id: string, t: RawTopic, out = new Map<string, Place>()): Map<string, Place> {
+  const here: Place = { on: id, file: docOf(t)?.file ?? '' };
   for (const r of keptRecords(t)) {
-    if (typeof r.id === 'string') out.set(r.id, file);
-    if (isObject(r.more)) idsKept(r.more as unknown as RawTopic, out);
+    if (typeof r.id !== 'string' || r.id === id) continue; // (its own is no line)
+    out.set(r.id, here);
+    if (isObject(r.more)) idsKept(r.id, r.more as unknown as RawTopic, out);
   }
+  return out;
+}
+
+/** The Nodes in the files that Node [id], [t], shows that show a file themselves. */
+export function docsKept(id: string, t: RawTopic, out = new Set<string>()): Set<string> {
+  if (docOf(t)) out.add(id);
+  for (const r of keptRecords(t)) if (typeof r.id === 'string' && r.id !== id && isObject(r.more)) docsKept(r.id, r.more as unknown as RawTopic, out);
   return out;
 }
 
@@ -97,9 +111,12 @@ const titleOf = (...rs: (Json | undefined)[]): string => {
 function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: KeepClashes): Json {
   const was = b && canon(bare(b)), one = canon(bare(m)), two = canon(bare(t)), [l, e] = later === 'mine' ? [m, t] : [t, m];
   if (one === two) return l.title === undefined && e.title !== undefined ? { ...l, title: e.title } : l;
+  const id = String(m.id), title = titleOf(l, e, b), more = (r: Json | undefined): Json => (isObject(r?.more) ? r.more : {});
+  const doc = (r: Json | undefined): ReturnType<typeof docOf> => docOf(more(r) as unknown as RawTopic);
+  // Its own file was brought back into the one it is in on one side: what the other typed in that file since is not there.
+  for (const [side, r, o] of [['mine', m, t], ['theirs', t, m]] as const) if (doc(b) && doc(r) && !doc(o) && doc(r)!.seen !== doc(b)!.seen) say.leftOut('unfiled', id, title, side, doc(r)!.file);
   if (one === was) return t;
   if (two === was) return m;
-  const id = String(m.id), title = titleOf(l, e, b);
   const clash = (what: string) => (): void => say.clash(id, title, what);
   const out: Json = { id };
 
@@ -113,7 +130,6 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
   const name = from.title ?? (from === l ? e : l).title;
   if (name !== undefined) out.title = name;
 
-  const more = (r: Json | undefined): Json => (isObject(r?.more) ? r.more : {});
   const [mb, mm, mt] = [more(b), more(m), more(t)], all: Json = {};
   const done = new Set<string>(['id', 'more', ...WORDS]);
   let [task, shown]: unknown[] = [undefined, undefined];
@@ -126,20 +142,22 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
     for (const k of WITH_FILE) { skip.add(k); if (more(s)[k] !== undefined) all[k] = more(s)[k]; }
     for (const k of WITH_FILE_TOO) { done.add(k); if (s[k] !== undefined) out[k] = s[k]; }
     const part = (r: Json | undefined): string => { const x = r ? bare(r) : {}; return canon([WITH_FILE.map((k) => more(x)[k]), WITH_FILE_TOO.map((k) => x[k])]); };
-    if (part(o) !== part(b)) say.leftOut('shown', id, title, other, (docOf(mm as unknown as RawTopic) ?? docOf(mt as unknown as RawTopic))!.file);
+    const what = shapeOf(s) === '' ? 'unfiled' : shapeOf(o) === '' ? 'moved' : 'shown';
+    if (part(o) !== part(b)) say.leftOut(what, id, title, other, (doc(m) ?? doc(t))!.file);
   } else if (shapes[1] === 'tree') {
     skip.add(KEEP_KEY);
     done.add('task');
-    const keep = shapes[0] === 'tree' || !b ? mergeKept(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, say) : null;
+    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
     const said = (r: Json | undefined): Shown => { const k = more(r)[KEEP_KEY]; return { task: r?.task, shown: isObject(k) ? k.shown : undefined }; };
     ({ task, shown } = mergeShown(said(b), said(m), said(t), later, clash('task')));
     if (task !== undefined) out.task = task;
     if (isObject(kept)) all[KEEP_KEY] = withShown(kept, shown);
   }
+  const has: Has = { mine: (x) => !!say.where('mine', x), theirs: (x) => !!say.where('theirs', x) };
   for (const k of new Set([...Object.keys(mm), ...Object.keys(mt)])) {
     if (skip.has(k)) continue;
-    const v = pickField(k, mb[k], mm[k], mt[k], later, clash(k), say.has);
+    const v = pickField(k, mb[k], mm[k], mt[k], later, clash(k), has);
     if (v !== undefined) all[k] = v;
   }
   if (Object.keys(all).length > 0) out.more = all;
@@ -149,6 +167,59 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
     if (v !== undefined) out[k] = v;
   }
   return out;
+}
+
+// ------------------------------------------------------------------ connections
+
+/** Every connection of [sheet], also those kept for the lines of an .md because an end is one: the lists they are in. */
+function linkLists(sheet: RawSheet | undefined): Json[][] {
+  if (!sheet) return [];
+  const out: unknown[] = [sheet.relationships];
+  const kept = (t: RawTopic): void => {
+    if (isObject(t[KEEP_KEY])) out.push(t[KEEP_KEY].links);
+    for (const r of keptRecords(t)) if (isObject(r.more)) kept(r.more as unknown as RawTopic);
+  };
+  const walk = (t: RawTopic): void => {
+    kept(t);
+    for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk);
+  };
+  walk(sheet.rootTopic);
+  return out.filter((l): l is Json[] => Array.isArray(l));
+}
+
+/**
+ * A connection goes from the map to what is kept for a file when its card is dragged into the file, and back: one that is
+ * in both places of the [merged] sheet now is the same one, chosen three ways. Changes [merged].
+ */
+export function joinLinks(merged: RawSheet, base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clash: (title: string) => void): void {
+  const lists = linkLists(merged), at = new Map<string, Json[]>();
+  for (const l of lists) for (const x of l) if (isObject(x) && typeof x.id === 'string') at.set(x.id, [...(at.get(x.id) ?? []), x]);
+  const twice = [...at].filter(([, xs]) => xs.some((x) => canon(x) !== canon(xs[0])));
+  if (twice.length === 0) return;
+  const read = (s: RawSheet | undefined): Map<string, Json> => {
+    const out = new Map<string, Json>();
+    for (const x of linkLists(s).flat()) if (isObject(x) && typeof x.id === 'string' && !out.has(x.id)) out.set(x.id, x);
+    return out;
+  };
+  const [B, M, T] = [read(base), read(mine), read(theirs)];
+  const now = new Map<unknown, Json>();
+  for (const [id, xs] of twice) {
+    const v = pick(B.get(id), M.get(id), T.get(id), later, () => clash(typeof xs[0].title === 'string' ? xs[0].title : '')) ?? xs[0];
+    for (const x of xs) now.set(x, v);
+  }
+  // (New lists: the ones here may be a side's own.)
+  const change = (o: Json, k: string): void => { const l = o[k]; if (Array.isArray(l) && l.some((x) => now.has(x))) o[k] = l.map((x) => now.get(x) ?? (x as Json)); };
+  const kept = (t: Json): void => {
+    const keep = t[KEEP_KEY];
+    if (!isObject(keep)) return;
+    const copy: Json = { ...keep };
+    change(copy, 'links');
+    for (const list of ['lines', 'orphans']) if (Array.isArray(copy[list])) copy[list] = (copy[list] as unknown[]).map((r) => { if (!isObject(r) || !isObject(r.more)) return r; const more = { ...r.more }; kept(more); return { ...r, more }; });
+    t[KEEP_KEY] = copy;
+  };
+  const walk = (t: RawTopic): void => { kept(t); for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk); };
+  change(merged, 'relationships');
+  walk(merged.rootTopic);
 }
 
 // ------------------------------------------------------------------ all of them
@@ -185,10 +256,10 @@ function read(v: unknown): Read | null {
 }
 
 /**
- * What is kept for the lines of one .md, three ways, card by card. Null when a side cannot be read: the caller chooses
+ * What is kept for the lines of the .md that Node [on] shows, three ways, card by card. Null when a side cannot be read: the caller chooses
  * one of them as a whole. A [base] that is not there yet (a file nobody opened in the map before) counts as empty.
  */
-export function mergeKept(base: unknown, mine: unknown, theirs: unknown, later: Side, say: KeepClashes): Json | null {
+export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unknown, later: Side, say: KeepClashes): Json | null {
   const B = read(base ?? { v: 1 }), M = read(mine), T = read(theirs);
   if (!B || !M || !T) return null;
   const [kb, km, kt] = [(base ?? {}) as Json, mine as Json, theirs as Json];
@@ -204,12 +275,17 @@ export function mergeKept(base: unknown, mine: unknown, theirs: unknown, later: 
     }
     // On one side only: new there, or its line went on the other.
     const one = (m ?? t)!, side: Side = m ? 'mine' : 'theirs', other: Side = m ? 'theirs' : 'mine';
+    const there = say.where(other, id);
     if (b) {
       if (canon(bare(b.r)) === canon(bare(one.r))) continue;
       const title = titleOf(one.r, b.r);
       // It is somewhere else on the other one (dragged out of the file): never twice.
-      if (say.has[other](id)) { say.leftOut('taken', id, title, side); continue; }
+      if (there) { say.leftOut('taken', id, title, side); continue; }
       say.clash(id, title, 'deleted');
+    } else if (there && there.on !== '' && there.on !== say.where('base', id)?.on) {
+      // Both dragged it, each into another file: it is where the later one put it. (Its words are a line of both files.)
+      say.clash(id, titleOf(one.r), 'place');
+      if (later !== side) continue;
     }
     merged.set(id, one.r);
     ids[one.list].add(id);
