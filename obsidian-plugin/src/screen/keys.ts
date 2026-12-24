@@ -39,7 +39,7 @@ export class ScreenKeys {
       keys.push({ mods: ['Mod'], key, run: (e) => {
         // A line of the page list has the focus: Cut, Copy and Paste are the list's (PT5), never the map's Nodes.
         if (['C', 'X', 'V'].includes(key) && this.s.bars.pageList?.has(this.s.contentEl.ownerDocument.activeElement)) return !this.s.bars.pageList.writeKey(e);
-        if (this.s.host.finishEditing || !this.s.host.doc || typingIn(this.s.contentEl.ownerDocument.activeElement)) return true;
+        if (this.s.host.finishEditing || !this.s.host.doc || this.s.objects.hasKeys() || typingIn(this.s.contentEl.ownerDocument.activeElement)) return true;
         if (key === 'C' && this.s.preview.selecting()) return true; // words selected in the note window: the browser copies them
         // An object that stays out (a Sprint box: one box per Sprint) is not copied, cut, duplicated or pasted into: the
         // rest of the selection is.
@@ -91,7 +91,7 @@ export class ScreenKeys {
       this.s.places.search();
       return;
     }
-    if (!this.s.host.doc || typingIn(e.target) || this.s.bars.pageList?.has(e.target)) return; // the page list has its own keys
+    if (!this.s.host.doc || typingIn(e.target) || this.s.bars.pageList?.has(e.target) || this.s.objects.hasKeys()) return; // the page list and a Daywheel box have their own keys
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.s.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;
     // Ctrl+V is the browser's own paste (topicKeys above). It sends the paste event to where the caret is, and an editor

@@ -48,6 +48,8 @@ export interface GanttEffects {
   pin(id: string, x: number, y: number): void;
   /** The Gantt's own menu (its Node's right-click menu) at [x], [y]: its ⋯ button. */
   ownMenu(id: string, x: number, y: number): void;
+  /** Is Node [id] drawn as a card of a Sprint box? It is in sight there, whatever its row does. */
+  elsewhere(id: string): boolean;
   /** The menu of the rows [ids]. */
   rowMenu(ids: string[]): MenuEntry[];
   /** A phone tapped row [id] of Gantt [frame]: it is selected and its menu opens under it. */
@@ -142,7 +144,8 @@ export class Gantts implements SpaceObject {
     return {
       right: this.right,
       measure: (t) => {
-        const source = this.active.get(t.id), real = source === undefined ? null : source === t.id ? t : findTopic(root, source);
+        // (The file's own Node: for one with two sides the layout asks with a copy that holds only some of its Nodes.)
+        const source = this.active.get(t.id), real = source === undefined ? null : findTopic(root, source);
         if (source === undefined || !real) return undefined;
         const { folded } = this.session(t.id), look = ganttOf(t);
         const scope = boardScope(this.join, real);
@@ -258,7 +261,7 @@ export class Gantts implements SpaceObject {
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     if (!this.laid.size || ids.every((id) => boxes.has(id) || this.shown.has(id))) return ids;
     return [...new Set(ids.map((id) => {
-      if (boxes.has(id) || this.shown.has(id)) return id;
+      if (boxes.has(id) || this.shown.has(id) || this.fx.elsewhere(id)) return id;
       for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
         if (this.shown.has(up.parent.id)) return up.parent.id;
         if (boxes.get(up.parent.id)?.panel) return id;

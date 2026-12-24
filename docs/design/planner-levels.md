@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）和 G1（一个分支变成 Gantt，只看）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）、A2（When 菜单、窗口、标签）、B1（Daywheel 框，只有天这一层）和 G1（一个分支变成 Gantt，只看）写好了；其余看第 11 节。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -138,7 +138,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - `formaDate` 在 topic 上，两种写法：`{ start: "2027-08-09", end?: "2027-08-20" }`（12-14 的，不变），或者 `{ in: "2027" | "2027-Q3" | "2027-08" | "2027-W32" }`。周用 ISO 的周号，不会因为月份规则改了而变；界面写成 `Aug W2`。两种都有时 `start` 优先；读不懂就当没有时间。
 - 一段时间装在哪一层、父 Node 的跨度、有没有过期：都是算出来的，不存。
 - 新模块 `src/when.ts`（只计算）：段的开始和结束、上一层、下一层的列表、前后一段、一个日期属于哪一段、标签文字。**（A1 已做，见下。）**
-- 框：主图根上的一个浮动 topic，`formaDaywheel: { width?, height? }`。正在看哪一层、哪一段**不存进文件**，只记在这台设备上：翻页不该算改文件，也不该让两台设备冲突。打开时总是今天。
+- 框：主图根上的一个浮动 topic，`formaDaywheel: { width?, height?, look? }`（`look: "wheel"` = 转盘 + 清单；不写 = Columns）。正在看哪一层、哪一段**不存进文件**，只记在这台设备上：翻页不该算改文件，也不该让两台设备冲突。打开时总是今天。
 - Gantt：`formaGantt: { open, scale? }`，和 `formaKanban` 一样在那个分支的 Node 上。
 - 小时连着 Node：`planner/日期.json` 的小时多一个可选的 `node: { file, id }`。
 - 两个新的框都是 `SpaceObject`：Daywheel 是 `floating`，Gantt 是 `in-place`；拖进来的 Node 用现有的 `dropAt` / `dropIn`。`space/` 不能引用 `planner/`（边界测试），所以框在 `mapview/daywheelbox.ts`，`DaywheelApp` 由外面传进来。
@@ -170,6 +170,16 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 - 标签：`timeMarks(root, 今天)` 一次走完整张图，给每个有时间的 Node 一个字和“红不红”。导图上在 `layout.ts` 的 `withTimes`（给标签留位置）和 `space/whenmark.ts`（画在哪里）；卡片上在 `cards/badges.ts` 的 `timeBadge`。
 - 选时间的窗口：`ui/whenpicker.ts`（只画，选了什么交给调用的人），桌面放在对话框里，手机放在 `mapview/whensheet.ts`；`screen/filing.ts` 的 `whenBox` 打开它。B2、B3 要让人选时间时用同一个。
 
+### B1 做了什么，后面的步骤怎么用
+
+- **每天的内容只有一份：`planner/shareddays.ts`**（`SharedDays`，整个 App 一个）。标签页和每个框都从它读、往它写；一处改了，其余的马上跟着变。撤销按“天”算，也是共用的：一步如果盖着后来的改动，就不能撤，不会盖掉别处写的字。存文件前先看盘上的有没有被改过（和以前一样）。B5 往小时里写 `node` 时走同一个 `edit`。
+- **框的规则：`planner/box.ts`**（只计算：大小、`look`、放一个新的）；**框本身：`mapview/daywheelbox.ts`**（`SpaceObject`，`floating`）。里面的 Daywheel 就是 `planner/app.ts` 那一个，由 `ScreenShell.daywheel` 传进来（`obsidian/daywheel.ts` 的 `Daywheels` 做出标签页和框）；没有传的 App（网页版）里，框就是一个普通的 Node。
+- **B2：** 层级页面画在框的 `fdw-view` 里，天这一层留着现在的 `DaywheelApp`。`DaywheelScreen` 上加“给我看哪一天”。看哪一层记在这台设备上，不存进文件。**B3w：** 切换按钮写 `look`（字段和读法已经有了）。**B3：** 框还没有 `dropAt` / `dropIn`，Node 放在上面现在只是放在上面。**Add view V5**（一个分支旁边的 Daywheel）：用同一个 `make`，不要再写一份。
+- **键盘归谁：** 最后按过、或者正在打字的地方在框里，键盘就是框的（Ctrl+Z 撤销当天，不动导图）；按框外面或 Esc 就还给导图。`SpaceObject.hasKeys`、`typedAt`（手机键盘不要盖住正在打的那一行）、`placed`（框的元素换了位置之后，把清单滚到原处）是新加的，别的框也能用。
+- **手机：** 没有选画笔时，手指按在转盘上是移动导图（不然整个屏幕都是转盘，就移不动了），点一下照样选那个小时；清单自己滚动。iPhone / iPad 上框只显示成一个叫 Daywheel 的 Node（Safari 的内核会把框里的东西画错地方），用标签页。
+
+**和设计不同的地方（选了保守的）：** 见 [decisions.md](../decisions.md) 2026-12-24 “Daywheel box”。
+
 ### G1 做了什么，后面的步骤怎么用
 
 - **看哪个分支、画在哪里，从第一天就分开**：`src/gantt/open.ts` 的 `openGantts` 给出“画在哪个 Node 的位置（frame）→ 看哪个 Node（source）”。原地的 Gantt 两个是同一个 Node。Add view V4 只要在这里多给几对，再说框有多大。
@@ -184,8 +194,8 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
 |---|---|---|---|---|
 | **A1** ✓ | 时间的计算和存法（`when.ts`），四份日期算法合成一份 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
-| **A2** | When 菜单、手机的 When 表、Node 和卡片上的时间标签 | 能给时间 | Sonnet 5.6 high | 合并卡 |
-| **B1** | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
+| **A2** ✓ | When 菜单、手机的 When 表、Node 和卡片上的时间标签 | 能给时间 | Sonnet 5.6 high | 合并卡 |
+| **B1** ✓ | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
 | **B2** | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
 | **B3** | 拖卡片换时间，Add cards，“没做完”那一行 | 能安排 | Opus 5.6 high | 自己合并 |
 | **B3w** | 转盘 + 清单，顶上 Columns / Wheel 切换，清单上的卡片拖到某一格 = 换时间 | 两种画法都有 | Opus 5.6 high | 自己合并（记住选择的字段跟 B1 一起定） |

@@ -143,6 +143,25 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.canBeChild?.(id) ?? false);
   }
 
+  /** Is the person working inside an object, so that the map leaves the keys alone? */
+  hasKeys(): boolean {
+    return this.kinds.some((k) => k.hasKeys?.() ?? false);
+  }
+
+  /** Where text is being typed inside an object, on the page, or null. */
+  typedAt(): DOMRect | null {
+    for (const k of this.kinds) {
+      const at = k.typedAt?.();
+      if (at) return at;
+    }
+    return null;
+  }
+
+  /** The map was drawn, or box [only] was added to it: every kind puts back what the move of an element lost. */
+  placed(only?: string): void {
+    for (const k of this.kinds) k.placed?.(only);
+  }
+
   /** Escape: the first kind with a drag running stops it (true); the kinds after it are not asked. */
   cancelDrag(): boolean {
     return this.kinds.some((k) => k.cancelDrag?.() ?? false);

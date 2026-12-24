@@ -313,6 +313,9 @@ export class ActivityPanel {
 
   // ---- scrolling ----
 
+  /** Screen px per px of the list: a Daywheel box is as big as the map is zoomed. */
+  get zoom(): number { return this.el.getBoundingClientRect().height / this.el.offsetHeight || 1; }
+
   /**
    * Opening a day: like Google Calendar, the list starts with now's row about a third of the way down
    * (the hours just past stay in sight above it). Days without the red line start at the top.
@@ -321,7 +324,7 @@ export class ActivityPanel {
     window.requestAnimationFrame(() => {
       const row = this.el.querySelector<HTMLElement>('.pl-list-row.has-now');
       const lr = this.el.getBoundingClientRect(), rr = row?.getBoundingClientRect();
-      const top = rr ? this.el.scrollTop + rr.top - lr.top - lr.height / 3 : 0;
+      const top = rr ? this.el.scrollTop + (rr.top - lr.top - lr.height / 3) / this.zoom : 0;
       this.el.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
     });
   }
@@ -344,7 +347,7 @@ export class ActivityPanel {
     const row = this.el.querySelector<HTMLElement>('.pl-list-row.is-sel');
     if (!row) return;
     const lr = this.el.getBoundingClientRect(), rr = row.getBoundingClientRect();
-    if (rr.top < lr.top || rr.bottom > lr.bottom) this.el.scrollTop += rr.top - lr.top - (lr.height - rr.height) / 2;
+    if (rr.top < lr.top || rr.bottom > lr.bottom) this.el.scrollTop += (rr.top - lr.top - (lr.height - rr.height) / 2) / this.zoom;
   }
 
   // ---- long-press a row, drag, let go: insert there and shift the rows in between ----
@@ -387,7 +390,7 @@ export class ActivityPanel {
   track(): void {
     const d = this.ldrag;
     if (!d?.active) return;
-    const dy = d.cy - d.y0 + this.el.scrollTop - d.s0;
+    const dy = (d.cy - d.y0) / this.zoom + this.el.scrollTop - d.s0;
     for (const c of Array.from(d.row.children) as HTMLElement[]) if (!c.hasClass('pl-list-time')) c.style.transform = `translateY(${dy}px)`;
     const y = d.cy;
     const rows = Array.from(this.el.querySelectorAll<HTMLElement>('.pl-list-row')).filter((r) => r.dataset.idx !== undefined); // only rows of the lifted kind

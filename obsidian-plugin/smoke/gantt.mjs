@@ -210,6 +210,22 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.close();
   });
 
+  await part('a Gantt of a Node with two sides (desktop)', async () => {
+    const { page, m, at: where, gantt, settle, names, file } = await session(false);
+    await m((p) => { map.addFloating([p]); map.look(1100, 640, 1); map.select([]); }, { ...plan({ formaBalanced: 1 }) });
+    await settle();
+    const p = await where('Thesis');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await m(() => map.pick(['Turn into', 'Turn into Gantt']));
+    await settle();
+    same((await names()).length, 8, 'balanced: every Node has its row');
+    ok(await gantt.locator('.fg-span').count() === 2, 'and the span of them all');
+    await m(() => map.undo());
+    await settle();
+    same((await file('thesis')).formaBalanced, 1, 'it is balanced again after Undo');
+    await page.close();
+  });
+
   await part('a door in a Gantt (desktop)', async () => {
     const { page, m, gantt, settle, names, bar, middle } = await session(false);
     const RA = 'Areas/RA.forma';
@@ -268,6 +284,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.press('Enter');
     await settle();
     same([await m(() => map.selected()), await m(() => map.mapText()), await m(() => map.noteEditorOpen())], [['A1'], text, false], 'picked in the Gantt it does nothing');
+    // With its row folded away, the card is still itself: not the row above it, whose branch Delete would take.
+    await page.locator('[data-local-gantt="a"] [data-fold="a"]').click();
+    await m(() => { map.command('show-sprint'); });
+    await settle();
+    const again = await middle(page.locator('.fsb [data-scard="a1"] .fs-title'));
+    await page.mouse.click(again.x, again.y);
+    await settle();
+    same(await m(() => map.selected()), ['A1'], 'a card whose row is folded away stays selected');
     await page.close();
   });
 

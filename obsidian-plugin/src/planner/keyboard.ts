@@ -58,12 +58,7 @@ export class DaywheelKeyboard {
     }
     const kbd = capacitorKeyboard();
     if (kbd) {
-      this.source = 'capacitor';
-      const on = (e: string, f: () => void) => {
-        try {
-          void Promise.resolve(kbd.addListener!(e, f)).then((h) => this.host.register(() => void h?.remove?.())).catch(() => undefined);
-        } catch { /* no keyboard plugin after all */ }
-      };
+      const on = (e: string, f: () => void) => this.hear(kbd, e, f);
       on('keyboardWillShow', () => this.show());
       on('keyboardDidShow', () => { this.show(); this.reveal(); }); // show again: focus may land after WillShow
       on('keyboardWillHide', () => this.hide());
@@ -78,6 +73,19 @@ export class DaywheelKeyboard {
     root.addEventListener('focusin', onIn);
     root.addEventListener('focusout', onOut);
     this.host.register(() => { root.removeEventListener('focusin', onIn); root.removeEventListener('focusout', onOut); });
+  }
+
+  /** In a box of a Forma space: the map brings the row being typed in above the keyboard. Only Back is ours: the row is let go. */
+  startInMap(): void {
+    const kbd = capacitorKeyboard();
+    if (kbd) this.hear(kbd, 'keyboardWillHide', () => this.hide());
+  }
+
+  private hear(kbd: CapKeyboard, e: string, f: () => void): void {
+    this.source = 'capacitor';
+    try {
+      void Promise.resolve(kbd.addListener!(e, f)).then((h) => this.host.register(() => void h?.remove?.())).catch(() => undefined);
+    } catch { /* no keyboard plugin after all */ }
   }
 
   /** While up: keep the row being typed in visible when the view or list changes size, or another row is taken. */

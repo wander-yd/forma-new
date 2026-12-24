@@ -14,6 +14,7 @@ import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, ta
 import type { Priority } from './board/priority';
 import { type NewSprint, type AddResult, type Sprint, addSprint, canPin, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
+import { addDaywheelBox, setDaywheelBoxSize } from './planner/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
@@ -102,6 +103,8 @@ export type Command =
    * where the right-click was with [here] (New Sprint here…), else beside the other Sprint boxes.
    */
   | { do: 'sprint-new'; pin: boolean; here?: boolean }
+  /** A Daywheel box where the right-click was (planner B1). */
+  | { do: 'daywheel-new' }
   /** Show the box of Sprint [id] (the one that runs when left out): the view moves to it, or it is put where the right-click was ([here]) or beside the others. */
   | { do: 'sprint-show'; id?: string; here?: boolean }
   /** The End Sprint window for Sprint [id] (from its box). */
@@ -475,6 +478,24 @@ export class ViewHost implements StoreView {
       return made;
     });
     return made;
+  }
+
+  /** Puts a Daywheel box with its top-left corner at [corner], as one undo step, and selects it. Returns its id. */
+  addDaywheelBox(corner: { x: number; y: number }): string | null {
+    let made: string | null = null;
+    this.change(() => (made = addDaywheelBox(this.doc!.sheets[0], corner).id));
+    return made;
+  }
+
+  /** The size of Daywheel box [id] (null: as a new one), as one undo step. The selection stays. */
+  setDaywheelBoxSize(id: string, size: { width: number; height: number } | null): boolean {
+    let any = false;
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      any = !!t && setDaywheelBoxSize(t, size);
+      return any ? '' : null;
+    }, false, true);
+    return any;
   }
 
   /** The size of Sprint box [id] set by its corner (null: automatic), as one undo step. The selection stays. */

@@ -4,6 +4,7 @@
 import { LocalBoards } from '../mapview/localboards';
 import { Gantts } from '../mapview/gantts';
 import { SprintBoxes } from '../mapview/sprintboxes';
+import { DaywheelBoxes } from '../mapview/daywheelbox';
 import type { CardEditorEffects } from '../space/cardeditor';
 import { type RawTopic, type RawSheet, findTopic } from '../xmind';
 import { type Box, centreFor, layoutTree, NOTE } from '../layout';
@@ -81,6 +82,7 @@ export class ScreenObjects {
     corner: id => this.cornerOf(id),
     pin: (id, x, y) => this.pinCorner(id, x, y),
     ownMenu: (id, x, y) => this.panelMenu(id, x, y),
+    elsewhere: id => this.sprintBoxes.drawsInside(id),
     rowMenu: ids => ganttRowMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), ids.length === 1 ? this.s.backlinks.menuItem(ids[0]) : null),
     openCard: (id, frame) => this.s.menus.ofBoardCard(id, frame),
     doors: () => this.s.doorJoin,
@@ -127,6 +129,18 @@ export class ScreenObjects {
     boxMenu: b => topicMenu(this.s.host.doc!.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, b, this.sprintBoxes.forMenu(), true),
     kept: () => this.s.notes.keptLook(),
     keptWrong: () => this.s.drawSoon(),
+  });
+
+  /** The Daywheel boxes of the master map (docs/design/planner-levels.md, B1). */
+  readonly daywheelBoxes = new DaywheelBoxes(this.s.host, {
+    container: this.s.contentEl,
+    desktop: !this.s.shell.platform.isPhone,
+    master: () => isMasterMap(this.s.shell.file()?.path),
+    make: this.s.shell.daywheel,
+    onFront: (f) => this.s.shell.onFront(f),
+    here: () => this.s.gestures.floatingPoint,
+    redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
+    revealTyped: () => this.s.revealSoon('keyboard'),
   });
 
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
@@ -177,6 +191,7 @@ export class ScreenObjects {
     this.localBoards,
     this.gantts,
     this.sprintBoxes,
+    this.daywheelBoxes,
     this.freeFiles,
     new NoteBoxes({
       drawNote,
