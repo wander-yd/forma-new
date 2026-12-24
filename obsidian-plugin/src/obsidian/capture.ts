@@ -57,7 +57,7 @@ function openView(app: App, path: string): XmindView | null {
 }
 
 /** Opens map [path] in a tab and shows topic [id] (once the map has loaded). */
-async function openAt(app: App, path: string, id: string): Promise<void> {
+export async function openAt(app: App, path: string, id: string): Promise<void> {
   const file = app.vault.getFileByPath(path);
   if (!file) return;
   let v = openView(app, path);
