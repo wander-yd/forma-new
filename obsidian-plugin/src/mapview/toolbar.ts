@@ -58,8 +58,8 @@ export class Toolbar {
     this.undoBtn = button(UNDO_BUTTON.icon, UNDO_BUTTON.label, { do: 'undo' });
     this.redoBtn = button(REDO_BUTTON.icon, REDO_BUTTON.label, { do: 'redo' });
     for (const b of [this.undoBtn, this.redoBtn]) {
-      b.style.width = '36px';
-      b.style.height = '36px';
+      b.style.width = '44px';
+      b.style.height = '44px';
     }
     this.undoBox.append(this.undoBtn, this.redoBtn);
 
@@ -105,7 +105,7 @@ export class Toolbar {
       b.textContent = label;
       Object.assign(b.style, {
         background: 'transparent', boxShadow: 'none', color: '#fff', fontSize: '15px',
-        height: '44px', padding: '0 9px',
+        height: '44px', minWidth: '44px', padding: '0 9px',
       } as Partial<CSSStyleDeclaration>);
       b.addEventListener('click', (e) => {
         host.view.send(cmd(e));

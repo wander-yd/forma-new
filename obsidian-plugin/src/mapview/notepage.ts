@@ -108,6 +108,10 @@ const PAGE_CSS = `
 .fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
 .fn-page-body .fn-tw { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 .fn-page-body .fn-img { max-width: 100%; height: auto; display: block; }
+/* A size in the line holds on the map (the box grows to it); the page is only as wide as the phone, so there the picture is
+   shown no wider than the page, its shape kept. The line is not touched. */
+.fn-page-body .fn-note .fn-pic.fn-sized { box-sizing: border-box; max-width: 100%; }
+.fn-page-body .fn-note .fn-pic.fn-sized :is(.fn-img, .fn-crop, .fn-missing, .fn-video) { max-width: 100%; }
 .fn-page-body .fn-box { position: relative; }
 .fn-page-body .fn-box::after { content: ''; position: absolute; left: -14px; right: -14px; top: -14px; bottom: -14px; }
 .fn-page-body .fn-a { cursor: pointer; }

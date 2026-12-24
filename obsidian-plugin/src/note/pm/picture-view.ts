@@ -12,7 +12,7 @@ import { closeHistory } from 'prosemirror-history';
 import { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view';
 import { DEPTH_PX, toDom } from '../htree';
 import { cardOnError, fillVideos, firstPictureBox } from '../../attach/draw';
-import { markedEmbed } from '../../attach/crop';
+import { markedEmbed, shownPart } from '../../attach/crop';
 import { embedNode } from '../../attach/markup';
 import type { Pictures } from '../../attach/shown';
 import { embedOf, embedText } from './convert';
@@ -249,7 +249,11 @@ export class EmbedView implements NodeView {
     const zoom = img.getBoundingClientRect().width / (img.offsetWidth || 1) || 1;
     // No wider than the note: the note's box grows with the picture (as it does for a table), up to the same limit.
     const max = WIDTH_MAX - ((before.depth as number | undefined) ?? 0) * DEPTH_PX;
-    let last = { w: start.w, h: start.h };
+    let last = start;
+    // The phone's page shows a picture wider than itself smaller (notepage.ts): a finger's tremble must not write that
+    // smaller size, so such a picture takes a real drag (8 px, the touch rule), inward, and is then sized from what is seen.
+    const written = before.crop && before.width ? shownPart({ w: before.width as number, h: (before.height ?? before.width) as number }, before.crop).w : (before.width as number | null);
+    const squeezed = touch && !!written && written - start.w > 1;
     // Nothing joins this drag in the undo history: close what came before.
     view.dispatch(closeHistory(view.state.tr));
     this.source?.held?.(true);
@@ -275,10 +279,12 @@ export class EmbedView implements NodeView {
     };
     // The shared drag (ui/resize-drag.ts): the threshold, Escape and a lost button are its rules.
     this.cancel = dragResize(view.dom.ownerDocument, down, {
-      zoom, threshold: 2, along: (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)), buttonGuard: !touch, events: touch ? 'pointer' : 'mouse',
+      zoom, threshold: squeezed ? 8 : 2, along: (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)), buttonGuard: !touch, events: touch ? 'pointer' : 'mouse',
       move: ({ dx, dy }) => {
         last = resizedPicture(start, { dx, dy }, max, kind === 'corner');
-        apply(last, false);
+        // A squeezed picture cannot be shown bigger here: outward, the line keeps its own size.
+        if (squeezed && last.w >= start.w) last = start;
+        apply(last === start ? null : last, false);
       },
       end: ({ commit, moved }) => {
         this.cancel = null;
