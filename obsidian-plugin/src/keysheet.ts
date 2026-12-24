@@ -15,7 +15,7 @@ export interface SheetRow {
 }
 
 export interface SheetSection {
-  id: 'space' | 'node' | 'hover' | 'card' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
+  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
   title: string;
   /** Words are being typed there: a key of one's own that edits text waits (formakeys.ts isTextKey). */
   typing?: boolean;
@@ -77,6 +77,16 @@ export const SHEET: readonly SheetSection[] = [
       on('Edit the card (board)', 'Enter', ' ', 'F2'),
       on('Add a subtask', 'Tab'),
       on('Delete', 'Delete', 'Backspace'),
+    ],
+  },
+  {
+    id: 'boundary', title: 'A Boundary or Summary is selected',
+    rows: [
+      on('Type its name', 'F2', ' '),
+      on('Remove it', 'Delete', 'Backspace'),
+      on('Fold or unfold (a Boundary round boxes)', '/'),
+      on('Go to what is in it', ...ARROWS),
+      on('Select nothing', 'Escape'),
     ],
   },
   {
@@ -156,8 +166,9 @@ export interface ShownSection { title: string; rows: ShownRow[] }
 
 /**
  * The sheet as the window shows it: the user's own keys first, then the table, with a note on each row whose key one of
- * them takes. [forma]: the keys set in Keys in Forma, which win over Forma's (src/obsidian/keys.ts). [obsidian]: Obsidian
- * hotkeys on Forma's commands, which do not (the space is offered a key first). [text]: how a key is written.
+ * them has too. [forma]: the keys set in Keys in Forma, which win over Forma's (src/obsidian/keys.ts). [obsidian]: Obsidian
+ * hotkeys on Forma's commands; which of the two runs depends on who hears the key first, so it only says both have it.
+ * [text]: how a key is written.
  */
 export function shownSheet(forma: readonly OwnKey[], obsidian: readonly OwnKey[], mac: boolean, text: (c: KeyCombo) => string): ShownSection[] {
   const mine = new Map<string, KeyCombo[]>();
@@ -173,10 +184,13 @@ export function shownSheet(forma: readonly OwnKey[], obsidian: readonly OwnKey[]
       for (const k of r.keys ?? []) {
         if (s.typing && isTextKey(k, mac)) continue;
         const taken = forma.find((o) => sameKey(o.combo, k, mac));
-        const note = taken ? `${text(k)} is your key for “${taken.name}”.` : null;
+        const hotkey = taken ? undefined : obsidian.find((o) => sameKey(o.combo, k, mac));
+        const note = taken ? `${text(k)} is your key for “${taken.name}”.` : hotkey ? `${text(k)} is also your Obsidian hotkey for “${hotkey.name}”.` : null;
         if (note && !notes.includes(note)) notes.push(note);
       }
-      return { ...r, notes };
+      // The mouse rows' Ctrl is Cmd on a Mac too; the lone Ctrl that opens Paste Options stays Ctrl there.
+      const how = r.mouse && mac && s.id === 'mouse' ? r.mouse.replace(/\bCtrl\b/g, 'Cmd') : r.mouse;
+      return { ...r, mouse: how, notes };
     }),
   }))];
 }

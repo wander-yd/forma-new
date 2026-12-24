@@ -8,6 +8,7 @@ import { keys as noteKeys } from './note/pm/commands';
 import { hoverKeyOf } from './hoverkeys';
 import { optionForKey } from './pasteoptions';
 import { FormaKeys } from './obsidian/keys';
+import { Boundaries } from './space/boundaries';
 import type { FormaCommand } from './commands';
 
 const listed = (combo: KeyCombo, sections: readonly SheetSection[] = SHEET): boolean =>
@@ -31,7 +32,7 @@ function screen(log: string[]): ConstructorParameters<typeof ScreenKeys>[0] {
     boundaries: { keyOn: () => null },
     boxes: ['root', 'a', 'b'].map((id) => ({ id, side: 1, x: 0, y: 0, w: 1, h: 1 })),
     commands: { toggleFold: does('fold'), addChild: does('child'), addSibling: does('sibling') },
-    contentEl: { ownerDocument: { activeElement: null, getSelection: () => null }, contains: () => false, querySelector: () => null },
+    contentEl: { ownerDocument: { activeElement: null, getSelection: () => null, querySelector: () => null }, contains: () => false, querySelector: () => null },
     display: { on: false },
     doorJoin: { hungOf: () => null },
     doors: { isDoor: () => true, open: does('door') },
@@ -115,6 +116,16 @@ withElements(() => {
   for (const k of before) assert.ok(listed(k), `${name(k)} is taken before the app's keymap and is not in src/keysheet.ts`);
 });
 
+// The keys a selected Boundary takes, asked of its own code: a round a tree, and a free one.
+for (const free of [false, true]) {
+  const frame = { key: 'f', free: free ? {} : undefined, folded: undefined, pieces: [{ ids: ['a'] }] };
+  const self = { selected: frame, view: { host: {}, free: { firstIn: () => 'a' } } };
+  const taken = UNIVERSE.filter((k) => Boundaries.prototype.keyOn.call(self as unknown as Boundaries, k) !== null);
+  // (A free one takes Tab and Enter only to do nothing: there is no Node to type under or beside.)
+  for (const key of taken.filter((k) => !(free && (k === 'Tab' || k === 'Enter')))) assert.ok(listed({ mods: [], key }, [section('boundary')]), `a Boundary takes ${key}, which is not under it`);
+  if (free) for (const r of section('boundary').rows) for (const k of r.keys!) assert.ok(taken.includes(k.key), `${name(k)} ("${r.does}") does nothing on a Boundary`);
+}
+
 // ------------------------------------------------------------ the note editor, the quick keys, the paste row
 
 /** A ProseMirror key name ("Mod-Alt-h") as a combo. */
@@ -162,6 +173,13 @@ assert.deepEqual(rows('Your keys'), [['Quick switch', ['Ctrl+Q'], []], ['Tags…
 const notes = (title: string, does: string): string[] => rows(title).find((r) => r[0] === does)![2];
 assert.deepEqual(notes('In the space', 'Duplicate'), ['Ctrl+D is your key for “Tags…”.'], 'a key of their own takes a key of Forma\'s');
 assert.deepEqual(notes('While typing in a note', 'Bold'), [], 'a key that edits text keeps doing that while typing');
+
+// An Obsidian hotkey on a key Forma takes is said on that row; on a Mac the mouse rows say Cmd.
+const hot = shownSheet([], [{ name: 'Tags…', combo: { mods: ['Alt'], key: 'ArrowLeft' } }], true, name);
+const at = (title: string, does: string) => hot.find((s) => s.title === title)!.rows.find((r) => r.does === does)!;
+assert.deepEqual(at('In the space', 'Go back').notes, ['Alt+Left is also your Obsidian hotkey for “Tags…”.']);
+assert.equal(at('Mouse (desktop)', 'Zoom').mouse, 'Cmd + wheel');
+assert.equal(at('Just after pasting text', 'Show Paste Options').mouse, 'Press Ctrl alone');
 
 // A cleared key is not listed, and with none there is no section for them.
 keys.load({ 'quick-switch': null });

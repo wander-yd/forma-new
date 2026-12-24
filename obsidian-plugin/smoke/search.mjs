@@ -155,6 +155,14 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.keyboard.press('Shift+?'); await settle(page);
     const shown = await window_();
     same([shown?.parts[0], shown?.parts.includes('While typing in a note'), shown?.fits], ['Your keys', true, true], '? opens every key, their own first, inside the view');
+    // Nothing behind the window takes a key: a key read in the list and tried must not change the map.
+    await m(() => map.keymap());
+    await m(() => map.select(['A']));
+    const tree = await m(() => map.tree());
+    for (const key of ['Control+d', 'Control+x', 'Delete']) {
+      await page.keyboard.press(key); await settle(page);
+      same(await m(() => map.tree()), tree, `${key} over the window changes nothing behind it`);
+    }
     await page.keyboard.press('Escape'); await settle(page);
     same(await window_(), null, 'Esc closes it');
     await page.mouse.click(1100, 60, { button: 'right' }); await settle(page);

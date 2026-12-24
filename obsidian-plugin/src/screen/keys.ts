@@ -77,8 +77,10 @@ export class ScreenKeys {
       keys.push({ mods, key, run: (e) => this.s.editing.editorKey(e) });
     }
     // A picture full screen takes them all (ui/pictureview.ts): the app's keymap runs before the viewer hears a key, and
-    // Ctrl+X must not cut what is selected under it.
-    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false : k.run(e)) }));
+    // Ctrl+X must not cut what is selected under it. Over the "Keys" window they are the page's (Ctrl+C copies its words):
+    // a key read there and tried must not change the map behind it.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false
+      : this.s.contentEl.ownerDocument.querySelector('.forma-keysheet') ? true : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
