@@ -77,7 +77,7 @@ export function drawKeySettings(el: HTMLElement, ui: KeySettingsUi, keys: FormaK
     if (!box.isConnected) return;
     box.replaceChildren();
     new ui.Setting(box).setName('Keys in Forma').setHeading();
-    new ui.Setting(box).setDesc('Keys of your own that work only while a Forma space has the focus; everywhere else Obsidian\'s keys stay. Click a key, then press the new one (Esc cancels, Delete clears). It needs Ctrl, Cmd or Alt, or is an F key, and so needs a keyboard. While you type, the keys that edit text keep doing that.');
+    new ui.Setting(box).setDesc('Keys of your own that work only while a Forma space has the focus; everywhere else Obsidian\'s keys stay. Click a key, then press the new one (Esc cancels, Delete clears). It needs Ctrl, Cmd or Alt, or is an F key, and so needs a keyboard. While you type, the keys that edit text keep doing that. To see every key and mouse action, press ? in a Forma space.');
     const rows = keys.rows();
     const obsidian = others();
     for (const r of rows) {

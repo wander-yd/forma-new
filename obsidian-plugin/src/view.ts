@@ -110,6 +110,7 @@ export class XmindView extends FileView {
           this.app.workspace.requestSaveLayout();
         },
       },
+      ownKeys: () => this.keys?.listed() ?? { forma: [], obsidian: [] },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
         const ref = this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); });
@@ -221,6 +222,7 @@ export class XmindView extends FileView {
   // (Sent as the menu's Pick… is, so cards behind doors in a Sprint box take it too.)
   openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }
+  showKeys(): void { this.screen.send({ do: 'keys' }); }
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }
   goToPlace(id: string): void { this.screen.places.goTo(id); }
   recentre(): void { this.screen.fitting.recentre(); }

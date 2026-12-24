@@ -4,7 +4,8 @@
 
 import type { FormaCommand } from '../commands';
 import type { ScreenKey } from '../screen/shell';
-import { KeyCombo, KeyRow, SavedKeys, isTextKey, keyOfCommand, sameKey } from '../formakeys';
+import { KeyCombo, KeyRow, OtherKey, SavedKeys, isTextKey, keyOfCommand, sameKey } from '../formakeys';
+import type { OwnKey } from '../keysheet';
 
 /** Commands for reporting a problem: no row in the settings. */
 const NOT_LISTED = ['save-clipboard-formats', 'debug-note-sizes', 'debug-speed'];
@@ -19,6 +20,9 @@ export class FormaKeys {
   private readonly watchers = new Set<() => void>();
 
   constructor(readonly mac: boolean, private readonly save: (saved: SavedKeys) => Promise<void>) {}
+
+  /** The keys Obsidian's commands have (src/obsidian/keysettings.ts obsidianKeys); given by the plugin. */
+  others: () => OtherKey[] = () => [];
 
   /** The plugin's command list, once it is built (a tab can open before that). */
   use(commands: FormaCommand[]): void {
@@ -54,6 +58,17 @@ export class FormaKeys {
     this.saved = rest;
     this.changed();
     await this.save(this.saved);
+  }
+
+  /** The keys on Forma's commands, for the "Keys" window: [forma] set in Keys in Forma, [obsidian] Obsidian's hotkeys. */
+  listed(): { forma: OwnKey[]; obsidian: OwnKey[] } {
+    const forma = this.bound().map(({ combo, command }) => ({ name: command.name, combo }));
+    const names = new Map(this.rows().map((r) => [r.id, r.name]));
+    const obsidian = this.others().flatMap(({ own, combo }) => {
+      const name = own === undefined ? undefined : names.get(own);
+      return name === undefined ? [] : [{ name, combo: { ...combo, key: combo.key.length === 1 ? combo.key.toUpperCase() : combo.key } }];
+    });
+    return { forma, obsidian };
   }
 
   bound(): BoundKey[] {

@@ -77,8 +77,10 @@ export class ScreenKeys {
       keys.push({ mods, key, run: (e) => this.s.editing.editorKey(e) });
     }
     // A picture full screen takes them all (ui/pictureview.ts): the app's keymap runs before the viewer hears a key, and
-    // Ctrl+X must not cut what is selected under it.
-    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false : k.run(e)) }));
+    // Ctrl+X must not cut what is selected under it. Over the "Keys" window they are the page's (Ctrl+C copies its words):
+    // a key read there and tried must not change the map behind it.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false
+      : this.s.contentEl.ownerDocument.querySelector('.forma-keysheet') ? true : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
@@ -119,6 +121,8 @@ export class ScreenKeys {
     else if (ctrl && k === '-') run = () => this.s.fitting.zoom(zoomOutLevel(this.s.scale));
     else if (ctrl && k === '0') run = () => this.s.fitting.zoom(1);
     else if (ctrl) return;
+    // Every key in one window. A Chinese input method types the full-width question mark.
+    else if ((k === '?' || k === '？') && !e.altKey) run = () => this.s.host.send({ do: 'keys' });
     else if (hover) run = hover;
     else if (e.altKey && k === 'ArrowLeft') run = () => this.s.links.goBack();
     // Levels (path-bar.md): up one level, and from the top of a file up to the file with a door to it; down through the selected door.
