@@ -5,6 +5,7 @@
 import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
 import { isAttachment } from '../attach/inuse';
+import { markedEmbed } from '../attach/crop';
 import { boxOf } from './checkbox';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
@@ -133,7 +134,9 @@ export function resizeTitlePictures(title: string, sizes: ReadonlyMap<number, { 
     for (const p of picturesIn(line)) {
       const size = sizes.get(n++);
       if (!size) continue;
-      out += line.slice(from, p.start) + writeEmbedLine({ ...p.embed, width: size.w, height: size.h });
+      // [size] is the size shown; a cropped picture's line says the whole picture's.
+      const e = { ...p.embed, width: size.w, height: size.h }, crop = p.embed.crop;
+      out += line.slice(from, p.start) + writeEmbedLine(crop ? markedEmbed({ ...e, crop: undefined }, crop) : e);
       from = p.end;
     }
     return out + line.slice(from);

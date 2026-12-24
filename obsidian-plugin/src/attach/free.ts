@@ -13,6 +13,10 @@ import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
 import { MAX_PICTURE_WIDTH, type Rect } from './resize';
 import { pictureSize, type Stored } from './size';
+import { validCrop } from '../note/syntax/crop';
+import { type Crop, NO_CROP, cleanCrop, isCropped, markedEmbed, shownEmbed, shownPart, wholeSize } from './crop';
+
+export { type Crop, type CropEdge, MIN_CROPPED, NO_CROP, cropEdge, isCropped, restoreCrop } from './crop';
 
 export { FILE_KEY, hasFileKey };
 export type { Embed };
@@ -57,8 +61,11 @@ export function fileLine(line: string): Embed | null {
  */
 export function freePicture(t: RawTopic | null | undefined, floating: boolean): Embed | null {
   if (!t || !floating || attached(t).length > 0 || !hasFileKey(t)) return null;
-  return pictureLine(t.title ?? '');
+  return unmarked(pictureLine(t.title ?? ''));
 }
+
+/** A free picture keeps its crop in formaFile: a title with the note's mark is not one (it draws as words with a picture). */
+const unmarked = (e: Embed | null): Embed | null => (e?.crop ? null : e);
 
 /**
  * A picture child (F3): a Node under another Node that shows only a picture. The same rule as [freePicture] without the
@@ -74,7 +81,7 @@ export function childPicture(t: RawTopic | null | undefined): Embed | null {
  */
 export function freeFile(t: RawTopic | null | undefined, floating: boolean): Embed | null {
   if (!t || !floating || attached(t).length > 0 || !hasFileKey(t)) return null;
-  return fileLine(t.title ?? '');
+  return unmarked(fileLine(t.title ?? ''));
 }
 
 /** Can the file [target] be resized? A picture and a video can (it plays at the size it is drawn); the cards are fixed. */
@@ -122,7 +129,9 @@ export function splitFree(lines: string[]): { free: string[]; other: string[] } 
 
 /** A new free picture for [line] with its top-left corner at [at]. */
 export function newPicture(line: string, at: Point): RawTopic {
-  return { id: newId(), title: line, position: { x: at.x, y: at.y }, [FILE_KEY]: {} };
+  const t: RawTopic = { id: newId(), title: line, position: { x: at.x, y: at.y }, [FILE_KEY]: {} };
+  settleCrop(t);
+  return t;
 }
 
 /** Where a row of pictures of [sizes] goes: from [at], left to right, with a gap between them. */
@@ -165,6 +174,7 @@ export function addChildPictures(sheet: RawSheet, lines: string[], id: string): 
   const parent = findTopic(sheet.rootTopic, id);
   if (!parent || lines.length === 0) return [];
   const made = lines.map((l) => ({ id: newId(), title: l, [FILE_KEY]: {} }) as RawTopic);
+  made.forEach(settleCrop);
   parent.children ??= {};
   parent.children.attached = [...attached(parent), ...made];
   if (parent.branch === 'folded') delete parent.branch;
@@ -172,69 +182,41 @@ export function addChildPictures(sheet: RawSheet, lines: string[], id: string): 
 }
 
 // ----------------------------------------------------------------------------------------------- cropping (F5)
-
-/** How much of the picture is cut away on each side, as a fraction of the whole picture (0 to 1). The file is never changed. */
-export interface Crop { l: number; t: number; r: number; b: number }
-export const NO_CROP: Crop = { l: 0, t: 0, r: 0, b: 0 };
-/** What an edge handle can be: the side of the picture it cuts. */
-export type CropEdge = 'left' | 'right' | 'top' | 'bottom';
-/** A cropped picture is at least this big on each side on the screen (map units). */
-export const MIN_CROPPED = 24;
-
-export const isCropped = (c: Crop): boolean => c.l > 0 || c.t > 0 || c.r > 0 || c.b > 0;
-
-const fraction = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1;
+// The sums are in crop.ts; here is what a Node keeps (formaFile.crop) and how its title reads in a note.
 
 /** The crop free picture [t] stores (formaFile.crop), or NO_CROP when there is none or it is damaged (a side below 0, or nothing left to show). */
 export function cropOf(t: RawTopic | null | undefined): Crop {
-  const f = t?.[FILE_KEY] as { crop?: Partial<Crop> | null } | null | undefined;
-  const c = f && typeof f === 'object' ? f.crop : undefined;
-  if (!c || typeof c !== 'object' || !fraction(c.l) || !fraction(c.t) || !fraction(c.r) || !fraction(c.b)) return NO_CROP;
-  return c.l + c.r < 1 && c.t + c.b < 1 ? { l: c.l, t: c.t, r: c.r, b: c.b } : NO_CROP;
+  const f = t?.[FILE_KEY] as { crop?: unknown } | null | undefined;
+  return (f && typeof f === 'object' ? validCrop(f.crop) : null) ?? NO_CROP;
 }
-
-/** The whole picture's size on the screen while [r] shows what is left of it after [c]. */
-const wholeSize = (r: Size, c: Crop): Size => ({ w: r.w / (1 - c.l - c.r), h: r.h / (1 - c.t - c.b) });
 
 /**
- * One edge dragged by [d] map units (along the screen: dx for left and right, dy for top and bottom; positive is right or
- * down). The other three edges stay where they are on the screen and the picture does not scale or move under them: an
- * edge dragged in cuts more away, dragged out brings back what was cut, never past the whole picture. At least
- * MIN_CROPPED is left; sizes are whole units. Returns the rectangle to show and the crop.
+ * [t]'s title as it is written in a note's text: a cropped picture Node's line takes the crop as its mark, and the whole
+ * picture's size (crop.ts). Any other title as it is.
  */
-export function cropEdge(r: Rect, c: Crop, edge: CropEdge, d: number): { rect: Rect; crop: Crop } {
-  const whole = wholeSize(r, c);
-  const horizontal = edge === 'left' || edge === 'right';
-  const length = horizontal ? r.w : r.h, full = horizontal ? whole.w : whole.h;
-  // How far the edge may go in, and out: [d] is the move of the edge itself.
-  const cut = edge === 'left' ? c.l : edge === 'right' ? c.r : edge === 'top' ? c.t : c.b;
-  const inward = edge === 'left' || edge === 'top' ? d : -d;
-  const most = Math.max(0, length - MIN_CROPPED), back = cut * full;
-  const shown = Math.round(length - Math.max(-back, Math.min(most, inward)));
-  const moved = length - shown; // the part now cut more (negative: given back)
-  const crop: Crop = { ...c, [edge === 'left' ? 'l' : edge === 'right' ? 'r' : edge === 'top' ? 't' : 'b']: Math.max(0, cut + moved / full) };
-  const rect: Rect = { ...r };
-  if (horizontal) { rect.w = shown; if (edge === 'left') rect.x = r.x + moved; } else { rect.h = shown; if (edge === 'top') rect.y = r.y + moved; }
-  // Rounding the shown size must not leave a crop of -0 or a hair above nothing.
-  return moved === 0 ? { rect: r, crop: c } : { rect, crop: clean(crop) };
+export function titleForNote(t: RawTopic): string {
+  const title = t.title ?? '', crop = cropOf(t);
+  if (!isCropped(crop)) return title;
+  const e = pictureLine(title);
+  return e && !e.crop ? writeEmbedLine(markedEmbed(e, crop)) : title;
 }
 
-const hundredth = (n: number): number => Math.round(n * 10000) / 10000;
-const clean = (c: Crop): Crop => ({ l: hundredth(c.l), t: hundredth(c.t), r: hundredth(c.r), b: hundredth(c.b) });
-
-/** The rectangle of the whole picture with the part now shown staying where it is (a double click on an edge: no crop). Never wider than MAX_PICTURE_WIDTH. */
-export function restoreCrop(r: Rect, c: Crop): Rect {
-  if (!isCropped(c)) return r;
-  const whole = wholeSize(r, c);
-  const s = Math.min(1, MAX_PICTURE_WIDTH / whole.w);
-  const x = r.x - c.l * whole.w * s, y = r.y - c.t * whole.h * s;
-  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.round(whole.w * s), h: Math.max(1, Math.round(whole.h * s)) };
+/**
+ * A picture Node whose title was written the note's way (a line that came out of a note, or was pasted) stores it its own
+ * way: the mark goes into formaFile.crop, the title says the size shown. Any other Node stays as it is.
+ */
+export function settleCrop(t: RawTopic): void {
+  if (!hasFileKey(t)) return;
+  const e = pictureLine(t.title ?? '');
+  if (!e?.crop) return;
+  setPictureCrop(t, e.crop);
+  t.title = writeEmbedLine(shownEmbed(e));
 }
 
 /** Writes crop [c] into free picture [t]'s mark: the key is there only while something is cut; other keys stay. */
 export function setPictureCrop(t: RawTopic, c: Crop): void {
   const mark = { ...(hasFileKey(t) ? (t[FILE_KEY] as Record<string, unknown>) : {}) };
-  if (isCropped(c)) mark.crop = clean(c); // (an existing key keeps its place)
+  if (isCropped(c)) mark.crop = cleanCrop(c); // (an existing key keeps its place)
   else delete mark.crop;
   t[FILE_KEY] = mark;
 }
@@ -246,7 +228,7 @@ export function setPictureCrop(t: RawTopic, c: Crop): void {
 export function defaultRect(r: Rect, natural: Size | null, crop: Crop = NO_CROP): Rect {
   const now = wholeSize(r, crop);
   const whole = natural ? storedSize(natural)! : { w: 300, h: Math.max(1, Math.round((300 * now.h) / now.w)) };
-  return { x: r.x, y: r.y, w: Math.max(1, Math.round(whole.w * (1 - crop.l - crop.r))), h: Math.max(1, Math.round(whole.h * (1 - crop.t - crop.b))) };
+  return { x: r.x, y: r.y, ...shownPart(whole, crop) };
 }
 
 /** The rectangle of a card at its default size: its top-left corner stays. */

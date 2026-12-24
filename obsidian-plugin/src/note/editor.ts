@@ -38,8 +38,11 @@ import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { SelectionBar } from './select-bar';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
-import { writeEmbedLine } from './syntax/embed';
+import { type Embed, writeEmbedLine } from './syntax/embed';
 import { fileKind } from '../attach/embed';
+import { firstPictureBox } from '../attach/draw';
+import { markedEmbed } from '../attach/crop';
+import type { PictureRef } from '../attach/copyout';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
 import { NoteTokens, type NoteTokenSurface } from './pm/tokens';
@@ -498,12 +501,13 @@ export class NoteEditor {
   }
 
   /** The picture file line [index] of the note as it is now holds (a line that is only a picture), or null: for Copy picture. */
-  pictureAt(index: number): string | null {
+  pictureAt(index: number): PictureRef | null {
     const { doc } = this.view.state;
     if (index < 0 || index >= doc.childCount) return null;
     const node = doc.child(index);
-    const target = node.type === nodes.embed ? (node.attrs.target as string) : null;
-    return target !== null && fileKind(target) === 'image' ? target : null;
+    if (node.type !== nodes.embed || fileKind(node.attrs.target as string) !== 'image') return null;
+    const crop = node.attrs.crop as Embed['crop'] | null;
+    return { target: node.attrs.target as string, ...(crop ? { crop } : {}) };
   }
 
   /** Can line [index] of the note as it is now take a link (not a blank line, a table or a code block)? */
@@ -629,10 +633,14 @@ export class NoteEditor {
     view.state.doc.forEach((node, pos) => { if (node.type === nodes.embed && view.nodeDOM(pos) === el) found = { pos, node }; });
     if (!found) { host.pictureDrag(null); return; }
     const { pos, node } = found as { pos: number; node: Node };
-    const img = el.querySelector<HTMLImageElement>('img.fn-img');
-    const width = (node.attrs.width as number | null) ?? (img ? Math.round(img.offsetWidth) : 0);
-    const height = (node.attrs.height as number | null) ?? (img ? Math.round(img.offsetHeight) : 0);
-    host.pictureDrag({ pos, line: writeEmbedLine({ target: node.attrs.target as string, ...(node.attrs.alias ? { alias: node.attrs.alias as string } : {}), ...(width > 0 ? { width } : {}), ...(width > 0 && height > 0 ? { height } : {}) }) });
+    const img = firstPictureBox(el as HTMLElement);
+    const crop = node.attrs.crop as Embed['crop'] | null;
+    // A size the line does not have is the one drawn; for a cropped picture that is the part, and the line says the whole.
+    const drawn = img ? { width: Math.round(img.offsetWidth), height: Math.round(img.offsetHeight) } : { width: 0, height: 0 };
+    const whole = crop ? markedEmbed({ target: '', ...drawn }, crop) : drawn;
+    const width = (node.attrs.width as number | null) ?? (drawn.width > 0 ? whole.width! : 0);
+    const height = (node.attrs.height as number | null) ?? (drawn.height > 0 ? whole.height! : 0);
+    host.pictureDrag({ pos, line: writeEmbedLine({ target: node.attrs.target as string, ...(node.attrs.alias ? { alias: node.attrs.alias as string } : {}), ...(width > 0 ? { width } : {}), ...(width > 0 && height > 0 ? { height } : {}), ...(crop ? { crop } : {}) }) });
   }
 
   /** Takes the attachment line at [pos] out of the note (what a picture dragged out of it leaves). False when there is none there. */

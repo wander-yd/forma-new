@@ -72,7 +72,7 @@ export interface FreeFileSurface {
   /** The first frames of the videos (the view's, shared with notes and titles). */
   frames: Pick<FrameReader, 'get'>;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
-  show(src: string, alt: string): void;
+  show(src: string, alt: string, crop?: Crop): void;
   /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
   play(card: HTMLElement): void;
   /** Opens vault file [target] in Obsidian (a PDF or other file of a card). */
@@ -431,7 +431,7 @@ export class FreeFiles implements SpaceObject {
     const url = e ? this.s.pictures.url(e.target) : null;
     if (!e) return;
     if (!url) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
-    if (!isCard(e.target)) { this.s.show(url, baseName(e.target)); return; }
+    if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url, baseName(e.target), crop && isCropped(crop) ? crop : undefined); return; }
     const card = this.drawn.get(id)?.card;
     if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(e.target);

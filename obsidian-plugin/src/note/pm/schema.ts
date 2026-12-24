@@ -97,7 +97,7 @@ export const schema = new Schema({
       selectable: true,
       // A picture can be picked up with the mouse and dropped between lines (a move: one undo step).
       draggable: true,
-      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, depth: { default: 0 }, src: { default: null }, lid: { default: null } },
+      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, crop: { default: null }, depth: { default: 0 }, src: { default: null }, lid: { default: null } },
       toDOM: (n): DOMOutputSpec => ['p', { class: 'fn-p fn-embed', ...depthStyle(n.attrs.depth as number) },
         `📎 ${(n.attrs.alias as string | null) ?? (n.attrs.target as string).split('/').pop()}`],
     },
@@ -134,7 +134,7 @@ export const schema = new Schema({
       atom: true,
       selectable: true,
       draggable: true,
-      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, raw: { default: null } },
+      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, crop: { default: null }, raw: { default: null } },
       toDOM: (n): DOMOutputSpec => ['span', { class: 'fn-embed' }, `📎 ${(n.attrs.alias as string | null) ?? (n.attrs.target as string).split('/').pop()}`],
     },
     hard_break: {

@@ -15,6 +15,7 @@ import { LineSrc, NUMBERS_KEY, ORDERED, Style, isMadeRoot, markFor, srcOf } from
 import { boxOf, takesBox, withBox } from './checkbox';
 import { isLeafTask, isReference, isTaskChild, rolledStatus, taskOf } from '../board/model';
 import { withLineId } from './syntax/lineid';
+import { titleForNote } from '../attach/free';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
 function marker(depth: number, n: number): string {
@@ -65,7 +66,7 @@ export function plainTitle(title: string, head: string): string {
 function outlineLines(topics: RawTopic[], depth: number, whole: boolean, out: Out[]): void {
   topics.forEach((t, i) => {
     const pad = '\t'.repeat(depth);
-    const { title, note } = whole ? lead(t) : { title: oneLine(t.title), note: noteOf(t) };
+    const { title, note } = whole ? lead(t) : { title: oneLine(titleForNote(t)), note: noteOf(t) }; // (copied out: a crop goes on the line)
     out.push({ gap: [], line: `${pad}${marker(depth, i + 1)} ${title}`, id: t.id });
     // ([whole]: a note or a title's other lines keep their own indents, so a nested list stays nested.)
     if (note) for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : `${pad}\t${whole ? n.trimEnd() : n.trim()}` });

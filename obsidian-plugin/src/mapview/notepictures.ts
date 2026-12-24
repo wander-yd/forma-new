@@ -7,7 +7,7 @@ import { type Box, NOTE, centreFor } from '../layout';
 import type { MeasureNote } from '../layout';
 import { DRAG_COLOUR } from '../drop';
 import { type Span, freeToNote, noteToFree } from '../attach/intonote';
-import { addPictures } from '../attach/free';
+import { addPictures, titleForNote } from '../attach/free';
 import { setNoteText } from '../note/model';
 import { deleteTopics } from '../edit';
 import { detachedOf, findTopic } from '../xmind';
@@ -136,7 +136,7 @@ export class NotePictures {
       // (A picture child of a Node is not a free picture: it has no corner to keep.)
       if (!t || !detachedOf(v.host.doc!.sheets[0].rootTopic).includes(t)) return null;
       // The note's text starts a pad in from its box: the box's corner is up and left of the picture by that much.
-      const size = v.plain(t.title ?? '', undefined, id);
+      const size = v.plain(titleForNote(t), undefined, id);
       const c = centreFor(size, { x: b.x - NOTE.padX, y: b.y - NOTE.padY });
       if (!freeToNote(t, { x: tenth(c.x), y: tenth(c.y) }, true)) return null;
       done = true;

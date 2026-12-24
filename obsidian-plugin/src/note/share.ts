@@ -42,7 +42,7 @@ export function shareText(markdown: string): string {
       }
       case 'table': return b.rows.map((r) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t')).join('\n');
       case 'code': return b.src!.raw; // a code block goes as written, fences and all
-      case 'embed': return pad + writeEmbedLine(b);
+      case 'embed': return pad + writeEmbedLine({ ...b, crop: undefined }); // (no hidden marks in words for other apps)
     }
   };
   return blocks.map(line).join('\n');

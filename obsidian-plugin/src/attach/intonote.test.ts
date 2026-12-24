@@ -138,22 +138,24 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(freeToNote(kids, { x: 1, y: 1 }, true), false);
 }
 
-// A picture that is cropped cannot go into a note (a note's line has a size and no crop); a card of a file can.
+// A cropped picture goes into a note with its crop as a mark, its size the whole picture's (picture-tools.md section 6).
 {
   const whole = newPicture('![[a.png|100x50]]', { x: 0, y: 0 }); whole.id = 'w';
   const cut = newPicture('![[a.png|75x50]]', { x: 0, y: 0 }); cut.id = 'c';
   cut.formaFile = { crop: { l: 0.25, t: 0, r: 0, b: 0 } };
   const card = newPicture('![[doc.pdf]]', { x: 0, y: 0 }); card.id = 'f';
   assert.equal(goesInNote(whole, true), true);
-  assert.equal(goesInNote(cut, true), false);
+  assert.equal(goesInNote(cut, true), true);
   assert.equal(goesInNote(card, true), true, 'a file card goes in as its line');
   assert.equal(goesInNote(null, true), false);
   assert.equal(goesInNote(whole, false), false, 'a picture child of a Node never goes into a note');
   const n = note('Hello'); const root = rootOf(n, whole, cut, card);
   const before = JSON.stringify(root);
-  assert.equal(dropPictures(root, 'n', ['w', 'c'], 1), null, 'all or none: one cropped picture stops the drop');
+  assert.equal(dropPictures(root, 'n', ['w', 'n'], 1), null, 'all or none: one that is no picture stops the drop');
   assert.equal(JSON.stringify(root), before);
-  assert.equal(freeToNote(cut, { x: 0, y: 0 }, true), false);
-  assert.equal(dropPictures(root, 'n', ['f'], 1), 'n');
-  assert.equal(noteText(findTopic(root, 'n')!), 'Hello\n![[doc.pdf]]');
+  assert.equal(dropPictures(root, 'n', ['w', 'c', 'f'], 1), 'n');
+  assert.equal(noteText(findTopic(root, 'n')!), 'Hello\n![[a.png|100x50]]\n![[a.png|100x50]]<!--crop:0.25,0,0,0-->\n![[doc.pdf]]');
+  const one = newPicture('![[a.png|75x50]]', { x: 0, y: 0 }); one.formaFile = { crop: { l: 0.25, t: 0, r: 0, b: 0 } };
+  assert.equal(freeToNote(one, { x: 0, y: 0 }, true), true);
+  assert.equal(noteText(one), '![[a.png|100x50]]<!--crop:0.25,0,0,0-->');
 }

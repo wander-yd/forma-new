@@ -5,13 +5,15 @@ import type { RawTopic } from '../xmind';
 import { type Embed, cropOf, isCropped } from '../attach/free';
 import { type Pictures, missingText, shownAs } from '../attach/shown';
 import { pictureSize } from '../attach/size';
+import { cropLayout } from '../attach/crop';
 import { fk } from './dom';
 
 const NONE: Pictures = { url: () => null, natural: () => null };
 
 /** Draws picture [e] of Node [t] in [parent]: the picture, or a grey card with its name when the vault has no such file. */
 export function drawPicture(parent: HTMLElement, t: RawTopic, e: Embed, pictures: Pictures = NONE): HTMLElement {
-  const crop = cropOf(t);
+  // (A free picture keeps its crop on the Node; a line with a note's mark carries its own.)
+  const crop = e.crop ?? cropOf(t);
   const shown = shownAs(e, pictures), size = pictureSize(e, pictures.natural(e.target), 'space', crop);
   const box = fk(parent, 'pic');
   box.style.width = size.w + 'px';
@@ -32,8 +34,8 @@ export function drawPicture(parent: HTMLElement, t: RawTopic, e: Embed, pictures
   img.dataset.embed = e.target;
   // Cropped (formaFile.crop): the whole picture is drawn larger than the box, and the box shows the part that is left.
   if (isCropped(crop)) {
-    const w = 1 - crop.l - crop.r, h = 1 - crop.t - crop.b;
-    Object.assign(img.style, { position: 'absolute', width: 100 / w + '%', height: 100 / h + '%', left: -100 * crop.l / w + '%', top: -100 * crop.t / h + '%' });
+    const at = cropLayout(crop);
+    Object.assign(img.style, { position: 'absolute', width: at.width + '%', height: at.height + '%', left: at.left + '%', top: at.top + '%' });
   }
   box.appendChild(img);
   return box;

@@ -25,7 +25,7 @@ export function copiedPictures(topics: RawTopic[]): CopiedPicture[] | null {
   for (const t of topics) {
     const e = hasChildren(t) ? null : pictureLine(noteText(t).trim());
     if (!e) return null;
-    out.push({ target: e.target, crop: cropOf(t) });
+    out.push({ target: e.target, crop: e.crop ?? cropOf(t) });
   }
   return out;
 }
@@ -47,28 +47,33 @@ export function pictureMime(name: string): string | null {
   return dot < 0 ? null : MIME[name.slice(dot + 1).toLowerCase()] ?? null;
 }
 
+/** One picture a menu acts on: the file, and what of it is shown when it is cropped. */
+export interface PictureRef { target: string; crop?: Crop }
+
+const ref = (target: string, crop?: Crop): PictureRef => ({ target, ...(crop ? { crop } : {}) });
+
 /**
  * The picture of a Node's title under [pt] (map units), for Copy picture: a title with pictures among its words draws
  * each at [b].pictures (from the top-left of the words' area, which [pad] is the Node's padding to). The one under the
  * pointer, never the first; null when the point is on words or beside every picture.
  */
 export function titlePictureAt(
-  b: { x: number; y: number; num?: { text: string; w: number }; pictures?: { target: string; x: number; y: number; w: number; h: number }[] },
+  b: { x: number; y: number; num?: { text: string; w: number }; pictures?: { target: string; x: number; y: number; w: number; h: number; crop?: Crop }[] },
   pad: { padX: number; padY: number },
   pt: { x: number; y: number },
-): string | null {
+): PictureRef | null {
   for (const p of b.pictures ?? []) {
     const x = textLeft(b, pad.padX) + p.x, y = b.y + pad.padY + p.y;
-    if (pt.x >= x && pt.x <= x + p.w && pt.y >= y && pt.y <= y + p.h) return p.target;
+    if (pt.x >= x && pt.x <= x + p.w && pt.y >= y && pt.y <= y + p.h) return ref(p.target, p.crop);
   }
   return null;
 }
 
-/** The first picture line of a note's [text] (the file it means), or null: for a menu that has no pointer to say which. */
-export function firstPicture(text: string): string | null {
+/** The first picture line of a note's [text], or null: for a menu that has no pointer to say which. */
+export function firstPicture(text: string): PictureRef | null {
   for (const line of text.split('\n')) {
     const e = pictureLine(line.trim());
-    if (e) return e.target;
+    if (e) return ref(e.target, e.crop);
   }
   return null;
 }

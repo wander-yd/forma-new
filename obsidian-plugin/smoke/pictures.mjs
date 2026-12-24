@@ -203,6 +203,26 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
   });
 
   // Rearranging: cut a selected picture and paste it elsewhere, or drag it between lines. Each is one undo step.
+  await part('pictures desktop resize a cropped picture', async () => {
+    const ctx = await begin('Trip\n![[pic.png|200x100]]<!--crop:0.25,0,0.25,0-->');
+    await edit(ctx);
+    const box = () => ctx.m(() => { const r = document.querySelector('.fn-editor .fn-pic .fn-crop').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; });
+    const before = await box();
+    same([Math.round(before.w), Math.round(before.h)], [100, 100], 'the editor shows only the part');
+    await ctx.page.mouse.click(before.l + 50, before.t + 50);
+    await ctx.page.waitForTimeout(300);
+    const h = await ctx.m(() => { const r = document.querySelector('.fn-editor .fn-pic .fn-resize-right').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await ctx.page.mouse.move(h.x, h.y);
+    await ctx.page.mouse.down();
+    await ctx.page.mouse.move(h.x + 100, h.y, { steps: 6 });
+    await ctx.page.mouse.up();
+    await ctx.page.waitForTimeout(300);
+    same(await ctx.m(() => map.editing()), 'Trip\n![[pic.png|400x200]]<!--crop:0.25,0,0.25,0-->', 'the part drawn 100 wider: the whole size doubles, the crop stays');
+    const after = await box();
+    same([Math.round(after.w), Math.round(after.h)], [200, 200], '…and the part is drawn 200 x 200');
+    await ctx.page.close();
+  });
+
   await part('pictures desktop move', async () => {
     const T = 'Top\nalpha\n![[pic.png|200x100]]\nbeta\ngamma';
     const selectPic = async (ctx) => {

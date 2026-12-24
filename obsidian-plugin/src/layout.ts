@@ -10,6 +10,7 @@
 // the XMind research notes (not published), "Floating (detached) topics"). Each one lays out
 // its own branch, growing away from the root (left of it grows left).
 
+import type { Crop } from './attach/crop';
 import { RawTopic, attached, isFolded } from './xmind';
 import { checkOf, drawnAsNote, isNoteBox, noteOf, noteText, type Check } from './note';
 import { tagsOf } from './tags';
@@ -52,6 +53,8 @@ export interface TitlePicture {
   h: number;
   /** Its line has no size and the file's shape is not known yet: the size is a guess until the file has loaded. */
   guess?: true;
+  /** What its line cuts away (note/syntax/crop.ts); [w] and [h] are the part shown. */
+  crop?: Crop;
 }
 
 export interface Box {

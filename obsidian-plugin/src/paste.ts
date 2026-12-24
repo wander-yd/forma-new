@@ -30,7 +30,7 @@ import { remapKept } from './note/keep';
 import { blocksToInner, withOwnText } from './note/tohtml';
 import { shareInline, shareText, shareTitle } from './note/share';
 import { stripLineIds } from './note/syntax/lineid';
-import { FILE_KEY, hasFileKey, pictureLine } from './attach/free';
+import { FILE_KEY, hasFileKey, pictureLine, settleCrop, titleForNote } from './attach/free';
 import { titlePieces } from './note/titletext';
 import { parseEmbedLine } from './note/syntax/embed';
 import { fileKind } from './attach/embed';
@@ -76,6 +76,7 @@ function markPictures(clip: Clip, topics: RawTopic[], floating: boolean): void {
     for (const t of walk(top)) {
       const bare = !Object.values(t.children ?? {}).some((list) => Array.isArray(list) && list.length > 0);
       if (!hasFileKey(t) && !t.notes && bare && !(floating && (clipNote(clip, t) || isNoteBox(t, true))) && pictureLine(t.title ?? '')) t[FILE_KEY] = {};
+      settleCrop(t); // (a cropped picture's line from a note: the Node keeps the crop its own way)
     }
   }
 }
@@ -385,7 +386,7 @@ export function clipToText(clip: Clip): string {
   const parts: string[] = [];
   let lines: string[] = [];
   const write = (t: RawTopic, depth: number): void => {
-    lines.push('\t'.repeat(depth) + (t.title ?? '').replace(/\n/g, ' '));
+    lines.push('\t'.repeat(depth) + titleForNote(t).replace(/\n/g, ' '));
     for (const c of attached(t)) write(c, depth + 1);
   };
   const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };

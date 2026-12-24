@@ -23,6 +23,7 @@ import { toDom } from '../note/htree';
 import { TITLE_PICTURE, titleKey, noteTitleTree, titleTree } from '../note/titlehtml';
 import type { Check } from '../note/titletext';
 import { cardOnError, fillVideos, putAt } from '../attach/draw';
+import { cropFromData } from '../attach/crop';
 import type { Pictures, PicturesOf } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
@@ -119,7 +120,7 @@ function styleNote(note: HTMLElement, customWidth: number | undefined): HTMLElem
     if (!c.classList.contains('fn-pic')) continue;
     const sized = c.classList.contains('fn-sized'); // a size in the line holds: the note's box grows to it
     Object.assign(c.style, { display: 'inline-block', verticalAlign: 'top', maxWidth: sized ? 'none' : '100%', margin: '0 6px 0 0' });
-    if (sized) for (const i of Array.from(c.querySelectorAll<HTMLElement>('.fn-img, .fn-missing'))) i.style.maxWidth = 'none';
+    if (sized) for (const i of Array.from(c.querySelectorAll<HTMLElement>('.fn-img, .fn-crop, .fn-missing'))) i.style.maxWidth = 'none';
   }
   if (customWidth === undefined) {
     note.classList.add('fn-natural');
@@ -469,7 +470,8 @@ export class NoteRenderer {
       const r = el.getBoundingClientRect();
       const pictures = Array.from(el.querySelectorAll<HTMLElement>(`[data-forma="${TITLE_PICTURE}"]`), (p): TitlePicture => {
         const q = p.getBoundingClientRect();
-        return { target: p.dataset.embed ?? '', x: px(q.left - r.left), y: px(q.top - r.top), w: px(q.width), h: px(q.height), ...(p.dataset.natural === '1' && !this.picsOf(d)?.natural(p.dataset.embed ?? '') ? { guess: true as const } : {}) };
+        const crop = cropFromData(p.dataset.crop);
+        return { target: p.dataset.embed ?? '', x: px(q.left - r.left), y: px(q.top - r.top), w: px(q.width), h: px(q.height), ...(crop ? { crop } : {}), ...(p.dataset.natural === '1' && !this.picsOf(d)?.natural(p.dataset.embed ?? '') ? { guess: true as const } : {}) };
       });
       const room = d.customWidth !== undefined ? titleRoom(d, font(d.title!.depth).padX) : Math.max(1, Math.ceil(r.width));
       return { w: d.title!.asNote ? Math.max(room, sizedTablesWidth(el), sizedPicturesWidth(el)) : room, h: px(r.height), pictures };

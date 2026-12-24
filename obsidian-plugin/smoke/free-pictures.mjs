@@ -621,6 +621,40 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // A cropped picture (picture-tools.md section 6): the note box draws only the part, and taking it out and putting it
+  // back keep the crop (its size is the whole picture's in the note, the part's on the space).
+  await part('cropped picture in a note box (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, settle } = c;
+    const LINE = '![[pic.png|200x100]]<!--crop:0.25,0,0.25,0-->';
+    const [note] = await m(([t]) => map.addNotes([{ text: t, x: 640, y: 120 }]), [LINE]);
+    await settle();
+    const drawn = () => m(([i]) => {
+      const box = document.querySelector(`g[data-id="${i}"] .fn-crop`), img = box?.querySelector('img');
+      if (!img) return null;
+      const a = box.getBoundingClientRect(), b = img.getBoundingClientRect();
+      return { x: a.left, y: a.top, w: a.width, h: a.height, imgX: b.left - a.left, imgW: b.width, loaded: img.naturalWidth > 0 };
+    }, [note]);
+    const inNote = await drawn();
+    ok(!!inNote?.loaded, 'the note shows the cropped picture');
+    near(ok, inNote.w, 100, 'half of it is cut away: drawn 100 wide', 1); near(ok, inNote.h, 100, '…and 100 high', 1);
+    near(ok, inNote.imgW, 200, 'the picture itself is drawn whole, 200 wide', 1); near(ok, inNote.imgX, -50, '…moved left by the cut quarter', 1);
+    const pick = async (label) => {
+      const p = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [note]);
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle();
+      await m((l) => map.pick([l]), label); await settle();
+    };
+    await pick('Take out of note box');
+    same((await m(([i]) => map.pictureOf(i), [note]))?.title, '![[pic.png|100x100]]', 'taken out, its title says the size shown');
+    same(await m(([i]) => map.cropOf(i), [note]), { stored: { l: 0.25, t: 0, r: 0.25, b: 0 }, view: '0.25 0 0.5 1' }, '…and it is still cropped');
+    const free = (await m(() => map.freePictures())).find((f) => f.id === note).rect;
+    near(ok, free.x, inNote.x, 'it did not move (x)', 1); near(ok, free.y, inNote.y, '…(y)', 1); near(ok, free.w, 100, '…or change size', 1);
+    await pick('Put into note box');
+    same(await m(([i]) => map.noteSource(i), [note]), LINE, 'put back, the line is as it was');
+    await page.close();
+  });
+
   await part('free pictures drag out of a note being typed in (desktop)', async () => {
     const c = await begin(false);
     const { page, m, settle } = c;

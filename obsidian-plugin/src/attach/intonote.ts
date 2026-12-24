@@ -3,14 +3,14 @@
 //
 // A picture in a note is one line, ![[pic.png|300x200]]; a free picture is a floating Node whose title is that same line
 // (attach/free.ts). So going in is moving a line, with its size, from a Node's title into a note's text, and coming out
-// is the way back.
+// is the way back. A crop is written differently in the two places, so the line is rewritten on the way (crop.ts).
 
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { wordsHere } from '../dockey';
 import { deleteTopics } from '../edit';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note/model';
 import type { Embed } from '../note/syntax/embed';
-import { FILE_KEY, cropOf, freeFile, isCropped, pictureLine } from './free';
+import { FILE_KEY, freeFile, pictureLine, settleCrop, titleForNote } from './free';
 
 /** Where a block of a note starts: its first source line, its top and the height of its first line (px below the text's top). */
 export interface Span { line: number; y: number; h: number }
@@ -55,12 +55,9 @@ export function onlyPicture(text: string): Embed | null {
   return pictureLine(t);
 }
 
-/**
- * Can free picture or file [t] go into a note: it is one (attach/free.ts), and shows all of itself. A cropped picture
- * cannot: a note's line has a size and no crop, so it would show the whole picture squeezed into the cropped shape.
- */
+/** Can free picture or file [t] go into a note: it is one (attach/free.ts). A cropped one takes its crop with it. */
 export function goesInNote(t: RawTopic | null | undefined, floating: boolean): boolean {
-  return !!t && floating && freeFile(t, true) !== null && !isCropped(cropOf(t));
+  return !!t && floating && freeFile(t, true) !== null;
 }
 
 /**
@@ -75,7 +72,7 @@ export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: 
   for (const id of ids) {
     const t = findTopic(root, id);
     if (!t || !detachedOf(root).includes(t) || !goesInNote(t, true)) return null;
-    lines.push(written(t.title ?? ''));
+    lines.push(written(titleForNote(t)));
   }
   setNoteText(note, insertLines(noteText(note), lines, at));
   deleteTopics(root, ids);
@@ -101,6 +98,7 @@ export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boole
   delete t[NOTE_FLAG];
   delete t.customWidth;
   t[FILE_KEY] = {};
+  settleCrop(t);
   t.position = { x: corner.x, y: corner.y };
   return true;
 }
@@ -111,8 +109,9 @@ export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boole
  */
 export function freeToNote(t: RawTopic, centre: { x: number; y: number }, floating: boolean): boolean {
   if (!goesInNote(t, floating)) return false;
+  const line = titleForNote(t);
   delete t[FILE_KEY];
-  setNoteText(t, t.title ?? '');
+  setNoteText(t, line);
   t.position = { x: centre.x, y: centre.y };
   return true;
 }

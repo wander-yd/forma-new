@@ -295,11 +295,10 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => false, movedText: (t: string) => t }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
   assert.equal(typing.pictureDropAt(['p'], 0, 0), null);
   assert.equal(new NoteBoxes(surface).pictureDropAt(['p'], 0, 0), undefined);
-  // A cropped picture cannot go into a note: over a note it only moves (null), elsewhere it is like any picture (undefined),
-  // so it may be let go on a Node (F3).
-  topics.push({ id: 'c', title: '![[a.png|10x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: { crop: { l: 0.2, t: 0, r: 0, b: 0 } } });
+  // A cropped picture goes into a note too, its crop with it.
+  topics.push({ id: 'c', title: '![[a.png|8x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: { crop: { l: 0.2, t: 0, r: 0, b: 0 } } });
   point = { box: note, y: 20 };
-  assert.equal(notes.pictureDropAt(['c'], 0, 0), null, 'over a note: refused');
+  assert.ok(notes.pictureDropAt(['c'], 0, 0), 'over a note: it goes in');
   point = null;
   assert.equal(notes.pictureDropAt(['c'], 0, 0), undefined, 'not over a note: the map\'s own rules');
 }
