@@ -7,6 +7,7 @@ import { timeMarks } from '../whenmarks';
 import { dayOf } from '../core/days';
 import type { RawTopic } from '../xmind';
 import { TAG, layoutTagRow } from '../tagrow';
+import { FRAME } from '../treeframes';
 import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapWithTails } from '../wrap';
 import { readMarkdown } from '../note/markdown';
 import type { Check } from '../note/titletext';
@@ -136,6 +137,12 @@ export class Measuring {
     ctx.font = `400 ${f.size}px sans-serif`;
     return Math.ceil(ctx.measureText(text).width + f.size * 0.4);
   }
+
+  /** How wide the name of a boundary is (src/treeframes.ts FRAME). */
+  readonly boundaryName = (name: string): number => {
+    this.s.ctx.font = `600 ${FRAME.size}px sans-serif`;
+    return this.s.ctx.measureText(name).width;
+  };
 
   /**
    * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists and

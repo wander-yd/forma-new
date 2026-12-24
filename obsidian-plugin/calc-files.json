@@ -222,6 +222,7 @@
     "src/tagrow.ts",
     "src/tags.ts",
     "src/tokens.ts",
+    "src/treeframes.ts",
     "src/typing.ts",
     "src/ui/long-press.ts",
     "src/ui/overflow.ts",

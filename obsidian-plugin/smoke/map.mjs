@@ -20,6 +20,7 @@ import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
 import { pageSpaceChecks } from './page-space.mjs';
 import { pageListChecks } from './pagelist.mjs';
+import { boundaryChecks } from './boundaries.mjs';
 import { focusChecks } from './focus.mjs';
 import { hideChecks } from './hide.mjs';
 import { doorChecks } from './doors.mjs';
@@ -241,19 +242,19 @@ await part('desktop', async () => {
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Back to note']], 'Boundary', '---', WHEN, 'Reference', '---',
     ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'frame', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac). (When's rows say their days there instead.)
   same(Object.fromEntries(rows((await m(() => map.menu())).filter((i) => i.title !== 'When')).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban']], 'Boundary', '---', WHEN, 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
@@ -655,7 +656,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -3257,6 +3258,7 @@ await tabNameChecks({ part, open, ok, same });
 await pageSpaceChecks({ part, open, ok, same });
 await pageListChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
+await boundaryChecks({ part, open, ok, same });
 await hideChecks({ part, open, ok, same });
 await doorChecks({ part, open, ok, same });
 await noteFileChecks({ part, open, ok, same });

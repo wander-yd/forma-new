@@ -60,6 +60,8 @@ export type Command =
    * up to the file with a door here, move Node [id]'s branches to a file of their own ('out'), or bring its file back ('back').
    */
   | { do: 'door'; act: 'open' | 'make' | 'remove' | 'up' | 'out' | 'back'; id?: string }
+  /** A boundary round the selected Nodes, or on the selected boundary: type its name, take it away (space/boundaries.ts). */
+  | { do: 'boundary'; act: 'make' | 'name' | 'remove' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
   | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
   | { do: 'unfold-all'; id: string }

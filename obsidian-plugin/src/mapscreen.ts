@@ -44,6 +44,7 @@ import { Editing } from './space/editing';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
+import { Boundaries } from './space/boundaries';
 import { TitlePictures } from './space/titlepictures';
 import { LinkFiles } from './vault/linkfiles';
 import { noteMeasurer } from './mapview/notebox';
@@ -195,6 +196,7 @@ export class MapScreen {
     get gestures() { return screen.gestures; },
     get nodeDrag() { return screen.nodeDrag; },
     get widthDrag() { return screen.widthDrag; },
+    get boundaries() { return screen.boundaries; },
     get editing() { return screen.editing; },
     get links() { return screen.links; },
     get objects() { return screen.kinds.registry; },
@@ -377,6 +379,23 @@ export class MapScreen {
     timers: window,
   });
 
+  /** The boundaries round Nodes: the selected one, made, named, their ends pulled (space/boundaries.ts). */
+  readonly boundaries = new Boundaries({
+    host: this.host,
+    viewport: this.viewport,
+    container: this.contentEl,
+    world: () => this.world,
+    boxes: () => this.boxes,
+    laid: () => this.drawing.frames,
+    colourOf: (b) => this.drawing.colourOf(b),
+    lookedAt: () => this.where.id,
+    render: (onlySelection) => this.render(onlySelection),
+    updateChrome: () => this.bars.update(),
+    cursor: (css) => { this.svg.style.cursor = css; },
+    revealSoon: () => this.revealSoon('caret'),
+    notice: (m) => this.shell.platform.notice(m),
+  });
+
   /** The pictures written in Node titles: picked, and resized by their handles (space/titlepictures.ts). */
   private readonly titlePictures = new TitlePictures({
     host: this.host,
@@ -399,6 +418,7 @@ export class MapScreen {
     objects: this.kinds.registry,
     unpin: (id) => this.pins.drop(id),
     keepCorner: (sheet, id, corner) => this.kinds.keepCorner(sheet, id, corner),
+    boundaries: this.boundaries,
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;
@@ -452,6 +472,7 @@ export class MapScreen {
     selectBox: () => this.selectBox,
     lift: this.nodeDrag,
     width: this.widthDrag,
+    boundaries: this.boundaries,
   });
 
   /** The window that shows a Node's note when the mouse rests on it (screen/notewindow.ts). */
@@ -618,7 +639,7 @@ export class MapScreen {
     this.setNoteView(); // notes the new size brings into view show, whatever happens next
     this.drawing.refill(); // and so do the Nodes and lines
     this.place.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
-    if (this.host.finishEditing || this.kinds.registry.typedAt()) {
+    if (this.host.finishEditing || this.typedAt()) {
       if (!this.notePages.page.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
       return;
     }
@@ -665,6 +686,9 @@ export class MapScreen {
     return root ? allLineIds(root, id) : new Set();
   }
 
+  /** Where text is typed that is not a title or a note (in a space object, a boundary's name), in the window; null when none is. */
+  private typedAt(): DOMRect | null { return this.kinds.registry.typedAt() ?? this.boundaries.typedAt(); }
+
   /**
    * What a reveal keeps on screen (px in this view): the caret of the open editor, or else the selected topic. How
    * far the map then moves is the viewport's rule (revealShift in src/space/viewport.ts, like Xmind's
@@ -673,7 +697,7 @@ export class MapScreen {
   private revealTarget(): RevealTarget | null {
     const input = this.editing.input;
     let r = this.editing.caret();
-    const inside = input ? null : this.kinds.registry.typedAt();
+    const inside = input ? null : this.typedAt();
     if (inside) {
       const v = this.svg.getBoundingClientRect();
       r = { x: inside.x - v.x, y: inside.y - v.y, w: inside.width, h: inside.height };
@@ -705,7 +729,7 @@ export class MapScreen {
    */
   private revealSoon(reason: RevealReason): void {
     const doc = this.host.doc, selection = this.host.selectedIds, editor = this.editing.input;
-    this.viewport.revealSoon(reason, !doc || (!this.host.selected && !editor && !this.kinds.registry.typedAt()) ? null : {
+    this.viewport.revealSoon(reason, !doc || (!this.host.selected && !editor && !this.typedAt()) ? null : {
       current: () => doc === this.host.doc && selection === this.host.selectedIds && editor === this.editing.input && !this.gestures.pressing,
       target: () => this.revealTarget(),
     });
@@ -747,6 +771,7 @@ export class MapScreen {
     this.notePages.forgetReturn();
     this.gestures.reset();
     this.kinds.viewer.close();
+    this.boundaries.reset();
     this.letGo();
     try {
       this.kinds.registry.reset();
@@ -877,6 +902,7 @@ export class MapScreen {
     floatingTops: (root) => this.where.floatingTops(root),
     mobile: () => this.shell.platform.isPhone,
     objects: this.kinds.registry,
+    boundaries: this.boundaries,
     pinned: () => this.widthDrag.pinned,
     titlePictures: this.titlePictures,
     lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },

@@ -19,12 +19,13 @@ import { canFocusHere } from '../space/focus';
 import { laneItem, noteConversions, noteExtras, noteTakeOut, numbersItem, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink, whenMenu } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
+import { canBound } from '../spans';
 import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
-  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
-  PASTE, PRIORITY_HEAD, RECENTRE, RENAME, STATUS_HEAD, TAGS, WHEN_PICK, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
+  PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, TAGS, WHEN_PICK, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
 
@@ -39,6 +40,9 @@ const onPageTitle = (root: RawTopic, ids: readonly string[]): boolean => ids.len
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
   return t && hasNote(t) && !isNoteAt(root, t.id) ? [{ title: 'Show note', icon: 'file-text', cmd: { do: 'show-note', id: t.id } }] : [];
 }
+
+/** A right-click on a boundary's name or edge. */
+export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
 /** Can note box [t] become an .md: it has words, and shows none yet? */
 const canMakeFile = (root: RawTopic, t: RawTopic | null): t is RawTopic => !!t && isNoteAt(root, t.id) && docOf(t) === null && noteText(t).trim() !== '';
@@ -207,7 +211,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
-    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
+    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, canBound(root, selectedIds) && BOUNDARY],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
@@ -281,7 +285,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null, selectedIds: string[] = [t.id]): MenuEntry[] {
   if (t.id === root.id && isPage(root)) return pageTitleMenu();
   const m: MenuEntry[] = [...showNote(root, t)];
   const door = doorOf(t) !== null;
@@ -291,6 +295,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (file && !multiMode) m.unshift(...fileFirst(t, box));
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t) !== null ? [] : [MOVE_TO]));
+  if (canBound(root, selectedIds)) m.push(BOUNDARY);
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
   const pr = priorityMenu(root, [t.id]);

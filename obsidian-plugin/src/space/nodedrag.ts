@@ -12,6 +12,9 @@ import type { RawSheet } from '../xmind';
 import { Drop, DRAG_COLOUR, dropTarget } from '../drop';
 import { topLevel } from '../selection';
 import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
+import { dropInBoundaries } from '../spans';
+import { FRAME } from '../treeframes';
+import type { Boundaries } from './boundaries';
 import type { ViewHost } from '../viewhost';
 import type { Viewport } from './viewport';
 import type { ObjectDrop, SpaceObjects } from './objects/registry';
@@ -59,6 +62,8 @@ export interface NodeDragSurface {
    * Nodes, so Nodes let go there land nowhere, as over a board's title bar. Absent: nothing is painted so.
    */
   greyAt?(p: Point): boolean;
+  /** The boundaries the pointer is in (space/boundaries.ts): Nodes let go there are in them, and let go outside they are not. */
+  readonly boundaries?: Pick<Boundaries, 'around'>;
 }
 
 export class NodeDrag {
@@ -67,7 +72,7 @@ export class NodeDrag {
    * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
    * where they would land (drag-in); then [drop] is null.
    */
-  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean } | null = null;
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean; /** Several Nodes carried by their boundary: they stay together, so they never land free one by one. */ together?: boolean } | null = null;
 
   /** The Nodes lifted, drawn faded with their branches while they are carried (space/render.ts draws them so). */
   private lifted: string[] = [];
@@ -88,9 +93,9 @@ export class NodeDrag {
 
   /**
    * Lifts Node [id] (see [can]) at [at] (view px): selects it, fades it and its branch, and adds the preview. False
-   * when nothing moves (only the central Node was selected).
+   * when nothing moves (only the central Node was selected). [byBoundary]: it is lifted with all the Nodes of its boundary.
    */
-  start(id: string, at: Point): boolean {
+  start(id: string, at: Point, byBoundary = false): boolean {
     const host = this.view.host;
     if (!host.doc) return false;
     host.finishEditing?.(true);
@@ -109,7 +114,7 @@ export class NodeDrag {
     this.view.render();
     const world = this.view.world();
     const from = this.view.viewport.toWorld(at);
-    this.drag = { id, ids, from, to: from, drop: null };
+    this.drag = { id, ids, from, to: from, drop: null, together: byBoundary && ids.length > 1 };
     const overlay = activeDocument.createElementNS(SVG, 'g');
     overlay.classList.add('xmind-drag');
     overlay.style.pointerEvents = 'none';
@@ -128,6 +133,12 @@ export class NodeDrag {
     marker.setAttribute('fill', DRAG_COLOUR);
     marker.style.display = 'none';
     overlay.appendChild(marker);
+    // The boundary they would be in, let go here.
+    const into = activeDocument.createElementNS(SVG, 'rect');
+    into.classList.add('forma-boundary-into');
+    for (const [k, v] of Object.entries({ fill: 'none', stroke: DRAG_COLOUR, 'stroke-width': '2.5', rx: `${FRAME.radius}` })) into.setAttribute(k, v);
+    into.style.display = 'none';
+    overlay.appendChild(into);
     // One preview per moving topic, all in one group that follows the finger.
     const ghosts = activeDocument.createElementNS(SVG, 'g');
     for (const top of ids) {
@@ -184,6 +195,7 @@ export class NodeDrag {
       // (Pictures over a note that takes none now answer null: they only move, as on empty space.)
       d.drop = alone || (pictures && !into) ? { kind: 'float' } : into !== undefined ? null : dropTarget(root, boxes, rest, d.to.x, d.to.y);
     }
+    if (d.together && d.drop?.kind === 'float') d.drop = null;
     const overlay = this.view.world().querySelector('g.xmind-drag');
     if (!overlay) return;
     const ghost = overlay.querySelector('g.xmind-drag-ghosts') as SVGGElement;
@@ -206,6 +218,10 @@ export class NodeDrag {
       marker.style.display = 'none';
       link.style.display = 'none';
     }
+    const frame = overlay.querySelector('rect.forma-boundary-into') as SVGRectElement;
+    const piece = d.drop?.kind === 'into' ? this.view.boundaries?.around(d.drop.parentId, d.to).piece : null;
+    frame.style.display = piece ? '' : 'none';
+    if (piece) for (const [k, v] of Object.entries({ x: piece.x, y: piece.y, width: piece.w, height: piece.h })) frame.setAttribute(k, `${v}`);
   }
 
   /** Lets go: moves the Nodes (one undo step) if [drop] and the spot allows it. */
@@ -242,8 +258,13 @@ export class NodeDrag {
       // The Nodes that land free only move, in the same undo step.
       // (Pictures let go on a Node are all of the drag: they are the children.)
       const free = d.children ? [] : d.ids.filter((id) => objects.landsFree(id));
+      const moved = d.children ? d.ids : rest;
+      // Where the pointer is says which boundaries they are in (as drawn now, before they move).
+      const inside = this.view.boundaries?.around(target.parentId, d.to).keys;
       host.change(() => {
-        const next = moveTopics(root, d.children ? d.ids : rest, target.parentId, target.slot, target.side);
+        const next = moveTopics(root, moved, target.parentId, target.slot, target.side);
+        const parent = inside && next !== null ? findTopic(root, target.parentId) : null;
+        if (parent) dropInBoundaries(root, parent, new Set(moved), inside!);
         if (free.length > 0) floatTopics(root, free, at(free));
         return next;
       });

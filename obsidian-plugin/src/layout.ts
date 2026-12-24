@@ -18,6 +18,7 @@ import { docOf, openOf } from './dockey';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
+import { type FrameSpecs, framesIn, roomFor } from './treeframes';
 import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from './sides';
 
 export { savedRightNumber };
@@ -292,7 +293,6 @@ function descendants(t: RawTopic): number {
   return attached(t).reduce((n, c) => n + 1 + descendants(c), 0);
 }
 
-/** Lays out one branch growing right, with its top topic's left edge at x = 0. */
 /** Optional, session-only replacement for a visible subtree. */
 export interface BranchPanels {
   right: number | null;
@@ -337,7 +337,15 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   return out;
 }
 
-function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+/** What a layout reads besides the tree: how things are measured, what is drawn as something of its own, and the boundaries to leave room for (src/treeframes.ts). */
+interface Laying { measure: Measure; panels?: BranchPanels; tagBlock?: MeasureTags; frames?: FrameSpecs }
+
+/**
+ * Lays out one branch growing right, with its [top] topic's left edge at x 0, from y 0 down; [height]: what it takes, the boundaries in it counted. [elsewhere]: the
+ * children of [top] that are on its right when this is its left side (roomFor).
+ */
+function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, by: Laying, elsewhere?: ReadonlySet<string>): { boxes: Box[]; height: number } {
+  const { measure, panels, tagBlock, frames } = by;
   const boxes: Box[] = [];
   let nextY = 0;
 
@@ -378,7 +386,13 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
       nextY += h + V_GAP;
       centre = box.y + h / 2;
     } else {
-      const centres = kids.map((k) => place(k, depth + 1, x + w + H_GAP, t.id));
+      const room = frames ? roomFor(frames.get(t.id), kids.map((k) => k.id), t === top ? elsewhere : undefined) : null;
+      const centres = kids.map((k, i) => {
+        if (room) nextY += room.above[i];
+        const at = place(k, depth + 1, x + w + H_GAP, t.id);
+        if (room) nextY += room.below[i];
+        return at;
+      });
       centre = (centres[0] + centres[centres.length - 1]) / 2;
       box.y = centre - h / 2;
       // A tall parent (a table) with short children is centred on them, so its top can rise above where this branch
@@ -396,7 +410,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
   }
 
   place(top, topDepth, 0, parentId);
-  return boxes;
+  return { boxes, height: nextY - V_GAP };
 }
 
 /** Flips a right-growing branch so it grows left from x = 0. */
@@ -413,16 +427,6 @@ function shift(branch: Box[], dx: number, dy: number): void {
     b.y += dy;
   }
 }
-
-function vertical(branch: Box[]): { top: number; bottom: number } {
-  let top = Infinity, bottom = -Infinity;
-  for (const b of branch) {
-    if (b.y < top) top = b.y;
-    if (b.y + b.h > bottom) bottom = b.y + b.h;
-  }
-  return { top, bottom };
-}
-
 
 /**
  * How many of the root's branches (with these heights) go on the right; the
@@ -472,11 +476,12 @@ function pageTitle(root: RawTopic, created: string, measure: Measure): Box {
   };
 }
 
-export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, frames?: FrameSpecs): Box[] {
+  const by: Laying = { measure, panels, tagBlock, ...(frames && frames.size > 0 ? { frames } : {}) };
   const page = pageOf(root);
-  if (page) return layoutWith(root, pageTitle(root, page.created, measure), true, measure, measureNote, panels, tagBlock);
+  if (page) return layoutWith(root, pageTitle(root, page.created, measure), true, by, measureNote);
   const { box, panel } = hubBox(root, measure, panels, tagBlock);
-  return layoutWith(root, box, false, measure, measureNote, panels, tagBlock, panel);
+  return layoutWith(root, box, false, by, measureNote, panel);
 }
 
 /**
@@ -513,31 +518,36 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
  * boards are open), else worked out from their heights. [level]: centred on the box's middle, not on y 0. [kidDepth]: the
  * level of its children (1 under the central Node and a page's title).
  */
-function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false, kidDepth = 1): Box[] {
+function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, by: Laying, panel = false, kidDepth = 1): Box[] {
   const kids = panel || isFolded(hub) ? [] : attached(hub);
-  const branches = kids.map((k) => layoutBranch(k, kidDepth, hub.id, measure, panels, tagBlock));
-  const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
+  const lay = (how: Laying): { boxes: Box[]; height: number }[] => kids.map((k) => layoutBranch(k, kidDepth, hub.id, how));
+  const branches = lay(by);
+  const heights = branches.map((br) => br.height);
+  // The boundaries do not count for the sides: putting one round some Nodes never moves a branch across.
   const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
-    : rightCount(heights, right);
+    : rightCount(by.frames && right === null ? lay({ ...by, frames: undefined }).map((br) => br.height) : heights, right);
+  const onRight = new Set(kids.slice(0, nRight).map((k) => k.id));
 
   // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).
   const stack = (idx: number[], side: 1 | -1): void => {
     if (idx.length === 0) return;
-    const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1);
+    const room = by.frames ? roomFor(by.frames.get(hub.id), idx.map((i) => kids[i].id), side < 0 ? onRight : undefined) : null;
+    const extra = room ? [...room.above, ...room.below].reduce((s, n) => s + n, 0) : 0;
+    const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1) + extra;
     let y = (level ? hubBox.y + hubBox.h / 2 : 0) - total / 2;
-    for (const i of idx) {
-      const br = branches[i];
+    idx.forEach((i, n) => {
+      const br = branches[i].boxes;
       if (side < 0) mirror(br);
-      const v = vertical(br);
-      shift(br, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, y - v.top);
-      y += heights[i] + V_GAP;
-    }
+      if (room) y += room.above[n];
+      shift(br, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, y);
+      y += heights[i] + V_GAP + (room ? room.below[n] : 0);
+    });
   };
   const all = kids.map((_, i) => i);
   stack(all.slice(0, nRight), 1);
   stack(all.slice(nRight).reverse(), -1);
-  return branches.flat();
+  return branches.flatMap((br) => br.boxes);
 }
 
 /**
@@ -547,9 +557,10 @@ function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boole
  * can have branches on its other side too (src/sides.ts): see floatingBranch. On a page its tree is kept off the title
  * and inside the page: see keepOnPage.
  */
-function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
+function layoutWith(root: RawTopic, rootBox: Box, page: boolean, by: Laying, measureNote?: MeasureNote, panel = false): Box[] {
+  const { panels, tagBlock } = by;
   const boxes: Box[] = [rootBox];
-  for (const b of hubBranches(root, rootBox, page, page, panels?.right ?? savedRightNumber(root), measure, panels, tagBlock, panel)) boxes.push(b);
+  for (const b of hubBranches(root, rootBox, page, page, panels?.right ?? savedRightNumber(root), by, panel)) boxes.push(b);
 
   detached(root).forEach((f, i) => {
     if (measureNote && isNoteBox(f, true)) {
@@ -572,13 +583,13 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
       return;
     }
     const p = positionOf(f) ?? floatingFallback(i);
-    const branch = floatingBranch(f, homeSide(root, f, p), measure, panels, tagBlock);
+    const branch = floatingBranch(f, homeSide(root, f, p), by);
     const top = branch[0];
     top.floating = true;
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
     // A Node alone stays where it was put; one with something under it (folded too) is a tree.
-    if (page && attached(f).length > 0) keepOnPage(branch, rootBox);
+    if (page && attached(f).length > 0) keepOnPage(branch, rootBox, by.frames);
     for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
@@ -592,7 +603,7 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
  * looks as if the others were not there), or the Node is balanced (split as the central Node splits its branches). A
  * board, a Sprint box, a picture (anything drawn as a panel), a folded Node or one with every child at home: as always.
  */
-function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+function floatingBranch(f: RawTopic, home: 1 | -1, by: Laying): Box[] {
   const kids = isFolded(f) ? [] : attached(f);
   const balanced = kids.length > 0 && isBalanced(f);
   const away = balanced ? [] : kids.filter((k) => sideOfChild(k, home) !== home);
@@ -600,23 +611,25 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
     if (home < 0 && !branch[0].anchor) mirror(branch);
     return branch;
   };
-  if (!balanced && away.length === 0) return oneSide(layoutBranch(f, 1, null, measure, panels, tagBlock));
+  if (!balanced && away.length === 0) return oneSide(layoutBranch(f, 1, null, by).boxes);
   // The Node alone (its own size, chips and marks), then its children around it. A panel takes no children: as always.
   const alone = (list: RawTopic[]): RawTopic => ({ ...f, children: { ...f.children, attached: list } });
   const fix = (top: Box): void => { top.foldable = true; top.hiddenChildren = 0; top.side = home; };
   if (balanced) {
-    const top = layoutBranch(alone([]), 1, null, measure, panels, tagBlock)[0];
+    const top = layoutBranch(alone([]), 1, null, by).boxes[0];
     if (top.panel) return oneSide([top]);
     top.x = -top.w / 2; top.y = -top.h / 2;
     fix(top);
     top.balanced = true;
     // Balanced means both sides: a right-only structure written on it (XMind's, on a floating topic) is not read here.
-    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, savedRightNumber(f), measure, panels, tagBlock, false, 2)];
+    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, savedRightNumber(f), by, false, 2)];
   }
   const homeKids = kids.filter((k) => !away.includes(k));
-  const near = layoutBranch(alone(homeKids), 1, null, measure, panels, tagBlock);
+  // (A boundary on both sides has its name on the right one.)
+  const ids = (list: RawTopic[]): Set<string> => new Set(list.map((k) => k.id));
+  const near = layoutBranch(alone(homeKids), 1, null, by, home < 0 ? ids(away) : undefined).boxes;
   if (near[0].panel) return oneSide(near);
-  const far = layoutBranch(alone(away), 1, null, measure, panels, tagBlock);
+  const far = layoutBranch(alone(away), 1, null, by, home > 0 ? ids(homeKids) : undefined).boxes;
   if (home < 0) mirror(near); else mirror(far);
   const top = near[0], other = far[0];
   shift(far, top.x - other.x, top.y - other.y);
@@ -635,13 +648,14 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
 
 /**
  * Moves the drawn tree [branch] of a floating Node, as one piece, so that it stays on the page: not left of it, not above
- * it, and not over its [title]. The stored place is left alone, so a tree that shrinks goes back to it.
+ * it, and not over its [title], the boundaries in it ([frames]) counted. The stored place is left alone, so a tree that shrinks goes back to it.
  */
-function keepOnPage(branch: Box[], title: Box): void {
+function keepOnPage(branch: Box[], title: Box, frames?: FrameSpecs): void {
+  const parts = frames ? [...branch, ...framesIn(frames, branch).frames.flatMap((f) => f.pieces)] : branch;
   let left = 0;
-  for (const b of branch) left = Math.max(left, -b.x);
+  for (const b of parts) left = Math.max(left, -b.x);
   let down = 0;
-  for (const b of branch) down = Math.max(down, (b.x + left < title.w ? title.h : 0) - b.y);
+  for (const b of parts) down = Math.max(down, (b.x + left < title.w ? title.h : 0) - b.y);
   if (left > 0 || down > 0) shift(branch, left, down);
 }
 
