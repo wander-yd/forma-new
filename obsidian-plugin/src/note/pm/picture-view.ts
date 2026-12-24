@@ -11,7 +11,8 @@ import { NodeSelection, Transaction } from 'prosemirror-state';
 import { closeHistory } from 'prosemirror-history';
 import { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view';
 import { DEPTH_PX, toDom } from '../htree';
-import { cardOnError, fillVideos } from '../../attach/draw';
+import { cardOnError, fillVideos, firstPictureBox } from '../../attach/draw';
+import { markedEmbed } from '../../attach/crop';
 import { embedNode } from '../../attach/markup';
 import type { Pictures } from '../../attach/shown';
 import { embedOf, embedText } from './convert';
@@ -88,8 +89,10 @@ export class EmbedView implements NodeView {
       && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth) { this.node = node; return true; }
     if (this.field) return false; // the file changed under an open field: it is drawn anew
     const next = this.draw(node, false);
-    const img = this.dom.querySelector('img'), nextImg = next.querySelector('img');
-    if (!img || !nextImg || node.attrs.target !== this.node.attrs.target || node.attrs.alias !== this.node.attrs.alias) return false;
+    const img = firstPictureBox(this.dom), nextImg = firstPictureBox(next);
+    // Another crop is another picture to draw.
+    if (!img || !nextImg || node.attrs.target !== this.node.attrs.target || node.attrs.alias !== this.node.attrs.alias
+      || JSON.stringify(node.attrs.crop) !== JSON.stringify(this.node.attrs.crop)) return false;
     this.node = node;
     img.style.cssText = nextImg.style.cssText;
     this.dom.style.cssText = next.style.cssText;
@@ -101,7 +104,7 @@ export class EmbedView implements NodeView {
     this.dom.classList.add('ProseMirror-selectednode');
     if (this.field) return; // the field is up: no handles under it
     if (this.source?.button) this.addButton();
-    const img = this.dom.querySelector('img.fn-img');
+    const img = firstPictureBox(this.dom);
     if (!img || this.handles.length) return;
     for (const kind of ['right', 'corner'] as Kind[]) {
       const h = this.dom.ownerDocument.createElement('span');
@@ -112,7 +115,7 @@ export class EmbedView implements NodeView {
         e.preventDefault(); // the editor keeps the focus
         e.stopPropagation();
         if (performance.now() - this.touchedAt < 800) return; // the mouse event of a finger that has been handled
-        this.drag(kind, e, img as HTMLImageElement, false);
+        this.drag(kind, e, img, false);
       });
       h.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -121,7 +124,7 @@ export class EmbedView implements NodeView {
         // phone sends all the way (it sends no mouse events while a finger moves).
         e.preventDefault(); // the editor keeps the focus, so the keyboard stays up
         this.touchedAt = performance.now();
-        this.drag(kind, e, img as HTMLImageElement, true);
+        this.drag(kind, e, img, true);
       });
       this.dom.appendChild(h);
       this.handles.push(h);
@@ -226,7 +229,7 @@ export class EmbedView implements NodeView {
 
   /** The handles sit on the picture's edges (the line itself is as wide as the note). */
   private place(): void {
-    const img = this.dom.querySelector('img.fn-img') as HTMLImageElement | null;
+    const img = firstPictureBox(this.dom);
     if (!img || !this.handles.length) return;
     const [right, corner] = this.handles;
     const x = img.offsetLeft + img.offsetWidth - 5;
@@ -235,7 +238,7 @@ export class EmbedView implements NodeView {
     corner.style.top = `${img.offsetTop + img.offsetHeight - 5}px`;
   }
 
-  private drag(kind: Kind, down: MouseEvent | PointerEvent, img: HTMLImageElement, touch: boolean): void {
+  private drag(kind: Kind, down: MouseEvent | PointerEvent, img: HTMLElement, touch: boolean): void {
     const { view } = this;
     const pos0 = this.getPos();
     if (pos0 === undefined || img.offsetWidth < 1 || img.offsetHeight < 1) return; // not laid out yet: nothing to scale from
@@ -254,7 +257,13 @@ export class EmbedView implements NodeView {
     const apply = (size: { w: number; h: number } | null, history: boolean): void => {
       const pos = this.getPos();
       if (pos === undefined) return;
-      const attrs = size ? { ...before, width: size.w, height: size.h } : before;
+      // The drag sizes what is shown; a cropped picture's line says the whole picture's size.
+      let attrs = before;
+      if (size) {
+        const line = { target: before.target as string, width: size.w, height: size.h };
+        const stored = before.crop ? markedEmbed(line, before.crop) : line;
+        attrs = { ...before, width: stored.width, height: stored.height };
+      }
       let tr: Transaction = view.state.tr.setNodeMarkup(pos, undefined, attrs);
       // Only a picture that was already selected is a pure resize: selecting another one may need the view to follow.
       const sel = view.state.selection;

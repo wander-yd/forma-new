@@ -69,7 +69,7 @@ export class TitlePictures {
   pressAnywhere(ev: PointerEvent): void {
     const t = ev.target;
     if (!(t instanceof Element)) return;
-    const img = t.closest(`img[data-forma="${TITLE_PICTURE}"]`);
+    const img = t.closest(`[data-forma="${TITLE_PICTURE}"]`); // (the picture, or the box that crops it)
     if (img) { this.pick(img, ev); return; }
     if (this.picked.size === 0 || t.closest('[data-forma="title-picture-handle"]')) return;
     this.picked.clear();

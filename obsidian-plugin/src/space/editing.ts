@@ -27,6 +27,7 @@ import { pageHint } from '../page';
 import { childPicture } from '../attach/free';
 import { canTakeOutAs } from '../attach/intonote';
 import { baseName } from '../attach/embed';
+import type { Crop } from '../attach/crop';
 import { hasFiles } from '../note/titlehtml';
 import type { PendingNote, ViewHost } from '../viewhost';
 import { font } from './font';
@@ -128,7 +129,7 @@ export interface EditingSurface {
   /** The pictures notes show. */
   readonly pictures: PicturesOf;
   /** A picture full screen, over the whole view (ui/pictureview.ts). */
-  showPicture(src: string, alt: string): void;
+  showPicture(src: string, alt: string, crop?: Crop): void;
   /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
   takeOutNote(id: string): void;
   /**
@@ -899,13 +900,13 @@ export class Editing {
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // The buttons over a selected picture: a note box's, on a desktop (design picture-tools.md).
       ...(asTitle || mobile ? {} : { pictureTools: {
-        fullScreen: (target: string) => {
+        fullScreen: (target: string, crop?: Crop) => {
           const url = (home === null ? this.view.pictures : this.view.pictures.of(home)).url(target);
           if (!url) return;
           finish(true); // the viewer has the keys: nothing is typed under it
-          this.view.showPicture(url, baseName(target));
+          this.view.showPicture(url, baseName(target), crop);
         },
-        copy: (target: string) => host.send({ do: 'copy-picture', target, ...(home === null ? {} : { from: home }) }),
+        copy: (target: string, crop?: Crop) => host.send({ do: 'copy-picture', target, ...(crop ? { crop } : {}), ...(home === null ? {} : { from: home }) }),
         takeOut: (pos: number) => this.takeOutOfNote(box.id, pos),
         open: (target: string) => this.view.openLink(target, true, this.editingPreview?.id),
       } }),

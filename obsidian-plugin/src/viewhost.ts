@@ -1,6 +1,7 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
+import type { Crop } from './attach/crop';
 import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, detachedOf, findTopic, indexTopics } from './xmind';
 import { isFreeFrame, sizeOf } from './frame';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
@@ -86,7 +87,7 @@ export type Command =
   | { do: 'turn'; to: 'page' | 'map' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
-  | { do: 'copy-picture'; target: string; /** The .md the picture is named in, when it is not the map (a note box that shows one). */ from?: string }
+  | { do: 'copy-picture'; target: string; /** What of the picture is shown, when it is cropped. */ crop?: Crop; /** The .md the picture is named in, when it is not the map (a note box that shows one). */ from?: string }
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
   | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */

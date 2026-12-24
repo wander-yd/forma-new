@@ -244,6 +244,12 @@ export function fillVideos(root: Element, pics: Pictures | undefined, unsized = 
   }
 }
 
+/** What a drawn picture [img] takes up: the box that crops it when it is cropped (attach/markup.ts), else itself. */
+export const pictureBoxOf = (img: HTMLElement): HTMLElement => img.parentElement?.closest<HTMLElement>('.fn-crop') ?? img;
+
+/** The first drawn picture under [root] as what it takes up (document order puts a crop box before its picture). */
+export const firstPictureBox = (root: Element): HTMLElement | null => root.querySelector<HTMLElement>('.fn-crop, img.fn-img');
+
 /** A picture that cannot be read (damaged, or a type this app cannot show) gets the gray card, not a broken icon. */
 export function cardOnError(img: HTMLImageElement): void {
   img.addEventListener('error', () => {
@@ -251,9 +257,11 @@ export function cardOnError(img: HTMLImageElement): void {
     const card = img.ownerDocument.createElement('div');
     card.className = 'fn-missing';
     card.textContent = `Cannot show: ${img.alt || img.dataset.embed || ''}`;
-    // It keeps its place among the pictures of a Node's title (they are counted there: space/titlepictures.ts).
-    if (img.dataset.forma) card.dataset.forma = img.dataset.forma;
-    img.replaceWith(card);
+    // (A cropped picture's box goes with it.) It keeps its place among the pictures of a Node's title (they are counted
+    // there: space/titlepictures.ts).
+    const drawn = pictureBoxOf(img);
+    if (drawn.dataset.forma) card.dataset.forma = drawn.dataset.forma;
+    drawn.replaceWith(card);
   });
 }
 

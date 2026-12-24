@@ -40,7 +40,7 @@ function blockNode(b: Block): Node {
     case 'heading': return nodes.heading.create({ level: b.level, src, lid }, inlineNodes(b.content));
     case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, wip: b.wip ?? false, src, lid }, inlineNodes(b.content));
     case 'code': return nodes.code_block.create({ lang: b.lang, src }, b.text ? schema.text(b.text) : null);
-    case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, depth: b.depth, src, lid });
+    case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, crop: b.crop ?? null, depth: b.depth, src, lid });
     case 'table': {
       const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) =>
         (ri === 0 ? nodes.table_header : nodes.table_cell).create({
@@ -105,7 +105,7 @@ export function titleInline(line: string): Node[] {
 }
 
 const fileNode = (e: Embed, raw: string, ms: readonly PMMark[]): Node =>
-  nodes.inline_embed.create({ target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, raw }, null, ms);
+  nodes.inline_embed.create({ target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, crop: e.crop ?? null, raw }, null, ms);
 
 /** What an attachment node says (a line of its own, or one among a title's words). */
 export function embedOf(n: Node): Embed {
@@ -113,6 +113,7 @@ export function embedOf(n: Node): Embed {
   if (n.attrs.alias !== null) e.alias = n.attrs.alias as string;
   if (n.attrs.width !== null) e.width = n.attrs.width as number;
   if (n.attrs.height !== null) e.height = n.attrs.height as number;
+  if (n.attrs.crop !== null) e.crop = n.attrs.crop as Embed['crop'];
   return e;
 }
 
@@ -229,6 +230,7 @@ export function blockOf(n: Node): Block {
       if (n.attrs.alias !== null) b.alias = n.attrs.alias as string;
       if (n.attrs.width !== null) b.width = n.attrs.width as number;
       if (n.attrs.height !== null) b.height = n.attrs.height as number;
+      if (n.attrs.crop !== null) b.crop = n.attrs.crop as Embed['crop'];
       return withSrc(b, src, n.attrs.lid);
     }
     case nodes.table: {

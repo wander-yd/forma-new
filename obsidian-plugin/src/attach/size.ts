@@ -3,10 +3,10 @@
 // (![[pic.png|300x200]]), so the page is laid out before the file has loaded. Plain functions.
 
 import { type Size, storedSize } from './imagesize';
-import type { Crop } from './free';
+import { type Crop, shownPart } from './crop';
 
-/** The size a line stores, as the embed says it (note/syntax/embed.ts). */
-export interface Stored { width?: number; height?: number }
+/** The size a line stores, as the embed says it (note/syntax/embed.ts); with a crop mark it is the whole picture's. */
+export interface Stored { width?: number; height?: number; crop?: Crop }
 
 /**
  * Where the picture is: 'text' (a note, a Node's title), where a picture with no stored size has its file's own size, or
@@ -17,15 +17,17 @@ export type PicturePlace = 'text' | 'space';
 /** The shape drawn while nothing says how big the picture is: no size in its line, and the file has not loaded. */
 const GUESS: Record<PicturePlace, Size> = { text: { w: 200, h: 150 }, space: { w: 300, h: 200 } };
 
-/** Does the line say the whole size? Then the file is not asked for its own. */
+/** Does the line say both numbers of its size? Then the file is not asked for its own. */
 export const hasSize = (e: Stored): boolean => e.width !== undefined && e.height !== undefined;
 
 /**
- * The size to draw picture [e] at: what its line stores (the part shown, when it is cropped); a width alone keeps the
- * file's shape; none is the file's own size as [place] says. [natural] is the file's size, null while it is not known.
- * Without a stored size, only the part that [crop] leaves counts.
+ * The size to draw picture [e] at: what its line stores; a width alone keeps the file's shape; none is the file's own
+ * size as [place] says. [natural] is the file's size, null while it is not known. A line with a crop mark stores the
+ * whole picture's size, and what is drawn is the part left of it. [crop] is a free picture's (formaFile.crop), whose
+ * line stores the part shown: without a stored size, only the part it leaves counts.
  */
 export function pictureSize(e: Stored, natural: Size | null, place: PicturePlace, crop?: Crop): Size {
+  if (e.crop) return shownPart(pictureSize({ width: e.width, height: e.height }, natural, place), e.crop);
   if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
   const kw = crop ? 1 - crop.l - crop.r : 1, kh = crop ? 1 - crop.t - crop.b : 1;
   const shape = natural ?? GUESS[place];

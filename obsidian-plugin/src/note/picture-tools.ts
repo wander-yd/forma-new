@@ -8,6 +8,8 @@ import { closeHistory } from 'prosemirror-history';
 import { NodeSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { fileKind } from '../attach/embed';
+import { firstPictureBox } from '../attach/draw';
+import type { Crop } from '../attach/crop';
 import { type BarItem, PictureBar } from '../ui/picturebar';
 import { COPY, DELETE, openInObsidianItem, resetSizeItem } from '../menuitems';
 import type { IconFn } from '../core/platform';
@@ -17,10 +19,10 @@ import { nodes } from './pm/schema';
 
 /** What the buttons need from whoever holds the note (space/editing.ts). */
 export interface PictureHost {
-  /** Shows the file [target] names full screen. */
-  fullScreen(target: string): void;
-  /** Puts that picture on the clipboard. */
-  copy(target: string): void;
+  /** Shows the file [target] names full screen; a cropped picture's part only ([crop]). */
+  fullScreen(target: string, crop?: Crop): void;
+  /** Puts that picture on the clipboard, cut as [crop] says. */
+  copy(target: string, crop?: Crop): void;
   /** The picture at [pos] of the note goes out onto the space. */
   takeOut(pos: number): void;
   /** Opens the file in Obsidian. */
@@ -70,7 +72,8 @@ export class PictureTools {
     if (this.held || !host || view.isDestroyed || !(sel instanceof NodeSelection) || sel.node.type !== nodes.embed) return this.bar.hide();
     const target = sel.node.attrs.target as string;
     const dom = view.nodeDOM(sel.from) as HTMLElement | null;
-    const shown = fileKind(target) === 'image' ? dom?.querySelector<HTMLElement>('img.fn-img, .fn-missing') : null;
+    // (A cropped picture is its crop box: the picture inside it is the whole one.)
+    const shown = dom && fileKind(target) === 'image' ? firstPictureBox(dom) ?? dom.querySelector<HTMLElement>('.fn-missing') : null;
     if (!dom || !shown || dom.classList.contains('fn-linking')) return this.bar.hide();
     const r = shown.getBoundingClientRect(), at = host.getBoundingClientRect();
     const box = { left: r.left - at.left, top: r.top - at.top, right: r.right - at.left, bottom: r.bottom - at.top };
@@ -78,16 +81,16 @@ export class PictureTools {
     if (box.bottom < this.inset || box.top > host.clientHeight || box.right < 0 || box.left > host.clientWidth) return this.bar.hide();
     if (sel.from !== this.at) this.bar.closeMore();
     this.at = sel.from;
-    const there = shown.tagName === 'IMG';
-    this.bar.show(there ? this.items(target) : [], this.moreItems(there), host, box, this.inset, this.icon);
+    const there = !shown.classList.contains('fn-missing');
+    this.bar.show(there ? this.items(target, (sel.node.attrs.crop as Crop | null) ?? undefined) : [], this.moreItems(there), host, box, this.inset, this.icon);
   }
 
   destroy(): void { this.bar.destroy(); }
 
-  private items(target: string): BarItem[] {
+  private items(target: string, crop: Crop | undefined): BarItem[] {
     return [
-      { id: 'full', label: 'Full screen', icon: 'maximize', run: () => this.actions.fullScreen(target) },
-      { id: 'copy', ...words(COPY), run: () => this.actions.copy(target) },
+      { id: 'full', label: 'Full screen', icon: 'maximize', run: () => this.actions.fullScreen(target, crop) },
+      { id: 'copy', ...words(COPY), run: () => this.actions.copy(target, crop) },
       { id: 'reset', ...words(resetSizeItem('')), run: () => this.reset() },
       { id: 'out', label: 'Take out', icon: 'arrow-up-right', run: () => { const p = this.selected(); if (p !== null) this.actions.takeOut(p); } },
     ];

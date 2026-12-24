@@ -64,7 +64,7 @@ export function writeSource(state: EditorState, pos: number, value: string, titl
   }
   const e = parseEmbedLine(typed);
   if (e && (!title || isTitleFile(e.target))) {
-    const attrs = { ...node.attrs, target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, ...(inline ? { raw: typed } : {}) };
+    const attrs = { ...node.attrs, target: e.target, alias: e.alias ?? null, width: e.width ?? null, height: e.height ?? null, crop: e.crop ?? null, ...(inline ? { raw: typed } : {}) };
     const tr = state.tr.setNodeMarkup(pos, undefined, attrs);
     return after(next ? tr : tr.setSelection(NodeSelection.create(tr.doc, pos)), pos + node.nodeSize).scrollIntoView();
   }

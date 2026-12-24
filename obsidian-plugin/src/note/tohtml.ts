@@ -13,7 +13,8 @@ import { ORDERED, Style } from './source';
 import { fillSolid } from './fill';
 import { safeHref } from './href';
 import { hlCopyAttrs } from './syntax/highlight';
-import { pictureSize } from '../attach/size';
+import { type Stored, pictureSize } from '../attach/size';
+import type { Crop } from '../attach/crop';
 
 const TAG: Record<Mark, string> = { bold: 'strong', italic: 'em', strike: 's', highlight: 'mark', underline: 'u', code: 'code' };
 const MARK_ORDER: Mark[] = ['bold', 'italic', 'strike', 'highlight', 'underline', 'code'];
@@ -29,14 +30,18 @@ export interface OutPicture { src: string; w?: number; h?: number }
  * The size to give a picture on the page: both numbers its line stores, else the width it stores with the file's shape,
  * else the file's own size at most 300 wide (as a new picture is stored). Null when nothing says (the app picks).
  */
-export function outSize(e: { width?: number; height?: number }, natural: { w?: number; h?: number } | undefined): { w: number; h?: number } | null {
+export function outSize(e: Stored, natural: { w?: number; h?: number } | undefined): { w: number; h?: number } | null {
   const n = natural?.w && natural.h ? { w: natural.w, h: natural.h } : null;
-  if (n || (e.width !== undefined && e.height !== undefined)) return pictureSize(e, n, 'space');
-  return e.width !== undefined ? { w: e.width, h: undefined } : null;
+  // A cropped line's size is the whole picture's; the picture copied is already cut, so its own shape is the part's.
+  const c = e.crop;
+  const width = c && e.width !== undefined ? Math.max(1, Math.round(e.width * (1 - c.l - c.r))) : e.width;
+  const height = c && e.height !== undefined ? Math.max(1, Math.round(e.height * (1 - c.t - c.b))) : e.height;
+  if (n || (width !== undefined && height !== undefined)) return pictureSize({ width, height }, n, 'space');
+  return width !== undefined ? { w: width, h: undefined } : null;
 }
 
 /** One picture as an element (the file's name when [pic] is null: the vault has no such file or it could not be read). */
-export function pictureHtml(e: { target: string; alias?: string; width?: number; height?: number }, pic: OutPicture | null): string {
+export function pictureHtml(e: Stored & { target: string; alias?: string }, pic: OutPicture | null): string {
   const name = e.alias ?? baseName(e.target);
   if (!pic) return `📎 ${esc(name)}`;
   const size = outSize(e, pic);
@@ -77,8 +82,8 @@ function table(b: Extract<Block, { type: 'table' }>): string {
   return `<table style="border-collapse:collapse">${rows.join('')}</table>`;
 }
 
-/** What a picture line shows on another app's page: the picture for a target the copy could read, else null. */
-export type OutPictures = (target: string) => OutPicture | null;
+/** What a picture line shows on another app's page: the picture for a target (cut as [crop] says) the copy could read, else null. */
+export type OutPictures = (target: string, crop?: Crop) => OutPicture | null;
 
 /**
  * [inner] inside one element marked data-forma that carries [written], the text as Forma has it: a paste back into Forma
@@ -134,7 +139,7 @@ function block(b: Block, pics?: OutPictures): string {
     case 'paragraph': return b.depth > 0 ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : `<p>${inline(b.content)}</p>`;
     case 'heading': return `<h${b.level}>${inline(b.content)}</h${b.level}>`;
     case 'code': return `<pre><code>${esc(b.text)}</code></pre>`;
-    case 'embed': return `<p>${pictureHtml(b, fileKind(b.target) === 'image' && pics ? pics(b.target) : null)}</p>`;
+    case 'embed': return `<p>${pictureHtml(b, fileKind(b.target) === 'image' && pics ? pics(b.target, b.crop) : null)}</p>`;
     case 'table': return table(b);
     case 'item': return ''; // lists are built by blocksToHtml
   }

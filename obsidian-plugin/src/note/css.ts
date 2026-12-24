@@ -36,7 +36,8 @@ export const NOTE_CSS = `
 .fn-note.fn-natural > .fn-pic:not(.fn-sized) { max-width: 300px; }
 .fn-note .fn-pic { display: inline-block; vertical-align: top; max-width: 100%; margin: 0 6px 0 0; }
 .fn-note .fn-img { display: block; height: auto; max-width: 100%; object-fit: fill; }
-.fn-note .fn-pic.fn-sized, .fn-note .fn-pic.fn-sized .fn-img, .fn-note .fn-pic.fn-sized .fn-missing { max-width: none; }
+.fn-note .fn-crop { max-width: 100%; }
+.fn-note .fn-pic.fn-sized, .fn-note .fn-pic.fn-sized .fn-img, .fn-note .fn-pic.fn-sized .fn-crop, .fn-note .fn-pic.fn-sized .fn-missing { max-width: none; }
 .fn-note .fn-missing { box-sizing: border-box; display: flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; padding: 2px 8px; border: 1px dashed var(--forma-text-faint, #9a9ba3); border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); color: var(--forma-text-muted, #5f6068); font-size: 0.92em; line-height: 1.3; text-align: center; overflow: hidden; }
 .fn-note .fn-embed { margin: 2px 0; }
 .fn-note.fn-natural > .fn-embed { max-width: 300px; }
@@ -439,7 +440,7 @@ ${fillCss()}
 .fn-preview-title { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
 .fn-preview .fn-note { user-select: text; -webkit-user-select: text; }
 .fn-preview .fn-note .fn-tw { max-width: 100%; overflow-x: auto; }
-.fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img, .fn-preview .fn-note .fn-pic .fn-video { max-width: 100%; }
+.fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img, .fn-preview .fn-note .fn-pic .fn-crop, .fn-preview .fn-note .fn-pic .fn-video { max-width: 100%; }
 .fn-preview:not(.fn-editing) .fn-note .fn-box { pointer-events: none; }
 .fn-preview.fn-editing { border-color: var(--forma-interactive-accent, #7b6cd9); }
 .fn-preview .fn-editor-wrap { position: static; z-index: auto; transform: none; width: auto; }

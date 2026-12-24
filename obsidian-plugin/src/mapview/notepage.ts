@@ -15,7 +15,8 @@
 import { playKind } from '../attach/card';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
-import { cardOnError, mediaPlayer, fillVideos } from '../attach/draw';
+import { cardOnError, mediaPlayer, fillVideos, pictureBoxOf } from '../attach/draw';
+import { cropFromData } from '../attach/crop';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { PAGE, PageMode, neighbours, pageLabel, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
@@ -650,7 +651,7 @@ export class NotePage {
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.play(card as HTMLElement); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
-      if (img) { this.viewer.open(img.src, img.alt); return; }
+      if (img) { this.viewer.open(img.src, img.alt, cropFromData(pictureBoxOf(img).dataset.crop)); return; }
       // Anywhere else in the text (or the space below it): type there.
       if (!began || t.closest('video, audio, .fn-media, .fn-video')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);

@@ -8,6 +8,7 @@ import { baseName, fileKind } from './embed';
 import { type Attached, type Pictures, type Shown, missingText, shownAs } from './shown';
 import { fitWidth, hasSize, pictureSize } from './size';
 import { videoBox } from './free';
+import { cropData, cropLayout } from './crop';
 
 /** What is inside a file card: the icon, the name, and the type and size under it. */
 export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
@@ -29,6 +30,18 @@ function videoNode(b: Attached, s: Shown, pics: Pictures, room?: number): HNode 
 }
 
 /**
+ * A cropped picture: a box of the size shown (.fn-crop, which is what is measured, picked and pressed), and in it the
+ * whole picture, larger than the box and clipped by it. In percent, so a box squeezed into a narrow place keeps its cut.
+ */
+function croppedPicture(target: string, s: Extract<Shown, { kind: 'picture' }>, crop: NonNullable<Attached['crop']>, size: { w: number; h: number }, learn?: { 'data-natural': string }): HNode {
+  const at = cropLayout(crop);
+  const img = el('img', [], { class: 'fn-img', src: s.url, alt: s.name, 'data-embed': target, draggable: 'false', ...learn,
+    style: `position:absolute;max-width:none;width:${at.width}%;height:${at.height}%;left:${at.left}%;top:${at.top}%` });
+  return el('span', [img], { class: 'fn-crop', 'data-embed': target, 'data-crop': cropData(crop), ...learn,
+    style: `display:block;position:relative;overflow:hidden;width:${size.w}px;aspect-ratio:${size.w}/${size.h}` });
+}
+
+/**
  * An attachment line of a note. A picture; a card: PDF and other files are a link that opens the file, video and audio
  * carry data-play, which the view turns into a player over the card (a video with a first frame: videoNode); the gray card of a file the vault does not have;
  * another note, or any attachment without [pics]: its name as a link. [room]: a picture is made no wider than this, whatever
@@ -43,10 +56,11 @@ export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room
     const own = pictureSize(b, pics.natural(b.target), 'text');
     const size = room === undefined ? own : fitWidth(own, room);
     const style = { style: `width:${size.w}px;aspect-ratio:${size.w}/${size.h}` };
+    // Its size is not all stored: the canvas learns it when the file loads (Pictures.natural).
+    const learn = hasSize(b) ? undefined : { 'data-natural': '1' };
     const inner = s.kind === 'picture'
-      ? el('img', [], { class: 'fn-img', src: s.url, alt: s.name, 'data-embed': b.target, ...style,
-        // Its size is not all stored: the canvas learns it when the file loads (Pictures.natural).
-        ...(hasSize(b) ? undefined : { 'data-natural': '1' }) })
+      ? b.crop ? croppedPicture(b.target, s, b.crop, size, learn)
+        : el('img', [], { class: 'fn-img', src: s.url, alt: s.name, 'data-embed': b.target, ...style, ...learn })
       : el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target, ...(b.width !== undefined ? style : undefined) });
     // A size in the line is the picture's own: not shrunk to the note, and the note's box grows to hold it (as for a sized table).
     return line(inner, b.width !== undefined && room === undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');

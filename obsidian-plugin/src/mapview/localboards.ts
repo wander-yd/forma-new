@@ -25,7 +25,8 @@ import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
 import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
-import { childPicture } from '../attach/free';
+import { childPicture, cropOf } from '../attach/free';
+import { type Crop, isCropped } from '../attach/crop';
 import { type TimeMark, timeMarks } from '../whenmarks';
 import { dayOf } from '../core/days';
 import { baseName } from '../attach/embed';
@@ -88,7 +89,7 @@ export interface LocalBoardEffects extends CardEditorEffects, Omit<ViewBoxEffect
   /** How many of the root's branches go on the right, laid out without any board. */
   sides(): number | null;
   /** Shows picture [src] full screen (a picture card opened, ui/pictureview.ts). */
-  show(src: string, alt: string): void;
+  show(src: string, alt: string, crop?: Crop): void;
   /**
    * A Sprint box under client point ([x], [y]) that takes card [id] (Sprint module M4): it marks its column and says
    * true; with [drop] the card is pinned there now (one undo step). The Sprint boxes live in their own module.
@@ -1780,10 +1781,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** Opens the picture of picture card [id] full screen. False when [id] is not a picture card. */
   private view(id: string): boolean {
     const root = this.host.doc?.sheets[0].rootTopic;
-    const e = childPicture(root ? findTopic(root, id) : null);
+    const t = root ? findTopic(root, id) : null, e = childPicture(t);
     if (!e) return false;
-    const src = this.fx.pictures.url(e.target);
-    if (src) this.fx.show(src, baseName(e.target));
+    const src = this.fx.pictures.url(e.target), crop = cropOf(t);
+    if (src) this.fx.show(src, baseName(e.target), isCropped(crop) ? crop : undefined);
     return true;
   }
 

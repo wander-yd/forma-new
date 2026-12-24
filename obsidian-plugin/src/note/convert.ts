@@ -12,6 +12,7 @@ import { branchLines } from './write';
 import { readMarkdown } from './markdown';
 import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept, wholeTitles } from './keep';
 import { readBoxes } from './checkbox';
+import { NO_CROP, setPictureCrop, settleCrop, titleForNote } from '../attach/free';
 import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { setGantt } from '../ganttkey';
@@ -199,10 +200,26 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
   const remembered = kept ? unfoldKept(sheet, t, kept, [t, ...rest]) : undefined;
   joinSpans(at.parent, t.id, rest.map((r) => r.id)); // the note was in a frame: all of it still is
+  everyUnder([t, ...rest], settleCrop); // a picture Node given back its mark: the crop on its line is the one that counts
   // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).
   readBoxes([t, ...rest], remembered);
   markNumbered([t, ...rest]);
   return [t.id, ...rest.map((r) => r.id)];
+}
+
+/** Does [to] for each of [topics] and every topic under them. */
+function everyUnder(topics: RawTopic[], to: (t: RawTopic) => void): void {
+  for (const t of topics) {
+    to(t);
+    for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) everyUnder(list as RawTopic[], to);
+  }
+}
+
+function moveCropToTitle(t: RawTopic): void {
+  const title = titleForNote(t);
+  if (title === t.title) return;
+  t.title = title;
+  setPictureCrop(t, NO_CROP);
 }
 
 /** Canvas order: top to bottom, then left to right. Without a spot for every topic: their order in the note, then as given. */
@@ -232,6 +249,8 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   if (parts.length === 0 || parts.some((p) => docOf(p) || holdsDoc(p))) return [];
   // The topmost takes the note's place; if the topic that was the note itself is among them, it keeps its id.
   const keep = parts.find((p) => p.id === srcOf(p)?.from) ?? parts[0];
+  // A cropped picture Node's line carries the crop in the note; what is kept of the Node then holds none of its own.
+  everyUnder(parts, moveCropToTitle);
   const { text, at: lineOf } = branchLines(parts); // in canvas order, whichever topic hosts it
   // What text has no place for is kept on the note (keep.ts). A topic with nothing under it only changes its
   // shape: what it keeps from before stays as it is.

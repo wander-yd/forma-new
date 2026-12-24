@@ -7,7 +7,7 @@ import { BOUNDARY, COPY, CUT, DELETE, DUPLICATE, intoNoteItem, multiSelectItem, 
 
 /**
  * Right-click on a free picture [id] (docs/design/free-attachments.md): Cut, Copy, Duplicate, Delete, and for a lone picture
- * Boundary, Open in Obsidian, Reset size and Put into note box ([intoNote]: not for a cropped picture). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
+ * Boundary, Open in Obsidian, Reset size and Put into note box ([intoNote]). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
  * so no Move to or Paste into it.
  */
 export function pictureMenu(selectedIds: string[], id: string, resizable = true, intoNote = true, out?: FileOutItems): MenuEntry[] {

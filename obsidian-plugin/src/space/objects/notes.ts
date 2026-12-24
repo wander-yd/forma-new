@@ -134,8 +134,7 @@ export class NoteBoxes implements SpaceObject {
     if (!p) return undefined;
     const hit = p.noteAt(x, y);
     if (!hit) { p.mark(null); return undefined; }
-    // Over a note, pictures that show only part of themselves (cropped) cannot go in: they only move. (Elsewhere a cropped
-    // picture is like any other: it may be let go on a Node.)
+    // Over a note, anything that cannot become a line of it only moves (null). Elsewhere it may be let go on a Node.
     const root = p.host.doc?.sheets[0].rootTopic;
     if (!root || !ids.every((id) => goesInNote(findTopic(root, id), detachedOf(root).some((x) => x.id === id)))) { p.mark(null); return null; }
     const b = hit.box;

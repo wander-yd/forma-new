@@ -27,7 +27,7 @@ export function useKey(target: string, crop: Crop, from?: string): string {
   return isCropped(crop) ? `${key}\0${crop.l},${crop.t},${crop.r},${crop.b}` : key;
 }
 
-/** The crop that goes with the picture [target] written in [t]'s title: its own only when the title is that picture alone. */
+/** The crop of a Node's own (formaFile.crop) for a picture written in its title without a mark: only when the title is that picture alone. */
 function cropFor(t: RawTopic, title: string): Crop {
   return pictureLine(title.trim()) ? cropOf(t) : NO_CROP;
 }
@@ -46,12 +46,12 @@ export function pictureUses(clip: Clip): PictureUse[] {
   const add = (target: string, crop: Crop, from?: string): void => { const k = useKey(target, crop, from); if (!out.has(k)) out.set(k, { target, crop, ...(from === undefined ? {} : { from }) }); };
   const walk = (t: RawTopic, file: string | undefined): void => {
     const title = titleOf(t);
-    for (const p of titlePieces(title) ?? []) if ('picture' in p) add(p.picture.target, cropFor(t, title), file);
+    for (const p of titlePieces(title) ?? []) if ('picture' in p) add(p.picture.target, p.picture.crop ?? cropFor(t, title), file);
     for (const c of attached(t)) walk(c, inFile(t, file));
   };
   for (const t of clip.topics) {
     if (clipNote(clip, t)) {
-      for (const b of readMarkdown(noteText(t)).blocks) if (b.type === 'embed' && fileKind(b.target) === 'image') add(b.target, NO_CROP, docOf(t)?.file);
+      for (const b of readMarkdown(noteText(t)).blocks) if (b.type === 'embed' && fileKind(b.target) === 'image') add(b.target, b.crop ?? NO_CROP, docOf(t)?.file);
     } else walk(t, clip.files?.[t.id]);
   }
   return [...out.values()];
@@ -73,7 +73,7 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop, from?
     if (blocks?.some((b) => b.type === 'table')) parts.push(blocksToInner(blocks)); // a table Node
     else {
       const body = pieces
-        ? pieces.map((p) => ('text' in p ? inline(readInline(p.text)) : pictureHtml(p.picture, pic(p.picture.target, crop, file)))).join('')
+        ? pieces.map((p) => ('text' in p ? inline(readInline(p.text)) : pictureHtml(p.picture, pic(p.picture.target, p.picture.crop ?? crop, file)))).join('')
         : written.split('\n').map((line) => inline(readInline(line))).join('<br>');
       if (body.trim() !== '') parts.push(depth > 0 ? `<p style="margin-left:${depth * 24}px">${body}</p>` : `<p>${body}</p>`);
     }
@@ -83,7 +83,7 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop, from?
     if (i > 0 && clipNote(clip, t) !== clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p>');
     if (clipNote(clip, t)) {
       if (i > 0 && clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p><p>&nbsp;</p>');
-      parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target) => pic(target, NO_CROP, docOf(t)?.file)));
+      parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target, cut) => pic(target, cut ?? NO_CROP, docOf(t)?.file)));
     } else write(t, 0, clip.files?.[t.id]);
   });
   // The text as written rides on the wrapper: a paste where Forma has no memory of this copy (another window or vault, after
