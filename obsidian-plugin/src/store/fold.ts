@@ -210,6 +210,9 @@ function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet
 /** The words [t] shows now, as text ([known]: see linesOf). */
 const bodyOf = (t: RawTopic, view: DocRef['view'], known?: string): string => (view === 'note' ? noteText(t) : linesOf(t, known).text);
 
+/** How many Nodes stand under [t] (not the ones of summaries: those are no lines of a text). */
+const countUnder = (t: RawTopic): number => attached(t).reduce((n, c) => n + 1 + countUnder(c), 0);
+
 /**
  * Unfolds [text], what its .md holds, into [t] (a folded topic of [sheet] that shows an .md): a note box gets it as its
  * text, a Node or board as Nodes under it, each with the id, status and the rest that was kept for its line. Nodes that
@@ -231,12 +234,13 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     // While the kept data goes back, the Node is the root that is no line of the text (note/source.ts isMadeRoot).
     t[SRC_KEY] = { n: -1, up: -1, k: 0, line: '', title: t.title ?? '', indent: '', head: '' } satisfies LineSrc;
     const kept = keptOf(t);
+    const lines = countUnder(t);
     const remembered = kept ? unfoldKept(sheet, t, kept, [t]) : undefined;
     readBoxes(parts, remembered, day);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
     const now = attached(t); // the text's Nodes, and the words of a summary whose lines are gone (spans.ts)
-    const more = now.length > parts.length; // (words the text does not have: they are to be written into it)
+    const more = countUnder(t) > lines; // (words the text does not have: they are to be written into it)
     if (extra.length || more) {
       const used = idsUnder(t);
       for (const x of extra) if (used.has(x.id)) x.id = newId();

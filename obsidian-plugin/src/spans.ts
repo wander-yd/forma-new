@@ -525,6 +525,26 @@ export function joinTwins(
   });
 }
 
+/**
+ * After a merge settled: a frame one side took away ([mine], [theirs], [base]: central Nodes) while the other only took
+ * it along to another parent stays away. Not when its Nodes are gone on that side too: then it went with them.
+ */
+export function dropTakenAway(root: RawTopic, base: RawTopic, mine: RawTopic, theirs: RawTopic, same: (a: unknown, b: unknown) => boolean): void {
+  const read = (side: RawTopic): { frames: Map<unknown, Json>; nodes: Set<string> } => {
+    const frames = new Map<unknown, Json>(), nodes = new Set<string>();
+    walk(side, (t) => { nodes.add(t.id); for (const e of entriesOf(t, 'boundaries')) if (typeof e.id === 'string') frames.set(e.id, e); });
+    return { frames, nodes };
+  };
+  const [B, M, T] = [base, mine, theirs].map(read);
+  const named = (e: Json): Json => { const { range: _range, [IDS_KEY]: _ids, ...rest } = e; return rest; };
+  const away = new Set<unknown>();
+  for (const [id, was] of B.frames) {
+    const here = M.frames.get(id) ?? T.frames.get(id), without = M.frames.has(id) ? T : M;
+    if (here && !without.frames.has(id) && same(named(was), named(here)) && (idsOf(was) ?? []).some((x) => without.nodes.has(x))) away.add(id);
+  }
+  if (away.size > 0) walk(root, (t) => { if (hasSpans(t)) each(t, (e, kind) => (kind === 'boundaries' && away.has(e.id) ? null : e)); });
+}
+
 function mergeIds(base: string[] | null | undefined, mine: string[] | null, theirs: string[] | null, later: 'mine' | 'theirs'): string[] | undefined {
   if (!mine || !theirs) return mine ?? theirs ?? undefined;
   const all = [...new Set([...mine, ...theirs])].filter((x) => (mine.includes(x) && theirs.includes(x)) || !base?.includes(x));

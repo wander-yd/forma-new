@@ -12,7 +12,7 @@ import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
-import { comparable, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
+import { comparable, dropTakenAway, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -488,6 +488,7 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
     const went = settleSpans(s.rootTopic);
     const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
+    if (b && m && t) dropTakenAway(s.rootTopic, b, m, t, (x, y) => canon(x) === canon(y));
     if (m && t) {
       const clash = (on: RawTopic, what: string, lost: Side): void => {
         if (!r.clashes.some((c) => c.id === on.id)) r.clashes.push({ id: on.id, title: String(on.title ?? ''), what });

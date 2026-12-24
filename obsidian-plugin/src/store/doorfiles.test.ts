@@ -88,6 +88,10 @@ void (async () => {
     assert.ok(readMap(v.map.get('Other.forma')!).sheets[0].rootTopic.children!.attached!.some((t) => t.id === 'n1'), 'written');
     assert.equal(await f.putInto('Other.forma', b), 'there', 'twice is once');
     assert.ok(await f.sameThere('Other.forma', b));
+    // A frame from XMind gets the ids of its Nodes in the other file: still the same branch.
+    const framed = { topics: [{ id: 'n2', title: 'P', boundaries: [{ id: 'f', range: '(0,0)', title: 'F' }], children: { attached: [{ id: 'n3', title: 'x' }] } }], relationships: [] };
+    assert.equal(await f.putInto('Other.forma', structuredClone(framed)), 'added');
+    assert.ok(await f.sameThere('Other.forma', framed));
     assert.ok(!(await f.sameThere('Other.forma', { topics: [{ id: 'n1', title: 'changed' }], relationships: [] })));
     assert.deepEqual((await f.readFrom('Other.forma', ['n1']))?.topics.map((t) => t.id), ['n1']);
     assert.ok(await f.takeFrom('Other.forma', ['n1']));

@@ -12,6 +12,7 @@ import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
 import { DOC_KEY, OPEN_KEY } from '../dockey';
+import { keepAllSpans } from '../spans';
 import { canon } from './merge';
 import type { MapStore } from './mapstore';
 
@@ -127,8 +128,12 @@ export class DoorFiles {
   async sameThere(path: string, b: Branches): Promise<boolean> {
     const there = await this.readFrom(path, b.topics.map((k) => k.id));
     if (!there || there.topics.length !== b.topics.length) return false;
-    // (Without what each map counts for itself about an .md that is unfolded in it.)
-    const plain = (k: RawTopic): string => canon(JSON.parse(JSON.stringify(k, (key, v: unknown) => (key === OPEN_KEY ? undefined : key === DOC_KEY ? { ...(v as object), seen: undefined } : v))));
+    // (Without what each map counts for itself about an .md that is unfolded in it; a frame from XMind with the ids it gets at the first edit.)
+    const plain = (k: RawTopic): string => {
+      const copy = JSON.parse(JSON.stringify(k, (key, v: unknown) => (key === OPEN_KEY ? undefined : key === DOC_KEY ? { ...(v as object), seen: undefined } : v))) as RawTopic;
+      keepAllSpans(copy);
+      return canon(copy);
+    };
     const mine = new Map<string, string>(b.topics.map((k: RawTopic) => [k.id, plain(k)]));
     return there.topics.every((k) => mine.get(k.id) === plain(k));
   }

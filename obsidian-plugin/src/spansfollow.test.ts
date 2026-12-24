@@ -378,6 +378,20 @@ for (const more of [false, true]) {
   }
 }
 
+// The same for a summary further down in the .md's branch.
+{
+  const c = node('c', node('c1'), node('c2'));
+  c.summaries = [{ id: 'g', range: '(0,1)', topicId: 's' }];
+  c.children!.summary = [{ id: 's', title: 'S' }];
+  const p: RawTopic = { ...node('p', node('a'), c), formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
+  foldSheets([sheet]);
+  expandDoc(sheet, p, '1. A\n2. C', 2);
+  const [doc] = foldSheets([sheet]);
+  expandDoc(sheet, p, doc.text, 3);
+  assert.ok(every(p).some((t) => t.title === 'S'), doc.text);
+}
+
 // Undo past a change of an .md made elsewhere: a Node that is in that file's text now does not come back into the map, and
 // the frame of the Nodes it stood before is still round them (the step is from before the frame had ids).
 {
@@ -442,6 +456,13 @@ for (const more of [false, true]) {
     assert.equal(round(r.doc.sheets[0].rootTopic).some((l) => / (F|New):/.test(l)), false);
     assert.equal(r.clashes.length, 1);
     assert.ok(r.keep.includes('theirs'), 'the map with the new name is kept in a copy');
+  }
+  // A frame taken away on one side stays away when the other side only took it along; with a new name it stays.
+  for (const later of ['mine', 'theirs'] as const) {
+    const unframe = (r: RawTopic): unknown => delete findTopic(r, 'p')!.boundaries;
+    assert.deepEqual(both(unframe, go, later).at, ['q S: c d']);
+    assert.deepEqual(both(go, unframe, later).at, ['q S: c d']);
+    assert.deepEqual(both(unframe, (r) => { frame(r).title = 'New'; go(r); }, later).at, ['q New: b c d', 'q S: c d']);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');
