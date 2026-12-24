@@ -184,6 +184,8 @@ function parse(head: string): Parsed | null {
   let last: Entry | null = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    // In a block of text ("|", ">") every line further in is words, one that starts with "#" too.
+    if (last && /^[|>]/.test(last.token) && /^[ \t]+\S/.test(line)) { last.end = i + 1; continue; }
     if (/^[ \t]*(?:#.*)?$/.test(line)) continue;
     // What goes on below a key: lines further in, and the "- " of a list (which may stand under its key without a step in).
     if (/^[ \t]/.test(line) || /^-(?:[ \t]|$)/.test(line)) {

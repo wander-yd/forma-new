@@ -95,13 +95,24 @@ export function openProps(dialogs: Dialogs, source: PropsSource): Promise<void> 
           if (!list.open || e.isComposing) return;
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') list.move(e.key === 'ArrowDown' ? 1 : -1);
           else if (e.key === 'Enter' || e.key === 'Tab') picked(list.current!.path);
-          else if (e.key === 'Escape') list.hide();
           else return;
           e.preventDefault();
           e.stopImmediatePropagation();
         });
       };
       const follow = (target: string): void => { close(); source.follow(target); };
+      // (Escape with the list open puts the list away only. The window hears Escape on the document, before a field does:
+      // so it is taken one step earlier.)
+      const page = doc.defaultView!;
+      const onEscape = (e: KeyboardEvent): void => {
+        if (e.key !== 'Escape' || e.isComposing || !list.open) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        list.hide();
+      };
+      page.addEventListener('keydown', onEscape, true);
+      /** A press on a button leaves the field with the keyboard: writing its words first would draw the button anew, and the click would be lost. */
+      const keepFocus = (el: HTMLElement): void => { el.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button')) e.preventDefault(); }); };
 
       const rows = new Map<string, Row>();
       const table = make(box, 'div', 'fn-proprows');
@@ -110,6 +121,7 @@ export function openProps(dialogs: Dialogs, source: PropsSource): Promise<void> 
       const rowFor = (p: Prop): Row => {
         const el = make(table, 'div', 'fn-proprow');
         el.dataset.prop = p.key;
+        keepFocus(el);
         make(el, 'div', 'fn-propkey', p.key);
         const value = make(el, 'div', 'fn-propval');
         const key = p.key;
@@ -153,17 +165,18 @@ export function openProps(dialogs: Dialogs, source: PropsSource): Promise<void> 
             },
           };
         }
-        const input = make(value, 'input', 'fn-propinput');
+        const check = p.kind === 'checkbox';
+        const input = make(check ? make(value, 'label', 'fn-propcheck') : value, 'input', 'fn-propinput');
         input.type = INPUT[p.kind] ?? 'text';
         if (p.kind === 'number') input.inputMode = 'decimal';
         input.setAttribute('aria-label', key);
         const links = make(value, 'div', 'fn-proplinks');
-        const check = p.kind === 'checkbox';
         const now = (): string => (check ? String(input.checked) : input.value);
         /** What the field held when it was last filled: only what differs from it is written. */
         let filled: string | null = null;
         const commit = (): void => {
-          if (filled === null || now() === filled) return;
+          // (A date with a part taken out to be typed again holds no date: what the file has stays.)
+          if (filled === null || now() === filled || input.validity.badInput) return;
           filled = now();
           write({ key, set: filled });
         };
@@ -224,7 +237,12 @@ export function openProps(dialogs: Dialogs, source: PropsSource): Promise<void> 
         const data = source.read();
         if (!data) return;
         const there = new Set(data.props.map((p) => p.key));
-        for (const [k, row] of rows) if (!there.has(k) || data.props.find((p) => p.key === k)!.kind !== row.kind) { row.el.remove(); rows.delete(k); }
+        // (A date or number emptied has no kind of its own any more: its field stays what it was, to be filled again.)
+        const emptied = (p: Prop, row: Row): boolean => p.kind === 'text' && p.value === '' && (row.kind === 'date' || row.kind === 'datetime' || row.kind === 'number');
+        for (const [k, row] of rows) {
+          const p = there.has(k) ? data.props.find((x) => x.key === k) : undefined;
+          if (!p || (p.kind !== row.kind && !emptied(p, row))) { row.el.remove(); rows.delete(k); }
+        }
         data.props.forEach((p, at) => {
           let row = rows.get(p.key);
           if (!row) {
@@ -241,6 +259,7 @@ export function openProps(dialogs: Dialogs, source: PropsSource): Promise<void> 
       show();
 
       return () => {
+        page.removeEventListener('keydown', onEscape, true);
         list.hide();
         for (const commit of pending) commit();
         pending.clear();

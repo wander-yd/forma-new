@@ -143,6 +143,17 @@ function testPropsAddRemove(): void {
 }
 
 /** What cannot be told for sure is left alone, as a whole. */
+function testPropsBlockText(): void {
+  // In a block of text ("|", ">") a line that starts with "#" is words, not a comment: it goes with its property.
+  const head = '---\na: |\n  x\nb: >-\n  y\n\n  # Heading\nc: 1\n---\n';
+  assert.deepEqual(propsOf(head).map((p) => [p.key, p.kind]), [['a', 'other'], ['b', 'other'], ['c', 'number']]);
+  assert.equal(changeProps(head, { key: 'b', remove: true }), '---\na: |\n  x\nc: 1\n---\n');
+  const last = '---\na: |\n  x\nb: |\n  # only\n---\n';
+  assert.equal(changeProps(last, { key: 'b', remove: true }), '---\na: |\n  x\n---\n');
+  // A comment at the margin below a block is nobody's: it stays.
+  assert.equal(changeProps('---\nb: |\n  y\n# mine\nc: 1\n---\n', { key: 'b', remove: true }), '---\n# mine\nc: 1\n---\n');
+}
+
 function testPropsUnreadable(): void {
   for (const head of ['---\n- a\n- b\n---\n', '---\n{a: 1}\n---\n', '---\na: 1\na: 2\n---\n', '---\njust words\n---\n', '---\n  a: 1\n---\n', '---\na: 1\n- x\n---\n', '---\r\na: 1\r\nb: 2\n---\n']) {
     assert.deepEqual(propsOf(head), [], JSON.stringify(head));
@@ -186,6 +197,7 @@ testPropsRead();
 testPropsChangeOneLine();
 testPropsLists();
 testPropsAddRemove();
+testPropsBlockText();
 testPropsUnreadable();
 testPropsThroughTheMap();
 console.log('properties ok');

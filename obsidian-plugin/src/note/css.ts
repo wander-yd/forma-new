@@ -291,6 +291,7 @@ ${fillCss()}
 .fn-propkey { flex: 0 0 7.5em; min-width: 0; overflow-wrap: anywhere; line-height: 44px; color: var(--forma-text-muted, #5f6068); }
 .fn-propval { flex: 1 1 11em; min-width: 0; display: flex; flex-direction: column; justify-content: center; min-height: 44px; gap: 4px; }
 .fn-props input[type=text], .fn-props input[type=date], .fn-props input[type=datetime-local] { box-sizing: border-box; width: 100%; min-width: 0; height: 44px; font-size: 16px; }
+.fn-propcheck { display: flex; align-items: center; width: 44px; height: 44px; cursor: pointer; }
 .fn-props input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
 .fn-propnew input[type=text] { flex: 1 1 8em; width: auto; }
 .fn-props button { min-height: 44px; }
