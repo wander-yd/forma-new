@@ -51,6 +51,8 @@ export interface MapHost {
   readonly titleTyped: boolean;
   /** The name of a boundary is typed (space/boundaries.ts): the typing bar's buttons add Nodes, so it stays away. */
   readonly boundaryTyped: boolean;
+  /** For the Node [id] of a summary: from where to where its bracket goes on the map, whose ends a finger pulls. Null for any other Node. */
+  bracketOf(id: string): { y: number; h: number } | null;
   /** Is Node [id] drawn as a box (a Sprint box)? A box is no topic to edit, cut or add to (the phone's bars skip it). */
   isBox(id: string): boolean;
   /** A free picture is in the phone's crop mode: the dark bar steps aside (its bars and Done are there to touch). */

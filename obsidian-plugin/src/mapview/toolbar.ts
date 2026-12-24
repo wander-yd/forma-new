@@ -269,7 +269,9 @@ export class Toolbar {
       this.menuEdit.textContent = box.noteLines ? 'Open' : box.page ? RENAME.title : EDIT.title;
       // Xmind's placement (menu.ts).
       const W = el.clientWidth, H = el.clientHeight;
-      const r = { x: h.tx + box.x * h.scale, y: h.ty + box.y * h.scale, w: box.w * h.scale, h: box.h * h.scale };
+      // (Of a summary it stays clear of the bracket too: its ends are there to pull.)
+      const b = h.bracketOf(box.id), top0 = Math.min(box.y, b?.y ?? box.y), end = Math.max(box.y + box.h, b ? b.y + b.h : box.y);
+      const r = { x: h.tx + box.x * h.scale, y: h.ty + top0 * h.scale, w: box.w * h.scale, h: (end - top0) * h.scale };
       const { left, top } = placeMenu(r, this.menu.offsetWidth, this.menu.offsetHeight, W, H, 56, 0, h.lastTapPoint);
       this.menu.style.transform = 'none';
       this.menu.style.left = `${left}px`;

@@ -28,7 +28,7 @@ import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
-  PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, removeDoorItem,
 } from '../menuitems';
 
@@ -230,7 +230,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
-    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, canBound(root, selectedIds) && BOUNDARY],
+    [COPY_OUTLINE, !isRoot && !file && MOVE_TO, file && into.length === 1 ? into[0] : into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...(canBound(root, selectedIds) ? [BOUNDARY, SUMMARY] : [])],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
@@ -333,7 +333,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (file && !multiMode) m.unshift(...fileFirst(t, box));
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t) !== null ? [] : [MOVE_TO]));
-  if (canBound(root, selectedIds)) m.push(BOUNDARY);
+  if (canBound(root, selectedIds)) m.push(BOUNDARY, SUMMARY);
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
   const pr = priorityMenu(root, [t.id]);

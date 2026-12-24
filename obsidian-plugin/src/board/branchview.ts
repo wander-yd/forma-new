@@ -8,7 +8,7 @@
 // Its title ("Thesis · Kanban view") is for a Forma that does not know the field, which shows it as an empty Node; it
 // follows the branch's name (settleViews), so it also says which branch it was once that is deleted. Only calculates.
 
-import type { Box } from '../layout';
+import { type Box, hangsFrom } from '../layout';
 import { type RawSheet, type RawTopic, detachedOf, findTopic } from '../xmind';
 import { newId } from '../edit';
 import { isNoteAt } from '../note/model';
@@ -228,7 +228,7 @@ export function besideBranch(boxes: readonly Box[], source: string, size: { w: n
   if (!own) return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + VIEW_GAP), 0), y: 0 };
   const under = new Set([source]);
   // A child comes after its parent in a layout, but not always: go on until none is added.
-  for (let n = 0; n !== under.size;) { n = under.size; for (const b of boxes) if (b.parentId && under.has(b.parentId)) under.add(b.id); }
+  for (let n = 0; n !== under.size;) { n = under.size; for (const b of boxes) { const up = hangsFrom(b); if (up && under.has(up)) under.add(b.id); } }
   const branch = boxes.filter((b) => under.has(b.id));
   const y = Math.min(...branch.map((b) => b.y));
   const left = !page && own.side === -1 && own.depth > 0;

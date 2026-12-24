@@ -21,7 +21,7 @@ import { hasSize } from '../../attach/size';
 import { el as hel, toDom } from '../../note/htree';
 import { ensureNoteStyles } from '../../note/css';
 import type { ViewHost } from '../../viewhost';
-import { type RawTopic, attached, detachedOf, findTopic } from '../../xmind';
+import { type RawTopic, attached, detachedOf, findTopic, summariesOf } from '../../xmind';
 import { baseName, fileKind } from '../../attach/embed';
 import { isCard, playKind } from '../../attach/card';
 import {
@@ -177,6 +177,7 @@ export class FreeFiles implements SpaceObject {
         if (e) add(c, e, false);
         else below(c);
       }
+      summariesOf(t).forEach(below);
     };
     below(root);
     for (const t of detachedOf(root)) {

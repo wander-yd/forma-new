@@ -349,7 +349,8 @@ export class Gestures {
       const panOnly = e.pointerType !== 'touch' && e.button !== 0;
       // A boundary's name or edge, where no Node is: a mouse carries its Nodes from there. A finger only by the name of the
       // selected one: a finger sliding over a boundary moves the map.
-      const byBound = !hb && onBound && (finger ? onBound.part === 'name' && v.boundaries!.selected?.key === onBound.frame.key : true) ? onBound.frame.key : null;
+      // (Not from the bracket of a summary: that selects the summary's Node.)
+      const byBound = !hb && onBound && !onBound.frame.sum && (finger ? onBound.part === 'name' && v.boundaries!.selected?.key === onBound.frame.key : true) ? onBound.frame.key : null;
       this.downBoundary = byBound;
       const touch = (finger || phone) && !byGrip && byBound === null;
       const press = new DragGesture(byBound ?? (hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null), p, touch, !hb && byBound === null, panOnly);
@@ -940,7 +941,7 @@ export class Gestures {
       if (was !== null || hover !== null) v.render(true);
     }
     const bound = edge || over ? null : v.boundaries?.at(v.viewport.toWorld(p), false);
-    v.cursor(edge ? 'ew-resize' : bound ? (bound.handle ? 'ns-resize' : 'grab')
+    v.cursor(edge ? 'ew-resize' : bound ? (bound.handle ? 'ns-resize' : bound.frame.sum ? 'pointer' : 'grab')
       : over?.noteLines ? (this.onGrip(over, p) ? 'grab' : 'text') : '');
   }
 }

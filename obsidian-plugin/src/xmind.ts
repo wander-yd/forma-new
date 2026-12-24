@@ -78,18 +78,31 @@ export function detachedOf(t: RawTopic): RawTopic[] {
   return (t.children?.detached as RawTopic[] | undefined) ?? [];
 }
 
-/** Finds a topic among attached and floating (detached) topics. */
+/** The Nodes of the summaries over [t]'s children (src/spans.ts: which children each is about). */
+export function summariesOf(t: RawTopic): RawTopic[] {
+  const list = t.children?.summary;
+  return Array.isArray(list) ? (list as RawTopic[]) : [];
+}
+
+/** The child lists a Node is in, in the order they are searched: a branch, a floating Node, the Node of a summary. */
+export type ChildList = 'attached' | 'detached' | 'summary';
+export const CHILD_LISTS: readonly ChildList[] = ['attached', 'detached', 'summary'];
+export const childrenIn = (t: RawTopic, list: ChildList): RawTopic[] => (list === 'attached' ? attached(t) : list === 'detached' ? detachedOf(t) : summariesOf(t));
+
+/** Finds a topic among attached, floating (detached) and summary topics. */
 export function findTopic(root: RawTopic, id: string): RawTopic | null {
   if (root.id === id) return root;
-  for (const c of [...attached(root), ...detachedOf(root)]) {
-    const f = findTopic(c, id);
-    if (f) return f;
+  for (const list of CHILD_LISTS) {
+    for (const c of childrenIn(root, list)) {
+      const f = findTopic(c, id);
+      if (f) return f;
+    }
   }
   return null;
 }
 
-/** Where a Node hangs: under [parent], in its attached or floating (detached) list. */
-export interface TopicPlace { parent: RawTopic; list: 'attached' | 'detached' }
+/** Where a Node hangs: under [parent], in one of its lists. */
+export interface TopicPlace { parent: RawTopic; list: ChildList }
 
 /**
  * Every Node of the map by id, and where it hangs, found in one walk. For an operation on many Nodes at once (select
@@ -120,10 +133,10 @@ export function topicsOf(root: RawTopic, ids: readonly string[], index?: TopicIn
 export function indexTopics(root: RawTopic): TopicIndex {
   const topics = new Map<string, RawTopic>([[root.id, root]]);
   const parents = new Map<string, TopicPlace>();
-  // Depth first, attached before floating, in the order findTopic and parentOf search.
+  // Depth first, list by list, in the order findTopic and parentOf search.
   const walk = (t: RawTopic): void => {
-    for (const list of ['attached', 'detached'] as const) {
-      for (const c of list === 'attached' ? attached(t) : detachedOf(t)) {
+    for (const list of CHILD_LISTS) {
+      for (const c of childrenIn(t, list)) {
         if (!topics.has(c.id)) { topics.set(c.id, c); parents.set(c.id, { parent: t, list }); }
         walk(c);
       }
@@ -131,6 +144,25 @@ export function indexTopics(root: RawTopic): TopicIndex {
   };
   walk(root);
   return { topics, parents };
+}
+
+/** Is the Node [id] the Node of a summary, or under one? What sums tasks up is no task itself (docs/design/boundary-summary.md §4). */
+export function inSummary(root: RawTopic, id: string, index?: TopicIndex): boolean {
+  if (index) {
+    for (let at = index.parents.get(id); at; at = index.parents.get(at.parent.id)) if (at.list === 'summary') return true;
+    return false;
+  }
+  const walk = (t: RawTopic, under: boolean): boolean | null => {
+    if (t.id === id) return under;
+    for (const list of CHILD_LISTS) {
+      for (const c of childrenIn(t, list)) {
+        const r = walk(c, under || list === 'summary');
+        if (r !== null) return r;
+      }
+    }
+    return null;
+  };
+  return walk(root, false) === true;
 }
 
 /** Random id like the ones Xmind writes (26 lowercase letters and digits). */

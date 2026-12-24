@@ -5,6 +5,7 @@
 import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
 import { isPage } from '../page';
 import { FLOATING_ID } from '../floating';
+import { aboutOf } from '../spans';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
 export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
@@ -87,8 +88,11 @@ export function focusView(root: RawTopic, id: string, keep?: ReadonlySet<string>
 /**
  * Is Node [id] in sight while only [focusId] is shown: the Node, what is under it, a Node above it on the way down, and the
  * central Node (always drawn). A floating object named in [keep] (made after the choice) is in sight with what is under it.
+ * A summary is in sight with the Nodes it is about, but not when [focusId] is one of them: it is outside that branch.
  */
 export function inFocus(root: RawTopic, focusId: string, id: string, keep?: ReadonlySet<string>): boolean {
+  const about = aboutOf(root, id);
+  if (about) return !about.ids.includes(focusId) && about.ids.some((x) => inFocus(root, focusId, x, keep));
   const top = floatChain(root, id)?.[0];
   if (focusId === FLOATING_ID) return id === root.id || !!top;
   const down = chainTo(root, focusId) ?? floatChain(root, focusId);

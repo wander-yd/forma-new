@@ -1,8 +1,8 @@
 // A boundary's element (docs/design/boundary-summary.md, B2): its line, a light tint, its name, and round handles while
-// it is selected. It is drawn under everything else of the map. Where it goes is src/treeframes.ts; when it is drawn,
+// it is selected; and the bracket of a summary (B3), with the same handles while the summary's Node is selected. It is drawn under everything else of the map. Where it goes is src/treeframes.ts; when it is drawn,
 // kept or taken off is space/render.ts.
 
-import { FRAME, type FrameHandle, type TreeFrame, nameArea } from '../treeframes';
+import { FRAME, type FrameHandle, type FramePiece, SUM, type TreeFrame, nameArea } from '../treeframes';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -23,7 +23,14 @@ export interface FrameLook {
 /** Everything [drawFrame] draws [l] from, as one string: the same string, the same element. */
 export function frameKey(l: FrameLook): string {
   const f = l.frame;
-  return JSON.stringify([l.colour, l.faded, l.typed, l.mobile, f.words, f.pieces.map((p) => [p.x, p.y, p.w, p.h, p.named]), l.handles?.map((h) => [h.x, h.y]) ?? null]);
+  return JSON.stringify([l.colour, l.faded, l.typed, l.mobile, f.words, f.pieces.map((p) => [p.x, p.y, p.w, p.h, p.named, p.bracket]), l.handles?.map((h) => [h.x, h.y]) ?? null]);
+}
+
+/** The bracket of a summary: a line down its Nodes with its point halfway, and on to the summary's Node. */
+function bracketPath(p: FramePiece): string {
+  const { x, to, y } = p.bracket!, mid = x + (p.side * SUM.w) / 2, tip = x + p.side * SUM.w, end = p.y + p.h;
+  const r = Math.min(SUM.w / 2, p.h / 4), c = p.side * r;
+  return `M${mid - c},${p.y} Q${mid},${p.y} ${mid},${p.y + r} V${y - r} Q${mid},${y} ${mid + c},${y} Q${mid},${y} ${mid},${y + r} V${end - r} Q${mid},${end} ${mid - c},${end} M${mid + c},${y} H${to ?? tip}`;
 }
 
 /** The group of a boundary: `data-frame` is its key. The map hears the pointer (space/gestures.ts), never this. */
@@ -34,6 +41,12 @@ export function drawFrame(page: Pick<Document, 'createElementNS'>, l: FrameLook)
   g.setAttribute('pointer-events', 'none');
   if (l.faded) g.style.opacity = '0.3';
   for (const p of f.pieces) {
+    if (p.bracket) {
+      const b = page.createElementNS(SVG_NS, 'path');
+      for (const [k, v] of Object.entries({ d: bracketPath(p), fill: 'none', stroke: l.colour, 'stroke-width': selected ? 2.5 : 2, 'stroke-linecap': 'round' })) b.setAttribute(k, `${v}`);
+      g.appendChild(b);
+      continue;
+    }
     const r = page.createElementNS(SVG_NS, 'rect');
     for (const [k, v] of Object.entries({ x: p.x, y: p.y, width: p.w, height: p.h, rx: FRAME.radius })) r.setAttribute(k, `${v}`);
     r.setAttribute('fill', l.colour);

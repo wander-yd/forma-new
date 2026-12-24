@@ -1,7 +1,7 @@
 // Note <-> map: "Turn into mind map", "Turn each paragraph into a node",
 // "Back to note", and pasting into a selected note.
 
-import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
+import { RawSheet, RawTopic, attached, findTopic, inSummary } from '../xmind';
 import { wordsHere } from '../dockey';
 import { parentOf, siblingsOf } from '../edit';
 import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
@@ -37,10 +37,10 @@ function dropDanglingLines(sheet: RawSheet): void {
   if (rels) sheet.relationships = rels.filter((r) => left.has(r.end1Id as string) && left.has(r.end2Id as string));
 }
 
-/** A topic whose text can become a map: it has more than a title, and no children yet. */
+/** A topic whose text can become a map: it has more than a title, and no children yet. Not part of a summary (its Node stands alone in its bracket). */
 export function canTurnIntoMap(root: RawTopic, id: string): boolean {
   const t = findTopic(root, id);
-  return !!t && t !== root && noteOf(t) !== '' && attached(t).length === 0;
+  return !!t && t !== root && noteOf(t) !== '' && attached(t).length === 0 && !inSummary(root, id);
 }
 
 /** Does the note's text have a list, heading or indent for "Turn into mind map" to build a tree from? */
@@ -63,11 +63,11 @@ function partsOf(root: RawTopic, t: RawTopic): RawTopic[] {
 
 /**
  * A branch that can fold back into one note: a topic (not the root) with children, a part of a note
- * turned into a map, or a floating topic of its own (a note turned into one node, or any plain one).
+ * turned into a map, or a floating topic of its own (a note turned into one node, or any plain one). Not part of a summary.
  */
 export function canTurnIntoNote(root: RawTopic, id: string): boolean {
   const t = findTopic(root, id);
-  if (!t || t === root) return false;
+  if (!t || t === root || inSummary(root, id)) return false;
   if (attached(t).length > 0 || partsOf(root, t).length > 1 || srcOf(t)?.from !== undefined) return true;
   const at = parentOf(root, id);
   return !!at && at.list === 'detached' && at.parent === root && !isNoteBox(t, true);

@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定；B1（框和 Summary 跟着对的 Node）和 B2（画出树里的框，能建、写名字、拖、改范围）做好了；下一步 B3（Summary）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-23）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）和 B3（Summary，搜索和大纲）做好了；下一步 B4（自由的框）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -180,7 +180,28 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - 代码：位置和大小 `src/treeframes.ts`（只计算），画 `space/framedraw.ts`，手势后面的动作 `space/boundaries.ts`，布局在 `layoutTree` 里给框留位置。给 Node 加框不会让主分支换边。
 - 速度：约 2,000 个 Node 的地图，改一次约 9 ms；加了 100 个框约 12 ms（目标 20 ms 以内）。没有框时多出来的计算约 0.1 ms。
 
+## 15. B3 做成什么样
+
+- **建**：选中相邻的几个 Node，右键 → Summary（在 Boundary 下面），手机在 ⋮ 里；命令 “Summary of selected”，没有默认快捷键。写着 “Summary” 的 Node 马上可以打字，建和打字是两个撤销步骤。选的不相邻时一段一个，打第一个的字。同一段已经有 summary 时只是选中它。
+- **它是真的 Node**：Tab 加下级，能放链接、图片、标签，能折起，能搜到。**不是任务**，它下面的也不是：没有状态、优先级、When、Sprint、进度，不能变成看板、Gantt、note box、门，也没有 Add view。检查只有一处：`underReference`（`board/model.ts`）和 `inSummary`（`xmind.ts`）。
+- **括号**：选中 summary 的 Node 时，括号上下两头有圆点，拖它改范围，规则和框一样。点括号等于点它的 Node，右键也是那个 Node 的菜单。手机上深色菜单会让开括号，两个圆点都碰得到。
+- **拖**：Node 放进这一段里就算进去，拖出去就不算；放在 summary 的 Node 上就成为它的下级。把 summary 自己拖走，它变成普通 Node，括号去掉。
+- **方向键**：从 summary 往里是它括的第一个 Node，往外是它的下级；从没有下级的 Node 往外是括着它的 summary。
+- **搜索和大纲**：框的名字和 summary 都搜得到，点框的名字会去到框里第一个 Node。大纲里 summary 排在它括的最后一个后面（框没有自己的一行，它只是围着几行）。指向 summary 的链接、反向链接、附件“还在用”的检查也看得到它。
+- **Hide Done、只看一支、折起**：按第 6 节。搜索或链接跳到藏起来的 summary 时，它括的第一个 Node 会一起出现。
+- 代码：括号也是 `src/treeframes.ts` 里的一种框（`sum`），画在 `space/framedraw.ts`；它的 Node 由 `layout.ts` 的 `placeSummaries` 放，方块上有 `sum`，`parentId` 是空的，问“挂在谁下面”要用 `hangsFrom`。按阅读顺序列出子 Node 用 `inReading`（`spans.ts`）。
+- 存的东西没有新字段：还是 XMind 的 `summaries` 和 `children.summary`，加 B1 的 `formaIds`。
+
 ## Deviations（小的不清楚，我选了保守的）
+
+- B3：中心 Node 的左右两边都有它括的 Node 时，两边各有一个括号，字只写在右边。
+- B3：在 summary 上按 Enter 是加下级，不是加旁边的（它旁边没有位置）；Ctrl+D 复制出来的是一个普通 Node，排在括的最后一个后面。
+- B3：选中 summary 再粘贴，东西进到它下面。XMind 是交给上面那个 Node。
+- B3：括号没有颜色和样式可选，跟着它括的第一个看得到的 Node 的分支。
+- B3：拖括号本身不会把整段搬走（框的边可以）。点它是选中它的 Node，要搬整段就多选。
+- B3：整段连同 summary 一起选中再拖，summary 跟着走；只拖整段也一样。
+- B3：剪切或复制时，它概括的 Node 全都一起选了，贴到一个 Node 下面还是它们的 Summary；贴到空白处，或只拿了其中几个，就没有括号。贴到空白处的那个标成 Reference，不会变成任务；只拿了它（或少拿了几个）时，贴出来是普通 Node，跟把它拖走一样。
+- B3：Quick capture 的分支列表里没有 summary，也不能对它用 Show this branch only。Copy as outline 还不写 summary 的字，和 Move to its own file 一起在 B6 做。
 
 - B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
 - B1：在看板或 Sprint 框里换位置时，如果分不清是相邻两个里的哪一个动了，就谁都不出框（可能多框进一个，不会漏掉一个）。
@@ -195,13 +216,13 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B2：只看一支（Show this branch only）时，不画框住那个 Node 本身的框，也不能在那里给它加。
 - B2：名字最宽 320 px，再长就用 “…” 截短；打字时是完整的。
 - B2：缩得很小、Node 变成灰条时，框和名字照样画，方便认位置。小地图里不画框。
-- B2：搜索和大纲还找不到框的名字，和 Summary 一起在 B3 做。
+- B2：搜索还找不到框的名字（B3 做好了）。
 - B2：看板的卡片菜单没有 Boundary：框是思维导图里的东西（第 8 节的决定）。
 - B1：数字指不到任何 Node 的框原样留着，以后新加的 Node 不会被它框住。
 - B1：两台设备都往同一个框里加 Node，两边的都在；一边删了框就是删了，除非另一边改了它的名字。一边把框里的 Node 全拿走、另一边改了框的名字：框去掉，但留一份冲突副本，并在提示里说。
 - B1：把思维导图文件「Bring back into this map」时，中心 Node 上的框和 Summary 也一起回来（以前会丢）。「Move to its own file」遇到框还是不给做，留给 B6。
 - B1：旧版 Forma 不认识 `formaIds`，用旧版编辑后框可能又错位，所以两台设备都要更新。
-- B1：`parentOf` 认 `summary` 里的 Node 留给 B3，现在还点不到它们。
+- B1：`parentOf` 认 `summary` 里的 Node 留给 B3（做好了）。
 
 - 快捷键先不给。XMind 用 Ctrl+B，但在 Forma 打字时它是粗体，单独的 B 是 Backlog。两个命令都可以在 Obsidian 的 Hotkeys 里自己设。
 - 不做样式面板（线的形状、粗细）。XMind 有很多，Forma 只给颜色。

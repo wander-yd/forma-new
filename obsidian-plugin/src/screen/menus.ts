@@ -41,14 +41,17 @@ export class ScreenMenus {
     if (!this.s.host.doc) return;
     const root = this.s.host.doc.sheets[0].rootTopic;
     const p = this.s.gestures.local(e);
-    const box = this.s.gestures.hit(p);
+    let box = this.s.gestures.hit(p);
     // An object's own menu first (a board's card or lane, a Sprint box or its card, a free picture). A captured pointer
     // reports the view as its target, so the objects look under the pointer.
     const own = this.s.objects.menuAt(box, e.clientX, e.clientY);
     let entries: MenuEntry[];
     // A boundary's name or edge, where no Node is.
     const bound = own || box ? null : this.s.boundaries.at(this.s.viewport.toWorld(p), false);
-    if (bound) {
+    // The bracket of a summary: the menu of its Node.
+    const sum = bound?.frame.sum?.id;
+    if (sum !== undefined) box = this.s.boxes.find((b) => b.id === sum) ?? null;
+    if (bound && sum === undefined) {
       this.s.boundaries.select(bound.frame.key);
       entries = boundaryMenu();
     } else if (own) {

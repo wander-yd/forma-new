@@ -77,7 +77,7 @@ export class SpaceDisplay {
    */
   reveal(id: string): boolean {
     if (!this.on || this.revealed.has(id)) return false;
-    if (this.last && !this.last.hidden.has(id)) return false;
+    if (this.last && !this.last.hidden.has(id) && !this.last.away.has(id)) return false;
     this.revealed.add(id);
     return true;
   }
@@ -114,7 +114,7 @@ export class SpaceDisplay {
   key(selected: readonly string[]): string {
     if (!this.on) return this.now.hideTimes ? 'no time labels' : '';
     const l = this.last;
-    const leaning = l ? selected.filter((id) => l.forced.has(id) || l.hidden.has(id)) : [...selected];
+    const leaning = l ? selected.filter((id) => l.forced.has(id) || l.hidden.has(id) || l.away.has(id)) : [...selected];
     return JSON.stringify([lookState(this.now), [...this.revealed], [...this.opened], leaning]);
   }
 }

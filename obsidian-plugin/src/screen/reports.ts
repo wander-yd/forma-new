@@ -1,6 +1,6 @@
 // What the two debug commands copy: the note sizes and the speed of this screen. Part of the map screen (src/mapscreen.ts).
 import { speed } from '../core/speedlog';
-import { type RawTopic, attached, detachedOf } from '../xmind';
+import { CHILD_LISTS, type RawTopic, childrenIn } from '../xmind';
 import { NOTE } from '../layout';
 import type { ScreenParts } from './parts';
 
@@ -43,7 +43,7 @@ export class ScreenReports {
   speed(): string {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const win = this.s.contentEl.ownerDocument.defaultView ?? window;
-    const count = (t: RawTopic): number => 1 + [...attached(t), ...detachedOf(t)].reduce((n, k) => n + count(k), 0);
+    const count = (t: RawTopic): number => 1 + CHILD_LISTS.flatMap((l) => childrenIn(t, l)).reduce((n, k) => n + count(k), 0);
     const notes = this.s.boxes.filter((b) => b.noteLines).length;
     const bytes = this.s.store?.fileBytes ?? null;
     const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;

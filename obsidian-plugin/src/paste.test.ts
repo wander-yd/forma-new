@@ -5,7 +5,7 @@ import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { setNoteText } from './note/model';
 import { textToNote } from './note';
 import {
-  copyTopics, cut, duplicate, paste, materialize, topLevelSelection, pasteParent,
+  copyTopics, cut, duplicate, paste, materialize, topLevelSelection,
   clipSourceText, clipToText, clipToPlain, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET, outlineText,
 } from './paste';
 import { childPicture, hasFileKey } from './attach/free';
@@ -137,14 +137,13 @@ console.log('ok - materialize: kept ids are new');
 }
 console.log('ok - paste');
 
-// pasteParent: a summary label hands the paste to the summarised topic
+// A paste onto the Node of a summary goes under it, as onto any Node (boundary-summary.md section 15; Xmind hands it to the parent).
 {
   const s = sheet();
-  const label = [...walk(s.rootTopic)].find((t) => t.id === 's')!; // findTopic only sees attached
-  assert.equal(pasteParent(s.rootTopic, label).id, 'c');
-  assert.equal(pasteParent(s.rootTopic, findTopic(s.rootTopic, 'b')!).id, 'b');
+  const [made] = paste(s, ['s'], copyTopics(s, ['a1']));
+  assert.equal(findTopic(s.rootTopic, 's')!.children!.attached![0].id, made);
 }
-console.log('ok - pasteParent');
+console.log('ok - paste under a summary');
 
 // cut: removes the branch, keeps the root, drops dangling relationships
 {

@@ -3,7 +3,8 @@
 // notes, matched with the places of the open space. Plain data only: the files and the vault come in through the
 // shapes below (obsidian/links.ts).
 
-import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
+import { RawTopic, detachedOf, findTopic } from '../xmind';
+import { inReading } from '../spans';
 import { findLine, nodeOfLine } from './lines';
 import { isNoteBox, noteText } from './model';
 import { linkTitle } from './linkcopy';
@@ -145,7 +146,7 @@ export function refsIn(root: RawTopic, scan: RefScan = new RefScan()): LinkRef[]
       for (const { parts, snippet } of found.links) out.push({ file: parts.file, id: parts.id!, from: t.id, title, trail, snippet });
     }
     if (!note) path.push({ t, note });
-    for (const k of attached(t)) visit(k, false);
+    for (const k of inReading(t)) visit(k, false);
     for (const k of detachedOf(t)) visit(k, t === root);
     if (!note) path.pop();
   };

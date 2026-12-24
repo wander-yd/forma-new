@@ -4,7 +4,7 @@
 // stored nowhere. Pure calculation: no page, no Obsidian.
 
 import { BASE, FILLS, type Fill } from './note/fill';
-import { RawTopic, attached, detachedOf } from './xmind';
+import { CHILD_LISTS, RawTopic, childrenIn } from './xmind';
 
 const FIELD = 'labels';
 
@@ -111,8 +111,7 @@ export function allTags(root: RawTopic): TagUse[] {
       if (row) row.count++;
       else rows.set(key, { key, name, count: 1 });
     }
-    for (const c of attached(t)) walk(c);
-    for (const f of detachedOf(t)) walk(f);
+    for (const list of CHILD_LISTS) childrenIn(t, list).forEach(walk);
   };
   walk(root);
   return [...rows.values()];
