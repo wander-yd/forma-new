@@ -23,7 +23,7 @@ import { isCentre } from './centre';
 import { guessArea, placeColumn } from './placement';
 import { homeSide } from './sides';
 import { addBoundaries, boundariesOf, hasSpans, moveSpans, nameBoundary } from './spans';
-import { contentsOf, freeFrames, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
+import { contentsOf, freeFrames, heldBy, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
 
 type Json = Record<string, unknown>;
 
@@ -200,7 +200,8 @@ function joinNote(t: RawTopic, theirs: string): void {
 function framesOver(fr: RawTopic, trees: readonly RawTopic[]): { frame: RawTopic; ids: string[]; stays: boolean }[] {
   // (The file is not open, so nothing is laid out: how large things are is guessed, the rule is the one of the map.)
   const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const at = guessArea(fr, t); return at ? [{ id: t.id, own: at, at, place: positionOf(t)! }] : []; });
-  const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f) })), things, null);
+  const held = heldBy(fr);
+  const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f), holds: held.get(f.id) })), things, null);
   return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({ frame, all: contentsOf(now, [frame.id]) })).map(({ frame, all }) => ({
     frame, ids: trees.filter((t) => all.has(t.id)).map((t) => t.id),
     // (What is no tree goes by its place too: a frame that stays for nothing does no harm, one that goes from round a picture does.)

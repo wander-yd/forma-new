@@ -8,7 +8,7 @@
 import { type Box, hangsFrom } from './layout';
 import { type RawTopic, attached } from './xmind';
 import { roundsOf } from './spans';
-import { type Corner, CORNERS, cornerAt } from './frame';
+import { type Corner, CORNERS, FREE, cornerAt } from './frame';
 
 export interface Pt { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
@@ -18,7 +18,7 @@ export interface Area { x: number; y: number; w: number; h: number }
  * height of the line its name is on, at the top inside, [size] px bold, [nameX] px from its side; no name is drawn wider
  * than [nameMax].
  */
-export const FRAME = { pad: 4, padX: 9, name: 18, size: 12, nameX: 9, nameMax: 320, radius: 8, handle: 8, stroke: 1.5 };
+export const FRAME = { pad: 4, padX: 9, name: 18, size: 12, nameX: 9, nameMax: 320, radius: 8, handle: 8, stroke: 1.5, /** A free frame: the room of its arrow before the name, and of a folded one's count after it. */ fold: 14, count: 28 };
 
 /** The bracket of a summary (px): [gap] from its Nodes, [w] wide with the point in its middle, and [stem] from there to its Node. */
 export const SUM = { gap: 8, w: 12, stem: 10 };
@@ -116,6 +116,10 @@ export interface TreeFrame extends FrameSpec {
   pieces: FramePiece[];
   /** It is a free frame: [key] is the id of its Node, and it has one piece. */
   free?: true;
+  /** A free frame that is folded: it is drawn as a bar, with how many things are in it. */
+  folded?: number;
+  /** The colour a free frame was given (a branch colour's index); absent: grey. */
+  tint?: number;
 }
 
 const join = (a: Area | undefined, b: Area): Area => {
@@ -199,8 +203,12 @@ export function framesAt(frames: readonly TreeFrame[], parent: string, p: Pt): S
   return new Set(frames.filter((f) => f.parent === parent && f.pieces.some((x) => inside(p, x))).map((f) => f.key));
 }
 
-/** The place of a boundary's name in its piece [p]: its words, or the room for some when it has none. */
-export function nameArea(f: Pick<FrameSpec, 'line' | 'nameW'>, p: Area): Area {
+/** The place of the arrow that folds free frame [p], before its name. */
+export const foldArea = (p: Area): Area => ({ x: p.x + FRAME.nameX - 4, y: p.y + (p.h <= FREE.bar ? (p.h - FRAME.name) / 2 : 3), w: FRAME.fold + 4, h: FRAME.name });
+
+/** The place of a boundary's name in its piece [p]: its words, or the room for some when it has none. [free]: after the arrow. */
+export function nameArea(f: Pick<FrameSpec, 'line' | 'nameW'> & { free?: true }, p: Area): Area {
+  if (f.free) return { x: p.x + FRAME.nameX + FRAME.fold, y: p.y + (p.h <= FREE.bar ? (p.h - FRAME.name) / 2 : 3), w: f.line ? Math.max(24, f.nameW) : 30, h: FRAME.name };
   return f.line
     ? { x: p.x + FRAME.nameX, y: p.y + 3, w: Math.max(24, f.nameW), h: FRAME.name }
     : { x: p.x, y: p.y - FRAME.name / 2, w: 44, h: FRAME.name };
@@ -217,7 +225,7 @@ function upwards(piece: FramePiece, boxes: readonly Box[], parent: string): bool
 
 /** The handles of boundary [f]: its ends, or the four corners of a free frame (one round a floating Node has none: there is nothing beside it to take in). */
 export function handlesOf(f: TreeFrame, boxes: readonly Box[]): FrameHandle[] {
-  if (f.free) return CORNERS.map((corner) => ({ corner, end: corner[0] === 'n' ? 'from' : 'to', id: f.key, piece: f.pieces[0], top: corner[0] === 'n', ...cornerAt(f.pieces[0], corner) }));
+  if (f.free) return f.folded !== undefined ? [] : CORNERS.map((corner) => ({ corner, end: corner[0] === 'n' ? 'from' : 'to', id: f.key, piece: f.pieces[0], top: corner[0] === 'n', ...cornerAt(f.pieces[0], corner) }));
   if (f.parent === null) return [];
   const parent = f.parent;
   return (['from', 'to'] as const).flatMap((end) => {
@@ -253,7 +261,16 @@ export function pulledTo(f: TreeFrame, h: FrameHandle, y: number, boxes: readonl
 }
 
 /** What of a boundary is at a point. */
-export interface FrameHit { frame: TreeFrame; part: 'name' | 'edge' | 'handle'; handle?: FrameHandle }
+export interface FrameHit { frame: TreeFrame; part: 'name' | 'edge' | 'handle' | 'fold'; handle?: FrameHandle }
+
+/** [a] made at least [least] wide and tall, round its middle. */
+const atLeast = (a: Area, least: number): Area => {
+  const dx = Math.max(0, least - a.w) / 2, dy = Math.max(0, least - a.h) / 2;
+  return { x: a.x - dx, y: a.y - dy, w: a.w + 2 * dx, h: a.h + 2 * dy };
+};
+
+/** Is [p] on the arrow of free frame piece [a]? (With a finger's 44 px it stops where the name begins.) */
+const onFold = (p: Pt, a: Area, least: number): boolean => inside(p, atLeast(foldArea(a), least)) && p.x < a.x + FRAME.nameX + FRAME.fold;
 
 /**
  * The boundary whose name or edge is at [p]: the handles of the [selected] one first, then the innermost. [reach]: how
@@ -266,7 +283,8 @@ export function frameHit(frames: readonly TreeFrame[], boxes: readonly Box[], p:
     const near = handlesOf(sel, boxes).map((handle) => ({ handle, d: Math.hypot(p.x - handle.x, p.y - handle.y) })).sort((a, b) => a.d - b.d)[0];
     // (The corners of a small frame leave some of its line to touch, and on its name the nearer of the two counts: outside the circle that is the name.)
     const far = Math.max(reach * 1.5, least / 2), most = sel.free ? Math.min(far, Math.max(FRAME.handle, Math.min(at.w, at.h) / 3)) : far;
-    const onName = sel.free && sel.line && near && near.d > FRAME.handle && inside(p, name, near.d);
+    // (The arrow beats the corner only inside the frame: past the corner it is the corner.)
+    const onName = sel.free && near && near.d > FRAME.handle && ((sel.line && inside(p, name, near.d)) || (inside(p, at) && onFold(p, at, least)));
     if (near && near.d <= most && !onName) return { frame: sel, part: 'handle', handle: near.handle };
   }
   let edge: FrameHit | null = null;
@@ -279,12 +297,13 @@ export function frameHit(frames: readonly TreeFrame[], boxes: readonly Box[], p:
         if (!edge && inside(p, { x: Math.min(x, end), y: piece.y, w: Math.abs(end - x), h: piece.h }, Math.min(reach, SUM.gap / 2))) edge = { frame: f, part: 'edge' };
         continue;
       }
+      if (f.free && onFold(p, piece, least)) return { frame: f, part: 'fold' };
       if (piece.named) {
-        const n = nameArea(f, piece), dx = Math.max(0, least - n.w) / 2, dy = Math.max(0, least - n.h) / 2;
         // (Without a name there is something to touch only with a finger: a mouse has the edge.)
-        if ((f.line || least > 0) && inside(p, { x: n.x - dx, y: n.y - dy, w: n.w + 2 * dx, h: n.h + 2 * dy })) return { frame: f, part: 'name' };
+        if ((f.line || least > 0) && inside(p, atLeast(nameArea(f, piece), least))) return { frame: f, part: 'name' };
       }
-      if (!edge && inside(p, piece, reach) && !(piece.w > 2 * reach && piece.h > 2 * reach && inside(p, piece, -reach))) edge = { frame: f, part: 'edge' };
+      // (A folded one is a bar: all of it is touched.)
+      if (!edge && inside(p, piece, reach) && (f.folded !== undefined || !(piece.w > 2 * reach && piece.h > 2 * reach && inside(p, piece, -reach)))) edge = { frame: f, part: 'edge' };
     }
   }
   return edge;

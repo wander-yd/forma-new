@@ -16,7 +16,7 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { isFreeFrame, saveArea, savedArea, sizeOf } from './frame';
+import { isFreeFrame, saveArea, savedArea, sizeOf, foldedOf, setFolded } from './frame';
 import type { Area } from './treeframes';
 import { type Side, SIDE_KEY, homeSide } from './sides';
 import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
@@ -194,6 +194,9 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       if (!keep) copySpans(d, ids, newId);
       // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
       if (!keep) remapKept(d, ids, newId);
+      // A folded frame lists what is in it: its copy, the copies.
+      const held = !keep && isFreeFrame(d) ? foldedOf(d) : null;
+      if (held) setFolded(d, held.flatMap((x) => ids.get(x) ?? []));
       // A copy of a map made from a note belongs to the copied note, or to none.
       const src = srcOf(d);
       if (src?.from !== undefined) {
@@ -319,10 +322,15 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
   // With a free frame everything goes down together, past the lowest frame, so the copies are not in the frame they came from.
   const frames = all.filter(isFreeFrame).map((t) => { const at = drawn?.(t); return at && 'w' in at ? (at as Area) : savedArea(t); });
   const down = frames.length > 0 ? Math.ceil(Math.max(...frames.map((a) => a.y + a.h)) - Math.min(...frames.map((a) => a.y))) + PAST_FRAME : DUPLICATE_FLOATING_OFFSET;
+  const copies = new Map<string, string>(); // (each thing is copied by itself: a folded frame's list is put right after)
+  const folded: { copy: RawTopic; held: string[] }[] = [];
   for (const t of all) {
     const at = parentOf(root, t.id);
     if (!at) continue; // the root (or a topic we cannot place) is not duplicated
     const fresh = materialize(copyTopics(sheet, [t.id], isFreeFrame(t) ? drawn : undefined));
+    copies.set(t.id, fresh.topics[0]?.id ?? '');
+    const held = isFreeFrame(t) ? foldedOf(t) : null;
+    if (held && fresh.topics[0]) folded.push({ copy: fresh.topics[0], held });
     if (at.list === 'detached') {
       // A floating topic's copy goes a little below it (Flutter's offset;
       // Xmind puts it just under the original's branch).
@@ -344,6 +352,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));
   }
+  for (const f of folded) setFolded(f.copy, f.held.flatMap((x) => copies.get(x) || []));
   return out;
 }
 

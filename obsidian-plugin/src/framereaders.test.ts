@@ -92,6 +92,11 @@ for (const page of [false, true]) {
   };
   for (const [name, read] of Object.entries(readers)) assert.deepEqual(read(sheet(true, page)), read(sheet(false, page)), `${say}: ${name} is the same with frames in the file`);
 
+  // Folded and coloured (B5) change nothing for any of them: what is folded away is still in the file and still counts.
+  const shut = sheet(true, page);
+  Object.assign(findTopic(shut.rootTopic, 'f')![FRAME_KEY] as object, { color: 3, folded: ['n', 't'] });
+  for (const [name, read] of Object.entries(readers)) if (name !== 'outline') assert.deepEqual(read(shut), read(sheet(false, page)), `${say}: ${name} is the same with a folded frame in the file`);
+
   // What does show one: the search finds its name, the outline has a row for it.
   const s = sheet(true, page), root = s.rootTopic, f = findTopic(root, 'f')!, g = findTopic(root, 'g')!;
   assert.deepEqual(entriesIn(root).filter((e) => ['f', 'g'].includes(e.id)).map((e) => [e.id, e.status ?? null]), [['f', null]], `${say}: found by its name, and an unnamed one is nothing to find`);

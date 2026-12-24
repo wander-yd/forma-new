@@ -126,7 +126,7 @@ export interface GesturesSurface {
   /** The free frames that are wholly in a selection box. Absent: there are none. */
   framesIn?(area: { x: number; y: number; w: number; h: number }): string[];
   /** The boundaries (space/boundaries.ts): touched at their name or edge, never inside. Absent: there are none to touch. */
-  readonly boundaries?: Pick<Boundaries, 'pick' | 'selected' | 'at' | 'select' | 'rename' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'carry'>;
+  readonly boundaries?: Pick<Boundaries, 'pick' | 'selected' | 'at' | 'select' | 'rename' | 'fold' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'carry'>;
 }
 
 export class Gestures {
@@ -745,6 +745,12 @@ export class Gestures {
     this.blankTapAt = null;
     this.downLink = null;
     this.downPlay = null;
+    // The arrow before a free frame's name folds it, or opens it.
+    if (hit.part === 'fold') {
+      this.lastNameTap = null;
+      v.boundaries!.fold(key, hit.frame.folded === undefined);
+      return true;
+    }
     this.lastNameTap = hit.part === 'name' ? { key, t: now } : null;
     v.boundaries!.select(key);
     if (hit.part === 'name' && last?.key === key && now - last.t < DOUBLE_TAP_MS) {

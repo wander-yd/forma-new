@@ -15,6 +15,8 @@ export interface OutlineSource {
   path(): string | null;
   /** The central Node of the space, null while nothing is open. */
   root(): RawTopic | null;
+  /** The free frame each thing on the space is in: it is listed under it. */
+  homes?(): ReadonlyMap<string, string>;
   /** The Node selected on the map now. */
   selected(): string | null;
   /** Go to Node [id] on the map: select it, bring it on screen, keep the way back. */
@@ -167,7 +169,7 @@ export class OutlinePanel {
     // The filter ended: the Node chosen on the map gets its row again (it was left alone while the filter picked the rows).
     if (this.filtering && query.trim() === '') this.selected = null;
     this.filtering = query.trim() !== '';
-    const now = src.selected();
+    const now = src.selected(), homes = src.homes?.();
     let reveal = false;
     if (now !== this.selected) {
       this.selected = now;
@@ -175,11 +177,11 @@ export class OutlinePanel {
       reveal = true;
       // A Node chosen on the map: what is above it opens, so its row is there (not while a filter picks the rows).
       if (now && query.trim() === '') {
-        const next = showRow(root, this.folds, now);
+        const next = showRow(root, this.folds, now, homes);
         if (next !== this.folds) { this.folds = next; this.save(root); }
       }
     }
-    this.rows = outlineRows(root, this.folds, query, this.path === null ? '' : pageHint(this.path));
+    this.rows = outlineRows(root, this.folds, query, this.path === null ? '' : pageHint(this.path), homes);
     this.show(this.rows.length === 0 ? 'Nothing found' : null);
     this.spacer.style.height = `${this.rows.length * this.rowHeight}px`;
     const at = now ? rowIndex(this.rows, now) : -1;

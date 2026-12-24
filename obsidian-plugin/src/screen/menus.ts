@@ -57,7 +57,7 @@ export class ScreenMenus {
       const all = this.s.host.selectedIds;
       // (As below: a Sprint box selected with it is not copied or cut.)
       if (among) { this.s.host.selectedIds = this.s.objects.leaveOut(all); this.s.render(); }
-      entries = bound.frame.free ? this.around(frameMenu(this.s.host.selectedIds.length === 1), all) : boundaryMenu();
+      entries = bound.frame.free ? this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? key : null), all) : boundaryMenu();
     } else if (own) {
       this.s.render();
       entries = this.around(own, box && was.includes(box.id) ? was : this.s.host.selectedIds);
@@ -77,9 +77,15 @@ export class ScreenMenus {
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.s.shell.file()?.path) && !this.s.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null);
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null, this.s.where.id === null);
     }
     this.show(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /** The menu of free frame [id] when it alone is selected (null: it is selected with others). */
+  private ofFrame(id: string | null): MenuEntry[] {
+    const free = this.s.freeFrames;
+    return frameMenu(id === null ? null : { id, folded: free.folded(id), colour: free.tint(id), canFit: free.canFit(id) });
   }
 
   /**
@@ -103,7 +109,7 @@ export class ScreenMenus {
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
     // (Nothing but free frames: their own menu.)
-    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(this.around(frameMenu(this.s.host.selectedIds.length === 1), all), { x, y }); return; }
+    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? this.s.host.selectedIds[0] : null), all), { x, y }); return; }
     if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
@@ -120,7 +126,7 @@ export class ScreenMenus {
     if (!t) return;
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.around(this.s.freeFrames.is(t.id) ? frameMenu(!this.s.host.multiMode) : this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView), this.s.host.selectedIds);
+    const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView), this.s.host.selectedIds);
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

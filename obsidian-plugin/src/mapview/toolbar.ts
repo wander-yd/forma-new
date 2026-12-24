@@ -8,7 +8,7 @@ import { placeMenu } from '../menu';
 import { keepIn } from '../ui/popup';
 import type { Command, MenuItem } from '../viewhost';
 import {
-  ADD_CHILD, ADD_NOTE, ADD_SIBLING, COPY, CUT, DELETE, EDIT, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON,
+  ADD_CHILD, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON,
 } from '../menuitems';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
@@ -132,7 +132,9 @@ export class Toolbar {
     this.sprintBtn = textButton('Sprint', () => ({ do: 'sprint-show' }));
     const addNote = textButton(ADD_NOTE.title, () => ADD_NOTE.cmd);
     addNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); }); // (the search box takes over)
-    this.blankMenu.append(textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, this.sprintBtn);
+    const frameHere = textButton(BOUNDARY_HERE.title, () => BOUNDARY_HERE.cmd);
+    frameHere.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    this.blankMenu.append(textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, frameHere, this.sprintBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {

@@ -32,7 +32,7 @@ import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_BOUNDARY, colourItems, foldBoundaryItem,
 } from '../menuitems';
 
 /**
@@ -71,10 +71,13 @@ const propsOfFile = (t: RawTopic): MenuEntry[] => (openOf(t) ? [propertiesItem(t
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
+/** What a menu shows of one free frame. */
+export interface FrameState { id: string; folded: boolean; colour: number | null; canFit: boolean }
+
 /** The same on a free frame ([one]: it alone is selected): it can be copied with what is in it. With others: what the selection takes. */
-export const frameMenu = (one: boolean): MenuEntry[] => (one
-  ? [RENAME_BOUNDARY, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), '-', REMOVE_BOUNDARY]
-  : [BOUNDARY, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), keyed(DELETE)]);
+export const frameMenu = (one: FrameState | null): MenuEntry[] => (one
+  ? [RENAME_BOUNDARY, foldBoundaryItem(one.id, one.folded), { ...COLOUR_HEAD, sub: colourItems(one.colour) }, ...(one.canFit ? [FIT_BOUNDARY] : []), '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), '-', REMOVE_BOUNDARY]
+  : [BOUNDARY, { ...COLOUR_HEAD, sub: colourItems(undefined) }, '-', keyed(CUT), keyed(COPY), keyed(DUPLICATE), keyed(DELETE)]);
 
 /** Boundary for the selection [ids]: Nodes under another Node, or things that stand on the space by themselves. */
 const boundaryItems = (root: RawTopic, ids: string[]): MenuEntry[] => {
@@ -341,7 +344,7 @@ export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Spr
  * Sprints are open), Show Sprint ▸ with the Sprints that have no box, to put one there, and Daywheel here.
  */
 /** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. */
-export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?: boolean } | null = null, page = false, turn: 'page' | 'map' | null = null): MenuEntry[] {
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?: boolean } | null = null, page = false, turn: 'page' | 'map' | null = null, boundary = false): MenuEntry[] {
   const here: MenuEntry[] = [];
   if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
   if (boxes && boxes.without.length > 0) {
@@ -353,6 +356,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
     PASTE,
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
     ADD_NOTE,
+    ...(boundary ? [BOUNDARY_HERE] : []),
     '-',
     page ? BACK_TO_TOP : RECENTRE,
     ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]

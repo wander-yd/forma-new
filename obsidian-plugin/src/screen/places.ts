@@ -1,6 +1,7 @@
 // Finding and going to places of the map: Search (docs/design/search.md), Quick switch, and the places visited lately. Part of
 // the map screen (src/mapscreen.ts).
 import { findTopic } from '../xmind';
+import { foldedOver } from '../frame';
 import { isNoteAt } from '../note';
 import { wikiHref } from '../note/wikilink';
 import { plainTitle } from '../note/words';
@@ -13,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** Finding a Node or note box and going to it: the search box, Quick switch, the capture notice's Open. */
 export class ScreenPlaces {
-  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'display' | 'host' | 'linkFiles' | 'links' | 'notePages' | 'objects' | 'render' | 'revealSoon' | 'shell' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'display' | 'freeFrames' | 'host' | 'linkFiles' | 'links' | 'notePages' | 'objects' | 'render' | 'revealSoon' | 'shell' | 'where'>) {}
 
   /** What the search box made of this space, kept until the document changes (Q7). */
   private readonly entries = new EntriesCache();
@@ -62,6 +63,7 @@ export class ScreenPlaces {
     if (!this.s.host.doc || !findTopic(this.s.host.doc.sheets[0].rootTopic, id)) return false;
     const left = this.s.where.leaveFor(id), shown = this.s.display.reveal(id);
     if (this.s.objects.reveal(this.s.host.doc.sheets[0].rootTopic, id) || left || shown) this.s.render();
+    this.s.freeFrames.open(foldedOver(this.s.host.doc.sheets[0].rootTopic, id));
     this.s.host.selected = id;
     this.s.render();
     this.s.revealSoon('navigate');
