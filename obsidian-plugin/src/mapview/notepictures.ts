@@ -6,13 +6,15 @@
 import { type Box, NOTE, centreFor } from '../layout';
 import type { MeasureNote } from '../layout';
 import { DRAG_COLOUR } from '../drop';
-import { type Span, freeToNote, noteToFree } from '../attach/intonote';
+import { type Span, freeToNote, isPlain, noteToFree } from '../attach/intonote';
 import { addPictures } from '../attach/free';
 import { setNoteText } from '../note/model';
 import { deleteTopics } from '../edit';
 import { detachedOf, findTopic } from '../xmind';
 import { docOf } from '../dockey';
 import type { ViewHost } from '../viewhost';
+import type { TakenPicture } from '../space/editing';
+import { addTag } from '../tags';
 import type { Viewport } from '../space/viewport';
 import type { NotePictureSurface } from '../space/objects/notes';
 
@@ -39,7 +41,7 @@ export interface NotePicturesView {
   /** Is a picture of the open note being dragged (note/editor.ts pictureDrag)? */
   draggingPicture(): boolean;
   /** The picture comes out of the open note, which closes without writing (space/editing.ts takePictureOut). */
-  takePictureOut(): { id: string; text: string; line: string } | null;
+  takePictureOut(): TakenPicture | null;
 }
 
 export class NotePictures {
@@ -80,14 +82,21 @@ export class NotePictures {
    * without it and the new picture are one undo step. A note left with nothing goes too.
    */
   dropOut(at: { x: number; y: number }): void {
+    const out = this.view.takePictureOut();
+    if (out) this.place(out, at);
+  }
+
+  /** A picture taken out of a note lands on the space: see dropOut; [out].tags go on the note box with it. */
+  place(out: TakenPicture, at: { x: number; y: number }): void {
     const v = this.view;
-    const out = v.takePictureOut();
-    if (!out || !v.host.doc) return;
+    if (!v.host.doc) return;
     v.host.change(() => {
       const sheet = v.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, out.id);
       if (!t) return null;
-      // (One that shows an .md stays: the file is still there.)
-      if (out.text.trim() === '' && !docOf(t)) deleteTopics(sheet.rootTopic, [out.id]);
+      for (const tag of out.tags ?? []) addTag(t, tag);
+      // A box left with nothing goes. One that carries more (a tag, a status) stays, empty, and so does one that shows
+      // an .md: the file is still there.
+      if (out.text.trim() === '' && !docOf(t) && isPlain(t)) deleteTopics(sheet.rootTopic, [out.id]);
       else setNoteText(t, out.text);
       return addPictures(sheet, [v.host.movedText(out.line, docOf(t)?.file ?? null, null)], { x: tenth(at.x), y: tenth(at.y) })[0] ?? null;
     });

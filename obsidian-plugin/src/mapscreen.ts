@@ -376,6 +376,9 @@ export class MapScreen {
     pastePictures: (files, from) => this.bars.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
+    showPicture: (src, alt) => this.kinds.viewer.open(src, alt),
+    takeOutNote: (id) => { this.kinds.notePictures.takeOut(id); },
+    placePicture: (out, at) => this.kinds.notePictures.place(out, at),
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),
     otherLineIds: (id) => this.otherLineIds(id),
   });

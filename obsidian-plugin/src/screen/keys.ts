@@ -76,7 +76,9 @@ export class ScreenKeys {
     for (const [mods, key] of editorKeys) {
       keys.push({ mods, key, run: (e) => this.s.editing.editorKey(e) });
     }
-    return keys;
+    // A picture full screen takes them all (ui/pictureview.ts): the app's keymap runs before the viewer hears a key, and
+    // Ctrl+X must not cut what is selected under it.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */

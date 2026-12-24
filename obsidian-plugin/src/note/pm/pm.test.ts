@@ -13,7 +13,7 @@ import { todoMarked } from '../html';
 import { toggleTodo } from './format';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './convert';
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, titleLinkSelection, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
-import { MIN_PICTURE, caretAfter, pastAttachment, resizedPicture, selectedFile, writeSource } from './pictures';
+import { MIN_PICTURE, caretAfter, pastAttachment, resetPictureSize, resizedPicture, selectedFile, writeSource } from './pictures';
 import { insertTable, tableActions } from './table-tools';
 import { nodes, schema } from './schema';
 
@@ -596,6 +596,27 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   assert.deepEqual(resizedPicture(s, { dx: -5000, dy: 0 }, 384, false), { w: MIN_PICTURE, h: 8 }, 'never smaller than the minimum');
   assert.deepEqual(resizedPicture({ w: 0, h: 0 }, { dx: 50, dy: 0 }, 400, false), { w: 0, h: 0 }, 'a picture with no size yet is left alone');
   assert.deepEqual(resizedPicture({ w: 100, h: 3 }, { dx: -90, dy: 0 }, 400, false), { w: 16, h: 1 }, 'a very flat picture keeps at least one px of height');
+}
+
+// ------------------------------------------------------------------ Reset size (the picture's button row)
+{
+  const reset = (text: string, natural: { w: number; h: number } | null): string | null => {
+    const { doc, md } = docFromText(text);
+    const state = EditorState.create({ doc });
+    let pos = -1;
+    doc.forEach((n, p) => { if (n.type === schema.nodes.embed) pos = p; });
+    const tr = resetPictureSize(state, pos, natural);
+    if (!tr) return null;
+    const after = state.apply(tr);
+    assert.equal(selectedFile(after), pos, 'the picture stays selected');
+    return textOf(after.doc, md);
+  };
+  assert.equal(reset('Trip\n![[p.png|540x270]]', { w: 800, h: 400 }), 'Trip\n![[p.png|300x150]]', 'a big picture: 300 wide in its own shape, as a new one is stored');
+  assert.equal(reset('![[p.png|16x8]]', { w: 200, h: 100 }), '![[p.png|200x100]]', 'a small picture: its own size');
+  assert.equal(reset('![[p.png|shot|540x270]]', { w: 800, h: 400 }), '![[p.png|shot|300x150]]', 'its own words stay');
+  assert.equal(reset('![[p.png|300x150]]', { w: 800, h: 400 }), null, 'already that size: nothing changes');
+  assert.equal(reset('![[p.svg|540x270]]', null), '![[p.svg]]', 'no size of its own (the file says none): the size is taken off the line');
+  assert.equal(resetPictureSize(EditorState.create({ doc: docFromText('words').doc }), 0, { w: 10, h: 10 }), null, 'not a picture');
 }
 
 // ------------------------------------------------------------------ pasting a cut picture (convert.ts sliceFromText)
