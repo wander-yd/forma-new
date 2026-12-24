@@ -155,6 +155,12 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.press('Tab');
     await settle();
     same([await names().then((n) => n.length), await m(() => map.editing())], [8, null], 'Enter and Tab change nothing');
+    const first = await middle(gantt.locator('[data-gantt-row="viva"] .fg-rowname'));
+    await page.keyboard.down('Control');
+    await page.mouse.click(first.x, first.y);
+    await page.keyboard.up('Control');
+    await settle();
+    same(await m(() => map.selected()), ['Ethics form', 'Viva'], 'Ctrl+click adds a row, never the whole branch');
     q = (await bar('talk')).mid;
     await page.mouse.click(q.x, q.y);
     await settle();
@@ -169,6 +175,14 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same((await saved('write')).formaDate, { in: '2027-W32' }, 'When in the menu gives it a time');
     same(await gantt.locator('[data-bar="write"].fg-loose').count(), 1, 'and it has a bar');
+
+    // Folding a row over the selected Node selects that row, not the whole branch.
+    await m(() => map.selectIds(['talk']));
+    await gantt.locator('[data-fold="field"]').click();
+    await settle();
+    same(await m(() => map.selected()), ['Field work'], 'what is folded away becomes the row it is under');
+    await gantt.locator('[data-fold="field"]').click();
+    await settle();
 
     // Nor does a card dragged off a board, let go on the names or the title bar.
     await m(() => { map.addFloating([{ id: 'plan', title: 'Plan', position: { x: 1900, y: 1300 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [{ id: 'card', title: 'Card' }] } }]); return null; });
@@ -225,6 +239,35 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.press('Delete');
     await settle();
     same([await m(() => map.mapText()), (await names()).length], [text, 5], 'and nothing here changes it');
+    await page.close();
+  });
+
+  await part('a row that is a Sprint card too (desktop)', async () => {
+    const { page, m, at: where, settle, middle } = await session(false);
+    await m(() => map.setMaster(true));
+    const a = await where('A');
+    await page.mouse.click(a.x, a.y, { button: 'right' });
+    await m(() => map.pick(['Turn into', 'Turn into Gantt']));
+    await m(() => { map.makeSprint(['A1']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle();
+    const card = await middle(page.locator('.fsb [data-scard="a1"] .fs-title'));
+    await page.mouse.click(card.x, card.y);
+    await page.keyboard.press('Tab');
+    ok(await m(() => map.noteEditorOpen()), 'picked in the Sprint box, Tab adds a subtask there');
+    await page.keyboard.press('Escape');
+    await settle();
+    const text = await m(() => map.mapText());
+    await page.keyboard.press('Enter');
+    await settle();
+    same(await m(() => map.mapText()), text, 'Enter there adds no Node out of sight');
+    await m(() => { map.look(-300, -200, 1); });
+    await settle();
+    const row = await middle(page.locator('[data-local-gantt="a"] [data-gantt-row="a1"] .fg-rowname'));
+    await page.mouse.click(row.x, row.y);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await settle();
+    same([await m(() => map.selected()), await m(() => map.mapText()), await m(() => map.noteEditorOpen())], [['A1'], text, false], 'picked in the Gantt it does nothing');
     await page.close();
   });
 

@@ -154,10 +154,12 @@ export function openBoard(t: RawTopic): boolean {
 
 /**
  * Closes the board on [t]. Auto is the unwritten default, so the choice is kept as an explicit `grouping: 'auto'`:
- * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All.
+ * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All. A Gantt that
+ * two devices left open under it closes too: the Node is branches again.
  */
 export function closeBoard(t: RawTopic): boolean {
-  const changed = setDisplay(t, { open: false });
+  const gantt = setGantt(t, { open: false });
+  const changed = setDisplay(t, { open: false }) || gantt;
   if (displayOf(t).grouping !== 'auto') return changed;
   const field = t[KANBAN_KEY];
   t[KANBAN_KEY] = { ...(field !== null && typeof field === 'object' && !Array.isArray(field) ? field : {}), grouping: 'auto' };

@@ -99,8 +99,6 @@ export interface LocalBoardEffects extends CardEditorEffects {
   writes?(): DoorWrites | null;
   /** Opens file [path] at its Node [id] (a card behind a door opened). */
   openIn?(path: string, id: string): void;
-  /** Is Node [id] drawn inside another object (a row of a Gantt)? It is visible there. */
-  elsewhere?(id: string): boolean;
   /** Says [message] (a change refused). */
   notice?(message: string): void;
 }
@@ -576,11 +574,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     if (!this.elements.size || ids.every(id => boxes.has(id) || this.shown.has(id))) return ids;
     const visible = ids.map(id => {
-      if (this.shown.has(id) || this.fx.elsewhere?.(id)) return id;
+      if (this.shown.has(id)) return id;
       let at = parentOf(root, id);
       while (at?.list === 'attached') {
         const parent = at.parent.id;
-        if (boxes.get(parent)?.panel) return parent;
+        if (boxes.get(parent)?.panel) return this.active.has(parent) ? parent : id; // (a Gantt says itself what it shows)
         at = parentOf(root, parent);
       }
       return id;

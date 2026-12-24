@@ -99,11 +99,14 @@ export class Gantts implements SpaceObject {
   private join: Joined | null = null;
   private readonly text: TextWidths;
   private selected: readonly string[] = [];
+  /** The last press was on a card: in a Sprint box or a board. */
+  private pressedCard = false;
   /** Ends a drag of the time by the mouse, while one runs. */
   private stopDrag: (() => void) | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: GanttEffects) {
     this.text = new TextWidths(fx.container.ownerDocument);
+    fx.container.addEventListener('pointerdown', (e) => { this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null; }, true);
   }
 
   reset(): void {
@@ -251,13 +254,14 @@ export class Gantts implements SpaceObject {
     return this.shown.has(id) && !this.onMap(id);
   }
 
-  /** What is hidden inside a Gantt (under a folded row) becomes the Gantt. */
+  /** What is hidden inside a Gantt (under a folded row, or with no row) becomes the nearest row above it. */
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     if (!this.laid.size || ids.every((id) => boxes.has(id) || this.shown.has(id))) return ids;
     return [...new Set(ids.map((id) => {
       if (boxes.has(id) || this.shown.has(id)) return id;
       for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
-        if (boxes.get(up.parent.id)?.panel) return this.laid.has(up.parent.id) ? up.parent.id : id;
+        if (this.shown.has(up.parent.id)) return up.parent.id;
+        if (boxes.get(up.parent.id)?.panel) return id;
       }
       return id;
     }))];
@@ -285,11 +289,11 @@ export class Gantts implements SpaceObject {
    * time); its title bar and the first row, its own Node, are the map's, which moves the Gantt by them. On a phone a
    * finger pans the map as anywhere, so only the buttons and arrows are.
    */
-  ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
+  ownsPress(target: EventTarget | null): boolean {
     const frame = frameOf(target);
     if (frame === undefined) return false;
     if (at(target, '[data-act],[data-fold]')) return true;
-    if (!this.fx.desktop || ctrl) return false;
+    if (!this.fx.desktop) return false;
     if (at(target, '[data-axis]')) return true;
     const row = at(target, '[data-gantt-row]')?.dataset.ganttRow;
     return row !== undefined && row !== frame;
@@ -332,10 +336,10 @@ export class Gantts implements SpaceObject {
   }
 
   private press(e: PointerEvent, frame: string): void {
-    if (e.button !== 0 || !this.ownsPress(e.target, e.ctrlKey) || at(e.target, '[data-act],[data-fold],[data-off]')) return;
+    if (e.button !== 0 || !this.ownsPress(e.target) || at(e.target, '[data-act],[data-fold],[data-off]')) return;
     this.host.finishEditing?.(true);
-    const id = this.rowUnder(e.target, frame);
-    if (id !== null && !at(e.target, '[data-line]')) return this.pick(id, frame, e.shiftKey);
+    const id = this.rowUnder(e.target, frame), more = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (id !== null && !at(e.target, '[data-line]')) return this.pick(id, frame, more);
     // Beside the bars the mouse takes hold of the time; let go where it was, it was a click on the row.
     this.fx.container.focus({ preventScroll: true });
     this.stopDrag?.();
@@ -355,7 +359,7 @@ export class Gantts implements SpaceObject {
     };
     const up = (): void => {
       stop();
-      if (!moving && id !== null) this.pick(id, frame, e.shiftKey);
+      if (!moving && id !== null) this.pick(id, frame, more);
     };
     this.stopDrag = stop;
     win.addEventListener('pointermove', move);
@@ -437,9 +441,12 @@ export class Gantts implements SpaceObject {
     return this.rowAt(x, y)?.id ?? null;
   }
 
-  /** A row is only looked at here: typing and adding are on the map (Turn into Mind Map). */
+  /**
+   * A row is only looked at here: typing and adding are on the map (Turn into Mind Map). A row may be a card of a Sprint
+   * box too: picked there, Add subtask is the box's.
+   */
   keyOn(id: string, key: string): ObjectKey | undefined {
-    if (!this.isRow(id)) return undefined;
+    if (!this.isRow(id) || (key === 'Tab' && this.pressedCard)) return undefined;
     return ['Enter', ' ', 'F2', 'Tab', '/'].includes(key) || key.startsWith('Arrow') ? 'stop' : 'pass';
   }
 
@@ -460,7 +467,7 @@ export class Gantts implements SpaceObject {
   run(c: Command): boolean {
     if (c.do === 'toggle-gantt') this.turn(c.id);
     else if (c.do === 'board-open') return this.openBehind(c.id);
-    else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.isRow(this.host.selected);
+    else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.isRow(this.host.selected) && !(c.do === 'add-child' && this.pressedCard);
     else return false;
     return true;
   }

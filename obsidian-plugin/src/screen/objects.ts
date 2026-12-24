@@ -55,7 +55,6 @@ export class ScreenObjects {
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.s.pins.drop(id),
     boardMenu: (id, x, y) => this.panelMenu(id, x, y),
-    elsewhere: (id) => this.gantts.drawsInside(id),
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),

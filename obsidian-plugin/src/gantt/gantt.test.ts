@@ -66,6 +66,8 @@ const TODAY = '2027-08-12';
   // A merge of two devices may leave both open: a board.
   const both = T('a', [T('b')], { [GANTT_KEY]: { open: true }, formaKanban: { open: true } });
   assert.equal(openGantts(T('root', [both]), new Set()).size, 0);
+  closeBoard(both);
+  assert.ok(!isInPlaceView(both), 'Turn into Mind Map gives the map back at once');
 }
 {
   const note = T('note', [], { formaNote: true });
