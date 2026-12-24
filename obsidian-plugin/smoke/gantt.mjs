@@ -177,7 +177,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     // Turned into a Gantt too: two Gantts of the same Nodes, each with its own mark.
     await m(() => map.send({ do: 'toggle-gantt', id: 'thesis' }));
     await settle();
-    await m(() => map.look(1000, 640, 0.55));
+    await m(() => map.look(1000, 400, 0.55));
     await settle();
     await press('viva', 'thesis');
     same([await row('viva', 'thesis').getAttribute('data-selected'), await row('viva').getAttribute('data-selected')], ['true', 'other'], 'in place and beside it');
@@ -185,9 +185,31 @@ export async function ganttChecks({ part, open, same, ok }) {
     same([await row('viva', 'thesis').getAttribute('data-selected'), await row('viva').getAttribute('data-selected')], ['other', 'true'], 'and the other way');
     await m(() => map.send({ do: 'toggle-kanban', id: 'thesis' }));
     await settle();
+    const card = page.locator('[data-local-board="thesis"] [data-task="talk"]');
     await press('talk');
-    same(await page.locator('[data-local-board="thesis"] [data-task="talk"]').getAttribute('data-selected'), 'other', 'the card of a board in place has the pale edge too');
+    same(await card.getAttribute('data-selected'), 'other', 'the card of a board in place has the pale edge too');
+    // Also after a button of the bar was pressed, Enter and Tab open no card: it was picked in the Gantt.
+    await page.getByRole('button', { name: /^Status/ }).first().click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await settle();
+    same([await m(() => map.noteEditorOpen()), await page.locator('[data-local-board="thesis"] textarea, [data-local-board="thesis"] [contenteditable=true]').count()], [false, 0], 'nothing is typed');
+    await card.locator('.fk-text').first().click();
+    await settle();
+    same([await card.getAttribute('data-selected'), await row('talk').getAttribute('data-selected')], ['true', 'other'], 'picked on the card: the row has the pale mark');
     await m(() => map.send({ do: 'toggle-kanban', id: 'thesis' }));
+    await settle();
+
+    // A row folded away in the box, of a branch that is folded on the map: the row above is selected, never a Node out of sight.
+    await m(() => { map.select(['Thesis']); map.send({ do: 'fold' }); });
+    await settle();
+    await press('talk');
+    await beside.locator('[data-fold="field"]').click();
+    await settle();
+    same(await m(() => map.selected()), ['Field work'], 'folded away in the box');
+    await beside.locator('[data-fold="field"]').click();
+    await m(() => { map.select(['Thesis']); map.send({ do: 'fold' }); });
     await settle();
 
     // The menus: a row's has Open in map; the box's own is Open in map and Remove view.

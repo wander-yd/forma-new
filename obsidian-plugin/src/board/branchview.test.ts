@@ -14,6 +14,7 @@ import { SPRINTS_KEY } from '../sprint/model';
 import { floatKind } from '../floating';
 import { frameScale, openGantts, setFrameScale } from '../gantt/open';
 import { openFrames } from './frame';
+import { belowPage } from '../placement';
 import { isViewBox } from '../viewbox';
 import { NO_FILTER, candidates, sprintColumns, sprintTally } from '../sprint/cards';
 import { canDropIntoBoard, canDropOnCard, dropNodesIntoBoard, dropNodesOnCard } from './objectcards';
@@ -235,5 +236,12 @@ const at = { x: 10.04, y: 20 };
   assert.deepEqual(entriesIn(root), before);
   const centre = turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'))!;
   assert.deepEqual([viewSource(t), viewProblem(root, t), canAddView(root, root.id, 'gantt')], [centre, null, false], 'a page\'s title has no Gantt');
+}
+{ // A tall Gantt beside a branch of a page that is not open: a new Node goes under all of it.
+  const sheet = make(), root = sheet.rootTopic;
+  findTopic(root, 'home')!.children!.attached = Array.from({ length: 40 }, (_, i) => task(`t${i}`, 'backlog'));
+  turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'));
+  addView(sheet, 'home', 'gantt', { x: 0, y: 3000 }, 'box');
+  assert.ok(belowPage(root).y > 3000 + 41 * 44, `under its rows (${belowPage(root).y})`);
 }
 console.log('Add view tests passed');

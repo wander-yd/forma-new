@@ -119,6 +119,8 @@ export class Gantts implements SpaceObject {
   private readonly shown = new DrawnCards();
   // The Gantt the last press on the drawing was in (null: elsewhere on it). A Node drawn in several places is dealt with there.
   private pressedIn: string | null = null;
+  // That press was on a board: a Node picked on a card there has the pale mark in the Gantts.
+  private pressedOnBoard = false;
   private right: number | null = null;
   private join: Joined | null = null;
   private readonly text: TextWidths;
@@ -138,7 +140,10 @@ export class Gantts implements SpaceObject {
     // (Any other press ends it, one on a button over the map too: the Sprint box forgets what was picked in it then as well.)
     fx.container.addEventListener('pointerdown', (e) => {
       const hit = e.target as Element;
-      if (fx.onDrawing(hit)) this.pressedIn = frameOf(hit) ?? null;
+      if (fx.onDrawing(hit)) {
+        this.pressedIn = frameOf(hit) ?? null;
+        this.pressedOnBoard = at(hit, '[data-local-board]') !== null;
+      }
       this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null;
       this.pressedBoard = at(e.target, '[data-local-board]') !== null;
       this.pressedGantt = at(e.target, '[data-local-gantt]') !== null;
@@ -154,6 +159,7 @@ export class Gantts implements SpaceObject {
     this.before.clear();
     this.shown.clear();
     this.pressedIn = null;
+    this.pressedOnBoard = false;
     this.right = null;
     this.join = null;
   }
@@ -294,7 +300,7 @@ export class Gantts implements SpaceObject {
     for (const [el, id] of d.rows) {
       // (The first row of a Gantt in place is the Node it is drawn for: that Gantt is where the map draws it.)
       const here = !views || id === frame || this.pickedFrame(id) === frame;
-      const value = !on.has(id) ? 'false' : here ? 'true' : 'other';
+      const value = !on.has(id) ? 'false' : here && !(this.pressedOnBoard && this.fx.onBoard(id)) ? 'true' : 'other';
       if (el.dataset.selected !== value) el.dataset.selected = value;
     }
   }
@@ -352,11 +358,13 @@ export class Gantts implements SpaceObject {
   /** What is hidden inside a Gantt (under a folded row, or with no row) becomes the nearest row above it. */
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     if (!this.laid.size || ids.every((id) => boxes.has(id) || this.shown.has(id))) return ids;
+    // The box beside the map that was pressed last: a row folded away in it becomes the row above, so it is never unseen.
+    const here = this.pressedIn !== null && !isInPlace(this.active, this.pressedIn) ? this.pressedIn : null;
     return [...new Set(ids.map((id) => {
       if (boxes.has(id) || this.shown.has(id) || this.fx.elsewhere(id)) return id;
       for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
         // (Only a Gantt in place hides Nodes of the map: a row of a box beside it stands for nothing but itself.)
-        if (this.shown.inPlace(up.parent.id, this.active) !== null) return up.parent.id;
+        if (this.shown.inPlace(up.parent.id, this.active) !== null || (here !== null && this.shown.inFrame(up.parent.id, here))) return up.parent.id;
         if (boxes.get(up.parent.id)?.panel) return id;
       }
       return id;
@@ -371,6 +379,7 @@ export class Gantts implements SpaceObject {
   reveal(root: RawTopic, id: string): boolean {
     // The map is where it goes: what is selected next is a Node there, whatever Gantt it was last pressed in.
     this.pressedIn = null;
+    this.pressedOnBoard = false;
     if (!this.active.size) return false;
     let changed = false;
     for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
@@ -634,7 +643,8 @@ export class Gantts implements SpaceObject {
 
   /** A row picked in the Gantt is dealt with here, though a board beside the branch shows its Node as a card. */
   picks(id: string): boolean {
-    return this.pressedGantt && this.shown.has(id) && this.isRow(id);
+    // (One picked in a box beside the map stays picked there when a button of the bar is pressed: Enter opens no card.)
+    return this.pickedInView(id) || (this.pressedGantt && this.shown.has(id) && this.isRow(id));
   }
 
   /**

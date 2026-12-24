@@ -277,6 +277,18 @@ assert.ok(!offersView(topicMenu(root, boxes, ['a', 'b'], box('a'))) && !offersVi
   none(cardMenu(r, ['a1'], null, true, null, 'vb'), 'Show as card');
   none(cardMenu(r, ['a1'], null, true, null, 'vb'), 'Make lane'); // a box with lanes off has none
 }
+{ // A row of a Gantt beside its branch: no lanes, and the central Node (a row there) is not cut, moved or deleted.
+  const r = map(), floats = r.children!.detached as RawTopic[];
+  floats.push({ id: 'vg', title: 'View', formaView: { of: 'a', as: 'gantt' } } as RawTopic);
+  const none = (m: MenuEntry[], title: string): void => assert.ok(!JSON.stringify(m).includes(`"${title}"`), title);
+  none(cardMenu(r, ['a1'], null, false, null, 'vg'), 'Make lane');
+  none(cardMenu(r, ['a1'], null, false, null, 'vg'), 'Show as card');
+  assert.deepEqual(item(cardMenu(r, ['a1'], null, false, null, 'vg'), 'Open in map'), { do: 'board-open', id: 'a1' });
+  for (const m of [ganttRowMenu(r, ['root'], null, null, true), cardMenu(r, ['root'], null, false, null, 'vg')]) {
+    for (const title of ['Cut', 'Duplicate', 'Delete', 'Move to…']) none(m, title);
+    assert.ok(item(m, 'Copy'));
+  }
+}
 const asBoard = { ...box('a'), panel: true };
 const onBoard = moreMenu(root, t('a'), false, asBoard);
 assert.ok(shape(onBoard).includes('Turn into Mind Map'), '⋮ on a board offers Turn into Mind Map');

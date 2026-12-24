@@ -253,7 +253,9 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const picture = one && childPicture(findTopic(root, selectedIds[0])) !== null;
   const link = one ? COPY_LINK : null;
   const linkedHere = one ? linked : null;
-  const move = picture ? null : MOVE_TO;
+  // (The central Node is a row of a Gantt beside it, never a card: nothing cuts, moves or deletes it.)
+  const isRoot = selectedIds.includes(root.id);
+  const move = picture || isRoot ? null : MOVE_TO;
   const st = statusMenu(root, selectedIds);
   const pr = priorityMenu(root, selectedIds);
   const tags = tagsItem(root, selectedIds);
@@ -264,7 +266,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const timed = selectedIds.some((id) => takesWhen(root, findTopic(root, id)));
   const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
-  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
+  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
@@ -280,11 +282,13 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
  */
 export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, linked: MenuEntry | null = null, view = false): MenuEntry[] {
   const one = selectedIds.length === 1, t = one ? findTopic(root, selectedIds[0]) : null;
+  // A box beside the central Node lists it as a row: it is not cut, moved or deleted from there either.
+  const isRoot = selectedIds.includes(root.id);
   return joined(
     [doorOf(t) && openDoorItem(t!.id)],
     [whenMenu(root, selectedIds), ...sprintItems(root, selectedIds, sprints), referenceItem(root, selectedIds)],
-    [one && COPY_LINK, one && linked, childPicture(t) === null && MOVE_TO, one && view && openInMapItem(selectedIds[0])],
-    [{ ...MORE_HEAD, sub: joined([CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
+    [one && COPY_LINK, one && linked, !isRoot && childPicture(t) === null && MOVE_TO, one && view && openInMapItem(selectedIds[0])],
+    [{ ...MORE_HEAD, sub: joined(isRoot ? [COPY] : [CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
   );
 }
 
