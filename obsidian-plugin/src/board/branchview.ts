@@ -1,14 +1,14 @@
-// A view box (docs/design/add-view.md, V3 and V4): a branch shown a second time, beside it, as a Kanban board or a Gantt. The box is a
+// A view box (docs/design/add-view.md, V3 to V5): a branch shown a second time, beside it, as a Kanban board, a Gantt or a Daywheel. The box is a
 // floating Node of the central Node with one field, formaView { of, as, width?, height?, display? }. It holds no tasks:
 // it lists the Nodes of the branch [of] names, the very same ones. What is its own is its place, its size and its Display
-// choices (the names of formaKanban, only what differs from the default; a Gantt's is its scale). Deleting it leaves the
+// choices (the names of formaKanban, only what differs from the default; a Gantt's is its scale, a Daywheel's its look). Deleting it leaves the
 // branch as it is.
 //
 // The box's position is its top-left corner, as a Sprint box's is: it grows down and to the right, and never moves.
 // Its title ("Thesis · Kanban view") is for a Forma that does not know the field, which shows it as an empty Node; it
 // follows the branch's name (settleViews), so it also says which branch it was once that is deleted. Only calculates.
 
-import type { Box } from '../layout';
+import { type Box, hangsFrom } from '../layout';
 import { type RawSheet, type RawTopic, detachedOf, findTopic } from '../xmind';
 import { newId } from '../edit';
 import { isNoteAt } from '../note/model';
@@ -20,14 +20,15 @@ import { type Scale, SCALES } from '../ganttkey';
 import { doorOf } from '../doorkey';
 import { isPage } from '../page';
 import { BOARD_WIDTH, type Display, readDisplay, writeDisplay } from './display';
+import { type DaywheelBoxInfo, type DaywheelLook, boxInfo, clampDaywheelSize } from '../planner/box';
 import { canBeBoard, isReference } from './model';
 
 /** The looks a box can have. The file may name one a newer Forma has. */
-export type ViewLook = 'kanban' | 'gantt';
+export type ViewLook = 'kanban' | 'gantt' | 'daywheel';
 
 /** The words of each look: the grey ones after the branch's name, and the menu's. */
 export const LOOK_WORDS: Record<ViewLook, { menu: string; box: string }> = {
-  kanban: { menu: 'Kanban', box: 'Kanban view' }, gantt: { menu: 'Gantt', box: 'Gantt view' },
+  kanban: { menu: 'Kanban', box: 'Kanban view' }, gantt: { menu: 'Gantt', box: 'Gantt view' }, daywheel: { menu: 'Daywheel', box: 'Daywheel view' },
 };
 const LOOKS = Object.keys(LOOK_WORDS) as ViewLook[];
 
@@ -208,6 +209,32 @@ export function setViewScale(t: RawTopic, scale: Scale): boolean {
   return true;
 }
 
+/** The size and the look of the Daywheel in view box [t] (as a Daywheel box has them, planner/box.ts). */
+export function viewDaywheel(t: RawTopic): DaywheelBoxInfo {
+  const v = fieldOf(t);
+  return boxInfo({ width: v.width, height: v.height, look: ownDisplay(v).look });
+}
+
+/** Sets the size of the Daywheel in view box [t] (null: as a new one). Returns whether the file's data changed. */
+export function setViewDaywheelSize(t: RawTopic, size: { width: number; height: number } | null): boolean {
+  const v = fieldOf(t), { width: _w, height: _h, ...rest } = v;
+  const next = size ? { ...rest, ...clampDaywheelSize(size.width, size.height) } : rest;
+  if (JSON.stringify(next) === JSON.stringify(v)) return false;
+  t[VIEW_KEY] = next;
+  return true;
+}
+
+/** How the Daywheel in view box [t] draws the levels above the day: columns unless it says wheel. Returns whether the file's data changed. */
+export function setViewDaywheelLook(t: RawTopic, look: DaywheelLook): boolean {
+  if (viewDaywheel(t).look === look) return false;
+  const v = fieldOf(t), { look: _look, ...rest } = ownDisplay(v);
+  const display = look === 'columns' ? rest : { ...rest, look };
+  const next: Record<string, unknown> = { ...v };
+  if (Object.keys(display).length > 0) next.display = display; else delete next.display;
+  t[VIEW_KEY] = next;
+  return true;
+}
+
 /** Space kept between a branch and the view made beside it, and between that and what is around it (map units). */
 export const VIEW_GAP = 40;
 
@@ -222,7 +249,7 @@ export function besideBranch(boxes: readonly Box[], source: string, size: { w: n
   if (!own) return { x: boxes.reduce((x, b) => Math.max(x, b.x + b.w + VIEW_GAP), 0), y: 0 };
   const under = new Set([source]);
   // A child comes after its parent in a layout, but not always: go on until none is added.
-  for (let n = 0; n !== under.size;) { n = under.size; for (const b of boxes) if (b.parentId && under.has(b.parentId)) under.add(b.id); }
+  for (let n = 0; n !== under.size;) { n = under.size; for (const b of boxes) { const up = hangsFrom(b); if (up && under.has(up)) under.add(b.id); } }
   const branch = boxes.filter((b) => under.has(b.id));
   const y = Math.min(...branch.map((b) => b.y));
   const left = !page && own.side === -1 && own.depth > 0;

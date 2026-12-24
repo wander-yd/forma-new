@@ -21,6 +21,7 @@ export class ScreenCommands {
     if (this.s.objects.run(c)) return;
     switch (c.do) {
       case 'boundary': if (c.act === 'make') this.s.boundaries.make(); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
+      case 'summary': this.s.boundaries.makeSummary(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
       case 'link-back': this.s.links.goBack(); break;

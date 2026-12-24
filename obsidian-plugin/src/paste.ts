@@ -17,9 +17,10 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
-import { copySpans, joinSpans, keepSpans } from './spans';
+import { copySpans, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
+import { setReference } from './board/model';
 import { clone } from './core/ids';
-import { newId, parentOf, siblingsOf } from './edit';
+import { newId, parentOf, siblingsOf, takeOut } from './edit';
 import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
@@ -50,6 +51,8 @@ export interface Clip {
   files?: Record<string, string>;
   /** Ids of the copied topics that were note boxes where they were copied from (unset: judge each topic as floating). */
   notes?: string[];
+  /** The copied topics that are the summary of others copied with them: which ones. */
+  sums?: { id: string; about: string[] }[];
 }
 
 /** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
@@ -108,7 +111,11 @@ export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter(
     (r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string),
   );
-  return { topics: top.map(clone), relationships: rels.map(clone), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
+  const sums = top.flatMap((t) => {
+    const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
+    return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
+  });
+  return { topics: top.map(clone), relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
 }
 
 /** A copy has no line ids (" ^k3x9ab" at the end of a line): the lines would have them twice, and a link would not know which is meant. */
@@ -176,18 +183,6 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   return { topics, relationships };
 }
 
-/**
- * The topic that receives pasted copies for one selected topic. A summary
- * label passes them on to the topic it summarises (its parent), like Xmind.
- */
-export function pasteParent(root: RawTopic, selected: RawTopic): RawTopic {
-  for (const t of walk(root)) {
-    const summary = t.children?.summary as RawTopic[] | undefined;
-    if (summary?.some((s) => s.id === selected.id)) return t;
-  }
-  return selected;
-}
-
 function addRelationships(sheet: RawSheet, rels: Json[]): void {
   if (rels.length === 0) return;
   const list = ((sheet.relationships as Json[] | undefined) ?? []);
@@ -195,20 +190,26 @@ function addRelationships(sheet: RawSheet, rels: Json[]): void {
   sheet.relationships = list;
 }
 
+/** The summaries of [clip] with what they are about, as pasted ([topics], in the order of the clip's). */
+function sumsIn(clip: Clip, topics: readonly RawTopic[]): { topic: RawTopic; about: string[] }[] {
+  const now = new Map(clip.topics.map((t, i) => [t.id, topics[i]]));
+  return (clip.sums ?? []).map((s) => ({ topic: now.get(s.id)!, about: s.about.map((id) => now.get(id)!.id) }));
+}
+
 /** Paste [clip] under each selected topic. Returns the new selection (pasted topic ids). */
 export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
   const root = sheet.rootTopic;
   const out: string[] = [];
   for (const id of ids) {
-    const sel = findTopic(root, id);
-    if (!sel) continue;
-    const target = pasteParent(root, sel);
+    const target = findTopic(root, id);
+    if (!target) continue;
     const fresh = materialize(clip, sheet);
     if (fresh.topics.length === 0) continue;
     markPictures(clip, fresh.topics, false);
     target.children ??= {};
     target.children.attached ??= [];
     target.children.attached.push(...fresh.topics);
+    for (const s of sumsIn(clip, fresh.topics)) makeSummaryOf(target, s.topic, s.about, newId);
     if (target.branch === 'folded') delete target.branch; // show what was pasted
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((t) => t.id));
@@ -228,6 +229,7 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
   const root = sheet.rootTopic;
   const fresh = materialize(clip, sheet);
   markPictures(clip, fresh.topics, true);
+  for (const s of sumsIn(clip, fresh.topics)) setReference(s.topic, true); // (free Nodes have no summary: its words stay, as no task)
   // Xmind (viewer-kit zA): the first lands on [point]; the others keep their
   // offset from it (their own position, else i * 20 in x and y).
   const own = fresh.topics.map((t, i) => {
@@ -251,7 +253,7 @@ export function cut(sheet: RawSheet, ids: string[]): Clip {
   const clip = copyTopics(sheet, ids.filter((id) => id !== root.id));
   for (const t of clip.topics) {
     const at = parentOf(root, t.id);
-    if (at) siblingsOf(at).splice(at.index, 1);
+    if (at) takeOut(at);
   }
   // Relationships that now point at removed topics go too.
   const left = new Set<string>();
@@ -281,8 +283,14 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
     // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
     else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
     keepSpans(at.parent);
-    siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
-    joinSpans(at.parent, t.id, fresh.topics.map((x) => x.id)); // in the frame its original is in
+    if (at.list === 'summary') {
+      // A copy of a summary's Node is a plain one, after the last Node it is about.
+      const about = spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [], kids = (at.parent.children!.attached ??= []);
+      kids.splice(kids.findIndex((x) => x.id === about[about.length - 1]) + 1 || kids.length, 0, ...fresh.topics);
+    } else {
+      siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
+      joinSpans(at.parent, t.id, fresh.topics.map((x) => x.id)); // in the frame its original is in
+    }
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));
   }

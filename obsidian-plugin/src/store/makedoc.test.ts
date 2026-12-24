@@ -8,8 +8,9 @@ import { setStatus, statusOf, taskOf } from '../board/model';
 import { displayOf, openBoard } from '../board/display';
 import { turnIntoMap } from '../note/convert';
 import { type LinkRules } from '../note/movelinks';
+import { addSummaries } from '../spans';
 import { docText, expandDoc, foldSheets } from './fold';
-import { makeDoc, showAs, takeDoc } from './makedoc';
+import { canMakeDoc, makeDoc, showAs, takeDoc } from './makedoc';
 
 let rev = 0;
 const rules: LinkRules = { resolve: (name) => name || null, textFor: (path) => path };
@@ -39,6 +40,18 @@ const all = (t: RawTopic): unknown => {
   const { attached: _a, ...lists } = children ?? {};
   return [rest, lists, attached(t).map(all)];
 };
+
+// A summary of Nodes that are in the file stays in the map, with what is under it; neither becomes a file itself.
+{
+  const s = sheetOf(node('P', [node('x'), node('y'), node('z')]));
+  const [sum] = addSummaries(s.rootTopic, ['x', 'y'], 'Sum', () => `n${++rev}`);
+  at(s, sum).children = { attached: [node('k')] };
+  assert.deepEqual(['x', sum, 'k'].map((id) => canMakeDoc(s.rootTopic, id)), [true, false, false]);
+  const before = all(at(s, 'P'));
+  const made = make(s, 'P');
+  assert.deepEqual([made.text, made.silent], ['- x\n- y\n- z\n', []]);
+  assert.deepEqual(all(at(again(s), 'P')), before);
+}
 
 // A board: lanes are headings, cards and subtasks have boxes, Reference material has none; its own note is on top.
 {

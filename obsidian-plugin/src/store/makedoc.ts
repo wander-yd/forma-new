@@ -3,7 +3,7 @@
 // if a person had written the file; everything else on the Nodes (ids, status, time, frames) goes through what is kept
 // for the lines (note/keep.ts), as at every later save. A pure calculation: mapview/notefiles.ts writes the files.
 
-import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, attached, findTopic, inSummary } from '../xmind';
 import { clone } from '../core/ids';
 import { isLane, isLeafTask, isReference, isTaskChild, taskOf } from '../board/model';
 import { KANBAN_KEY, closeBoard, displayOf, openBoard, setDisplay } from '../board/display';
@@ -28,11 +28,11 @@ export const treeView = (t: RawTopic): DocView => (displayOf(t).open ? 'board' :
 
 /**
  * Can Node, card, board or note box [id] of the map [root] become an .md: it shows none, has words, and is none of the
- * things that stand for something else (the central Node, a door, a box beside a branch, a picture or file, a summary's Node)?
+ * things that stand for something else (the central Node, a door, a box beside a branch, a picture or file, a summary's Node or one under it)?
  */
 export function canMakeDoc(root: RawTopic, id: string): boolean {
   const at = id === root.id ? null : parentOf(root, id);
-  if (!at || (at.list !== 'attached' && at.list !== 'detached')) return false;
+  if (!at || (at.list !== 'attached' && at.list !== 'detached') || inSummary(root, id)) return false;
   const t = findTopic(root, id)!;
   if (docOf(t) || doorOf(t) || isViewBox(t) || hasFileKey(t) || childPicture(t) !== null) return false;
   return at.list === 'detached' && at.parent === root && isNoteBox(t, true) ? noteText(t).trim() !== '' : (t.title ?? '').trim() !== '' || attached(t).length > 0;

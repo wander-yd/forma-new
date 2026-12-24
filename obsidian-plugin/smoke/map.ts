@@ -21,7 +21,7 @@ import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
 import { TREE_KEY } from '../src/pagetree';
-import { RawTopic, attached, detachedOf, findTopic } from '../src/xmind';
+import { CHILD_LISTS, RawTopic, attached, childrenIn, detachedOf, findTopic } from '../src/xmind';
 import { doorOf, setDoor } from '../src/door';
 import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
@@ -39,7 +39,7 @@ import { SharedDays } from '../src/planner/shareddays';
 import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
 import type { Boundaries } from '../src/space/boundaries';
-import { boundariesOf } from '../src/spans';
+import { boundariesOf, roundsOf } from '../src/spans';
 import { lineBounds, meets } from '../src/space/cull';
 import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
@@ -276,7 +276,7 @@ function tree(): string {
 function titleOf(id: string): string {
   const find = (t: RawTopic): RawTopic | null => {
     if (t.id === id) return t;
-    for (const k of [...attached(t), ...((t.children?.detached ?? []) as RawTopic[])]) { const f = find(k); if (f) return f; }
+    for (const list of CHILD_LISTS) for (const k of childrenIn(t, list)) { const f = find(k); if (f) return f; }
     return null;
   };
   const t = find(root());
@@ -291,7 +291,7 @@ function idOf(title: string): string {
   }
   const find = (t: RawTopic): string | null => {
     if (t.title === title) return t.id;
-    for (const k of [...attached(t), ...((t.children?.detached ?? []) as RawTopic[])]) { const f = find(k); if (f) return f; }
+    for (const list of CHILD_LISTS) for (const k of childrenIn(t, list)) { const f = find(k); if (f) return f; }
     return null;
   };
   const id = find(root());
@@ -600,12 +600,23 @@ const map = {
   boundaryTitle: (title: string): void => { boundariesOf(root())[0].entry.title = title; sc.render(); },
   /** The boundaries on the page: where each piece is, the name as drawn, its handles, whether it is the selected one. */
   drawnBoundaries: (): { pieces: { left: number; top: number; right: number; bottom: number }[]; name: string; selected: boolean; handles: { end: string; x: number; y: number }[] }[] =>
-    [...document.querySelectorAll<SVGGElement>('g[data-frame]')].map((g) => ({
+    [...document.querySelectorAll<SVGGElement>('g[data-frame]')].filter((g) => g.querySelector('rect')).map((g) => ({
       pieces: [...g.querySelectorAll('rect')].map((r) => { const b = r.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }),
       name: g.querySelector('text')?.textContent ?? '',
       selected: (sc.boundaries as Boundaries).selected?.key === g.dataset.frame,
       handles: [...g.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const b = c.getBoundingClientRect(); return { end: c.dataset.end!, x: b.left + b.width / 2, y: b.top + b.height / 2 }; }),
     })),
+  /** The summaries of the map: the words of each one's Node, the titles of the Nodes it is about. */
+  summaries: (): { words: string; nodes: string[] }[] => roundsOf(root()).flatMap((b) => (b.topic ? [{ words: b.topic.title ?? '', nodes: b.ids.map(titleOf) }] : [])),
+  /** The brackets on the page: where each is, its colour and its handles (while its Node is selected). */
+  brackets: (): { left: number; top: number; right: number; bottom: number; colour: string; handles: { end: string; x: number; y: number }[] }[] =>
+    [...document.querySelectorAll<SVGPathElement>('g[data-frame] > path')].map((p) => {
+      const b = p.getBoundingClientRect();
+      return {
+        left: b.left, top: b.top, right: b.right, bottom: b.bottom, colour: p.getAttribute('stroke') ?? '',
+        handles: [...p.parentElement!.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const r = c.getBoundingClientRect(); return { end: c.dataset.end!, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
+      };
+    }),
   /** The text box a boundary's name is typed in: its text and place; null while none is typed. */
   boundaryInput: (): { value: string; left: number; top: number; right: number; bottom: number } | null => {
     const i = document.querySelector<HTMLInputElement>('.forma-boundary-name'), b = i?.getBoundingClientRect();
@@ -1587,6 +1598,7 @@ const map = {
     else if (id === 'turn-back-into-map') v.turnBack();
     else if (id === 'toggle-hide-done') v.toggleHideDone();
     else if (id === 'boundary') v.addBoundary();
+    else if (id === 'summary') v.addSummary();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

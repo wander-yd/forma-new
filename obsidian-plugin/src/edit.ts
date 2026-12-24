@@ -6,10 +6,10 @@
 
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
-import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
+import { type ChildList, CHILD_LISTS, RawTopic, TopicIndex, MANY_IDS, attached, childrenIn, detachedOf, findTopic, indexTopics } from './xmind';
 import { isPage } from './page';
 import { SIDE_KEY, homeSide, isBalanced, putOnSide } from './sides';
-import { joinSpans, keepSpans, movingSpans } from './spans';
+import { joinSpans, keepSpans, movingSpans, spansOf, takeOutSummary } from './spans';
 import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -22,15 +22,14 @@ export function newId(): string {
 export interface ParentInfo {
   parent: RawTopic;
   index: number;
-  /** Which child list holds it: attached, or detached (a floating topic). */
-  list: 'attached' | 'detached';
+  /** Which child list holds it: attached, detached (a floating topic), or summary (the Node of a summary). */
+  list: ChildList;
 }
 
 /** The parent of [id], which child list holds it and the index there. */
 export function parentOf(root: RawTopic, id: string): ParentInfo | null {
-  for (const list of ['attached', 'detached'] as const) {
-    const kids = list === 'attached' ? attached(root) : detachedOf(root);
-    for (const [i, c] of kids.entries()) {
+  for (const list of CHILD_LISTS) {
+    for (const [i, c] of childrenIn(root, list).entries()) {
       if (c.id === id) return { parent: root, index: i, list };
       const f = parentOf(c, id);
       if (f) return f;
@@ -44,12 +43,21 @@ export function siblingsOf(at: ParentInfo): RawTopic[] {
   return at.parent.children![at.list] as RawTopic[];
 }
 
+/** Takes the topic described by [at] out of the map, to go or to be put elsewhere. The Node of a summary takes its bracket with it. */
+export function takeOut(at: ParentInfo): RawTopic {
+  const t = siblingsOf(at)[at.index];
+  if (at.list === 'summary') takeOutSummary(at.parent, t);
+  else siblingsOf(at).splice(at.index, 1);
+  return t;
+}
+
 /**
  * Before a branch is added, moved or deleted, the colours its neighbours show are written into them (core/colours.ts), so
  * they keep their colour when the order changes. Only where the map colours by branch: the central Node's branches, the
  * floating Nodes, and the branches of a floating Node. [list] is the child list the change touches.
  */
-export function pinBranchColours(root: RawTopic, parent: RawTopic, list: 'attached' | 'detached' = 'attached'): void {
+export function pinBranchColours(root: RawTopic, parent: RawTopic, list: ChildList = 'attached'): void {
+  if (list === 'summary') return; // (coloured as the Nodes it is about)
   if (list === 'detached') { if (parent === root) pinColours(detachedOf(root)); return; }
   if (parent === root || detachedOf(root).includes(parent)) pinColours(attached(parent));
 }
@@ -85,8 +93,8 @@ export function addChild(root: RawTopic, parentId: string): string | null {
 export function addSibling(root: RawTopic, id: string, before = false): string | null {
   const at = parentOf(root, id);
   if (!at) return id === root.id ? addChild(root, id) : null;
-  // A floating topic has no siblings to sit between: add a child (Flutter does the same).
-  if (at.list === 'detached') return addChild(root, id);
+  // A floating topic has no siblings to sit between: add a child (Flutter does the same). Nor has the Node of a summary.
+  if (at.list !== 'attached') return addChild(root, id);
   pinBranchColours(root, at.parent);
   const t = newTopic(at.parent, root);
   // Next to a child kept on the other side of a floating Node (src/sides.ts): on that side too.
@@ -110,8 +118,11 @@ export function deleteTopic(root: RawTopic, id: string): string | null {
 function deleteAt(root: RawTopic, at: ParentInfo | null): string | null {
   if (!at) return null;
   pinBranchColours(root, at.parent, at.list);
+  // The Node of a summary hands the selection to the first Node it was about.
+  const first = at.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === siblingsOf(at)[at.index])?.ids[0] : undefined;
   const list = siblingsOf(at);
-  list.splice(at.index, 1);
+  takeOut(at);
+  if (at.list === 'summary') return first ?? at.parent.id;
   // A deleted floating topic hands the selection to the root (as in Flutter); on a page (src/page.ts) to nothing: its
   // title is no Node to go on from ('' changes the map and selects nothing).
   if (at.list === 'detached') return at.parent === root && isPage(root) ? '' : at.parent.id;
@@ -161,7 +172,7 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   if (!t || !parent || !at || contains(t, parentId)) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, parent);
-  siblingsOf(at).splice(at.index, 1);
+  takeOut(at);
   delete t.position; // only floating topics have one
   delete t[SIDE_KEY]; // it lands on its new parent's own side
   const kids = attached(parent);
@@ -189,12 +200,25 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
   // put them in one after another.
   const dest = findTopic(root, parentId);
   if (dest) pinBranchColours(root, dest);
+  const place = (id: string): ParentInfo => (index ? placeIn(index, id) : parentOf(root, id))!;
+  // The Node of a summary that goes elsewhere is a plain one there. With all the Nodes it is about it goes along with them
+  // as it is (spans.ts settleSpans), so it is not moved by itself. (First, so movingSpans does not know its bracket.)
+  const alone = new Map<string, RawTopic>(), along = new Set<string>(), all = new Set(ids);
+  for (const id of ids) {
+    const at = place(id);
+    if (at.list !== 'summary') continue;
+    const about = spansOf(at.parent).find((s) => s.topic?.id === id)?.ids;
+    if (about?.every((x) => all.has(x))) along.add(id); else alone.set(id, takeOut(at));
+  }
   const spans = new Map(dest ? [[dest, movingSpans(dest)]] : []);
-  const moving = ids.map((id) => {
-    const at = (index ? placeIn(index, id) : parentOf(root, id))!;
-    pinBranchColours(root, at.parent, at.list);
-    if (!spans.has(at.parent)) spans.set(at.parent, movingSpans(at.parent));
-    const t = siblingsOf(at).splice(at.index, 1)[0];
+  const moving = ids.filter((id) => !along.has(id)).map((id) => {
+    let t = alone.get(id);
+    if (!t) {
+      const at = place(id);
+      pinBranchColours(root, at.parent, at.list);
+      if (!spans.has(at.parent)) spans.set(at.parent, movingSpans(at.parent));
+      t = takeOut(at);
+    }
     delete t.position; // only floating topics have one
     delete t.growSide;
     delete t[SIDE_KEY];
@@ -249,7 +273,7 @@ export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: numb
   if (!at || !t) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, root, 'detached');
-  siblingsOf(at).splice(at.index, 1);
+  takeOut(at);
   t.position = { x: Math.round(pos.x), y: Math.round(pos.y) };
   root.children ??= {};
   const list = (root.children.detached as RawTopic[] | undefined) ?? [];
@@ -291,6 +315,16 @@ export function resetWidth(root: RawTopic, id: string): string | null {
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 
+/** The Node of the innermost summary that Node [id], or one it is under, is part of on side [side]: what is next to it going outward. */
+function summaryPast(root: RawTopic, id: string, side: 1 | -1, sideOf: (id: string) => 1 | -1): string | null {
+  for (let at = parentOf(root, id), of = id; at; of = at.parent.id, at = parentOf(root, of)) {
+    const round = spansOf(at.parent).filter((s) => s.topic && s.ids.includes(of) && sideOf(s.topic.id) === side).sort((a, b) => a.ids.length - b.ids.length)[0];
+    if (round) return round.topic!.id;
+    if (at.list !== 'attached') return null;
+  }
+  return null;
+}
+
 /**
  * Arrow keys (Xmind's navigation rules). For a branch growing right:
  * up / down = previous / next sibling, right = first child (if not
@@ -305,6 +339,13 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   const t = findTopic(root, id);
   if (!t) return root.id;
   const kids = t.branch !== 'folded' ? attached(t) : [];
+  if (at?.list === 'summary') {
+    // The Node of a summary: inward to the first Node it is about, outward to its first child; nothing is beside it.
+    const about = spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [];
+    if (dir === 'up' || dir === 'down') return id;
+    if ((dir === 'right') === (sideOf(id) > 0)) return kids[0]?.id ?? id;
+    return about.find((x) => sideOf(x) === sideOf(id)) ?? at.parent.id;
+  }
   // The central Node, and a balanced floating Node (src/sides.ts): the right side first, the left side bottom-up.
   const floatingTop = at?.list === 'detached' && at.parent === root;
   if (id === root.id || (floatingTop && isBalanced(t) && kids.length > 0)) {
@@ -322,7 +363,7 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   }
   const side = sideOf(id);
   const outward = side > 0 ? 'right' : 'left';
-  if (dir === outward) return kids.length > 0 ? kids[0].id : id;
+  if (dir === outward) return kids.length > 0 ? kids[0].id : summaryPast(root, id, side, sideOf) ?? id;
   if (dir === 'left' || dir === 'right') {
     // A floating topic is not drawn next to the root: stay.
     return at && at.list === 'attached' ? at.parent.id : id;

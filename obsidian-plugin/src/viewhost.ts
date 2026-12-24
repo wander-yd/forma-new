@@ -9,7 +9,8 @@ import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { canShowNumbers, foldedIds, isNoteAt, setNote, setNoteText, setNumbers, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type ViewLook, settleViews } from './board/branchview';
+import { type ViewLook, setViewDaywheelLook, setViewDaywheelSize, settleViews } from './board/branchview';
+import { isBranchView } from './viewkey';
 import { type Status, isLeafDoor, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
 import type { Priority } from './board/priority';
@@ -67,6 +68,8 @@ export type Command =
   | { do: 'door'; act: 'open' | 'make' | 'remove' | 'up' | 'out' | 'back'; id?: string }
   /** A boundary round the selected Nodes, or on the selected boundary: type its name, take it away (space/boundaries.ts). */
   | { do: 'boundary'; act: 'make' | 'name' | 'remove' }
+  /** A summary of the selected Nodes: a bracket with a Node of its own (space/boundaries.ts). */
+  | { do: 'summary' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
   | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
   | { do: 'unfold-all'; id: string }
@@ -500,12 +503,12 @@ export class ViewHost implements StoreView {
 
   /** The size of Daywheel box [id] (null: as a new one), as one undo step. The selection stays. */
   setDaywheelBoxSize(id: string, size: { width: number; height: number } | null): boolean {
-    return this.changeBox(id, (t) => setDaywheelBoxSize(t, size));
+    return this.changeBox(id, (t) => (isBranchView(t) ? setViewDaywheelSize(t, size) : setDaywheelBoxSize(t, size)));
   }
 
   /** Daywheel box [id] shows its levels as columns or as a wheel, as one undo step. The selection stays. */
   setDaywheelBoxLook(id: string, look: DaywheelLook): boolean {
-    return this.changeBox(id, (t) => setDaywheelBoxLook(t, look));
+    return this.changeBox(id, (t) => (isBranchView(t) ? setViewDaywheelLook(t, look) : setDaywheelBoxLook(t, look)));
   }
 
   /** Runs [set] on Node [id], as one undo step when it says that it changed something. The selection stays. */

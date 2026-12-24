@@ -1,5 +1,5 @@
 // The rows of the Forma outline (docs/design/outline-view.md, O2): the Nodes of a space as one flat list, in the order they
-// are read, each with its level, its main-branch colour and whether it is open. The outline folds on its own: its folds are
+// are read (a summary right after the last Node it is about), each with its level, its main-branch colour and whether it is open. The outline folds on its own: its folds are
 // kept per device (never in the `.forma` file, and the map's own folds are not read here). Only calculates.
 
 import { RawTopic, attached, detachedOf } from '../xmind';
@@ -12,6 +12,7 @@ import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } fr
 import { storedColour } from '../core/colours';
 import { isPage } from '../page';
 import { parseEmbedLine } from '../note/syntax/embed';
+import { inReading } from '../spans';
 
 export { floatKind, floatingInOrder };
 
@@ -75,12 +76,13 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageNa
   const visit = (t: RawTopic, depth: number, floating: boolean, branch: number, top = false): boolean => {
     const kind = top ? floatKind(t) : isNoteBox(t, floating) ? 'note' : 'node';
     const label = kind === 'picture' ? fileLabel(t) : labelOf(t, floating);
-    const kids = attached(t);
+    const kids = inReading(t);
     const hit = find ? find.exec(label) : null;
     const at = hit ? hit.index : -1;
     const mine = rows.length;
     rows.push({ id: t.id, label, depth, kind, hasChildren: kids.length > 0, open: false, branch, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
-    const below = depth === 0 && !floating ? (k: RawTopic) => indexOf.get(k.id) ?? -1 : () => branch;
+    let last = -1; // (a summary of main branches has the colour of the one it stands after)
+    const below = depth === 0 && !floating ? (k: RawTopic) => (last = indexOf.get(k.id) ?? last) : () => branch;
     let any = false;
     if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = visit(k, depth + 1, false, below(k)) || any;
     if (q === '' ? false : at < 0 && !any) { rows.length = mine; return false; }
@@ -120,7 +122,7 @@ export function rowIndex(rows: OutlineRow[], id: string): number {
 function locate(root: RawTopic, id: string): { above: string[]; depth: number; floating: boolean } | null {
   const walk = (t: RawTopic, path: string[]): string[] | null => {
     if (t.id === id) return path;
-    for (const k of attached(t)) { const r = walk(k, [...path, t.id]); if (r) return r; }
+    for (const k of inReading(t)) { const r = walk(k, [...path, t.id]); if (r) return r; }
     return null;
   };
   const main = walk(root, []);
@@ -160,7 +162,7 @@ export function showRow(root: RawTopic, folds: Folds, id: string): Folds {
 /** [folds] without the Nodes that are gone. */
 export function pruneFolds(root: RawTopic, folds: Folds): Folds {
   const here = new Set<string>();
-  const walk = (t: RawTopic): void => { here.add(t.id); for (const k of attached(t)) walk(k); };
+  const walk = (t: RawTopic): void => { here.add(t.id); for (const k of inReading(t)) walk(k); };
   walk(root);
   for (const f of detachedOf(root)) walk(f);
   if (detachedOf(root).length > 0 && !isPage(root)) here.add(FLOATING_ID);

@@ -167,6 +167,8 @@ export class ScreenObjects {
     openLink: (href, from) => this.s.links.open(href, false, from),
     sprints: () => this.sprintBoxes.forMenu(),
     menu: (items, at) => this.s.shell.menu(items, at),
+    viewMenu: id => this.localBoards.viewMenu(id),
+    viewDots: (id, x, y) => this.panelMenu(id, x, y, this.localBoards.viewMenu(id)),
     kept: this.s.kept,
   });
 
@@ -265,7 +267,7 @@ export class ScreenObjects {
     this.s.host.finishEditing?.(true);
     this.s.host.selected = id;
     this.s.render();
-    this.s.menus.show(own ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id), { x, y });
+    this.s.menus.show(own ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.daywheelBoxes.canView), { x, y });
   }
 
   /**

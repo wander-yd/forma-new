@@ -4,11 +4,12 @@
 // space/framedraw.ts; the gestures (space/gestures.ts) say when a press is on one and carry its Nodes.
 //
 // A boundary is selected on its own, apart from the Nodes: while one is, no Node is, so nothing done to the selected
-// Nodes reaches what is inside it.
+// Nodes reaches what is inside it. The bracket of a summary (B3) is no such thing: its Node is what is selected, named
+// and deleted, as any Node is; here a summary is made, and its bracket's ends are pulled while its Node is selected.
 
 import type { Box } from '../layout';
 import { randomId } from '../core/ids';
-import { addBoundaries, boundTo, boundariesOf, canBound, nameBoundary, removeBoundary } from '../spans';
+import { addBoundaries, addSummaries, boundTo, boundariesOf, canBound, nameBoundary, removeBoundary, roundsOf } from '../spans';
 import { type FrameHandle, type FrameHit, type FramesLaid, type FramePiece, type Pt, type TreeFrame, FRAME, frameHit, framesAt, nameArea, pulledTo } from '../treeframes';
 import { openNameBox } from './cardeditor';
 import type { RawTopic } from '../xmind';
@@ -59,7 +60,13 @@ export class Boundaries {
   /** The one to draw as selected: none once a Node is (every way to select a Node ends in a draw). */
   chosen(): string | null {
     if (this.view.host.selectedIds.length > 0) this.key = null;
-    return this.key;
+    return this.key ?? this.bracket();
+  }
+
+  /** The bracket of the summary whose Node is selected alone (its ends can be pulled), or null. */
+  private bracket(): string | null {
+    const ids = this.view.host.selectedIds;
+    return ids.length === 1 ? this.view.laid().frames.find((f) => f.sum?.id === ids[0])?.key ?? null : null;
   }
 
   /** The one whose name is being typed and its text so far: it is laid out with it. */
@@ -75,6 +82,11 @@ export class Boundaries {
     return this.view.host.selectedIds.length > 0 || this.key === null ? null : this.find(this.key);
   }
 
+  /** From where to where on the map the bracket of the summary whose Node is [id] goes; null when it is no such Node. */
+  bracketOf(id: string): { y: number; h: number } | null {
+    return this.view.laid().frames.find((f) => f.sum?.id === id)?.pieces[0] ?? null;
+  }
+
   /** Where the selected one is in a view of [size], in px on screen; null when none is, or it is out of sight. */
   onScreen(size: { w: number; h: number } | null): { x: number; y: number; w: number; h: number } | null {
     const p = this.selected?.pieces.find((x) => x.named), { tx, ty, scale } = this.view.viewport;
@@ -87,9 +99,16 @@ export class Boundaries {
     return this.view.laid().frames.find((f) => f.key === key) ?? null;
   }
 
-  /** Selects boundary [key] (and no Node), or none. */
+  /** Selects boundary [key] (and no Node), or none. The key of a summary's bracket selects the summary's Node. */
   select(key: string | null): void {
     if (key === null && this.key === null) return;
+    const sum = key === null ? undefined : this.find(key)?.sum;
+    if (sum) {
+      this.key = null;
+      this.view.host.selected = sum.id;
+      this.view.render(true);
+      return;
+    }
     this.key = key;
     if (key !== null) this.view.host.selectedIds = [];
     this.view.render(true);
@@ -98,7 +117,7 @@ export class Boundaries {
   /** What of a boundary is at map point [p], for a mouse or a finger ([touch]). */
   at(p: Pt, touch: boolean): FrameHit | null {
     const s = this.view.viewport.scale;
-    return frameHit(this.view.laid().frames, this.view.boxes(), p, this.selected?.key ?? null, (touch ? NEAR.touch : NEAR.mouse) / s, touch ? NEAR.least / s : 0);
+    return frameHit(this.view.laid().frames, this.view.boxes(), p, this.selected?.key ?? this.bracket(), (touch ? NEAR.touch : NEAR.mouse) / s, touch ? NEAR.least / s : 0);
   }
 
   /** What key [k] does to the selected boundary; null when none is selected or the key is not for it. */
@@ -115,18 +134,41 @@ export class Boundaries {
 
   // ------------------------------------------------------------ made, named, taken away
 
-  /** A boundary round the selected Nodes, one for each stretch of neighbours, and the first one's name to type. */
-  make(): void {
+  /** The selected Nodes to put a boundary or a summary on, and what is drawn now; null (and a notice) when there can be none. */
+  private about(): { root: RawTopic; ids: string[]; drawn: ReadonlySet<string> } | null {
     const host = this.view.host;
     host.finishEditing?.(true);
     const root = this.root;
-    if (!root) return;
+    if (!root) return null;
     const drawn = new Set(this.view.boxes().map((b) => b.id));
     const ids = host.selectedIds.filter((id) => drawn.has(id) && id !== this.view.lookedAt());
-    if (!canBound(root, ids)) {
-      this.view.notice('Select one or more Nodes under another Node first.');
-      return;
-    }
+    if (canBound(root, ids)) return { root, ids, drawn };
+    this.view.notice('Select one or more Nodes under another Node first.');
+    return null;
+  }
+
+  /** A summary of the selected Nodes, one for each stretch of neighbours, and the first one's words to type. */
+  makeSummary(): void {
+    const on = this.about(), host = this.view.host;
+    if (!on) return;
+    const count = (): number => roundsOf(on.root).filter((b) => b.topic).length;
+    let ids: string[] = [];
+    host.multiMode = false;
+    const made = host.change(() => {
+      const had = count();
+      ids = addSummaries(on.root, on.ids, 'Summary', () => randomId(26), (id) => !on.drawn.has(id));
+      return count() > had ? ids[0] : null;
+    }, true);
+    if (made) return;
+    host.selected = ids[0]; // (each stretch has one: the first is shown)
+    this.view.render(true);
+  }
+
+  /** A boundary round the selected Nodes, one for each stretch of neighbours, and the first one's name to type. */
+  make(): void {
+    const on = this.about(), host = this.view.host;
+    if (!on) return;
+    const { root, ids, drawn } = on;
     let keys: string[] = [];
     host.multiMode = false;
     host.change(() => {

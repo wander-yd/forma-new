@@ -28,8 +28,8 @@
 // never under a held finger or button.
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
-import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote } from '../layout';
+import { CHILD_LISTS, type RawTopic, childrenIn, findTopic } from '../xmind';
+import { detached, layoutTree, customWidthOf, hangsFrom, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote } from '../layout';
 import { docOf, openOf } from '../dockey';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
@@ -379,19 +379,25 @@ export class MapRender {
     // What the objects show of the selection is set by the draw, laid out or not (I4).
     s.objects.drawing(host.selectedIds);
     const topics = new Map<string, RawTopic>();
-    const collect = (t: RawTopic): void => { topics.set(t.id, t); for (const k of [...attached(t), ...detachedOf(t)]) collect(k); };
+    const collect = (t: RawTopic): void => { topics.set(t.id, t); for (const list of CHILD_LISTS) childrenIn(t, list).forEach(collect); };
     collect(root);
     const groups = new Map<string, { ids: string[]; colours: number[] }>();
     const colourOf = (b: Box): string => {
       // The branch is found by walking up. Under the central Node it is a main branch; under a floating Node, one of that Node's
       // own branches (so a floating tree is not one colour, like the lanes of a board made from it).
+      // A summary has the colour of the first Node it is about: the walk goes on from there.
       let p: Box = b;
-      // A parent that is not in the layout (a damaged file) ends the walk: it takes the first branch colour.
-      while (p.depth > 1 && p.parentId) {
-        const up = byId.get(p.parentId);
-        if (!up) break;
-        if (up.floating) break;
-        p = up;
+      for (;;) {
+        // A parent that is not in the layout (a damaged file) ends the walk: it takes the first branch colour.
+        while (p.depth > 1 && p.parentId) {
+          const up = byId.get(p.parentId);
+          if (!up) break;
+          if (up.floating) break;
+          p = up;
+        }
+        const about = p.sum?.ids.map((id) => byId.get(id)).find((x) => x !== undefined);
+        if (!about) break;
+        p = about;
       }
       // A main branch counts among the central Node's branches, a floating Node among the floating ones, so adding one
       // kind never recolours the other; a branch of a floating Node counts among that Node's branches.
@@ -402,7 +408,7 @@ export class MapRender {
         // With one branch shown, the main branches (or the floating Nodes) are all of them (not just the one in sight), so each keeps its colour.
         const all = key === '/main' ? s.mainBranches?.(root) ?? null : key === '/floating' ? s.floatingTops?.(root) ?? null : null;
         const siblings = all ? all.map((x) => ({ id: x.id })) : underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
-          : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
+          : this.boxes.filter((x) => x.depth === 1 && !x.sum && !!x.floating === !!p.floating);
         groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
       }
       return branchColour(group.colours[group.ids.indexOf(p.id)]);
@@ -515,7 +521,7 @@ export class MapRender {
     const first = f.ids.find((id) => seen.has(id))!;
     const b = this.s.boundaries;
     return {
-      frame: f, colour: colourOf(this.boxes.find((x) => x.id === first)!), faded: [...seen].every((id) => faded.has(id)),
+      frame: f, colour: colourOf(this.boxes.find((x) => x.id === first)!), faded: [...seen].every((id) => faded.has(id)) || (!!f.sum && faded.has(f.sum.id)),
       handles: b?.chosen() === f.key ? handlesOf(f, this.boxes) : null, typed: b?.naming?.key === f.key, mobile: this.s.mobile(),
     };
   }
@@ -766,10 +772,14 @@ export class MapRender {
     return size ? drawRange(this.s.viewport.visible(size)) : null;
   }
 
-  /** The Nodes being dragged and every Node under them (boxes come parent first, so one pass finds them all). */
+  /** The Nodes being dragged, every Node under them, and each summary all of whose Nodes are among them. */
   private fadedIds(): Set<string> {
     const out = new Set(this.s.dragged());
-    if (out.size) for (const b of this.boxes) if (b.parentId && out.has(b.parentId)) out.add(b.id);
+    if (out.size === 0) return out;
+    const shown = new Set(this.boxes.map((b) => b.id));
+    const goes = (b: Box): boolean => (b.sum ? out.has(b.sum.of) || b.sum.ids.every((id) => out.has(id) || !shown.has(id)) : !!b.parentId && out.has(b.parentId));
+    // Boxes come parent first and a summary after what it is about, so one pass finds them all.
+    for (const b of this.boxes) if (goes(b)) out.add(b.id);
     return out;
   }
 
@@ -1250,7 +1260,7 @@ export class MapRender {
     rect.setAttribute('width', `${b.w}`);
     rect.setAttribute('height', `${b.h}`);
     rect.setAttribute('rx', b.depth === 0 ? '10' : '6');
-    rect.setAttribute('fill', b.depth === 0 ? '#2b3a4e' : b.depth === 1 ? colour + '22' : 'transparent');
+    rect.setAttribute('fill', b.depth === 0 ? '#2b3a4e' : b.sum ? 'var(--forma-background-primary, #fff)' : b.depth === 1 ? colour + '22' : 'transparent');
     const sel = s.host.selectedIds.includes(b.id);
     rect.setAttribute('stroke', sel ? '#2f80ed' : b.depth === 1 ? colour : 'transparent');
     // Selected as a card of a box beside its branch: that card has the edge, this one a pale one.
@@ -1445,10 +1455,13 @@ function without(p: CullPlan, out: ReadonlySet<string>): CullPlan {
   return out.size === 0 ? p : { boxes: p.boxes.filter((id) => !out.has(id)), lines: p.lines.filter((id) => !out.has(id)) };
 }
 
-/** The boxes under box [id] in the layout (its branches, at any depth). */
+/** The boxes under box [id] in the layout (its branches, at any depth, with the summaries there). */
 function descendantsOf(boxes: Box[], id: string): Box[] {
   const kids = new Map<string, Box[]>();
-  for (const b of boxes) if (b.parentId) kids.set(b.parentId, [...(kids.get(b.parentId) ?? []), b]);
+  for (const b of boxes) {
+    const up = hangsFrom(b);
+    if (up) kids.set(up, [...(kids.get(up) ?? []), b]);
+  }
   const out: Box[] = [];
   const walk = (at: string): void => { for (const k of kids.get(at) ?? []) { out.push(k); walk(k.id); } };
   walk(id);

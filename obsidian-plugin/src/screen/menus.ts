@@ -41,14 +41,17 @@ export class ScreenMenus {
     if (!this.s.host.doc) return;
     const root = this.s.host.doc.sheets[0].rootTopic;
     const p = this.s.gestures.local(e);
-    const box = this.s.gestures.hit(p);
+    let box = this.s.gestures.hit(p);
     // An object's own menu first (a board's card or lane, a Sprint box or its card, a free picture). A captured pointer
     // reports the view as its target, so the objects look under the pointer.
     const own = this.s.objects.menuAt(box, e.clientX, e.clientY);
     let entries: MenuEntry[];
     // A boundary's name or edge, where no Node is.
     const bound = own || box ? null : this.s.boundaries.at(this.s.viewport.toWorld(p), false);
-    if (bound) {
+    // The bracket of a summary: the menu of its Node.
+    const sum = bound?.frame.sum?.id;
+    if (sum !== undefined) box = this.s.boxes.find((b) => b.id === sum) ?? null;
+    if (bound && sum === undefined) {
       this.s.boundaries.select(bound.frame.key);
       entries = boundaryMenu();
     } else if (own) {
@@ -61,7 +64,7 @@ export class ScreenMenus {
       this.s.render();
       const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
-      entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id);
+      entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView);
     } else {
       this.s.host.selected = null;
       this.s.boundaries.select(null);
@@ -87,7 +90,7 @@ export class ScreenMenus {
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
     const entries = this.s.objects.moreMenu(id, false)
-      ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id);
+      ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.s.daywheelBoxes.canView);
     this.show(entries, { x, y });
   }
 
@@ -98,7 +101,7 @@ export class ScreenMenus {
     if (!t) return;
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds);
+    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView);
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }
