@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）和 B3（Summary，搜索和大纲）做好了；下一步 B4（自由的框）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-24）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）、B3（Summary，搜索和大纲）和 B4（自由的框）做好了；下一步 B5（折起、颜色、Fit to contents、Boundary here）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -147,7 +147,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - **树里的框**：用文件里已经有的 XMind 写法，放在父 Node 上，`boundaries: [{ id, range: "(0,1)", title? }]`；框一个 Node 是它自己身上的 `range: "master"`。加一个 `formaIds: [...]`（框住的子 Node 的 id），以它为准，`range` 每次一起更新，XMind 仍然读得懂。
 - **Summary**：`summaries: [{ id, range, topicId, formaIds }]` 加 `children.summary`，同样的规则。
 - **自由的框**：中心 Node 下的一个浮动 topic，`title` 是名字，`position` 是左上角，`formaFrame: { width, height, color?, folded? }`。里面有什么不存，算出来。
-- 新模块 `src/spans.ts`（只计算）：读、修、前后对照、建、删、拖进拖出。`src/frame.ts`（只计算）：谁在框里、包住、变大。自由的框是一个 `SpaceObject`（`placement: 'floating'`），画在最底层。
+- 新模块 `src/spans.ts`（只计算）：读、修、前后对照、建、删、拖进拖出。`src/frame.ts`（只计算）：谁在框里、包住、变大。自由的框和树里的框一起画在最底层，不是 `SpaceObject`（原来打算是，第 16 节说为什么）。
 - `materialize`（粘贴）要把 `formaIds` 换成新 id；`keep.ts` 收起和放回时用 id，不用数字。
 
 ## 12. 分步计划（2026-12-23 全部 go，先框 Node）
@@ -192,7 +192,29 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - 代码：括号也是 `src/treeframes.ts` 里的一种框（`sum`），画在 `space/framedraw.ts`；它的 Node 由 `layout.ts` 的 `placeSummaries` 放，方块上有 `sum`，`parentId` 是空的，问“挂在谁下面”要用 `hangsFrom`。按阅读顺序列出子 Node 用 `inReading`（`spans.ts`）。
 - 存的东西没有新字段：还是 XMind 的 `summaries` 和 `children.summary`，加 B1 的 `formaIds`。
 
+## 16. B4 做成什么样
+
+- **建**：选中自由放的东西（note box、图片、文件、看板、整棵树、Gantt、Sprint 框、Daywheel 框、Add view 的框、有 `.md` 文件的 note box，或别的框），右键 → Boundary，手机在 ⋮ 里。只选一个也可以。同样几样东西已经有框时，只是选中那个框。树里的 Node 一起选了，它们另外有自己的框，同一个撤销步骤。
+- **选中**：点名字或边（手机 44 px，没有名字也一样）。它和 Node 一起算在选中的东西里，所以可以和别的一起多选、一起搬；全选会选到它，框选要整个框都在里面。右键：Rename、Cut、Copy、Duplicate、Remove boundary。
+- **搬**：抓着边或名字，里面的一起走，包括被 Hide Done 藏起来的和里面的小框。手机先点选它，再抓它的边或名字。
+- **谁在里面**：看得见的样子有一半以上在框里就算，算进最小的那个框。整棵树看它连同下面全部占的地方。
+- **自己变大**：里面的东西变大（打字、加卡片、加下级），框跟着变大，打字时马上看得到；存的时候和那次改动是同一个撤销步骤。只是打开或看，不会改文件，换了字体也不会。变大后盖到旁边的东西，那个东西就算在里面。
+- **复制**：框和里面的一起，贴出来位置关系不变；贴进一个 Node 下面时，只贴里面的东西。Ctrl+D 的那份排在原来的框下面。文字版（贴到别的 App）只有里面的字，没有框的名字。
+- **页面**：框不会被搬到标题上面或左边外面；快速记录的新 Node 排在框的下面，不会掉进框里。Turn into page、变回导图、Bring back into this map 时，框和里面的东西保持原来的相对位置。
+- 代码：规则 `src/frame.ts`、认框 `src/framekey.ts`（都只计算），地图上的 `space/freeframes.ts`；选中、名字、拉角还是 `space/boundaries.ts`，搬动在 `space/nodedrag.ts`。它不在方块清单（`boxes`）里，因为那份清单的每一项都会挡住点击、当放手的目标、算成避让的障碍；它放在 `drawing.frames.frames` 最前面，标着 `free`，所以永远在最底下，也用同一套增量重画和检查。`isViewBox` 认得它，所以不是任务、不是分支、没有状态。
+- 测试：`frame.test.ts`（规则，加 1,500 张随机的图），`framereaders.test.ts`（同一份文件有框和没有框，每个读浮动 Node 的函数答案要一样），`space/freeframes.test.ts`（真的手势和撤销），`smoke/free-frames.mjs`（真的鼠标和手指）。
+- 速度：约 2,000 个 Node 加 200 个 note，重画约 9 ms；再加 100 个自由的框约 10 ms，改一次从约 14 ms 到 15 ms。没有框时只多看一眼有没有框。
+
 ## Deviations（小的不清楚，我选了保守的）
+
+- B4：框里有 Sprint 框、Daywheel 框或 Add view 的框时，搬框会带着它们，复制不会（它们本来就不能复制）。
+- B4：框不能单独看（Show this only），也不在 Level 那一行和路径的列表里：它不是一层。只看一支时不画自由的框。小地图里也不画。
+- B4：框和别的东西一起选中时，上面的按钮和右键菜单是给别的东西的；Delete 删掉选中的东西和框，框里没选中的留着。
+- B4：树里的 Node 贴着框放手，看它放下的位置算不算在框里，不看指针。
+- B4：没有名字的框在大纲里写 “Boundary”，搜索找不到它（没有字可以找）。
+- B4：方向键从选中的框走到里面最左上的东西；Enter、Tab、/ 在框上不做事。
+- B4：旧版 Forma 会把框画成一个普通的浮动 Node。如果在旧版里往它下面放了 Node，新版也把它当普通 Node 画，不会把那些 Node 藏起来。
+- B4：大纲里框是一行，里面的东西还不缩进在它下面（B5）。
 
 - B3：中心 Node 的左右两边都有它括的 Node 时，两边各有一个括号，字只写在右边。
 - B3：在 summary 上按 Enter 是加下级，不是加旁边的（它旁边没有位置）；Ctrl+D 复制出来的是一个普通 Node，排在括的最后一个后面。

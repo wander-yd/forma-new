@@ -613,7 +613,7 @@ const map = {
     freeFrames(root()).map((t) => {
       const free = sc.freeFrames as FreeFrames, at = savedArea(t), g = document.querySelector<SVGGElement>(`g[data-frame="${t.id}"]`)!, b = g.querySelector('rect')!.getBoundingClientRect();
       return {
-        id: t.id, name: t.title ?? '', w: at.w, h: at.h, inside: free.withContents([t.id]).filter((x) => x !== t.id).map((x) => (titleOf(x) || x).replace(/^note:/, '')).sort(),
+        id: t.id, name: t.title ?? '', w: at.w, h: at.h, inside: (free.carried([t.id]) ?? []).filter((x) => x !== t.id).map((x) => (titleOf(x) || x).replace(/^note:/, '')).sort(),
         left: b.left, top: b.top, right: b.right, bottom: b.bottom, drawnName: g.querySelector('text')?.textContent ?? '',
         handles: [...g.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const r = c.getBoundingClientRect(); return { end: c.dataset.end!, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
       };

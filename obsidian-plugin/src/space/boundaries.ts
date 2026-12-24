@@ -207,19 +207,21 @@ export class Boundaries {
 
   /**
    * A boundary round what is selected, and its name to type: one round each stretch of neighbours among the Nodes of a tree,
-   * and one free frame round everything that stands on the space by itself.
+   * and one free frame round everything that stands on the space by itself. [ids]: round these instead.
    */
-  make(): void {
-    const host = this.view.host, tops = this.view.free?.framable(host.selectedIds) ?? [];
+  make(ids?: string[]): void {
+    const host = this.view.host;
+    if (ids) host.selectedIds = ids;
+    const tops = this.view.free?.framable(host.selectedIds) ?? [];
     if (tops.length > 0) { this.makeFree(tops); return; }
     const on = this.about();
     if (!on) return;
-    const { root, ids, drawn } = on;
+    const { root, drawn } = on;
     let keys: string[] = [];
     host.multiMode = false;
     host.change(() => {
       const had = boundariesOf(root).length;
-      keys = addBoundaries(root, ids, () => randomId(26), (id) => !drawn.has(id));
+      keys = addBoundaries(root, on.ids, () => randomId(26), (id) => !drawn.has(id));
       return boundariesOf(root).length > had ? '' : null;
     });
     this.select(keys[0]);

@@ -18,7 +18,7 @@ export class ScreenCommands {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
     if (this.s.objects.run(c)) return;
     switch (c.do) {
-      case 'boundary': if (c.act === 'make') this.s.boundaries.make(); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
+      case 'boundary': if (c.act === 'make') this.s.boundaries.make(c.ids); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
       case 'summary': this.s.boundaries.makeSummary(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;

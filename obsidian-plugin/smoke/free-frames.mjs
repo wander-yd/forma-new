@@ -53,6 +53,11 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     same((await frame()).inside, ['Hotel', 'Train'], 'dragged out');
     await drag(await grip(), { x: (other.left + other.right) / 2, y: other.top }, async () => ok(await m(() => map.litFrames()) === 1, 'the frame lights up'));
     same([(await frame()).inside, await m(() => map.litFrames())], [['Hotel', 'Other', 'Train'], 0], 'dragged in');
+    // The search finds its name and goes there; Alt+← comes back.
+    await m(() => map.select([])); await page.keyboard.press('Control+f'); await settle(); await page.keyboard.type('trip'); await settle(); await page.keyboard.press('Enter'); await settle();
+    f = await frame();
+    same([f.handles.length, await m(() => !!document.querySelector('.forma-picker-input'))], [4, false], 'found by its name: selected');
+    ok(close((f.left + f.right) / 2, 600, 40) && close((f.top + f.bottom) / 2, 400, 60), `in the middle of the view: ${JSON.stringify(f)}`);
     if (process.env.SHOTS) { await m(() => map.selectIds([map.freeFrames()[0].id])); await page.screenshot({ path: `${process.env.SHOTS}/free-desktop.png` }); }
     await page.close();
   });
