@@ -69,9 +69,10 @@ function make(mobile = false) {
     everything: (root) => { const all = lay(root); return { boxes: all, reach: framesIn(frameSpecs(root, () => 0, null, null), all, true).reach }; },
   });
   let cursor = '';
+  const notices: string[] = [];
   const bounds = new Boundaries({
     host, free, viewport, container: {} as HTMLElement, world: () => world, boxes: () => boxes, laid: () => laid, colourOf: () => null, lookedAt: () => focus,
-    render: () => draw(), updateChrome: () => {}, cursor: (c) => { cursor = c; }, revealSoon: () => {}, notice: () => {},
+    render: () => draw(), updateChrome: () => {}, cursor: (c) => { cursor = c; }, revealSoon: () => {}, notice: (text) => { notices.push(text); },
   });
   const named: string[] = [];
   bounds.rename = () => { if (bounds.selected) named.push(bounds.selected.key); }; // (the text box needs a page)
@@ -100,7 +101,7 @@ function make(mobile = false) {
   const root = (): RawTopic => host.doc!.sheets[0].rootTopic;
   const text = (): string => JSON.stringify(root());
   return {
-    host, bounds, free, viewport, fresh, named, root, text,
+    host, bounds, free, viewport, notices, fresh, named, root, text,
     cursor: () => cursor, draws: () => drawn,
     hide: (...ids: string[]) => { hidden = ids; draw(); },
     /** One branch looked at alone: [ids] are out of sight. */
@@ -243,6 +244,17 @@ for (const mobile of [false, true]) {
   assert.deepEqual([v.inside(f), w.inside(f)], ['', '']);
   v.host.undo();
   assert.deepEqual([v.inside(f), w.inside(f)], ['n1', 'n1']);
+}
+
+// Asked again for a tree that is looked at alone: the frame round it is there, out of sight; no second one.
+{
+  const v = make(), f = v.make('t');
+  v.look('n1', 'n2', 'far', f);
+  const before = v.text(), said = v.notices.length;
+  v.host.selectedIds = ['t'];
+  v.bounds.make();
+  assert.deepEqual([v.text() === before, v.notices.length], [true, said + 1]);
+  assert.deepEqual(v.host.selectedIds, ['t']);
 }
 
 // Round a note that is in a frame and something outside it: the frame it is in goes along, so all that was selected is in the new one. Asked again, it is that one.

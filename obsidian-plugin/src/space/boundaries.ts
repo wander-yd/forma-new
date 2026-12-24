@@ -243,6 +243,7 @@ export class Boundaries {
     const bound = nodes.length > 0 && canBound(root, nodes);
     const all = free.gathered(tops);
     let key = free.roundOf(tops) ?? free.roundOf(all);
+    if (key !== null && !free.is(key) && !bound) { this.view.notice('It has a Boundary already. Show all branches to see it.'); return; }
     host.multiMode = false;
     host.change(() => {
       const had = boundariesOf(root).length, made = key === null;

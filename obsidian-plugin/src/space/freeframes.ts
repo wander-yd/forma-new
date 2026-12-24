@@ -359,9 +359,9 @@ export class FreeFrames {
     return ids.filter((id) => tops.has(id) && seen.has(id));
   }
 
-  /** The frame that has exactly [ids] right in it, or null. */
+  /** The frame that has exactly [ids] right in it, in sight or not, or null. */
   roundOf(ids: readonly string[]): string | null {
-    const now = this.now, want = new Set(ids);
+    const now = this.root && this.whole(this.root), want = new Set(ids);
     if (!now) return null;
     return [...now.at.keys()].find((id) => {
       const mine = [...now.things.values()].filter((t) => t.home === id);
