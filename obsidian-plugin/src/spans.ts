@@ -256,8 +256,8 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
       if (!overChildren(e)) return e;
       const old = was.get(`${t.id} ${keyOf(kind, e, i)}`) ?? (typeof e.id === 'string' ? was.get(keyOf(kind, e, i)) : undefined);
       const own = idsOf(e);
-      // (Numbers alone that are not the ones from before were put there: a change taken back in a file that had no ids yet.)
-      const said = own === null ? !!old && e.range !== old.range : !old || (JSON.stringify(own) !== JSON.stringify(old.raw) && !sameSet(own, old.ids));
+      // (Numbers alone, where there were ids or other numbers before, were put there: a change taken back in a file that had no ids yet.)
+      const said = own === null ? !!old && (e.range !== old.range || Array.isArray(old.raw)) : !old || (JSON.stringify(own) !== JSON.stringify(old.raw) && !sameSet(own, old.ids));
       let ids: string[], stretch: Stretch | null;
       if (old && !said) {
         ids = old.ids;
@@ -461,6 +461,25 @@ export const framesWithout = (t: RawTopic, there: ReadonlySet<string>): { entry:
 
 /** Takes [entry] off [t]. */
 export function dropSpan(t: RawTopic, entry: Json): void { each(t, (e) => (e === entry ? null : e)); }
+
+/** The spans over children of [t] with the Nodes of its summaries, taken off it while its children are others for a moment (giveSpans puts them back). */
+export interface TakenSpans { boundaries?: unknown[]; summaries?: unknown[]; topics: RawTopic[] }
+export function takeSpans(t: RawTopic): TakenSpans {
+  const topics = summariesOf(t), out = { ...spansToKeep(t, true), topics };
+  dropSpans(t);
+  for (const s of topics) takeSummary(t, s);
+  return out;
+}
+
+/** Puts back what takeSpans took, beside what [t] has by now; [renamed]: Nodes that have another id since. */
+export function giveSpans(t: RawTopic, taken: TakenSpans, renamed: ReadonlyMap<string, string>): void {
+  const held = { id: '', boundaries: taken.boundaries, summaries: taken.summaries } as RawTopic;
+  renameInSpans(held, renamed);
+  each(held, (e) => (typeof e.topicId === 'string' && renamed.has(e.topicId) ? { ...e, topicId: renamed.get(e.topicId) } : e));
+  for (const kind of KINDS) putSpansBack(t, kind, held[kind]);
+  if (taken.topics.length > 0) t.children = { ...t.children, summary: [...summariesOf(t), ...taken.topics] };
+  keepSpans(t); // (the numbers, from the ids)
+}
 
 /** The children of [t] fold away: the spans over them go with them; a frame round [t] itself stays, unless [own]. */
 export function dropSpans(t: RawTopic, own = false): void {

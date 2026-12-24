@@ -152,7 +152,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   });
   for (const t of topics) {
     for (const d of walk(t)) {
-      copySpans(d, ids, newId);
+      if (!keep) copySpans(d, ids, newId);
       // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
       if (!keep) remapKept(d, ids, newId);
       // A copy of a map made from a note belongs to the copied note, or to none.

@@ -5,6 +5,7 @@
 // Nothing here reads or writes a file (store/mapdocs.ts does). A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
+import { giveSpans, takeSpans } from '../spans';
 import { attached } from '../xmind';
 import { newId } from '../edit';
 import { NOTE_FLAG, noteOf, noteText, setNoteText } from '../note/model';
@@ -234,6 +235,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     const extra = attached(t);
     const parts = partsOf(body, splits(t));
     const own = t[SRC_KEY];
+    const framed = extra.length ? takeSpans(t) : null; // the frames round those
     t.children = { ...(t.children ?? {}), attached: parts };
     // While the kept data goes back, the Node is the root that is no line of the text (note/source.ts isMadeRoot).
     t[SRC_KEY] = { n: -1, up: -1, k: 0, line: '', title: t.title ?? '', indent: '', head: '' } satisfies LineSrc;
@@ -246,8 +248,10 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     const now = attached(t); // the text's Nodes, and the words of a summary whose lines are gone (spans.ts)
     if (extra.length) {
       const used = idsUnder(t);
-      for (const x of extra) if (used.has(x.id)) x.id = newId();
+      const renamed = new Map<string, string>();
+      for (const x of [...extra, ...framed!.topics]) if (used.has(x.id)) { const id = newId(); renamed.set(x.id, id); x.id = id; }
       t.children.attached = [...now, ...extra];
+      giveSpans(t, framed!, renamed);
       t[OPEN_KEY] = openFor(rev, head, tail, eol);
       return;
     }

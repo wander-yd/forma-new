@@ -378,6 +378,21 @@ for (const gone of ['a', 'd', 'e']) {
   assert.deepEqual(round(doc.sheets[0].rootTopic), START, `${gone} is back where it was`);
 }
 
+// The same when the numbers happen to be the ones from before: a summary's words stood up in the place of the Node.
+{
+  const p = node('p', node('a'), node('b'), node('c'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  p.summaries = [{ id: 'g', range: '(0,0)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'S' }];
+  const doc = docWith({ id: 'sheet', rootTopic: node('root', p) });
+  const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 });
+  const before = clone(doc.sheets[0].rootTopic);
+  store.edit((d) => { deleteTopics(d.sheets[0].rootTopic, ['a']); return true; });
+  const changes = diffNodes(before, clone(doc.sheets[0].rootTopic));
+  assert.ok(store.edit((d) => applySteps(d.sheets[0].rootTopic, undoSteps(changes))));
+  assert.deepEqual(round(doc.sheets[0].rootTopic), ['p F: a b', 'p S: a']);
+}
+
 // Turn into page and back: the frames of the central Node are the central Node's.
 {
   const sheet = sheetOf();
@@ -534,6 +549,25 @@ for (const more of [false, true]) {
   }
 }
 
+// Nodes with a frame and a summary put under it while its .md is not there: they are still in them when the file is back.
+{
+  const p: RawTopic = { ...node('p', node('a'), node('b')), formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  p.boundaries = [{ id: 'o', range: '(0,0)', title: 'O' }];
+  p.summaries = [{ id: 'k', range: '(1,1)', topicId: 't' }];
+  p.children!.summary = [{ id: 't', title: 'T' }];
+  const q = node('q', node('x'), node('y'));
+  q.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  q.summaries = [{ id: 'g', range: '(1,1)', topicId: 's' }];
+  q.children!.summary = [{ id: 's', title: 'S' }];
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p, q) };
+  const [doc] = foldSheets([sheet]);
+  const s = open(sheet);
+  s.host.change(() => moveTopics(s.root(), ['x', 'y'], 'p', 0));
+  assert.deepEqual(s.at(), ['p F: x y', 'p S: y']);
+  expandDoc(s.sheet(), findTopic(s.root(), 'p')!, doc.text, 2);
+  assert.deepEqual(s.at().sort(), ['p F: x y', 'p O: a', 'p S: y', 'p T: b']);
+}
+
 // Only those words are written into the .md: the lines somebody else wrote stay as they wrote them.
 {
   const p: RawTopic = { ...node('p', node('a'), node('b')), formaDoc: { file: 'T.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
@@ -655,6 +689,15 @@ for (const more of [false, true]) {
     const add = (r: RawTopic): unknown => addSibling(r, 'c');
     assert.deepEqual(both((r) => deleteTopics(r, ['b', 'c', 'd']), add, later).at, ['p F: +', 'p S: +']);
     assert.deepEqual(both(add, (r) => deleteTopics(r, ['b', 'c', 'd']), later).at, ['p F: +', 'p S: +']);
+  }
+  // A branch cut and pasted keeps its frame, the same one: renamed on the other side, there is still one.
+  for (const later of ['mine', 'theirs'] as const) {
+    const s = open(clone(base.sheets[0]));
+    let clip: ReturnType<typeof cut> = null!;
+    s.host.change(() => { clip = cut(s.sheet(), ['p']); return 'root'; });
+    s.host.change(() => paste(s.sheet(), ['q'], clip)[0]);
+    const r = mergeMaps(clone(base), { entries: {}, sheets: [clone(s.sheet())] }, side((x) => { frame(x).title = 'New'; }), later);
+    assert.deepEqual(round(r.doc.sheets[0].rootTopic), ['p New: b c d', 'p S: c d']);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');
