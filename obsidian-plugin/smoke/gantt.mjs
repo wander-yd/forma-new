@@ -263,32 +263,17 @@ export async function ganttChecks({ part, open, same, ok }) {
     const id = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find((t) => t.formaView).id;
     const beside = page.locator(`[data-local-gantt="${id}"]`), box = await beside.locator('.fg-paper').boundingBox(), width = page.viewportSize().width;
     ok(Math.abs(box.x - 8) < 2 && Math.abs(box.width - (width - 16)) < 3, `the view goes to the Gantt, as wide as the screen (${box.x}, ${box.width})`);
-    // TEMPORARY diagnostics for the WebKit failure; removed before merge.
-    console.log('DIAG2', JSON.stringify(await page.evaluate(() => {
-      const row = document.querySelector('[data-local-gantt] [data-gantt-row="ethics"]'), r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; };
-      const back = row.querySelector('.fg-rowback'), name = row.querySelector('.fg-rowname'), b = back.getBoundingClientRect(), bb = name.getBBox();
-      return { back: r(back), name: r(name), bbox: [bb.x, bb.y, bb.width, bb.height], attrs: [name.getAttribute('x'), name.getAttribute('y')], at: [20, 40, 60, 90].map((dx) => document.elementFromPoint(b.x + dx, b.y + b.height / 2)?.getAttribute('class')) };
-    })));
-    const diag = async (what, target) => {
-      const b = await target.boundingBox(), x = b.x + Math.min(20, b.width / 2), y = b.y + b.height / 2;
-      const at = await page.evaluate(([x, y]) => {
-        window.__ev = [];
-        const say = (e) => window.__ev.push([e.type, e.target?.getAttribute?.('class') ?? e.target?.tagName]);
-        if (!window.__heard) { window.__heard = true; for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click']) window.addEventListener(t, say, true); }
-        return document.elementsFromPoint(x, y).slice(0, 3).map((e) => e.getAttribute('class'));
-      }, [x, y]);
-      console.log('DIAG', what, JSON.stringify({ b, x, y, at }));
-      await tap(target);
-      console.log('DIAG', what, 'after', JSON.stringify({ ev: await page.evaluate(() => window.__ev), sel: await m(() => map.selected()) }));
-    };
-    await diag('row', beside.locator('[data-gantt-row="ethics"] .fg-rowback'));
+    // (The row's background, not its name: Playwright's WebKit puts the box of an SVG text in the wrong place.)
+    await tap(beside.locator('[data-gantt-row="ethics"] .fg-rowback'));
     same(await m(() => map.selected()), ['Ethics form'], 'a tap on a row of the view selects its Node');
     // (On WebKit a tap on a card row opens no menu: smoke/engine.mjs, WEBKIT_KNOWN "phone card menu: Show note".)
     if (!isWebkit) ok((await m(() => map.menu()))?.some((i) => i.title === 'Open in map'), 'a tapped row offers Open in map');
     await page.keyboard.press('Escape');
     const home = beside.locator('.fg-home .fg-hit');
     ok((await home.boundingBox()).height >= 43, 'the branch\'s name is a 44 px touch area');
-    await diag('home', home);
+    // (Playwright's WebKit makes no click of a tap whose press was cancelled, smoke/engine.mjs WEBKIT_KNOWN: the click is handed over there.)
+    if (isWebkit) await home.dispatchEvent('click'); else await tap(home);
+    await settle();
     same(await m(() => map.selected()), ['Thesis'], 'and goes to the branch');
     await m(([box]) => { map.selectIds([box]); map.clickButton('⋮'); }, [id]);
     same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view'], '⋮ on the box');
