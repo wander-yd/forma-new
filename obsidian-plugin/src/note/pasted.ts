@@ -315,6 +315,31 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
 /** OneNote's To Do tag: a small picture at the start of a line, told by its alt words (the plain text has nothing). */
 const isToDo = (el: HEl): boolean => el.tag === 'img' && el.attrs.alt === 'To Do';
 
+/**
+ * The picture of a ticked To Do (a filled circle with a tick, from the owner's copy): the two states have the same alt
+ * words. The empty circle, or a picture not known here, is not ticked, so nothing is marked done by mistake.
+ */
+const TICKED_PICTURE =
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMA' +
+  'AA7DAcdvqGQAAALjSURBVDhPdZNfTJtVGMZ/7/n61QyrfNACauiKgZFFZzSgEDO6sQtjmFsGJrCN6ZZlxnjhhYnhwpsZvTO70Exv' +
+  'XMiURTMXjNmImkWTwYAbbDZ1y0Ql1VHG+F9a6ErL157jxeysJPtdnYvnOcn7vM8rbCA6Mtdy7fvpjsnI4rZMMlsHYm9y7FuhZyvG' +
+  'nmirPl+/o/JysV4Kj0RCl188Hjnxc//kq4BdLCpgQDd2hfpefK/pbceRZQofJBKm7OzhwQs3I4vhjaaNGA2PNwdGDp5pbXccFbcA' +
+  'GjIvnRz/4XbHRjGAMeDxKESEhdurGFeTXXVDd2bvVPSP9Q5IdGSu5VTX0DDIvXGKUUphWxYTsVleOLKNQLWPix9ep7SshNe+CofV' +
+  'LwOx7mKz8si9ZESEB2wPN2LT1DZVcvTzFsQL2bSL8gi/DsQOqKmry0/eVYPOa1JLWcSAUoJlKf6amqeizsfx0X1c+vQ3Pnt3lMqq' +
+  'h8m5eSavxJ9Wa8lsCCCfM2wq9VK1pZSFmVWMNizeSqFKhBOXD/D74Awn3/iRR3ylKK9gNGRW1oPKIKIswU25eEtsei61EX6znsjM' +
+  '3yyZVXq+2U3Wdfng5W8JyEP4/T5yOY0IGESsPVuPtKcWsjW212I6usxyOs3Rj8PMTayw81A9z3fW8c72r9FLmmC1n+x6vhAX5cEH' +
+  '//BsbvRfnx1P7lSWUBbw0f9JhFQiQ8+XbQC8v32A5J9rbKmtIpXOgvkv8mBD2RWJjs6HT3UODQN4vRaZNZeJ+Tn2vPIMCsXgF+Ns' +
+  'fsxPHo3WGina9uv9rTsE4NxbP/VePXfzGIDHtsivaxZmV1AI/kd9oASdN/9rSuP+0Omuj5qP/VtlXX728ND5QpVF7jbwfoSaAsPd' +
+  'fa0djqPiCsBxVPzgmV37GjpregH3fmaDyTV2hk539+1qdxwVp/gaC0RH58PXvpvaG4ssNaeT6zUAJY4dCz0XGHtqd/BCbUvlSLH+' +
+  'H9YVIKiOkAfiAAAAAElFTkSuQmCC';
+const isTicked = (el: HEl): boolean => (el.attrs.src ?? '').replace(/\s/g, '').endsWith(`base64,${TICKED_PICTURE}`);
+
+/** A OneNote list with no item of its own that holds tagged lines: what it holds is not a level deeper. */
+function isTagWrapper(el: HEl): boolean {
+  const kids = el.kids.filter((k): k is HEl => typeof k !== 'string');
+  return !kids.some((k) => k.tag === 'li') && kids.some((k) => k.tag === 'p' && k.kids.some((i) => typeof i !== 'string' && isToDo(i)));
+}
+
 /** A line being gathered: a paragraph (at a depth), a heading, or a list item. [box]: it has OneNote's To Do tag. */
 type Open = { runs: Run[]; box?: boolean } & (
   | { kind: 'p'; depth: number }
@@ -391,6 +416,8 @@ class Reader {
   private open: Open | null = null;
   /** The HTML lists around the walk: their numbering, and whether their first item is still to come. */
   private lists: { style: Style; first: boolean; start?: number }[] = [];
+  /** Inside a tag wrapper (isTagWrapper): one inside it is a level again. */
+  private inTagWrapper = false;
   /** The last thing was a line break (two in a row make a blank line). */
   private afterBreak = false;
 
@@ -402,7 +429,7 @@ class Reader {
     if (typeof n === 'string') { this.text(n, ctx); return; }
     const tag = n.tag;
     const css = cssOf(n);
-    if (ctx.onenote && isToDo(n)) { this.toDo(); return; }
+    if (ctx.onenote && isToDo(n)) { this.toDo(isTicked(n)); return; }
     if (SKIP.has(tag) || hidden(n, css) || /mso-list:\s*ignore/i.test(n.attrs.style ?? '')) return;
     const c = inside(ctx, n, css);
     if (tag === 'br') { this.lineBreak(); return; }
@@ -414,6 +441,13 @@ class Reader {
       this.flush();
       // OneNote puts a heading and its list in a <ul> with no item of its own: not a level (it broke the numbering).
       if (c.onenote && isHeadingWrapper(n)) { this.kids(n, c); this.flush(); return; }
+      if (c.onenote && !this.inTagWrapper && isTagWrapper(n)) {
+        this.inTagWrapper = true;
+        this.kids(n, c);
+        this.flush();
+        this.inTagWrapper = false;
+        return;
+      }
       this.lists.push({ style: tag === 'ol' ? olStyle(n.attrs.type, css) : 'bullet', first: true, start: posInt(n.attrs.start) });
       this.kids(n, c);
       this.flush();
@@ -481,9 +515,9 @@ class Reader {
   }
 
   /** The line being gathered (or begun here) is a task. */
-  private toDo(): void {
+  private toDo(ticked: boolean): void {
     this.open ??= { kind: 'p', depth: this.lists.length, runs: [] };
-    this.open.box = false;
+    this.open.box = ticked;
   }
 
   private lineBreak(): void {

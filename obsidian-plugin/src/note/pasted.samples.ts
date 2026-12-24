@@ -328,3 +328,25 @@ export const ONENOTE_TODOS = `
 </ol>
 </div>
 </div>`;
+
+/** OneNote's icon for a ticked To Do tag (a filled circle with a tick), from the owner's real copy of 2026-12-24. */
+export const ONENOTE_TICKED_ICON = `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAALjSURBVDhPdZNfTJtVGMZ/7/n61QyrfNACauiKgZFFZzSgEDO6sQtjmFsGJrCN6ZZlxnjhhYnhwpsZvTO70ExvXMiURTMXjNmImkWTwYAbbDZ1y0Ql1VHG+F9a6ErL157jxeysJPtdnYvnOcn7vM8rbCA6Mtdy7fvpjsnI4rZMMlsHYm9y7FuhZyvGnmirPl+/o/JysV4Kj0RCl188Hjnxc//kq4BdLCpgQDd2hfpefK/pbceRZQofJBKm7OzhwQs3I4vhjaaNGA2PNwdGDp5pbXccFbcAGjIvnRz/4XbHRjGAMeDxKESEhdurGFeTXXVDd2bvVPSP9Q5IdGSu5VTX0DDIvXGKUUphWxYTsVleOLKNQLWPix9ep7SshNe+CofVLwOx7mKz8si9ZESEB2wPN2LT1DZVcvTzFsQL2bSL8gi/DsQOqKmry0/eVYPOa1JLWcSAUoJlKf6amqeizsfx0X1c+vQ3Pnt3lMqqh8m5eSavxJ9Wa8lsCCCfM2wq9VK1pZSFmVWMNizeSqFKhBOXD/D74Awn3/iRR3ylKK9gNGRW1oPKIKIswU25eEtsei61EX6znsjM3yyZVXq+2U3Wdfng5W8JyEP4/T5yOY0IGESsPVuPtKcWsjW212I6usxyOs3Rj8PMTayw81A9z3fW8c72r9FLmmC1n+x6vhAX5cEH//BsbvRfnx1P7lSWUBbw0f9JhFQiQ8+XbQC8v32A5J9rbKmtIpXOgvkv8mBD2RWJjs6HT3UODQN4vRaZNZeJ+Tn2vPIMCsXgF+NsfsxPHo3WGina9uv9rTsE4NxbP/VePXfzGIDHtsivaxZmV1AI/kd9oASdN/9rSuP+0Omuj5qP/VtlXX728ND5QpVF7jbwfoSaAsPdfa0djqPiCsBxVPzgmV37GjpregH3fmaDyTV2hk539+1qdxwVp/gaC0RH58PXvpvaG4ssNaeT6zUAJY4dCz0XGHtqd/BCbUvlSLH+H9YVIKiOkAfiAAAAAElFTkSuQmCC" width="16" height="16" alt="To Do">`;
+
+/**
+ * OneNote desktop, two To Do lines that are not in a list, the second ticked (shape of the owner's real copy of
+ * 2026-12-24, words made up): tagged <p>s straight inside a <ul> with no item, which is no level. Only the icon's
+ * picture tells the two states apart.
+ */
+const TAGGED_P = (icon: string, words: string): string => `<p style="color:#000000;margin:0in;text-indent:-.1666in;font-family:&quot;MS Gothic&quot;;
+ font-size:11.0pt" lang="en-US">${icon}&nbsp;${words}</p>`;
+export const ONENOTE_TICKED = `
+<div style="direction:ltr;border-width:100%">
+<div style="direction:ltr;margin-top:0in;margin-left:0in;width:1.1937in">
+<div style="direction:ltr;margin-top:0in;margin-left:0in;width:1.1937in">
+<ul style="direction:ltr;unicode-bidi:embed;margin-top:0in;margin-bottom:0in">
+ ${TAGGED_P(ONENOTE_TODO_ICON, 'alpha')}
+ ${TAGGED_P(ONENOTE_TICKED_ICON, 'beta')}
+</ul>
+</div>
+</div>
+</div>`;

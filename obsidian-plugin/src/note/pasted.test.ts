@@ -5,7 +5,7 @@
 // back out of the Markdown writer and reads the same (every sample is round-tripped).
 
 import assert from 'node:assert/strict';
-import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE, ONENOTE_TODOS, ONENOTE_TODO_ICON } from './pasted.samples';
+import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE, ONENOTE_TODOS, ONENOTE_TODO_ICON, ONENOTE_TICKED, ONENOTE_TICKED_ICON } from './pasted.samples';
 import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
@@ -314,4 +314,17 @@ console.log('ok - pasted HTML');
   assert.equal(md(onenote(`<ul><li>${ONENOTE_TODO_ICON.replace('alt="To Do"', 'alt="Important"')}&nbsp;star</li></ul>`)), '- star');
   // A table without header cells stays a table when a cell is tagged.
   assert.equal(md(onenote(`<table><tr><td>A</td><td>B</td></tr><tr><td>${ONENOTE_TODO_ICON}&nbsp;cell</td><td>x</td></tr></table>`)), '| A | B |\n| --- | --- |\n| \u2610 cell | x |');
+}
+
+// 17. A ticked To Do stays ticked: only the picture says so. Lines outside a list stay at one level.
+{
+  const onenote = (body: string): string => `<div style="direction:ltr;border-width:100%">${body}</div>`;
+  assert.equal(md(ONENOTE_TICKED), '- [ ] alpha\n- [x] beta');
+  assert.equal(pastedMarkdown(ONENOTE_TICKED, 'alpha\r\nbeta\r\n'), '- [ ] alpha\n- [x] beta');
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TICKED_ICON}&nbsp;done</li></ul>`)), '- [x] done');
+  assert.equal(md(onenote(`<table><tr><th>A</th></tr><tr><td><p>${ONENOTE_TICKED_ICON}&nbsp;cell</p></td></tr></table>`)), '| A |\n| --- |\n| \u2611 cell |');
+  // A list inside that wrapper is a level of its own.
+  assert.equal(md(onenote(`<ul><p>${ONENOTE_TODO_ICON}&nbsp;a</p><ul><p>${ONENOTE_TICKED_ICON}&nbsp;b</p></ul></ul>`)), '- [ ] a\n\t- [x] b');
+  // A To Do picture that is neither of the two known ones is read as not ticked: never done by mistake.
+  assert.equal(md(onenote('<p><img src="data:image/png;base64,AAAA" width="16" height="16" alt="To Do">&nbsp;x</p>')), '- [ ] x');
 }
