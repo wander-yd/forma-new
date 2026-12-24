@@ -10,7 +10,6 @@ import { isWebkit } from './engine.mjs';
 export async function daywheelBoxChecks({ part, open, same, ok }) {
   const near = (a, b, by = 1.5) => Math.abs(a - b) < by;
   const settle = (page) => page.waitForTimeout(450);
-  process.env.SMOKE_FULL_ERRORS = '1'; // TEMPORARY: what WebKit says in CI
   const scenario = (name, run, mobile = false) => part(`${mobile ? 'phone' : 'desktop'} daywheel box ${name}`, async () => {
     const ctx = await open(mobile);
     const { page, m } = ctx;
@@ -820,10 +819,8 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const tab = '.smoke-levels-tab', card = (id) => page.locator(`${tab} .ft-card[data-tcard=${id}]`);
     same([await path(page), await page.locator(`${tab} .fpl-tasks .fs-title`).allTextContents()], ['2027 › Q3 Jul – Sep › August › W2 › Mon 9', ['Interviews', 'Ethics form', 'Renew passport']], 'the tab opens on today, its tasks over the hours');
-    // TEMPORARY: how long WebKit's first tap takes in CI.
-    const t0 = Date.now();
-    await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap({ timeout: 20000 });
-    console.log('PROBE first tap took', Date.now() - t0, 'ms');
+    // (A longer wait for this one: WebKit's first tap on this page took 2.9 s on a busy CI machine; the step was there and still.)
+    await page.locator(`${tab} .fpl-step`, { hasText: 'Q3' }).tap({ timeout: 10000 });
     await settle(page);
     same(await listed(page, tab), ['Any time in Q3: Thesis chapter 2', 'July5 weeks: ', 'August4 weeks: Literature review, Interviews, Renew passport, Ethics form', 'September5 weeks: '], 'a quarter is one list, the month of today open');
     same([await page.locator(`${tab} .fpl-looks button`).allTextContents(), await page.locator(`${tab} .fpl-add`).count()], [['List', 'Wheel'], 0], 'a list or a wheel; nothing is added by carrying');
