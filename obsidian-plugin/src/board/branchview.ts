@@ -12,6 +12,8 @@ import { type RawSheet, type RawTopic, detachedOf, findTopic } from '../xmind';
 import { newId } from '../edit';
 import { isNoteAt } from '../note/model';
 import { plainTitle } from '../note/words';
+import { docName, docOf, openOf } from '../dockey';
+import { keptOf } from '../note/keep';
 import { VIEW_KEY, isBranchView, isViewFrame } from '../viewkey';
 import { BOARD_WIDTH, type Display, readDisplay, writeDisplay } from './display';
 import { canBeBoard, isReference } from './model';
@@ -37,6 +39,8 @@ export function viewSource(t: RawTopic): string | null {
 export type ViewProblem =
   /** The branch is not in this file (deleted, or moved to another file). */
   | 'gone'
+  /** The branch is in an .md that is not here, or not read yet. */
+  | 'away'
   /** The branch is there but holds no tasks now: it is a note box, a picture, or Reference material. */
   | 'empty'
   /** The field names another file: a later Forma may write that. */
@@ -50,14 +54,31 @@ export function viewProblem(root: RawTopic, t: RawTopic): ViewProblem | null {
   if (v.file !== undefined && v.file !== null) return 'elsewhere';
   if (v.as !== 'kanban') return 'newer';
   const source = findTopic(root, viewSource(t) ?? '');
+  if (awayIn(root, t)) return 'away';
   if (!source) return 'gone';
   return isNoteAt(root, source.id) || !canBeBoard(root, source) ? 'empty' : null;
+}
+
+/** The .md that has the branch of view box [t] while its words are not here; null when they are, or it is in none. */
+function awayIn(root: RawTopic, t: RawTopic): string | null {
+  const id = viewSource(t);
+  const visit = (x: RawTopic): string | null => {
+    const file = docOf(x) && !openOf(x) ? docOf(x)!.file : null;
+    if (file !== null && (x.id === id || (keptOf(x)?.lines ?? []).some((r) => r.id === id))) return file;
+    for (const list of Object.values(x.children ?? {})) {
+      if (!Array.isArray(list)) continue;
+      for (const c of list as RawTopic[]) { const found = visit(c); if (found !== null) return found; }
+    }
+    return null;
+  };
+  return visit(root);
 }
 
 /** What the box says in place of its board. */
 export function problemWords(root: RawTopic, t: RawTopic, why: ViewProblem): string {
   switch (why) {
     case 'gone': return `${sourceName(root, t)} was deleted`;
+    case 'away': return `${docName(awayIn(root, t)!)}.md is not here now`;
     case 'elsewhere': return 'This view is in another Forma space';
     case 'newer': return 'Update Forma to see this view';
     case 'empty': {
@@ -87,7 +108,7 @@ const titleOf = (name: string, look: ViewLook): string => `${name}${SEP}${LOOK_W
 /** After an edit: each view box is named after its branch as it is called now. One whose branch is gone keeps its name. */
 export function settleViews(root: RawTopic): void {
   for (const t of viewBoxes(root)) {
-    if (viewProblem(root, t) === 'gone' || fieldOf(t).as !== 'kanban' || fieldOf(t).file) continue;
+    if (['gone', 'away'].includes(viewProblem(root, t) ?? '') || fieldOf(t).as !== 'kanban' || fieldOf(t).file) continue;
     const title = titleOf(sourceName(root, t), 'kanban');
     if (t.title !== title) t.title = title;
   }
