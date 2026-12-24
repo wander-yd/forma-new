@@ -7,6 +7,7 @@ import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
 import { drawPhoneRow } from '../cards/phonecard';
+import type { TimeMark } from '../whenmarks';
 import { type Display } from './display';
 import { drawBoardName } from './boardname';
 import { isLeafTask, rolledStatus } from './model';
@@ -33,6 +34,8 @@ export interface PhoneBoardHooks {
   home(): void;
   /** Where a picture card's file is loaded from (F3b). */
   pictures?(t: RawTopic): Pictures;
+  /** The time label of the Node [id], when it has a time (planner A2). */
+  time(id: string): TimeMark | undefined;
 }
 
 /** The width of a board on a phone, in map px: a phone's width at 100%, so one card is one row. */
@@ -94,6 +97,7 @@ export function buildPhoneBoard(doc: Document, frame: string, scope: RawTopic, s
           tag: picture ? null : boardTag(t, display.hidden, card.parent),
           tags: picture || display.hidden.includes('tags') ? [] : tagsOf(t), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
           note: !picture && noteOf(t).trim() !== '', // a phone's row never shows the note text
+          time: picture || display.hidden.includes('when') ? undefined : hooks.time(t.id),
           ...(picture ? { picture: { url: hooks.pictures?.(t).url(picture.target) ?? null, target: picture.target } } : {}),
         });
         hooks.card(row, t);

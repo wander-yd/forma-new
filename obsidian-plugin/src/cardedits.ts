@@ -8,6 +8,8 @@ import { takesPriority, takesStatus, takesTags } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { addTag, removeTag } from './tags';
 import { type Sprint, canPin, openSprints, setSprint } from './sprint/model';
+import { type When, setWhen } from './when';
+import { takesWhen } from './whenmarks';
 
 /**
  * Gives [status] to the Nodes [ids] that can take one (a leaf takes it as its own, a Node with child tasks by hand; not
@@ -51,6 +53,17 @@ export function priorityOn(root: RawTopic, ids: readonly string[], priority: Pri
   for (const id of ids) {
     const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
     if (takesPriority(root, t, index) && setPriority(t, priority)) any = true;
+  }
+  return any;
+}
+
+/** Gives the time [when] to the Nodes [ids] that take one, or takes it away (null). */
+export function whenOn(root: RawTopic, ids: readonly string[], when: When | null): boolean {
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  let any = false;
+  for (const id of ids) {
+    const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
+    if (takesWhen(root, t, index) && setWhen(t, when)) any = true;
   }
   return any;
 }

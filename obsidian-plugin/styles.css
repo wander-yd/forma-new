@@ -1049,3 +1049,33 @@ body {
 .fsb-tools { display: flex; justify-content: flex-end; margin-top: 6px; }
 .fsb button.fsb-foldall { height: 26px; padding: 0 10px; font-size: 12px; }
 @media (pointer: coarse) { .fk-board button.fk-foldall, .fsb button.fsb-foldall { min-height: 44px; } }
+/* A Node's time on a board card, a Sprint card and a phone's row (cards/badges.ts, planner A2): a small light pill, red when
+   it runs outside the time of the Node above. */
+.fm-when { flex: none; box-sizing: border-box; padding: 0 6px; border-radius: 8px; background: rgba(127, 109, 242, 0.14); color: var(--forma-text-accent, #6c58d6); font-size: 11px; font-weight: 400; line-height: 16px; white-space: nowrap; }
+.fm-when[data-late] { background: rgba(224, 60, 60, 0.14); color: var(--forma-text-error, #c0392b); }
+.fs-sub > .fs-subwhen { align-self: flex-start; margin-top: 1px; }
+/* The window that picks a time (ui/whenpicker.ts): quick choices, one period along the path, exact days. */
+.fn-when-pick { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fn-when-pick button { box-shadow: none; cursor: pointer; }
+.fn-when-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fn-when-pick button.fn-when-choice, .fn-when-pick button.fn-when-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: auto; min-height: 44px; padding: 4px; line-height: 1.2; }
+.fn-when-choice small, .fn-when-cell small { color: var(--forma-text-muted, #5f6068); font-size: 11px; }
+.fn-when-page { display: flex; flex-direction: column; gap: 6px; }
+.fn-when-path { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.fn-when-crumbs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
+.fn-when-pick button.fn-when-arrow { flex: none; min-width: 36px; min-height: 32px; }
+.fn-when-pick button.fn-when-crumb { background: transparent; color: inherit; padding: 0 6px; min-height: 32px; }
+.fn-when-pick button.fn-when-crumb[aria-current] { font-weight: 600; }
+.fn-when-sep { color: var(--forma-text-muted, #5f6068); }
+.fn-when-pick button.fn-when-any, .fn-when-pick button.fn-when-none { min-height: 36px; }
+.fn-when-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; }
+.fn-when-cells[data-level=week] { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.fn-when-pick button.fn-when-cell[aria-current=date] { text-decoration: underline; }
+.fn-when-pick button[aria-pressed=true] { outline: 2px solid var(--forma-interactive-accent, #7f6df2); outline-offset: -2px; }
+.fn-when-exact { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.fn-when-exact label { display: flex; flex: 1 1 120px; flex-direction: column; gap: 2px; font-size: 12px; color: var(--forma-text-muted, #5f6068); }
+.fn-when-exact input { min-height: 32px; min-width: 0; }
+.fn-psheet.fn-whensheet { max-height: 80%; }
+.fn-psheet .fn-when-pick { padding: 4px 4px 0; }
+.fn-psheet .fn-when-pick button.fn-when-arrow, .fn-psheet .fn-when-pick button.fn-when-crumb, .fn-psheet .fn-when-pick button.fn-when-any, .fn-psheet .fn-when-pick button.fn-when-none, .fn-psheet .fn-when-pick button.fn-when-set, .fn-psheet .fn-when-pick button.fn-when-cell, .fn-psheet .fn-when-exact input { min-height: 44px; }
+.fn-psheet .fn-when-pick button.fn-when-arrow { min-width: 44px; }

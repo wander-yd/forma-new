@@ -19,7 +19,8 @@ import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
-import { pinOn, priorityOn, statusOn, tagOn } from './cardedits';
+import { pinOn, priorityOn, statusOn, tagOn, whenOn } from './cardedits';
+import type { When } from './when';
 import { ViewClipboard } from './viewclipboard';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
@@ -88,6 +89,10 @@ export type Command =
   | { do: 'lane'; on: boolean; view?: string }
   /** Set the priority (0 = none) of the selected topics that can have one (src/board/priority.ts). */
   | { do: 'priority'; priority: Priority }
+  /** Give the selected Nodes that take a time (whenmarks.ts) this time, or take it away (null). */
+  | { do: 'when'; when: When | null }
+  /** The window (desktop) or sheet (phone) that picks any time for the selected Nodes. */
+  | { do: 'when-pick' }
   /** Pin the selected Nodes that can be pinned to Sprint [sprint], or take their pin off (null). */
   | { do: 'sprint-pin'; sprint: string | null }
   /**
@@ -113,7 +118,7 @@ export type Command =
 
 export type CommandName = Command['do'];
 
-/** [hint]: the key that does the same, shown at the right of the row ('Mod' is Ctrl, or Cmd on a Mac); only the desktop menu draws it. */
+/** [hint]: what is shown at the right of the row: the key that does the same ('Mod' is Ctrl, or Cmd on a Mac), or the day a When choice gives; only the desktop menu draws it. */
 export interface MenuItem { title: string; icon?: string; checked?: boolean; hint?: string; cmd: Command }
 export interface SubMenu { title: string; icon?: string; sub: MenuEntry[] }
 /** A menu as data: items, submenus and separators ('-'), in order. */
@@ -282,6 +287,7 @@ export class ViewHost implements StoreView {
       case 'reference': this.editSelected(t => setReference(t, c.on), canMarkReference); break;
       case 'numbers': this.editSelected(t => setNumbers(t, c.on), (_root, t): t is RawTopic => canShowNumbers(t)); break;
       case 'priority': this.setPrioritySelected(c.priority); break;
+      case 'when': this.setWhenOf(this.selectedIds, c.when); break;
       case 'sprint-pin': this.pinSelected(c.sprint); break;
       case 'sprint-new': this.effects.newSprint?.(c.pin, c.here); break;
       case 'sprint-lane': this.setSprintBoxLaneCards(c.box, c.ids, c.on); break;
@@ -346,6 +352,12 @@ export class ViewHost implements StoreView {
     if (!this.doc) return;
     // A Node under the mouse may be the only one touched, with nothing selected.
     this.change(() => (priorityOn(this.doc!.sheets[0].rootTopic, ids, priority) ? this.selected ?? '' : null), false, true);
+  }
+
+  /** Gives the time [when] (null: takes it away) to the Nodes [ids] that take one, as one undo step. */
+  setWhenOf(ids: readonly string[], when: When | null): void {
+    if (!this.doc) return;
+    this.change(() => (whenOn(this.doc!.sheets[0].rootTopic, ids, when) ? this.selected ?? '' : null), false, true);
   }
 
   /**

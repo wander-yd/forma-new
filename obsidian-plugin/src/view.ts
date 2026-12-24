@@ -209,6 +209,8 @@ export class XmindView extends FileView {
   showSprint(id?: string): void { this.screen.showSprint(id); }
   moveTo(): void { this.screen.filing.moveTo(); }
   openTags(): void { this.screen.filing.openTags(); }
+  // (Sent as the menu's Pick… is, so cards behind doors in a Sprint box take it too.)
+  openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }
   goToPlace(id: string): void { this.screen.places.goTo(id); }

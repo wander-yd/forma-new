@@ -29,7 +29,7 @@
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, textLeft, PAGE, type Box, type MeasureNote } from '../layout';
+import { detached, layoutTree, customWidthOf, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
@@ -40,6 +40,7 @@ import { typedNoteMeasure } from '../typing';
 import { entersMultiSelect } from '../selection';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
+import { whenRect } from './whenmark';
 import { markRect } from './notemark';
 import { doorLabel, doorRect } from './doormark';
 import type { DoorLook } from '../door';
@@ -988,6 +989,35 @@ export class MapRender {
     g.appendChild(t);
   }
 
+  /** The label of a Node's time (space/whenmark.ts): a tinted pill, red when it runs outside the time of the Node above. */
+  private drawWhen(g: SVGGElement, b: Box): void {
+    const r = whenRect(b);
+    if (!r) return;
+    const page = this.s.page;
+    const late = b.when!.late;
+    const pill = page.createElementNS(SVG_NS, 'rect');
+    pill.setAttribute('x', `${r.x}`);
+    pill.setAttribute('y', `${r.y}`);
+    pill.setAttribute('width', `${r.w}`);
+    pill.setAttribute('height', `${r.h}`);
+    pill.setAttribute('rx', '4');
+    pill.setAttribute('fill', late ? 'rgba(214, 69, 69, 0.18)' : 'rgba(127, 109, 242, 0.16)');
+    pill.dataset.forma = 'when';
+    if (late) pill.dataset.late = 'true';
+    g.appendChild(pill);
+    const t = page.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', `${r.x + r.w / 2}`);
+    t.setAttribute('y', `${r.y + r.h / 2}`);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('dominant-baseline', 'central');
+    t.setAttribute('font-size', `${WHEN_MARK.size}`);
+    t.setAttribute('font-weight', '500');
+    t.setAttribute('font-family', 'sans-serif');
+    t.setAttribute('fill', late ? 'var(--forma-text-error, #d64545)' : b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-accent, #6a55d9)');
+    t.textContent = b.when!.text;
+    g.appendChild(t);
+  }
+
   /** The page icon after the title of a Node that has a note (space/notemark.ts): the "file-text" icon, in the text's colour. */
   private drawNoteMark(g: SVGGElement, b: Box): void {
     const r = markRect(b);
@@ -1137,6 +1167,7 @@ export class MapRender {
     });
     this.drawNumber(g, b);
     this.drawTags(g, b);
+    this.drawWhen(g, b);
     this.drawNoteMark(g, b);
     this.drawDoorMark(g, b, c);
     if (b.depth >= 2) {

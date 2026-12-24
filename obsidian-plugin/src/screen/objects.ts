@@ -115,6 +115,7 @@ export class ScreenObjects {
     writes: this.s.doorWrites,
     openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
     tagBox: (root, ids, toggle) => this.s.filing.tagBox(root, ids, toggle),
+    whenPick: (root, ids, apply) => this.s.filing.whenBox(root, ids, apply),
     // A phone tapped a card of a Sprint box: a note opens as a page (it is selected and brought up above the sheet), else the Node is selected.
     openCard: id => {
       if (this.s.host.multiMode) {

@@ -3,7 +3,7 @@
 
 import { RawTopic, findTopic } from '../xmind';
 import type { MenuEntry } from '../viewhost';
-import { priorityMenu, statusMenu, tagsItem } from '../viewmenu';
+import { priorityMenu, statusMenu, tagsItem, whenMenu } from '../viewmenu';
 import { type Sprint, canPin, sprintOf } from './model';
 import { boxInfo } from './box';
 import { ADD_SUBTASK, DELETE, openInMapItem } from '../menuitems';
@@ -38,6 +38,8 @@ export function sprintCardMenu(root: RawTopic, ids: string[], opts: { add?: bool
   if (st) m.push(st);
   const pr = priorityMenu(root, ids);
   if (pr) m.push(pr);
+  const when = whenMenu(root, ids);
+  if (when) m.push(when);
   const tags = tagsItem(root, ids);
   if (tags) m.push(tags);
   if (opts.add && ids.length === 1) m.push(ADD_SUBTASK);

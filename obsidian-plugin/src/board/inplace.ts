@@ -14,6 +14,7 @@ import { drawBoardName } from './boardname';
 import { fk, fkButton } from '../cards/dom';
 import { drawDisplayPanel } from '../cards/displaypanel';
 import { type CardContext, type CardHooks, drawTaskCard, manualButton, progressBadge, referenceLines, statusDot } from '../cards/taskcard';
+import { timeBadge } from '../cards/badges';
 
 // What a board keeps for this session only. Whether it is a board and how it is shown live in the file (formaKanban).
 export interface BoardPreference {
@@ -146,6 +147,8 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
       div(head, 'lanename', title);
       if (area) {
         progressBadge(lane, area);
+        const time = fieldShown(display, 'when') ? hooks.time(area.id) : undefined;
+        if (time) timeBadge(lane, time, 'fk-when');
         if (!isLeafTask(area) && manualOf(area)) manualButton(lane, area, title, hooks);
         referenceLines(cards, lane, area, area.id);
       }

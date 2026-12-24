@@ -10,7 +10,7 @@
 // ([lend]) so its keys reach it.
 
 import { ownText } from '../note/pasted';
-import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf, textLeft } from '../layout';
+import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf, textLeft, whenRoom } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
@@ -576,7 +576,8 @@ export class Editing {
         top: `${viewport.ty + (b.y + f.padY) * sc}px`,
         // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
-        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
+        // (With a time label the box holds it, and the marks after it: the text stops before them, so it never runs under the label.)
+        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0) - (b.when ? whenRoom(b) + (b.noteMark ? NOTE_MARK.reserve : 0) + (b.doorMark ? DOOR_MARK.reserve : 0) : 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
         // The chips of its tags sit under the text: the editor stops above them.
         height: `${(b.page ? b.page.textH : b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
@@ -899,7 +900,7 @@ export class Editing {
         left: `${viewport.tx + textLeft(b, padX) * sc}px`,
         top: `${viewport.ty + (b.y + padY) * sc}px`,
         // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
-        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
+        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look ? whenRoom(b) : 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };

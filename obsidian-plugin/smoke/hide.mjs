@@ -106,7 +106,7 @@ export async function hideChecks({ part, open, ok, same }) {
     u = await ui();
     ok(u.panel && !u.panel.sheet, 'a popover opens under the button');
     same(u.panel.scope, 'this device only', 'it says it is for this device only');
-    same(u.panel.rows.map((r) => [r.option, r.checked]), [['hide-done', false]], 'Hide Done is the first item, off');
+    same(u.panel.rows.map((r) => [r.option, r.checked]), [['hide-done', false], ['times', true]], 'Hide Done is the first item, off; Time labels are on');
     same(u.panel.reset.off, true, 'Reset all is off while nothing is on');
     ok(u.button.expanded, 'the button says the panel is open');
     // The switch: A1 and B hide, the rest closes up, the button says 1.
