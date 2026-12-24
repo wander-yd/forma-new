@@ -1,6 +1,6 @@
 # 自由连线：从一样东西拉一条线到另一样
 
-**状态（2026-12-24）：只有设计，什么都还没做。** 用法问题在第 7 节；步骤在第 11 节，每一步都要等你 go。
+**状态（2026-12-24）：设计定了，什么都还没做。** 你的两个选择在第 7 节；步骤在第 11 节，要等你 go。
 
 > 仓库里的这份是正本。相关：[boundary-summary.md](boundary-summary.md)（框，很多规则照它的）、[internal-links.md](internal-links.md)（文字里的链接）、[map-levels.md](map-levels.md)（门）、[draw-visible.md](draw-visible.md)（只画屏幕上的）。读的代码：`main` ea743b6。图是真的 Forma 画面加上画上去的线，源文件在 `connectors/source/`。
 
@@ -24,7 +24,7 @@
 
 | 做什么 | 会怎样 |
 |---|---|
-| 选中一样，按住它下面的小圆点拖到对方（问题 1） | 对方亮起来，放手就连好 |
+| 选中一样，按住它下面的小圆点拖到对方 | 对方亮起来，放手就连好 |
 | 拖到空白处放手 | 在那里新建一个 note，马上可以打字，线已经连着。什么都没打就离开，note 和线都不留 |
 | 右键 → **Connect to…**，再点对方 | 一样连好。这时可以先移动画面、缩放、打开折起的分支；Esc 取消 |
 | 刚好选中两样，右键 → **Connect** | 从先选的连到后选的 |
@@ -51,7 +51,7 @@
 
 | 看不见的原因 | 线怎样 |
 |---|---|
-| 被**收在**一样看得见的东西里：折起的 Node、折起的 Boundary、看板或 Gantt 里的卡片 | 接到收着它的那样东西上，变虚线（问题 2）。打开就回到原处 |
+| 被**收在**一样看得见的东西里：折起的 Node、折起的 Boundary、看板或 Gantt 里的卡片 | 接到收着它的那样东西上，变虚线。打开就回到原处 |
 | 被**藏掉**：Hide Done、筛选、只看一支 | 线也不画，出现时一起回来 |
 
 - 两头都收在同一样东西里时不画。
@@ -90,10 +90,10 @@
 
 ## 7. 你决定的
 
-| # | 问题 | 我建议的 | 你选的 |
-|---|---|---|---|
-| 1 | 电脑上怎样开始：选中后有**小圆点可以拖**，还是**只用右键菜单** | 小圆点，右键也有 | 正在问 |
-| 2 | 一头折起时：**线接到折起的 Node 上**，还是**线一起藏起** | 接到折起的 Node 上 | 问题 1 之后问 |
+| # | 问题 | 你选的（2026-12-24） |
+|---|---|---|
+| 1 | 电脑上怎样开始：选中后有**小圆点可以拖**，还是**只用右键菜单** | **小圆点**，右键 Connect to… 也有 |
+| 2 | 一头折起时：**线接到折起的 Node 上**，还是**线一起藏起** | **接到折起的 Node 上**，变虚线 |
 
 叫什么是我定的，想改随时说：菜单写 **Connect to…**，说明里叫 **connector**。不叫 line，因为 Forma 里 line 已经是笔记的一行（Copy link to line）；不叫 relationship，太长。
 
@@ -106,7 +106,7 @@
 | 旧的 XMind 文件突然多出线 | 画面变乱，可能有人不要 | 发版说明写清楚；选中按 Delete 就去掉。XMind 里手工拉的弯不照画，也不删 |
 | 画面乱：线穿过文字 | 看不清 note 里的字 | 选边时避开东西；还是压到就手工拉弯。不做直角的自动绕路：Excalidraw 自己写过那是最难的一块（第 9 节） |
 | 误拉出线 | Miro 用户一直抱怨 | 圆点只在选中**一样**时出现，鼠标经过不出现；只有画出来的圆点能按；Esc 随时取消 |
-| 小圆点和别的把手抢地方：折起的按钮在右边，note 的把手在上面，图片在四角，改宽度在两边 | 按错 | 圆点放在下面正中间，那里现在没有东西。离下一个 Node 很近，所以旁边的 Node 优先 |
+| 小圆点和别的把手抢地方：折起的按钮在右边，note 的把手在上面，图片在四角，改宽度在两边 | 按错 | 圆点放在下面正中间，那里现在没有东西。离下一个 Node 很近，所以旁边的 Node 优先。图片的按钮排（[picture-tools.md](picture-tools.md)）放不下时会在图的下面，这时圆点在图和按钮排之间，按钮排往下让开 |
 | 两头都在屏幕外，线却穿过屏幕 | 线不见 | 按整条线的范围算要不要画，树的线今天就是这样（`space/cull.ts`） |
 | 大图变慢：每条线要比较 16 种接法 | 重画变慢 | 只看两头之间的东西；两头和中间都没动就不再算。2,000 个 Node 加 200 条线，重画不超过现在的 10 % |
 | 增量重画和整张重画结果不同 | 自动检查（I1）会失败 | 接哪一边只由现在的位置决定，不看上一次接哪里 |
@@ -121,7 +121,7 @@
 | App | 读到的 | 我们拿什么 |
 |---|---|---|
 | **XMind Relationship** | 三种做法：先选一个再点按钮再点对方；先点按钮再点两个；选中两个再点按钮。点空白处会建一个浮动 topic 并连上。双击或空格打字。两头的圆点改接别的，方块改弯度；没有手动动过的那一头会自己找最近的边。Delete 删线。框也可以当一头（[说明](https://xmind.com/user-guide/relationship-new)、[旧说明](https://xmind-help.github.io/en/relationship.html)） | 做法几乎全部；手机的做法就是“先选，再点对方” |
-| **XMind 折起时** | 用户说折起后线全部不见，想要线接到最近一个看得见的上级，还想要虚线或淡一点（[2023 的帖子](https://support.xmind.net/hc/de/community/posts/19344150916505-Feature-Request-Relationship-Options-when-Branches-are-Collapsed)）；[2020 也有人](https://support.xmind.net/hc/en-us/community/posts/900001093606-A-marker-showing-relation-when-nodes-are-folded)要一个记号，免得漏看。两帖都没有回复 | 问题 2 的建议就是他们要的 |
+| **XMind 折起时** | 用户说折起后线全部不见，想要线接到最近一个看得见的上级，还想要虚线或淡一点（[2023 的帖子](https://support.xmind.net/hc/de/community/posts/19344150916505-Feature-Request-Relationship-Options-when-Branches-are-Collapsed)）；[2020 也有人](https://support.xmind.net/hc/en-us/community/posts/900001093606-A-marker-showing-relation-when-nodes-are-folded)要一个记号，免得漏看。两帖都没有回复 | 第 7 节问题 2 选的就是他们要的 |
 | **Excalidraw** | 箭头的一头记着接的是谁、接在哪个位置，搬动就跟着算（读了公开源码 `binding.ts`）。画箭头时靠近就自动接上，按住 Ctrl 不接。删掉形状，箭头留下，那一头变成没有接（同一份源码）。直角箭头的两篇文章说，难的是“画得像人画的”，避开东西的简单做法会绕得很怪（[文章](https://plus.excalidraw.com/blog/building-elbow-arrows-part-one)） | 拖出来、对方亮起、放手就接上。不学的：线可以不接东西（我们的线一定有两头），直角绕路 |
 | **Obsidian Canvas** | 鼠标到卡片边上出现圆点，拖到另一张；放在空白处可以新建卡片。双击写字，右键 Follow connection 跳到另一头，箭头有没有、一头、两头。手机：先点卡片，再拖边上的圆点；点线出工具栏（[帮助](https://obsidian.md/help/plugins/canvas)）。固定接在四边之一，搬动后不会换边，[用户 2022 年起一直在要](https://forum.obsidian.md/t/canvas-auto-change-connection-points-when-connected-items-are-moved/49290)自动换 | 空白处新建、Follow connection、三种箭头；换边我们一开始就自动 |
 | **Miro** | 鼠标经过就出现连线的圆点。39 个人投票要关掉它：太近时误拉、双击改字变成拉线、Esc 不能取消（[帖子](https://community.miro.com/ideas/be-able-to-turn-off-the-automatic-connection-lines-6787)） | 圆点只在选中时出现，Esc 一定能取消 |
@@ -139,7 +139,7 @@
 - 它不是方块，也不是 `SpaceObject`（那些都是 Node）。选中它时没有 Node 被选中，跟树里的框一样。
 - 合并已经按 id 一条一条合（`store/merge.ts` `mergeById`），只补“一头没了”和“有字就留副本”。
 
-## 11. 分步计划（每步等你 go）
+## 11. 分步计划（等你 go）
 
 | 步 | 做什么 | 你看得到 | 改 `.forma` 格式 | 模型 | 合并 |
 |---|---|---|---|---|---|
