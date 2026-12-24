@@ -657,7 +657,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt']], 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -667,7 +667,7 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt']], 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');

@@ -823,29 +823,29 @@ body {
 .fdw .fdw-view > .pl-dock { grid-area: dock; align-self: auto; margin-bottom: 0; }
 .fdw .fdw-view .pl-viewpanel { max-height: calc(var(--pl-box-h) - 72px); overflow-y: auto; overscroll-behavior: contain; cursor: default; }
 /* The time levels around it (src/planner/levelscreen.ts, B2): the path in its bar; a page of columns in its place; on a day, its tasks over the hours. */
-.fdw .has-levels { --fb-line: var(--forma-background-modifier-border); --fb-base: var(--forma-background-primary); --fb-soft: var(--forma-background-secondary); --fb-accent: var(--forma-interactive-accent);
+:is(.fdw .has-levels, .pl-tab.has-levels) { --fb-line: var(--forma-background-modifier-border); --fb-base: var(--forma-background-primary); --fb-soft: var(--forma-background-secondary); --fb-accent: var(--forma-interactive-accent);
   font: 14px/1.45 var(--forma-font-interface); user-select: none; }
 .fdw .fdw-view.has-levels { grid-template: "bar" auto "strip" auto "wheel" minmax(0, 1fr) "tasks" auto "list" minmax(0, 36%) "dock" auto / minmax(0, 1fr); }
 .fdw.is-wide .fdw-view.has-levels { grid-template: "bar bar" auto "strip strip" auto "wheel tasks" auto "wheel list" minmax(0, 1fr) "wheel dock" auto / minmax(0, 1fr) minmax(0, 1fr); }
 /* (As strong as the rule of a wide box above it.) */
 .fdw .fdw-view.has-levels.is-level { grid-template: "bar" auto "page" minmax(0, 1fr) / minmax(0, 1fr); }
-.fdw .has-levels > .pl-bar { flex-wrap: wrap; justify-content: flex-start; padding-bottom: 8px; }
-.fdw .is-level > :not(.pl-bar, .fpl-page), .fdw .is-level > .pl-bar > :not(.fpl-head), .fdw .has-levels:not(.is-level) > .fpl-page { display: none !important; }
+:is(.fdw .has-levels, .pl-tab.has-levels) > .pl-bar { flex-wrap: wrap; justify-content: flex-start; padding-bottom: 8px; }
+:is(.fdw .is-level, .pl-tab.is-level) > :not(.pl-bar, .fpl-page, .fn-psback), :is(.fdw .is-level, .pl-tab.is-level) > .pl-bar > :not(.fpl-head), :is(.fdw .has-levels, .pl-tab.has-levels):not(.is-level) > .fpl-page { display: none !important; }
 /* The box is the theme's; the wheel and the hours keep their navy. */
 .fdw .fdw-view.has-levels { background-color: var(--fb-base); }
-.fdw .has-levels > :is(.pl-holder, .pl-list) { background-color: #07061a; border-radius: 10px; border-top: none; }
+:is(.fdw .has-levels, .pl-tab.has-levels) > :is(.pl-holder, .pl-list) { background-color: #07061a; border-radius: 10px; border-top: none; }
 /* Its parts stand in the bar itself, so a narrow box has the arrows and the tools in one row. */
 .fpl-head { display: contents; }
 .fpl-path { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
 .fpl-sep { padding: 0 1px; color: var(--forma-text-faint); }
-.fdw .has-levels :is(.fpl-head, .fpl-page, .fpl-tasks) button { box-sizing: border-box; height: auto; min-height: 0; margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--forma-text-muted); font: inherit; cursor: pointer; }
-.fdw .has-levels :is(.fpl-head, .fpl-page, .fpl-tasks) button:hover { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
-.fdw .has-levels .fpl-step[aria-current] { color: var(--forma-text-normal); font-weight: 600; white-space: nowrap; }
+:is(.fdw .has-levels, .pl-tab.has-levels) :is(.fpl-head, .fpl-page, .fpl-tasks) button { box-sizing: border-box; height: auto; min-height: 0; margin: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--forma-text-muted); font: inherit; cursor: pointer; }
+:is(.fdw .has-levels, .pl-tab.has-levels) :is(.fpl-head, .fpl-page, .fpl-tasks) button:hover { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-step[aria-current] { color: var(--forma-text-normal); font-weight: 600; white-space: nowrap; }
 .fpl-step[aria-current]::after { content: ""; display: inline-block; margin: 0 0 2px 6px; border: 4px solid transparent; border-top-color: var(--forma-text-faint); border-bottom: 0; }
 .fpl-range { color: var(--forma-text-faint); font-size: 12px; white-space: nowrap; }
 .fpl-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0 8px 0 auto; }
-.fdw .has-levels .fpl-nav button { height: 26px; min-width: 28px; padding: 0 8px; border: 1px solid var(--fb-line); font-size: 13px; line-height: 1; }
-.fdw .has-levels .fpl-today.is-today { opacity: .5; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-nav button { height: 26px; min-width: 28px; padding: 0 8px; border: 1px solid var(--fb-line); font-size: 13px; line-height: 1; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-today.is-today { opacity: .5; }
 .fpl-page { grid-area: page; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .fpl-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
 .fpl-scroll { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto hidden; overscroll-behavior: contain; position: relative; }
@@ -855,32 +855,32 @@ body {
 .fpl-col[data-current] { box-shadow: inset 0 0 0 2px var(--fb-accent); }
 .fpl-colhead { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 6px 10px 6px 6px; }
 .fpl-colname { flex: 1; min-width: 0; padding: 2px 4px; font-weight: 600; }
-.fdw .has-levels .fpl-col button.fpl-colname { font-weight: 600; color: var(--forma-text-normal); text-align: left; justify-content: flex-start; display: block; white-space: normal; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-col button.fpl-colname { font-weight: 600; color: var(--forma-text-normal); text-align: left; justify-content: flex-start; display: block; white-space: normal; }
 .fpl-colsub { display: inline-block; margin-left: 6px; font-weight: 400; font-size: 12px; color: var(--forma-text-muted); white-space: nowrap; }
 .fpl-count { flex: none; color: var(--forma-text-faint); font-size: 12px; }
 .fpl-cards { flex: 1; min-height: 0; padding: 2px 6px 6px; overflow: hidden auto; overscroll-behavior: auto contain; }
-.fdw .ft-card { margin-bottom: 6px; padding: 6px 6px 6px 7px; font-size: 13px; }
-.fdw .ft-card:is([data-shadow], [data-folded]) { cursor: default; }
-.fdw .ft-card .fs-foot { margin-top: 3px; gap: 6px; flex-wrap: wrap; }
+:is(.fdw, .pl-tab.has-levels) .ft-card { margin-bottom: 6px; padding: 6px 6px 6px 7px; font-size: 13px; }
+:is(.fdw, .pl-tab.has-levels) .ft-card:is([data-shadow], [data-folded]) { cursor: default; }
+:is(.fdw, .pl-tab.has-levels) .ft-card .fs-foot { margin-top: 3px; gap: 6px; flex-wrap: wrap; }
 .ft-card .fs-cardtop { gap: 6px; }
 .ft-card .fs-title { line-height: 18px; }
 .ft-card .fb-pin { margin: 0; }
-.fdw .has-levels .ft-card button.fs-subtick { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -2px 0 -3px; padding: 0; border-radius: 50%; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .ft-card button.fs-subtick { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -2px 0 -3px; padding: 0; border-radius: 50%; }
 .ft-card .fs-path { flex: 1 1 40px; }
 .ft-card[data-shadow] { background: none; border-style: dashed; box-shadow: none; opacity: .6; }
 .ft-card[data-shadow] .fs-title { font-weight: 400; }
-.fdw .has-levels button.fpl-more { font-size: 12px; }
+:is(.fdw .has-levels, .pl-tab.has-levels) button.fpl-more { font-size: 12px; }
 .fpl-empty { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: var(--forma-text-faint); pointer-events: none; }
 /* Planning (B3): where carried Nodes land, what was not done before this page, and the Add cards column (src/cards/addcards.ts). */
 .fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
 .fdw .fdw-view.fpl-over { box-shadow: 0 0 0 2px var(--fb-accent); }
-.fdw .has-levels .fpl-nav .fpl-add { margin-right: 4px; }
-.fdw .has-levels .fpl-nav .fpl-add[aria-pressed=true] { border-color: var(--fb-accent); color: var(--forma-text-accent); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-nav .fpl-add { margin-right: 4px; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-nav .fpl-add[aria-pressed=true] { border-color: var(--fb-accent); color: var(--forma-text-accent); }
 .fpl-left { flex: none; margin-bottom: 8px; padding: 4px 8px; border-radius: 8px; background: color-mix(in srgb, #f0a030 14%, var(--fb-base)); font-size: 13px; }
 .fpl-leftline { display: flex; align-items: center; gap: 8px; }
 .fpl-lefttext { color: var(--forma-text-normal); }
-.fdw .has-levels .fpl-left button:not(.fs-subtick) { color: var(--forma-text-accent); white-space: nowrap; }
-.fdw .has-levels .fpl-left .fpl-leftall { margin-left: auto; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-left button:not(.fs-subtick) { color: var(--forma-text-accent); white-space: nowrap; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-left .fpl-leftall { margin-left: auto; }
 .fpl-page > .fpl-left > .fpl-cards { max-height: calc(var(--pl-box-h) * .3); margin-top: 4px; padding: 2px; }
 .fpl-tasks > .fpl-left > .fpl-cards { margin-top: 4px; padding: 2px; overflow: visible; }
 .fpl-row { display: flex; align-items: center; gap: 4px; }
@@ -889,17 +889,17 @@ body {
 .fpl-page .fsb-side .fs-sidetitle { font-size: 13px; font-weight: 600; }
 .fpl-page .fsb-side .fs-list { gap: 0; padding: 2px; }
 .fpl-page .fs-filter { gap: 4px; }
-.fdw .has-levels .fpl-page .fs-chip { height: 24px; padding: 0 8px; border: 1px solid var(--fb-line); border-radius: 999px; background: var(--fb-base); font-size: 12px; }
-.fdw .has-levels .fpl-page .fs-chip[aria-pressed=true] { background: var(--fb-accent); color: var(--forma-text-on-accent); border-color: transparent; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-page .fs-chip { height: 24px; padding: 0 8px; border: 1px solid var(--fb-line); border-radius: 999px; background: var(--fb-base); font-size: 12px; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-page .fs-chip[aria-pressed=true] { background: var(--fb-accent); color: var(--forma-text-on-accent); border-color: transparent; }
 .fpl-page .fs-area { height: 24px; min-width: 0; max-width: 104px; font-size: 12px; background: var(--fb-base); color: var(--forma-text-normal); border: 1px solid var(--fb-line); }
-.fdw .has-levels .fpl-page .fs-plus { flex: none; width: 24px; height: 24px; margin: -3px -3px 0 0; padding: 0; font-size: 16px; line-height: 1; color: var(--forma-text-accent); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-page .fs-plus { flex: none; width: 24px; height: 24px; margin: -3px -3px 0 0; padding: 0; font-size: 16px; line-height: 1; color: var(--forma-text-accent); }
 /* Columns or a wheel (B3w, src/planner/levelwheel.ts): the switch, and the wheel beside its list (over it in a narrow box). */
 .fpl-looks { display: flex; margin-right: 4px; }
 .fpl-nav button { white-space: nowrap; }
-.fdw .has-levels .fpl-looks button { border-radius: 0; color: var(--forma-text-muted); }
-.fdw .has-levels .fpl-looks button:first-child { border-radius: 6px 0 0 6px; }
-.fdw .has-levels .fpl-looks button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
-.fdw .has-levels .fpl-looks button[aria-pressed=true] { background: color-mix(in srgb, var(--fb-accent) 14%, var(--fb-base)); color: var(--forma-text-normal); font-weight: 600; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button { border-radius: 0; color: var(--forma-text-muted); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button:first-child { border-radius: 6px 0 0 6px; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button:last-child { margin-left: -1px; border-radius: 0 6px 6px 0; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button[aria-pressed=true] { background: color-mix(in srgb, var(--fb-accent) 14%, var(--fb-base)); color: var(--forma-text-normal); font-weight: 600; }
 .fpl-page[data-look=wheel] > .fpl-body { display: grid; grid-template: "wheel wheel" minmax(0, 1.2fr) "side list" minmax(0, 1fr) / auto minmax(0, 1fr); gap: 8px 0; }
 .fdw.is-wide .fpl-page[data-look=wheel] > .fpl-body { grid-template: "side wheel list" minmax(0, 1fr) / auto minmax(0, 1fr) minmax(0, 1fr); }
 .fpl-page[data-look=wheel] .fsb-side { grid-area: side; margin: 0 8px 0 0; }
@@ -925,6 +925,48 @@ body {
 .fpl-tasks .fpl-colhead { padding: 2px 6px 4px 0; }
 .fpl-anyday .ft-card { opacity: .7; }
 .fpl-anyday .ft-card:is(:hover, [aria-pressed=true]) { opacity: 1; }
+/* The same levels on the Daywheel tab (src/daywheeltab.ts, B4): the pages are the theme's, a day stays on its navy. */
+.pl-tab.has-levels { position: relative; --pl-box-h: 100vh; }
+.view-content.pl-tab.has-levels.is-level, .pl-tab.has-levels.is-level { display: flex; flex-direction: column; background-color: var(--fb-base) !important; color: var(--forma-text-normal); }
+.pl-tab.has-levels > .pl-bar { flex-wrap: wrap; justify-content: flex-start; padding-bottom: 8px; }
+.pl-tab.has-levels > .fpl-page { flex: 1; }
+/* (The face keeps its size: the tasks and the hours give way, and scroll.) */
+.pl-tab.has-levels:not(.is-level):not(.is-kb) > .pl-holder { min-height: 38%; }
+.pl-tab.has-levels:not(.is-level) > .pl-list { flex: 0 1 38%; min-height: 96px; }
+.pl-tab.has-levels:not(.is-level) > .fpl-tasks { flex: 0 1 auto; min-height: 88px; max-height: 24%; padding: 0 8px; border-radius: 10px; background: var(--fb-base); color: var(--forma-text-normal); }
+.pl-tab.has-levels:not(.is-level) .fpl-head :is(button, .fpl-sep, .fpl-range) { color: #cfcfd8; }
+.pl-tab.has-levels:not(.is-level) .fpl-head .fpl-step[aria-current] { color: #fff; }
+.pl-tab.has-levels:not(.is-level) .fpl-head button:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+@media (orientation: landscape) and (max-height: 520px) { .pl-tab.has-levels > .fpl-tasks { grid-column: 2; } }
+/* (The tab carries no card.) */
+.pl-tab.has-levels .ft-card { cursor: pointer; }
+/* A phone (B4): the columns are one list, each part opened or folded, and a card is one row a finger can hit. */
+.fpl-page.is-list[data-look=columns] .fpl-scroll { overflow: hidden auto; }
+.fpl-page.is-list[data-look=columns] .fpl-cols { flex: none; min-width: 0; flex-direction: column; gap: 6px; }
+.fpl-page.is-list[data-look=columns] .fpl-col { flex: none; min-width: 0; }
+.fpl-page.is-list[data-look=columns] .fpl-cards { flex: none; overflow: visible; }
+.fpl-page.is-list .fpl-colhead { align-items: center; min-height: 44px; padding-top: 0; padding-bottom: 0; }
+.fpl-page.is-list .fpl-colname { min-height: 44px; display: flex; align-items: center; }
+.fpl-page.is-list .fpl-empty { position: static; padding: 24px 8px; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-page.is-list .fpl-colhead button.fpl-colname { display: flex; flex: none; min-height: 44px; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-page.is-list button.fpl-fold { min-width: 44px; min-height: 44px; margin-left: auto; font-size: 13px; }
+.fpl-page.is-list button.fpl-fold::after { content: "›"; display: inline-block; margin-left: 6px; }
+.fpl-page.is-list button.fpl-fold[aria-expanded=true]::after { transform: rotate(90deg); }
+:is(.fdw-phone, .pl-tab.pl-phone.has-levels) :is(.fpl-page, .fpl-tasks) .ft-card { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; min-height: 44px; margin-bottom: 4px; padding-top: 0; padding-bottom: 0; font-size: 15px; }
+:is(.fdw-phone, .pl-tab.pl-phone.has-levels) :is(.fpl-page, .fpl-tasks) .ft-card .fs-cardtop { flex: 1 1 60%; align-items: center; }
+:is(.fdw-phone, .pl-tab.pl-phone.has-levels) :is(.fpl-page, .fpl-tasks) .ft-card .fs-foot { flex: none; margin: 0 0 0 auto; }
+:is(.fdw-phone, .pl-tab.pl-phone.has-levels) :is(.fpl-page, .fpl-tasks) .ft-card .fs-path { display: none; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .ft-card button.fs-subtick { width: 44px; height: 44px; margin: 0 -8px 0 -7px; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .ft-card .fs-subdot { width: 18px; height: 18px; }
+/* The path has a row of its own; the arrows, Today and the tools are big enough for a finger. */
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-path { flex: 1 0 100%; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-range { display: none; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-head button.fpl-step { min-height: 44px; padding: 0 5px; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-nav button { min-width: 44px; height: 44px; }
+:is(.fdw-phone .has-levels, .pl-tab.pl-phone.has-levels) .fpl-left button:not(.fs-subtick) { min-height: 44px; }
+/* A narrow box on a phone: the face keeps more room, the tasks and the hours scroll. */
+.fdw-phone:not(.is-wide) .fdw-view.has-levels:not(.is-level) { grid-template: "bar" auto "strip" auto "wheel" minmax(0, 1fr) "tasks" auto "list" minmax(0, 26%) "dock" auto / minmax(0, 1fr); }
+.fdw-phone:not(.is-wide) .fpl-tasks { max-height: calc(var(--pl-box-h) * .22); }
 /* A finger on the wheel moves the map unless a tool is picked (DaywheelBoxes.ownsPress). */
 .fdw-phone .fdw-view:not(.has-tool) > .pl-holder { pointer-events: none; }
 .fdw-phone .pl-bar > .clickable-icon, .fdw-phone .pl-tool { min-width: 44px; min-height: 44px; }

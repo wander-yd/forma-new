@@ -58,6 +58,13 @@ export interface LevelHooks {
   selected(): readonly string[];
   /** Colours of the main branches, by their order. */
   colours: string[];
+  /**
+   * A phone (step B4): the columns are one list, one under the other, each folded but "Any time in …" and the one of now;
+   * no Add cards (a phone plans with When).
+   */
+  list?: boolean;
+  /** Cards and Nodes can be carried into a column here (false: the Daywheel tab). */
+  drags?: boolean;
 }
 
 /** A column shows this many cards, then "+ N more"; the list of any day of the week, beside a day's hours, fewer. */
@@ -87,6 +94,8 @@ export class LevelScreen {
   private drawn = '';
   /** The lists opened with "+ N more", by the period of their column. */
   private readonly whole = new Set<string>();
+  /** A phone's list: the parts opened or closed by hand, by their period. */
+  private readonly folds = new Map<string, boolean>();
   private readonly nodes = new Set<string>();
   /** The column each card stands in (not the pale copies). */
   private readonly standsIn = new Map<string, string>();
@@ -144,6 +153,7 @@ export class LevelScreen {
     this.at = to;
     this.corrupt = false;
     this.whole.clear();
+    this.folds.clear();
     this.leftOpen = false;
     this.toCurrent = true;
     if (this.level !== was) this.hooks.keep(this.level);
@@ -187,7 +197,9 @@ export class LevelScreen {
     const nav = part(head, 'fpl-nav');
     if (this.level !== 'day') {
       const looks = part(nav, 'fpl-looks');
-      for (const [look, name] of LOOKS) this.press(looks, name, () => this.hooks.setLook(look)).setAttribute('aria-pressed', String(look === this.look));
+      for (const [look, name] of LOOKS) this.press(looks, look === 'columns' && this.hooks.list ? 'List' : name, () => this.hooks.setLook(look)).setAttribute('aria-pressed', String(look === this.look));
+    }
+    if (this.level !== 'day' && !this.hooks.list) {
       const add = this.press(nav, '+ Add cards', () => { this.adding = !this.adding; this.drawHead(); this.redo(); });
       add.className = 'fpl-add';
       add.title = 'The Nodes that have no time yet';
@@ -246,7 +258,7 @@ export class LevelScreen {
 
   /** Is what is drawn still [key] (then nothing is drawn)? Notes it when not. */
   private same(what: unknown): boolean {
-    const key = JSON.stringify([this.at, this.day, this.look, [...this.whole], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
+    const key = JSON.stringify([this.at, this.day, this.look, [...this.whole], [...this.folds], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
     if (key === this.drawn) return true;
     this.drawn = key;
     return false;
@@ -268,6 +280,7 @@ export class LevelScreen {
     const tops = new Map(stays ? [...page.querySelectorAll<HTMLElement>('[data-list]')].map((l) => [l.dataset.list, l.scrollTop]) : []);
     page.dataset.at = this.at;
     page.dataset.look = this.look;
+    page.classList.toggle('is-list', !!this.hooks.list);
     page.replaceChildren();
     if (left) this.drawLeft(page, left);
     const body = part(page, 'fpl-body');
@@ -290,14 +303,27 @@ export class LevelScreen {
         name.title = daysLabel(c.key);
         if (c.sub) part(name, 'fpl-colsub', c.sub);
       }
-      if (c.cards.length) part(head, 'fpl-count', String(c.cards.length));
+      // A phone's list folds (the wheel's list shows everything, its pieces go into a period): the count opens and closes.
+      if (this.hooks.list && !wheel) {
+        if (c.cards.length === 0) continue;
+        const open = this.folds.get(c.key) ?? (c.any || !!c.current);
+        const done = c.cards.filter((k) => k.card.status === 'done').length;
+        const fold = this.press(head, done === c.cards.length ? `${done} done` : String(c.cards.length), () => { this.folds.set(c.key, !open); this.redo(); });
+        fold.className = 'fpl-fold';
+        fold.setAttribute('aria-expanded', String(open));
+        fold.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} ${c.name}`);
+        if (!open) continue;
+      } else if (c.cards.length) part(head, 'fpl-count', String(c.cards.length));
       const list = part(col, 'fpl-cards');
       list.dataset.list = c.key;
       for (const k of c.cards) if (!k.shadow) this.standsIn.set(k.card.topic.id, c.key);
       // A long list ends in "+ N more": it opens the period, where they stand in columns; where there is none below, the rest shows.
       this.cards(list, c.cards, c.key, MOST, c.any || childrenOf(c.key).length === 0 ? null : () => this.go(c.key));
     }
-    if (columns.length && here.size === 0) part(scroll, 'fpl-empty', `Nothing here yet. Drag a Node ${wheel ? 'onto the wheel' : 'into a column'}, or press + Add cards.`);
+    if (columns.length && here.size === 0) {
+      const how = this.hooks.list ? 'Give a Node a time with When.' : this.hooks.drags === false ? 'Press + Add cards, or give a Node a time with When.' : `Drag a Node ${wheel ? 'onto the wheel' : 'into a column'}, or press + Add cards.`;
+      part(scroll, 'fpl-empty', `Nothing here yet. ${how}`);
+    }
     for (const note of now?.notes ?? []) part(page, 'fpl-note', note);
     scroll.scrollLeft = was.left;
     scroll.scrollTop = was.top;
