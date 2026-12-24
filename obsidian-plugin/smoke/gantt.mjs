@@ -266,7 +266,8 @@ export async function ganttChecks({ part, open, same, ok }) {
     const press = async (from) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); };
     const drag = async (from, dx, dy = 0) => { await press(from); await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 }); await page.mouse.up(); await settle(); };
     const label = (id) => gantt.locator(`[data-bar="${id}"] text`).textContent();
-    const view = await m(() => map.viewport()), top = await heads();
+    const view = await m(() => map.viewport());
+    let top = await heads();
 
     // A solid bar by its middle: the days go with it, seen before it is let go; its length stays; one undo step.
     let b = await bar('talk');
@@ -310,6 +311,18 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.mouse.up();
     await settle();
     same((await file('talk')).formaDate, { start: '2027-08-07' }, 'and writes nothing');
+
+    // A finger on the touch screen of a computer moves the time, as on a phone.
+    const cdp = await page.context().newCDPSession(page), touch = (type, dx) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dx === null ? [] : [{ x: b.mid.x + dx, y: b.mid.y, id: 1 }] });
+    await touch('touchStart', 0);
+    for (const dx of [10, 20, 30, 42]) await touch('touchMove', dx);
+    await touch('touchEnd', null);
+    await settle();
+    ok((await bar('talk')).x - b.x > 25, 'a finger on a bar moves the time');
+    same((await file('talk')).formaDate, { start: '2027-08-07' }, 'and not the bar');
+    await gantt.getByRole('button', { name: 'Today' }).click();
+    top = await heads();
+    b = await bar('talk');
 
     // An empty row: the days the mouse goes over.
     const chart = await gantt.locator('.fg-axis').boundingBox(), row = await gantt.locator('[data-line="write"]').boundingBox(), y = row.y + row.height / 2;
