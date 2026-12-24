@@ -1,14 +1,14 @@
 // What the Daywheel screen (app.ts) needs from the app it runs in: Obsidian today (src/obsidian/daywheel.ts),
 // a standalone app later. Nothing here may come from Obsidian.
 
-import { TextFiles } from '../core/files';
 import type { IconFn } from '../core/platform';
+import type { SharedDays } from './shareddays';
 
 export type { IconFn };
 
 export interface DaywheelPlatform {
-  /** The vault (or app) files the day files are read from and saved to. */
-  files: TextFiles;
+  /** The app's one shared copy of the days (their files too): every Daywheel that is open gets the same one. */
+  days: SharedDays;
   /** A short message on screen ("Copied", "could not save"); `ms` = how long it stays. */
   notice(message: string, ms?: number): void;
   icon: IconFn;

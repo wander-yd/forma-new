@@ -5,16 +5,16 @@
 // ↶ ↷ undo / redo (per day, while the app is open; Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y).
 // ⚙ View panel: ○/□ face, 12h/24h, AM/PM ⇄ Sun/Night split, # hour numbers, Aa activities, Time labels. The middle flips the half.
 // Every edit is saved at once to `planner/YYYY-MM-DD.json`; a Night face also edits the next day's file (hours 24–29).
+// The days are shared with every other Daywheel that is open (shareddays.ts): an edit in one shows in the others at once.
 
-import { Day, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, swapSlots, SlotKind, brushHours, clearRange, emptyDay, joinDays, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
+import { Day, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, swapSlots, SlotKind, brushHours, clearRange, emptyDay, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
 import { addDays, dayOf } from '../core/days';
-import { PlannerStore } from './store';
+import type { EditResult } from './shareddays';
 import { DaywheelPlatform } from './platform';
 import { ringFace } from './circle';
 import { colourOf } from './colours';
 import { ClockMode, Split, clockMode, faceQuarterStart, faceQuarterStarts, halfAt, planNow, positionOf, quarterName } from './clock';
 import { Face } from './face';
-import { History, changedDays } from './history';
 import { squareFace } from './square';
 import { Action, CircleGesture } from './gesture';
 import { Brush, PLANNER_LONG_PRESS_MS, TextCtx, hourText, paintBox, palette, quarterText } from './editors';
@@ -58,17 +58,12 @@ type Tool = 'colour' | 'text';
 type Sel = Exclude<Action, null> | null; // what the text tool is writing for
 
 export class DaywheelApp {
-  private store: PlannerStore;
   /** Undone by close(): listeners, timers, keyboard hooks. */
   private cleanups: (() => unknown)[] = [];
   private date = dayOf();
   private day: Day = emptyDay(this.date);
-  /** The day's file could not be read: show it, but never overwrite it. */
-  private corrupt = false;
   /** The soft keyboard (typing layout, let go on hide). */
   private kb!: DaywheelKeyboard;
-  /** Same for the next day's file (its 00–05 are shown on a Night ring as 24–29). */
-  private nextCorrupt = false;
   private gesture = new CircleGesture();
   private sel: Sel = null;
   /** Hours under the finger while dragging (highlight when writing), and the painted / erased preview. */
@@ -91,13 +86,6 @@ export class DaywheelApp {
   private moreBtn!: HTMLButtonElement;
   private segs: (() => void)[] = [];
   private redoBtn!: HTMLButtonElement;
-  /** Undo / redo per date, kept while the app is open. */
-  private history = new Map<string, History>();
-  private historyOf(date: string): History {
-    let h = this.history.get(date);
-    if (!h) this.history.set(date, (h = new History()));
-    return h;
-  }
   private tools!: HTMLElement;
   private dock!: HTMLElement;
   /** The activity panel under the clock (panel.ts). */
@@ -113,9 +101,7 @@ export class DaywheelApp {
   /** A half picked by hand (middle tap), with the automatic half and split when it was picked: it lasts until the half turns over. */
   private manual: { half: 0 | 1; auto: 0 | 1; split: Split } | null = null;
 
-  constructor(private root: HTMLElement, private host: PlannerHost, private platform: DaywheelPlatform) {
-    this.store = new PlannerStore(platform.files);
-  }
+  constructor(private root: HTMLElement, private host: PlannerHost, private platform: DaywheelPlatform) {}
 
   private register(f: () => unknown): void { this.cleanups.push(f); }
 
@@ -127,8 +113,11 @@ export class DaywheelApp {
     this.register(() => el.removeEventListener(type, f, opts));
   }
 
-  /** Stop everything open() started (the host is closing the Daywheel). */
+  /** Stop everything open() started (the host is closing the Daywheel). What was typed and not yet left is saved. */
   close(): void {
+    this.flush();
+    this.flush = () => {};
+    this.panel?.releaseTyping();
     window.clearTimeout(this.liftTimer);
     for (const f of this.cleanups.splice(0)) f();
   }
@@ -289,6 +278,7 @@ export class DaywheelApp {
     // keep the now hand current, and roll "today" over at midnight
     const tick = window.setInterval(() => this.draw(), 60_000);
     this.register(() => window.clearInterval(tick));
+    this.register(this.platform.days.watch((dates, by) => { if (dates.includes(this.date) || dates.includes(addDays(this.date, 1))) this.changed(by); }));
     // re-read when coming back to the Daywheel (the file may have synced in)
     this.register(this.platform.onShow(() => void this.go(this.date)));
 
@@ -298,21 +288,35 @@ export class DaywheelApp {
   async go(date: string): Promise<void> {
     const seq = ++this.loadSeq;
     this.flush(); // text typed but not yet saved: saved (and checked) against the version it was typed on, before reading again
-    // the next day too: a Night ring runs past midnight into it (hours 24–29)
-    const nextDate = addDays(date, 1);
-    const [{ day, corrupt, text }, next] = await Promise.all([this.store.load(date), this.store.load(nextDate)]);
+    // (the next day too: a Night ring runs past midnight into it, hours 24–29)
+    await this.platform.days.read(date);
     if (seq !== this.loadSeq) return; // a newer navigation won
     if (date !== this.date) { this.sel = null; this.renderDock(); }
     this.date = date;
-    this.day = joinDays(day, next.day);
-    // from now on edits are based on these versions: saves check the files still say this
-    this.store.remember(date, text);
-    this.store.remember(nextDate, next.text);
-    this.corrupt = corrupt;
-    this.nextCorrupt = next.corrupt;
-    if (corrupt) this.platform.notice(`Daywheel: planner/${date}.json could not be read. It is shown empty and will not be overwritten.`, 8000);
+    this.day = this.platform.days.joined(date);
+    if (this.corrupt) this.platform.notice(`Daywheel: planner/${date}.json could not be read. It is shown empty and will not be overwritten.`, 8000);
     this.draw();
     this.renderDock();
+  }
+
+  /** The day's file could not be read: it is shown empty and never overwritten. */
+  private get corrupt(): boolean { return this.platform.days.corrupt(this.date); }
+
+  /** The day shown is different now: edited here, in another Daywheel, or read again from its file. */
+  private changed(by: unknown): void {
+    this.day = this.platform.days.joined(this.date);
+    if (by !== this) {
+      // A stroke under way was painted over the old version: it is let go, so that it cannot bring that back.
+      if (this.draft || this.drag) { this.gesture.cancel(); this.draft = null; this.drag = null; this.brushed = []; }
+      if (!this.typedInDock()) this.renderDock();
+    }
+    this.draw();
+  }
+
+  /** Is the text box under the clock being typed in, or holding text not saved yet? */
+  private typedInDock(): boolean {
+    const input = this.dock.querySelector('input');
+    return !!input && (input === activeDocument.activeElement || input.value !== input.defaultValue);
   }
 
   /** The planner day and hour now: with Sun/Night the day starts at 06:00 (before that it is yesterday's night). */
@@ -384,9 +388,8 @@ export class DaywheelApp {
     this.todayBtn.toggleClass('is-today', this.date === today);
     this.gesture.connected = (a, b) => this.face.connected(a, b);
     this.segs.forEach((f) => f());
-    const h = this.history.get(this.date);
-    this.undoBtn.toggleClass('is-disabled', !h?.canUndo);
-    this.redoBtn.toggleClass('is-disabled', !h?.canRedo);
+    this.undoBtn.toggleClass('is-disabled', !this.platform.days.canUndo(this.date));
+    this.redoBtn.toggleClass('is-disabled', !this.platform.days.canRedo(this.date));
     const svg = new DOMParser().parseFromString(this.face.render(this.draft ?? this.day, { now, sel: this.highlight(), template: this.template(), numbers: this.host.plannerNumbers, activities: this.host.plannerActivities }), 'image/svg+xml').documentElement;
     this.holder.replaceChildren(activeDocument.importNode(svg, true));
     this.outlinePicked();
@@ -700,43 +703,24 @@ export class DaywheelApp {
     if (!this.focusRow(a)) this.setSel(a); // a range (or a row the list doesn't show) uses the box below
   }
 
-  /** Show `d` (today joined with the next day), save whichever of the two days changed, and record it for undo. */
-  private async apply(d: Day, record = true): Promise<void> {
+  /** Show `d` (today joined with the next day) here and in every other Daywheel, save what changed, and record it for undo. */
+  private async apply(d: Day): Promise<void> {
     if (d.date !== this.date) return; // navigated away meanwhile
-    const nextDate = addDays(this.date, 1);
-    const before = splitDays(this.day, nextDate);
-    const after = splitDays(d, nextDate);
-    const changed = changedDays(before, after);
-    if (record) this.historyOf(this.date).record({ before, after });
-    this.day = d;
-    this.draw();
-    const bad = [this.corrupt, this.nextCorrupt];
-    const clashed: string[] = [];
-    for (const i of changed) {
-      if (bad[i]) {
-        this.platform.notice(`Daywheel: not saved, planner/${after[i].date}.json is unreadable. Fix or delete it first.`);
-        continue;
-      }
-      try {
-        if ((await this.store.save(after[i])) === 'changed') clashed.push(after[i].date);
-      } catch (err) {
-        this.platform.notice(`Daywheel: could not save (${(err as Error).message}).`);
-      }
-    }
-    if (clashed.length) await this.clash(clashed);
+    await this.saved(this.platform.days.edit(this.date, d, this));
   }
 
-  /**
-   * A day file changed on another device (or in another app) since it was read: it was not overwritten. Show the
-   * new version, drop this date's undo (its steps no longer match the file), and say so.
-   */
-  private async clash(dates: string[]): Promise<void> {
-    this.history.delete(this.date);
-    const [y, m, d] = dates[0].split('-');
+  /** Says what went wrong with an edit's files, if anything did. */
+  private async saved(edit: Promise<EditResult | null>): Promise<void> {
+    const r = await edit;
+    if (!r) return;
+    for (const date of r.unreadable) this.platform.notice(`Daywheel: not saved, planner/${date}.json is unreadable. Fix or delete it first.`);
+    for (const why of r.failed) this.platform.notice(`Daywheel: could not save (${why}).`);
+    if (!r.clashed.length) return;
+    // A day file changed on another device (or in another app) since it was read: it was not overwritten, and the new
+    // version is on screen already.
+    const [y, m, d] = r.clashed[0].split('-');
     this.platform.notice(`Daywheel: ${d}/${m}/${y.slice(2)} changed on another device. Reloaded it; please redo your last change.`, 8000);
-    this.flush = () => {}; // what was typed belongs to the old version
-    await this.go(this.date);
-    this.renderDock();
+    this.renderDock(); // what was typed belongs to the old version
   }
 
   /** Undo / redo one step on this date: only the day(s) that step changed go back (or forward). */
@@ -745,10 +729,8 @@ export class DaywheelApp {
 
   private async travel(dir: 'undo' | 'redo'): Promise<void> {
     this.flush(); // text typed but not yet saved becomes its own step first
-    const out = this.history.get(this.date)?.travel(dir, splitDays(this.day, addDays(this.date, 1)));
-    if (!out) return;
-    await this.apply(joinDays(out[0], out[1]), false);
+    const done = this.saved(this.platform.days.travel(this.date, dir, this));
     this.renderDock();
+    await done;
   }
-
 }

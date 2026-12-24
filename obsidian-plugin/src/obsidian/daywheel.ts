@@ -3,14 +3,14 @@
 
 import { ItemView, Notice, Platform, WorkspaceLeaf, setIcon } from 'obsidian';
 import { DaywheelApp, PlannerHost } from '../planner/app';
-import { ObsidianFiles } from './files';
+import type { SharedDays } from '../planner/shareddays';
 
 export const PLANNER_VIEW = 'day-planner-view';
 
 export class PlannerView extends ItemView {
   private daywheel: DaywheelApp | null = null;
 
-  constructor(leaf: WorkspaceLeaf, private host: PlannerHost) {
+  constructor(leaf: WorkspaceLeaf, private host: PlannerHost, private days: SharedDays) {
     super(leaf);
   }
 
@@ -25,7 +25,7 @@ export class PlannerView extends ItemView {
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) show(); }));
     this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) show(); });
     this.daywheel = new DaywheelApp(this.contentEl, this.host, {
-      files: new ObsidianFiles(this.app.vault),
+      days: this.days,
       notice: (message, ms) => { new Notice(message, ms); },
       icon: setIcon,
       isMobile: Platform.isMobile,

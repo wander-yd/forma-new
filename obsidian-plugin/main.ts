@@ -21,6 +21,7 @@ import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
+import { SharedDays } from './src/planner/shareddays';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
@@ -78,6 +79,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerFolder = 'My week';
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
+  /** The days, shared by every Daywheel that is open (tabs and boxes in a Forma space): one copy, one undo list. */
+  readonly days = new SharedDays(new ObsidianFiles(this.app.vault));
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
@@ -358,7 +361,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.addRibbonIcon('file-search', 'Forma: Quick switch', openSwitch); // (a phone has no key for it: its menu has this)
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
-    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
+    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this, this.days));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));
   }

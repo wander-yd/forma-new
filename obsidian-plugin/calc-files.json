@@ -123,6 +123,7 @@
     "src/planner/icons.ts",
     "src/planner/model.ts",
     "src/planner/platform.ts",
+    "src/planner/shareddays.ts",
     "src/planner/square.ts",
     "src/planner/store.ts",
     "src/planner/svg.ts",

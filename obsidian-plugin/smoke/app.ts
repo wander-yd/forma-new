@@ -5,6 +5,7 @@
 import { DaywheelApp, PlannerHost, PlannerPrefs } from '../src/planner/app';
 import { installDomHelpers } from '../src/planner/dom';
 import { TextFiles } from '../src/core/files';
+import { SharedDays } from '../src/planner/shareddays';
 import { EMPTY_TEMPLATE } from '../src/planner/model';
 
 installDomHelpers();
@@ -29,7 +30,7 @@ const host: PlannerHost = {
 
 const root = document.body.createDiv({ cls: 'pl-view' });
 const app = new DaywheelApp(root, host, {
-  files: memory,
+  days: new SharedDays(memory),
   notice: (m) => { notices.push(m); },
   icon: (el, name) => { el.dataset.icon = name; },
   isMobile: true,
