@@ -86,6 +86,12 @@ const ANY: CandidateFilter = { priorities: [], area: null, notDone: false };
   assert.deepEqual(candidateGroups(s, 'next', found()).map((g) => [g.priority, g.name]), [[2, 'Sprint 4'], [1, 'Sprint 3'], [0, 'No priority'], [3, 'Someday']], "the box's own group comes first");
   assert.deepEqual(candidateGroups(s, 'now', found().filter((c) => c.priority === 2)).map((g) => g.priority), [2], 'a group with no card is left out');
   assert.deepEqual(candidateGroups(s, 'old', found()), [], 'an ended Sprint takes none');
+  // A third open Sprint (two files or two devices each made the next one) still lists what it finds: neither P1 nor P2 is its own.
+  const three = make();
+  three.formaSprints = [...(three.formaSprints as object[]), { id: 'third', name: 'Sprint 5', start: '2026-12-28', end: '2027-01-03' }];
+  setPriority(topic(three, 'email'), 2);
+  setPriority(topic(three, 'trial'), 1);
+  assert.deepEqual(candidateGroups(three, 'third', candidates(three, 'third', NO_FILTER)).map((g) => g.priority), [1, 2, 0]);
   // With no next Sprint yet, P2 says so.
   const alone = make();
   alone.formaSprints = (alone.formaSprints as { id: string }[]).filter((x) => x.id !== 'next');

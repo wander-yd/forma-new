@@ -445,10 +445,12 @@ export interface CandidateGroup { priority: Priority; name: string; cards: Sprin
  * P2 the next one, none, P3 Someday. The group that is this Sprint's own comes first; a group with no card is left out.
  */
 export function candidateGroups(sheet: RawSheet, id: string, cards: readonly SprintCard[]): CandidateGroup[] {
-  const [current, next] = openSprints(sheet);
-  const sprint = current?.id === id ? current : next?.id === id ? next : null;
+  // (Two are open at most when made here; a merge of files or devices can leave a third, whose box lists its cards too.)
+  const open = openSprints(sheet);
+  const sprint = open.find((s) => s.id === id);
   if (!sprint) return [];
-  const order: Priority[] = sprint === current ? [1, 2, 0, 3] : [2, 1, 0, 3];
+  const [current, next] = open;
+  const order: Priority[] = sprint === next ? [2, 1, 0, 3] : [1, 2, 0, 3];
   const names: Record<Priority, string> = { 1: current.name, 2: next?.name ?? 'Next Sprint', 0: 'No priority', 3: 'Someday' };
   return order.flatMap((priority) => {
     const mine = cards.filter((c) => c.priority === priority);
