@@ -11,7 +11,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Forma space | The whole working area of a file: its Nodes, note boxes, Kanban boards and Sprint boxes. |
 | Map | The default view: Nodes drawn as a mind map. Switch views from the right-click menu on blank space or the commands. |
 | Board | A Node turned into a Kanban board, shown in place on the map. The older full-screen Board tab is deleted. |
-| Gantt | A Node turned into a time chart, shown in place on the map: a row for each Node of the branch, a bar for its time. Scales: Weeks, Months, Quarters. |
+| Gantt | A Node turned into a time chart, shown in place on the map: a row for each Node of the branch, a bar for its time, dragged to change it (desktop). Scales: Weeks, Months, Quarters. |
 | Daywheel | The day planner. |
 | Master map | The main map that Quick capture, Inbox and Sprints use. |
 | Inbox | The branch Quick capture adds to when no `#` branch is given. |

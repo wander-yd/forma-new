@@ -4,7 +4,8 @@
 // window ([GanttDrawing.show]). It keeps nothing: what is folded, the window and the presses are mapview/gantts.ts.
 //
 // A press finds what it is on by: data-act (a button), data-fold (a row's arrow), data-off (the words of a bar out of
-// sight), data-bar (a bar), data-gantt-row (a row's name), data-line (a row beside its bar), data-axis (the time axis and all under it).
+// sight), data-bar (a bar), data-edge in it (its start or its end), data-gantt-row (a row's name), data-line (a row beside its
+// bar), data-axis (the time axis and all under it).
 import { type Scale, SCALES } from '../ganttkey';
 import type { Span } from '../when';
 import { GhostMaker, type Ghost } from '../space/ghost';
@@ -24,12 +25,16 @@ export interface GanttModel {
 export interface GanttRow extends Row {
   /** Its time is not inside the time of the Node above it (red, as on its Node). */
   late: boolean;
+  /** Its time is changed with the mouse here: its bar is dragged, or drawn when it has none (gantt/bardrag.ts). */
+  drags: boolean;
 }
 
 /** The parts' sizes, map px. A phone's rows and buttons are 44 high, for a finger. */
 export interface Metrics { width: number; names: number; head: number; axis: number; row: number; foot: number; pad: number }
 const DESKTOP: Metrics = { width: 820, names: 200, head: 46, axis: 44, row: 30, foot: 10, pad: 12 };
 const PHONE: Metrics = { width: 360, names: 128, head: 84, axis: 44, row: 44, foot: 8, pad: 8 };
+/** The part of a bar's end that the mouse takes hold of, and the least that stays for its middle, map px. */
+const EDGE = { outside: 5, inside: 6, middle: 5 };
 export const metricsOf = (desktop: boolean): Metrics => (desktop ? DESKTOP : PHONE);
 
 /** How wide the time axis is. */
@@ -46,8 +51,8 @@ const SCALE_WORDS: Record<Scale, string> = { weeks: 'Weeks', months: 'Months', q
 export interface GanttDrawing {
   /** The Gantt, from its own corner (0, 0). */
   el: SVGGElement;
-  /** Paints the time axis and the bars for the window that starts at [from]. */
-  show(from: number): void;
+  /** Paints the time axis and the bars for the window that starts at [from]; [rows]: the same rows with other bars (one is being dragged). */
+  show(from: number, rows?: readonly GanttRow[]): void;
   /** Each row with its Node. */
   rows: [SVGGElement, string][];
 }
@@ -166,8 +171,12 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
   // What a press beside the bars is on: the axis, or a row's own line.
   const under = make(chart, 'g', '');
   make(under, 'rect', 'fg-hit', { x: 0, y: 0, width: chartW, height: z.axis });
-  m.rows.forEach((r, i) => { make(under, 'rect', 'fg-hit', { x: 0, y: z.axis + i * z.row, width: chartW, height: z.row }).dataset.line = r.id; });
-  const paint = (from: number): void => {
+  m.rows.forEach((r, i) => {
+    const free = r.drags && !r.bar, line = make(under, 'rect', free ? 'fg-hit fg-free' : 'fg-hit', { x: 0, y: z.axis + i * z.row, width: chartW, height: z.row });
+    line.dataset.line = r.id;
+    if (free) make(line, 'title', '').textContent = 'Drag to give it dates';
+  });
+  const paint = (from: number, painted: readonly GanttRow[] = m.rows): void => {
     const all = z.axis + z.row * m.rows.length, half = z.axis / 2;
     const next: Element[] = [];
     const layer = (cls: string): SVGGElement => { const g = make(null, 'g', cls); next.push(g); return g; };
@@ -190,7 +199,7 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
       make(grid, 'path', 'fg-line fg-strong', { d: `M${round(c.x)},0V${all}` });
       head(c, 'fg-top', half / 2, 12, 600, false);
     }
-    m.rows.forEach((r, i) => { if (r.bar) drawBar(bars, r, r.bar, from, z.axis + i * z.row); });
+    painted.forEach((r, i) => { if (r.bar) drawBar(bars, r, r.bar, from, z.axis + i * z.row); });
     const x = todayX(m.today, m.scale, from, chartW);
     if (x !== null) make(now, 'path', 'fg-today', { d: `M${round(x)},${half}V${all}` });
     chart.replaceChildren(under, ...next);
@@ -207,7 +216,8 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
       words(g, cls, label, left ? 6 : chartW - 6, mid, size, { 'text-anchor': left ? 'start' : 'end' });
       return;
     }
-    const g = make(into, 'g', `fg-bar fg-${bar.kind}${r.done ? ' fg-done' : ''}`);
+    const drags = r.drags && bar.kind !== 'span';
+    const g = make(into, 'g', `fg-bar fg-${bar.kind}${r.done ? ' fg-done' : ''}${drags ? ' fg-drags' : ''}`);
     g.dataset.bar = r.id;
     make(g, 'title', '').textContent = `${r.name}: ${bar.long}`;
     // Cut where the window ends, a bar has no end there: its box goes on outside.
@@ -226,6 +236,10 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
         make(s, 'path', 'fg-stripes', { d: Array.from({ length: n + 1 }, (_, i) => `M${off + i * 10 - bh},${bh}L${off + i * 10},0`).join(''), stroke: r.colour });
       }
       make(g, 'rect', 'fg-tint', { x: x0, y: by, width: bw, height: bh, rx, fill: r.colour, stroke: r.colour });
+      // Where the mouse takes hold of an end: a little outside the bar, so that the bar of one day can still be moved by its middle.
+      const inside = Math.max(0, Math.min(EDGE.inside, (bw - EDGE.middle) / 2));
+      if (drags && !p.cutLeft) make(g, 'rect', 'fg-hit fg-edge', { x: x0 - EDGE.outside, y: by, width: EDGE.outside + inside, height: bh }).dataset.edge = 'start';
+      if (drags && !p.cutRight) make(g, 'rect', 'fg-hit fg-edge', { x: x0 + bw - inside, y: by, width: EDGE.outside + inside, height: bh }).dataset.edge = 'end';
     }
     // Its words: in the bar when they fit, else beside it, the longer ones first; a bracket's always beside it.
     const seen = p.w, right = p.x + p.w + 6;
