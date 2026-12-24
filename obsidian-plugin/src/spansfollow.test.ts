@@ -243,6 +243,12 @@ for (const [name, edit, want] of cases) {
   s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
   kept(s.root());
   assert.equal(restoreKept(s.sheet(), 'p').length, 0);
+  // Cut and pasted, or brought in from another file: still.
+  const c = open(dead());
+  let clip: ReturnType<typeof cut> = null!;
+  c.host.change(() => { clip = cut(c.sheet(), ['p']); return 'root'; });
+  c.host.change(() => paste(c.sheet(), ['root'], clip)[0]);
+  kept(c.root());
   const now = dead();
   (findTopic(now.rootTopic, 'm')!.formaDocOpen as Json).rev = 2;
   const back = dead();
@@ -614,6 +620,23 @@ for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
   assert.deepEqual(s.at().sort(), ['p F: x y', 'p O: a', 'p S: y', 'p T: b']);
 }
 
+// The lines go one after another, the Node with the frame first: they wait with their words, and come back into the frame.
+{
+  const q = node('p1', node('q1'), node('q2'));
+  q.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const p: RawTopic = { ...node('p', node('a'), q, node('z')), formaDoc: { file: 'P.md', view: 'branch' }, formaDocOpen: { rev: 1 } };
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', p) };
+  const { text } = foldSheets([sheet])[0], without = (...words: string[]): string => text.split('\n').filter((l) => !words.some((w) => l.endsWith(w))).join('\n');
+  let rev = 2;
+  for (const t of [without('P1', 'Q1'), without('P1', 'Q1', 'Q2')]) { expandDoc(sheet, p, t, rev++); foldSheets([sheet]); }
+  const other = clone(sheet), o = findTopic(other.rootTopic, 'p')!;
+  expandDoc(other, o, without('P1', 'Q1', 'Q2'), rev);
+  restoreKept(other, 'p');
+  assert.ok(!every(o).some((t) => t.title === 'Untitled' || t.title === ''), JSON.stringify(every(o).map((t) => t.title)));
+  expandDoc(sheet, p, text, rev);
+  assert.deepEqual(round(sheet.rootTopic), ['p1 F: q1 q2']);
+}
+
 // Random trees in an .md, random lines cut out in another editor and pasted back: every frame and summary is there again,
 // round the same Nodes when all of its lines were gone or none was, and no words of a summary went into the file.
 {
@@ -638,16 +661,18 @@ for (const theirs of ['*  A\n\n5) q', '1. A\n2. C', '*  c1\n\t-  z\n\n5) q']) {
     const start = round(sheet.rootTopic), { text } = foldSheets([sheet])[0], lines = text.split('\n');
     const from = rand(lines.length), cut = lines.slice(from, from + 1 + rand(lines.length - from));
     const gone = new Set(cut.map((l) => l.replace(/^\s*\S+\s+(\[.\]\s+)?/, '').toLowerCase()));
-    expandDoc(sheet, p, lines.filter((l) => !cut.includes(l)).join('\n'), 2);
-    for (let rev = 3, more = rand(3); more > 0; more--) { const [d] = foldSheets([sheet]); assert.ok(!d.text.includes('sum ')); expandDoc(sheet, p, d.text, rev++); }
+    // (In one go, or some lines after the others.)
+    const steps = rand(2) ? [cut] : [cut.filter(() => rand(2) === 0), cut];
+    steps.forEach((out, i) => { if (i > 0) foldSheets([sheet]); expandDoc(sheet, p, lines.filter((l) => !out.includes(l)).join('\n'), 2 + i); });
+    for (let rev = 4, more = rand(3); more > 0; more--) { const [d] = foldSheets([sheet]); assert.ok(!d.text.includes('sum ')); expandDoc(sheet, p, d.text, rev++); }
     foldSheets([sheet]);
     expandDoc(sheet, p, text, 9);
     const back = round(sheet.rootTopic), what = `run ${run}\n${text}\ncut ${[...gone].join(' ')}\n`;
-    const label = (l: string): string => l.slice(0, l.indexOf(':'));
-    assert.deepEqual(back.map(label).sort(), start.map(label).sort(), what);
+    const label = (l: string): string => l.slice(l.indexOf(' '), l.indexOf(':')); // (a Node read in two steps may have another id)
+    assert.deepEqual(back.map(label).sort(), start.map(label).sort(), `${what}first ${steps[0].join('|')}`);
     for (const l of start) {
       const ids = l.slice(l.indexOf(':') + 2).split(' '), out = ids.filter((id) => gone.has(id)).length;
-      if (out === 0 || out === ids.length) assert.ok(back.includes(l), `${what}${l}\n${back.join('\n')}`);
+      if (steps.length === 1 && (out === 0 || out === ids.length)) assert.ok(back.includes(l), `${what}${l}\n${back.join('\n')}`);
     }
   }
 }

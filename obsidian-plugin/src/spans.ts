@@ -242,7 +242,7 @@ const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.lengt
  * Puts every span of the map under [root] right after an edit; [before]: the map from before it (only read; left out when
  * there is none to compare with: Nodes just read from a text, two maps just merged). The Nodes a span was round are
  * still what it is round: one that went elsewhere is out of it, one put between them is in it. When all of them went
- * under another Node side by side, the span goes with them. When none is left, a frame goes; the words of a summary
+ * under another Node, the span goes with them (not side by side: with the longest row of them). When none is left, a frame goes; the words of a summary
  * become a plain Node where it was (marked Reference: it is no task). A span the edit said more about (joinSpans, movingSpans, a merge) is as it says.
  * [only]: just the spans on these Nodes. Returns the frames that went, with the Node each was on.
  */
@@ -267,7 +267,7 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
     });
   }
 
-  let had: Set<string> | undefined;
+  let had: Set<string> | undefined, now: Set<string> | undefined;
   const lost: Lost[] = [];
   /** What each span was round, by its entry as written: a summary that becomes a Node is in the frames that held all it was about. */
   const round = new Map<Json, string[]>();
@@ -292,6 +292,8 @@ export function settleSpans(root: RawTopic, before?: RawTopic, only?: readonly R
         if (!own && stretch) ids = kids.slice(stretch[0], stretch[1] + 1);
         if (!stretch && ids.length === 0) return own ? e : { ...e, [IDS_KEY]: [] };
       }
+      // (It came in with this edit, and names none that did: it pointed at nothing where it was, too.)
+      if (!stretch && before && !old && pointsNowhere(e, (now ??= idsIn(root)))) return { ...e, [IDS_KEY]: [] };
       if (!stretch) { lost.push({ t, kind, entry: e, ids, kids: old?.kids ?? null }); return null; }
       const out = written(e, kids, stretch);
       round.set(out, ids);
@@ -326,6 +328,16 @@ function movedAmong(was: readonly string[], now: readonly string[]): Set<string>
   return new Set(a.filter((_, i) => to[i] + from[i] - 1 < most));
 }
 
+/** First and last of the longest row of numbers of [at] (rising) that follow one another. */
+function longestRow(at: readonly number[]): Stretch {
+  let best: Stretch = [at[0], at[0]], from = at[0];
+  at.forEach((x, i) => {
+    if (i > 0 && x !== at[i - 1] + 1) from = x;
+    if (x - from > best[1] - best[0]) best = [from, x];
+  });
+  return best;
+}
+
 /** Finds a place for each of [lost]; returns the frames that have none any more. */
 function rehome(root: RawTopic, lost: readonly Lost[], round: Map<Json, string[]>): { t: RawTopic; entry: Json }[] {
   const went: { t: RawTopic; entry: Json }[] = [];
@@ -337,14 +349,12 @@ function rehome(root: RawTopic, lost: readonly Lost[], round: Map<Json, string[]
     const to = left[0]?.parent;
     if (to && left.every((p) => p.parent === to && p.list === 'attached') && !(topic && holds(topic, to))) {
       const now = kidIds(to), at = left.map((p) => now.indexOf(p.t.id)).sort((x, y) => x - y);
-      if (at[at.length - 1] - at[0] === at.length - 1) {
-        if (topic) {
-          takeSummary(t, topic);
-          to.children = { ...to.children, summary: [...summariesOf(to), topic] };
-        }
-        put(to, kind, [...((to[kind] as Json[] | undefined) ?? []), written(entry, now, [at[0], at[at.length - 1]])]);
-        continue;
+      if (topic) {
+        takeSummary(t, topic);
+        to.children = { ...to.children, summary: [...summariesOf(to), topic] };
       }
+      put(to, kind, [...((to[kind] as Json[] | undefined) ?? []), written(entry, now, longestRow(at))]); // (all of them, when they are side by side)
+      continue;
     }
     if (kind === 'boundaries') {
       // A frame that was round one Node, which floats now: it is that Node's own.
@@ -481,6 +491,9 @@ export function closeSpans(t: RawTopic): void {
 /** The spans over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
 export const spansWithout = (t: RawTopic, there: ReadonlySet<string>): { kind: Kind; entry: Json; ids: string[] }[] =>
   KINDS.flatMap((kind) => entriesOf(t, kind).flatMap((entry) => (pointsNowhere(entry, there) ? [{ kind, entry, ids: idsOf(entry)! }] : [])));
+
+/** The ids of every Node a span over the children of [t] names. */
+export const spanIds = (t: RawTopic): string[] => KINDS.flatMap((kind) => entriesOf(t, kind).flatMap((e) => (overChildren(e) ? idsOf(e) ?? [] : [])));
 
 /** The span [entry] of [from] goes to [to], with the Node of a summary. */
 export function moveSpan(from: RawTopic, to: RawTopic, kind: Kind, entry: Json): void {

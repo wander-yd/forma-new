@@ -17,7 +17,7 @@ import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
-import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, renameInSpans, settleSpans, spansOf, spansToKeep, spansWithout } from '../spans';
+import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, renameInSpans, settleSpans, spanIds, spansOf, spansToKeep, spansWithout } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -313,7 +313,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
   const textLines = text.split('\n');
 
   // [round]: a frame or summary is round it. Its record can come to wait with that, so it has the title.
-  const record = (x: RawTopic, top: boolean, round = false): void => {
+  const named = new Set((keptOf(keep)?.orphans ?? []).flatMap((r) => spanIds((r.more ?? {}) as unknown as RawTopic))); // (by frames that wait)
+  const record = (x: RawTopic, top: boolean, round = named.has(x.id)): void => {
     const stays = x === keep;
     if (!stays) gone.add(x.id);
     const n = at.get(x.id) ?? -1;
@@ -357,7 +358,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     if (hasData(rec) || rec.tl || round) rec.title = x.title ?? '';
     lines.push(rec);
     const spanned = new Set(spansOf(x).flatMap((s) => s.ids));
-    for (const c of attached(x)) record(c, false, spanned.has(c.id));
+    for (const c of attached(x)) record(c, false, spanned.has(c.id) || named.has(c.id));
   };
   for (const p of parts) record(p, true);
   // What is under the parts in other lists (summary topics, callouts) goes with them too.
@@ -634,18 +635,21 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     for (const id of ids) {
       const one = waiting.find((r) => r.id === id);
       if (one) { one.round ??= {}; continue; }
-      const { of: _of, at: _at, ...gone } = left.find((r) => r.id === id) ?? { n: -1, h: '', id };
-      waiting.push({ ...gone, title: gone.title ?? '', n: -1, round: {} });
+      const line = left.find((r) => r.id === id && r.title !== undefined); // (without its words it could only come back as an empty one)
+      if (!line) continue;
+      const { of: _of, at: _at, ...gone } = line;
+      waiting.push({ ...gone, n: -1, round: {} });
     }
   };
   for (const topic of framed) {
     for (const { kind, entry, ids } of spansWithout(topic, there)) {
       if (kind === 'summaries' && !doc) continue;
       waitFor(ids);
-      moveSpan(topic, waiting.find((r) => ids.includes(r.id))!.round as unknown as RawTopic, kind, entry);
+      const first = waiting.find((r) => ids.includes(r.id));
+      if (first) moveSpan(topic, first.round as unknown as RawTopic, kind, entry);
     }
   }
-  for (const r of waiting) for (const { ids } of spansWithout((r.more ?? {}) as unknown as RawTopic, there)) waitFor(ids);
+  for (const r of waiting) waitFor(spanIds((r.more ?? {}) as unknown as RawTopic).filter((id) => !there.has(id)));
   for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
