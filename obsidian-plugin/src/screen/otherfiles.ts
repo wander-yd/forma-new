@@ -140,8 +140,9 @@ export class ScreenOtherFiles {
     master: () => masterMapPath(),
     own: () => this.s.shell.file()?.path ?? null,
     readMaster: async (path) => {
-      try { return (await this.s.linkFiles.index.sheetOf(path)).sheet; } catch { return null; }
+      try { return await this.s.linkFiles.index.sheetOf(path); } catch { return null; }
     },
+    later,
     sheets: this.doorSheets,
     changed: () => this.s.render(),
   });
@@ -166,5 +167,6 @@ export class ScreenOtherFiles {
   close(): void {
     this.doorSheets.close();
     this.joinSheets.close();
+    this.outside.reset();
   }
 }

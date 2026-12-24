@@ -61,6 +61,10 @@ export class DoorSheets {
   /** The waits for a file held by another program, since all could be read. */
   private tries = 0;
   private waiting = false;
+  /** The master map as it was given last. */
+  private latest: DoorFile | null = null;
+  /** How often each file was written from here (wrote): what was being read meanwhile is older. */
+  private readonly written = new Map<string, number>();
 
   /** [changed]: what [read] answers changed (a file came, changed or went). [wait]: waits so many ms, to read a file again that another program holds. */
   constructor(private readonly src: DoorSource, private readonly changed: () => void, private readonly wait?: (ms: number) => Promise<void>) {}
@@ -79,6 +83,7 @@ export class DoorSheets {
    * says when anything changed. A call while one runs is folded into it. Never throws.
    */
   refresh(master: DoorFile): Promise<void> {
+    this.latest = master;
     if (this.running) { this.again = master; return this.running; }
     this.again = null;
     this.running = (async () => {
@@ -96,7 +101,7 @@ export class DoorSheets {
       // No longer running when the draw that follows asks again (a door made while this ran is read by that call).
       this.running = null;
       if (any && !this.closed) { this.generation++; this.changed(); }
-      this.later(master);
+      this.later();
     })();
     return this.running;
   }
@@ -107,6 +112,7 @@ export class DoorSheets {
    */
   wrote(path: string, sheet: RawSheet): void {
     let any = false;
+    this.written.set(path, (this.written.get(path) ?? 0) + 1);
     for (const e of this.entries.values()) {
       if (e.path !== path) continue;
       e.file = { path, sheet: JSON.parse(JSON.stringify(sheet)) as RawSheet };
@@ -117,14 +123,14 @@ export class DoorSheets {
     if (any && !this.closed) { this.generation++; this.changed(); }
   }
 
-  /** An .md behind a door of [master] could not be read: looked at again in a while. */
-  private later(master: DoorFile): void {
+  /** An .md behind a door could not be read: looked at again in a while. */
+  private later(): void {
     if (![...this.entries.values()].some((e) => e.partial)) { this.tries = 0; return; }
     if (!this.wait || this.waiting || this.closed) return;
     this.waiting = true;
     void this.wait(AGAIN[Math.min(this.tries++, AGAIN.length - 1)]).then(() => {
       this.waiting = false;
-      if (!this.closed) void this.refresh(master);
+      if (!this.closed && this.latest) void this.refresh(this.latest);
     });
   }
 
@@ -147,11 +153,13 @@ export class DoorSheets {
           // Not read again: the same file, the same version (a read that failed is tried again).
           if (had && !had.failed && had.path === path && had.version === version) continue;
           if (path !== null && version !== null) {
+            const writes = this.written.get(path);
             try {
               const got = await this.src.sheetOf(path);
               file = { path, sheet: got.sheet };
               failed = partial = !got.whole;
             } catch { failed = true; }
+            if (this.written.get(path) !== writes) { changed = true; continue; } // written from here meanwhile: that stands, and is looked at again
           }
         } catch { failed = true; }
         const had = this.entries.get(k);

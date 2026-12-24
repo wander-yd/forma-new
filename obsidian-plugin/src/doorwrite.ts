@@ -302,7 +302,13 @@ export class DoorWrites {
           if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was undone there.`); continue; }
           store.settle(null); // what a tab of it is typing goes in first, and counts as a change since
           const failed = store.saver.failures;
-          if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)))) {
+          const steps = undoSteps(w.changes);
+          if (!canApply(store.doc.sheets[0].rootTopic, steps)) { store.check(); await store.idle(); } // (as lookAt)
+          if (!canApply(store.doc.sheets[0].rootTopic, steps) && store.saver.partial) {
+            this.d.undoNotice(`Forma: ${name} cannot be read whole just now; nothing was undone there. Try again in a moment.`, () => { void this.undo({ ...l, files: [w] }); });
+            continue;
+          }
+          if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, steps))) {
             this.d.notice(`Forma: ${name} changed since; nothing was undone there.`);
             continue;
           }

@@ -14,13 +14,18 @@ export interface OutsideDeps {
   master(): string;
   /** The vault path of the file this tab shows (null: none). */
   own(): string | null;
-  /** The master map as saved: its first sheet; null when it cannot be read. */
-  readMaster(path: string): Promise<RawSheet | null>;
+  /** The master map as saved: its first sheet; null when it cannot be read. Not [whole]: an .md it shows could not be read just now. */
+  readMaster(path: string): Promise<{ sheet: RawSheet; whole: boolean } | null>;
+  /** Waits so many ms. */
+  later?(ms: number): Promise<void>;
   /** The reads of the files behind the doors (the same as the Sprint box's). */
   sheets: Pick<DoorSheets, 'read' | 'refresh'>;
   /** What [open] answers changed. */
   changed(): void;
 }
+
+/** How long until a master map that could not be read whole is looked at again (ms). */
+const AGAIN = 10_000;
 
 export class OutsideSprints {
   private list: Sprint[] | null = null;
@@ -38,13 +43,14 @@ export class OutsideSprints {
   async refresh(): Promise<void> {
     const ask = ++this.asked;
     const own0 = this.d.own();
-    let next: Sprint[] | null = null;
+    let next: Sprint[] | null = null, whole = true;
     try {
       const master = this.d.master(), own = this.d.own();
       const stale = (): boolean => ask !== this.asked || this.d.own() !== own;
       if (master !== '' && own && own.toLowerCase() !== master.toLowerCase()) {
-        const sheet = await this.d.readMaster(master);
-        if (sheet && !stale()) {
+        const got = await this.d.readMaster(master), sheet = got?.sheet;
+        if (got && sheet && !stale()) {
+          whole = got.whole;
           await this.d.sheets.refresh({ path: master, sheet });
           const j = joinDoors({ path: master, sheet }, this.d.sheets.read);
           const open = openSprints(sheet);
@@ -53,6 +59,11 @@ export class OutsideSprints {
       }
     } catch { next = null; }
     if (ask !== this.asked || (own0 !== this.d.own())) return;
+    if (!whole) {
+      // The door to this file may be in what could not be read: what was known stands till it is.
+      next ??= this.list;
+      void this.d.later?.(AGAIN).then(() => { if (ask === this.asked) void this.refresh(); });
+    }
     const was = JSON.stringify(this.list), now = JSON.stringify(next);
     this.list = next;
     if (was !== now) this.d.changed();

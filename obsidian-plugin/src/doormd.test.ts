@@ -282,6 +282,59 @@ void (async () => {
     assert.equal(w.disk.text('Plan.md'), PLAN.replace('- [ ] Papers', '- [/] Papers'));
   }
 
+  // Held while Undo is pressed: said, and Undo is offered again.
+  {
+    const w = await world();
+    const read = w.disk.read.bind(w.disk);
+    await w.write((sh) => statusOn(sh.rootTopic, [w.at('Book').id], 'done', DAY));
+    await w.quiet();
+    w.disk.read = async (p) => { if (p === 'Plan.md') throw new Error('busy'); return read(p); };
+    await w.undo();
+    assert.match(w.told.pop()!, /RA cannot be read whole just now; nothing was undone there/);
+    w.disk.read = read;
+    await w.undo();
+    assert.equal(w.disk.text('Plan.md'), PLAN);
+  }
+
+  // A card ticked while its map is being read again (one of its files is slow): the tick stands.
+  {
+    const w = await world([board(), board('other', 'Other.md')]);
+    w.disk.set('Other.md', '- [ ] Another card\n');
+    await w.refresh();
+    const read = w.disk.read.bind(w.disk), id = w.at('Book').id;
+    let go = (): void => {}, slow = true;
+    const held = new Promise<void>((r) => { go = r; });
+    w.disk.set('Other.md', '- [ ] Another card, changed\n');
+    w.disk.read = async (p) => { const text = await read(p); if (slow && p === 'Other.md') { slow = false; await held; } return text; };
+    const reading = w.refresh();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(await w.write((sh) => statusOn(sh.rootTopic, [id], 'wip', DAY)), true, w.told.join('; '));
+    assert.equal(statusOf(w.at('Book')), 'wip');
+    go();
+    await reading;
+    assert.equal(statusOf(w.at('Book')), 'wip', 'not put back by the older read');
+    assert.equal(statusOf(w.at('Another card, changed')), 'backlog');
+    await w.quiet();
+  }
+
+  // Waiting for a held file, the master map gets another door: the wait ends with the map as it is then.
+  {
+    const w = await world();
+    const read = w.disk.read.bind(w.disk);
+    w.disk.set('Plan.md', `${PLAN}- [ ] More\n`);
+    w.disk.read = async (p) => { if (p === 'Plan.md') throw new Error('busy'); return read(p); };
+    const old = { path: 'Master.forma', sheet: JSON.parse(JSON.stringify(w.host.doc!.sheets[0])) as RawSheet };
+    await w.sheets.refresh(old);
+    w.disk.set('New.forma', map({ id: 'newRoot', title: 'New', children: { attached: [{ id: 'x', title: 'X' }] } }));
+    w.host.change(() => { attached(w.host.doc!.sheets[0].rootTopic).push(door('nd', 'New', 'newRoot')); return ''; }, false, true);
+    await w.refresh();
+    assert.ok(w.at('X'));
+    w.laters.shift()!.go();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(w.at('X'), 'the new door is not forgotten');
+    await w.quiet();
+  }
+
   // Two are held and one comes back: its cards are drawn though the other is still away.
   {
     const w = await world([board(), board('other', 'Other.md')]);
