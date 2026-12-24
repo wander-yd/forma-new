@@ -420,7 +420,7 @@ export function putSpansBack(t: RawTopic, kind: Kind, kept: unknown): void {
   if (!Array.isArray(kept)) return;
   const own = Array.isArray(t[kind]) ? (t[kind] as Json[]) : [];
   const have = new Set(own.flatMap((e) => (isObject(e) && typeof e.id === 'string' ? [e.id] : [])));
-  put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && have.has(e.id as string)))]);
+  put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && (typeof e.id === 'string' ? have.has(e.id) : own.some((o) => JSON.stringify(o) === JSON.stringify(e)))))]);
 }
 
 /** Frames [list] as the own ones of a Node: round itself, not round children. */

@@ -614,11 +614,12 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   }
   const framed = new Set(pairs.map(([, topic]) => topic));
   for (const [rec, topic] of pairs) {
-    const at = isObject(rec.round) ? parentOf(sheet.rootTopic, topic.id) : null;
+    const waited = roundOf(rec);
+    const at = waited.length ? parentOf(sheet.rootTopic, topic.id) : null;
     if (!at) continue;
     // It waited with this line. A line that is a floating part now has it as its own.
-    if (at.list === 'attached') { putSpansBack(at.parent, 'boundaries', clone(rec.round!.boundaries)); framed.add(at.parent); }
-    else putSpansBack(topic, 'boundaries', ownFrames(rec.round!.boundaries));
+    if (at.list === 'attached') { putSpansBack(at.parent, 'boundaries', clone(waited)); framed.add(at.parent); }
+    else putSpansBack(topic, 'boundaries', ownFrames(waited));
   }
   for (const topic of framed) renameInSpans(topic, renamed);
   // A frame whose lines all are gone, but wait, waits with the first of them.
@@ -627,7 +628,7 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     for (const { entry, ids } of framesWithout(topic, there)) {
       const first = waiting.find((r) => ids.includes(r.id));
       if (!first) continue;
-      first.round = { boundaries: [...((first.round?.boundaries as Json[] | undefined) ?? []), clone(entry)] };
+      first.round = { boundaries: [...roundOf(first), clone(entry)] };
       dropSpan(topic, entry);
     }
   }
@@ -663,9 +664,12 @@ export function relink(sheet: RawSheet, t: RawTopic): void {
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
+/** The frames that wait with a record; damaged data is none. */
+const roundOf = (r: KeptLine): Json[] => (isObject(r.round) && Array.isArray(r.round.boundaries) ? r.round.boundaries.filter(isObject) : []);
+
 /** The frames that waited with a record, for Nodes that came back with other ids ([renamed]). */
-function renamedFrames(round: Json, renamed: ReadonlyMap<string, string>): unknown {
-  const holder = clone(round) as unknown as RawTopic;
+function renamedFrames(boundaries: Json[], renamed: ReadonlyMap<string, string>): unknown {
+  const holder = { id: '', boundaries: clone(boundaries) } as RawTopic;
   renameInSpans(holder, renamed);
   return holder.boundaries;
 }
@@ -692,7 +696,7 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
     made.push(topic);
   }
   t.children = { ...(t.children ?? {}), attached: [...attached(t), ...made] };
-  for (const rec of kept.orphans) if (isObject(rec.round)) putSpansBack(t, 'boundaries', renamedFrames(rec.round, renamed));
+  for (const rec of kept.orphans) putSpansBack(t, 'boundaries', renamedFrames(roundOf(rec), renamed));
   for (const topic of made) renameInSpans(topic, renamed);
   putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
   return made.map((m) => m.id);

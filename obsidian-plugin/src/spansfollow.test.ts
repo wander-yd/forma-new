@@ -454,6 +454,26 @@ for (const how of ['bring back', 'typed again', 'copied'] as const) {
   }
 }
 
+// Damaged kept data counts as none: the note still opens. And a frame without an id that waits is there once.
+{
+  const wip = (id: string): RawTopic => ({ ...node(id), formaTask: { status: 'wip' } });
+  const s = open({ id: 'sheet', rootTopic: node('root', node('p', wip('a'), node('b'))) });
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- A\n- B'); for (const r of (findTopic(s.root(), 'p')!.formaKeep as { lines: Json[] }).lines) r.round = {}; return 'p'; });
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(attached(findTopic(s.root(), 'p')!).map((t) => t.id), ['a', 'b']);
+
+  const a = node('a', wip('a1'), wip('a2'));
+  a.boundaries = [{ range: '(0,1)', title: 'F' }];
+  const o = open({ id: 'sheet', rootTopic: node('root', node('p', a, node('b'))) });
+  o.host.change(() => turnIntoNote(o.sheet(), 'a')[0] ?? null);
+  o.host.change(() => turnIntoNote(o.sheet(), 'p')[0] ?? null);
+  o.host.change(() => { setNoteText(findTopic(o.root(), 'p')!, 'P\n- B'); return 'p'; });
+  o.host.change(() => turnIntoMap(o.sheet(), 'p')[0] ?? null);
+  o.host.change(() => restoreKept(o.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(o.at(), ['p F: a1 a2']);
+}
+
 // Several lines typed between two lines of a frame: they are in it, and nobody else left it.
 {
   const p = node('p', node('a'), node('b'), node('c'));
