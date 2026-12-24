@@ -5,6 +5,8 @@ import { type RawTopic, detachedOf } from '../xmind';
 import { DATE_KEY, daysOf } from '../when';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/display';
+import { changeLevel } from '../board/level';
+import { takesTags } from '../viewmenu';
 import { BRANCH_COLOURS, DIRECT_COLOUR } from '../core/colours';
 import { canShowGantt, canTurnIntoGantt, openGantt, openGantts } from './open';
 import { MANY_ROWS, type RowInput, ganttRows, rowColours, rowsDays } from './rows';
@@ -32,6 +34,21 @@ const TODAY = '2027-08-12';
   const newer = T('a', [], { [GANTT_KEY]: { open: true, arrows: [1] } });
   setGantt(newer, { open: false });
   assert.deepEqual(newer[GANTT_KEY], { arrows: [1] }, 'what a newer Forma keeps stays');
+}
+
+// ------------------------------------------------------------------ inside a board there is no Gantt
+
+{
+  // Dropped into a board, it and any under it are cards like others, on the map again too.
+  const field = T('field', [T('talk', [T('q')], { [GANTT_KEY]: { open: true } })], { [GANTT_KEY]: { open: true, scale: 'weeks' } });
+  const root = T('root', [T('board', [T('lane', [T('x')])], { formaKanban: { open: true } }), field]);
+  assert.equal(changeLevel(root, { id: 'board', grouping: 'auto', subtasks: 'inside' } as never, 'field', { to: 'card', onto: 'x' }), 'field');
+  assert.deepEqual([field[GANTT_KEY], GANTT_KEY in field.children!.attached![0]], [{ scale: 'weeks' }, false]);
+  // One that a board above it covers for now draws its chips as a card does: it takes tags. On the map it has no place for them.
+  const g = T('g', [T('k')], { [GANTT_KEY]: { open: true } }), over = T('over', [g]), all = T('root', [over]);
+  assert.equal(takesTags(all, g), false);
+  openBoard(over);
+  assert.equal(takesTags(all, g), true);
 }
 
 // ------------------------------------------------------------------ a Node is a board or a Gantt, never both

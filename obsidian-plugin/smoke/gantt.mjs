@@ -114,7 +114,7 @@ export async function ganttChecks({ part, open, same, ok }) {
   });
 
   await part('rows of a Gantt (desktop)', async () => {
-    const { page, m, gantt, paper, settle, file, saved, names, bar, middle } = await session(false);
+    const { page, m, gantt, paper, settle, file, saved, names, bar, middle, heads } = await session(false);
     await m((p) => { map.addFloating([p]); map.look(1100, 750, 1); }, plan({ formaGantt: { open: true } }));
     await settle();
     // Fold a row: here only; the Gantt keeps its corner.
@@ -128,12 +128,29 @@ export async function ganttChecks({ part, open, same, ok }) {
     await gantt.locator('[data-fold="field"]').click();
     await settle();
 
+    // Unfold all on another branch, with nothing folded in it, leaves the Gantt working.
+    await m(() => { map.addFloating([{ id: 'other', title: 'Other', position: { x: 1400, y: 1260 }, children: { attached: [{ id: 'o1', title: 'O1' }] } }]); return null; });
+    await settle();
+    const other = await m(() => map.point('Other'));
+    await page.mouse.click(other.x, other.y, { button: 'right' });
+    await m(() => map.pick(['Branch', 'Unfold all']));
+    await settle();
+    await gantt.getByRole('button', { name: 'Later' }).click();
+    ok((await heads())[0] !== undefined && !(await heads()).includes('July'), `› still works (${await heads()})`);
+    await gantt.getByRole('button', { name: 'Today' }).click();
+
     // A click selects, on the name and on the bar; typing keys do nothing to a row; the bar at the top offers no typing.
     let q = await middle(gantt.locator('[data-gantt-row="ethics"] .fg-rowname'));
     await page.mouse.click(q.x, q.y);
     await settle();
     same(await m(() => map.selected()), ['Ethics form'], 'a click on a name selects the Node');
     same(await gantt.locator('[data-gantt-row="ethics"]').getAttribute('data-selected'), 'true', 'and marks its row');
+    await m(() => map.selectIds(['thesis']));
+    await page.keyboard.down('Shift');
+    await page.mouse.click(q.x, q.y);
+    await page.keyboard.up('Shift');
+    await settle();
+    same(await m(() => map.selected()), ['Ethics form'], 'Shift+click after the whole branch: only the row, so Delete cannot take the branch');
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await settle();
@@ -152,6 +169,18 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same((await saved('write')).formaDate, { in: '2027-W32' }, 'When in the menu gives it a time');
     same(await gantt.locator('[data-bar="write"].fg-loose').count(), 1, 'and it has a bar');
+
+    // Nor does a card dragged off a board, let go on the names or the title bar.
+    await m(() => { map.addFloating([{ id: 'plan', title: 'Plan', position: { x: 1900, y: 1300 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [{ id: 'card', title: 'Card' }] } }]); return null; });
+    await settle();
+    const card = await middle(page.locator('[data-task="card"]')), name = await middle(gantt.locator('[data-gantt-row="ethics"] .fg-rowname'));
+    await page.mouse.move(card.x, card.y);
+    await page.mouse.down();
+    await page.mouse.move(card.x, card.y - 30, { steps: 4 });
+    await page.mouse.move(name.x, name.y, { steps: 5 });
+    await page.mouse.up();
+    await settle();
+    same([(await names()).length, (await file('plan')).children.attached.length], [8, 1], 'a card let go on a Gantt stays on its board');
 
     // A Node dragged over a Gantt does not go in (G2); search goes to a Node on the map.
     const pin = await m(() => { map.addFloating([{ id: 'pin', title: 'Pin', position: { x: 1700, y: 640 } }]); return null; });
@@ -185,6 +214,13 @@ export async function ganttChecks({ part, open, same, ok }) {
     const q = await middle(gantt.locator('[data-gantt-row="drj"] .fg-rowname'));
     await page.mouse.click(q.x, q.y, { button: 'right' });
     same(words(await m(() => map.menu())), ['Open in RA'], 'such a row opens its own file');
+    await page.mouse.click(q.x, q.y);
+    // A quick key over it means it, not the Node that is selected.
+    await m(() => map.selectIds(['mine']));
+    await page.mouse.move(q.x + 2, q.y, { steps: 2 });
+    await page.keyboard.press('1');
+    await settle();
+    same(await m(() => map.mapText()), text, 'a quick key over it does not change the selected Node');
     await page.mouse.click(q.x, q.y);
     await page.keyboard.press('Delete');
     await settle();

@@ -1148,7 +1148,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const id = row?.dataset.row;
       if (!row || !id || id === DIRECT || id === lane || frameOf(row) !== frame) {
         over = null;
-        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
+        out = hit && !hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]') && this.landing(hit, frame) !== undefined ? { x: e.clientX, y: e.clientY } : null;
         ghost.classList.toggle('fk-ghost-out', out !== null);
         return mark(null);
       }
@@ -1342,13 +1342,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /**
    * Where a card let go over [hit] lands off its board: null for the empty map, a Node's id to go under it, or
-   * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
+   * undefined when it does not leave (its own or another board, a Gantt, a Sprint box, a note box, anything that is not the
    * map's own picture, such as a toolbar icon). Nothing leaves a view box: its Nodes are on the map already.
    */
   private landing(hit: Element, frame = this.dragFrame): string | null | undefined {
     const map = this.elements.get(frame)?.closest('svg');
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
+    if (!map || !root || !isInPlace(this.active, frame) || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-local-gantt],[data-sprint-box]')) return undefined;
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
     if (!id) return null;
     const t = findTopic(root, id);

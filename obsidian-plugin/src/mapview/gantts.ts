@@ -13,7 +13,7 @@ import type { DoorJoin } from '../doorjoin';
 import type { Joined } from '../joined';
 import type { Box, BranchPanels } from '../layout';
 import { plainTitle } from '../note/words';
-import { behindDoor, boardScope, holdsDoor, homeBehind } from '../board/doorboard';
+import { boardScope, holdsDoor, homeBehind } from '../board/doorboard';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
 import { ganttRows, rowColours, rowsDays } from '../gantt/rows';
@@ -363,9 +363,12 @@ export class Gantts implements SpaceObject {
     win.addEventListener('pointercancel', stop);
   }
 
-  /** A click on row [id]: it is selected, with [more] added to the rows that are, or taken out. */
+  /**
+   * A click on row [id]: it is selected, with [more] added to the rows that are, or taken out. Never beside the Gantt's own
+   * Node, which holds them all: Delete would take the whole branch.
+   */
   private pick(id: string, frame: string, more: boolean): void {
-    if (more && id !== frame) this.host.selectedIds = toggle(this.host.selectedIds.filter((x) => this.shown.has(x)), id, true);
+    if (more && id !== frame) this.host.selectedIds = toggle(this.host.selectedIds.filter((x) => this.isRow(x)), id, true);
     else this.host.selected = id;
     this.fx.settle();
     this.fx.redraw();
@@ -430,8 +433,8 @@ export class Gantts implements SpaceObject {
   }
 
   nodeAt(x: number, y: number): string | null {
-    const id = this.rowAt(x, y)?.id ?? null;
-    return behindDoor(this.join, id) ? null : id;
+    // A row behind a door too: a quick key over it means it (and finds no such Node in this file), not the selected Node.
+    return this.rowAt(x, y)?.id ?? null;
   }
 
   /** A row is only looked at here: typing and adding are on the map (Turn into Mind Map). */
