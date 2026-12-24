@@ -55,17 +55,23 @@ const belongs = (line: string, above: string): boolean => {
   return l > 0 ? a > 0 && a < l : a > 0 || inset(above) < inset(line);
 };
 
+/** What [line] says, without how far in it stands, its marker and its box: a card that was moved keeps it. '' when it has no words. */
+const said = (line: string): string => { const w = line.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+(?:\[.\]\s+)?/, ''); return /[\p{L}\p{N}]/u.test(w) ? w : ''; };
+/** The words of [line]; of Chinese, each character. */
+const tokens = (line: string): string[] => said(line).toLowerCase().match(/\p{Script=Han}|[\p{L}\p{N}]+/gu) ?? [];
+
 /**
  * Is there a line among the [added] of one side that belongs to one right above it which the other side ([changes]) took
- * away? It is under whatever is above that now, a card in another card. (As many lines or more in its place: it was reworded.)
+ * away? It is under whatever is above that now, a card in another card. (One with a word of it in its place: it was reworded.)
  */
 function orphaned(base: string[], changes: Hunk[], added: Hunk[]): boolean {
   let c = 0;
   return added.some(({ from, lines }) => {
     while (c < changes.length && changes[c].to <= from) c++;
     const gone = changes[c - 1] as Hunk | undefined;
-    if (!gone || gone.lines.length >= gone.to - gone.from || !base.slice(gone.to, from).every((l) => l.trim() === '')) return false;
-    const above = base.slice(gone.from, gone.to).filter((l) => l.trim() !== '');
+    if (!gone || !base.slice(gone.to, from).every((l) => l.trim() === '')) return false;
+    const now = new Set(gone.lines.flatMap(tokens));
+    const above = base.slice(gone.from, gone.to).filter((l) => said(l) !== '' && !tokens(l).some((w) => now.has(w)));
     return lines.some((line, i) => line.trim() !== '' && above.some((l) => belongs(line, l)) && !lines.slice(0, i).some((l) => l.trim() !== '' && belongs(line, l)));
   });
 }
@@ -101,8 +107,6 @@ function places(list: string[]): Map<string, number> {
   return at;
 }
 
-/** What [line] says, without how far in it stands, its marker and its box: a card that was moved keeps it. '' when it has no words. */
-const said = (line: string): string => { const w = line.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+(?:\[.\]\s+)?/, ''); return /[\p{L}\p{N}]/u.test(w) ? w : ''; };
 function counted(list: string[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const l of list) { const w = said(l); if (w !== '') out.set(w, (out.get(w) ?? 0) + 1); }
@@ -111,14 +115,14 @@ function counted(list: string[]): Map<string, number> {
 
 /**
  * Is a line in [out] that one side took away and the other moved (it may be what is somewhere else in the map now), or one
- * twice that both sides put in, each at its own place (the same card dragged into the file on both)?
+ * more often than on either side (both put it in, or each moved something past the other's, so it is at two places)?
  */
 function twice(base: string[], mine: string[], theirs: string[], out: string[]): boolean {
   const [b, m, t, o] = [base, mine, theirs, out].map(counted);
   for (const [w, n] of o) {
     const [was, inM, inT] = [b.get(w) ?? 0, m.get(w) ?? 0, t.get(w) ?? 0];
     if (was === 1 && (inM === 0 || inT === 0)) return true;
-    if (inM > was && inT > was && n > Math.max(inM, inT)) return true;
+    if (n > Math.max(was, inM, inT)) return true;
   }
   return false;
 }

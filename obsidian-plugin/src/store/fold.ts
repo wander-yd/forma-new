@@ -220,6 +220,14 @@ function idOf(words: string): string {
   return parts.join('');
 }
 
+/** The id of a line with the title [words] that nobody has a record of, the [n]th such one, in the file that Node [on] shows. */
+const lineId = (on: string, n: number, words: string): string => idOf(`${on}\n${n}\n${words}`);
+/** Was [id] given to a line [title] of that file only because nobody had a record of it? (The first ones: more of the same words are not looked for.) */
+export const isLineId = (id: string, on: string, title: string): boolean => {
+  const words = title.split('\n')[0].trim();
+  return [0, 1, 2, 3, 4, 5, 6, 7].some((n) => lineId(on, n, words) === id);
+};
+
 /**
  * Gives the Nodes [parts], just read from the file that [t] of [sheet] shows, ids that come from their words, not from chance: a line
  * nobody has a record of yet (written in the file outside Forma) is the same Node each time the file is read, here or on
@@ -238,7 +246,7 @@ function steadyIds(sheet: RawSheet, t: RawTopic, parts: RawTopic[]): void {
   const give = (x: RawTopic): void => {
     const words = (x.title ?? '').trim();
     let n = next.get(words) ?? 0, id: string;
-    do id = idOf(`${t.id}\n${n++}\n${words}`); while (used.has(id));
+    do id = lineId(t.id, n++, words); while (used.has(id));
     next.set(words, n);
     used.add(id);
     x.id = id;

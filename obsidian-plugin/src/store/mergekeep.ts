@@ -10,6 +10,7 @@ import { DOC_KEY, docOf } from '../dockey';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { NOTE_FLAG } from '../note/model';
 import type { RawSheet, RawTopic } from '../xmind';
+import { isLineId } from './fold';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
 
 type Json = Record<string, unknown>;
@@ -260,6 +261,39 @@ function read(v: unknown): Read | null {
   return out;
 }
 
+/**
+ * The .md of one device can reach the other before its .forma does. The other then reads lines it has no record of, and
+ * gives each a Node of its own, or takes a line for the wrong card where several moved. The .forma that comes later says
+ * which cards they are. A record made that way that holds nothing goes from [M] or [T], for the one the other side has: the cards
+ * that have no line there only because of that are returned. Null when the two sides give one line to different cards in a way that cannot be told.
+ */
+function sameLines(on: string, B: Read, M: Read, T: Read): Set<string> | null {
+  const out = new Set<string>();
+  const words = (r: Json): string => String(r.h ?? '');
+  for (const [S, O] of [[M, T], [T, M]]) {
+    const other = O.ids.lines.filter((id) => S.at.get(id)?.list !== 'lines' && titleOf(O.at.get(id)!.r) !== '');
+    for (const id of [...S.ids.lines]) {
+      if (B.at.has(id) || O.at.has(id)) continue;
+      const i = other.findIndex((x) => { const r = O.at.get(x)!.r; return words(r) === words(S.at.get(id)!.r) && isLineId(id, on, String(r.title)); });
+      if (i < 0) continue;
+      if (holds(S.at.get(id)!.r)) return null; // (changed since it was read)
+      const [card] = other.splice(i, 1);
+      S.at.delete(id);
+      S.ids.lines.splice(S.ids.lines.indexOf(id), 1);
+      if (!S.at.has(card)) out.add(card);
+    }
+  }
+  const once = (S: Read): Map<string, string> => {
+    const at = new Map<string, string>(), more = new Set<string>();
+    for (const id of S.ids.lines) { const w = words(S.at.get(id)!.r); if (w === '' || at.has(w)) more.add(w); else at.set(w, id); }
+    for (const w of more) at.delete(w);
+    return at;
+  };
+  const there = once(T);
+  for (const [w, id] of once(M)) { const x = there.get(w); if (x !== undefined && x !== id && (B.at.has(x) || B.at.has(id))) return null; }
+  return out;
+}
+
 type Doc = ReturnType<typeof docOf>;
 /** Is the text of the .md another one than in the [base], on each side? (`seen` is the text a side had when it last wrote its records.) */
 export function retold(base: Doc, mine: Doc, theirs: Doc): Record<Side, boolean> {
@@ -299,24 +333,27 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
   if (!B || !M || !T) return null;
   const [kb, km, kt] = [(base ?? {}) as Json, mine as Json, theirs as Json];
 
+  const known = sameLines(on, B, M, T);
+  if (!known) return null;
   const merged = new Map<string, Json>();
   const ids: Record<List, Set<string>> = { lines: new Set(), orphans: new Set() };
   for (const id of new Set([...M.at.keys(), ...T.at.keys()])) {
     const b = B.at.get(id), m = M.at.get(id), t = T.at.get(id);
     if (m && t) {
       merged.set(id, mergeRecord(b?.r, m.r, t.r, later, say));
-      ids[pick(b?.list, m.list, t.list, later, () => {})!].add(id);
+      // (Waiting on one and a line on the other: it is tried as a line, and waits again if that is not there.)
+      ids[m.list === t.list ? m.list : 'lines'].add(id);
       continue;
     }
     // On one side only: new there, or its line went on the other.
     const one = (m ?? t)!, side: Side = m ? 'mine' : 'theirs', other: Side = m ? 'theirs' : 'mine';
     const there = say.where(other, id);
-    if (b) {
+    if (b && !known.has(id)) {
       if (canon(bare(b.r)) === canon(bare(one.r))) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
         // was kept for it waits, so that it has it again. One that is somewhere else has it there.
         if (there || !words[side] || !holds(one.r)) continue;
-        merged.set(id, { ...one.r, n: -1 });
+        merged.set(id, one.r);
         ids.orphans.add(id);
         continue;
       }
@@ -340,7 +377,7 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
     const [b, m, t] = [here(B), here(M), here(T)];
     return sameSpot(mergeOrder(b, m, t, later, keep), b, m, t).map((id) => {
       const r = merged.get(id)!;
-      if (list === 'orphans') return r;
+      if (list === 'orphans') return { ...r, n: -1 };
       const [b, m, t] = [B, M, T].map((s) => (s.at.get(id)?.list === list ? s.at.get(id) : undefined));
       const { r: seen, gap } = (later === 'mine' ? m ?? t : t ?? m)!;
       if ((seen.n as number) < 0) return { ...r, n: seen.n };

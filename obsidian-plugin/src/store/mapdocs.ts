@@ -14,6 +14,7 @@ import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, 
 import { mergeLines } from './linemerge';
 import type { MdFile, MdFiles, MdUser } from './mdfile';
 import { canon } from './merge';
+import { withShown } from './mergekeep';
 
 /** What the map knows of one file it shows. */
 interface Entry {
@@ -402,8 +403,10 @@ export class MapDocs implements MdUser {
         // A line that is new to the .forma gets its record now: the Node is known by it from here on, whatever its words become.
         const had = new Set(keptRecords(p).map((r) => r.id));
         if (keptRecords(t).some((r) => !had.has(r.id))) continue;
+        // (The status it showed goes with the one it has: another one would look like it was given by a person, store/mergekeep.ts mergeShown.)
+        const shown = keptOf(t)?.shown;
         if (p[KEEP_KEY] === undefined) delete t[KEEP_KEY];
-        else t[KEEP_KEY] = clone(p[KEEP_KEY]);
+        else t[KEEP_KEY] = withShown(clone(p[KEEP_KEY]) as Record<string, unknown>, shown);
       }
       setDoc(t, { seen: old.seen });
     }

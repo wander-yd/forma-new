@@ -53,8 +53,10 @@ both(L('a', 'b', 'c', 'd'), L('a', 'b', 'c', 'D'), L('b', 'a', 'c', 'd'), L('b',
   both(cards, L('- X', '    - Step', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '    - New', '- Z', ''), 'theirs', 'mine');
   // One beside it, one under a card that was only reworded, and one under a card further up: no clash.
   both(cards, L('- X', '    - Step', '- Z', ''), L('- X', '    - Step', '- Y', '- New', '- Z', ''), L('- X', '    - Step', '- New', '- Z', ''), null);
-  both(cards, L('- X', '    - Step', '- Yes', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '- Yes', '    - New', '- Z', ''), null);
+  both(cards, L('- X', '    - Step', '- Y now', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '- Y now', '    - New', '- Z', ''), null);
   both(cards, L('- X', '- Y', '- Z', ''), L('- X', '    - Step', '    - New', '- Y', '- Z', ''), L('- X', '    - New', '- Y', '- Z', ''), null);
+  // Another card in its place is not the same one reworded.
+  both(cards, L('- X', '    - Step', '- Wool', '- Z', ''), L('- X', '    - Step', '- Y', '    - New', '- Z', ''), L('- X', '    - Step', '- Wool', '    - New', '- Z', ''), 'mine', 'theirs');
   // The same for a lane.
   const lanes = L('## One', '', '- a', '', '## Two', '', '- b', '');
   both(lanes, L('## One', '', '- a', ''), L('## One', '', '- a', '', '## Two', '', '- b', '- c', ''), L('## One', '', '- a', ''), 'theirs', 'mine');
@@ -65,6 +67,7 @@ both(L('a', 'b', 'c', 'd'), L('a', 'b', 'c', 'D'), L('b', 'a', 'c', 'd'), L('b',
 // place say so once.)
 both(L('- a', '- b', '- c', ''), L('- a', '- b', ''), L('- a', '    - c', '- b', ''), L('- a', '    - c', '- b', ''), 'theirs', 'mine');
 both(L('- a', '- b', ''), L('- c', '- a', '- b', ''), L('- a', '- b', '- c', ''), L('- c', '- a', '- b', '- c', ''), 'theirs', 'mine');
+both(L('- a', '- b', '- c', '- d', '# Two', ''), L('- a', '- c', '- b', '- d', '# Two', ''), L('- a', '- c', '- d', '# Two', '- b', ''), L('- a', '- c', '- b', '- d', '# Two', '- b', ''), 'theirs', 'mine');
 both(L('- a', '- b', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', ''), null);
 
 // Random edits: a line only one side touched is never lost, the merge is the same whichever side is called mine (but for

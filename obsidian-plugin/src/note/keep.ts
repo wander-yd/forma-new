@@ -418,10 +418,12 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
 /**
  * Which record belongs to which topic now. In order:
  * 1. the records and the topics' lines are lined up by their titles, in order (two equal lines keep their order);
- * 2. between two lines that matched, records and lines left over in equal number pair up in order: a line that
+ * 2. a record and a line with one title that is there once among what is left of each: a line that was moved (before 3,
+ *    or two moved lines would each be taken for the other, reworded);
+ * 3. between two lines that matched in 1, records and lines left over in equal number pair up in order: a line that
  *    was reworded where it stands;
- * 3. what is still left pairs up by title where the title is there once on each side: a line that was moved, or
- *    one that was gone and is typed again ([waiting], the records left over from earlier times).
+ * 4. what is still left pairs up by title as in 2, also with [waiting], the records left over from earlier times: one that
+ *    was gone and is typed again.
  * Returns the pairs and the records that found no line.
  */
 function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h: string }[]): { pairs: [KeptLine, RawTopic][]; left: KeptLine[] } {
@@ -434,17 +436,22 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   };
   const { pairs: lined, whole } = align(recs.map((r) => r.h), now.map((x) => x.h));
   for (const [i, j] of lined) take(i, j);
+  const count = (hs: string[]): Map<string, number> => hs.reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>());
+  const free = now.flatMap((x, j) => (usedNow.has(j) ? [] : [{ h: x.h, j }])), lines = count(free.map((x) => x.h)), lineAt = new Map(free.map((x) => [x.h, x.j]));
+  const loose = recs.flatMap((r, i) => (usedRec.has(i) ? [] : [{ h: r.h, i }])), many = count(loose.map((r) => r.h));
+  for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1) take(i, lineAt.get(h)!);
   // Pairing by place needs the lines lined up first: without the table, only titles pair them.
   const stops: [number, number][] = whole ? [...lined, [recs.length, now.length]] : [];
+  const between = (a: number, b: number, used: ReadonlySet<number>): number[] => { const out: number[] = []; for (let k = a; k < b; k++) if (!used.has(k)) out.push(k); return out; };
   let pi = 0, pj = 0;
   for (const [i, j] of stops) {
-    if (i - pi === j - pj) for (let k = 0; k < i - pi; k++) take(pi + k, pj + k);
+    const rs = between(pi, i, usedRec), ls = between(pj, j, usedNow);
+    if (rs.length === ls.length) rs.forEach((r, k) => take(r, ls[k]));
     pi = i + 1;
     pj = j + 1;
   }
   const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
   const leftNow = now.filter((_, j) => !usedNow.has(j));
-  const count = (hs: string[]): Map<string, number> => hs.reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>());
   const recCount = count(leftRecs.map((r) => r.h)), nowCount = count(leftNow.map((x) => x.h));
   const left: KeptLine[] = [];
   for (const r of leftRecs) {

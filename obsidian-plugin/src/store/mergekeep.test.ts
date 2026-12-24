@@ -14,6 +14,7 @@ import { setWhen, whenOf } from '../when';
 import { docTopics, expandDoc, foldSheets, under } from './fold';
 import { makeDoc, showAs, takeDoc } from './makedoc';
 import { type Merged, type Side, mergeMaps } from './merge';
+import { mergeKept } from './mergekeep';
 import { mergeLines } from './linemerge';
 import { clashNote } from './savewords';
 
@@ -247,6 +248,13 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     const bad = mergeMaps(doc(base), doc(odd((k) => { k.v = 2; })), doc(odd((k) => { k.lines = 'x'; })), later);
     assert.deepEqual([bad.keep, bad.clashes.map((c) => c.what)], [[early], ['formaKeep']], say);
   }
+}
+
+// A record that waits on both and was changed on both goes on waiting (without its place it could not be read any more).
+{
+  const keep = (more: object): object => ({ v: 1, orphans: [{ n: -1, h: 'x', id: 'x', title: 'X', more }] });
+  const r = mergeKept('top', keep({}), keep({ labels: ['one'] }), keep({ width: 200 }), 'mine', { mine: true, theirs: true }, { clash: () => assert.fail(), leftOut: () => assert.fail(), where: () => undefined });
+  assert.deepEqual(r, keep({ labels: ['one'], width: 200 }));
 }
 
 // The file cannot be written on one device (its text waits in the .forma): cards are still merged one by one.

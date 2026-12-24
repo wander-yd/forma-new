@@ -358,8 +358,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       // Both show it as Nodes: what is kept for its lines is merged card by card, and its status follows from them (mergekeep.ts).
       const keeps = [b, m, t].map((f) => f?.fields[KEEP_KEY]);
       if (wayM && wayT && wayM !== 'note' && wayT !== 'note' && docIn(b) && docIn(b)!.view !== 'note') {
-        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!)), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file));
-        if (kept) {
+        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!)), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file))
+          ?? pick(keeps[0], keeps[1], keeps[2], later, () => note(id, KEEP_KEY));
+        if (isObject(kept)) {
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });
           const { task, shown } = mergeShown(said(b!), said(m!), said(t!), later, () => note(id, TASK_KEY));
           out[KEEP_KEY] = withShown(kept, shown);
