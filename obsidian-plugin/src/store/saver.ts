@@ -38,6 +38,8 @@ export interface Saver {
   docGone?(t: RawTopic): boolean;
   /** The ids of the topics whose .md is known not to be there. */
   docsLost?(): string[];
+  /** An .md that the map shows could not be read yet (another program has it): its Nodes are not in the document. */
+  readonly partial?: boolean;
   /** Topic [id] shows no .md any more: its words are in the map and saved (EM3). */
   forgetDoc?(id: string): void;
 }

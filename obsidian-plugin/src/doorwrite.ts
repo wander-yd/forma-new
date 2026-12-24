@@ -74,6 +74,9 @@ export class DoorWrites {
 
   constructor(private readonly d: DoorWriteDeps) {}
 
+  /** What file [path] has now is what the joined read shows; not while an .md of it cannot be read (its cards would go: the vault's change is waited for). */
+  private wrote(path: string, store: MapStore): void { if (!store.saver.partial) this.d.wrote(path, store.doc.sheets[0]); }
+
   /**
    * Runs [edit] on a copy of the joined read [j] and writes what changed to the files the Nodes live in. [what] says what
    * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written. [j] may be asked for
@@ -175,7 +178,7 @@ export class DoorWrites {
       this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
       return 'failed';
     }
-    this.d.wrote(path, store.doc.sheets[0]);
+    this.wrote(path, store);
     return { path, changes };
   }
 
@@ -197,7 +200,8 @@ export class DoorWrites {
       // (Changed on disk a moment ago: a tab that has it open may not have taken that yet. Looked at once more.)
       if (!fits()) { store.check(); await store.idle(); }
       if (!fits()) {
-        this.d.wrote(path, store.doc.sheets[0]); // what it has now is what "Try again" is made on
+        if (store.saver.partial) { this.d.notice(`Forma: ${name} cannot be read whole just now; nothing was changed. Try again in a moment.`); return false; }
+        this.wrote(path, store); // what it has now is what "Try again" is made on
         this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`);
         return false;
       }
@@ -244,7 +248,7 @@ export class DoorWrites {
         const back = !o.store.readOnly && o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
         await o.store.idle();
         if (!back || o.store.saver.failures > failed) stuck.push(fileLabel(o.path));
-        this.d.wrote(o.path, o.store.doc.sheets[0]);
+        this.wrote(o.path, o.store);
       }
       return stuck;
     };
@@ -304,7 +308,7 @@ export class DoorWrites {
           }
           await store.idle();
           if (store.saver.failures > failed) this.d.notice(`Forma: could not save ${name}.`);
-          this.d.wrote(w.path, store.doc.sheets[0]);
+          this.wrote(w.path, store);
         } finally {
           this.d.stores.release(store);
         }

@@ -626,9 +626,9 @@ export class MapScreen {
         if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.
-      const own = f?.path !== undefined && f.path === this.shell.file()?.path;
-      // (Another map's .md too: its cards are shown here through a door.)
-      const shown = f?.path !== undefined && fileKind(f.name) === 'note' && this.linkFiles.index.shows(f.path);
+      const at = this.shell.file()?.path, own = f?.path !== undefined && f.path === at;
+      // (Another map's .md too: its cards are shown here through a door. Not one that only this map shows.)
+      const shown = f?.path !== undefined && fileKind(f.name) === 'note' && this.linkFiles.index.showing(f.path, at ?? '').length > 0;
       if (event === 'index' || shown || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.backlinks.refresh();
     }));
     this.register(() => this.backlinks.stop());

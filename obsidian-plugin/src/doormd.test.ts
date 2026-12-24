@@ -265,6 +265,22 @@ void (async () => {
     assert.equal(statusOf(w.at('Even more papers')), 'backlog');
   }
 
+  // Held while a card of it is ticked: nothing is changed, the box keeps its cards, and the next try works.
+  {
+    const w = await world();
+    const read = w.disk.read.bind(w.disk), id = w.at('Papers').id;
+    w.disk.read = async (p) => { if (p === 'Plan.md') throw new Error('busy'); return read(p); };
+    const tick = (): Promise<boolean> => w.write((sh) => statusOn(sh.rootTopic, [id], 'wip', DAY));
+    assert.equal(await tick(), false);
+    assert.match(w.told.pop()!, /RA cannot be read whole just now; nothing was changed/);
+    assert.equal(w.at('Papers').id, id);
+    w.disk.read = read;
+    await w.quiet();
+    assert.equal(await tick(), true, w.told.join('; '));
+    await w.quiet();
+    assert.equal(w.disk.text('Plan.md'), PLAN.replace('- [ ] Papers', '- [/] Papers'));
+  }
+
   // Two are held and one comes back: its cards are drawn though the other is still away.
   {
     const w = await world([board(), board('other', 'Other.md')]);

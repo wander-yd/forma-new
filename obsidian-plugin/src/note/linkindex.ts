@@ -469,9 +469,6 @@ export class FormaIndex {
     return { sheet: sheets[0], whole };
   }
 
-  /** Does a Forma file show the .md [path], as last read? */
-  shows(path: string): boolean { return [...this.cache.values()].some((c) => c.docs.includes(path)); }
-
   /**
    * The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move.
    * A copy of a file has the same id: then the one named like [named] (the path the door had) wins, else none (which
