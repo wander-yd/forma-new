@@ -4,10 +4,11 @@
 // sheet's positions only, and asks [layout] where everything is drawn.
 
 import type { Box } from './layout';
-import { RawSheet, RawTopic, attached, detachedOf } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
 import { ganttOf } from './ganttkey';
+import { viewLook, viewSource } from './board/branchview';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -84,13 +85,15 @@ const NEW_NODE = { w: 80, h: 36 };
 const BELOW_GAP = 32;
 
 /** About how tall floating object [t] is when nothing is drawn to measure: a row for each Node at the end of a branch; a note box, board, Sprint box, Daywheel box or picture a fixed amount. */
-function guessHeight(t: RawTopic): number {
+function guessHeight(t: RawTopic, root: RawTopic): number {
   const kind = floatKind(t);
+  // (A Gantt: a row for every Node, at a phone's row height, which is the taller one; in place, or in a box beside its branch.)
+  const gantt = (n: RawTopic): number => { const all = (m: RawTopic): number => attached(m).reduce((s, c) => s + all(c), 1); return 160 + all(n) * 44; };
+  if (kind === 'view' && viewLook(t) === 'gantt') { const source = findTopic(root, viewSource(t)!); if (source) return 2 * gantt(source); } // (its position is its top, which is taken for its middle)
   if (kind === 'note') return 200;
   if (kind === 'board' || kind === 'sprint' || kind === 'view' || kind === 'daywheel') return 480;
   if (kind === 'picture') return 320;
-  // (A Gantt: a row for every Node, at a phone's row height, which is the taller one.)
-  if (ganttOf(t).open) { const all = (n: RawTopic): number => attached(n).reduce((s, c) => s + all(c), 1); return 160 + all(t) * 44; }
+  if (ganttOf(t).open) return gantt(t);
   const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
   return Math.max(60, rows(t) * 44);
 }
@@ -109,7 +112,7 @@ export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' |
   }
   const placed = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
   if (placed.length === 0) return { x: NEW_NODE.w / 2, y: 140 };
-  const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t) / 2));
+  const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t, root) / 2));
   return { x: minOf(placed.map(({ p }) => p.x)), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
 }
 
@@ -135,7 +138,7 @@ export function placeColumn(root: RawTopic, topics: readonly RawTopic[]): void {
   const left = there.length > 0 ? Math.max(0, minOf(there.map(({ t, p }) => p.x - guessWidth(t) / 2))) : 0;
   const tenth = (v: number): number => Math.round(v * 10) / 10;
   for (const t of topics) {
-    const h = guessHeight(t), w = guessWidth(t);
+    const h = guessHeight(t, root), w = guessWidth(t);
     t.position = { x: tenth(left + w / 2), y: tenth(top + h / 2) };
     top += h + BELOW_GAP;
   }

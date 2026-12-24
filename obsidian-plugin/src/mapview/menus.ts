@@ -50,6 +50,10 @@ function inPlaceForms(root: RawTopic, t: RawTopic | null, box: Box | undefined):
   return [...(canBeBoard(root, t) ? [kanbanItem(t.id)] : []), ...(canTurnIntoGantt(root, t) ? [ganttItem(t.id)] : [])];
 }
 
+/** Add view ▸: the looks Node [id] can have beside it. */
+const viewItems = (root: RawTopic, id: string): MenuEntry[] =>
+  (['kanban', 'gantt'] as const).filter((as) => canAddView(root, id, as)).map((as) => addViewItem(id, as));
+
 /** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
   return t && hasNote(t) && !isNoteAt(root, t.id) ? [{ title: 'Show note', icon: 'file-text', cmd: { do: 'show-note', id: t.id } }] : [];
@@ -207,7 +211,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (!file) into.push(...noteConversions(root, box.id));
   if (one && canMakeFile(root, t)) into.push(makeFileItem(box.id));
   // Add view: another look at this branch, beside it. A board in place has one too: the branch then shows twice.
-  const views: MenuEntry[] = one && canAddView(root, box.id) ? [addViewItem(box.id, 'kanban')] : [];
+  const views: MenuEntry[] = one ? viewItems(root, box.id) : [];
   const ref = isRoot ? null : referenceItem(root, selectedIds);
   // The rest, under More: rare, or done by key.
   const rest: MenuEntry[] = [...noteTakeOut(root, box.id)];
@@ -253,7 +257,9 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const picture = one && childPicture(findTopic(root, selectedIds[0])) !== null;
   const link = one ? COPY_LINK : null;
   const linkedHere = one ? linked : null;
-  const move = picture ? null : MOVE_TO;
+  // (The central Node is a row of a Gantt beside it, never a card: nothing cuts, moves or deletes it.)
+  const isRoot = selectedIds.includes(root.id);
+  const move = picture || isRoot ? null : MOVE_TO;
   const st = statusMenu(root, selectedIds);
   const pr = priorityMenu(root, selectedIds);
   const tags = tagsItem(root, selectedIds);
@@ -264,7 +270,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const timed = selectedIds.some((id) => takesWhen(root, findTopic(root, id)));
   const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
-  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], [CUT, COPY, link, DUPLICATE, move], [DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
+  if (!edit) return joined(one ? showNote(root, findTopic(root, selectedIds[0])) : [], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : [],
@@ -276,15 +282,17 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
 
 /**
  * Right-click on a row of a Gantt: what can be done to its Node without typing (a row's words are typed on the map), its
- * time first; in the groups of the Node menu.
+ * time first; in the groups of the Node menu. [view]: the box beside the map the row is in; Open in map goes to the Node.
  */
-export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, linked: MenuEntry | null = null): MenuEntry[] {
+export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, linked: MenuEntry | null = null, view = false): MenuEntry[] {
   const one = selectedIds.length === 1, t = one ? findTopic(root, selectedIds[0]) : null;
+  // A box beside the central Node lists it as a row: it is not cut, moved or deleted from there either.
+  const isRoot = selectedIds.includes(root.id);
   return joined(
     [doorOf(t) && openDoorItem(t!.id)],
     [whenMenu(root, selectedIds), ...sprintItems(root, selectedIds, sprints), referenceItem(root, selectedIds)],
-    [one && COPY_LINK, one && linked, childPicture(t) === null && MOVE_TO],
-    [{ ...MORE_HEAD, sub: joined([CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
+    [one && COPY_LINK, one && linked, !isRoot && childPicture(t) === null && MOVE_TO, one && view && openInMapItem(selectedIds[0])],
+    [{ ...MORE_HEAD, sub: joined(isRoot ? [COPY] : [CUT, COPY, DUPLICATE, DELETE], [statusMenu(root, selectedIds), priorityMenu(root, selectedIds), tagsItem(root, selectedIds)]) }],
   );
 }
 
@@ -345,7 +353,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
   else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
   else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
-  if (!multiMode && box && canAddView(root, t.id)) m.push({ ...ADD_VIEW_HEAD, sub: [addViewItem(t.id, 'kanban')] });
+  const views = !multiMode && box ? viewItems(root, t.id) : [];
+  if (views.length > 0) m.push({ ...ADD_VIEW_HEAD, sub: views });
   if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
   if (!multiMode && canMakeFile(root, t)) m.push(makeFileItem(t.id));
   m.push(...noteExtras(!multiMode && takesLink(root, t, box)));

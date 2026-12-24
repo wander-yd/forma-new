@@ -6,7 +6,7 @@ import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf, isInPlaceView } from './board/display';
 import type { Grouping } from './board/projection';
-import { viewDisplay, viewSource } from './board/branchview';
+import { viewDisplay, viewLook, viewSource } from './board/branchview';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
 import { addTag } from './tags';
@@ -118,7 +118,8 @@ function groupingOver(root: RawTopic, t: RawTopic, view?: string): Grouping | nu
   const at = parentOf(root, t.id);
   if (at?.list !== 'attached' || !canBeBoard(root, at.parent)) return null;
   const box = view === undefined ? null : findTopic(root, view);
-  if (box && viewSource(box) !== null) return viewSource(box) === at.parent.id ? viewDisplay(box).grouping : null;
+  // (A Gantt beside its branch has no lanes: its rows offer none.)
+  if (box && viewSource(box) !== null) return viewSource(box) === at.parent.id && viewLook(box) !== 'gantt' ? viewDisplay(box).grouping : null;
   const board = displayOf(at.parent);
   return board.open ? board.grouping : null;
 }
