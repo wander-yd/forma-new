@@ -59,9 +59,14 @@ export function priorityOn(root: RawTopic, ids: readonly string[], priority: Pri
 
 /** Gives the time [when] to the Nodes [ids] that take one, or takes it away (null). */
 export function whenOn(root: RawTopic, ids: readonly string[], when: When | null): boolean {
-  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  return timesOn(root, new Map(ids.map((id) => [id, when])));
+}
+
+/** Gives each Node of [times] that takes a time its own (null: takes it away). */
+export function timesOn(root: RawTopic, times: ReadonlyMap<string, When | null>): boolean {
+  const index = times.size > MANY_IDS ? indexTopics(root) : undefined;
   let any = false;
-  for (const id of ids) {
+  for (const [id, when] of times) {
     const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
     if (takesWhen(root, t, index) && setWhen(t, when)) any = true;
   }

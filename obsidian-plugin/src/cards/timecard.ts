@@ -19,9 +19,9 @@ export interface TimeCardLook {
 
 /**
  * Draws [look] in [parent]. The card carries its Node's id in data-tcard (one folded into a note has no Node: it is only
- * shown). [tick]: the tick was clicked, on a Node that shows [status] now.
+ * shown). [tick]: the tick was clicked, on a Node that shows [status] now. [add]: it has a + that adds it.
  */
-export function drawTimeCard(parent: HTMLElement, look: TimeCardLook, colours: string[], tick: (id: string, status: Status) => void): HTMLElement {
+export function drawTimeCard(parent: HTMLElement, look: TimeCardLook, colours: string[], tick: (id: string, status: Status) => void, add?: (id: string) => void): HTMLElement {
   const { card: c } = look, id = c.topic.id;
   const el = part(parent, 'fs-card ft-card');
   el.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
@@ -43,6 +43,11 @@ export function drawTimeCard(parent: HTMLElement, look: TimeCardLook, colours: s
   drawTitle(title, c.written ?? c.title, true);
   title.title = c.title;
   if (!c.folded && !look.shadow && noteOf(c.topic).trim() !== '') noteIcon(top, id, 'fs-noteicon');
+  if (add) {
+    const plus = button(top, '+', () => add(id));
+    plus.className = 'fs-plus';
+    plus.setAttribute('aria-label', `Add ${c.title}`);
+  }
   const foot = part(el, 'fs-foot');
   if (look.shadow) { if (look.time) part(foot, 'ft-goes', look.time.text); return el; }
   if (look.pinned) part(foot, 'fb-pin').title = 'In the Sprint';

@@ -20,7 +20,7 @@ import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
-import { pinOn, priorityOn, statusOn, tagOn, whenOn } from './cardedits';
+import { pinOn, priorityOn, statusOn, tagOn, timesOn } from './cardedits';
 import type { When } from './when';
 import { ViewClipboard } from './viewclipboard';
 import { settleDocs } from './docsettle';
@@ -379,8 +379,13 @@ export class ViewHost implements StoreView {
 
   /** Gives the time [when] (null: takes it away) to the Nodes [ids] that take one, as one undo step. */
   setWhenOf(ids: readonly string[], when: When | null): void {
+    this.setTimes(new Map(ids.map((id) => [id, when])));
+  }
+
+  /** Gives each Node of [times] its own time (cards dragged to a column of the time levels keep how long they take), as one undo step. */
+  setTimes(times: ReadonlyMap<string, When | null>): void {
     if (!this.doc) return;
-    this.change(() => (whenOn(this.doc!.sheets[0].rootTopic, ids, when) ? this.selected ?? '' : null), false, true);
+    this.change(() => (timesOn(this.doc!.sheets[0].rootTopic, times) ? this.selected ?? '' : null), false, true);
   }
 
   /**

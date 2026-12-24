@@ -3,16 +3,23 @@
 // three parts that the place it stands in puts where they belong: [head] (in the Daywheel's bar), [page] (instead of the
 // Daywheel, above the day) and [tasks] (beside the hours, on a day). What the cards are is levels.ts; what a press on
 // one does, the files and the Daywheel itself are the caller's (LevelHooks). No Obsidian; writes nothing.
+//
+// Planning (step B3): Nodes carried over it land in a column (dropAt says where, and what their times become: moves.ts),
+// "+ Add cards" lists the Nodes with no time beside the columns, and the page of now says what was not done before it.
+// The times are given to the caller, which writes them.
 
 import type { RawSheet } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { Status } from '../board/model';
-import { type Level, childrenOf, daysLabel, levelOf, nextTo, pathLabel, pathTo, periodAt, periodLabel } from '../when';
+import { type Level, type When, childrenOf, daysLabel, levelOf, nextTo, pathLabel, pathTo, periodAt, periodLabel, whenLabel, whenOf } from '../when';
 import { button, part } from '../cards/dom';
 import { drawTimeCard } from '../cards/timecard';
 import { linkPress } from '../cards/title';
 import { noteOf } from '../note';
-import { type LevelCard, besideLabel, besides, dayTasks, levelPage, rangeLabel } from './levels';
+import { drawAddCards } from '../cards/addcards';
+import { type CandidateFilter, NO_FILTER, usableFilter } from '../sprint/cards';
+import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, leftOver, levelPage, rangeLabel, untimedCards } from './levels';
+import { broughtTo, movedTo, movesTo } from './moves';
 
 export interface LevelHooks {
   /** The map as it is now, with its version: while both are the same, the cards are. [notes]: what to say under them (a file behind a door that cannot be read). Null: none. */
@@ -26,8 +33,16 @@ export interface LevelHooks {
   menu(items: MenuItem[], at: MenuPoint): void;
   /** The tick of card [id], which shows [status] now. */
   tick(id: string, status: Status): void;
-  /** A press on card [id]: selects it. */
-  press(id: string, e: PointerEvent): void;
+  /** A press on card [id], drawn as [el]: selects it, and may carry it ([el] null: a pale copy, which stays). */
+  press(id: string, e: PointerEvent, el: HTMLElement | null): void;
+  /** A click on it, after the press. */
+  click(id: string, e: MouseEvent): void;
+  /** Nodes get these times, in the files they live in. */
+  setTimes(times: ReadonlyMap<string, When>): void;
+  /** The window that picks a time, for card [id]. */
+  pick(id: string): void;
+  /** The keys go to the map again (a list to choose from had them). */
+  giveKeys(): void;
   /** A double click on it: to its Node. */
   open(id: string): void;
   /** A click on a link in its title. */
@@ -41,6 +56,10 @@ export interface LevelHooks {
 const MOST = 20;
 const MOST_BESIDE = 5;
 const CARD = '[data-tcard]';
+/** Where carried Nodes would land. */
+const OVER = 'fpl-over';
+/** The key of the Add cards list among the lists opened with "+ N more", and of the list of what was not done. */
+const ADD = 'add', LEFT = 'left';
 
 export class LevelScreen {
   readonly head: HTMLElement;
@@ -56,6 +75,14 @@ export class LevelScreen {
   /** The lists opened with "+ N more", by the period of their column. */
   private readonly whole = new Set<string>();
   private readonly nodes = new Set<string>();
+  /** The column each card stands in (not the pale copies). */
+  private readonly standsIn = new Map<string, string>();
+  /** What was not done before this page is listed; the Add cards column is open, with its filter. This session only. */
+  private leftOpen = false;
+  private adding = false;
+  private filter: CandidateFilter = NO_FILTER;
+  /** Cards are carried over it: what is drawn stays until they are let go. */
+  private held = false;
   /** The day's file could not be read (the Daywheel says so). */
   private corrupt = false;
   /** The column of today is brought into view once the page can be measured. */
@@ -103,6 +130,7 @@ export class LevelScreen {
     this.at = to;
     this.corrupt = false;
     this.whole.clear();
+    this.leftOpen = false;
     this.toCurrent = true;
     if (this.level !== was) this.hooks.keep(this.level);
     this.hooks.day(this.level === 'day' ? to : null);
@@ -113,7 +141,7 @@ export class LevelScreen {
 
   private minute(): void {
     const today = this.hooks.today();
-    if (today === this.day) return;
+    if (today === this.day || this.held) return;
     // The page that showed today goes on to the period that does (a day does so by itself: shown()).
     const follows = this.level !== 'day' && this.at === periodAt(this.level, this.day);
     this.day = today;
@@ -143,6 +171,12 @@ export class LevelScreen {
     const range = rangeLabel(at);
     if (range) part(head, 'fpl-range', range);
     const nav = part(head, 'fpl-nav');
+    if (this.level !== 'day') {
+      const add = this.press(nav, '+ Add cards', () => { this.adding = !this.adding; this.drawHead(); this.redo(); });
+      add.className = 'fpl-add';
+      add.title = 'The Nodes that have no time yet';
+      add.setAttribute('aria-pressed', String(this.adding));
+    }
     const arrow = (step: 1 | -1): void => {
       const b = this.press(nav, step === 1 ? '›' : '‹', () => this.go(nextTo(this.at, step)));
       b.className = 'fpl-arrow';
@@ -168,8 +202,15 @@ export class LevelScreen {
     this.hooks.menu(besides(this.at).map((key) => ({ title: besideLabel(key), checked: key === this.at, onClick: () => this.go(key) })), { x: r.left, y: r.bottom });
   }
 
+  /** Drawn again although the map is the same: something was opened or closed here. */
+  private redo(): void {
+    this.made = null;
+    this.refresh();
+  }
+
   /** The map was drawn: the cards are made again when what they show changed. */
   refresh(): void {
+    if (this.held) return;
     const now = this.hooks.read();
     const was = this.made;
     if (was && was.sheet === (now?.sheet ?? null) && was.version === (now?.version ?? 0) && was.at === this.at && was.day === this.day) return;
@@ -181,7 +222,7 @@ export class LevelScreen {
 
   /** Is what is drawn still [key] (then nothing is drawn)? Notes it when not. */
   private same(what: unknown): boolean {
-    const key = JSON.stringify([this.at, this.day, [...this.whole], what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
+    const key = JSON.stringify([this.at, this.day, [...this.whole], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
     if (key === this.drawn) return true;
     this.drawn = key;
     return false;
@@ -189,17 +230,24 @@ export class LevelScreen {
 
   private drawPage(now: ReturnType<LevelHooks['read']>): void {
     const columns = now ? levelPage(now.sheet, this.at, this.day) : [];
-    if (this.same([columns, now?.notes])) return;
-    this.nodes.clear();
+    const left = now && leftOver(now.sheet, this.at, this.day);
+    const here = new Set(columns.flatMap((c) => c.cards.map((k) => k.card.topic.id)));
+    const untimed = now && this.adding ? untimedCards(now.sheet, usableFilter(now.sheet, this.filter), here) : null;
+    if (this.same([columns, left, untimed, this.filter, now?.notes])) return;
+    this.clear();
     this.tasks.replaceChildren();
     const { page } = this;
     // The same page drawn again stays where it was scrolled.
-    const left = page.dataset.at === this.at ? page.scrollLeft : 0;
-    const tops = new Map(page.dataset.at === this.at ? [...page.querySelectorAll<HTMLElement>('.fpl-col')].map((c) => [c.dataset.col, c.lastElementChild!.scrollTop]) : []);
+    const stays = page.dataset.at === this.at;
+    const was = stays ? page.querySelector('.fpl-scroll')?.scrollLeft ?? 0 : 0;
+    const tops = new Map(stays ? [...page.querySelectorAll<HTMLElement>('[data-list]')].map((l) => [l.dataset.list, l.scrollTop]) : []);
     page.dataset.at = this.at;
     page.replaceChildren();
-    const row = part(page, 'fpl-cols');
-    const lists: [HTMLElement, number][] = [];
+    if (left) this.drawLeft(page, left);
+    const body = part(page, 'fpl-body');
+    if (now && untimed) this.drawAdd(body, now.sheet, untimed);
+    const scroll = part(body, 'fpl-scroll');
+    const row = part(scroll, 'fpl-cols');
     for (const c of columns) {
       const col = part(row, 'fpl-col');
       col.dataset.col = c.key;
@@ -216,29 +264,76 @@ export class LevelScreen {
       }
       if (c.cards.length) part(head, 'fpl-count', String(c.cards.length));
       const list = part(col, 'fpl-cards');
+      list.dataset.list = c.key;
+      for (const k of c.cards) if (!k.shadow) this.standsIn.set(k.card.topic.id, c.key);
       // A long list ends in "+ N more": it opens the period, where they stand in columns; where there is none below, the rest shows.
       this.cards(list, c.cards, c.key, MOST, c.any || childrenOf(c.key).length === 0 ? null : () => this.go(c.key));
-      lists.push([list, tops.get(c.key) ?? 0]);
     }
-    if (columns.length && columns.every((c) => c.cards.length === 0)) part(page, 'fpl-empty', 'Nothing here yet. Right-click a Node and pick When.');
+    if (columns.length && here.size === 0) part(scroll, 'fpl-empty', 'Nothing here yet. Drag a Node into a column, or press + Add cards.');
     for (const note of now?.notes ?? []) part(page, 'fpl-note', note);
-    page.scrollLeft = left;
-    for (const [list, top] of lists) if (top) list.scrollTop = top;
+    scroll.scrollLeft = was;
+    for (const list of page.querySelectorAll<HTMLElement>('[data-list]')) { const top = tops.get(list.dataset.list); if (top) list.scrollTop = top; }
+  }
+
+  /** Nothing is drawn any more. */
+  private clear(): void {
+    this.nodes.clear();
+    this.standsIn.clear();
+  }
+
+  /** "3 not done from July · Show", and when opened the cards, each with a button that brings it to this page and one that picks another time. */
+  private drawLeft(parent: HTMLElement, left: LeftOver): void {
+    const box = part(parent, 'fpl-left');
+    const line = part(box, 'fpl-leftline');
+    part(line, 'fpl-lefttext', `${left.cards.length} not done from ${left.from}`);
+    const show = this.press(line, this.leftOpen ? 'Hide' : 'Show', () => { this.leftOpen = !this.leftOpen; this.redo(); });
+    show.setAttribute('aria-expanded', String(this.leftOpen));
+    if (!this.leftOpen) return;
+    const here = this.level === 'day' ? 'today' : whenLabel({ in: this.at }, this.day);
+    const bring = (cards: LevelCard[]): void => this.hooks.setTimes(new Map(cards.map(({ card }) => [card.topic.id, broughtTo(whenOf(card.topic)!, this.at, this.day)])));
+    if (left.cards.length > 1) this.press(line, `Move all to ${here}`, () => bring(left.cards)).className = 'fpl-leftall';
+    const list = part(box, 'fpl-cards');
+    list.dataset.list = LEFT;
+    this.cards(list, left.cards, LEFT, MOST, null, (row, c) => {
+      const to = this.press(row, `→ ${here}`, () => bring([c]));
+      const next = broughtTo(whenOf(c.card.topic)!, this.at, this.day);
+      to.title = `Move to ${whenLabel(next, this.day)}`;
+      this.press(row, 'Pick…', () => this.hooks.pick(c.card.topic.id));
+    });
+  }
+
+  /** The Add cards column: the Nodes with no time, to carry into a column, or with + into "Any time in …". */
+  private drawAdd(parent: HTMLElement, sheet: RawSheet, untimed: LevelCard[]): void {
+    const { side, list } = drawAddCards(parent, sheet, this.filter, {
+      cards: () => untimed.map((c) => c.card),
+      list: (into, _cards, add) => this.cards(into, untimed, ADD, MOST, null, undefined, (id) => add([id])),
+      all: false,
+      filter: (next) => { this.filter = next; this.whole.delete(ADD); this.hooks.giveKeys(); this.redo(); },
+      add: (ids) => this.hooks.setTimes(new Map(ids.map((id) => [id, movedTo(null, this.at, true)!]))),
+    });
+    side.style.width = '';
+    list.style.maxHeight = '';
+    list.classList.add('fpl-cards');
+    list.dataset.list = ADD;
   }
 
   /** The tasks of the day over its hours, then the ones for any day of its week, paler. Nothing at all when there are none. */
   private drawTasks(now: ReturnType<LevelHooks['read']>): void {
     const { own, week } = now ? dayTasks(now.sheet, this.at, this.day) : { own: [], week: [] };
-    if (this.same([own, week, now?.notes])) return;
-    this.nodes.clear();
+    const left = now && leftOver(now.sheet, this.at, this.day);
+    if (this.same([own, week, left, now?.notes])) return;
+    this.clear();
     this.page.replaceChildren();
     const { tasks } = this, key = periodAt('week', this.at);
     const top = tasks.dataset.at === this.at ? tasks.scrollTop : 0;
     tasks.dataset.at = this.at;
     tasks.replaceChildren();
+    if (left) this.drawLeft(tasks, left);
     const group = (name: string, cards: LevelCard[], cls: string, most: number, of: string): void => {
       if (cards.length === 0) return;
       const box = part(tasks, 'fpl-group ' + cls);
+      box.dataset.col = of;
+      for (const c of cards) this.standsIn.set(c.card.topic.id, of);
       const head = part(box, 'fpl-colhead');
       part(head, 'fpl-colname', name);
       part(head, 'fpl-count', String(cards.length));
@@ -250,14 +345,17 @@ export class LevelScreen {
     tasks.scrollTop = top;
   }
 
-  private cards(list: HTMLElement, cards: LevelCard[], of: string, most: number, more: (() => void) | null): void {
+  /** [cards] in [list], the first [most] of them and "+ N more" ([more]: what that does instead of showing the rest). [beside] draws in the row of each card; [add] gives it a +. */
+  private cards(list: HTMLElement, cards: LevelCard[], of: string, most: number, more: (() => void) | null, beside?: (row: HTMLElement, c: LevelCard) => void, add?: (id: string) => void): void {
     const shown = this.whole.has(of) || cards.length <= most + 1 ? cards : cards.slice(0, most);
     for (const c of shown) {
-      drawTimeCard(list, c, this.hooks.colours, (id, status) => this.hooks.tick(id, status));
+      const row = beside ? part(list, 'fpl-row') : list;
+      drawTimeCard(row, c, this.hooks.colours, (id, status) => this.hooks.tick(id, status), add);
+      beside?.(row, c);
       if (!c.card.folded) this.nodes.add(c.card.topic.id);
     }
     if (shown.length === cards.length) return;
-    const b = this.press(list, `+ ${cards.length - shown.length} more`, more ?? (() => { this.whole.add(of); this.made = null; this.refresh(); }));
+    const b = this.press(list, `+ ${cards.length - shown.length} more`, more ?? (() => { this.whole.add(of); this.redo(); }));
     b.className = 'fpl-more';
   }
 
@@ -274,12 +372,57 @@ export class LevelScreen {
 
   /** The parts are on the page: a page newly shown and wider than its place has today's column in view. */
   settle(): void {
-    if (!this.toCurrent || !this.page.isConnected || this.page.clientWidth === 0) return;
+    const scroll = this.page.querySelector<HTMLElement>('.fpl-scroll');
+    if (!this.toCurrent || !scroll?.isConnected || scroll.clientWidth === 0) return;
     this.toCurrent = false;
     const col = this.page.querySelector<HTMLElement>('.fpl-col[data-current]');
     if (!col) return;
-    const right = col.offsetLeft + col.offsetWidth - this.page.clientWidth;
-    if (right > this.page.scrollLeft) this.page.scrollLeft = right;
+    const right = col.offsetLeft + col.offsetWidth - scroll.clientWidth;
+    if (right > scroll.scrollLeft) scroll.scrollLeft = right;
+  }
+
+  // ------------------------------------------------------------ Nodes carried over it
+
+  /**
+   * Nodes [ids] carried over [at], a part of this screen or of the Daywheel under it: the times they get when they are let
+   * go there, with the column marked; null (and no mark) where they cannot go or nothing would change. A day is one place
+   * (the wheel and the hours), beside its list for any day of the week.
+   */
+  dropAt(ids: readonly string[], at: Element): Map<string, When> | null {
+    this.endDrop();
+    const root = this.hooks.read()?.sheet.rootTopic;
+    const col = at.closest<HTMLElement>('[data-col]');
+    const el = col ?? (this.level === 'day' && !at.closest('.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
+    if (!root || !el) return null;
+    const key = col?.dataset.col ?? this.at;
+    const any = this.level === 'day' ? key !== this.at : key === this.at;
+    const times = movesTo(root, ids, key, any, (id) => this.standsIn.get(id));
+    if (!times) return null;
+    this.over = el;
+    el.classList.add(OVER);
+    return times;
+  }
+
+  private over: HTMLElement | null = null;
+
+  endDrop(): void {
+    this.over?.classList.remove(OVER);
+    this.over = null;
+  }
+
+  /** Its cards are being carried ([on]), or are not any more: meanwhile it is not drawn again under them. */
+  hold(on: boolean): void {
+    this.held = on;
+    if (!on) this.refresh();
+  }
+
+  /** Card [id] as drawn now. */
+  card(id: string): HTMLElement | null {
+    for (const list of [this.page, this.tasks]) {
+      const el = list.querySelector<HTMLElement>(`[data-tcard="${CSS.escape(id)}"]:not([data-shadow])`);
+      if (el) return el;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------ presses
@@ -289,7 +432,7 @@ export class LevelScreen {
     list.addEventListener('pointerdown', (e) => {
       const card = (e.target as Element).closest<HTMLElement>(CARD);
       link = linkPress(e);
-      if (card && e.button === 0 && !(e.target as Element).closest('button')) this.hooks.press(card.dataset.tcard!, e);
+      if (card && e.button === 0 && !(e.target as Element).closest('button')) this.hooks.press(card.dataset.tcard!, e, 'shadow' in card.dataset ? null : card);
     });
     list.addEventListener('click', (e) => {
       const at = e.target as Element, id = at.closest<HTMLElement>(CARD)?.dataset.tcard;
@@ -298,6 +441,7 @@ export class LevelScreen {
       if (at.closest('button')) return;
       if (href !== null) { if (e.detail <= 1) this.hooks.link(href, id); return; }
       if (id && e.detail === 2) this.hooks.open(id);
+      else if (id) this.hooks.click(id, e);
     });
   }
 }

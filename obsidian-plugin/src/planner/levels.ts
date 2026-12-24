@@ -3,10 +3,10 @@
 // that have a time of their own, and in a week also the cards of the Sprint that runs then. Reads the map and writes
 // nothing: which page is shown is asked, not kept. Only calculates.
 
-import type { RawSheet, RawTopic } from '../xmind';
-import { type TimeMark, timeMarks } from '../whenmarks';
-import { type When, DATE_KEY, childrenOf, columnOf, daysLabel, daysOf, holds, levelOf, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
-import { type SprintCard, cardsOf, pinnedCards } from '../sprint/cards';
+import { type RawSheet, type RawTopic, indexTopics } from '../xmind';
+import { type TimeMark, takesWhen, timeMarks } from '../whenmarks';
+import { type When, DATE_KEY, LEVELS, childrenOf, columnOf, daysLabel, daysOf, holds, isOver, levelOf, oneDay, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
+import { type CandidateFilter, type SprintCard, cardsOf, cardsToAdd, pinnedCards } from '../sprint/cards';
 import { openSprints, pinMap } from '../sprint/model';
 import { isLeafTask } from '../board/model';
 import { takesStatus } from '../viewmenu';
@@ -204,6 +204,49 @@ export function dayTasks(sheet: RawSheet, day: string, today: string): DayTasks 
   });
   any.push(...sprintAnyDay(r, week, here));
   return { own: inOrder(own), week: inOrder(any.filter((e) => e.at.card.status !== 'done')) };
+}
+
+/** What was not done in time, on the page of now (rule 5): it stays where it was until it is given another time. */
+export interface LeftOver {
+  cards: LevelCard[];
+  /** Where it is from: "July", when all of it was planned there; else "before August". */
+  from: string;
+}
+
+/**
+ * The Nodes whose time was over before page [page] began, and that are not done; null when there are none, or when [page]
+ * does not hold [today] (only the page of now asks). One that is over but stands on the page itself is not in it: it is
+ * seen there. (One folded into a note is no Node: its time cannot be changed from here.)
+ */
+export function leftOver(sheet: RawSheet, page: string, today: string): LeftOver | null {
+  const here = spanOf(page);
+  if (!holds(here, { start: today, end: today })) return null;
+  const r = new Reading(sheet, today);
+  const list: Entry[] = [];
+  const from = new Set<string>();
+  const level = levelOf(page)!;
+  r.timed.forEach((card, i) => {
+    const when = r.whenOf(card);
+    if (!when || card.folded || card.status === 'done' || !isOver(when, today) || daysOf(when).end >= here.start) return;
+    list.push(r.entry(card, when, whenLabel(when, today), i));
+    // The period it was planned in, as large as the page's; one planned for longer (a quarter, on the page of a week) says that.
+    from.add('in' in when && LEVELS.indexOf(levelOf(when.in)!) < LEVELS.indexOf(level) ? when.in : periodAt(level, daysOf(when).end));
+  });
+  if (list.length === 0) return null;
+  const say = (key: string): string => whenLabel(levelOf(key) === 'day' ? oneDay(key) : { in: key }, today);
+  return { cards: inOrder(list), from: from.size === 1 ? say([...from][0]) : `before ${page === today ? 'today' : say(page)}` };
+}
+
+/**
+ * The Nodes that have no time and could be given one, found with [filter] (the Add cards column): the cards a Sprint could
+ * take, pinned or not. Not one that stands on the page already ([here]: a Sprint's card in its week), nor one under a Node
+ * with a time: that Node's card holds it.
+ */
+export function untimedCards(sheet: RawSheet, filter: CandidateFilter, here: ReadonlySet<string>): LevelCard[] {
+  const root = sheet.rootTopic, pins = pinMap(sheet), index = indexTopics(root);
+  const timed = (t: RawTopic): boolean => whenOf(t) !== null;
+  return cardsToAdd(sheet, filter, (t, above) => timed(t) || here.has(t.id) || !takesWhen(root, t, index) || above.some(timed))
+    .map((card) => ({ card, time: null, pinned: pins.has(card.topic.id), ticks: false, shadow: false }));
 }
 
 /** The periods the last step of the path lists: those beside [key] in the period above; for a year, the years around it. */

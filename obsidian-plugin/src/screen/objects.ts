@@ -59,8 +59,8 @@ export class ScreenObjects {
     unpin: (id) => this.s.pins.drop(id),
     boardMenu: (id, x, y, own) => this.panelMenu(id, x, y, own),
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
-    // A board card let go on a Sprint box is pinned there (Sprint module M4).
-    sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
+    // A board card let go on a Sprint box is pinned there (Sprint module M4), on a column of the time levels it gets that time (planner B3).
+    sprint: (id, x, y, drop) => [this.sprintBoxes.pinCard(id, x, y, drop), this.daywheelBoxes.timeCard(id, x, y, drop)].includes(true),
     openCard: (id, frame, view) => this.s.menus.ofBoardCard(id, frame, view),
     cardMenu: (ids, view) => cardMenu(this.s.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu(), true, null, view),
     // Add view: the new box goes beside its branch, clear of everything as it is seen now (the pins shift a map on screen).
@@ -158,6 +158,7 @@ export class ScreenObjects {
     colours: BRANCH_COLOURS,
     read: () => { const sheet = this.sprintBoxes.readNow(); return sheet ? { sheet, version: this.s.host.revision, notes: this.sprintBoxes.doorNotes } : null; },
     setStatus: (ids, status) => this.sprintBoxes.setStatus(ids, status),
+    setTimes: (times) => this.sprintBoxes.setTimes(times),
     open: id => { if (this.sprintBoxes.behindDoor(id)) this.sprintBoxes.openIn(id); else this.s.places.show(id); },
     openLink: (href, from) => this.s.links.open(href, false, from),
     sprints: () => this.sprintBoxes.forMenu(),

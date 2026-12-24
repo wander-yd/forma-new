@@ -9,6 +9,8 @@
 // On a desktop the time levels are around it (B2, planner/levelscreen.ts): a year, a quarter, a month and a week with the
 // tasks of the map, and on a day its tasks beside the hours. Their cards are Nodes: a press selects the Node, a right-click
 // has its menu, and the keys are the map's. The day keeps what it had: its presses and keys are its own.
+//
+// A card carried to another column gets the time of it (B3), and so does a Node of the map let go on one (dropAt, dropIn).
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
@@ -17,6 +19,8 @@ import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
 import { dragResize } from '../ui/resize-drag';
 import { LevelScreen } from '../planner/levelscreen';
+import { BoardDrag, holdToLift } from '../board/drag';
+import type { When } from '../when';
 import { levelFor, withLevel } from '../planner/levelkeep';
 import { timeCardMenu } from '../sprint/menu';
 import type { Sprint } from '../sprint/model';
@@ -49,6 +53,8 @@ export interface DaywheelBoxEffects {
   read(): { sheet: RawSheet; version: number; notes: readonly string[] } | null;
   /** Nodes [ids] get [status], in the files they live in. */
   setStatus(ids: string[], status: Status): void;
+  /** Each Node of [times] gets its time, in the file it lives in. */
+  setTimes(times: ReadonlyMap<string, When>): void;
   /** Goes to Node [id] on the map (or in its own file, behind a door). */
   open(id: string): void;
   openLink(href: string, from: string | undefined): void;
@@ -62,7 +68,7 @@ export interface DaywheelBoxEffects {
 /** A box's position is its top-left corner. */
 const CORNER = { w: 0, h: 0 };
 /** What inside a box takes a press itself; the rest (the bar with the date, the edge) selects and moves the box. */
-const CONTROLS = 'button,input,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
+const CONTROLS = 'button,input,select,.pl-holder,.pl-list,.pl-dock,.pl-tools,.pl-viewpanel,.pl-tpl-strip';
 /** The time levels in it: their cards and buttons take their presses too, but the keys stay the map's. */
 const LEVELS = '.fpl-head,.fpl-page,.fpl-tasks';
 const CARD = '[data-tcard]';
@@ -70,7 +76,7 @@ const CARD = '[data-tcard]';
 const HANDLES = '.fdw-resize,.fdw-edge';
 const OWN = `${CONTROLS},${HANDLES},.ft-card`;
 /** What scrolls by itself inside a box. */
-const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-page,.fpl-cards,.fpl-tasks';
+const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks';
 const LEVEL_KEY = 'forma-daywheel-levels';
 
 /** What an event is on, as a part of the page (null: the page itself). */
@@ -87,7 +93,10 @@ interface Shown {
   stop(): void;
 }
 
-export class DaywheelBoxes implements SpaceObject {
+/** Nodes carried over a box: the times they get when they are let go. */
+export interface TimeDrop { times: Map<string, When> }
+
+export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   readonly kind = 'daywheel';
   readonly field = DAYWHEEL_BOX_KEY;
   readonly placement = 'floating';
@@ -109,8 +118,31 @@ export class DaywheelBoxes implements SpaceObject {
    * what a key does, and whether they stay selected when the map does not show them, depends on where they were picked.
    */
   private picked = new Set<string>();
+  /** The cards being carried (the map's own drag carries its Nodes: dropAt), and what a drop where they are now does. */
+  private readonly drag: BoardDrag;
+  private carried: string[] = [];
+  private drop: TimeDrop | null = null;
+  /** A drag has just ended: the click that follows is not one on the card. */
+  private dragged = false;
+  /** A finger held on a card, not yet long enough to lift it. */
+  private stopHold: (() => void) | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: DaywheelBoxEffects) {
+    this.drag = new BoardDrag(fx.container, () => {}, {
+      card: 'tcard', row: 'col', prefix: 'fs', title: '.fs-title', add: '.fs-add', ordered: false,
+      cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
+      takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
+      take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
+      // (Only over the columns: beside them, the list of Add cards is not their edge.)
+      scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
+      started: () => { for (const { levels } of this.shown.values()) levels?.hold(true); },
+      ended: () => {
+        this.dragged = true;
+        this.endDrop();
+        for (const { levels } of this.shown.values()) levels?.hold(false);
+        this.fx.redraw();
+      },
+    });
     fx.container.addEventListener('pointerdown', (e) => { if (!partOf(e.target)?.closest(CARD)) this.picked.clear(); }, true);
   }
 
@@ -182,6 +214,7 @@ export class DaywheelBoxes implements SpaceObject {
   }
 
   drawing(selected: readonly string[]): void {
+    this.endDrop(); // (a board's card may have been carried over a box, and let go of with Escape)
     for (const id of this.picked) if (!selected.includes(id)) this.picked.delete(id);
     for (const { levels } of this.shown.values()) levels?.mark(selected);
   }
@@ -250,19 +283,91 @@ export class DaywheelBoxes implements SpaceObject {
       keep: (level) => this.fx.kept.set(LEVEL_KEY, withLevel(this.fx.kept.get(LEVEL_KEY), id, level)),
       menu: (items, at) => this.fx.menu(items, at),
       tick: (node, status) => this.fx.setStatus([node], status === 'done' ? 'backlog' : 'done'),
-      press: (node, e) => {
-        const many = e.shiftKey || e.ctrlKey || e.metaKey;
-        // Several cards picked are cards of this box, as in a Sprint box.
-        if (many) this.host.selectedIds = toggle(this.host.selectedIds.filter((s) => this.shown.get(id)?.levels?.has(s)), node, true);
-        else this.host.selected = node;
-        this.picked = new Set(this.host.selectedIds);
-        this.fx.redraw();
+      press: (node, e, el) => this.press(id, node, e, el),
+      click: (node, e) => {
+        const was = this.dragged;
+        this.dragged = false;
+        // A plain click on one of several selected cards picks just that one (the press kept them, for a drag).
+        if (was || e.shiftKey || e.ctrlKey || e.metaKey || this.host.selectedIds.length < 2) return;
+        this.pick(node);
       },
+      setTimes: (times) => this.fx.setTimes(times),
+      pick: (node) => { this.pick(node); this.host.send({ do: 'when-pick' }); },
+      giveKeys: () => this.fx.container.focus({ preventScroll: true }),
       open: (node) => this.fx.open(node),
       link: (href, node) => this.fx.openLink(href, node),
       selected: () => this.host.selectedIds,
       colours: this.fx.colours,
     });
+  }
+
+  /** Card [node] is the one selected, and was picked here. */
+  private pick(node: string): void {
+    this.host.selected = node;
+    this.picked = new Set([node]);
+    this.fx.redraw();
+  }
+
+  /** A press on card [node] of box [id], drawn as [el]: it is selected (Shift or Ctrl adds), and a drag from there carries what is. */
+  private press(id: string, node: string, e: PointerEvent, el: HTMLElement | null): void {
+    this.dragged = false;
+    const levels = this.shown.get(id)?.levels;
+    // Several cards picked are cards of this box, as in a Sprint box.
+    const mine = this.host.selectedIds.filter((s) => levels?.has(s));
+    const many = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (many) this.host.selectedIds = toggle(mine, node, true);
+    // One of several selected: they stay so, it may be the start of a drag of all of them.
+    else if (!mine.includes(node) || mine.length !== this.host.selectedIds.length) this.host.selected = node;
+    this.picked = new Set(this.host.selectedIds);
+    this.fx.redraw();
+    if (many || !el || !levels) return;
+    // (Drawn again, when the press ended a title being typed on the map.)
+    const lift = (): void => {
+      const card = el.isConnected ? el : levels.card(node);
+      if (!card) return;
+      this.carried = [...this.host.selectedIds];
+      this.drag.start(e, card);
+    };
+    // A finger scrolls the list; it lifts a card after a hold, as on a board.
+    this.stopHold?.();
+    this.stopHold = null;
+    if (e.pointerType === 'touch') this.stopHold = holdToLift(e, el.ownerDocument, () => { this.stopHold = null; lift(); });
+    else lift();
+  }
+
+  /** What is drawn at a point of the page, when it is of this map. */
+  private at(x: number, y: number): Element | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    return hit && this.fx.container.contains(hit) ? hit : null;
+  }
+
+  /** The time levels of the box that [at] is in. */
+  private levelsAt(at: Element | null): LevelScreen | null {
+    const id = at?.closest<HTMLElement>('.fdw')?.dataset.daywheelBox;
+    return (id && this.shown.get(id)?.levels) || null;
+  }
+
+  /** Nodes [ids] over a box: the times a drop there gives them, its column marked; null where they cannot go. (On a phone the box takes none.) */
+  dropAt(ids: string[], x: number, y: number): TimeDrop | null | undefined {
+    this.endDrop();
+    const at = this.at(x, y), levels = this.levelsAt(at);
+    if (!at || !levels) return undefined;
+    const times = levels.dropAt(ids, at);
+    return times && { times };
+  }
+
+  endDrop(): void {
+    for (const { levels } of this.shown.values()) levels?.endDrop();
+  }
+
+  dropIn(_ids: string[], to: TimeDrop): void { this.fx.setTimes(to.times); }
+
+  /** Card [id] of a board carried over a box, as dropAt; with [drop] it is let go there: it gets the time and stays on its board. */
+  timeCard(id: string, x: number, y: number, drop: boolean): boolean {
+    const to = this.dropAt([id], x, y);
+    if (!to) return false;
+    if (drop) { this.endDrop(); this.dropIn([id], to); }
+    return true;
   }
 
   /** What a box hears of the page: presses in it and beside it, text typed in it, its handles. Returns the way to stop. */
@@ -287,7 +392,7 @@ export class DaywheelBoxes implements SpaceObject {
       else if (!partOf(e.target)?.instanceOf(HTMLInputElement)) root.focus({ preventScroll: true });
     }, { capture: true });
     // (The page would then give the focus to what was pressed.)
-    on<MouseEvent>(el, 'mousedown', (e) => { if (inLevels(e.target)) e.preventDefault(); });
+    on<MouseEvent>(el, 'mousedown', (e) => { if (inLevels(e.target) && !partOf(e.target)?.closest('select')) e.preventDefault(); });
     // The keys are the box's while it was the last thing used; a press or the focus anywhere else gives them back.
     const used = (e: Event): void => {
       const at = partOf(e.target);
@@ -320,7 +425,8 @@ export class DaywheelBoxes implements SpaceObject {
       if (list?.matches(SCROLLS) && el.isConnected && !this.lost.has(id)) this.shown.get(id)?.tops.set(list, { top: list.scrollTop, left: list.scrollLeft });
     }, { capture: true, passive: true });
     // They scroll under a finger by themselves: the map (and the app's side panels) must not hear that touch.
-    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
+    // (Not while it carries a card: the map then keeps the list from scrolling away with it.)
+    for (const type of ['touchstart', 'touchmove']) on(el, type, (e) => { if (!this.drag.holding && partOf(e.target)?.closest(SCROLLS)) e.stopPropagation(); }, { passive: true });
     on<PointerEvent>(el, 'pointerdown', (e) => {
       const handle = partOf(e.target)?.closest<HTMLElement>(HANDLES);
       if (handle && e.button === 0) this.resize(e, id, el, handle.dataset.edge);
@@ -367,7 +473,7 @@ export class DaywheelBoxes implements SpaceObject {
 
   /** A new file, or the map closes: every Daywheel in it stops (what was typed is saved). */
   reset(): void {
-    this.stopResize?.();
+    this.cancelDrag();
     for (const id of [...this.shown.keys()]) this.close(id);
     this.boxes.clear();
   }
@@ -376,8 +482,11 @@ export class DaywheelBoxes implements SpaceObject {
   busy(): boolean { return this.stopResize !== null; }
 
   cancelDrag(): boolean {
-    const on = this.stopResize !== null;
+    const on = this.stopResize !== null || this.drag.dragging;
     this.stopResize?.();
+    this.stopHold?.();
+    this.stopHold = null;
+    this.drag.cancel();
     return on;
   }
 

@@ -1,12 +1,10 @@
-// The "Add cards" column of a Sprint box (docs/design/sprint-module.md, M2): the cards that can be added to the Sprint,
-// found with a find line and a filter bar (P1 / P2 / P3, area, not done), each with a + and an Add all. Plain DOM: it reads the sheet
-// and reports what the person picked; the box owns the filter and the pins.
+// The "Add cards" column of a Sprint box (docs/design/sprint-module.md, M2) and of the time levels (planner/levelscreen.ts):
+// the cards that can be added, found with a filter bar (P1 / P2 / P3, area, not done) and, in a Sprint box, a find line, each
+// with a +. Plain DOM: it reads the sheet and reports what the person picked; the box owns the filter and what adding does.
 import type { RawSheet } from '../xmind';
 import { type Priority, PRIORITIES } from '../board/priority';
-import { type CandidateFilter, areaChoices, candidates, toggledPriority, usableFilter } from '../sprint/cards';
-import { type FindTerm, findCards } from '../sprint/find';
+import { type CandidateFilter, type SprintCard, areaChoices, toggledPriority, usableFilter } from '../sprint/cards';
 import { button, part } from './dom';
-import { drawSprintCard } from './sprintcard';
 
 /** The column's width and the gap between it and the columns of the box: what Add cards adds to the box's width. */
 export const ADD_COLUMN = { width: 260, gap: 14 };
@@ -15,23 +13,26 @@ export const ADD_EXTRA = ADD_COLUMN.width + ADD_COLUMN.gap;
 const LIST_HEIGHT = 480;
 
 export interface AddCardsEffects {
-  colours: string[];
-  /** The words typed in the column's find line: only the cards that have them are listed. */
-  terms: FindTerm[];
-  /** Draws the find line in [parent]. */
-  find(parent: HTMLElement): void;
+  /** The cards to list with [filter]. */
+  cards(filter: CandidateFilter): SprintCard[];
+  /** Draws [cards] in [list], each with a + that gives its id to [add]. */
+  list(list: HTMLElement, cards: SprintCard[], add: (ids: string[]) => void): void;
+  /** Offer Add all, for every card listed. */
+  all: boolean;
+  /** Draws the find line in [parent]; left out: there is none. */
+  find?(parent: HTMLElement): void;
   /** The filter changed (the box keeps it for this session and draws again). */
   filter(next: CandidateFilter): void;
-  /** Pin Nodes [ids] to the Sprint. */
+  /** Add Nodes [ids]. */
   add(ids: string[]): void;
 }
 
 /** Draws the column in [parent]; returns it, with its list. */
-export function drawAddCards(parent: HTMLElement, sheet: RawSheet, sprintId: string, filter: CandidateFilter, fx: AddCardsEffects): { side: HTMLElement; list: HTMLElement } {
+export function drawAddCards(parent: HTMLElement, sheet: RawSheet, filter: CandidateFilter, fx: AddCardsEffects): { side: HTMLElement; list: HTMLElement } {
   const side = part(parent, 'fsb-side');
   side.style.width = ADD_COLUMN.width + 'px';
   part(side, 'fs-sidetitle', 'Add cards');
-  fx.find(side);
+  fx.find?.(side);
   const bar = part(side, 'fs-filter');
   const f = usableFilter(sheet, filter);
   for (const p of PRIORITIES) {
@@ -56,12 +57,12 @@ export function drawAddCards(parent: HTMLElement, sheet: RawSheet, sprintId: str
   notDone.dataset.filter = 'notdone';
   notDone.setAttribute('aria-pressed', String(f.notDone));
 
-  const found = findCards(candidates(sheet, sprintId, f), fx.terms);
+  const found = fx.cards(f);
   const line = part(side, 'fs-found');
   part(line, 'fs-count', found.length === 1 ? '1 card' : `${found.length} cards`).dataset.count = String(found.length);
-  if (found.length > 0) button(line, `Add all ${found.length}`, () => fx.add(found.map((c) => c.topic.id))).className = 'fs-all';
+  if (fx.all && found.length > 0) button(line, `Add all ${found.length}`, () => fx.add(found.map((c) => c.topic.id))).className = 'fs-all';
   const list = part(side, 'fs-list fsb-list');
   list.style.maxHeight = LIST_HEIGHT + 'px';
-  for (const card of found) drawSprintCard(list, card, fx.colours, () => fx.add([card.topic.id]));
+  fx.list(list, found, fx.add);
   return { side, list };
 }
