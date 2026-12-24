@@ -8,7 +8,7 @@ import { entersMultiSelect } from '../selection';
 import { boundariesOf } from '../spans';
 import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
-import { FRAME_KEY, isFreeFrame, savedArea } from '../frame';
+import { FRAME_KEY, FREE, foldedOver, isFreeFrame, savedArea } from '../frame';
 import { noteText } from '../note/model';
 import { TopicClipboard, copyTopics, paste, pasteFloating, turnIntoNote } from '../paste';
 import { placeClear } from '../placement';
@@ -49,8 +49,10 @@ function make(mobile = false) {
     boxes = lay(without(root));
     pins.apply(boxes, host.doc!.sheets); // (as the map's draw does)
     for (const b of boxes) { const n = (findTopic(root, b.id)?.children?.attached as RawTopic[] | undefined ?? []).filter((k) => hidden.includes(k.id)).length; if (n > 0 && !looking) b.hiddenHere = n; }
+    const all = boxes, away = free.hidden(root);
+    boxes = boxes.filter((b) => !away.has(b.id));
     const tree = framesIn(specs, boxes, true);
-    laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
+    laid = { frames: [...free.lay(without(root), { boxes: all, reach: framesIn(specs, all, true).reach }, bounds.naming), ...tree.frames], reach: tree.reach };
     const ids = new Set(boxes.map((b) => b.id));
     host.selectedIds = host.selectedIds.filter((id) => ids.has(id) || free.is(id));
     host.selectedIds = free.behind(host.selectedIds); // (as the map's draw does)
@@ -110,6 +112,10 @@ function make(mobile = false) {
     font: (h: number) => { font = h; draw(); },
     draw,
     floating: () => detachedOf(root()).map((x) => x.id),
+    /** Is Node [id] drawn? */
+    seen: (id: string): boolean => boxes.some((b) => b.id === id),
+    /** Frame [id] as drawn. */
+    drawnFrame: (id: string) => laid.frames.find((f) => f.key === id)!,
     make(...ids: string[]): string { host.selectedIds = ids; draw(); bounds.make(); return host.selected!; },
     /** What is in frame [id], by name. */
     inside: (id: string) => [...new Set(free.withContents([id]))].filter((x) => x !== id).sort().join(' '),
@@ -716,6 +722,150 @@ for (const mobile of [false, true]) {
   const v = make(), f = v.make('t'), sheet = v.host.doc!.sheets[0];
   v.host.change(() => turnIntoNote(sheet, [f, 't'])[0]);
   assert.ok(isFreeFrame(findTopic(v.root(), f)) && findTopic(v.root(), f)!.title === '' && noteText(findTopic(v.root(), 't')!).includes('t1'));
+}
+
+// ------------------------------------------------------------ folded, fitted, coloured, made empty (B5)
+
+// Folded: a bar, what is in it out of sight and nothing else moved; opened: all as it was. One undo step each way.
+{
+  const v = make(), f = v.make('n1', 'n2', 't'), was = v.text(), a = v.saved(f), far = v.box('far'), tree = v.box('t2');
+  v.bounds.fold(f, true);
+  assert.deepEqual([v.seen('n1'), v.seen('n2'), v.seen('t'), v.seen('t2'), v.seen('far')], [false, false, false, false, true]);
+  assert.deepEqual([v.box('far'), v.saved(f), v.free.area(f), v.host.selectedIds], [far, a, { ...a, h: FREE.bar }, [f]]);
+  assert.deepEqual([v.inside(f), v.drawnFrame(f).folded, v.drawnFrame(f).pieces[0].h], ['n1 n2 t', 3, FREE.bar]);
+  v.host.undo();
+  assert.deepEqual([v.text(), v.seen('n1')], [was, true]);
+  v.host.redo();
+  assert.equal(v.seen('n1'), false);
+  v.reopen();
+  assert.deepEqual([v.seen('n1'), v.free.area(f)!.h, v.inside(f)], [false, FREE.bar, 'n1 n2 t']);
+  v.bounds.fold(f, false);
+  assert.deepEqual([v.seen('t2'), v.box('t2'), v.saved(f), v.text()], [true, tree, a, was]);
+}
+
+// A note put where the hidden ones are is not taken for one of them: it stays in sight, and the folded frame takes nothing.
+{
+  const v = make(), f = v.make('n1', 'n2');
+  v.bounds.fold(f, true);
+  const spot = v.pos('n1');
+  v.host.change(() => { detachedOf(v.root()).push(note('late', spot.x, spot.y)); return 'late'; });
+  assert.deepEqual([v.seen('late'), v.inside(f)], [true, 'n1 n2']);
+  v.grip('far', v.box('late').c);
+  assert.deepEqual([v.seen('far'), v.inside(f)], [true, 'n1 n2']);
+  // A frame made round the new note does not take the hidden ones.
+  const g = v.make('late');
+  assert.deepEqual([v.inside(g).includes('n1'), v.inside(f)], [false, 'n1 n2']);
+}
+
+// Carried by its bar with what is in it (its size stays), copied with it (the copy folded over the copies), and taken away: the things are back.
+{
+  const v = make(), f = v.make('n1', 'n2');
+  v.bounds.fold(f, true);
+  const a = v.saved(f), n1 = v.pos('n1');
+  v.host.selected = null;
+  v.draw();
+  v.slide(v.on(f).line, { x: v.on(f).line.x + 40, y: v.on(f).line.y + 60 });
+  assert.deepEqual([v.saved(f), v.pos('n1'), v.seen('n1')], [{ ...a, x: a.x + 40, y: a.y + 60 }, { x: n1.x + 40, y: n1.y + 60 }, false]);
+  v.host.selected = f;
+  v.host.duplicateSelected();
+  const copy = v.host.selected!;
+  assert.notEqual(copy, f);
+  const made = v.inside(copy).split(' ');
+  assert.deepEqual([made.length, made.includes('n1'), made.filter((id) => v.seen(id)).length, v.saved(copy).h], [2, false, 0, a.h]);
+  v.host.selected = f;
+  v.draw();
+  v.bounds.remove();
+  assert.deepEqual([v.seen('n1'), v.seen('n2'), findTopic(v.root(), f)], [true, true, null]);
+}
+
+// A frame in a folded frame is out of sight with it, keeps its own things, and both open again as they were; a folded one in an open one is a bar there.
+{
+  const v = make(), inner = v.make('n1'), outer = v.make('n2', inner), was = v.text();
+  v.bounds.fold(outer, true);
+  assert.deepEqual([v.free.area(inner), v.free.is(inner), v.seen('n1'), v.drawnFrame(inner), v.drawnFrame(outer).folded], [null, false, false, undefined, 2]);
+  v.bounds.fold(outer, false);
+  assert.deepEqual([v.text(), v.inside(inner), v.inside(outer)], [was, 'n1', `${inner} n1 n2`.split(' ').sort().join(' ')]);
+  v.bounds.fold(inner, true);
+  assert.deepEqual([v.free.area(inner)!.h, v.seen('n1'), v.seen('n2'), v.inside(outer).split(' ').includes(inner)], [FREE.bar, false, true, true]);
+}
+
+// The arrow before the name folds and opens with a mouse and a finger; `/` does too.
+for (const mobile of [false, true]) {
+  const v = make(mobile), f = v.make('n1');
+  const arrow = (): Pt => { const at = v.on(f); return { x: at.x + 13, y: at.y + (v.drawnFrame(f).folded === undefined ? 12 : FREE.bar / 2) }; };
+  v.host.selected = null;
+  v.draw();
+  v.tap(arrow());
+  assert.deepEqual([v.free.folded(f), v.seen('n1')], [true, false], `mobile ${mobile}`);
+  v.tap(arrow());
+  assert.deepEqual([v.free.folded(f), v.seen('n1')], [false, true]);
+  v.bounds.select(f);
+  v.bounds.keyOn('/')!();
+  assert.equal(v.free.folded(f), true);
+}
+
+// A folded frame has no corners to pull; its bar is touched anywhere.
+{
+  const v = make(), f = v.make('n1', 'n2');
+  v.bounds.fold(f, true);
+  v.host.selected = null;
+  v.draw();
+  const at = v.on(f);
+  v.tap({ x: at.x + 90, y: at.y + FREE.bar / 2 });
+  assert.deepEqual([v.host.selectedIds, handlesOf(v.drawnFrame(f), [])], [[f], []]);
+}
+
+// Fit to contents: just round what is in it, larger or smaller; nothing to fit in an empty or a folded one.
+{
+  const v = make(), f = v.make('n1', 'n2'), a = v.saved(f);
+  assert.equal(v.free.canFit(f), true);
+  v.slide(v.corner(f, 'se'), { x: v.on(f).r + 150, y: v.on(f).b + 80 });
+  assert.ok(v.saved(f).w > a.w + 100 && v.inside(f) === 'n1 n2');
+  v.bounds.select(f);
+  v.bounds.fit();
+  assert.deepEqual([v.saved(f), v.inside(f)], [a, 'n1 n2']);
+  v.bounds.fold(f, true);
+  assert.equal(v.free.canFit(f), false);
+}
+
+// A colour of the branches, or grey again; several at once; one undo step.
+{
+  const v = make(), f = v.make('n1'), g = v.make('n2'), was = v.text();
+  v.host.selectedIds = [f, g];
+  v.draw();
+  v.bounds.colour(2);
+  assert.deepEqual([v.free.tint(f), v.drawnFrame(g).tint], [2, 2]);
+  v.host.undo();
+  assert.equal(v.text(), was);
+  v.host.redo();
+  v.host.selected = f;
+  v.draw();
+  v.bounds.colour(null);
+  assert.deepEqual([v.free.tint(f), v.free.tint(g), 'color' in (findTopic(v.root(), f)![FRAME_KEY] as object)], [null, 2, false]);
+}
+
+// An empty frame where empty space was clicked: selected, its name typed, one undo step; folded it says 0.
+{
+  const v = make(), was = v.text();
+  v.host.selected = null;
+  v.bounds.makeHere({ x: 900, y: 100 });
+  const f = v.host.selected!;
+  assert.deepEqual([v.saved(f), v.named, v.inside(f)], [{ x: 900, y: 100, w: FREE.w, h: FREE.h }, [f], '']);
+  v.bounds.fold(f, true);
+  assert.equal(v.drawnFrame(f).folded, 0);
+  v.host.undo();
+  v.host.undo();
+  assert.equal(v.text(), was);
+}
+
+// Something in a folded frame is gone to: the frame opens.
+{
+  const v = make(), inner = v.make('t'), outer = v.make(inner);
+  v.bounds.fold(inner, true);
+  v.bounds.fold(outer, true);
+  assert.deepEqual(foldedOver(v.root(), 't2').sort(), [inner, outer].sort());
+  v.free.open(foldedOver(v.root(), 't2'));
+  assert.deepEqual([v.free.folded(inner), v.free.folded(outer), v.seen('t2')], [false, false, true]);
 }
 
 console.log('free frames on the map ok');

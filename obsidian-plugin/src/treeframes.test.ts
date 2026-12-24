@@ -170,7 +170,8 @@ const area = (f: TreeFrame, i = 0): number[] => [f.pieces[i].x, f.pieces[i].y, f
   const hit = (f: TreeFrame, x: number, y: number): string => { const h = frameHit([f], [], { x, y }, 'f', 28, 88); return h ? `${h.part}${h.handle?.corner ? ` ${h.handle.corner}` : ''}` : 'none'; };
   const f = make({ x: 0, y: 0, w: 400, h: 300 });
   assert.equal(hit(f, 24, 12), 'name');
-  assert.equal(hit(f, 12, 20), 'name');
+  assert.equal(hit(f, 12, 20), 'fold'); // (the arrow is before the name, B5)
+  assert.equal(hit(f, 34, 20), 'name');
   assert.deepEqual([hit(f, 0, 0), hit(f, -12, -12), hit(f, 4, -2), hit(f, 380, 285)], ['handle nw', 'handle nw', 'handle nw', 'handle se']);
   assert.equal(hit(make({ x: 0, y: 0, w: 120, h: 60 }), 60, 60), 'edge');
 }

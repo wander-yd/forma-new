@@ -41,6 +41,17 @@ export const BOUNDARY = item('Boundary', 'frame', { do: 'boundary', act: 'make' 
 export const SUMMARY = item('Summary', 'braces', { do: 'summary' });
 export const RENAME_BOUNDARY = item('Rename', 'pencil', { do: 'boundary', act: 'name' });
 export const REMOVE_BOUNDARY = item('Remove boundary', 'x', { do: 'boundary', act: 'remove' });
+/** Of a free frame: down to a bar with what is in it out of sight, and back. */
+export const foldBoundaryItem = (id: string, folded: boolean): MenuItem => item(folded ? 'Unfold' : 'Fold', folded ? 'chevrons-up-down' : 'chevrons-down-up', { do: 'boundary-fold', id, on: !folded });
+export const FIT_BOUNDARY = item('Fit to contents', 'minimize-2', { do: 'boundary', act: 'fit' });
+/** An empty free frame where the menu was opened. */
+export const BOUNDARY_HERE = item('Boundary here', 'frame', { do: 'boundary', act: 'here' });
+/** Colour ▸ Grey or one of the branch colours, in the order of core/colours.ts. */
+export const COLOUR_HEAD = { title: 'Colour', icon: 'palette' };
+const COLOUR_NAMES = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
+export const colourItems = (now: number | null): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
+  title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: 'boundary-colour', colour: n },
+}));
 
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */
 export const openDoorItem = (id: string): MenuItem => item('Open its file', 'arrow-down-right', { do: 'door', act: 'open', id });

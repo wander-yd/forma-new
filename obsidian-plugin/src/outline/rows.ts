@@ -10,6 +10,7 @@ import { plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
 import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
 import { isFreeFrame } from '../framekey';
+import { tintOf } from '../frame';
 import { storedColour } from '../core/colours';
 import { isPage } from '../page';
 import { parseEmbedLine } from '../note/syntax/embed';
@@ -19,6 +20,21 @@ export { floatKind, floatingInOrder };
 
 /** Nodes shallower than this are open until the user closes them: the central Node (0) and the main branches (1), so rows show down to level 2. */
 export const DEFAULT_OPEN_DEPTH = 2;
+/** The free frame each thing on the space is in (the map knows: it goes by where things are). */
+export type Homes = ReadonlyMap<string, string>;
+const NO_HOMES: Homes = new Map();
+
+/** What is at the top of the floating objects [loose] (in no frame), and the list of each frame. */
+function inFrames(loose: readonly RawTopic[], homes: Homes): { top: RawTopic[]; of: (id: string) => RawTopic[] } {
+  const ids = new Set(loose.map((t) => t.id)), lists = new Map<string, RawTopic[]>(), top: RawTopic[] = [];
+  for (const t of loose) {
+    const home = homes.get(t.id);
+    if (home === undefined || !ids.has(home)) { top.push(t); continue; }
+    lists.set(home, [...(lists.get(home) ?? []), t]);
+  }
+  return { top, of: (id) => lists.get(id) ?? [] };
+}
+
 /** The id the group row of the floating objects had before it was the look's own (X5): a fold kept under it is read as the group's. */
 const OLD_FLOATING_ID = '\u0000floating';
 /** What the user changed from the default, per Node: true = open, false = closed. */
@@ -60,25 +76,31 @@ export function fileLabel(t: RawTopic): string {
 
 const isOpen = (folds: Folds, id: string, depth: number): boolean => folds[id] ?? depth < DEFAULT_OPEN_DEPTH;
 
+/** The colour a floating object is marked with: the one it keeps itself; a free frame: the one it was given. */
+const looseColour = (t: RawTopic): number => (isFreeFrame(t) ? tintOf(t) : storedColour(t)) ?? -1;
+
 /**
  * The rows to show for the space [root], with the outline's own [folds]. With a [filter] (any case, spaces at the ends
  * ignored) the rows are the Nodes whose label has it and the Nodes above them, all open; folds are not read then. On a
  * page (src/page.ts) the first row is its title ([pageName]: the file's name, shown while the title is empty) and the
  * things on it follow one level under, top to bottom: there is no central Node and no Floating group.
  */
-export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageName = ''): OutlineRow[] {
+export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageName = '', homes: Homes = NO_HOMES): OutlineRow[] {
   const q = filter.trim();
   // Found in the label as written (a letter that changes length in lower case cannot shift the marks).
   const find = q === '' ? null : new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const rows: OutlineRow[] = [];
   const colours = colourIndexes(attached(root));
   const indexOf = new Map(attached(root).map((b, i) => [b.id, colours[i]]));
+  const loose = floatingInOrder(root), frames = inFrames(loose, homes);
 
   /** Adds [t] and what is under it; with a filter, only if it or something under it matches. Returns whether it added anything. */
   const visit = (t: RawTopic, depth: number, floating: boolean, branch: number, top = false): boolean => {
     const kind = top ? floatKind(t) : isNoteBox(t, floating) ? 'note' : 'node';
     const label = kind === 'picture' ? fileLabel(t) : labelOf(t, floating);
-    const kids = inReading(t);
+    // (What is in a free frame is listed under it: whole things on the space.)
+    const held = kind === 'frame' ? frames.of(t.id) : [];
+    const kids = held.length > 0 ? held : inReading(t);
     const hit = find ? find.exec(label) : null;
     const at = hit ? hit.index : -1;
     const mine = rows.length;
@@ -86,19 +108,19 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageNa
     let last = -1; // (a summary of main branches has the colour of the one it stands after)
     const below = depth === 0 && !floating ? (k: RawTopic) => (last = indexOf.get(k.id) ?? last) : () => branch;
     let any = false;
-    if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = visit(k, depth + 1, false, below(k)) || any;
+    const each = (k: RawTopic): boolean => (held.length > 0 ? visit(k, depth + 1, true, looseColour(k), true) : visit(k, depth + 1, false, below(k)));
+    if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = each(k) || any;
     if (q === '' ? false : at < 0 && !any) { rows.length = mine; return false; }
     rows[mine].open = q === '' ? kids.length > 0 && isOpen(folds, t.id, depth) : any;
     return true;
   };
-  const loose = floatingInOrder(root);
   if (isPage(root)) {
     const label = labelOf(root, false) || pageName;
     const hit = find ? find.exec(label) : null;
     const head = rows.length;
     rows.push({ id: root.id, label, depth: 0, kind: 'page', hasChildren: false, open: false, branch: -1, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
     let any = false;
-    for (const t of loose) any = visit(t, 1, true, storedColour(t) ?? -1, true) || any;
+    for (const t of frames.top) any = visit(t, 1, true, looseColour(t), true) || any;
     if (q !== '' && !hit && !any) rows.length = head;
     return rows;
   }
@@ -108,7 +130,7 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageNa
     const open = q === '' ? isOpen(folds, FLOATING_ID, 0) : true;
     rows.push({ id: FLOATING_ID, label: FLOATING_LABEL, depth: 0, kind: 'group', hasChildren: true, open, branch: -1, marks: [] });
     let any = false;
-    if (open || q !== '') for (const t of loose) any = visit(t, 1, true, storedColour(t) ?? -1, true) || any;
+    if (open || q !== '') for (const t of frames.top) any = visit(t, 1, true, looseColour(t), true) || any;
     if (q !== '' && !any) rows.length = head;
   }
   visit(root, 0, false, -1);
@@ -121,7 +143,7 @@ export function rowIndex(rows: OutlineRow[], id: string): number {
 }
 
 /** Where Node [id] is in the outline: the Nodes above it to open to see it, and its level; null when it is not in the space. */
-function locate(root: RawTopic, id: string): { above: string[]; depth: number; floating: boolean } | null {
+function locate(root: RawTopic, id: string, homes: Homes): { above: string[]; depth: number; floating: boolean } | null {
   const walk = (t: RawTopic, path: string[]): string[] | null => {
     if (t.id === id) return path;
     for (const k of inReading(t)) { const r = walk(k, [...path, t.id]); if (r) return r; }
@@ -129,16 +151,21 @@ function locate(root: RawTopic, id: string): { above: string[]; depth: number; f
   };
   const main = walk(root, []);
   if (main) return { above: main, depth: main.length, floating: false };
+  const loose = new Set(detachedOf(root).map((t) => t.id));
   for (const f of detachedOf(root)) {
     const r = walk(f, []);
-    if (r) return { above: r, depth: r.length + 1, floating: true };
+    if (!r) continue;
+    // The frames it is in are rows above it.
+    const frames: string[] = [];
+    for (let at = homes.get(f.id); at !== undefined && loose.has(at) && !frames.includes(at); at = homes.get(at)) frames.unshift(at);
+    return { above: [...frames, ...r], depth: frames.length + r.length + 1, floating: true };
   }
   return null;
 }
 
 /** The Nodes above [id] that have to be open to see it (none for a Node at the top, or one that is not there). */
-export function ancestorsOf(root: RawTopic, id: string): string[] {
-  return locate(root, id)?.above ?? [];
+export function ancestorsOf(root: RawTopic, id: string, homes: Homes = NO_HOMES): string[] {
+  return locate(root, id, homes)?.above ?? [];
 }
 
 /** [folds] with [id] opened or closed ([depth]: its level; one that equals the default leaves no override). A new object. */
@@ -149,8 +176,8 @@ export function setOpen(folds: Folds, id: string, depth: number, open: boolean):
 }
 
 /** [folds] changed so that Node [id] has a row: every Node above it is open. The same object when it was in sight already. */
-export function showRow(root: RawTopic, folds: Folds, id: string): Folds {
-  const at = locate(root, id);
+export function showRow(root: RawTopic, folds: Folds, id: string, homes: Homes = NO_HOMES): Folds {
+  const at = locate(root, id, homes);
   let next = folds;
   // A floating object is under the Floating group: it has to be open too.
   if (at?.floating && !isPage(root) && !isOpen(next, FLOATING_ID, 0)) next = setOpen(next, FLOATING_ID, 0, true);

@@ -2,7 +2,7 @@
 // frame grows round it, and its corners pulled. Then the same over many random maps. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { type FramesNow, type Thing, CORNERS, FRAME_KEY, FREE, addFrame, contentsOf, cornerAt, encloses, frameRound, freeFrames, grown, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea } from './frame';
+import { type FramesNow, type Thing, CORNERS, FRAME_KEY, FREE, addFrame, contentsOf, cornerAt, encloses, foldedAway, foldedOf, foldedOver, frameRound, freeFrames, grown, heldBy, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea, setFolded, setTint, tintOf } from './frame';
 import type { Area } from './treeframes';
 import type { RawTopic } from './xmind';
 
@@ -135,6 +135,39 @@ for (const c of CORNERS) {
   }
   const f = at(0, 0, 100, 100);
   assert.deepEqual(grown(f, []), f);
+}
+
+// Folded and coloured (B5): both are saved inside the frame's own field. A folded frame holds what it was folded with, takes nothing
+// else in and does not grow; in a larger frame it counts by its bar.
+{
+  const f: RawTopic = { id: 'f', position: { x: 0, y: 0 }, [FRAME_KEY]: { width: 400, height: 300 } };
+  assert.deepEqual([foldedOf(f), tintOf(f)], [null, null]);
+  setFolded(f, ['b', 'a']);
+  setTint(f, 2);
+  assert.deepEqual([foldedOf(f), tintOf(f), savedArea(f)], [['a', 'b'], 2, at(0, 0, 400, 300)], 'in the order of the ids, so two devices save the same');
+  setFolded(f, []);
+  assert.deepEqual(foldedOf(f), [], 'folded with nothing in it is still folded');
+  setFolded(f, null);
+  setTint(f, null);
+  assert.deepEqual(f[FRAME_KEY], { width: 400, height: 300 });
+
+  // What is listed but was moved far off is in sight again; what is under a hidden Node is hidden with it.
+  const root: RawTopic = { id: 'root', children: { detached: [
+    { id: 'f', position: { x: 0, y: 0 }, [FRAME_KEY]: { width: 400, height: 300, folded: ['in', 'gone', 'far'] } },
+    { id: 'in', position: { x: 100, y: 100 }, children: { attached: [{ id: 'under' }] } },
+    { id: 'far', position: { x: 2000, y: 100 } },
+  ] } };
+  assert.deepEqual([...heldBy(root).get('f')!], ['in']);
+  assert.deepEqual([[...foldedAway(root)].sort(), foldedOver(root, 'under'), foldedOver(root, 'far')], [['in', 'under'], ['f'], []]);
+
+  const saved = at(0, 0, 400, 300), things = [thing('in', at(40, 60, 100, 40)), thing('new', at(200, 60, 100, 40))];
+  const open = layFrames([{ id: 'f', at: saved }], things, null);
+  assert.deepEqual(homes(open), { in: 'f', new: 'f' });
+  const shut = layFrames([{ id: 'f', at: saved, holds: new Set(['in']) }], [thing('in', at(40, 60, 900, 900)), things[1]], open);
+  assert.deepEqual([homes(shut), shut.drawn.get('f'), shut.changed.size], [{ in: 'f' }, saved, 0], 'nothing comes in, and a thing grown out of sight does not push the edge');
+  // Folded, it is the bar that a larger frame has in it.
+  const two = layFrames([{ id: 'big', at: at(-50, -50, 600, 200) }, { id: 'f', at: saved, holds: new Set<string>() }], [], null);
+  assert.deepEqual([two.things.get('f')?.home, two.drawn.get('big')!.h], ['big', 200]);
 }
 
 console.log('free frame rules ok');

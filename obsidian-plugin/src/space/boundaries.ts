@@ -13,6 +13,7 @@
 import type { Box } from '../layout';
 import { toggle } from '../selection';
 import { randomId } from '../core/ids';
+import { branchColour } from '../core/colours';
 import { addBoundaries, addSummaries, boundTo, boundariesOf, canBound, nameBoundary, removeBoundary, roundsOf } from '../spans';
 import { type Area, type FrameHandle, type FrameHit, type FramesLaid, type FramePiece, type Pt, type TreeFrame, FRAME, frameHit, framesAt, nameArea, pulledTo } from '../treeframes';
 import { openNameBox } from './cardeditor';
@@ -164,8 +165,9 @@ export class Boundaries {
     if (k === 'Delete' || k === 'Backspace') return () => this.remove();
     if (k === ' ' || k === 'F2') return () => this.rename();
     if (f.free) {
-      // (No Node to type under, beside or fold.)
-      if (k === 'Tab' || k === 'Enter' || k === '/') return () => {};
+      if (k === '/') return () => this.fold(f.key, f.folded === undefined);
+      // (No Node to type under or beside.)
+      if (k === 'Tab' || k === 'Enter') return () => {};
       if (!k.startsWith('Arrow')) return null;
       const first = this.view.free?.firstIn(f.key);
       return () => { if (first) { this.view.host.selected = first; this.view.render(true); } };
@@ -255,6 +257,44 @@ export class Boundaries {
     this.rename();
   }
 
+  // ------------------------------------------------------------ free frames folded, fitted, coloured
+
+  /** Folds free frame [id], or opens it. */
+  fold(id: string, on: boolean): void {
+    this.view.host.finishEditing?.(true);
+    this.view.host.multiMode = false;
+    this.view.free?.fold(id, on);
+  }
+
+  /** The selected free frame just round what is in it. */
+  fit(): void {
+    const f = this.selected;
+    if (!f?.free) return;
+    this.view.host.finishEditing?.(true);
+    this.view.free?.fit(f.key);
+  }
+
+  /** The selected free frames in colour [n] (null: grey). */
+  colour(n: number | null): void {
+    const ids = this.view.host.selectedIds.filter((id) => this.view.free?.is(id));
+    if (ids.length === 0) return;
+    this.view.host.finishEditing?.(true);
+    this.view.free?.colour(ids, n);
+  }
+
+  /** An empty free frame with its corner at map point [p], and its name to type (Boundary here). */
+  makeHere(p: Pt): void {
+    const host = this.view.host, free = this.view.free;
+    host.finishEditing?.(true);
+    if (!free || !this.root) return;
+    if (this.view.lookedAt() !== null) { this.view.notice('Show all branches first.'); return; }
+    const key = randomId(26);
+    host.multiMode = false;
+    host.change(() => { const root = this.root; if (!root) return null; free.addAt(root, key, p); return key; });
+    this.select(key);
+    this.rename();
+  }
+
   /** Takes the selected boundary away; its Nodes stay (and what is in a free frame). */
   remove(): void {
     const f = this.selected;
@@ -311,7 +351,7 @@ export class Boundaries {
     const at = nameArea(f, piece), { tx, ty, scale } = this.view.viewport;
     const first = this.view.boxes().find((b) => b.id === piece.ids[0]);
     // Zoomed far out it stays large enough to read.
-    return { x: tx + (at.x - 3) * scale, y: ty + at.y * scale, w: Math.max(90, f.nameW + 24), h: FRAME.name, scale: Math.max(0.8, scale), colour: f.free ? FREE_COLOUR : (first && this.view.colourOf(first)) ?? '' };
+    return { x: tx + (at.x - 3) * scale, y: ty + at.y * scale, w: Math.max(90, f.nameW + 24), h: FRAME.name, scale: Math.max(0.8, scale), colour: f.free ? (f.tint === undefined ? FREE_COLOUR : branchColour(f.tint)) : (first && this.view.colourOf(first)) ?? '' };
   }
 
   /** Where the name being typed is in the window, for keeping it clear of a phone's keyboard; null while none is. */

@@ -46,6 +46,7 @@ import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
 import { FreeFrames } from './space/freeframes';
+import { foldedOver } from './frame';
 import { Boundaries } from './space/boundaries';
 import { TitlePictures } from './space/titlepictures';
 import { LinkFiles } from './vault/linkfiles';
@@ -332,6 +333,7 @@ export class MapScreen {
     showLine: (id, index) => this.notePages.showLine(id, index),
     visited: (id) => this.places.visited(id),
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
+    openFrames: (id) => { const root = this.host.doc?.sheets[0].rootTopic; if (root) this.freeFrames.open(foldedOver(root, id)); },
     openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),
     textFile: (id, note) => (note ? this.otherFiles.noteFiles.fileOf(id) : this.otherFiles.noteFiles.drawnFile(id)),
     openExternal: (href) => { window.open(href, '_blank'); },

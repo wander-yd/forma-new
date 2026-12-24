@@ -5,7 +5,7 @@ import type { ScreenParts } from './parts';
 
 /** What the outline side panel (src/outline/panel.ts) reads of this map, and the call when the map changed. */
 export class ScreenOutline {
-  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'host' | 'links' | 'shell' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'freeFrames' | 'host' | 'links' | 'shell' | 'where'>) {}
 
   private readonly watchers = new Set<() => void>();
 
@@ -25,6 +25,7 @@ export class ScreenOutline {
     return {
       path: () => this.s.shell.file()?.path ?? null,
       root: () => this.s.host.doc?.sheets[0].rootTopic ?? null,
+      homes: () => this.s.freeFrames.homes(),
       selected: () => this.s.host.selected,
       go: (id) => {
         if (!this.s.links.goTo(id)) this.s.shell.platform.notice('Forma: cannot find that');

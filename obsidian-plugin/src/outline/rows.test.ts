@@ -39,6 +39,20 @@ assert.equal(DEFAULT_OPEN_DEPTH, 2);
   assert.equal(by('fl').open, true, 'a floating Node is at level 1, like a main branch: open');
 }
 
+// What is in a free frame is listed under the frame's row (B5), and a search or a jump opens that row on the way.
+{
+  const root = build(), frame = t('box', [], { position: { x: 0, y: 200 }, formaFrame: { width: 600, height: 600, color: 2 } });
+  (root.children!.detached as RawTopic[]).unshift(frame);
+  const homes = new Map([['note', 'box'], ['fl', 'box']]);
+  const rows = outlineRows(root, {}, '', '', homes), by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.deepEqual(ids(rows).slice(0, 5), [FLOATING_ID, 'box', 'note', 'fl', 'root'], 'the frame, then what is in it, one level deeper');
+  assert.deepEqual([by('box').depth, by('note').depth, by('box').hasChildren, by('box').branch], [1, 2, true, 2]);
+  assert.deepEqual(ids(outlineRows(root, { box: false }, '', '', homes)).slice(0, 3), [FLOATING_ID, 'box', 'root'], 'its row closes like any other');
+  assert.deepEqual(ancestorsOf(root, 'fl1', homes), ['box', 'fl']);
+  assert.deepEqual(ids(outlineRows(root, showRow(root, { box: false }, 'note', homes), '', '', homes)).includes('note'), true);
+  assert.deepEqual(ids(outlineRows(root, {}, 'packing', '', homes)), [FLOATING_ID, 'box', 'note'], 'a filter keeps the frame above what it found');
+}
+
 // A map with no floating things has no group row.
 { const r = build(); r.children!.detached = []; assert.ok(!ids(outlineRows(r, {}, '')).includes(FLOATING_ID)); }
 

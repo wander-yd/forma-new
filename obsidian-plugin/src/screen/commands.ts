@@ -14,13 +14,15 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
     if (this.s.objects.run(c)) return;
     switch (c.do) {
-      case 'boundary': if (c.act === 'make') this.s.boundaries.make(c.ids); else if (c.act === 'name') this.s.boundaries.rename(); else this.s.boundaries.remove(); break;
+      case 'boundary': this.boundary(c); break;
+      case 'boundary-fold': this.s.boundaries.fold(c.id, c.on); break;
+      case 'boundary-colour': this.s.boundaries.colour(c.colour); break;
       case 'summary': this.s.boundaries.makeSummary(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
@@ -129,6 +131,15 @@ export class ScreenCommands {
     else files.choose(id);
   }
 
+  private boundary(c: Extract<Command, { do: 'boundary' }>): void {
+    const b = this.s.boundaries, at = this.s.gestures.floatingPoint;
+    if (c.act === 'make') b.make(c.ids);
+    else if (c.act === 'name') b.rename();
+    else if (c.act === 'fit') b.fit();
+    else if (c.act === 'here') { if (at) b.makeHere(at); }
+    else b.remove();
+  }
+
   /** Fold the branch under [id] to [level], or unfold all of it (null). One undo step; the file keeps the folds, as for any fold. */
   private foldBranch(id: string, level: 1 | 2 | 3 | null): void {
     // What the screen draws as a board is one piece, with no levels in it.
@@ -179,6 +190,8 @@ export class ScreenCommands {
 
   toggleFold(): void {
     const ids = this.s.host.selectedIds;
+    const one = this.s.host.selected;
+    if (one && this.s.freeFrames.has(one)) { this.s.boundaries.fold(one, !this.s.freeFrames.folded(one)); return; }
     // A box drawn as an object, or a Node drawn inside one (a board's card: shown by its board), does not fold.
     const chosen = new Set(ids);
     if (ids.length === 0 || this.s.boxes.some(b => b.panel && chosen.has(b.id)) || ids.some(id => this.s.objects.owners([id])[0] !== id)) return;

@@ -10,8 +10,11 @@ import { floatingFallback, positionOf } from './floating';
 
 export { FRAME_KEY, isFreeFrame } from './framekey';
 
-/** Px: [pad] between a new frame's line and what it is round, [top] above it (the name's line is there), the least size, and the size of one that says none. */
-export const FREE = { pad: 16, top: 30, leastW: 80, leastH: 60, w: 240, h: 160 };
+/** Px: [pad] between a new frame's line and what it is round, [top] above it (the name's line is there), the least size, the size of one that says none, and the height of a folded one. */
+export const FREE = { pad: 16, top: 30, leastW: 80, leastH: 60, w: 240, h: 160, bar: 34 };
+
+/** The bar a folded frame saved at [a] is drawn as. */
+export const barOf = (a: Area): Area => ({ x: a.x, y: a.y, w: a.w, h: FREE.bar });
 
 const tenth = (v: number): number => Math.round(v * 10) / 10;
 const right = (a: Area): number => a.x + a.w;
@@ -24,6 +27,33 @@ export const sizeOf = (t: RawTopic): number => { const a = savedArea(t); return 
 
 /** The free frames of the file. */
 export const freeFrames = (root: RawTopic): RawTopic[] => detachedOf(root).filter(isFreeFrame);
+
+/**
+ * The ids of what folded frame [t] held when it was folded (the frames in it and what is in those too); null when it is
+ * not folded. (What is in a frame is read from where things are, but out of sight nothing can be seen to be in it: a
+ * thing put where the hidden ones are would be taken for one of them.)
+ */
+export function foldedOf(t: RawTopic): string[] | null {
+  const v = (t[FRAME_KEY] as { folded?: unknown } | undefined)?.folded;
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
+}
+
+/** Folds frame [t] with [ids] in it, or opens it (null). */
+export function setFolded(t: RawTopic, ids: readonly string[] | null): void {
+  const { folded, ...rest } = t[FRAME_KEY] as Record<string, unknown>;
+  t[FRAME_KEY] = ids ? { ...rest, folded: [...ids].sort() } : rest;
+}
+
+/** The colour frame [t] was given (a branch colour's index), or null: grey. */
+export function tintOf(t: RawTopic): number | null {
+  const n = (t[FRAME_KEY] as { color?: unknown } | undefined)?.color;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export function setTint(t: RawTopic, n: number | null): void {
+  const { color, ...rest } = t[FRAME_KEY] as Record<string, unknown>;
+  t[FRAME_KEY] = n === null ? rest : { ...rest, color: n };
+}
 
 /** Where frame [t] is, as saved; [index]: its place among the floating Nodes (for one saved without a position). */
 export function savedArea(t: RawTopic, index = 0): Area {
@@ -100,6 +130,55 @@ export function grown(f: Area, inside: readonly Area[]): Area {
   return { x, y, w: r - x, h: b - y };
 }
 
+/**
+ * What each folded frame of [root] holds out of sight: of the things listed in it, those still where they can be its
+ * (one that an older Forma or another device moved away is its no longer). A listed frame has to be smaller than it.
+ */
+export function heldBy(root: RawTopic): Map<string, ReadonlySet<string>> {
+  const out = new Map<string, ReadonlySet<string>>();
+  const loose = detachedOf(root);
+  let at: Map<string, { t: RawTopic; i: number }> | null = null;
+  loose.forEach((f, i) => {
+    const ids = isFreeFrame(f) ? foldedOf(f) : null;
+    if (!ids) return;
+    at ??= new Map(loose.map((t, n) => [t.id, { t, i: n }]));
+    const area = savedArea(f, i), mine = new Set<string>();
+    for (const id of ids) {
+      const x = at.get(id);
+      if (!x || x.t === f) continue;
+      const frame = isFreeFrame(x.t);
+      if (frame && sizeOf(x.t) >= sizeOf(f)) continue;
+      // (A frame is saved by its corner, anything else by its middle. A little past the line still counts: a page draws a tree beside its place.)
+      const p = positionOf(x.t) ?? floatingFallback(x.i);
+      if (holdsPoint({ x: area.x - FREE.top, y: area.y - FREE.top, w: area.w + 2 * FREE.top, h: area.h + 2 * FREE.top }, p)) mine.add(id);
+    }
+    out.set(f.id, mine);
+  });
+  return out;
+}
+
+/** Every topic out of sight in [root] because a frame it is in is folded: those things, and all under them. */
+export function foldedAway(root: RawTopic): Set<string> {
+  const held = heldBy(root), out = new Set<string>();
+  if (held.size === 0) return out;
+  const top = new Set([...held.values()].flatMap((s) => [...s]));
+  const walk = (t: RawTopic): void => {
+    out.add(t.id);
+    for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk);
+  };
+  detachedOf(root).filter((t) => top.has(t.id)).forEach(walk);
+  return out;
+}
+
+/** The folded frames that hide Node [id] (its own tree's first Node is what they hold). */
+export function foldedOver(root: RawTopic, id: string): string[] {
+  const held = heldBy(root);
+  if (held.size === 0) return [];
+  const has = (t: RawTopic): boolean => t.id === id || Object.values(t.children ?? {}).some((l) => Array.isArray(l) && (l as RawTopic[]).some(has));
+  const top = detachedOf(root).find(has);
+  return top ? [...held].filter(([, mine]) => mine.has(top.id)).map(([f]) => f) : [];
+}
+
 /** Something that can be in a frame: its own box, and how far it reaches with everything under it. */
 export interface Thing { id: string; own: Area; at: Area }
 
@@ -107,13 +186,19 @@ export interface Thing { id: string; own: Area; at: Area }
 export interface FramesWere {
   at: ReadonlyMap<string, Area>;
   things: ReadonlyMap<string, Thing & { home: string }>;
+  /** The folded ones, with what each holds (heldBy). */
+  holds?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Where each was drawn: one saved as large as that was not moved. */
   drawn?: ReadonlyMap<string, Area>;
 }
 
-/** The frames laid out: where each is drawn, and the frame each thing (another frame too) is in. */
+/** A frame to lay out: where it is saved, and of a folded one what it holds. */
+export interface FrameAt { id: string; at: Area; holds?: ReadonlySet<string> }
+
+/** The frames laid out: where each is drawn (a folded one: its full size), and the frame each thing (another frame too) is in. */
 export interface FramesNow extends FramesWere {
   drawn: ReadonlyMap<string, Area>;
+  holds: ReadonlyMap<string, ReadonlySet<string>>;
   /** Those drawn larger than saved because of something that changed since [were] was laid out: to be saved with that change. */
   changed: ReadonlySet<string>;
 }
@@ -132,8 +217,9 @@ const NEARLY = 0.8;
  * it; a frame can be in a larger one. What was in a frame stays in it however large it grows, while neither is moved
  * ([were]: the layout before; null: there is none, nothing is known to have changed). A frame reaches round what is in it.
  */
-export function layFrames(frames: readonly { id: string; at: Area }[], things: readonly Thing[], were: FramesWere | null): FramesNow {
+export function layFrames(frames: readonly FrameAt[], things: readonly Thing[], were: FramesWere | null): FramesNow {
   const drawn = new Map<string, Area>(), changed = new Set<string>(), kept = new Map<string, Thing & { home: string }>();
+  const holdsOf = new Map(frames.flatMap((f): [string, ReadonlySet<string>][] => (f.holds ? [[f.id, f.holds]] : [])));
   // The smallest first, so what is in a frame is known before the frame is put in a larger one. Of two as large, the later one is inside.
   const order = frames.map((f, i) => ({ ...f, i })).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h || b.i - a.i);
   const inside = new Map<string, Thing[]>(order.map((f) => [f.id, []]));
@@ -149,17 +235,34 @@ export function layFrames(frames: readonly { id: string; at: Area }[], things: r
   };
   const together = (a: { id: string; at: Area }, b: { id: string; at: Area }): boolean => { const p = went(a), q = went(b); return !!p && !!q && near(p.x, q.x) && near(p.y, q.y); };
   const fits = (a: Area, among: typeof order): (typeof order)[number] | undefined => (were ? undefined : among.find((x) => holds(x.at, a, NEARLY))) ?? among.find((x) => holds(x.at, a));
+  const put = (t: Thing, home: string): void => {
+    inside.get(home)!.push(t);
+    kept.set(t.id, { ...t, home });
+  };
   const settle = (t: Thing, among: typeof order): void => {
+    // A folded frame holds what is listed in it, wherever that reaches, and takes nothing else. (The smallest first.)
+    const by = among.find((x) => x.holds?.has(t.id));
+    if (by) {
+      const inner = among.filter((x) => !x.holds && by.holds!.has(x.id));
+      put(t, (inner.find((x) => stays(t, x)) ?? fits(t.at, inner) ?? by).id);
+      return;
+    }
+    const open = holdsOf.size > 0 ? among.filter((x) => !x.holds) : among;
     // (Where it was in, if it did not move; a smaller one takes it from there only when that one is new or was moved.)
-    const home = among.findIndex((x) => stays(t, x));
-    const f = home < 0 ? fits(t.at, among) : among.slice(0, home).find((x) => holds(x.at, t.at) && !together(x, among[home])) ?? among[home];
-    if (!f) return;
-    inside.get(f.id)!.push(t);
-    kept.set(t.id, { ...t, home: f.id });
+    const home = open.findIndex((x) => stays(t, x));
+    const f = home < 0 ? fits(t.at, open) : open.slice(0, home).find((x) => holds(x.at, t.at) && !together(x, open[home])) ?? open[home];
+    if (f) put(t, f.id);
   };
   for (const t of things) settle(t, order);
   order.forEach((f, n) => {
-    const mine = inside.get(f.id)!, at = grown(f.at, mine.map((t) => t.at));
+    const mine = inside.get(f.id)!;
+    // (A folded one stays as it is saved; what a larger one goes by is its bar.)
+    if (f.holds) {
+      drawn.set(f.id, f.at);
+      settle({ id: f.id, own: f.at, at: barOf(f.at) }, order.slice(n + 1));
+      return;
+    }
+    const at = grown(f.at, mine.map((t) => t.at));
     drawn.set(f.id, at);
     if (were && !sameArea(at, f.at)) {
       const saved = were.at.get(f.id);
@@ -168,7 +271,7 @@ export function layFrames(frames: readonly { id: string; at: Area }[], things: r
     }
     settle({ id: f.id, own: f.at, at }, order.slice(n + 1));
   });
-  return { at: new Map(frames.map((f) => [f.id, f.at])), things: kept, drawn, changed };
+  return { at: new Map(frames.map((f) => [f.id, f.at])), things: kept, drawn, changed, holds: holdsOf };
 }
 
 /** Everything in frames [ids], in the frames in them too; not [ids] themselves. */

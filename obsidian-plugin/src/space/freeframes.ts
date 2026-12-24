@@ -9,7 +9,8 @@
 import { type Box, centreFor, hangsFrom } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
 import {
-  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea, unmoved,
+  type Corner, type FrameAt, type FramesNow, type Thing, FREE, addFrame, barOf, contentsOf, encloses, foldedAway, foldedOf, frameRound, grown, heldBy, holds, isFreeFrame,
+  layFrames, pulledCorner, sameArea, saveArea, savedArea, setFolded, setTint, tintOf, unmoved,
 } from '../frame';
 import { positionOf } from '../floating';
 import { homeSide } from '../sides';
@@ -42,7 +43,7 @@ export interface FreeFramesSurface {
 
 /** How many layouts are remembered for undo and redo. */
 const PAST = 60;
-const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set() };
+const NONE: FramesNow = { at: new Map(), things: new Map(), drawn: new Map(), changed: new Set(), holds: new Map() };
 const tenth = (v: number): number => Math.round(v * 10) / 10;
 const hundredth = (v: number): number => Math.round(v * 100) / 100;
 const shifted = (a: Area, dx: number, dy: number): Area => ({ ...a, x: a.x + dx, y: a.y + dy });
@@ -50,8 +51,11 @@ const shifted = (a: Area, dx: number, dy: number): Area => ({ ...a, x: a.x + dx,
 /** What stands on the space by itself in [laid], with how far it reaches. */
 const thingsIn = (laid: Laid): Thing[] => laid.boxes.filter((b) => b.floating && !b.parentId).map((b) => ({ id: b.id, own: b, at: laid.reach.get(b.id) ?? b }));
 
-/** The free frames of [root] where they are saved. */
-const framesAt = (root: RawTopic): { id: string; at: Area }[] => detachedOf(root).flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i) }] : []));
+/** The free frames of [root] where they are saved, with what the folded ones hold. */
+function framesAt(root: RawTopic): FrameAt[] {
+  const held = heldBy(root);
+  return detachedOf(root).flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i), holds: held.get(t.id) }] : []));
+}
 
 /** Saves frames [ids] as large as they are drawn in [now]. */
 function saveAll(root: RawTopic, now: FramesNow, ids: ReadonlySet<string>): void {
@@ -71,33 +75,49 @@ export class FreeFrames {
   /** The last layouts, for undo and redo. */
   private past: FramesNow[] = [];
 
+  /** What folded frames hold in the last layout: out of sight. */
+  private away: ReadonlySet<string> = new Set();
+
   constructor(private readonly view: FreeFramesSurface) {}
 
   private get root(): RawTopic | null { return this.view.host.doc?.sheets[0].rootTopic ?? null; }
 
   // ------------------------------------------------------------ what the drawing reads
 
+  /** The topics of [shown] that are out of sight in a folded frame: their boxes are not drawn. */
+  hidden(shown: RawTopic): ReadonlySet<string> { return foldedAway(shown); }
+
   /** Are there free frames in [shown] (the tree as it is looked at)? */
   any(shown: RawTopic): boolean { return detachedOf(shown).some(isFreeFrame); }
 
-  /** The free frames of [shown] as drawn round [laid], the larger ones first. [naming]: the one whose name is being typed. */
+  /**
+   * The free frames of [shown] as drawn round [laid], the larger ones first; those in a folded one are left out. [laid]
+   * has the boxes that are out of sight in one too. [naming]: the one whose name is being typed.
+   */
   lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
-    const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i) }] : []));
+    const held = heldBy(shown);
+    const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i), holds: held.get(t.id) }] : []));
     this.before = { boxes: this.boxes, now: this.now, last: this.last };
     this.boxes = laid.boxes;
+    this.away = new Set([...held.values()].flatMap((s) => [...s]));
     if (topics.length === 0) { this.now = NONE; this.things = []; if (!this.root || !this.any(this.root)) this.last = NONE; return []; }
     this.things = thingsIn(laid);
     this.relay(topics);
     const size = (a: Area): number => a.w * a.h;
-    return topics.map((f) => {
-      const at = this.now!.drawn.get(f.id)!, typed = naming?.key === f.id;
-      const words = fitted(typed ? naming.text : f.t.title ?? '', this.view.widthOf, Math.max(40, Math.min(FRAME.nameMax, at.w - 2 * FRAME.nameX)));
+    return topics.filter((f) => !this.away.has(f.id)).map((f) => {
+      const folded = f.holds ? [...this.now!.things.values()].filter((t) => t.home === f.id).length : undefined;
+      const full = this.now!.drawn.get(f.id)!, at = folded === undefined ? full : barOf(full), typed = naming?.key === f.id;
+      // (The arrow is before the name, and of a folded one the count after it.)
+      const room = at.w - 2 * FRAME.nameX - FRAME.fold - (folded === undefined ? 0 : FRAME.count);
+      const words = fitted(typed ? naming.text : f.t.title ?? '', this.view.widthOf, Math.max(40, Math.min(FRAME.nameMax, room)));
+      const tint = tintOf(f.t);
       const frame: TreeFrame = {
         key: f.id, parent: null, ids: [], words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(this.view.widthOf(words)),
         free: true, pieces: [{ ...at, side: 1, ids: [], named: true }],
+        ...(folded === undefined ? {} : { folded }), ...(tint === null ? {} : { tint }),
       };
       return { frame, size: size(f.at) };
-    }).sort((a, b) => b.size - a.size).map((x) => x.frame);
+    }).sort((a, b) => size(b.frame.pieces[0]) - size(a.frame.pieces[0]) || b.size - a.size).map((x) => x.frame);
   }
 
   /**
@@ -110,7 +130,7 @@ export class FreeFrames {
     this.last = this.any(root) ? layFrames(framesAt(root), thingsIn(this.view.everything(root)), null) : NONE;
   }
 
-  private relay(frames: readonly { id: string; at: Area }[]): void {
+  private relay(frames: readonly FrameAt[]): void {
     // (Back from a look that hid every frame: what is known is from before it.)
     const were = this.now === NONE ? this.last : this.now;
     this.now = layFrames(frames, this.things, (this.view.host.stepping ? this.knownAt(frames) : null) ?? were);
@@ -122,7 +142,7 @@ export class FreeFrames {
   }
 
   /** Do [frames] and what [then] had in them stand where they stood in it? */
-  private sameAs(then: FramesNow, frames: readonly { id: string; at: Area }[]): boolean {
+  private sameAs(then: FramesNow, frames: readonly FrameAt[]): boolean {
     if (then.at.size !== frames.length || !frames.every((f) => { const a = then.at.get(f.id); return !!a && sameArea(a, f.at); })) return false;
     const now = new Map(this.things.map((t) => [t.id, t.own]));
     return [...then.things.values()].every((t) => { const own = now.get(t.id); return then.at.has(t.id) || (!!own && unmoved(t.own, own)); });
@@ -132,7 +152,7 @@ export class FreeFrames {
    * Undo and redo put frames and Nodes back where they were: what was in which frame then, the layout that knew most. (From where
    * things are alone it could be another one: a frame that was drawn larger than saved holds less than half of what is in it.)
    */
-  private knownAt(frames: readonly { id: string; at: Area }[]): FramesNow | null {
+  private knownAt(frames: readonly FrameAt[]): FramesNow | null {
     let best: FramesNow | null = null;
     for (const then of this.past) if (then.things.size >= (best?.things.size ?? 0) && this.sameAs(then, frames)) best = then;
     return best;
@@ -246,9 +266,9 @@ export class FreeFrames {
     // (The smallest first: one that grows can make the one it is in grow.)
     for (const f of framesAt(root).filter((x) => now.at.has(x.id)).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h)) {
       const mine = [...now.things.values()].filter((t) => t.home === f.id);
-      const at = mine.some((t) => this.touched(t.id, edited)) ? grown(f.at, mine.map((t) => all.get(t.id) ?? t.at)) : f.at;
+      const at = !f.holds && mine.some((t) => this.touched(t.id, edited)) ? grown(f.at, mine.map((t) => all.get(t.id) ?? t.at)) : f.at;
       if (!sameArea(at, f.at)) saveArea(findTopic(root, f.id)!, at);
-      all.set(f.id, at);
+      all.set(f.id, f.holds ? barOf(at) : at);
     }
     this.relay(framesAt(root).filter((f) => this.is(f.id)));
   }
@@ -290,31 +310,47 @@ export class FreeFrames {
     this.before = null;
     this.past = [];
     this.things = [];
+    this.away = new Set();
   }
 
   // ------------------------------------------------------------ what is where
 
-  is(id: string): boolean { return !!this.now?.at.has(id); }
+  is(id: string): boolean { return !!this.now?.at.has(id) && !this.away.has(id); }
 
   /** Is [id] a frame of the file, in sight or not? */
   has(id: string): boolean { const t = this.root && findTopic(this.root, id); return !!t && isFreeFrame(t); }
 
-  /** Where frame [id] is drawn, or null when it is not. */
-  area(id: string): Area | null { return this.now?.drawn.get(id) ?? null; }
+  /** Is frame [id] folded? */
+  folded(id: string): boolean { const t = this.root && findTopic(this.root, id); return !!t && isFreeFrame(t) && foldedOf(t) !== null; }
+
+  /** The colour frame [id] was given, or null. */
+  tint(id: string): number | null { const t = this.root && findTopic(this.root, id); return t && isFreeFrame(t) ? tintOf(t) : null; }
+
+  /** Where frame [id] is drawn (a folded one: its bar), or null when it is not. */
+  area(id: string): Area | null {
+    const a = this.away.has(id) ? undefined : this.now?.drawn.get(id);
+    return !a ? null : this.now!.holds.has(id) ? barOf(a) : a;
+  }
 
   /** Where every free frame is drawn. */
-  areas(): Area[] { return this.now ? [...this.now.drawn.values()] : []; }
+  areas(): Area[] { return this.ids().map((id) => this.area(id)!); }
 
   /** The frames that are wholly inside [r] (a selection box). */
-  within(r: Area): string[] { return this.now ? [...this.now.drawn].filter(([, a]) => encloses(r, a)).map(([id]) => id) : []; }
+  within(r: Area): string[] { return this.ids().filter((id) => encloses(r, this.area(id)!)); }
 
   /** Everything that is selected with Ctrl+A besides the boxes. */
-  ids(): string[] { return this.now ? [...this.now.at.keys()] : []; }
+  ids(): string[] { return this.now ? [...this.now.drawn.keys()].filter((id) => !this.away.has(id)) : []; }
 
-  /** The first thing right in frame [id], from the top left; null when it is empty. */
+  /** The first thing right in frame [id], from the top left; null when it is empty or folded. */
   firstIn(id: string): string | null {
-    const mine = [...(this.now?.things.values() ?? [])].filter((t) => t.home === id).sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
+    const mine = [...(this.now?.things.values() ?? [])].filter((t) => t.home === id && !this.away.has(t.id)).sort((a, b) => a.at.y - b.at.y || a.at.x - b.at.x);
     return mine[0]?.id ?? null;
+  }
+
+  /** The frame each thing on the space of the file is in, in sight or not (the outline). */
+  homes(): ReadonlyMap<string, string> {
+    const root = this.root;
+    return !root || !this.any(root) ? new Map() : new Map([...this.whole(root).things.values()].map((t) => [t.id, t.home]));
   }
 
   /** Is everything that stands on the space of [root] in sight? */
@@ -400,7 +436,7 @@ export class FreeFrames {
   /** Corner [c] of frame [id] pulled to [p]: the rectangle it would have, grown round what would be in it. */
   pulled(id: string, c: Corner, p: Pt): Area {
     const at = pulledCorner(this.area(id)!, c, p);
-    const frames = [...this.now!.at].map(([x, a]) => ({ id: x, at: x === id ? at : a }));
+    const frames = [...this.now!.at].map(([x, a]) => ({ id: x, at: x === id ? at : a, holds: this.now!.holds.get(x) }));
     return layFrames(frames, this.things, this.now).drawn.get(id) ?? at;
   }
 
@@ -412,6 +448,83 @@ export class FreeFrames {
       saveArea(t, at);
       return id;
     }, false, true);
+  }
+
+  // ------------------------------------------------------------ folded, fitted, coloured
+
+  /** Everything on the space laid out in the frames, however much of it is in sight. */
+  private full(root: RawTopic): FramesNow {
+    return layFrames(framesAt(root), thingsIn(this.view.everything(root)), this.now);
+  }
+
+  /** Folds frame [id] or opens it, as one undo step. What is in it stays where it is. */
+  fold(id: string, on: boolean): void {
+    this.view.host.change(() => {
+      const root = this.root, t = root && findTopic(root, id);
+      if (!root || !t || !isFreeFrame(t) || (foldedOf(t) !== null) === on) return null;
+      if (!on) { setFolded(t, null); return id; }
+      const now = this.full(root), inside = contentsOf(now, [id]), seen = this.seen();
+      for (const x of detachedOf(root)) {
+        if (!inside.has(x.id)) continue;
+        // Written as it is seen, so that it is in the saved frame: the frames in it as they are drawn, the rest where they stand.
+        if (isFreeFrame(x)) { if (!now.holds.has(x.id)) saveArea(x, now.drawn.get(x.id)!); continue; }
+        const p = seen(x), had = positionOf(x);
+        if (p && (!had || Math.abs(had.x - p.x) > 0.5 || Math.abs(had.y - p.y) > 0.5)) {
+          this.view.unpin(x.id);
+          x.position = { x: hundredth(p.x), y: hundredth(p.y) };
+        }
+      }
+      saveArea(t, now.drawn.get(id)!);
+      setFolded(t, [...inside]);
+      return id;
+    }, false, true);
+  }
+
+  /** Opens the folded frames [ids] (something in them is to be shown), as one undo step. */
+  open(ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    this.view.host.change(() => {
+      const root = this.root;
+      for (const id of ids) { const t = root && findTopic(root, id); if (t && isFreeFrame(t)) setFolded(t, null); }
+      return ids[0];
+    }, false, true);
+  }
+
+  /** Is there anything in frame [id] for it to fit? (Not of a folded one.) */
+  canFit(id: string): boolean { return !!this.now && !this.now.holds.has(id) && [...this.now.things.values()].some((t) => t.home === id); }
+
+  /** Frame [id] just round what is in it, larger or smaller, as one undo step. */
+  fit(id: string): void {
+    this.view.host.change(() => {
+      const root = this.root, t = root && findTopic(root, id);
+      if (!root || !t || !isFreeFrame(t) || foldedOf(t) !== null) return null;
+      const now = this.full(root);
+      const at = frameRound([...now.things.values()].filter((x) => x.home === id).map((x) => x.at));
+      if (!at || sameArea(at, savedArea(t))) return null;
+      saveArea(t, at);
+      return id;
+    }, false, true);
+  }
+
+  /** Gives frames [ids] colour [n] (null: grey), as one undo step. */
+  colour(ids: readonly string[], n: number | null): void {
+    this.view.host.change(() => {
+      const root = this.root;
+      let done: string | null = null;
+      for (const id of ids) {
+        const t = root && findTopic(root, id);
+        if (!t || !isFreeFrame(t) || tintOf(t) === n) continue;
+        setTint(t, n);
+        done = id;
+      }
+      return done;
+    }, false, true);
+  }
+
+  /** An empty frame [id] with its corner at [p] (inside an edit). */
+  addAt(root: RawTopic, id: string, p: Pt): void {
+    const title = isPage(root) ? this.view.boxes().find((b) => b.page) : undefined;
+    addFrame(root, id, { x: title ? Math.max(0, p.x) : p.x, y: title ? Math.max(title.y + title.h, p.y) : p.y, w: FREE.w, h: FREE.h });
   }
 
   // ------------------------------------------------------------ carried
@@ -436,7 +549,7 @@ export class FreeFrames {
   /** Where a floating Node or a frame (with its size) is seen now, as a stored position says it (a board may be shifted on screen, a page may draw a tree lower); null for what is not drawn. */
   seen(): (t: RawTopic) => Pt | Area | null {
     const boxes = new Map(this.view.boxes().map((b) => [b.id, b]));
-    return (t) => { const b = boxes.get(t.id); return !b ? this.area(t.id) : b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+    return (t) => { const b = boxes.get(t.id); return !b ? (this.away.has(t.id) ? null : this.now?.drawn.get(t.id) ?? null) : b.anchor ? centreFor(b, b) : { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
   }
 
   /** The frames that none of [ids] is in, for a copy of [ids]: it is to be in no other frame than they are. */
@@ -452,7 +565,7 @@ export class FreeFrames {
     const seen = this.seen();
     detachedOf(root).forEach((t, i) => {
       if (!ids.includes(t.id)) return;
-      if (isFreeFrame(t)) { saveArea(t, shifted(this.area(t.id) ?? savedArea(t, i), by.x, by.y)); return; }
+      if (isFreeFrame(t)) { saveArea(t, shifted(this.now?.drawn.get(t.id) ?? savedArea(t, i), by.x, by.y)); return; }
       const p = seen(t) ?? positionOf(t);
       if (!p) return;
       const side = homeSide(root, t);
@@ -473,7 +586,7 @@ export class FreeFrames {
     const things = [...this.things.map((t) => ({ id: t.id, own: by(t.id, t.own), at: by(t.id, t.at) }))];
     const known = new Set(things.map((t) => t.id));
     for (const id of ids) { const a = known.has(id) || now.at.has(id) ? undefined : reach.get(id); if (a) things.push({ id, own: by(id, a), at: by(id, a) }); }
-    const then = layFrames([...now.at.keys()].map((id) => ({ id, at: by(id, now.drawn.get(id)!) })), things, now);
+    const then = layFrames([...now.at.keys()].map((id) => ({ id, at: by(id, now.drawn.get(id)!), holds: now.holds.get(id) })), things, now);
     const out = new Map<string, Area>();
     for (const t of then.things.values()) {
       if (going.has(t.home) && !going.has(t.id)) out.set(t.id, t.at);

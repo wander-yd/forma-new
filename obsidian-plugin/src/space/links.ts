@@ -90,6 +90,8 @@ export interface LinksSurface {
   visited?(id: string): void;
   /** A board on the map shows its note [id] (it may have been folded away): true when it needed a redraw. */
   revealLocal(root: RawTopic, id: string): boolean;
+  /** Opens the folded free frames that hide Node [id] (one undo step). */
+  openFrames?(id: string): void;
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   openInVault(link: string, newTab: boolean, from: string | null): void;
   /** The .md that has the words of [id] drawn on the map (a note box's text, a Node's title), or with [note] the ones of its note; null: this map has them. */
@@ -263,6 +265,7 @@ export class Links {
     v.cancelReveal();
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };
     if (v.revealLocal(root, id)) v.render();
+    v.openFrames?.(id); // (out of sight in a folded free frame: it opens)
     if (!v.boxes().some((b) => b.id === id) && !v.frameAt?.(id)) {
       // Hidden under a folded branch: the branches above it open (it keeps its own fold).
       const above = parentOf(root, id)?.parent;

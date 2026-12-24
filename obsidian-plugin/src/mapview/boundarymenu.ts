@@ -1,7 +1,9 @@
 // The dark menu over the selected boundary on a phone (docs/design/boundary-summary.md, B2): Rename and Remove boundary,
-// and Cut and Copy of a free frame with what is in it (B4). A desktop has the same on a right-click (mapview/menus.ts).
+// Cut and Copy of a free frame with what is in it (B4), and its ⋮ (fold, colour, fit: B5). A desktop has the same on a
+// right-click (mapview/menus.ts).
 import { placeMenu, type Rect } from '../menu';
 import { COPY, CUT, REMOVE_BOUNDARY, RENAME_BOUNDARY } from '../menuitems';
+import type { Command } from '../viewhost';
 import type { MapHost } from './host';
 import { pill } from './ui';
 
@@ -14,14 +16,19 @@ export class BoundaryMenu {
   constructor(private readonly host: MapHost, private readonly at: () => Rect | null, private readonly free: () => boolean) {
     this.bar = pill(host.contentEl, { background: '#222', color: '#fff', padding: '2px 6px', whiteSpace: 'nowrap', display: 'none' });
     this.bar.setAttribute('aria-label', 'Boundary');
-    for (const i of [RENAME_BOUNDARY, CUT, COPY, REMOVE_BOUNDARY]) {
+    const button = (label: string, send: (e: MouseEvent) => Command): HTMLButtonElement => {
       const b = document.createElement('button');
-      b.textContent = i.title;
+      b.textContent = label;
       Object.assign(b.style, { background: 'transparent', boxShadow: 'none', color: '#fff', fontSize: '15px', height: '44px', padding: '0 9px' } as Partial<CSSStyleDeclaration>);
-      b.addEventListener('click', () => { host.view.send(i.cmd); this.update(); });
-      if (i === CUT || i === COPY) this.ofFree.push(b);
+      b.addEventListener('click', (e) => { host.view.send(send(e)); this.update(); });
       this.bar.append(b);
+      return b;
+    };
+    for (const i of [RENAME_BOUNDARY, CUT, COPY, REMOVE_BOUNDARY]) {
+      const b = button(i.title, () => i.cmd);
+      if (i === CUT || i === COPY) this.ofFree.push(b);
     }
+    this.ofFree.push(button('⋮', (event) => ({ do: 'more', event })));
   }
 
   update(): void {

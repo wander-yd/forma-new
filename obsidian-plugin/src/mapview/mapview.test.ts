@@ -267,10 +267,15 @@ assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do
 assert.deepEqual(item(onA1, 'Boundary'), { do: 'boundary', act: 'make' });
 assert.ok(!names(topicMenu(root, boxes, ['a', 'root'], box('a'))).includes('Boundary'), 'not with the central Node among them');
 assert.ok(!names(topicMenu(root, boxes, ['root'], box('root'))).includes('Boundary'), 'not on the central Node');
+assert.ok(names(blankMenu(null, false, null, true)).includes('Boundary here') && !names(blankMenu()).includes('Boundary here'), 'an empty frame from empty space');
 assert.ok(names(topicMenu(root, boxes, ['note'], box('note'))).includes('Boundary') && !names(topicMenu(root, boxes, ['note'], box('note'))).includes('Summary'), 'a note box takes a free frame (B4), and no summary');
 // A free frame (B4): its own menu; the bar and the menus are for what is selected with it.
-assert.deepEqual(shape(frameMenu(true)), ['Rename', '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
-assert.deepEqual(shape(frameMenu(false)), ['Boundary', '-', 'Cut', 'Copy', 'Duplicate', 'Delete'], 'with others: what the selection takes');
+const COLOURS = ['Colour', ['Grey', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink']];
+const one = { id: 'fr', folded: false, colour: null, canFit: true };
+assert.deepEqual(shape(frameMenu(one)), ['Rename', 'Fold', COLOURS, 'Fit to contents', '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
+assert.deepEqual(shape(frameMenu({ ...one, folded: true, canFit: false })), ['Rename', 'Unfold', COLOURS, '-', 'Cut', 'Copy', 'Duplicate', '-', 'Remove boundary']);
+assert.deepEqual(item(frameMenu(one), 'Fold'), { do: 'boundary-fold', id: 'fr', on: true });
+assert.deepEqual(shape(frameMenu(null)), ['Boundary', '-', 'Cut', 'Copy', 'Duplicate', 'Delete'], 'with others: what the selection takes');
 {
   const r = map();
   (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });

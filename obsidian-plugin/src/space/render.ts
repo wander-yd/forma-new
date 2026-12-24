@@ -191,7 +191,7 @@ export interface RenderSurface {
   /** The boundaries: which is selected, whose name is being typed (space/boundaries.ts). Absent: drawn, but never selected. */
   boundaries?: Pick<Boundaries, 'chosen' | 'naming' | 'lookedAt'>;
   /** The free frames (space/freeframes.ts): where each is drawn. Absent: there are none. */
-  freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is' | 'behind'>;
+  freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is' | 'behind' | 'hidden'>;
   /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
   far?: FarPainter;
 }
@@ -248,6 +248,8 @@ function picksOf(ed: NonNullable<Editing['preview']>): string {
 export class MapRender {
   /** The Nodes, notes and panels as laid out by the last draw. */
   boxes: Box[] = [];
+  /** Those and the ones out of sight in a folded free frame, from the same layout. */
+  private laidOut: Box[] = [];
   /** The boundaries round them (src/treeframes.ts), from the same layout. */
   frames: FramesLaid = { frames: [], reach: new Map() };
   /** The boundaries the last draw's layout left room for. */
@@ -317,7 +319,9 @@ export class MapRender {
   private layFrames(root: RawTopic): FramesLaid {
     const free = this.s.freeFrames, shown = this.s.shown?.(root) ?? root, any = !!free?.any(shown);
     const laid = framesIn(this.specs, this.boxes, any);
-    const first = free?.lay(shown, { boxes: this.boxes, reach: laid.reach }, this.s.boundaries?.naming ?? null) ?? [];
+    // (What is in a folded one is laid out all the same: the frames go by it.)
+    const all = this.laidOut.length > this.boxes.length ? { boxes: this.laidOut, reach: framesIn(this.specs, this.laidOut, true).reach } : { boxes: this.boxes, reach: laid.reach };
+    const first = free?.lay(shown, all, this.s.boundaries?.naming ?? null) ?? [];
     return first.length > 0 ? { frames: [...first, ...laid.frames], reach: laid.reach } : laid;
   }
 
@@ -433,7 +437,7 @@ export class MapRender {
         // With one branch shown, the main branches (or the floating Nodes) are all of them (not just the one in sight), so each keeps its colour.
         const all = key === '/main' ? s.mainBranches?.(root) ?? null : key === '/floating' ? s.floatingTops?.(root) ?? null : null;
         const siblings = all ? all.map((x) => ({ id: x.id })) : underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
-          : this.boxes.filter((x) => x.depth === 1 && !x.sum && !!x.floating === !!p.floating);
+          : this.laidOut.filter((x) => x.depth === 1 && !x.sum && !!x.floating === !!p.floating); // (a folded frame recolours none)
         groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
       }
       return branchColour(group.colours[group.ids.indexOf(p.id)]);
@@ -546,7 +550,7 @@ export class MapRender {
     const first = f.ids.find((id) => seen.has(id))!;
     const b = this.s.boundaries, alone = b?.chosen() === f.key;
     return {
-      frame: f, colour: f.free ? FREE_COLOUR : colourOf(this.boxes.find((x) => x.id === first)!),
+      frame: f, colour: f.free ? (f.tint === undefined ? FREE_COLOUR : branchColour(f.tint)) : colourOf(this.boxes.find((x) => x.id === first)!),
       faded: f.free ? faded.has(f.key) : [...seen].every((id) => faded.has(id)) || (!!f.sum && faded.has(f.sum.id)),
       selected: alone || (!!f.free && this.s.host.selectedIds.includes(f.key)), handles: alone ? handlesOf(f, this.boxes) : null, typed: b?.naming?.key === f.key, mobile: this.s.mobile(),
     };
@@ -826,6 +830,10 @@ export class MapRender {
       this.boxes = this.layWith(root, this.specs, measureNote, true);
       this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
+      // What a folded free frame holds is left out of what is drawn; nothing else moves for it. (Not in a look at one branch.)
+      this.laidOut = this.boxes;
+      const away = (s.shown?.(root) ?? root) === root ? s.freeFrames?.hidden(root) : undefined;
+      if (away && away.size > 0) this.boxes = this.boxes.filter((b) => !away.has(b.id));
       // Kept for a click (I4) when nothing moves the boxes after the layout: they are drawn again as the layout made them.
       this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked, hide: s.hideKey?.() ?? '', naming: this.namingKey() } : null;
     });
