@@ -18,7 +18,7 @@ import type { ScreenParts } from './parts';
 
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'gestures' | 'host' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -63,7 +63,7 @@ export class ScreenMenus {
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.s.shell.file()?.path) && !this.s.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null);
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null);
     }
     this.show(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }

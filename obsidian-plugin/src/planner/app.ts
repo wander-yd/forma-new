@@ -10,7 +10,7 @@
 import { Day, NamedTemplate, Template, Weekdays, checkpointAt, hourAt, swapSlots, SlotKind, brushHours, clearRange, emptyDay, setDayTemplate, setQuarter, setRange, splitDays, templateOf } from './model';
 import { addDays, dayOf } from '../core/days';
 import type { EditResult } from './shareddays';
-import { DaywheelPlatform } from './platform';
+import type { DaywheelPlatform, DaywheelScreen } from './platform';
 import { ringFace } from './circle';
 import { colourOf } from './colours';
 import { ClockMode, Split, clockMode, faceQuarterStart, faceQuarterStarts, halfAt, planNow, positionOf, quarterName } from './clock';
@@ -57,7 +57,7 @@ export interface PlannerHost extends PlannerPrefs {
 type Tool = 'colour' | 'text';
 type Sel = Exclude<Action, null> | null; // what the text tool is writing for
 
-export class DaywheelApp {
+export class DaywheelApp implements DaywheelScreen {
   /** Undone by close(): listeners, timers, keyboard hooks. */
   private cleanups: (() => unknown)[] = [];
   private date = dayOf();
@@ -120,6 +120,7 @@ export class DaywheelApp {
     this.panel?.releaseTyping();
     window.clearTimeout(this.liftTimer);
     for (const f of this.cleanups.splice(0)) f();
+    this.platform.closed?.();
   }
 
   /** ••• → Copy: the Today field and the checkpoints of the Quarters on the face (a Night's run past midnight), plus tomorrow's Today field, to the clipboard. */
@@ -226,7 +227,7 @@ export class DaywheelApp {
       if (t === root || t.hasClass('pl-bar') || t.hasClass('pl-tools') || t.hasClass('pl-holder')) this.dropTool();
     });
     // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while this view is in front (not while typing)
-    this.on(activeDocument, 'keydown', (e) => {
+    this.on(root.ownerDocument, 'keydown', (e) => {
       if (!this.platform.isActive()) return;
       if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -275,14 +276,43 @@ export class DaywheelApp {
     this.dock = root.createDiv({ cls: 'pl-dock' });
     this.renderTools();
 
-    // keep the now hand current, and roll "today" over at midnight
-    const tick = window.setInterval(() => this.draw(), 60_000);
+    // keep the now hand current
+    const tick = window.setInterval(() => this.tick(), 60_000);
     this.register(() => window.clearInterval(tick));
     this.register(this.platform.days.watch((dates, by) => { if (dates.includes(this.date) || dates.includes(addDays(this.date, 1))) this.changed(by); }));
     // re-read when coming back to the Daywheel (the file may have synced in)
     this.register(this.platform.onShow(() => void this.go(this.date)));
 
-    await this.go(this.today().date);
+    await this.go(this.lastToday = this.today().date);
+  }
+
+  /** The planner's today when it was last looked at (followsToday). */
+  private lastToday = this.date;
+
+  /** A minute went by: the hand moves, and nothing else (a row being typed in is kept, panel.ts). */
+  private tick(): void {
+    const today = this.today().date;
+    if (this.platform.followsToday && today !== this.lastToday && this.date === this.lastToday) {
+      // The day it showed is over. Not while something is typed or drawn: the next minute asks again.
+      if (this.root.contains(activeDocument.activeElement) && activeDocument.activeElement?.instanceOf(HTMLInputElement) || this.sel || this.gesture.active || this.lift) { this.draw(); return; }
+      this.lastToday = today;
+      void this.go(today);
+      return;
+    }
+    this.lastToday = today;
+    this.draw();
+  }
+
+  onWheel(x: number, y: number): boolean {
+    const r = this.holder.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
+  tap(x: number, y: number): void {
+    const p = this.local({ clientX: x, clientY: y });
+    const hit = p && this.face.hitTest(p[0], p[1]);
+    if (!hit) this.emptyTap();
+    else this.showInList(hit.kind === 'centre' ? null : { kind: hit.kind, at: hit.kind === 'hour' ? hit.hour : hit.start });
   }
 
   async go(date: string): Promise<void> {
@@ -484,7 +514,7 @@ export class DaywheelApp {
     this.dropTool(); // a Quarter's rows → every row (redraws the list)
     if (before === null) { this.panel.scrollToNow(true); return; }
     const after = this.panel.nowLineTop(true);
-    if (after !== null) this.panel.el.scrollTop += after - before; // same time, same place: the list does not jump
+    if (after !== null) this.panel.el.scrollTop += (after - before) / this.panel.zoom; // same time, same place: the list does not jump
   }
 
   /** Settings → Debug readout: a small box with the panel's size, focus and bar position, for a screenshot. */
@@ -556,6 +586,7 @@ export class DaywheelApp {
 
   private renderTools(): void {
     const el = this.tools;
+    this.root.toggleClass('has-tool', this.tool !== null);
     el.empty();
     const btn = (t: Tool, icon: string | null, name: string) => {
       const b = el.createDiv({ cls: `pl-tool pl-tool-${t} clickable-icon`, attr: { 'aria-label': name } });
@@ -590,7 +621,7 @@ export class DaywheelApp {
   }
 
   /** Pointer position in the SVG's 0..SIZE coordinates. */
-  private local(e: PointerEvent): [number, number] | null {
+  private local(e: { clientX: number; clientY: number }): [number, number] | null {
     const svg = this.holder.querySelector('svg');
     if (!svg) return null;
     const r = svg.getBoundingClientRect();

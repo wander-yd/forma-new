@@ -14,6 +14,7 @@ import type { Doors } from '../mapview/doors';
 import type { LocalBoards } from '../mapview/localboards';
 import type { NoteRenderer } from '../mapview/noterender';
 import type { SprintBoxes } from '../mapview/sprintboxes';
+import type { DaywheelBoxes } from '../mapview/daywheelbox';
 import type { NotePictures } from '../mapview/notepictures';
 import type { NotePreview } from '../mapview/notepreview';
 import type { SpaceDisplay } from '../space/display';
@@ -129,6 +130,7 @@ export interface ScreenParts {
   readonly objects: SpaceObjects;
   readonly localBoards: LocalBoards;
   readonly sprintBoxes: SprintBoxes;
+  readonly daywheelBoxes: DaywheelBoxes;
   readonly freeFiles: FreeFiles;
   readonly notePictures: NotePictures;
   /** The window with a Node's note, open while the mouse rests on it. */

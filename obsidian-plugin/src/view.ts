@@ -24,6 +24,7 @@ import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
 import { viewsOf } from './core/leaves';
+import type { Daywheels } from './obsidian/daywheel';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
 
 export const VIEW_TYPE = 'xmind-trial-view';
@@ -37,7 +38,7 @@ export class XmindView extends FileView {
   private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null) {
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
@@ -74,6 +75,8 @@ export class XmindView extends FileView {
         if ('clientX' in at) m.showAtMouseEvent(at);
         else m.showAtPosition(at);
       },
+      // (The map keeps the text being typed clear of the keyboard, so the Daywheel does not watch it: isMobile false.)
+      daywheel: daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, isMobile: false, followsToday: true })),
       // Bottom offset clearing Obsidian mobile's nav bar (about 100px, no CSS variable).
       liftBottom: Platform.isMobile ? '100px' : '16px',
       // Obsidian also ends both when the view closes (registerEvent); offref twice is harmless.

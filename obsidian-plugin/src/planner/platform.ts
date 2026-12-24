@@ -14,8 +14,30 @@ export interface DaywheelPlatform {
   icon: IconFn;
   /** A phone or tablet: the soft keyboard is watched (keyboard.ts). */
   isMobile: boolean;
-  /** The Daywheel is the screen in front, so Ctrl+Z / Ctrl+Y are for it. */
+  /** The Daywheel is what is being used, so Ctrl+Z / Ctrl+Y are for it. */
   isActive(): boolean;
   /** Calls `f` each time the Daywheel comes back on screen (a day file may have synced in). Returns a stop function. */
   onShow(f: () => void): () => void;
+  /** Showing today, it goes on to the next day by itself when that begins (a box in a Forma space stays open for days). */
+  followsToday?: boolean;
+  /** It was closed. */
+  closed?(): void;
 }
+
+/** A Daywheel inside something else (a box in a Forma space, mapview/daywheelbox.ts), as that sees it. */
+export interface DaywheelScreen {
+  open(): Promise<void>;
+  /** Stops it; what was typed is saved. */
+  close(): void;
+  /** Is the point of the page on the wheel (with the room around it)? */
+  onWheel(x: number, y: number): boolean;
+  /** A tap on the wheel there, with no tool: picks an hour or a Quarter for the list. */
+  tap(x: number, y: number): void;
+}
+
+/** What the app gives a map screen to make one: the days, icons and settings are the app's; when it is in use and in front, the caller's. */
+export type DaywheelMaker = (root: HTMLElement, o: {
+  /** The keys are for it (Ctrl+Z / Ctrl+Y). */
+  active(): boolean;
+  onShow(f: () => void): () => void;
+}) => DaywheelScreen;
