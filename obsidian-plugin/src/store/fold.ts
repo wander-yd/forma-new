@@ -119,6 +119,39 @@ export function idsUnder(t: RawTopic, out = new Set<string>()): Set<string> {
   return out;
 }
 
+/** The Nodes in the folded [sheets] whose note is not in the .md they are in, or show: Markdown has no place for it there. */
+export function silentIn(sheets: readonly RawSheet[]): Set<string> {
+  const out = new Set<string>();
+  for (const { id, holder } of docHolders(sheets)) {
+    if (docOf(holder)!.view !== 'note' && noteOf(holder) !== '') out.add(id);
+    for (const r of keptRecords(holder)) if (r.nt !== undefined && typeof r.id === 'string') out.add(r.id);
+  }
+  return out;
+}
+
+/**
+ * The .md that holds the words of Node [id] of the map [root]: the one it shows (its own note and all under it), else the
+ * one it is unfolded from; null for the .forma. A Node or board that shows one has its title in the map; what is asked
+ * is where its links and pictures lead from, and those are in its note far more often.
+ */
+export function fileWith(root: RawTopic, id: string): string | null {
+  const visit = (t: RawTopic, file: string | null): string | null | undefined => {
+    const here = docOf(t)?.file ?? file;
+    if (t.id === id) return here;
+    for (const c of under(t)) { const found = visit(c, here); if (found !== undefined) return found; }
+    return undefined;
+  };
+  return visit(root, null) ?? null;
+}
+
+/** The title of every topic, by its id. */
+export function titlesOf(sheets: readonly RawSheet[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (t: RawTopic): void => { out.set(t.id, t.title ?? ''); under(t).forEach(walk); };
+  for (const s of sheets) if (s.rootTopic) walk(s.rootTopic);
+  return out;
+}
+
 /** Which file holds the words of each topic: the path of the .md it is unfolded from, '' for the .forma itself. */
 export function placesOf(sheets: readonly RawSheet[]): Map<string, string> {
   const out = new Map<string, string>();

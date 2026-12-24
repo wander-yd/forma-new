@@ -13,7 +13,7 @@ import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
 import { LineSrc, NUMBERS_KEY, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
 import { boxOf, takesBox, withBox } from './checkbox';
-import { isReference, rolledStatus } from '../board/model';
+import { isLeafTask, isReference, isTaskChild, rolledStatus, taskOf } from '../board/model';
 import { withLineId } from './syntax/lineid';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
@@ -189,7 +189,7 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     }
     if (ctx.above !== undefined) {
       if (ctx.depth === 0 && ctx.how?.board === 'lanes') return { indent: ctx.toIndent, head: '## ' };
-      return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: bullet(sibs[i], ctx), style: 'bullet' };
+      return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: bullet(sibs, i, ctx), style: 'bullet' };
     }
     if (ctx.parent) {
       return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: '- ', style: 'bullet' };
@@ -248,8 +248,14 @@ function noteLines(note: string, s: LineSrc | undefined, indent: string, deeper:
   for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : at + n.replace(/\s+$/, '') });
 }
 
-/** The marker of a list item with none to copy, in an .md. */
-const bullet = (t: RawTopic, ctx: Ctx): string => (ctx.how?.board && !isReference(t) ? '- [ ] ' : '- ');
+/** A list item's marker, a bullet or a number. */
+const LIST_HEAD = /^(?:[-*+]|\d+[.)])[ \t]+$/;
+
+/** Was list item [t] given a status of its own? In an .md it gets a box: without one the file would not say it. */
+const hasStatus = (t: RawTopic): boolean => isTaskChild(t) && isLeafTask(t) && taskOf(t).status !== undefined;
+
+/** The marker of a list item with none to copy, in an .md: with a box on a board, and beside one that has a status. */
+const bullet = (sibs: RawTopic[], i: number, ctx: Ctx): string => (!isReference(sibs[i]) && (ctx.how?.board || (ctx.how && sibs.some(hasStatus))) ? '- [ ] ' : '- ');
 
 const hashes = (t: Tpl): number => /^(#{1,6})[ \t]/.exec(t.head)?.[1].length ?? 0;
 
@@ -269,7 +275,7 @@ function placed(tpls: Tpl[], sibs: RawTopic[], ctx: Ctx): void {
     if (want !== now) {
       t.mark = t.ord = t.sync = undefined;
       if (want) { t.head = `${'#'.repeat(want)} `; t.style = undefined; t.indent = ctx.toIndent; }
-      else { t.head = bullet(sibs[i], ctx); t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
+      else { t.head = bullet(sibs, i, ctx); t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
     }
     else if (ctx.evenly && !want) {
       const box = boxOf(t.head);
@@ -316,6 +322,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const title = shown && own1.title.trim() === '' ? 'Untitled' : own1.title;
     // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes. In an .md so does
     // that of a card with subtasks (EM4): whoever reads only the file sees the status the card has here.
+    if (shown && boxOf(tp.head) === null && LIST_HEAD.test(tp.head) && hasStatus(t)) tp.head = `${tp.head.trimEnd()} [ ] `;
     const box = boxOf(tp.head);
     if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && (!s || !isReference(t)))) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
     // (A code block of its own is a title with all its lines; one line alone is words.)

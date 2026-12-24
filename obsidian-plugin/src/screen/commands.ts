@@ -138,13 +138,13 @@ export class ScreenCommands {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
       return;
     }
-    if (id && !this.s.freeFiles.has(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
+    if (id && !this.s.freeFiles.has(id) && this.s.noteFiles.takesNodes(id)) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
   }
 
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
-    if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
+    if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.takesSibling(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
   toggleFold(): void {

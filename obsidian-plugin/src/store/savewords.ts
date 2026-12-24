@@ -10,6 +10,13 @@ export const notWritten = (f: NotWritten, map: string): string => (f.why === 'mi
   ? `${nameOf(f.doc.file)} is not there, so what was changed in it is kept in ${map} until it is back.`
   : `${nameOf(f.doc.file)} could not be written. What was changed in it is kept in ${map} and written when it can be.`);
 
+/** The notes of the Nodes [titles] have no place in the .md [file]: they stay in the map file [map]. */
+export function onlyInMap(titles: string[], file: string, map: string): string {
+  const named = [...new Set(titles.map((t) => t.split('\n')[0].trim()).filter((t) => t))], one = titles.length === 1;
+  const whose = named.length === 0 ? '' : ` of ${someTitles(named)}`;
+  return `Markdown has no place for the ${one ? 'note' : 'notes'}${whose} in ${nameOf(file)}, so ${one ? 'it stays' : 'they stay'} in ${nameOf(map)}.`;
+}
+
 /** The copies a merge kept, by side: the vault path of each. */
 export type Copies = { mine?: string; theirs?: string };
 

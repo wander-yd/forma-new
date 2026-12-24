@@ -9,7 +9,12 @@ import { isLane, isLeafTask, isReference, isTaskChild, taskOf } from '../board/m
 import { KANBAN_KEY, closeBoard, displayOf, openBoard, setDisplay } from '../board/display';
 import { setGantt } from '../ganttkey';
 import { DOC_KEY, type DocView, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
-import { NOTE_FLAG, noteOf, noteText, setNote } from '../note/model';
+import { NOTE_FLAG, isNoteBox, noteOf, noteText, setNote } from '../note/model';
+import { parentOf } from '../edit';
+import { doorOf } from '../door';
+import { isViewBox } from '../viewbox';
+import { hasFileKey } from '../filekey';
+import { childPicture } from '../attach/free';
 import { splitLineId } from '../note/syntax/lineid';
 import { markNumbered } from '../note/numbers';
 import { type LinkRules, moveLinks } from '../note/movelinks';
@@ -19,6 +24,18 @@ import { canon } from './merge';
 
 /** What a Node or board [t] that shows an .md is shown as: its file has nothing to say of that. */
 export const treeView = (t: RawTopic): DocView => (displayOf(t).open ? 'board' : 'branch');
+
+/**
+ * Can Node, card, board or note box [id] of the map [root] become an .md: it shows none, has words, and is none of the
+ * things that stand for something else (the central Node, a door, a box beside a branch, a picture or file, a summary's Node)?
+ */
+export function canMakeDoc(root: RawTopic, id: string): boolean {
+  const at = id === root.id ? null : parentOf(root, id);
+  if (!at || (at.list !== 'attached' && at.list !== 'detached')) return false;
+  const t = findTopic(root, id)!;
+  if (docOf(t) || doorOf(t) || isViewBox(t) || hasFileKey(t) || childPicture(t) !== null) return false;
+  return at.list === 'detached' && at.parent === root && isNoteBox(t, true) ? noteText(t).trim() !== '' : (t.title ?? '').trim() !== '' || attached(t).length > 0;
+}
 
 /** The .md files inside [t] (not its own) folded away: how each is put back. */
 function hideInner(sheet: RawSheet, t: RawTopic): Map<string, { text: string; rev: number }> {
@@ -168,7 +185,7 @@ export function makeDoc(live: RawSheet, id: string, file: string, from: string, 
   const text = newDocText(body); // (what is kept goes by the words of the lines, not by the line breaks at the end)
   setDoc(t, { seen: undefined }); // (the next save says it)
   expandDoc(sheet, t, text, rev(text));
-  if (contents(t) !== was) throw new Error('its words cannot be written as Markdown without a change');
+  if (contents(t) !== was) throw new Error('its words cannot be written as Markdown without a change; nothing was changed');
   showInner(sheet, t, inside);
   relinkDocs([sheet]);
   return { sheet, text, silent };

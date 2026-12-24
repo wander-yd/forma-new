@@ -157,4 +157,80 @@ assert.deepEqual(cornerIn(doc, 'n'), corner, 'drawn where it was');
   assert.deepEqual([b.title, b.children.attached![0].title, noteText(b.children.attached![1])], ['pic', '![[Notes/a.png]]', 'x\n![[Notes/a.png]]']);
   assert.equal(b.children.attached![2].title, 'old ![[a.png]]', 'a Node that was in the map');
 }
+// ------------------------------------------------------------------ Nodes and boards (EM4)
+const MAP_ID = '01HAAAAAAAAAAAAAAAAAAAAAAA';
+/** Node n shows Notes/Trip.md, with a (a line id) and b under it; m, with k under it, is in the map. */
+const tree = (): RawSheet => {
+  const s = sheet({ id: 'n', title: 'Trip', position: { x: 100, y: 200 } }, { id: 'm', title: 'M', position: { x: 0, y: 0 }, children: { attached: [{ id: 'k', title: `![[Notes/a.png]] [[#^${MAP_ID}]]`, notes: { plain: { content: '![[a.png]]' } } }] } }, { id: MAP_ID, title: 'P', position: { x: 9, y: 9 } });
+  showDoc(s, at(s, 'n'), 'Notes/Trip.md', 'branch', '![[a.png]]\n\n- a ![[a.png]] ^lin3id\n\t- c [[#^lin3id]]\n- b\n');
+  return s;
+};
+const under = (s: RawSheet, id: string): RawTopic[] => at(s, id).children!.attached as RawTopic[];
+{
+  const s = tree(), kids = under(s, 'n');
+  assert.deepEqual([noteText(at(s, 'n')), kids.map((k) => k.title)], ['Trip\n![[a.png]]', ['a ![[a.png]]', 'b']]);
+  // A Node dragged into it and one dragged out: each leads where it led; the others are as they were.
+  const drag = copy(s);
+  const out = under(drag, 'n').shift()!, into = under(drag, 'm').pop()!;
+  under(drag, 'n').push(into);
+  under(drag, 'm').push(out);
+  assert.deepEqual(settle(s, drag), []);
+  assert.deepEqual([into.title, noteText(into).split('\n')[1]], [`![[Notes/a.png]] [[${OWN}#^${MAP_ID}]]`, '![[Plans/a.png]]']);
+  assert.deepEqual([out.title, out.children!.attached![0].title], ['a ![[Notes/a.png]]', 'c [[#^lin3id]]']);
+  assert.equal(noteText(at(drag, 'n')), 'Trip\n![[a.png]]');
+  // Taken out again, the words are as they were in the map.
+  const again = copy(drag);
+  under(again, 'm').push(under(again, 'n').pop()!);
+  settle(drag, again);
+  assert.equal(under(again, 'm')[1].title, `![[Notes/a.png]] [[#^${MAP_ID}]]`);
+}
+// Its own title is a Node's of the map, its note is the file's; a link to a place names the map in what is typed there.
+{
+  const s = tree(), typed = copy(s);
+  at(typed, 'n').title = `Trip [[#^${MAP_ID}]]`;
+  at(typed, 'n').notes = { plain: { content: `see [[#^${MAP_ID}]]` } };
+  under(typed, 'n')[1].title = `b [[#^${MAP_ID}]] [[#^lin3id]] [[#^budget]]`;
+  settle(s, typed);
+  assert.equal(noteText(at(typed, 'n')), `Trip [[#^${MAP_ID}]]\nsee [[${OWN}#^${MAP_ID}]]`);
+  assert.equal(under(typed, 'n')[1].title, `b [[${OWN}#^${MAP_ID}]] [[#^lin3id]] [[#^budget]]`);
+}
+// Brought back: all its words are the map's.
+{
+  const s = tree(), back = copy(s), t = at(back, 'n');
+  delete t.formaDoc; delete t.formaDocOpen;
+  assert.deepEqual(settle(s, back), ['Notes/Trip.md']);
+  assert.deepEqual([noteText(t), under(back, 'n').map((k) => k.title)], ['Trip\n![[Notes/a.png]]', ['a ![[Notes/a.png]]', 'b']]);
+  assert.equal(under(back, 'n')[0].children!.attached![0].title, 'c [[#^lin3id]]');
+  assert.deepEqual(t.position, { x: 100, y: 200 }, 'a Node is placed by its centre, with a file or without');
+}
+// A copy is a branch of its own with the same words, in the map or in another file.
+{
+  const s = tree(), two = copy(s);
+  const twin = copy(at(two, 'n')), ids = (t: RawTopic): void => { t.id += '2'; (t.children?.attached ?? []).forEach((c) => ids(c as RawTopic)); };
+  ids(twin);
+  under(two, 'm').push(twin);
+  assert.deepEqual(settle(s, two), []);
+  assert.deepEqual([docOf(twin), twin.title, noteText(twin), under(two, twin.id)[0].title], [null, 'Trip', 'Trip\n![[Notes/a.png]]', 'a ![[Notes/a.png]]']);
+  assert.ok(openOf(at(two, 'n')));
+  assert.equal(under(two, 'n')[0].title, 'a ![[a.png]]');
+}
+// How it is shown is written down beside the file, also while the file is not here.
+for (const here of [true, false]) {
+  const s = tree(), board = copy(s);
+  if (!here) { delete at(s, 'n').formaDocOpen; delete at(board, 'n').formaDocOpen; }
+  at(board, 'n').formaKanban = { open: true };
+  settle(s, board);
+  assert.equal(docOf(at(board, 'n'))?.view, 'board');
+  const off = copy(board);
+  delete at(off, 'n').formaKanban;
+  settle(board, off);
+  assert.equal(docOf(at(off, 'n'))?.view, 'branch');
+}
+// A file that is new in the map was written for its folder by whoever made it.
+{
+  const s = tree(), made = copy(s);
+  showDoc(made, at(made, 'm'), 'Notes/M.md', 'branch', '- ![[a.png]]\n');
+  settle(s, made);
+  assert.equal(under(made, 'm')[0].title, '![[a.png]]');
+}
 console.log('docsettle.test.ts: ok');

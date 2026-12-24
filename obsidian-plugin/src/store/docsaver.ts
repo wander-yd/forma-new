@@ -5,7 +5,7 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { DOC_KEY, openOf } from '../dockey';
-import { docTopics, placesOf } from './fold';
+import { type FoldedDoc, docTopics, placesOf, silentIn, titlesOf } from './fold';
 import type { Kept } from './livesnap';
 import { copyDoc, copySheets, nameOf, sameBytes, sameDoc } from './mapcopy';
 import { MapDocs } from './mapdocs';
@@ -14,7 +14,7 @@ import type { MdFiles } from './mdfile';
 import type { SavedFile } from './savedfile';
 import type { SaverParts, Stamped } from './saverparts';
 import { conflictOriginal, savesOf, setSaves } from './saves';
-import { notWritten } from './savewords';
+import { notWritten, onlyInMap } from './savewords';
 
 /** How the field that shows an .md is in a map's text (in a title its quotes would be escaped). */
 const DOC_FIELD = `"${DOC_KEY}"`;
@@ -29,6 +29,8 @@ export class DocSaver {
   private readonly docs: MapDocs | null;
   /** Which file held the words of each Node when the files were last written or read (fold.ts placesOf); null: no .md shown. */
   private places: Map<string, string> | null = null;
+  /** The Nodes whose note Markdown has no place for, at the last save (null: none since the map was opened): each is said once. */
+  private silent: ReadonlySet<string> | null = null;
 
   constructor(
     private readonly s: Pick<SaverParts, 'file' | 'store' | 'queued' | 'title' | 'tell' | 'newId' | 'check' | 'idle' | 'whenTypingEnds' | 'newer' | 'drop' | 'send' | 'writeNow'>,
@@ -90,6 +92,7 @@ export class DocSaver {
     const places = placesOf(sheets);
     const texts = docs.fold(sheets);
     const changed = docs.changed(texts);
+    this.tellSilent(texts, content);
     let entries = s.entries, first = false;
     if (changed.length > 0 && crossed(this.places, places)) {
       const both = copySheets(sheets);
@@ -160,6 +163,16 @@ export class DocSaver {
     if (!write && !forma) return;
     await this.s.writeNow(store.doc, false);
     this.s.title.wroteMap(store.doc);
+  }
+
+  /** A note that Markdown has no place for stays in the .forma ([texts]: the files, of the map with the text [content]): said when it comes to be so. */
+  private tellSilent(texts: FoldedDoc[], content: string): void {
+    const before = this.silent ?? silentIn(this.file.doc()?.sheets ?? []);
+    this.silent = new Set(texts.flatMap((d) => d.silent));
+    const fresh = texts.map((d) => ({ file: d.file, ids: d.silent.filter((id) => !before.has(id)) })).filter((d) => d.ids.length > 0);
+    if (fresh.length === 0) return;
+    const titles = titlesOf(JSON.parse(content) as RawSheet[]);
+    for (const { file, ids } of fresh) this.s.tell(this.file.path, onlyInMap(ids.map((id) => titles.get(id) ?? ''), file, this.file.path));
   }
 
   private tellCopies(copies: string[]): void {

@@ -6,10 +6,12 @@
 //   map now (one whose file is not here has only its name), and the file stays in the vault as it was;
 // - words that come into the map in either way are written for the map's folder: a link or picture leads where it led;
 // - a link to a place of this map that was put into such a box names the map: in the .md, [[#^id]] would mean the .md.
+// And about Nodes and boards that show one (EM4): the way it is shown is written down with the file; the words of a Node
+// that went into such a file, out of it or from one to another are written for where they are now.
 // Only calculates.
 
 import { type RawSheet, type RawTopic, detachedOf, findTopic } from './xmind';
-import { DOC_KEY, OPEN_KEY, docOf, openOf } from './dockey';
+import { DOC_KEY, OPEN_KEY, docOf, openOf, setDoc } from './dockey';
 import { centreFor, customWidthOf, type MeasureNote } from './layout';
 import { positionOf } from './floating';
 import { isNoteBox, noteOf, noteText, setNote, setNoteText } from './note/model';
@@ -19,6 +21,7 @@ import { lineIdsOf } from './note/syntax/lineid';
 import { parseWiki } from './note/wikilink';
 import { srcOf } from './note/source';
 import { docTopics, under } from './store/fold';
+import { treeView } from './store/makedoc';
 
 /** Topic [t] shows its .md no more: what it has in the map stays. */
 export function letGoOfDoc(t: RawTopic): void {
@@ -38,6 +41,71 @@ function comeHome(t: RawTopic, was: RawTopic | null, file: string, own: string, 
     under(x).forEach(visit);
   };
   visit(t);
+}
+
+/**
+ * [change] for every text under [t] that is in the same file as its Nodes: its own note, and the words of the Nodes under
+ * it. The words of a file inside belong to that file.
+ */
+function wordsUnder(t: RawTopic, change: (text: string, was: RawTopic, title: boolean) => string): void {
+  const note = (x: RawTopic): void => { const was = noteOf(x), next = was === '' ? was : change(was, x, false); if (next !== was) setNote(x, next); };
+  const visit = (x: RawTopic): void => {
+    const was = x.title ?? '', next = was === '' ? was : change(was, x, true);
+    if (next !== was) x.title = next;
+    if (openOf(x)) return;
+    note(x);
+    under(x).forEach(visit);
+  };
+  note(t);
+  under(t).forEach(visit);
+}
+
+/** The lines of [t]'s .md that have an id, as a text (see moveLinks [along]). */
+function linesUnder(t: RawTopic): string {
+  const out: string[] = [];
+  wordsUnder(t, (text, x, title) => { const id = title ? srcOf(x)?.lid : null; out.push(id ? `x ^${id}` : text); return text; });
+  return out.join('\n');
+}
+
+/** Where the title and the note of a Node are: the .md, '' for the map. */
+interface Places { title: string; note: string; t: RawTopic }
+function placesIn(root: RawTopic): Map<string, Places> {
+  const out = new Map<string, Places>();
+  const visit = (t: RawTopic, file: string): void => {
+    const own = openOf(t) ? docOf(t)! : null, note = own?.file ?? file;
+    out.set(t.id, { title: own?.view === 'note' ? note : file, note, t });
+    for (const c of under(t)) visit(c, note);
+  };
+  visit(root, '');
+  return out;
+}
+
+/** The words of Nodes that are in another file than before, or new in one, are written for where they are ([before] and [after]: see settleDocs). */
+function settleWords(before: RawSheet, after: RawSheet, own: string, rules: LinkRules): void {
+  const was = placesIn(before.rootTopic), now = placesIn(after.rootTopic);
+  const files = new Map<string, RawTopic>();
+  for (const { t } of now.values()) { const d = openOf(t) ? docOf(t)! : null; if (d && d.view !== 'note') files.set(d.file, t); }
+  const had = new Set([...was.values()].filter((p) => openOf(p.t)).map((p) => docOf(p.t)!.file));
+  const lines = new Map<string, string>();
+  const along = (file: string): string => {
+    if (!files.has(file)) return '';
+    if (!lines.has(file)) lines.set(file, linesUnder(files.get(file)!));
+    return lines.get(file)!;
+  };
+  /** [text], in [to] now: as it was, or in [from] before. */
+  const fix = (text: string, from: string | undefined, to: string, old: string | undefined): string => {
+    if (text === '' || (to !== '' && !files.has(to))) return text; // (a note box: done above)
+    if (from !== undefined && from !== to) return moveLinks(text, from === '' ? own : from, to === '' ? own : to, own, rules, along(to));
+    if (to === '' || text === old || !text.includes('[[#^')) return text;
+    const kept = here(old ?? ''), mine = new Set(lineIdsOf(along(to)));
+    return named(text, own, (id) => !kept.has(id) && !mine.has(id) && place(after.rootTopic, id));
+  };
+  for (const [id, { title: at, note: noteAt, t }] of now) {
+    const old = was.get(id);
+    // A file that is new here: whoever put its words in wrote them for it.
+    if (at === '' || had.has(at)) { const text = t.title ?? '', next = fix(text, old?.title, at, old?.t.title); if (next !== text) t.title = next; }
+    if ((noteAt === '' || had.has(noteAt)) && docOf(t)?.view !== 'note') { const text = noteOf(t), next = fix(text, old?.note, noteAt, old && noteOf(old.t)); if (next !== text) setNote(t, next); }
+  }
 }
 
 function idsIn(root: RawTopic): Set<string> {
@@ -62,11 +130,19 @@ function here(text: string): Set<string> {
   return out;
 }
 
+/** [text] with each link to a place with no file that [is] picks naming the map [own]. */
+function named(text: string, own: string, is: (id: string) => boolean): string {
+  return retarget(text, (target) => {
+    const p = parseWiki(target);
+    return p.file === '' && p.id !== null && is(p.id) ? own + target.slice(target.indexOf('#')) : null;
+  });
+}
+
 /**
  * Puts [after] (the sheet just edited; [before]: as it was) right. [own]: the open map's path (null: none yet); [plain]:
  * a note box's size as plain text, which says where one with no file is placed (layout.ts); [rules]: how the app finds a
  * file by a link's words (none: links stay as written). Returns the files that
- * boxes let go of because they are no note boxes any more.
+ * boxes let go of because they are no note boxes any more, or Nodes because they show it no more.
  */
 export function settleDocs(before: RawSheet, after: RawSheet, own: string | null, plain: MeasureNote, rules?: LinkRules): string[] {
   const docs = docTopics([after]);
@@ -82,7 +158,7 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     const now = openOf(t) && !still.has(t.id) ? findTopic(after.rootTopic, t.id) : null;
     if (!now) continue;
     left.push(docOf(t)!.file);
-    home(now, docOf(t)!.file);
+    if (docOf(t)!.view === 'note') home(now, docOf(t)!.file); // (Nodes that were in one: settleWords)
   }
   const shown = new Map<string, RawTopic>();
   for (const t of docs) {
@@ -96,11 +172,18 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
       const placed = view === 'note' && floating.has(t) && corner;
       const words = openOf(t);
       letGoOfDoc(t);
-      if (words) home(t, file);
+      if (words && view === 'note') home(t, file);
+      else if (words && own !== null && rules) {
+        const to = placesIn(after.rootTopic).get(t.id)?.note || own, along = linesUnder(t);
+        if (to !== file) wordsUnder(t, (text) => moveLinks(text, file, to, own, rules, along));
+      }
       if (placed) t.position = centreFor(plain(noteText(t), customWidthOf(t)), corner);
       continue;
     }
-    if (view !== 'note') continue;
+    if (view !== 'note') {
+      if (view !== treeView(t)) setDoc(t, { view: treeView(t) });
+      continue;
+    }
     const words = openOf(t);
     if (!isNoteBox(t, floating.has(t))) {
       letGoOfDoc(t);
@@ -115,11 +198,10 @@ export function settleDocs(before: RawSheet, after: RawSheet, own: string | null
     const had = was ? here(noteText(was)) : new Set<string>(), now = here(text);
     for (const id of now) if ((had.has(id) && docOf(was)?.file === file) || !place(after.rootTopic, id)) now.delete(id);
     if (now.size === 0) continue;
-    const next = retarget(text, (target) => {
-      const p = parseWiki(target);
-      return p.file === '' && p.id !== null && now.has(p.id) ? own + target.slice(target.indexOf('#')) : null;
-    });
+    const next = named(text, own, (id) => now.has(id));
     if (next !== text) setNoteText(t, next);
   }
+  const trees = [...docs, ...old.values()].some((t) => openOf(t) && docOf(t)!.view !== 'note');
+  if (trees && own !== null && rules) settleWords(before, after, own, rules);
   return left;
 }

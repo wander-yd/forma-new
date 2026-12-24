@@ -290,7 +290,7 @@ void (async () => {
     p.host.deleteSelected();
     await p.stores.settled();
     assert.ok(p.disk.data.has(MD) && !p.t());
-    assert.match(p.notices[p.notices.length - 1], /still in the vault; only the box is gone/);
+    assert.match(p.notices[p.notices.length - 1], /still in the vault; only what showed it is gone/);
     p.host.undo();
     await p.stores.settled();
     assert.ok(openOf(p.t()), 'an undo shows it again');
@@ -302,6 +302,139 @@ void (async () => {
     p.host.undo();
     await p.stores.settled();
     assert.ok(openOf(p.t()) && p.disk.text(MD).includes('flight'));
+  }
+  // ------------------------------------------------------------------ Nodes and boards (EM4)
+  const A = '01HAAAAAAAAAAAAAAAAAAAAAAA', PLAN = 'Plans/Plan.md';
+  /** Node p: "Plan", with a note, a task that has a time and subtasks, and a link to a place of the map. */
+  const plan = (more: Partial<RawTopic> = {}) => (r: RawTopic): void => {
+    r.children!.attached!.push({
+      id: 'p', title: 'Plan', notes: { plain: { content: 'why we do it' } }, ...more,
+      children: { attached: [
+        { id: 'x', title: 'Do', formaTask: { status: 'wip' }, formaDate: { level: 'week', at: '2026-12-21' }, children: { attached: [{ id: 'x1', title: 'One', formaTask: { status: 'done', done: '2026-12-20' } }, { id: 'x2', title: 'Two', notes: { plain: { content: 'more' } } }] } },
+        { id: 'y', title: `See [[#^${A}|A]]` },
+      ] },
+    } as unknown as RawTopic);
+  };
+  const last = (w: World): string => w.notices[w.notices.length - 1] ?? '';
+  const shape = (t: RawTopic): unknown => { const { formaSrc: _s, formaKanban: _k, ...rest } = JSON.parse(JSON.stringify(t)) as RawTopic; const kids = (rest.children?.attached ?? []) as RawTopic[]; delete rest.children; return [rest, kids.map(shape)]; };
+
+  // A Node becomes a file, is worked on there, and comes back with all it had.
+  {
+    const p = await world(plan());
+    const before = shape(p.t('p'));
+    await p.flow.toFile('p');
+    await p.stores.settled();
+    const text = `why we do it\n\n- Do\n\t- [x] One\n\t- [ ] Two\n\t\tmore\n- See [[${MAP}#^${A}|A]]\n`;
+    assert.equal(p.disk.text(PLAN), text);
+    const saved = findTopic(readMap(p.disk.data.get(MAP)!).sheets[0].rootTopic, 'p')!;
+    assert.deepEqual([saved.title, saved.notes, saved.children, docOf(saved)?.file, docOf(saved)?.view], ['Plan', undefined, undefined, PLAN, 'branch']);
+    assert.deepEqual([p.host.canUndo, p.notices.length], [false, 1]);
+    assert.match(last(p), /Plan\.md now\. Undo starts again here; Bring back/);
+    assert.deepEqual([p.flow.fileOf('x1'), p.flow.fileOf('p'), p.flow.fileOf(A), p.flow.takesNodes('p'), p.flow.takesSibling('p')], [PLAN, PLAN, null, true, true]);
+    // Typed on the map, and undone.
+    p.host.change(() => { p.t('x2').title = 'Two and a half'; return 'x2'; });
+    await p.stores.settled();
+    assert.match(p.disk.text(PLAN), /- \[ \] Two and a half\n/);
+    p.host.undo();
+    await p.stores.settled();
+    assert.equal(p.disk.text(PLAN), text);
+    // Typed in the file, elsewhere: the Node keeps its id, status and time.
+    p.disk.put(PLAN, text.replace('- Do\n', '- Do\n\t- [ ] New\n'));
+    p.store.check();
+    await p.stores.settled();
+    assert.deepEqual((p.t('x').children!.attached as RawTopic[]).map((t) => t.title), ['New', 'One', 'Two']);
+    p.disk.put(PLAN, text);
+    p.store.check();
+    await p.stores.settled();
+    await p.flow.bringBack('p');
+    await p.stores.settled();
+    assert.deepEqual(shape(p.t('p')), before);
+    assert.deepEqual([p.disk.trashed, docOf(p.t('p')), p.asked.length], [[PLAN], null, 0]);
+    assert.match(last(p), /brought back; Plan\.md is in the trash/);
+  }
+
+  // A board: its lanes are headings. A note Markdown has no place for is said at once, stays in the map, and is not said again.
+  {
+    const p = await world(plan({ formaKanban: { open: true, grouping: 'all' }, notes: undefined }));
+    p.host.change(() => { p.t('y').notes = { plain: { content: 'about the lane' } }; return 'y'; });
+    const before = shape(p.t('p'));
+    await p.flow.toFile('p');
+    await p.stores.settled();
+    assert.match(p.disk.text(PLAN), /^## Do\n- \[x\] One\n- \[ \] Two\n[\s\S]*\n\n## See/);
+    assert.ok(!p.disk.text(PLAN).includes('about the lane'));
+    const said = (w: World): string[] => w.notices.filter((n) => n.includes('Markdown has no place'));
+    assert.deepEqual(said(p).length, 1);
+    assert.match(said(p)[0], /the note of "See .*" in Plan\.md, so it stays in Life\.forma/);
+    p.host.change(() => { p.t('x1').title = 'One more'; return 'x1'; });
+    await p.stores.settled();
+    const q = await world(undefined, p.disk);
+    assert.equal(noteText(q.t('y')).split('\n')[1], 'about the lane');
+    q.host.change(() => { q.t('x1').title = 'One'; return 'x1'; });
+    await q.stores.settled();
+    assert.deepEqual([said(p).length, said(q).length], [1, 0]);
+    // The next one is: typed when the board is a file already.
+    q.host.change(() => { q.t('x').notes = { plain: { content: 'mine' } }; return 'x'; });
+    await q.stores.settled();
+    assert.match(said(q)[0], /the note of "Do" in Plan\.md/);
+    q.host.change(() => { delete q.t('x').notes; return 'x'; });
+    await q.flow.bringBack('p');
+    await q.stores.settled();
+    assert.deepEqual(shape(q.t('p')), before);
+  }
+
+  // A Node inside a file gets a file of its own, and comes back into the file it was in.
+  {
+    const p = await world(plan());
+    await p.flow.toFile('p');
+    await p.stores.settled();
+    const text = p.disk.text(PLAN);
+    await p.flow.toFile('x');
+    await p.stores.settled();
+    assert.equal(p.disk.text('Plans/Do.md'), '- [x] One\n- [ ] Two\n\tmore\n');
+    assert.ok(!p.disk.text(PLAN).includes('One') && p.disk.text(PLAN).includes('Do'));
+    const q = await world(undefined, p.disk);
+    assert.deepEqual([q.flow.fileOf('x1'), q.flow.fileOf('y')], ['Plans/Do.md', PLAN]);
+    await q.flow.bringBack('x');
+    await q.stores.settled();
+    assert.equal(q.disk.text(PLAN), text.replace('- Do', '- [/] Do'));
+    assert.deepEqual(q.disk.trashed, ['Plans/Do.md']);
+  }
+
+  // Changed while the file was being made: nothing of the map goes, and the file is taken away again.
+  {
+    const p = await world(plan());
+    const write = p.disk.writeBytes.bind(p.disk);
+    p.disk.writeBytes = async (path, b) => { await write(path, b); if (path === PLAN) p.host.change(() => { p.t('y').title = 'typed'; return 'y'; }); };
+    await p.flow.toFile('p');
+    await p.stores.settled();
+    assert.equal(docOf(p.t('p')), null);
+    assert.ok(!p.disk.data.has(PLAN));
+    assert.match(last(p), /changed meanwhile/);
+  }
+
+  // Not for the central Node, a door, or a Node that shows a file already.
+  {
+    const p = await world(plan({ formaDoor: { file: 'Plans/Other.forma', id: 'o', seen: 'Plan' } }));
+    await p.flow.toFile('p');
+    await p.flow.toFile('root');
+    assert.deepEqual([p.disk.writes, p.notices], [[], []]);
+  }
+
+  // The file is not there: the Node shows its name and takes no Nodes; another file chosen, it goes on with that one. A
+  // name of its own stays, the file's name follows.
+  for (const own of [false, true]) {
+    const p = await world(plan());
+    await p.flow.toFile('p');
+    if (own) p.host.change(() => { p.t('p').title = 'My plan'; return 'p'; });
+    await p.stores.settled();
+    p.disk.data.delete(PLAN);
+    const q = await world(undefined, p.disk);
+    assert.deepEqual([q.t('p').title, q.t('p').children, q.flow.takesNodes('p'), q.flow.takesSibling('p'), q.flow.box('p').gone], [own ? 'My plan' : 'Plan', undefined, false, true, true]);
+    q.disk.put('Notes/Other.md', '- z\n');
+    q.pickIt = 'Notes/Other.md';
+    q.flow.choose('p');
+    await q.stores.settled();
+    assert.deepEqual([q.t('p').title, (q.t('p').children!.attached as RawTopic[]).map((t) => t.title), docOf(q.t('p'))?.view], [own ? 'My plan' : 'Other', ['z'], 'branch']);
   }
   console.log('notefiles.test.ts: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

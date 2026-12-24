@@ -66,6 +66,9 @@ function newRev(base: string | null): number {
   return revs;
 }
 
+/** The number of a text that was just written to its .md (dockey.ts DocOpen): the changes made after it start from it. */
+export const revOf = (text: string): number => newRev(text);
+
 /**
  * [t] (a note box, a Node or a board of [sheet]) shows the file [file], which was just written with [text], from now on
  * (EM3, Turn into Markdown file): its own words go and the file's are unfolded into it.
