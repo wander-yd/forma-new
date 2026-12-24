@@ -8,22 +8,23 @@ import { type RawTopic, attached, detachedOf } from '../xmind';
 import { isBranchView } from '../viewkey';
 import { type Display, displayOf, setDisplay } from './display';
 import { canBeBoard } from './model';
-import { setViewDisplay, viewBoxes, viewDisplay, viewProblem, viewSource } from './branchview';
+import { setViewDisplay, viewBoxes, viewDisplay, viewFrames } from './branchview';
 
 /** The boards that are open, by the id of their frame, each with the id of its source. */
 export type Frames = ReadonlyMap<string, string>;
 
 /**
  * The boards of the map under [root]. In place: each Node that the file shows as a board, except those in [hidden]
- * (navigation closed them for now) and what is, or sits under, Reference material. Beside a branch: each view box whose
- * branch is there and can be a board (one that cannot says why, branchview.ts viewProblem).
+ * (navigation closed them for now) and what is, or sits under, Reference material. Beside a branch: each Kanban view box
+ * whose branch is there and can be a board (one that cannot says why, branchview.ts viewProblem).
  */
 export function openFrames(root: RawTopic, hidden: ReadonlySet<string>): Map<string, string> {
   const out = new Map<string, string>();
-  const boxes = new Set(viewBoxes(root));
+  const boxes = new Set(viewBoxes(root)), views = new Map(viewFrames(root, 'kanban'));
   const walk = (t: RawTopic): void => {
     if (boxes.has(t)) {
-      if (viewProblem(root, t) === null) out.set(t.id, viewSource(t)!);
+      const source = views.get(t.id);
+      if (source !== undefined) out.set(t.id, source);
     } else if (displayOf(t).open && !hidden.has(t.id) && canBeBoard(root, t)) out.set(t.id, t.id);
     for (const c of [...attached(t), ...detachedOf(t)]) walk(c);
   };

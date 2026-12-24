@@ -13,6 +13,7 @@ import { PathMenu } from '../mapview/pathmenu';
 import { PathSheet } from '../mapview/pathsheet';
 import { Minimap } from '../mapview/minimap';
 import { DisplayPanel } from '../mapview/displaypanel';
+import { BoundaryMenu } from '../mapview/boundarymenu';
 import { HiddenHint } from '../mapview/hiddenhint';
 import { Scrollbars } from '../mapview/scrollbars';
 import { PageList } from '../mapview/pagelist';
@@ -31,7 +32,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -46,6 +47,9 @@ export class ScreenBars {
 
   /** The hint at the bottom left while Hide Done or a filter hides something (mapview/hiddenhint.ts). */
   private hiddenHint: HiddenHint | null = null;
+
+  /** A phone's menu over the selected boundary (mapview/boundarymenu.ts). */
+  private boundaryMenu: BoundaryMenu | null = null;
 
   /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
   minimap: Minimap | null = null;
@@ -92,6 +96,7 @@ export class ScreenBars {
       get canLinkBack() { return s.links.canGoBack; },
       get pageOpen() { return s.notePages.page.isOpen; },
       get titleTyped() { return s.editing.titleTyped; },
+      get boundaryTyped() { return s.boundaries.naming !== null; },
       isBox: (id) => s.objects.staysOut(id),
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },
@@ -245,6 +250,10 @@ export class ScreenBars {
     this.toolbar = new Toolbar(host, register, () => {
       if (this.s.editing.input) this.s.revealSoon('keyboard');
     }, () => this.pageList?.toggleSheet(true));
+    if (this.s.shell.platform.isPhone) {
+      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()));
+      register(() => this.boundaryMenu?.destroy());
+    }
   }
 
   /** Shows, hides, places and enables the bars for the current state. */
@@ -256,6 +265,7 @@ export class ScreenBars {
     this.minimap?.update();
     if (this.pageList?.place()) this.s.resized(); // it came or went, or its width changed: the map is shown in the rest
     this.toolbar?.update();
+    this.boundaryMenu?.update();
     this.s.outline.changed(); // the selected Node may have moved
   }
 

@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定；B1 做好了（框和 Summary 跟着对的 Node，还看不到），其余没有写。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-23）：用法已定；B1（框和 Summary 跟着对的 Node）和 B2（画出树里的框，能建、写名字、拖、改范围）做好了；下一步 B3（Summary）。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -169,6 +169,17 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - `formaIds` 以外的情况：没有碰过的 Node 一直在框里；放进框中间的在框里；整段搬到别的 Node 下，框跟着走；一个不剩，框就去掉，Summary 写的字变成原处的一个普通 Node。
 - 从没编辑过的文件不会被改写；第一次编辑时才写上 `formaIds`。
 
+## 14. B2 做成什么样
+
+- **建**：右键 → Boundary（在 Add view 下面），手机在 ⋮ 里；命令 “Boundary around selected”，没有默认快捷键。建好就能打字，Enter 或点别处保存，Esc 保留原来的名字。建和写名字是两个撤销步骤。
+- **选中**：点名字或边。点框里的空白不算点到框，所以里面的 Node 跟以前一样好按。框和 Node 不会同时选中。选中后：空格、F2 或双击名字改名，Delete 只去掉框，方向键进到第一个 Node，Esc 取消。右键有 Rename 和 Remove boundary。
+- **改范围**：选中的框在外侧上下各有一个圆点，拖它时虚线显示会框到哪里，过了下一个 Node 的一半才算进去，至少留一个。
+- **拖**：Node 放手时指针在框里就进框，在框外就出框，拖的时候会亮出要进的那个框。抓着名字或边拖，整段一起走。
+- **手机**：选中后上面有 Rename / Remove boundary。手指在框上滑动是移动地图；只有抓着选中的框的名字才是拖整段。名字和圆点至少 44 px 好按。
+- **看板、Hide Done、只看一支、折起**：按第 6 节。框的颜色跟着第一个看得到的 Node 的分支。
+- 代码：位置和大小 `src/treeframes.ts`（只计算），画 `space/framedraw.ts`，手势后面的动作 `space/boundaries.ts`，布局在 `layoutTree` 里给框留位置。给 Node 加框不会让主分支换边。
+- 速度：约 2,000 个 Node 的地图，改一次约 9 ms；加了 100 个框约 12 ms（目标 20 ms 以内）。没有框时多出来的计算约 0.1 ms。
+
 ## Deviations（小的不清楚，我选了保守的）
 
 - B1：在框里的 Node 上按 Enter 或 Ctrl+D，新的在框里；在框后面那个 Node 上按 Shift+Enter、在父 Node 上按 Tab，新的在框外。
@@ -176,8 +187,16 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B1：几个相邻的 Node 合成一个 note，只框住其中被收进去的那几个的框，改成框住这个 note，名字不会丢；note 在别处或是浮着的，框就变成它自己的。
 - B1：note 里删掉了框住的几行，变回思维导图时框先记着，和这些行一起找回来；Summary 不会再概括回去，它写的字留着当一个 Node。`.md` 文件里的行可能只是暂时不在（在别的编辑器剪掉、还没贴回来），所以那里的 Summary 也一起等，它的字不会写进 `.md`（在 Forma 里删掉这些 Node 就跟平常一样：字变成一个 Node，也就是文件里的一行）。只剪掉框里的一部分再贴回来：框在中间的会回来，在最边上的算在框外。
 - B1：Summary 概括的 Node 全没了，它写的字变成的 Node 标成 Reference，不算任务，所以已经 Done 的不会变回 Backlog。
-- B1：拖到框的边上算在外面，等 B2 看得到指针和框时再细分。
+- B1：拖到框的边上算在外面。从 B2 起在地图上拖，看的是指针：放手时在框的线里面就在框里，在外面就不在；其他改动（看板里换位置、合并）还是照旧。
 - B1：只框一个 Node 的框跟着这个 Node 走；它变成自由的 Node 时，框变成它自己的（`range: "master"`）。Node 自己身上的框，在它单独变成 note 时也留着；几个 Node 合成一个 note 时，框记在 note 里，变回来时回到原来的 Node。
+- B2：几个 Node 的框整段拖到空白处不动，会回到原处（一个 Node 的框可以，跟拖那个 Node 一样）。几个分开的浮动 Node 要等 B4 的自由框才能一起框住。
+- B2：有藏起来的 Node（Hide Done、筛选）夹在中间时，拖进框的 Node 会排到框里看得见的 Node 旁边，藏着的留在外面。另一个框或 summary 如果同时包着这两边，拖进来的也算在它里面（一段不能中间有洞）。
+- B2：浮动的 Node 和中心 Node 不给框（选中它们时菜单里没有 Boundary）；从 XMind 来的、框住浮动 Node 的框照样画，能改名和去掉。
+- B2：只看一支（Show this branch only）时，不画框住那个 Node 本身的框，也不能在那里给它加。
+- B2：名字最宽 320 px，再长就用 “…” 截短；打字时是完整的。
+- B2：缩得很小、Node 变成灰条时，框和名字照样画，方便认位置。小地图里不画框。
+- B2：搜索和大纲还找不到框的名字，和 Summary 一起在 B3 做。
+- B2：看板的卡片菜单没有 Boundary：框是思维导图里的东西（第 8 节的决定）。
 - B1：数字指不到任何 Node 的框原样留着，以后新加的 Node 不会被它框住。
 - B1：两台设备都往同一个框里加 Node，两边的都在；一边删了框就是删了，除非另一边改了它的名字。一边把框里的 Node 全拿走、另一边改了框的名字：框去掉，但留一份冲突副本，并在提示里说。
 - B1：把思维导图文件「Bring back into this map」时，中心 Node 上的框和 Summary 也一起回来（以前会丢）。「Move to its own file」遇到框还是不给做，留给 B6。

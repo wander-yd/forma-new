@@ -38,6 +38,8 @@ import { EMPTY_TEMPLATE } from '../src/planner/model';
 import { SharedDays } from '../src/planner/shareddays';
 import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
+import type { Boundaries } from '../src/space/boundaries';
+import { boundariesOf } from '../src/spans';
 import { lineBounds, meets } from '../src/space/cull';
 import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
@@ -592,6 +594,28 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
+  boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
+  /** The first boundary's name put in the file as another app may have written it. */
+  boundaryTitle: (title: string): void => { boundariesOf(root())[0].entry.title = title; sc.render(); },
+  /** The boundaries on the page: where each piece is, the name as drawn, its handles, whether it is the selected one. */
+  drawnBoundaries: (): { pieces: { left: number; top: number; right: number; bottom: number }[]; name: string; selected: boolean; handles: { end: string; x: number; y: number }[] }[] =>
+    [...document.querySelectorAll<SVGGElement>('g[data-frame]')].map((g) => ({
+      pieces: [...g.querySelectorAll('rect')].map((r) => { const b = r.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }),
+      name: g.querySelector('text')?.textContent ?? '',
+      selected: (sc.boundaries as Boundaries).selected?.key === g.dataset.frame,
+      handles: [...g.querySelectorAll<SVGCircleElement>('circle')].map((c) => { const b = c.getBoundingClientRect(); return { end: c.dataset.end!, x: b.left + b.width / 2, y: b.top + b.height / 2 }; }),
+    })),
+  /** The text box a boundary's name is typed in: its text and place; null while none is typed. */
+  boundaryInput: (): { value: string; left: number; top: number; right: number; bottom: number } | null => {
+    const i = document.querySelector<HTMLInputElement>('.forma-boundary-name'), b = i?.getBoundingClientRect();
+    return i && b ? { value: i.value, left: b.left, top: b.top, right: b.right, bottom: b.bottom } : null;
+  },
+  /** The phone's menu over the selected boundary: what it offers; null while it is away. */
+  boundaryMenu: (): string[] | null => {
+    const d = [...document.querySelectorAll<HTMLElement>('[aria-label="Boundary"]')].find((x) => x.style.display !== 'none');
+    return d ? [...d.querySelectorAll('button')].map((b) => b.textContent ?? '') : null;
+  },
   /** Gives the tag [name] to the topics titled [titles], as one undo step (seeding tags a test needs). */
   tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },
   /** The tags of the topic titled [title] as saved (XMind's labels field). */
@@ -1562,6 +1586,7 @@ const map = {
     else if (id === 'turn-into-page') v.turnIntoPage();
     else if (id === 'turn-back-into-map') v.turnBack();
     else if (id === 'toggle-hide-done') v.toggleHideDone();
+    else if (id === 'boundary') v.addBoundary();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

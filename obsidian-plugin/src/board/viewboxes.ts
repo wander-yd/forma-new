@@ -1,6 +1,6 @@
-// The view boxes on the map (docs/design/add-view.md, V3): a branch shown a second time, beside it, as a Kanban board.
-// The board in one is drawn and handled by the in-place boards (mapview/localboards.ts, which draws any board for a frame); here is
-// what a view box has of its own: which boxes there are, what one says when it has no board to show, its menu, and adding
+// The view boxes on the map (docs/design/add-view.md): a branch shown a second time, beside it, as a Kanban board or a Gantt.
+// What is in one is drawn and handled by the in-place boards (mapview/localboards.ts) or the Gantts (mapview/gantts.ts), which
+// draw for any frame; here is what a view box has of its own: which boxes there are, what one says when it has no board to show, its menu, and adding
 // one beside a branch. What the file holds is branchview.ts.
 import type { Box } from '../layout';
 import type { RawTopic } from '../xmind';
@@ -8,7 +8,9 @@ import type { MenuEntry, ViewHost } from '../viewhost';
 import { REMOVE_VIEW, openInMapItem } from '../menuitems';
 import { fk, fkButton } from '../cards/dom';
 import { isPage } from '../page';
-import { type ViewLook, addView, besideBranch, canAddView, placeView, problemWords, viewBoxes, viewProblem, viewSource } from './branchview';
+import { type ViewLook, addView, besideBranch, canAddView, placeView, problemWords, viewBoxes, viewLook, viewProblem, viewSource } from './branchview';
+import { BOARD_WIDTH } from './display';
+import { metricsOf } from '../gantt/draw';
 
 export interface ViewBoxEffects {
   container: HTMLElement;
@@ -29,6 +31,8 @@ const LOST = { desktop: { w: 300, h: 104 }, phone: { w: 300, h: 120 } };
 export class ViewBoxes {
   /** The view boxes of the map as the last layout found it, each with what it says instead of a board (null: it has one). */
   private boxes = new Map<string, string | null>();
+  /** Those whose Gantt is drawn (mapview/gantts.ts). */
+  private gantts = new Set<string>();
   /** The page elements of those with something to say, kept while the words are the same. */
   private readonly lost = new Map<string, { words: string; el: HTMLElement }>();
 
@@ -40,15 +44,20 @@ export class ViewBoxes {
       const why = viewProblem(root!, t);
       return [t.id, why === null ? null : problemWords(root!, t, why)];
     }));
+    this.gantts = new Set((root ? viewBoxes(root) : []).filter((t) => viewLook(t) === 'gantt' && this.boxes.get(t.id) === null).map((t) => t.id));
     for (const id of this.lost.keys()) if (this.boxes.get(id) == null) this.lost.delete(id);
   }
 
   reset(): void {
     this.boxes.clear();
+    this.gantts.clear();
     this.lost.clear();
   }
 
   has(id: string): boolean { return this.boxes.has(id); }
+
+  /** Is view box [id] a Gantt that is drawn? Its rows have their own menu. */
+  isGantt(id: string): boolean { return this.gantts.has(id); }
 
   /** Has view box [id] no board to show? It then says why. */
   isLost(id: string): boolean { return this.boxes.get(id) != null; }
@@ -93,12 +102,12 @@ export class ViewBoxes {
 
   /**
    * Add view: a box beside the branch of Node [of], where it touches nothing, as one undo step. It is laid out once to
-   * learn how big its board is. Then it is brought on screen: on a phone with its width filling the screen, as Show Sprint
+   * learn how big what is in it is. Then it is brought on screen: on a phone with its width filling the screen, as Show Sprint
    * does.
    */
   add(of: string, look: ViewLook): void {
     const doc = this.host.doc;
-    if (!doc || !canAddView(doc.sheets[0].rootTopic, of)) return;
+    if (!doc || !canAddView(doc.sheets[0].rootTopic, of, look)) return;
     this.host.finishEditing?.(true);
     this.fx.showAll();
     const sheet = doc.sheets[0];
@@ -108,7 +117,8 @@ export class ViewBoxes {
       if (!t) return null;
       const boxes = this.fx.everywhere(sheet.rootTopic);
       const own = boxes.find((b) => b.id === t.id);
-      placeView(t, besideBranch(boxes.filter((b) => b.id !== t.id), of, own ?? { w: 0, h: 0 }, isPage(sheet.rootTopic)));
+      const least = look === 'gantt' ? metricsOf(true).width : BOARD_WIDTH; // what a desktop draws, at least
+      placeView(t, besideBranch(boxes.filter((b) => b.id !== t.id), of, own ?? { w: 0, h: 0 }, isPage(sheet.rootTopic), least));
       return made = t.id;
     });
     if (made === null) return;

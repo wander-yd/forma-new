@@ -239,7 +239,7 @@ export class Toolbar {
     const onlyRoot = h.view.selectedIds.every((id) => id === root?.id);
     for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
-    const titleTyping = typing && !h.pageOpen;
+    const titleTyping = typing && !h.pageOpen && !h.boundaryTyped;
     // The round buttons (+ ↳ ✓) are for a finger: a mouse desktop has Enter, Tab and Esc (UI review, owner choice 2).
     const roundBar = titleTyping && finger;
     this.typingBar.style.display = roundBar ? 'flex' : 'none';

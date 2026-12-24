@@ -12,13 +12,16 @@ import { bringIn } from '../doormove';
 import { DOOR_KEY } from '../doorkey';
 import { SPRINTS_KEY } from '../sprint/model';
 import { floatKind } from '../floating';
+import { frameScale, openGantts, setFrameScale } from '../gantt/open';
+import { openFrames } from './frame';
+import { belowPage } from '../placement';
 import { isViewBox } from '../viewbox';
 import { NO_FILTER, candidates, sprintColumns, sprintTally } from '../sprint/cards';
 import { canDropIntoBoard, canDropOnCard, dropNodesIntoBoard, dropNodesOnCard } from './objectcards';
 import { objectBoard } from './projection';
 import { badgeMap, progressOf, rolledStatus, statusOf } from './model';
 import {
-  addView, besideBranch, canAddView, placeView, problemWords, setViewDisplay, settleViews, sourceName, viewBoxes, viewDisplay, viewProblem, viewSource,
+  addView, besideBranch, canAddView, placeView, problemWords, setViewDisplay, settleViews, sourceName, viewBoxes, viewDisplay, viewFrames, viewProblem, viewScale, viewSource,
 } from './branchview';
 
 const task = (id: string, status: string, kids: RawTopic[] = []): RawTopic =>
@@ -191,5 +194,54 @@ const at = { x: 10.04, y: 20 };
   assert.equal(bringIn(here, 'door', sheet), true);
   const came = findTopic(here.rootTopic, 'box')!;
   assert.deepEqual([viewSource(came), viewProblem(here.rootTopic, came)], ['door', null], 'brought back: the Node that was the door');
+}
+{ // A Gantt beside its branch (V4): its own scale, its own frame, and the branch untouched.
+  const sheet = make(), root = sheet.rootTopic;
+  assert.deepEqual(['root', 'thesis', 'draft', 'note', 'ref'].map((id) => canAddView(root, id, 'gantt')), [true, true, false, false, false], 'where there is something to list');
+  assert.equal(addView(sheet, 'draft', 'gantt', at), null);
+  const t = addView(sheet, 'thesis', 'gantt', at, 'box')!;
+  assert.deepEqual(t, { id: 'box', title: 'Thesis · Gantt view', position: { x: 10, y: 20 }, formaView: { of: 'thesis', as: 'gantt' } });
+  assert.deepEqual([viewFrames(root, 'gantt'), viewFrames(root, 'kanban'), viewProblem(root, t)], [[['box', 'thesis']], [], null]);
+  assert.deepEqual([...openGantts(root, new Set())], [['box', 'thesis']]);
+  assert.equal(openFrames(root, new Set()).size, 0, 'and it is no board');
+
+  assert.equal(frameScale(t), 'months');
+  assert.equal(setFrameScale(t, 'months'), false, 'the same again changes nothing');
+  assert.equal(setFrameScale(t, 'weeks'), true);
+  assert.deepEqual([t.formaView, viewScale(t), findTopic(root, 'thesis')!.formaGantt], [{ of: 'thesis', as: 'gantt', display: { scale: 'weeks' } }, 'weeks', undefined]);
+  setFrameScale(t, 'months');
+  assert.deepEqual(t.formaView, { of: 'thesis', as: 'gantt' }, 'the default is not written');
+  Object.assign(t.formaView as object, { display: { later: 1 } });
+  setFrameScale(t, 'quarters');
+  assert.deepEqual((t.formaView as Record<string, unknown>).display, { later: 1, scale: 'quarters' }, 'what a newer Forma keeps stays');
+
+  findTopic(root, 'thesis')!.title = 'PhD';
+  settleViews(root);
+  assert.equal(t.title, 'PhD · Gantt view');
+  // A Gantt in place and one beside it are two frames of one Node, and the board beside it a third look.
+  findTopic(root, 'thesis')!.formaGantt = { open: true };
+  addView(sheet, 'thesis', 'kanban', at, 'board');
+  assert.deepEqual([...openGantts(root, new Set())], [['box', 'thesis'], ['thesis', 'thesis']]);
+  assert.deepEqual([...openGantts(root, new Set(['thesis']))], [['box', 'thesis']], 'navigation closes the one in place only');
+  assert.deepEqual([...openFrames(root, new Set())], [['board', 'thesis']]);
+  deleteTopics(root, ['thesis']);
+  settleViews(root);
+  assert.deepEqual([openGantts(root, new Set()).size, problemWords(root, t, viewProblem(root, t)!)], [0, 'PhD was deleted']);
+}
+
+{ // No number of the map changes with a Gantt beside it, and the central Node's one is moved with a page.
+  const sheet = make(), root = sheet.rootTopic;
+  const before = entriesIn(root);
+  const t = addView(sheet, 'root', 'gantt', at, 'box')!;
+  assert.deepEqual(entriesIn(root), before);
+  const centre = turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'))!;
+  assert.deepEqual([viewSource(t), viewProblem(root, t), canAddView(root, root.id, 'gantt')], [centre, null, false], 'a page\'s title has no Gantt');
+}
+{ // A tall Gantt beside a branch of a page that is not open: a new Node goes under all of it.
+  const sheet = make(), root = sheet.rootTopic;
+  findTopic(root, 'home')!.children!.attached = Array.from({ length: 40 }, (_, i) => task(`t${i}`, 'backlog'));
+  turnIntoPage(root, [{ x: 0, y: 0 }], new Date('2026-12-24T09:00:00Z'));
+  addView(sheet, 'home', 'gantt', { x: 0, y: 3000 }, 'box');
+  assert.ok(belowPage(root).y > 3000 + 41 * 44, `under its rows (${belowPage(root).y})`);
 }
 console.log('Add view tests passed');

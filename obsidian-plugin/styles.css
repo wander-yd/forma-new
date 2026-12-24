@@ -1272,6 +1272,9 @@ body {
 .fg-rowback { fill: transparent; }
 .fg-row:hover .fg-rowback { fill: var(--forma-background-modifier-hover); }
 .fg-row[data-selected=true] .fg-rowback { fill: color-mix(in srgb, var(--forma-interactive-accent) 16%, transparent); }
+.fg-row[data-selected=other] .fg-rowback { stroke: color-mix(in srgb, var(--forma-interactive-accent) 35%, transparent); stroke-width: 2; }
+.fg-home { cursor: pointer; }
+.fg-home:hover text.fg-name { text-decoration: underline; }
 .fg-fold { cursor: pointer; }
 .fg-fold text { fill: var(--forma-text-muted); }
 .fg-row.fg-done text.fg-rowname, .fg-gantt text.fg-beside, .fg-off text { fill: var(--forma-text-muted); }
