@@ -21,6 +21,7 @@ import { floatKind, floatingInOrder, positionOf } from './floating';
 import { newId } from './edit';
 import { isCentre } from './centre';
 import { guessArea, placeColumn } from './placement';
+import { homeSide } from './sides';
 import { addBoundaries, boundariesOf, hasSpans, moveSpans, nameBoundary } from './spans';
 import { contentsOf, freeFrames, holdsPoint, isFreeFrame, layFrames, savedArea, sizeOf } from './frame';
 
@@ -177,9 +178,10 @@ function isBranch(t: RawTopic): boolean {
   return t[MOVED_KEY] === 1 || (floatKind(t) === 'node' && !isCentre(t));
 }
 
-/** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. [] for a mind map. */
+/** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. Of a mind map only with a free frame (it would take in what it lands on). */
 export function floatsOf(file: RawSheet): string[] {
-  return isPage(file.rootTopic) ? detachedOf(file.rootTopic).filter((k) => !isBranch(k)).map((k) => k.id) : [];
+  const all = detachedOf(file.rootTopic);
+  return (isPage(file.rootTopic) ? all.filter((k) => !isBranch(k)) : all.some(isFreeFrame) ? all : []).map((k) => k.id);
 }
 
 /**
@@ -236,8 +238,11 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   const floating = detachedOf(fr).filter((k) => !standing.includes(k) && !frames.some((f) => f.frame === k && !f.stays));
   followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now
   if (floating.length > 0) {
-    sheet.rootTopic.children ??= {};
-    sheet.rootTopic.children.detached = [...detachedOf(sheet.rootTopic), ...floating];
+    const root = sheet.rootTopic;
+    // (In a frame a tree keeps its shape: it would turn round and out of it where the centre is elsewhere, or on a page.)
+    if (floating.some(isFreeFrame)) for (const k of floating) { const side = homeSide(fr, k); if (attached(k).length > 0 && homeSide(root, k) !== side) k.growSide = side < 0 ? 'left' : 'right'; }
+    root.children ??= {};
+    root.children.detached = [...detachedOf(root), ...floating];
   }
   const theirs = Array.isArray(file[SPRINTS_KEY]) ? (file[SPRINTS_KEY] as Json[]) : [];
   if (theirs.length > 0) {

@@ -47,7 +47,8 @@ export interface PlaceOptions {
  * maps are given in the note's order, and the second part, standing where the split left it, must not push the
  * first one past itself (it would end up below the second, out of the note's order and far from its spot).
  *
- * A free frame in a group is as large as it is and moves with it. One on the map is in the way of a
+ * A free frame in a group is as large as it is and moves with it; on a page the group is first put inside the page's edge
+ * and under its title, as its trees are drawn (layout.ts keepOnPage). One on the map is in the way of a
  * group with a frame only when it would be in that one ([opts.apart]: or the group in it); of others never: what is in it is.
  */
 export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Box[], gap = PLACE_GAP, opts: PlaceOptions = {}): void {
@@ -61,9 +62,21 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
     const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position && { ...(floats.get(id)!.position as object) } }));
     let limit: number | null = null; // the lowest the group may reach, fixed from where the paste started
     const waiting = new Set(groups.slice(g + 1).flat().filter((id) => floats.has(id) && !mine.has(id)));
+    const move = (dx: number, dy: number): void => {
+      for (const id of movable) {
+        const t = floats.get(id)!;
+        const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
+        t.position = { x: p.x + dx, y: p.y + dy };
+      }
+    };
     for (let tries = 0; tries < 200; tries++) {
       const boxes = layout();
-      const byId = new Map(boxes.map((b) => [b.id, b]));
+      const byId = new Map(boxes.map((b) => [b.id, b])), title = tries === 0 && frames.length > 0 ? boxes.find((b) => b.page) : undefined;
+      if (title) {
+        const at = frames.map((t) => savedArea(t)), dx = Math.max(0, Math.ceil(-minOf(at.map((a) => a.x))));
+        const dy = Math.max(0, Math.ceil(maxOf(at.map((a) => (a.x + dx < title.w ? title.h : 0) - a.y))));
+        if (dx > 0 || dy > 0) { move(dx, dy); continue; }
+      }
       const own = [...boxes.filter((b) => mine.has(topOf(b, byId))), ...frames.map((t) => savedArea(t))];
       if (own.length === 0) break;
       const left = minOf(own.map((b) => b.x)) - gap, right = maxOf(own.map((b) => b.x + b.w)) + gap;
@@ -84,11 +97,7 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
           break;
         }
       }
-      for (const id of movable) {
-        const t = floats.get(id)!;
-        const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
-        t.position = { x: p.x, y: p.y + dy };
-      }
+      move(0, dy);
     }
   });
 }

@@ -693,4 +693,20 @@ void (async () => {
   const names = (inner: string, outer = 'Trip'): unknown => boundariesOf(back(frame(inner, 80, 80, 200, 200), frame(outer, 50, 50, 400, 400), tree('Train', 180, 120), tree('Bus', 180, 200))).map((b) => [b.entry.title, b.ids]);
   assert.deepEqual([names(''), names('Day 1'), names('Trip'), names('Day 1', '')], [[['Trip', ['Train', 'Bus']]], [['Trip / Day 1', ['Train', 'Bus']]], [['Trip', ['Train', 'Bus']]], [['Day 1', ['Train', 'Bus']]]]);
 }
+{
+  // A mind map with a frame: what floats on it is placed clear of what is here, as one group; a tree left of the centre keeps the side it grows on, on a page too.
+  const map = (...more: unknown[]): RawSheet => ({ id: 's2', rootTopic: { id: 'raRoot', title: 'RA', children: { attached: [{ id: 'x1', title: 'x' }], detached: [
+    { id: 'west', title: 'west', position: { x: -400, y: 0 }, children: { attached: [{ id: 'w1', title: 'x' }] } }, { id: 'lone', title: 'lone', position: { x: -400, y: 50 } }, ...more,
+  ] } } } as unknown as RawSheet);
+  const F = { id: 'F', title: 'F', position: { x: -700, y: -50 }, formaFrame: { width: 400, height: 200 } };
+  assert.deepEqual([floatsOf(map()), floatsOf(map(F))], [[], ['west', 'lone', 'F']]);
+  const page = { id: 's', rootTopic: { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'ra', title: 'RA', position: { x: 50, y: 100 }, [DOOR_KEY]: { file: 'RA.forma', id: 'raRoot' } }] } } } as unknown as RawSheet;
+  assert.equal(bringIn(page, 'ra', map(F)), true);
+  assert.deepEqual(['west', 'lone'].map((id) => findTopic(page.rootTopic, id)!.growSide), ['left', undefined]);
+  const home = academic();
+  takeBranches(home, 'ra');
+  findTopic(home.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  bringIn(home, 'ra', map(F));
+  assert.equal(findTopic(home.rootTopic, 'west')!.growSide, undefined, 'the same side here: nothing is saved');
+}
 console.log('ok - bringing back a page with frames');

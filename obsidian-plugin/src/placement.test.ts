@@ -110,6 +110,14 @@ console.log('ok - put under');
   placeClear(m, [['n2']], layoutOf(m), undefined, { apart: ['large'] });
   assert.equal(posY(m, 'n2'), 200);
 }
+// On a page a frame is put inside its edge and under its title with all that is in it: its trees are drawn there (layout.ts keepOnPage).
+{
+  const m = { id: 's', rootTopic: { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [note('n', -600, -100, 'x'), { id: 'f', title: '', position: { x: -700, y: -200 }, formaFrame: { width: 300, height: 200 } }] } } } as unknown as RawSheet;
+  const title = { id: 'r', x: 0, y: 0, w: 400, h: 90, parentId: null, page: { created: '', textH: 40 } } as unknown as Box;
+  placeClear(m, [['n', 'f']], () => [title, ...layoutOf(m)().filter((b) => b.id === 'n')]);
+  const [n, f] = (m.rootTopic.children!.detached as RawTopic[]).map((t) => t.position as { x: number; y: number });
+  assert.ok(f.x === 0 && f.y >= 90 && n.x - f.x === 100 && n.y - f.y === 100, JSON.stringify([n, f]));
+}
 // A page that is not open: a new Node under a frame at its left edge is all on the page.
 {
   const root = { id: 'r', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'f', title: '', position: { x: 0, y: 100 }, formaFrame: { width: 300, height: 200 } }] } } as unknown as RawTopic;
