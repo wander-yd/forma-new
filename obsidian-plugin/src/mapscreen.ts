@@ -335,7 +335,7 @@ export class MapScreen {
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
     openFrames: (id) => { const root = this.host.doc?.sheets[0].rootTopic; if (root) this.freeFrames.open(foldedOver(root, id)); },
     openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),
-    textFile: (id, note) => (note ? this.otherFiles.noteFiles.fileOf(id) : this.otherFiles.noteFiles.drawnFile(id)),
+    textFile: (id, note) => (note ? this.otherFiles.noteFiles.fileOf(id) : this.otherFiles.noteFiles.drawnFile(id)) ?? this.kinds.sprintBoxes.mdOf(id, note) ?? this.kinds.localBoards.mdOf(id, note),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -654,8 +654,10 @@ export class MapScreen {
         if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.
-      const own = f?.path !== undefined && f.path === this.shell.file()?.path;
-      if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.backlinks.refresh();
+      const at = this.shell.file()?.path, own = f?.path !== undefined && f.path === at;
+      // (Another map's .md too: its cards are shown here through a door. Not one that only this map shows.)
+      const shown = f?.path !== undefined && fileKind(f.name) === 'note' && this.linkFiles.index.showing(f.path, at ?? '').length > 0;
+      if (event === 'index' || shown || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.backlinks.refresh();
     }));
     this.register(() => this.backlinks.stop());
     this.register(() => this.otherFiles.close());

@@ -11,7 +11,8 @@ import { DaywheelTabLevels, type DaywheelTabDeps } from '../daywheeltab';
 import { BRANCH_COLOURS } from '../core/colours';
 import { masterMapPath } from '../sprint/master';
 import { plainDialogs } from '../ui/dialogs';
-import { restAWhile, sharedVaultIndex } from '../vault/linkfiles';
+import { openFirst } from '../doorsheets';
+import { later, restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import type { MapStores } from '../store/registry';
 import { fillMenu } from './platform';
 import { ObsidianFiles } from './files';
@@ -67,7 +68,8 @@ function tabDeps(app: App, stores: MapStores, root: HTMLElement): DaywheelTabDep
     master: () => masterMapPath(),
     exists: (path) => !!app.vault.getFileByPath(path),
     stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
-    index: sharedVaultIndex(app.vault, new ObsidianFiles(app.vault), obsidianVault(app), restAWhile),
+    index: openFirst(sharedVaultIndex(app.vault, new ObsidianFiles(app.vault), obsidianVault(app), restAWhile), (path) => stores.sheetNow(path)),
+    later,
     notice: (message) => { new Notice(message); },
     undoNotice,
     menu: (items, at) => { const m = new Menu(); fillMenu(m, items); m.showAtPosition(at, root.ownerDocument); },

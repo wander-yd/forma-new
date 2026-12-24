@@ -9,6 +9,9 @@
 
 import { type RawTopic, attached, detachedOf } from './xmind';
 import type { Hung, Joined } from './joined';
+import { DOC_KEY, OPEN_KEY } from './dockey';
+import { SRC_KEY } from './note/source';
+import { canon } from './store/merge';
 
 type List = 'attached' | 'detached';
 const LISTS: readonly List[] = ['attached', 'detached'];
@@ -59,6 +62,26 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export function sameFields(a: Fields, b: Fields): boolean {
   const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
   return ka.length === kb.length && ka.every((k) => k in b && same(a[k], b[k]));
+}
+
+/**
+ * What a Node has only as a reading of an .md (docs/design/embedded-markdown.md): the line it stands on, and what is known
+ * of the file. The file may be read again between a change and its Undo; then these are others, and the Node is the same.
+ */
+const AS_READ: readonly string[] = [SRC_KEY, OPEN_KEY];
+
+/** The field [k] of [f] without what only says how far a file was read. */
+function settled(f: Fields, k: string): unknown {
+  if (k !== DOC_KEY || typeof f[k] !== 'object' || f[k] === null) return f[k];
+  const { seen: _seen, draft: _draft, ...rest } = f[k] as Fields;
+  return rest;
+}
+
+/** Do [a] and [b] say the same of a Node, whichever reading of its .md they are from? */
+function saysSame(a: Fields, b: Fields): boolean {
+  // (In any order: a card's status is on its line in the file, the rest of it in the .forma.)
+  const said = (f: Fields): string => canon(Object.fromEntries(Object.keys(f).filter((k) => !AS_READ.includes(k)).map((k) => [k, settled(f, k)])));
+  return said(a) === said(b);
 }
 
 function sameShallow(a: Shallow, b: Shallow): boolean {
@@ -262,10 +285,11 @@ function run(root: RawTopic, steps: readonly Step[]): boolean {
     if (!t) return false;
     if (s.do === 'fields') {
       const now = fieldsOf(t);
-      if (s.strict && !sameFields(now, s.from)) return false;
+      if (s.strict && !saysSame(now, s.from)) return false;
       const keys = new Set([...Object.keys(s.from), ...Object.keys(s.to)]);
       for (const k of keys) {
         if (!s.strict && same(s.from[k], s.to[k])) continue;
+        if (s.strict && (AS_READ.includes(k) ? !same(now[k], s.from[k]) : k === DOC_KEY && same(settled(s.from, k), settled(s.to, k)))) continue; // as it is read now
         if (k === 'children') {
           const lists = Object.fromEntries(LISTS.filter((l) => t.children?.[l] !== undefined).map((l) => [l, t.children![l]]));
           const rest = (s.to.children ?? {}) as Fields;

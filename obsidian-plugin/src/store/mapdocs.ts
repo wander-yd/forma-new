@@ -6,7 +6,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { KEEP_KEY, keptOf } from '../note/keep';
+import { KEEP_KEY, keptOf, keptRecords } from '../note/keep';
 import { NOTE_FLAG, setNoteText } from '../note/model';
 import { today } from '../board/model';
 import { type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
@@ -399,6 +399,9 @@ export class MapDocs implements MdUser {
         if (!keptFits(probe, p)) continue;
         foldDoc(sheet, probe);
         if (canon(probe[KEEP_KEY]) !== canon(t[KEEP_KEY])) continue;
+        // A line that is new to the .forma gets its record now: the Node is known by it from here on, whatever its words become.
+        const had = new Set(keptRecords(p).map((r) => r.id));
+        if (keptRecords(t).some((r) => !had.has(r.id))) continue;
         if (p[KEEP_KEY] === undefined) delete t[KEEP_KEY];
         else t[KEEP_KEY] = clone(p[KEEP_KEY]);
       }

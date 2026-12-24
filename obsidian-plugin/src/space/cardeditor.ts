@@ -106,8 +106,10 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   };
   ensureNoteStyles(doc);
   const chips = pickChips(doc);
-  const own = fx.ownFile?.(), file = edit.lands ? null : edit.file ?? null, paste = fx.pastePictures;
-  const links = file !== null ? fx.links?.of?.(file) ?? fx.links : edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
+  const own = fx.ownFile?.(), file = edit.file ?? null, paste = fx.pastePictures;
+  // (In an .md, "#^id" alone is a line of it: a place of the file behind the door keeps that file's name.)
+  const from = file !== null ? fx.links?.of?.(file) ?? fx.links : fx.links;
+  const links = edit.lands && own && from ? linksInto(from, own, file ?? edit.lands) : from;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
     linkButton: !!fx.above, changed: () => {}, openLink: (href, newTab) => fx.openLink(href, !!newTab, edit.self ?? edit.under, edit.self === undefined), ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),

@@ -23,6 +23,7 @@ import { floatingInOrder } from './floating';
 import { fileLabel } from './door';
 import { keptOf } from './note/keep';
 import { isViewFrame } from './viewkey';
+import { docOf, openOf } from './dockey';
 import { isFreeFrame } from './framekey';
 
 /** A file a door leads to, as read: its vault path (where it is now) and its sheet (the first). */
@@ -70,6 +71,10 @@ export interface Joined {
    * keeps the two together on a write through this read.
    */
   leafDoors: ReadonlySet<string>;
+  /** The Nodes whose title is in an .md that their file shows (docs/design/embedded-markdown.md, EM7), with its path: their links and pictures lead from there. */
+  words: ReadonlyMap<string, string>;
+  /** The .md files behind the doors whose Nodes are not here: not there, or not readable. */
+  missing: readonly string[];
 }
 
 /**
@@ -127,6 +132,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const notes = new Set<string>();
   const hung = new Map<string, Hung>();
   const leafDoors = new Set<string>();
+  const words = new Map<string, string>(), missing = new Set<string>(), opened = new Set<string>();
 
   /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
   const nodes = new Map<string, string>();
@@ -137,24 +143,28 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
    * Walks the copied Node [t] of file [path] and gives what stands in its place: [t] itself; or, when its id lives in
    * another file already (met there first), only what is under it, walked the same way, so a Node only this file has is
    * not lost with it (it moves up to the nearest Node shown; under a copy that floats on the space it floats there,
-   * where a leaf with a note reads as a note box: rare, ids in two files only, X3 is the root fix).
+   * where a leaf with a note reads as a note box: rare, ids in two files only, X3 is the root fix). [md]: the .md its title is in.
    */
-  const visit = (t: RawTopic, path: string, follow: boolean): RawTopic[] => {
+  const visit = (t: RawTopic, path: string, follow: boolean, md: string | null = null): RawTopic[] => {
     const first = nodes.get(t.id);
     const again = first !== undefined && first !== path;
     if (again) dupes.push({ id: t.id, first, also: path });
     else {
       if (first === undefined) nodes.set(t.id, path);
+      if (md !== null) words.set(t.id, md);
       // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
       for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     }
+    const doc = docOf(t);
+    if (doc && openOf(t)) opened.add(doc.file); // (a file is shown once in a map: another Node that names it has none of its words)
+    else if (doc && doc.view !== 'note' && path !== master.path) missing.add(doc.file);
     const goes = follow && !isReference(t) && !isViewBox(t) && !hasFileKey(t);
     const hung = goes ? hang(t) : null;
     // Its own children first (they live here), then what the door's file hangs under it.
     const own = { attached: [] as RawTopic[], detached: [] as RawTopic[] };
     for (const list of ['attached', 'detached'] as const) {
       const kids = t.children?.[list] as RawTopic[] | undefined;
-      if (Array.isArray(kids)) own[list] = kids.flatMap((k) => visit(k, path, goes));
+      if (Array.isArray(kids)) own[list] = kids.flatMap((k) => visit(k, path, goes, doc?.file ?? md));
     }
     const behind: RawTopic[] = [];
     if (hung) {
@@ -218,7 +228,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   Object.defineProperty(sheet.rootTopic, 'toJSON', never);
   freeze(sheet);
   joinedSheets.add(sheet);
-  return { sheet, home, files, doors, dupes, notes, hung, leafDoors };
+  return { sheet, home, files, doors, dupes, notes, hung, leafDoors, words, missing: [...missing].filter((f) => !opened.has(f)) };
 }
 
 /**
@@ -237,6 +247,12 @@ export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<J
     // With none, its own status is what its file's tasks show now (as a branch moved to its own file keeps it).
     setStatus(now, m ?? rolledStatus(now), day);
   }
+}
+
+/** The .md that holds the words of what is under Node [id] of [j] (and its own note); null when they are in the .forma it lives in. */
+export function fileUnder(j: Joined, id: string): string | null {
+  const t = findTopic(j.sheet.rootTopic, id);
+  return (openOf(t) ? docOf(t)?.file : null) ?? j.words.get(id) ?? null;
 }
 
 /**
@@ -287,9 +303,10 @@ export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string,
  * that cannot be read is not silently left out, one still being read is told, and a Node that lives in two files is shown once.
  */
 export function joinNotes(j: Joined): string[] {
-  const names = (state: 'lost' | 'unread'): string => [...new Set(j.doors.filter((d) => d.state === state).map((d) => fileLabel(d.file)))].join(', ');
+  const names = (state: 'lost' | 'unread'): string[] => [...new Set(j.doors.filter((d) => d.state === state).map((d) => fileLabel(d.file)))];
   const out: string[] = [];
-  const lost = names('lost'), unread = names('unread');
+  // (An .md is named in full: "Plan.md", as the box that shows it says.)
+  const lost = [...names('lost'), ...j.missing.map((f) => f.slice(f.lastIndexOf('/') + 1))].join(', '), unread = names('unread').join(', ');
   if (lost) out.push(`${lost} cannot be read: the cards in it are not shown.`);
   if (unread) out.push(`Reading ${unread}…`);
   if (j.dupes.length > 0) out.push(`${j.dupes.length === 1 ? 'A Node is' : j.dupes.length + ' Nodes are'} in two files: each is shown once.`);

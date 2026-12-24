@@ -524,8 +524,8 @@ export class Doors {
       }
       const theirs = readMap(bytes).sheets[0];
       if (this.d.path() !== here || this.d.doc() !== doc) return;
-      // A door in it to this map would lead from this map to itself.
-      if (doorsIn(theirs.rootTopic).some((x) => x.door.file === here || x.door.id === doc.sheets[0].rootTopic.id)) { this.d.notice(`Forma: ${fileLabel(path)} has a door to this map; remove it there first`); return; }
+      // A door in it to this map would lead from this map to itself (one on a line of an .md it shows too).
+      if (doorsIn(store.doc.sheets[0].rootTopic).some((x) => x.door.file === here || x.door.id === doc.sheets[0].rootTopic.id)) { this.d.notice(`Forma: ${fileLabel(path)} has a door to this map; remove it there first`); return; }
       if (sharedIds(doc.sheets[0], theirs).length > 0) { this.d.notice(`Forma: some Nodes of ${fileLabel(path)} are in this map already; nothing was brought back`); return; }
       const peek = peekOf(theirs.rootTopic);
       const floats = floatsOf(theirs);

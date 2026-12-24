@@ -36,6 +36,11 @@ export interface DoorWriteDeps {
   undoNotice(message: string, undo: () => void): void;
   /** File [path] was written: its sheet as it is now (the joined read takes it at once). */
   wrote(path: string, sheet: RawSheet): void;
+  /**
+   * Puts [after], the sheet of file [path] just changed from [before], right about the .md files it shows (docsettle.ts):
+   * a card that went into one or out of it has its links written for where it is. Left out where no Node changes its place.
+   */
+  settle?(before: RawSheet, after: RawSheet, path: string): void;
   /** Today, YYYY-MM-DD. */
   day(): string;
   /** The master map's undo starts again from here (End Sprint touched other files: no undo step, owner 2026-12-19). */
@@ -68,6 +73,9 @@ export class DoorWrites {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly d: DoorWriteDeps) {}
+
+  /** What file [path] has now is what the joined read shows; not while an .md of it cannot be read (its cards would go: the vault's change is waited for). */
+  private wrote(path: string, store: MapStore): void { if (!store.saver.partial) this.d.wrote(path, store.doc.sheets[0]); }
 
   /**
    * Runs [edit] on a copy of the joined read [j] and writes what changed to the files the Nodes live in. [what] says what
@@ -155,6 +163,7 @@ export class DoorWrites {
     const ok = store.edit((doc) => {
       const root = doc.sheets[0].rootTopic;
       if (!applySteps(root, steps)) return false;
+      this.d.settle?.(reading(prev)[0], doc.sheets[0], path);
       // As every change of a map does (viewhost.ts apply): a Node that lost its child tasks keeps the status it showed.
       settleTasks(reading(prev)[0].rootTopic, root, this.d.day(), (id) => isNoteAt(root, id));
       return true;
@@ -169,7 +178,7 @@ export class DoorWrites {
       this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
       return 'failed';
     }
-    this.d.wrote(path, store.doc.sheets[0]);
+    this.wrote(path, store);
     return { path, changes };
   }
 
@@ -187,7 +196,15 @@ export class DoorWrites {
       others.push({ path, steps, store });
       if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
       store.settle(null); // what a tab of it is typing goes in first
-      if (!canApply(store.doc.sheets[0].rootTopic, steps)) { this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`); return false; }
+      const fits = (): boolean => canApply(store.doc.sheets[0].rootTopic, steps);
+      // (Changed on disk a moment ago: a tab that has it open may not have taken that yet. Looked at once more.)
+      if (!fits()) { store.check(); await store.idle(); }
+      if (!fits()) {
+        if (store.saver.partial) { this.d.notice(`Forma: ${name} cannot be read whole just now; nothing was changed. Try again in a moment.`); return false; }
+        this.wrote(path, store); // what it has now is what "Try again" is made on
+        this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`);
+        return false;
+      }
     }
     return true;
   }
@@ -231,7 +248,7 @@ export class DoorWrites {
         const back = !o.store.readOnly && o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
         await o.store.idle();
         if (!back || o.store.saver.failures > failed) stuck.push(fileLabel(o.path));
-        this.d.wrote(o.path, o.store.doc.sheets[0]);
+        this.wrote(o.path, o.store);
       }
       return stuck;
     };
@@ -285,13 +302,19 @@ export class DoorWrites {
           if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was undone there.`); continue; }
           store.settle(null); // what a tab of it is typing goes in first, and counts as a change since
           const failed = store.saver.failures;
-          if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)))) {
+          const steps = undoSteps(w.changes);
+          if (!canApply(store.doc.sheets[0].rootTopic, steps)) { store.check(); await store.idle(); } // (as lookAt)
+          if (!canApply(store.doc.sheets[0].rootTopic, steps) && store.saver.partial) {
+            this.d.undoNotice(`Forma: ${name} cannot be read whole just now; nothing was undone there. Try again in a moment.`, () => { void this.undo({ ...l, files: [w] }); });
+            continue;
+          }
+          if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, steps))) {
             this.d.notice(`Forma: ${name} changed since; nothing was undone there.`);
             continue;
           }
           await store.idle();
           if (store.saver.failures > failed) this.d.notice(`Forma: could not save ${name}.`);
-          this.d.wrote(w.path, store.doc.sheets[0]);
+          this.wrote(w.path, store);
         } finally {
           this.d.stores.release(store);
         }
