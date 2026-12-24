@@ -10,7 +10,7 @@ import { docOf } from './dockey';
 import { MapStores } from './store/registry';
 import { ViewHost } from './viewhost';
 import { FormaIndex } from './note/linkindex';
-import { DoorSheets } from './doorsheets';
+import { DoorSheets, openFirst } from './doorsheets';
 import { fileUnder, joinDoors, joinNotes } from './joined';
 import { DoorWrites } from './doorwrite';
 import { pinOn, statusOn, timesOn } from './cardedits';
@@ -70,7 +70,8 @@ async function world(ra: RawTopic[] = [board()]) {
     note: { version: (p) => { const f = disk.data.get(p); return f ? `${f.at}:${f.bytes.length}` : null; }, at: (p) => disk.data.get(p)?.at ?? 0, read: (p) => disk.read(p) },
   });
   let drawn = 0;
-  const sheets = new DoorSheets(index, () => { drawn++; });
+  const laters: { ms: number; go: () => void }[] = [];
+  const sheets = new DoorSheets(openFirst(index, (p) => stores.sheetNow(p)), () => { drawn++; }, (ms) => new Promise((go) => { laters.push({ ms, go }); }));
   const plain = (): { w: number; h: number; lines: string[] } => ({ w: 1, h: 1, lines: [] });
   const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
   const master = await stores.openWhole('Master.forma');
@@ -86,7 +87,7 @@ async function world(ra: RawTopic[] = [board()]) {
   const join = () => joinDoors(file(), sheets.read);
   const all = (t: RawTopic): RawTopic[] => [t, ...attached(t).flatMap(all)];
   const w = {
-    disk, waits, onWait, stores, index, sheets, host, writes, told, undos, join, master,
+    disk, waits, onWait, laters, stores, index, sheets, host, writes, told, undos, join, master,
     get drawn() { return drawn; },
     refresh: () => sheets.refresh(file()),
     /** The Node of the joined read with that title. */
@@ -291,10 +292,44 @@ void (async () => {
     await w.refresh();
     const drawn = w.drawn;
     held.delete('Plan.md');
-    await w.refresh();
+    // (Nothing tells that a file is free again: it is looked at by itself after a while.)
+    const again = async (): Promise<number> => { const x = w.laters.shift()!; x.go(); await new Promise((r) => setTimeout(r, 0)); await w.refresh(); return x.ms; };
+    assert.equal(await again(), 5000);
     assert.equal(w.drawn, drawn + 1);
     assert.equal(statusOf(w.at('Papers')), 'backlog');
     assert.deepEqual(joinNotes(w.join()), ['Other.md cannot be read: the cards in it are not shown.']);
+    held.clear();
+    assert.equal(await again(), 15000);
+    assert.deepEqual(joinNotes(w.join()), []);
+    assert.equal(w.laters.length, 0, 'all read: no more waiting');
+  }
+
+  // A draft in the .forma and an .md that cannot be read: said, the older words are not shown for the file's.
+  {
+    const w = await world([{ ...board(), formaDoc: { file: 'Plan.md', view: 'board', draft: { text: PLAN, base: PLAN, at: 1 } } }]);
+    const read = w.disk.read.bind(w.disk);
+    w.disk.set('Plan.md', `${PLAN}- [ ] Added\n`);
+    w.disk.read = async (p) => { if (p === 'Plan.md') throw new Error('busy'); return read(p); };
+    await w.refresh();
+    assert.deepEqual(joinNotes(w.join()), ['Plan.md cannot be read: the cards in it are not shown.']);
+    w.disk.read = read;
+    await w.refresh();
+    assert.equal(statusOf(w.at('Added')), 'backlog');
+  }
+
+  // The map is open in a tab, and a line it has no record of is reworded in Obsidian: the box has the tab's Node, so the first tick works.
+  {
+    const w = await world();
+    const tab = await w.stores.openWhole('RA.forma'), id = w.at('Papers').id;
+    w.disk.set('Plan.md', PLAN.replace('Papers', 'Three papers'));
+    await w.refresh();
+    assert.equal(w.at('Three papers').id, id);
+    assert.ok(findTopic(tab.doc.sheets[0].rootTopic, id));
+    assert.equal(await w.write((sh) => statusOn(sh.rootTopic, [id], 'wip', DAY)), true, w.told.join('; '));
+    await tab.idle();
+    assert.equal(w.disk.text('Plan.md'), PLAN.replace('[ ] Papers', '[/] Three papers'));
+    w.stores.release(tab);
+    await w.quiet();
   }
 
   // An .md that no Nodes can be made of takes nothing else of its map with it, and leaves its own Node as it was.

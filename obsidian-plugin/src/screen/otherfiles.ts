@@ -1,7 +1,8 @@
 // Doors (docs/design/map-levels.md), the files behind them as boards and Sprint boxes read and write them
 // (docs/design/master-behind-doors.md), and what the page list writes. Another file is always opened through the app's
 // stores (store/registry.ts), here only. Part of the map screen (src/mapscreen.ts).
-import { DoorSheets } from '../doorsheets';
+import { DoorSheets, openFirst } from '../doorsheets';
+import { later } from '../vault/linkfiles';
 import { DoorWrites } from '../doorwrite';
 import { DoorJoin } from '../doorjoin';
 import { pickBranch } from '../mapview/branchpicker';
@@ -121,14 +122,16 @@ export class ScreenOtherFiles {
     },
   });
 
+  private readonly doorSource = openFirst(this.s.linkFiles.index, (path) => this.s.stores.sheetNow(path));
+
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
-  readonly doorSheets = new DoorSheets(this.s.linkFiles.index, () => this.s.render());
+  readonly doorSheets = new DoorSheets(this.doorSource, () => this.s.render(), later);
 
   /**
    * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
    * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
    */
-  private readonly joinSheets = new DoorSheets(this.s.linkFiles.index, () => this.s.render());
+  private readonly joinSheets = new DoorSheets(this.doorSource, () => this.s.render(), later);
 
   readonly doorJoin = new DoorJoin(this.joinSheets, () => this.s.shell.file()?.path ?? null, () => this.s.host.revision);
 

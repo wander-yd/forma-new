@@ -41,6 +41,7 @@ export async function unfoldDocs(sheets: readonly RawSheet[], read: (path: strin
     if (!t) break;
     const { file } = docOf(t)!, there = texts.get(file) ?? null;
     done.add(file);
+    if (!texts.has(file)) continue; // (not read: what the .forma kept of it may be older, so it is said, not shown)
     const sheet = sheets.find((s) => docTopics([s]).includes(t))!, before = JSON.stringify(t);
     try {
       const text = wordsFor(t, there);

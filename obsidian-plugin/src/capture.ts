@@ -13,7 +13,7 @@ import { mayStart } from './tokens';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
 import { type DoorFile, type ReadDoor, joinDoors } from './joined';
-import { type DoorSource, DoorSheets } from './doorsheets';
+import { type DoorSource, DoorSheets, openFirst } from './doorsheets';
 import { parseEmbedLine } from './note/syntax/embed';
 import { baseName } from './attach/embed';
 import { SRC_KEY } from './note/source';
@@ -194,7 +194,7 @@ export function doorBranches(master: DoorFile, read: ReadDoor): BranchItem[] {
  */
 export async function readDoorBranches(stores: MapStores, path: string, src: DoorSource): Promise<BranchItem[]> {
   const sheet = await withStore(stores, path, (s) => JSON.parse(JSON.stringify(s.doc.sheets[0])) as RawSheet);
-  const sheets = new DoorSheets(src, () => undefined);
+  const sheets = new DoorSheets(openFirst(src, (p) => stores.sheetNow(p)), () => undefined);
   try {
     await sheets.refresh({ path, sheet });
     return doorBranches({ path, sheet }, sheets.read);
