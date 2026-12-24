@@ -328,7 +328,7 @@ export class MapDocs implements MdUser {
     const top = { id: '', rootTopic: t } as RawSheet;
     for (const x of docTopics([top]).filter((y) => openOf(y)).reverse()) {
       const { rev } = openOf(x)!;
-      const text = foldDoc(sheet, x);
+      const { text } = foldDoc(sheet, x);
       if (x !== t) { inside.set(x.id, rev); texts.set(x.id, text); }
     }
     return inside;

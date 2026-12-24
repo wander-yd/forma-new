@@ -268,7 +268,7 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
       walk(d);
       if (!all.length) break;
       const [t, from] = all[rnd(all.length)];
-      const what = rnd(5);
+      const what = rnd(6);
       const kids = (p: RawTopic): RawTopic[] => ((p.children ??= {}).attached ??= []);
       if (what < 3) {
         kids(from).splice(kids(from).indexOf(t), 1);
@@ -277,10 +277,12 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
         kids(p).splice(rnd(kids(p).length + 1), 0, t);
         log.push(`${t.title} into ${p.title}`);
       } else if (what === 3) { kids(t).splice(rnd(kids(t).length + 1), 0, { id: `n${round}-${i}`, title: `new ${i}` }); log.push(`new in ${t.title}`); }
+      else if (what === 4) { const x = rnd(2) ? d : t, n = ['about', 'a\n\nb', '- list', ''][rnd(4)]; setNote(x, n); log.push(`note ${n} on ${x.title}`); }
       else { setStatus(t, (['backlog', 'wip', 'done'] as const)[rnd(3)], '2026-12-01'); log.push(`status ${t.title}`); }
     }
     const { sheet: disk, texts } = close(s);
     const back = open(disk, texts);
+    assert.equal(noteOf(at(back, 'd')), noteOf(d), log.join('; '));
     assert.deepEqual(shape(at(back, 'd')), shape(d), `${view} ${round}: ${log.join('; ')}\n${texts['d.md']}`);
   }
 }
@@ -310,6 +312,71 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   assert.equal(attached(titled(at(open(disk, texts), 'd'), 'Lab\nroom 2')).length, 1);
 }
 
+// The lines above the first heading or list are the note of the Node or board itself (EM4), and no card.
+{
+  const s = open(sheet(topic('d', 'board')), { 'd.md': `---\na: 1\n---\nWhat it is about.\n\n| a |\n|---|\n\n${BOARD}` });
+  const d = at(s, 'd');
+  assert.equal(noteOf(d), 'What it is about.\n\n| a |\n|---|');
+  assert.deepEqual(attached(d).map((x) => x.title), ['Writing', 'Lab']);
+  setStatus(titled(d, 'Book'), 'done', '2026-12-01');
+  const c = close(s);
+  assert.equal(at(c.sheet, 'd').notes, undefined, 'it is in the .md only');
+  assert.equal(c.texts['d.md'], `---\na: 1\n---\nWhat it is about.\n\n| a |\n|---|\n\n${BOARD.replace('[ ] Book', '[x] Book')}`);
+  const again = close(open(c.sheet, c.texts));
+  assert.deepEqual([again.sheet, again.texts], [c.sheet, c.texts]);
+
+  const text = (note: string, body = BOARD, more: Partial<RawTopic> = {}): { text: string; back: RawTopic; silent: string[] } => {
+    const x = open(sheet(topic('d', 'branch', 'd.md', more)), { 'd.md': body });
+    setNote(at(x, 'd'), note);
+    const f = close(x);
+    return { text: f.texts['d.md'], back: at(open(f.sheet, f.texts), 'd'), silent: f.docs[0].silent };
+  };
+  assert.equal(text('About it').text, `About it\n\n${BOARD}`);
+  assert.equal(noteOf(text('About it\n\n```\n- no list\n```').back), 'About it\n\n```\n- no list\n```');
+  assert.equal(text('Only words', '').text, 'Only words', 'a Node with nothing under it');
+  assert.equal(noteOf(text('Only words', '').back), 'Only words');
+  // One that would be read as Nodes stays in the .forma, and is said.
+  for (const note of ['see\n- a\n- b', '# Big', '1. x', 'open\n```\ncode']) {
+    const r = text(note);
+    assert.deepEqual([r.text, noteOf(r.back), r.silent], [BOARD, note, ['d']], note);
+    assert.deepEqual(attached(r.back).map((x) => x.title), ['Writing', 'Lab']);
+  }
+  // A first Node with no marker would be a line of that note: it becomes a list item.
+  const p = open(sheet(topic('d', 'branch')), { 'd.md': '# h\n\npara\n' });
+  const h = titled(at(p, 'd'), 'h');
+  at(p, 'd').children!.attached = attached(h);
+  const f = close(p);
+  assert.equal(attached(at(open(f.sheet, f.texts), 'd'))[0].title, 'para');
+  // A note that the .forma still has is written into the file, below what is there.
+  const old = open(sheet(topic('d', 'branch', 'd.md', { notes: { plain: { content: 'old' } } })), { 'd.md': 'new\n\n- a\n' });
+  assert.equal(noteOf(at(old, 'd')), 'new\n\nold');
+  assert.equal(close(old).texts['d.md'], 'new\n\nold\n\n- a\n');
+  // Xmind's rich copy of it comes back while the words are the same.
+  const rich = open(sheet(topic('d', 'branch')), { 'd.md': '- a\n' });
+  at(rich, 'd').notes = { plain: { content: 'x' }, realHTML: { content: '<b>x</b>' } };
+  const rc = close(rich);
+  assert.deepEqual(at(open(rc.sheet, rc.texts), 'd').notes, { plain: { content: 'x' }, realHTML: { content: '<b>x</b>' } });
+}
+
+// New cards in a board's file get a box, new lanes a heading; Reference material gets none. A card with subtasks shows their status.
+{
+  const card = (id: string, more: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...more });
+  const made = (text: string, view: string, edit: (d: RawTopic) => void, more: Partial<RawTopic> = {}): string => {
+    const s = open(sheet(topic('d', view, 'd.md', more)), { 'd.md': text });
+    edit(at(s, 'd'));
+    return close(s).texts['d.md'];
+  };
+  const add = (t: RawTopic, ...c: RawTopic[]): void => { t.children = { ...t.children, attached: [...attached(t), ...c] }; };
+  assert.equal(made('', 'board', (d) => add(d, card('a', { children: { attached: [card('b')] } })), { formaKanban: { open: true, grouping: 'all' } }), '## a\n- [ ] b');
+  assert.equal(made('', 'board', (d) => add(d, card('a'), card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r');
+  assert.equal(made('## L\n', 'board', (d) => { add(attached(d)[0], card('a', { formaTask: { status: 'wip' } })); add(d, card('M')); }), '## L\n- [/] a\n\n## M\n');
+  assert.equal(made('- [ ] a\n', 'board', (d) => add(d, card('r', { formaTask: { kind: 'reference' } }))), '- [ ] a\n- r\n');
+  assert.equal(made('', 'branch', (d) => add(d, card('a'), card('b'))), '- a\n- b');
+  assert.equal(made('- [ ] a\n\t- [ ] b\n\t- [ ] c\n', 'board', (d) => setStatus(titled(d, 'b'), 'done', '2026-12-01')), '- [/] a\n\t- [x] b\n\t- [ ] c\n');
+  // A box that another program ticked on such a card is no status here, and stays as it is until its subtasks change.
+  assert.equal(made('- [x] a\n\t- [ ] b\n- [ ] c\n', 'board', (d) => setStatus(titled(d, 'c'), 'done', '2026-12-01')), '- [x] a\n\t- [ ] b\n- [x] c\n');
+}
+
 // Words between two "---" at the top of a note are words, not the file's properties.
 for (const text of ['one\n', '\uFEFFone\n', '---\na: 1\n---\none\n']) {
   const s = open(sheet(topic('d', 'note')), { 'd.md': text });
@@ -329,7 +396,7 @@ for (const text of ['one\n', '\uFEFFone\n', '---\na: 1\n---\none\n']) {
 }
 
 // Titles that look like Markdown come back as they were typed, whatever their line is, and give no Node a status.
-for (const text of ['- a\n- mid\n\t- c\n- z\n', '1. a\n2. mid\n\t1. c\n3. z\n', '## a\n\n## mid\n- c\n\n## z\n', 'a\n\nmid\n\nz\n']) {
+for (const text of ['- a\n- mid\n\t- c\n- z\n', '1. a\n2. mid\n\t1. c\n3. z\n', '## a\n\n## mid\n- c\n\n## z\n', '# h\n\na\n\nmid\n\nz\n']) {
   for (const title of ['[x] b', '[ ] b', '[/] b', '\\[x] b', '\\\\[x] b', 'b #', 'b \\##', '#', 'C#', '[x] b #', '# b', '## b #', '- b', '1. b', '> b', '---', '```', '| b |', '\\- b', 'b\\']) {
     const s = open(sheet(topic('d', 'branch')), { 'd.md': text });
     const all = (t: RawTopic): unknown => [t.title, taskOf(t).status, attached(t).map(all)];

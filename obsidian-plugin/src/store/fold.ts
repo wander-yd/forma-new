@@ -8,9 +8,9 @@ import type { RawSheet, RawTopic } from '../xmind';
 import { giveSpans, takeSpans } from '../spans';
 import { attached } from '../xmind';
 import { newId } from '../edit';
-import { NOTE_FLAG, noteOf, noteText, setNoteText } from '../note/model';
-import { textToTree } from '../note/parse';
-import { SRC_KEY, type LineSrc, srcOf } from '../note/source';
+import { NOTE_FLAG, noteOf, noteText, setNote, setNoteText } from '../note/model';
+import { leadEnd, textToTree } from '../note/parse';
+import { NUMBERS_KEY, SRC_KEY, type LineSrc, srcOf } from '../note/source';
 import { branchLines, lead, plainTitle } from '../note/write';
 import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept } from '../note/keep';
 import { boxOf, readBoxes } from '../note/checkbox';
@@ -132,7 +132,21 @@ export function placesOf(sheets: readonly RawSheet[]): Map<string, string> {
 
 // ------------------------------------------------------------------ unfold
 
-/** The Nodes a text gives, all of them right under the Node that shows it (its title is the file's name, no line of the text). */
+/** How a text is read as Nodes: [split], every line a card (a board split by line); [lead], the lines before the first heading or list item are the note of the Node that shows it. */
+interface Reading { split: boolean; lead: boolean }
+
+/** The Nodes a text gives, all of them right under the Node that shows it (its title is no line of the text), and that Node's own note. */
+function readNodes(text: string, how: Reading): { lead: string; parts: RawTopic[] } {
+  const end = how.lead ? leadEnd(text) : 0;
+  if (end === 0) return { lead: '', parts: partsOf(text, how.split) };
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // (Its lines stay as blank ones, so that every line keeps its number.)
+  const parts = partsOf(lines.map((l, i) => (i < end ? '' : l)).join('\n'), how.split);
+  const first = parts[0] && srcOf(parts[0]);
+  if (first) delete first.gap;
+  return { lead: lines.slice(0, end).join('\n').replace(/\s+$/, ''), parts };
+}
+
 function partsOf(body: string, split: boolean): RawTopic[] {
   const parts = textToTree(body, true, split);
   const plain = (t: RawTopic): void => {
@@ -155,10 +169,21 @@ function partsOf(body: string, split: boolean): RawTopic[] {
 /** Reads [t]'s file as lanes of single lines (a board split by line). */
 const splits = (t: RawTopic): boolean => docOf(t)!.view === 'board' && displayOf(t).split;
 
-interface Lines { text: string; at: Map<string, number>; /** The Nodes whose note the text cannot hold. */ silent: ReadonlySet<string> }
+interface Lines { text: string; at: Map<string, number>; /** The Nodes whose note the text cannot hold. */ silent: ReadonlySet<string>; how: Reading }
+
+/** [t]'s own note as it stands at the top of its file; '' when it has none. */
+const ownNote = (t: RawTopic): string => noteOf(t).replace(/^(?:[^\S\n]*\n)+/, '').trimEnd();
+
+/** Is the note [own] read back as the note of the Node itself? One with a list or a heading in it, or a code block that does not end, is not: it stays in the .forma. */
+function leads(own: string): boolean {
+  return ['', '\n```', '\n~~~'].every((end) => {
+    const { lead, parts } = readNodes(`${own}\n\n- x${end}`, { split: false, lead: true });
+    return lead === own && parts.length === 1;
+  });
+}
 
 /**
- * The Nodes under [t] as text, which reads back as the same tree: Nodes that were dragged about keep the markers they had,
+ * The note of [t] and the Nodes under it as text, which reads back as the same tree: Nodes that were dragged about keep the markers they had,
  * and where those would be read as another tree (a bullet beside a number at the same indent) the ones around get plain
  * bullets. A note that would be read as Nodes is left out, and kept in the .forma. [known]: a text that is known to read
  * as [t] does.
@@ -166,13 +191,25 @@ interface Lines { text: string; at: Map<string, number>; /** The Nodes whose not
 function linesOf(t: RawTopic, known?: string): Lines {
   const kids = attached(t);
   const even = new Set<string>(), silent = new Set<string>();
+  const split = splits(t), own = ownNote(t);
+  const lead = !split && (own === '' || leads(own));
+  if (own !== '' && !lead) silent.add(t.id);
+  const board = docOf(t)!.view !== 'board' ? undefined : displayOf(t).grouping === 'all' ? 'lanes' : 'cards';
   for (;;) {
-    const out = { ...branchLines(kids, true, { even, silent }), silent };
+    const made = branchLines(kids, true, { even, silent, board, numbered: t[NUMBERS_KEY] !== undefined });
+    const out: Lines = { ...(lead && own !== '' ? below(own, made) : made), silent, how: { split, lead } };
     if (out.text === known) return out;
-    const wrong = misread(kids, out, splits(t), even);
+    const wrong = misread(kids, out, lead ? own : '', even);
     if (wrong.ids.length === 0) return out;
     for (const id of wrong.ids) (wrong.note ? silent : even).add(id);
   }
+}
+
+/** [made] below the note [own], with a blank line between. */
+function below(own: string, made: Pick<Lines, 'text' | 'at'>): Pick<Lines, 'text' | 'at'> {
+  if (made.at.size === 0) return { text: own, at: made.at };
+  const down = own.split('\n').length + 1;
+  return { text: `${own}\n\n${made.text}`, at: new Map([...made.at].map(([id, n]) => [id, n + down])) };
 }
 
 /** Words as a note's lines are read: without blank lines and the spaces around it all; how far a line is in from the others counts. */
@@ -185,12 +222,15 @@ function wordsOf(note: string): string {
 
 /**
  * The topics that are not read from [out] as they are: all whose line is, and whose note is not ([note]); else the first
- * from the top down whose children ('' for the top) are not under it or have other words, or whose note is not read. None when all is well, or nothing is left to do about it ([even]: done already).
+ * from the top down whose children ('' for the top, also when [own], the note above them, is read otherwise) are not under it or have other words, or whose note is not read. None when all is well, or nothing is left to do about it ([even]: done already).
  */
-function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet<string>): { ids: string[]; note: boolean } {
+function misread(kids: RawTopic[], out: Lines, own: string, even: ReadonlySet<string>): { ids: string[]; note: boolean } {
   const read = new Map<number, { up: number; title: string; note: string }>();
   const look = (t: RawTopic, up: number): void => { const { n } = srcOf(t)!; read.set(n, { up, title: (t.title ?? '').trim(), note: noteOf(t) }); attached(t).forEach((c) => look(c, n)); };
-  partsOf(out.text, split).forEach((t) => look(t, -1));
+  const { lead: top, parts } = readNodes(out.text, out.how);
+  // (A first Node that is no list item would be a line of the note.)
+  if (top !== own && !even.has('')) return { ids: [''], note: false };
+  parts.forEach((t) => look(t, -1));
   const lineOf = (t: RawTopic): number => out.at.get(t.id) ?? -2;
   const other = (t: RawTopic, n: number): boolean => {
     const there = read.get(lineOf(t)), title = lead(t).title.trim();
@@ -235,7 +275,11 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     if (more !== '') { t[OPEN_KEY] = openFor(rev, head, tail, eol); return; }
   } else {
     const extra = attached(t);
-    const parts = partsOf(body, splits(t));
+    // (A note that the .forma has stays there while the text cannot hold it; one that it can is written below the file's.)
+    const split = splits(t), old = ownNote(t);
+    const { lead, parts } = readNodes(body, { split, lead: !split && (old === '' || leads(old)) });
+    const added = old !== '' && !split && leads(old);
+    if (lead !== '') setNote(t, old === '' ? lead : `${lead}\n\n${old}`);
     const own = t[SRC_KEY];
     const framed = extra.length ? takeSpans(t) : null; // the frames round those
     t.children = { ...(t.children ?? {}), attached: parts };
@@ -246,6 +290,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     readBoxes(parts, remembered, day);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
+    if (added && !extra.length) { noKids(t); t[OPEN_KEY] = openFor(rev, head, tail, eol); return; }
     if (extra.length) {
       const used = idsUnder(t);
       const renamed = new Map<string, string>();
@@ -255,15 +300,19 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
       t[OPEN_KEY] = openFor(rev, head, tail, eol);
       return;
     }
-    if (parts.length === 0) {
-      delete t.children.attached;
-      if (Object.keys(t.children).length === 0) delete t.children;
-    }
+    noKids(t);
   }
   const open = openFor(rev, head, tail, eol);
   const plain = bodyOf(t, view, body);
   if (plain !== body) { open.raw = body; open.plain = plain; }
   t[OPEN_KEY] = open;
+}
+
+/** Takes an empty list of Nodes off [t]. */
+function noKids(t: RawTopic): void {
+  if (attached(t).length > 0 || !t.children) return;
+  delete t.children.attached;
+  if (Object.keys(t.children).length === 0) delete t.children;
 }
 
 const openFor = (rev: number, head: string, tail: string, eol?: '\r\n'): DocOpen =>
@@ -285,6 +334,8 @@ export interface FoldedDoc {
   text: string;
   /** The number of the text it was made from (dockey.ts DocOpen). */
   rev: number;
+  /** The Nodes in it whose note Markdown cannot hold there (one under a heading): it is in the .forma. */
+  silent: string[];
 }
 
 /** The latest day a task under [t] was finished: a folded Node that shows Done says that day, not the day it was folded. */
@@ -298,31 +349,37 @@ function lastDone(t: RawTopic): string | undefined {
 /** The whole text of the .md that [t] shows, as the topic has it now ([t] is unfolded). */
 export function docText(t: RawTopic): string {
   const open = openOf(t)!;
-  const { view } = docOf(t)!;
-  return fullText(open, bodyOf(t, view), view === 'note' ? null : splits(t));
+  if (docOf(t)!.view === 'note') return fullText(open, noteText(t), null);
+  const { text, how } = linesOf(t);
+  return fullText(open, text, how);
 }
 
-/** The tree [body] is read as, to compare. */
-function shapeOf(body: string, split: boolean): string {
-  const shape = (t: RawTopic): unknown => [t.title, boxOf(srcOf(t)?.head ?? ''), wordsOf(noteOf(t)), attached(t).map(shape)];
-  return JSON.stringify(partsOf(body, split).map(shape));
+/** The tree [body] is read as, to compare (a box on a line with others under it says nothing: their status does). */
+function shapeOf(body: string, how: Reading): string {
+  const shape = (t: RawTopic): unknown => [t.title, attached(t).length ? null : boxOf(srcOf(t)?.head ?? ''), wordsOf(noteOf(t)), attached(t).map(shape)];
+  const { lead, parts } = readNodes(body, how);
+  return JSON.stringify([wordsOf(lead), parts.map(shape)]);
 }
 
-/** [now]: the words as Forma writes them; [split]: how they are read as Nodes (false or true; null for a note's). */
-function fullText(open: DocOpen, now: string, split: boolean | null): string {
+/** [now]: the words as Forma writes them; [how]: how they are read as Nodes (null for a note's). */
+function fullText(open: DocOpen, now: string, how: Reading | null): string {
   // Where Forma writes the words another way than the file has them, only what was changed since is changed in the file,
   // unless its lines between the file's own would be read as another tree.
   let body = now;
   if (open.raw !== undefined) {
     body = now === open.plain ? open.raw : mergeLines(open.plain ?? '', now, open.raw, 'mine').text;
-    if (split !== null && body !== open.raw && body !== now && shapeOf(body, split) !== shapeOf(now, split)) body = now;
+    if (how !== null && body !== open.raw && body !== now && shapeOf(body, how) !== shapeOf(now, how)) body = now;
   }
   return joinDoc({ head: open.head ?? '', body, tail: open.tail ?? '', eol: open.eol });
 }
 
-/** Folds the .md out of [t] (the ones under it must be folded already): the topic as the .forma keeps it. Returns the text. */
-export function foldDoc(sheet: RawSheet, t: RawTopic): string {
+/**
+ * Folds the .md out of [t] (the ones under it must be folded already): the topic as the .forma keeps it. Returns the
+ * text, and the Nodes whose note the text cannot hold: the .forma has it.
+ */
+export function foldDoc(sheet: RawSheet, t: RawTopic): { text: string; silent: string[] } {
   const { file, view } = docOf(t)!;
+  let left: string[] = [];
   let text: string;
   if (view === 'note') {
     text = docText(t);
@@ -330,9 +387,11 @@ export function foldDoc(sheet: RawSheet, t: RawTopic): string {
     delete t.notes;
     t[NOTE_FLAG] = true;
   } else {
-    const { text: now, at, silent } = linesOf(t);
-    text = fullText(openOf(t)!, now, splits(t));
+    const { text: now, at, silent, how } = linesOf(t);
+    text = fullText(openOf(t)!, now, how);
+    left = [...silent];
     const kept = foldKept(sheet, [t], t, now, at, false, silent);
+    if (!silent.has(t.id)) delete t.notes; // it is in the text
     for (const r of kept.lines ?? []) if (r.id === t.id) delete r.tl; // its title is no line of the text
     const done = lastDone(t);
     const gone = new Set<string>();
@@ -353,7 +412,7 @@ export function foldDoc(sheet: RawSheet, t: RawTopic): string {
   }
   delete t[OPEN_KEY];
   setDoc(t, { seen: seenOf(text), draft: undefined });
-  return text;
+  return { text, silent: left };
 }
 
 /**
@@ -381,7 +440,7 @@ export function foldSheets(sheets: RawSheet[], owner?: (file: string) => string 
       if (first.get(file) !== t.id || seen.has(file)) { delete t[DOC_KEY]; delete t[OPEN_KEY]; continue; }
       seen.add(file);
       const { rev } = openOf(t)!;
-      out.push({ id: t.id, file, text: foldDoc(s, t), rev });
+      out.push({ id: t.id, file, rev, ...foldDoc(s, t) });
     }
   }
   return out;
