@@ -1519,6 +1519,54 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.fsb-notes').allTextContents(), ['Gone cannot be read: the cards in it are not shown.'], 'a lost file is said');
   });
 
+  // ---- EM7 (docs/design/embedded-markdown.md): the cards that live in an .md which the file behind the door shows
+  const PLAN = '## Writing\n- [ ] Papers\n\t- [ ] Outline\n- [ ] Slides\n\n## Lab\n- [ ] Book\n';
+  const putPlan = (m) => m(([p, r, text]) => {
+    map.putForma(p, [{ id: 'plan', title: 'Plan' }]);
+    map.editFile(p, 'plan', { formaKanban: { open: true }, formaDoc: { file: 'Areas/Plan.md', view: 'board' } });
+    map.putText('Areas/Plan.md', text);
+    map.makeSprint(['A1']); map.makeDoor('b', p, r);
+    map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]);
+  }, [RA, RA_ROOT, PLAN]);
+  const plan = (m) => m(() => map.textOf('Areas/Plan.md'));
+  const written = async (page, m) => { await m(() => map.doorWritesIdle()); await settle(page); };
+  await scenario('reads and changes the cards of an .md behind a door', async ({ page, m, box, col }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await putPlan(m);
+    await settle(page); await settle(page);
+    const text = await m(() => map.mapText());
+    // Add cards lists them; one goes in: the .md has no word of it.
+    await box().locator('.fsb-add').click();
+    await settle(page);
+    const side = box().locator('.fsb-side');
+    const listed = await side.locator('[data-cand] .fs-title').allTextContents();
+    ok(['Outline', 'Slides', 'Book'].every((t) => listed.includes(t)), `Add cards lists the cards of the .md (${listed})`);
+    await side.getByRole('button', { name: 'Add Slides' }).click();
+    await written(page, m);
+    same(await plan(m), PLAN, 'pinned: the .md is as it was');
+    const card = box().locator('[data-scard]', { hasText: 'Slides' });
+    same(await col('backlog').locator('[data-scard]', { hasText: 'Slides' }).count(), 1, 'the card is in Backlog');
+    ok((await card.textContent()).includes('RA › Plan › Writing'), `with its path (${await card.textContent()})`);
+    // Carried to Done: the box in the .md is ticked; Undo on the notice takes it back, byte for byte.
+    await dragTo(page, await middle(card), await middle(col('done')));
+    await written(page, m);
+    const done = PLAN.replace('- [ ] Slides', '- [x] Slides');
+    same([await plan(m), await col('done').locator('[data-scard]', { hasText: 'Slides' }).count()], [done, 1], 'carried to Done: ticked in the .md');
+    ok((await m(() => map.notices().join(' | '))).includes('"Slides" → Done (in RA)'), 'the notice says where');
+    ok(await m(() => map.noticeButton('Undo')), 'with Undo');
+    await written(page, m);
+    same([await plan(m), await col('backlog').locator('[data-scard]', { hasText: 'Slides' }).count()], [PLAN, 1], 'Undo: the .md is as it was');
+    same(await m(() => map.mapText()), text, 'this map is the same');
+    // Reworded and started by another app: the same card, still in the Sprint. Then the file is not there: said.
+    await m((t) => map.putText('Areas/Plan.md', t), PLAN.replace('- [ ] Slides', '- [/] Ten slides'));
+    await settle(page); await settle(page); await settle(page);
+    same(await col('wip').locator('[data-scard] .fs-title').allTextContents(), ['Ten slides'], 'what another app changed in the .md shows, in the same Sprint');
+    await m(() => map.putText('Areas/Plan.md', null));
+    await settle(page); await settle(page); await settle(page);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-gone.png` });
+    same(await box().locator('.fsb-notes').allTextContents(), ['Plan.md cannot be read: the cards in it are not shown.'], 'an .md that is gone is said');
+  });
+
   // ---- LV4d: End Sprint writes the cards behind doors too, and is no undo step then
   await scenario('End Sprint moves a card behind a door in its own file', async ({ page, m, box }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
@@ -1586,6 +1634,32 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       await m(() => map.doorWritesIdle());
       await settle(page);
       same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'done', 'a tick on it: Done in RA');
+      same(await m(() => map.mapText()), text, 'this map is the same');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
+  await part('phone sprint box ticks a card of an .md behind a door', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch: WebKit skips this part
+    try {
+      await m(() => map.setMaster(true));
+      await putPlan(m);
+      await settle(page); await settle(page);
+      // Its own tab pins it (a phone's box adds no cards).
+      await m(async ([p]) => { await map.pinTitleInFile(p, 'Slides'); map.command('show-sprint'); }, [RA]);
+      await settle(page); await settle(page); await settle(page);
+      const card = page.locator('.fsb [data-scard]', { hasText: 'Slides' });
+      same(await card.count(), 1, 'the list has the card of the .md');
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-phone.png` });
+      const text = await m(() => map.mapText());
+      const b = await card.locator('.fsp-tick').first().boundingBox();
+      await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      await written(page, m);
+      same(await plan(m), PLAN.replace('- [ ] Slides', '- [x] Slides'), 'a tick on it: ticked in the .md');
       same(await m(() => map.mapText()), text, 'this map is the same');
     } finally {
       await m(() => map.setMaster(false));
