@@ -33,6 +33,7 @@ export const restAWhile = (): Promise<void> => new Promise((done) => { window.se
 export function newVaultIndex(files: Pick<Files, 'readBytes' | 'read'>, vault: Pick<Vault, 'list' | 'get'>, rest?: () => Promise<void>): FormaIndex {
   return new FormaIndex({
     rest,
+    wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
     files: () => vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
     read: (path) => files.readBytes(path),
     note: { version: (path) => { const f = vault.get(path); return f && `${f.mtime}:${f.size}`; }, at: (path) => vault.get(path)?.mtime ?? 0, read: (path) => files.read(path) },

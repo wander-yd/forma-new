@@ -22,6 +22,7 @@ import { SearchEntry, entriesIn } from '../search/entries';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
 import { docOf } from '../dockey';
 import { docHolders } from '../store/fold';
+import { RETRY } from '../store/mdfile';
 import { unfoldDocs } from '../store/unfold';
 import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 import { isViewFrame } from '../viewkey';
@@ -187,6 +188,8 @@ export interface IndexSource {
   read(path: string): Promise<Uint8Array>;
   /** The .md files that maps show: the version of one (null: not there), when it was last changed (ms), and its text. Left out: their words are not read. */
   note?: { version(path: string): string | null; at?(path: string): number; read(path: string): Promise<string> };
+  /** Waits so many ms: an .md held by another program is read again after a moment (sheetOf). Left out: it is read once. */
+  wait?(ms: number): Promise<void>;
   /** Lets the page draw and answer (a timer, so a frame can come between); used between two files of a first read. Left out: no rest. */
   rest?(): Promise<void>;
 }
@@ -217,6 +220,8 @@ interface Cached {
  */
 export class FormaIndex {
   private cache = new Map<string, Cached>();
+  /** The .md files that could not be read though tried a few times: they are not waited for again. */
+  private readonly stuck = new Set<string>();
   /** Files being read now (by path and version), so callers at the same time (typing fast, two tabs) read a file once. */
   private reading = new Map<string, Promise<Cached>>();
   /** How many files were parsed so far (a loop sees whether its last file was a real read and rests then). */
@@ -253,10 +258,27 @@ export class FormaIndex {
     return docs.length === 0 || !this.src.note ? own : [own, ...docs.map((p) => this.src.note!.version(p) ?? '')].join('|');
   }
 
-  /** The words of the .md files that [sheets] show go into them (one that is not there stays a name); false when a read failed. */
-  private async unfold(sheets: RawSheet[]): Promise<boolean> {
-    const { note } = this.src;
-    return !note || unfoldDocs(sheets, async (file) => (note.version(file) === null ? null : { at: note.at?.(file) ?? 0, text: await note.read(file) }));
+  /**
+   * The words of the .md files that [sheets] show go into them (one that is not there stays a name); false when a read
+   * failed. [patient]: a read that fails is tried again a few times (not for a file that failed all of them the last time).
+   */
+  private async unfold(sheets: RawSheet[], patient = false): Promise<boolean> {
+    const { note, wait } = this.src;
+    if (!note) return true;
+    return unfoldDocs(sheets, async (file) => {
+      for (let i = 0; ; i++) {
+        const version = note.version(file);
+        try {
+          const got = version === null ? null : { at: note.at?.(file) ?? 0, text: await note.read(file) };
+          this.stuck.delete(file);
+          return got;
+        } catch (e) {
+          if (!patient || !wait || this.stuck.has(file)) throw e;
+          if (i === RETRY.length) { this.stuck.add(file); throw e; }
+          await wait(RETRY[i]);
+        }
+      }
+    });
   }
 
   private async parse(path: string, own: string, version: string, entries: boolean): Promise<Cached> {
@@ -443,7 +465,7 @@ export class FormaIndex {
   /** The first sheet of file [path] as it is saved now, with the words of the .md files it shows (the master map's joined read, LV4b and EM7). [whole]: false when one of those could not be read just now. */
   async sheetOf(path: string): Promise<{ sheet: RawSheet; whole: boolean }> {
     const { sheets } = readMap(await this.src.read(path));
-    const whole = await this.unfold(sheets);
+    const whole = await this.unfold(sheets, true); // (meanwhile the boxes show what was read before)
     return { sheet: sheets[0], whole };
   }
 

@@ -60,11 +60,13 @@ async function world(ra: RawTopic[] = [board()]) {
   disk.set('Master.forma', map({ id: 'mRoot', title: 'Master', children: { attached: [{ id: 'a', title: 'A' }, door('d', 'RA', 'raRoot')] } }, true));
   disk.set('RA.forma', map({ id: 'raRoot', title: 'RA', children: { attached: [{ id: 'n', title: 'A Node' }, ...ra] } }));
   disk.set('Plan.md', PLAN);
+  const waits: number[] = [], onWait: { run?: () => void } = {};
   const told: string[] = [], undos: (() => void)[] = [];
   const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => new Date(disk.clock) });
   const index = new FormaIndex({
     files: () => [...disk.data].filter(([p]) => p.endsWith('.forma')).map(([path, f]) => ({ path, mtime: f.at, size: f.bytes.length })),
     read: (p) => disk.readBytes(p),
+    wait: async (ms) => { waits.push(ms); await onWait.run?.(); },
     note: { version: (p) => { const f = disk.data.get(p); return f ? `${f.at}:${f.bytes.length}` : null; }, at: (p) => disk.data.get(p)?.at ?? 0, read: (p) => disk.read(p) },
   });
   let drawn = 0;
@@ -84,7 +86,7 @@ async function world(ra: RawTopic[] = [board()]) {
   const join = () => joinDoors(file(), sheets.read);
   const all = (t: RawTopic): RawTopic[] => [t, ...attached(t).flatMap(all)];
   const w = {
-    disk, stores, index, sheets, host, writes, told, undos, join, master,
+    disk, waits, onWait, stores, index, sheets, host, writes, told, undos, join, master,
     get drawn() { return drawn; },
     refresh: () => sheets.refresh(file()),
     /** The Node of the joined read with that title. */
@@ -239,18 +241,44 @@ void (async () => {
     const read = w.disk.read.bind(w.disk);
     let held = true;
     w.disk.read = async (p) => { if (held && p === 'Plan.md') throw new Error('busy'); return read(p); };
+    w.onWait.run = () => { assert.equal(statusOf(w.at('Papers')), 'backlog', 'while it is tried again the box shows what it had'); };
     await w.refresh();
+    assert.deepEqual(w.waits, [300, 1000, 2000]);
     assert.equal(statusOf(w.at('Another card')), 'backlog');
     assert.deepEqual(joinNotes(w.join()), ['Plan.md cannot be read: the cards in it are not shown.']);
     assert.ok((await w.index.places('RA.forma'))!.some((p) => p.title === 'Another card'));
     const drawn = w.drawn;
     await w.refresh();
     assert.equal(w.drawn, drawn, 'still held: nothing new to draw');
+    assert.equal(w.waits.length, 3, 'and it is not waited for again');
     held = false;
     await w.refresh();
     assert.equal(statusOf(w.at('More papers')), 'backlog');
     assert.deepEqual(joinNotes(w.join()), []);
     assert.ok((await w.index.places('RA.forma'))!.some((p) => p.title === 'More papers'), 'links and search too');
+    // Held for a moment only: the box never loses the cards.
+    w.disk.set('Plan.md', PLAN.replace('Papers', 'Even more papers'));
+    held = true;
+    w.onWait.run = () => { held = false; };
+    await w.refresh();
+    assert.equal(w.waits.length, 4);
+    assert.equal(statusOf(w.at('Even more papers')), 'backlog');
+  }
+
+  // Two are held and one comes back: its cards are drawn though the other is still away.
+  {
+    const w = await world([board(), board('other', 'Other.md')]);
+    const read = w.disk.read.bind(w.disk), held = new Set(['Plan.md', 'Other.md']);
+    w.disk.set('Other.md', '- [ ] Another card\n');
+    w.disk.set('Plan.md', PLAN);
+    w.disk.read = async (p) => { if (held.has(p)) throw new Error('busy'); return read(p); };
+    await w.refresh();
+    const drawn = w.drawn;
+    held.delete('Plan.md');
+    await w.refresh();
+    assert.equal(w.drawn, drawn + 1);
+    assert.equal(statusOf(w.at('Papers')), 'backlog');
+    assert.deepEqual(joinNotes(w.join()), ['Other.md cannot be read: the cards in it are not shown.']);
   }
 
   // An .md that no Nodes can be made of takes nothing else of its map with it, and leaves its own Node as it was.

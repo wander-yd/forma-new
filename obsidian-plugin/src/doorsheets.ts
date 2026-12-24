@@ -125,7 +125,8 @@ export class DoorSheets {
         const had = this.entries.get(k);
         this.entries.set(k, { path, version, file, failed });
         // Told only when what [read] answers differs (a file that still cannot be read is no change).
-        if (!had || had.path !== path || had.version !== version || (had.file === null) !== (file === null) || (had.failed && !failed)) changed = true;
+        if (!had || had.path !== path || had.version !== version || (had.file === null) !== (file === null) 
+          || (had.failed && JSON.stringify(had.file) !== JSON.stringify(file))) changed = true;
       }
       if (!changed) break;
       any = true;
