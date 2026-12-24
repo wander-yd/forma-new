@@ -1116,7 +1116,13 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     const nine = await slot(page, '.fdw', 9), from = await middle(card('pass'));
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
-    await page.mouse.move(nine.x, nine.y, { steps: 8 });
+    // The way in from the cards above crosses the list's top edge: a moment there scrolls nothing.
+    const list = box().locator('.pl-list'), scrolled = () => list.evaluate((l) => Math.round(l.scrollTop));
+    const edges = await list.boundingBox(), before = await scrolled();
+    await page.mouse.move(nine.x, edges.y + 8, { steps: 4 });
+    await page.waitForTimeout(100);
+    same(await scrolled(), before, 'passing the edge of the hour list does not move it');
+    await page.mouse.move(nine.x, nine.y, { steps: 4 });
     same(await over(), ['9'], 'carried over an hour, its row lights up');
     await page.mouse.up();
     await settle(page);
@@ -1127,6 +1133,16 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+y');
     await settle(page);
     same([await hoursOf(m, 'pass'), await times(m, ['pass'])], [['9 Renew passport'], { pass: '2027-08-09' }], 'and Ctrl+Y brings both');
+    // Held at the list's bottom edge, the hours go by under the card.
+    const low = await middle(card('ethics')), now = await scrolled();
+    await page.mouse.move(low.x, low.y);
+    await page.mouse.down();
+    await page.mouse.move(nine.x, edges.y + edges.height - 8, { steps: 6 });
+    await page.waitForTimeout(600);
+    ok(await scrolled() > now + 20, 'held at the edge, the hour list scrolls');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await list.locator('.pl-list-row[data-slot="9"]:not(.pl-list-qrow)').evaluate((r) => r.scrollIntoView({ block: 'center' }));
     // A Node of the map, let go on an hour of the wheel.
     await mouseDrag(page, await at('Answer emails'), await hour(10));
     same([await hoursOf(m, 'email'), await times(m, ['email'])], [['10 Answer emails'], { email: '2027-08-09' }], 'a Node let go on a piece of the wheel goes into that hour');
