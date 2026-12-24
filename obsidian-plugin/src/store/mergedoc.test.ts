@@ -7,7 +7,9 @@ import { docOf } from '../dockey';
 import { letGoOfDoc } from '../docsettle';
 import { noteOf, setNote } from '../note/model';
 import { setStatus, statusOf } from '../board/model';
+import { turnIntoMap } from '../note/convert';
 import { expandDoc, foldSheets } from './fold';
+import { showDoc } from './mapdocs';
 import { makeDoc, showAs, takeDoc } from './makedoc';
 import { type Side, mergeMaps } from './merge';
 import { clashNote } from './savewords';
@@ -79,6 +81,13 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
   const none = filer === 'mine' ? mergeMaps(null, doc(F.sheet), doc(B), later) : mergeMaps(null, doc(B), doc(F.sheet), later);
   assert.deepEqual([ids(none.doc.sheets[0]).length, !!docOf(at(none.doc.sheets[0], 'b')), none.keep], [later === filer ? 3 : 8, later === filer, [later === 'mine' ? 'theirs' : 'mine']]);
 
+  // A note box of an older file, which only its note says it is: made a file on one, Nodes on the other.
+  {
+    const old: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { detached: [{ id: 'p', title: 'Plan', notes: { plain: { content: '- a\n- b' } }, position: { x: 1, y: 1 } }] } } };
+    const one = edit(old, (s) => { showDoc(s, at(s, 'p'), 'Plan.md', 'note', '- a\n- b\n'); foldSheets([s]); });
+    r = merge(old, one, edit(old, (s) => { turnIntoMap(s, 'p'); }));
+    assert.deepEqual([docOf(at(r.s, 'p')), attached(at(r.s, 'p')).map((x) => x.title), r.clashes.map((c) => c.what)], [null, ['a', 'b'], ['unfiled']]);
+  }
   // Renamed on one, a card marked on the other: both.
   r = merge(F.sheet, edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); at(s, 'b').title = 'Board'; foldSheets([s]); }), edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); at(s, 'c1').markers = [{ markerId: 'flag' }]; foldSheets([s]); }));
   assert.deepEqual([at(r.s, 'b').title, findTopic({ id: '', title: '', children: { attached: [open(r.s, 'b', F.text)] } }, 'c1')!.markers, r.clashes, r.keep], ['Board', [{ markerId: 'flag' }], [], []]);

@@ -814,6 +814,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       tokens: cardTokens(this.host, this.fx, null), // a new subtask: no Node yet
       lands: this.behindDoor(id) ? this.through!.home.get(id) : undefined,
       file: fileWith(this.host.doc!.sheets[0].rootTopic, id),
+      under: id,
       save: (text, picked) => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return;

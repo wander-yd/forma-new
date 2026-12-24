@@ -325,7 +325,15 @@ export class ViewClipboard {
   forNote(text: string, into: RawTopic | null): string {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
-    if (!clip || (to === null && !clip.files && !clip.topics.some((t) => docOf(t) || holdsDoc(t)))) return text; // (from map to map: as it is written)
+    if (!clip) return text;
+    const words = this.asWords(clip, to);
+    if (words === clip) return text;
+    return clipToText({ ...words, relationships: [] });
+  }
+
+  /** [clip] with its words as the text of the file [to] (null: this map) has them, for a paste that takes them as text. */
+  asWords(clip: Clip, to: string | null): Clip {
+    if (to === null && !clip.files && !clip.topics.some((t) => docOf(t) || holdsDoc(t))) return clip; // (from map to map: as it is written)
     // Each text is from one file: a Node's title from the one the Node is in, those under it from the one it shows.
     const topics = structuredClone(clip.topics);
     const each = (change: (text: string, from: string | null) => string): void => {
@@ -342,7 +350,7 @@ export class ViewClipboard {
     const along = new Map<string | null, string>();
     each((s, from) => { along.set(from, `${along.get(from) ?? ''}${s}\n`); return s; });
     each((s, from) => this.host.movedText(s, from, to, along.get(from)));
-    return clipToText({ ...clip, topics, relationships: [] });
+    return { ...clip, topics };
   }
 
   /**

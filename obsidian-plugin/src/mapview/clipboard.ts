@@ -149,7 +149,7 @@ export class PasteTool {
     // Like OneNote's (Ctrl) chip: the paste can be redone another way until the next action. A copy made in
     // Forma starts as "Keep as copied".
     if (first && external) this.showChip(first, text!, how, at, null);
-    else if (first) this.showChip(first, clipSourceText(clip), 'copy', at, clip);
+    else if (first) this.showChip(first, clipSourceText(h.view.clipboard.asWords(clip, null)), 'copy', at, clip);
   }
 
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */

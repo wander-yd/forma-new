@@ -1802,7 +1802,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const existing = 'id' in place ? findTopic(root, place.id) : null;
     if ('id' in place && !existing) return;
     // The note of a card that shows an .md is in that file, its title is where the card is: they are typed in one text.
-    const file = 'id' in place ? titleFile(root, place.id) : fileWith(root, 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row);
+    const above = 'id' in place ? undefined : 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row;
+    const file = 'id' in place ? titleFile(root, place.id) : fileWith(root, above!);
     const inner = existing && openOf(existing) ? docOf(existing)!.file : file;
     const text = existing ? noteText(existing) : '', title = existing?.title ?? '';
     const shown = inner === file ? undefined : { note: this.host.movedText(noteOf(existing!), inner, file), back: (note: string) => this.host.movedText(note, file, inner) };
@@ -1812,6 +1813,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
       self: 'id' in place ? place.id : undefined,
+      under: above,
       lands: this.landsIn('parent' in place ? place.parent : 'row' in place ? (place.row === DIRECT ? this.sourceOf(place.frame) : place.row) : null),
       file,
       save: (text, picked) => {

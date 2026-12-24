@@ -93,6 +93,7 @@ void (async () => {
     (sheet.rootTopic.children.attached as RawTopic[]).push(two, { id: 'up', title: 'up', children: { attached: [{ ...two, id: 'three' }] } });
     const plain: RawTopic = { ...own, id: 'plain' };
     assert.equal(view.forNote(both('two'), plain), `${rel}\n\t[x](Other/pic.png)`);
+    assert.equal(clipToText(view.asWords(view.decode(null, false, false, 'note').clip!, null)), `${rel}\n\t[x](Other/pic.png)`, 'redone as text');
     assert.equal(view.forNote(both('up'), plain), `up\n\t${rel}\n\t\t[x](Other/pic.png)`);
   }
   // Copied in another map: its links and pictures are that map's.

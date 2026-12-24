@@ -206,10 +206,10 @@ function filedOnOne(base: Flat | undefined, m: Flat, t: Flat, rootId: string): {
   if ((inM === null) === (inT === null)) return null;
   const { file, view } = (inM ?? inT)!, plain = inM ? t : m;
   if (view !== 'note') return { filed: inM ? 'mine' : 'theirs', file, unfiled: docIn(base) !== null, tree: true };
-  const floats = plain.parent === rootId && plain.list === 'detached';
-  const box = floats && isNoteBox({ ...plain.fields, children: { attached: (plain.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
+  const isBox = (f: Flat): boolean => f.parent === rootId && f.list === 'detached'
+    && isNoteBox({ ...f.fields, children: { attached: (f.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
   // (One that was no note box in the base either is plain because the other side did nothing: it has a file now, shown as a note box.)
-  const unfiled = !box && (!base || docIn(base) !== null || base.fields[NOTE_FLAG] === true);
+  const unfiled = !isBox(plain) && (!base || docIn(base) !== null || isBox(base));
   return { filed: inM ? 'mine' : 'theirs', file, unfiled, tree: false };
 }
 

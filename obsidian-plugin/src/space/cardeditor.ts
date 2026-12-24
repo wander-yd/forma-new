@@ -17,8 +17,8 @@ import { tagRows } from '../tagpick';
 export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'ownFile' | 'links'> {
   /** Files pasted while typing, saved: their lines, as the text of the file [from] has them (left out: the open one). */
   pastePictures?(files: File[], from?: string): Promise<string[]>;
-  /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended. */
-  openLink(href: string, newTab: boolean, from?: string): void;
+  /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended ([under]: in the words under it, a card that is being made). */
+  openLink(href: string, newTab: boolean, from?: string, under?: boolean): void;
   container: HTMLElement;
   /** The editor that has the keys now (the map lends them), or none. */
   editor(editor: NoteEditor | null): void;
@@ -65,6 +65,8 @@ export interface CardEditing {
   tokens?: CardTokens;
   /** The Node of the card: the list after "[[" does not offer it (none for a card being made). */
   self?: string;
+  /** The Node a card being made goes under. */
+  under?: string;
   /** The file the text is written to when it is not the open one (a card behind a door): its links are written for that file. */
   lands?: string;
   /** The .md the card is in (its board, or a Node above it, shows it), or null: links and pictures are as seen from there. */
@@ -108,7 +110,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   const links = file !== null ? fx.links?.of?.(file) ?? fx.links : edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
-    linkButton: !!fx.above, changed: () => {}, openLink: fx.openLink, ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),
+    linkButton: !!fx.above, changed: () => {}, openLink: (href, newTab) => fx.openLink(href, !!newTab, edit.self ?? edit.under, edit.self === undefined), ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),
     suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note
