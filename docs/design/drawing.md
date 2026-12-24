@@ -1,6 +1,6 @@
 # 用笔画画：在 space 和图片上
 
-**状态（2026-12-24）：设计，什么都还没做。** 第 7 节有一个选择等 Andrew 回答，正文先照推荐的写。六步都要等 go（第 11 节）。
+**状态（2026-12-24）：用法已定，什么都还没做。** 第 7 节的选择 Andrew 已回答。六步都要等 go（第 11 节）。
 
 > 仓库里的这份是正本。相关：[picture-tools.md](picture-tools.md)（图片按钮和裁剪）、[connectors.md](connectors.md)（两样东西之间的线）、[boundary-summary.md](boundary-summary.md)（框）、[file-sync.md](file-sync.md)（两台设备合并）。读的代码：`main` 733205e（0.5.46）。图是真的 Forma 画面加上画上去的笔迹和工具条，源文件在 `drawing/source/`。
 
@@ -33,7 +33,7 @@
 
 ## 3. 笔迹属于谁
 
-Forma 会自动排版：在上面加一个 Node，下面的就往下移。所以一笔画完，Forma 看它画在什么上面，就跟着那样东西（第 7 节的选择，先照“跟着走”写）。
+Forma 会自动排版：在上面加一个 Node，下面的就往下移。所以一笔画完，Forma 看它画在什么上面，就跟着那样东西（第 7 节）。
 
 | 画在哪里 | 跟着谁 |
 |---|---|
@@ -134,16 +134,13 @@ Forma 会自动排版：在上面加一个 Node，下面的就往下移。所以
 
 低延迟画布和 Ink API 的说明：[Chrome](https://developer.chrome.com/blog/desynchronized)、[MDN](https://developer.mozilla.org/en-US/docs/Web/API/Ink_API)。Android 里的网页程序从 94 版起有 Ink API（MDN 的兼容资料），真机上有没有用没人保证。
 
-## 7. 要你选的
+## 7. Andrew 的决定（2026-12-24）
 
-**笔迹要不要跟着那样东西走？**
+**笔迹要不要跟着那样东西走：** 跟着走（A）。
 
 ![跟着走还是留在原地](drawing/choice-follow.png)
 
-- **A 跟着走（推荐）：** 圈永远圈着 Survey。
-- **B 留在原地：** 像画在纸上，排版一变就圈错。
-
-选 B 的话，第 3 节的表只剩图片那几行（画在图片上的一定跟着图片），D2 会小一点，别的不变。
+没选 B（留在原地）：像画在纸上，排版一变就圈错。
 
 ## 8. 只有真手机才试得出来的
 
