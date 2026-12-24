@@ -7,7 +7,7 @@ import type { MenuEntry } from '../viewhost';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
-import { blankMenu, cardMenu, moreMenu, topicMenu } from '../mapview/menus';
+import { blankMenu, boundaryMenu, cardMenu, moreMenu, topicMenu } from '../mapview/menus';
 import { firstPicture, titlePictureAt } from '../attach/copyout';
 import type { MenuItem } from '../core/platform';
 import { isMasterMap } from '../sprint/master';
@@ -18,7 +18,7 @@ import type { ScreenParts } from './parts';
 
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -46,7 +46,12 @@ export class ScreenMenus {
     // reports the view as its target, so the objects look under the pointer.
     const own = this.s.objects.menuAt(box, e.clientX, e.clientY);
     let entries: MenuEntry[];
-    if (own) {
+    // A boundary's name or edge, where no Node is.
+    const bound = own || box ? null : this.s.boundaries.at(this.s.viewport.toWorld(p), false);
+    if (bound) {
+      this.s.boundaries.select(bound.frame.key);
+      entries = boundaryMenu();
+    } else if (own) {
       this.s.render();
       entries = own;
     } else if (box) {
@@ -59,6 +64,7 @@ export class ScreenMenus {
       entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.fileOf(box.id)), this.s.where.id);
     } else {
       this.s.host.selected = null;
+      this.s.boundaries.select(null);
       this.s.gestures.floatingPoint = this.s.viewport.toWorld(p);
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
@@ -92,7 +98,7 @@ export class ScreenMenus {
     if (!t) return;
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id);
+    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds);
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** The keys of the map: the ones taken before the app's keymap, the ones the map hears itself, and the quick keys on hover. */
 export class ScreenKeys {
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
 
   /** The mouse's place in the window while it is over the map (null: not over it, or a finger). */
   mouseAt: { x: number; y: number } | null = null;
@@ -123,6 +123,7 @@ export class ScreenKeys {
     else if (e.altKey && !e.shiftKey && k === 'ArrowUp') run = () => this.s.where.up();
     else if (e.altKey && !e.shiftKey && k === 'ArrowDown' && this.s.host.selected && this.s.doors.isDoor(this.s.host.selected)) run = () => { void this.s.doors.open(this.s.host.selected!); };
     else if (k === 'Escape' && [this.s.gestures.escape(), this.s.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
+    else if (this.s.boundaries.keyOn(k)) run = this.s.boundaries.keyOn(k);
     else if (k === 'Escape') {
       if (this.s.host.selected) run = () => { this.s.host.selected = null; this.s.host.multiMode = false; this.s.render(true); };
     } else if (!this.s.host.selected) {
