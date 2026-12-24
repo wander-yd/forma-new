@@ -13,7 +13,7 @@ import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { setReference } from '../board/model';
-import { comparable, dropTakenAway, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
+import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -78,10 +78,10 @@ function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, cla
 }
 
 /** The frames or the summaries over a Node's children, three ways: each on its own (spans.ts). */
-function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void): unknown {
+function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void, M: Tree, T: Tree): unknown {
   if (canon(mine) === canon(theirs)) return mine;
   const one = (b: unknown, m: unknown, t: unknown): unknown => pick(b, m, t, later, clash);
-  const all = mergeSpans(base, mine, theirs, later, one, (a, b) => canon(a) === canon(b));
+  const all = mergeSpans(base, mine, theirs, later, one, (a, b) => canon(a) === canon(b), { mine: (id) => M.has(id), theirs: (id) => T.has(id) });
   if (all === null) return one(base, mine, theirs);
   return all.length > 0 ? all : undefined;
 }
@@ -124,6 +124,35 @@ const parentOfPlace = (p: string): { parent: string | null; list: string } => {
   return { parent: parent === '' ? null : parent, list };
 };
 
+/** Is [s] the Node of a summary ([b], in the base) that had nothing left to sum up, and stands among the children now? */
+const stoodUp = (b: Flat | undefined, s: Flat): boolean => b?.list === 'summary' && s.list === 'attached' && b.parent === s.parent;
+
+/**
+ * On [side] the Nodes of a summary were deleted, so its words became a plain Node; on [other] one of them was changed or
+ * a new one put among them, and that one stays. Then [side] is read as if the words were still the summary's: whether
+ * anything is left to sum up is seen when both are together (settleSpans).
+ */
+function wordsBack(base: Tree, side: Tree, other: Tree): void {
+  type Entry = Record<string, unknown>;
+  const entry = (tree: Tree, parent: string, id: string): Entry | undefined => {
+    const list = tree.get(parent)?.fields.summaries;
+    return Array.isArray(list) ? (list as Entry[]).find((e) => e?.topicId === id) : undefined;
+  };
+  for (const [id, s] of side) {
+    const b = base.get(id), p = s.parent;
+    if (!b || p === null || !stoodUp(b, s)) continue;
+    const was = entry(base, p, id), ids = entry(other, p, id)?.[IDS_KEY], up = side.get(p)!;
+    if (!was || entry(side, p, id) || !Array.isArray(ids)) continue;
+    if (!(ids as string[]).some((x) => !side.has(x) && other.has(x) && changed(base, other, x))) continue;
+    const marked = { ...b.fields };
+    setReference(marked as unknown as RawTopic, true);
+    if (canon(marked) === canon(s.fields)) s.fields = { ...b.fields };
+    s.list = 'summary';
+    up.kids = { ...up.kids, attached: (up.kids.attached ?? []).filter((x) => x !== id), summary: [...(up.kids.summary ?? []), id] };
+    up.fields = { ...up.fields, summaries: [...((up.fields.summaries as Entry[] | undefined) ?? []), was] };
+  }
+}
+
 /** Did [side] change Node [id] from the base (or add it)? */
 function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
@@ -131,7 +160,7 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   if (!b) return true;
   const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields, s.kids.attached ?? []));
   // (The Node of a summary with nothing left to sum up stands among the children, as Reference: spans.ts did that, no person.)
-  const stood = b.list === 'summary' && s.list === 'attached' && b.parent === s.parent;
+  const stood = stoodUp(b, s);
   const was: Flat = stood ? { ...b, fields: { ...b.fields } } : b;
   if (stood) setReference(was.fields as unknown as RawTopic, true);
   return canon(fields(was)) !== canon(fields(s)) || (placeOf(b) !== placeOf(s) && !stood);
@@ -177,6 +206,8 @@ interface Left { ids: Set<string>; sides: Set<Side> }
 function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left): RawTopic {
   const B = base ? flatten(base) : new Map<string, Flat>();
   const M = flatten(mine), T = flatten(theirs);
+  wordsBack(B, M, T);
+  wordsBack(B, T, M);
   const L = later === 'mine' ? M : T;
   const rootId = later === 'mine' ? mine.id : theirs.id;
   const ids = new Set<string>([...M.keys(), ...T.keys()]);
@@ -236,7 +267,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
         const v = isSpanList(k)
-          ? pickSpans(bl, ml, tl, later, () => note(id, k))
+          ? pickSpans(bl, ml, tl, later, () => note(id, k), M, T)
           : k === DOC_KEY
           ? pickDoc(bl, ml, tl, later, () => note(id, k))
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
@@ -489,8 +520,9 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
   // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
   r.doc.sheets = r.doc.sheets.map((s) => {
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
-    const went = settleSpans(s.rootTopic);
     const [b, m, t] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id)?.rootTopic);
+    if (m && t) holdCommon(s.rootTopic, m, t);
+    const went = settleSpans(s.rootTopic);
     if (b && m && t) dropTakenAway(s.rootTopic, b, m, t, (x, y) => canon(x) === canon(y));
     if (m && t) {
       const clash = (on: RawTopic, what: string, lost: Side): void => {

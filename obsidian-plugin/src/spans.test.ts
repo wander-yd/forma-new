@@ -200,11 +200,14 @@ for (let run = 0; run < 150; run++) {
 // ---- random edits on two devices, merged
 for (let run = 0; run < 200; run++) {
   const base = randomMap();
+  const touched = new Set<string>();
+  let guessed = false; // (a board's moves, one by one, do not say which Nodes were moved)
   const side = (): RawTopic => {
     const t = clone(base);
     for (let i = 1 + rnd(3); i > 0; i--) {
       const before = clone(t);
-      randomEdit(t);
+      for (const id of randomEdit(t)) touched.add(id);
+      guessed ||= untold;
       settleSpans(t, before);
     }
     return t;
@@ -220,6 +223,11 @@ for (let run = 0; run < 200; run++) {
     // Both sides have the Node in it, at the same place: it is in it.
     const m = M.get(id), t = T.get(id);
     if (m && t && m.at === s.at && t.at === s.at) for (const x of m.ids) if (t.ids.includes(x) && attached(findTopic(merged, s.at)!).some((c) => c.id === x)) assert.ok(s.ids.includes(x), `merge ${run}: ${x} in ${id}`);
+  }
+  // Neither side moved it or took it away, and it is where it was: it is in every frame it was in, and the frame is there.
+  if (!guessed) for (const [id, s] of spansIn(base)) {
+    const at = findTopic(merged, s.at);
+    for (const x of s.ids) if (!touched.has(x) && at && attached(at).some((c) => c.id === x)) assert.ok(now.get(id)?.at === s.at && now.get(id)!.ids.includes(x), `merge ${run}: ${x} is still in ${id}`);
   }
   // Every Node of a summary has its bracket (its words can be seen), and the other way round.
   for (const t of all) {

@@ -454,6 +454,37 @@ for (const how of ['bring back', 'typed again', 'copied'] as const) {
   }
 }
 
+// Several lines typed between two lines of a frame: they are in it, and nobody else left it.
+{
+  const p = node('p', node('a'), node('b'), node('c'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const s = open({ id: 'sheet', rootTopic: node('root', p) });
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, 'P\n- A\n- new 1\n- new 2\n- new 3\n- B\n- C'); return 'p'; });
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at(), ['p F: a + + + b']);
+}
+
+// A line a frame waited with is typed again as a part of its own, which floats: the frame is its own.
+{
+  const wip = (id: string): RawTopic => ({ ...node(id), formaTask: { status: 'wip' } });
+  const p: RawTopic = { ...node('p', wip('a'), node('c')), position: { x: 0, y: 900 } };
+  p.boundaries = [{ id: 'f', range: '(0,0)', title: 'F' }];
+  const root = node('root');
+  root.children = { attached: [], detached: [p] };
+  const s = open({ id: 'sheet', rootTopic: root });
+  const text = (x: string): void => { s.host.change(() => { setNoteText(findTopic(s.root(), 'p')!, x); return 'p'; }); };
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  text('# P\n- C');
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at(), []);
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  text('# P\n- C\n# A\n- x');
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.equal(detachedOf(s.root()).length, 2);
+  assert.deepEqual(s.at(), ['a F: itself']);
+}
+
 // A Node whose words are in an .md: folded into the file and read again, also after the file was changed elsewhere.
 {
   const sheet = sheetOf();
@@ -593,6 +624,17 @@ for (const more of [false, true]) {
     };
     const r = mergeMaps(clone(one), by((x) => floatTopics(x, ['b'], [{ x: 0, y: 900 }])), by((x) => moveTopics(x, ['b'], 'e', 0)), later);
     assert.deepEqual(round(r.doc.sheets[0].rootTopic), [later === 'mine' ? 'b F: itself' : 'e F: b']);
+  }
+  // A Node deleted on one side and changed on the other stays, in the frame and the summary it was in.
+  for (const later of ['mine', 'theirs'] as const) {
+    const rename = (r: RawTopic): unknown => (findTopic(r, 'c')!.title = 'C!');
+    assert.deepEqual(both((r) => deleteTopics(r, ['c']), rename, later).at, START);
+    assert.deepEqual(both(rename, (r) => deleteTopics(r, ['c', 'd']), later).at, ['p F: b c', 'p S: c']);
+    assert.deepEqual(both((r) => deleteTopics(r, ['b', 'c', 'd']), rename, later).at, ['p F: c', 'p S: c']);
+    // All of a frame's Nodes deleted on one side, a new one put among them on the other: it stays, in the frame.
+    const add = (r: RawTopic): unknown => addSibling(r, 'c');
+    assert.deepEqual(both((r) => deleteTopics(r, ['b', 'c', 'd']), add, later).at, ['p F: +', 'p S: +']);
+    assert.deepEqual(both(add, (r) => deleteTopics(r, ['b', 'c', 'd']), later).at, ['p F: +', 'p S: +']);
   }
   // A map whose frames nobody touched comes out as it went in, without the ids.
   const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');

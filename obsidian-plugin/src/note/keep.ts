@@ -17,7 +17,7 @@ import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
-import { copySpans, dropSpan, framesWithout, isSpanList, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
+import { closeSpans, copySpans, dropSpan, framesWithout, isSpanList, ownFrames, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -615,9 +615,10 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   const framed = new Set(pairs.map(([, topic]) => topic));
   for (const [rec, topic] of pairs) {
     const at = isObject(rec.round) ? parentOf(sheet.rootTopic, topic.id) : null;
-    if (at?.list !== 'attached') continue;
-    putSpansBack(at.parent, 'boundaries', clone(rec.round!.boundaries)); // it waited with this line
-    framed.add(at.parent);
+    if (!at) continue;
+    // It waited with this line. A line that is a floating part now has it as its own.
+    if (at.list === 'attached') { putSpansBack(at.parent, 'boundaries', clone(rec.round!.boundaries)); framed.add(at.parent); }
+    else putSpansBack(topic, 'boundaries', ownFrames(rec.round!.boundaries));
   }
   for (const topic of framed) renameInSpans(topic, renamed);
   // A frame whose lines all are gone, but wait, waits with the first of them.
@@ -630,6 +631,7 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
       dropSpan(topic, entry);
     }
   }
+  for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));

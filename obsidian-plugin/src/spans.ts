@@ -423,6 +423,10 @@ export function putSpansBack(t: RawTopic, kind: Kind, kept: unknown): void {
   put(t, kind, [...own, ...(kept as Json[]).filter((e) => !(isObject(e) && have.has(e.id as string)))]);
 }
 
+/** Frames [list] as the own ones of a Node: round itself, not round children. */
+export const ownFrames = (list: unknown): Json[] =>
+  (Array.isArray(list) ? list.filter(isObject) : []).map((e) => { const { [IDS_KEY]: _ids, ...rest } = e; return { ...rest, range: 'master' }; });
+
 /**
  * Children [gone] of [t] are about to fold into Node [into]: a span that was only round some of them is round that one,
  * or, when [into] is no child of [t], a frame becomes its own.
@@ -436,11 +440,19 @@ export function foldSpans(t: RawTopic, gone: ReadonlySet<string>, into: RawTopic
     if (!ids?.length || !ids.every((id) => gone.has(id))) return e;
     if (beside) return { ...e, [IDS_KEY]: [into.id] };
     if (kind === 'summaries') return e; // (its words become a Node where they are: settleSpans)
-    const { [IDS_KEY]: _ids, ...rest } = e;
-    own.push({ ...rest, range: 'master' });
+    own.push(...ownFrames([e]));
     return null;
   });
   if (own.length > 0) put(into, 'boundaries', [...((into.boundaries as Json[] | undefined) ?? []), ...own]);
+}
+
+/** The Nodes each span of [t] names are all there in their old order: what stands between them now (lines typed in a note) is in it too. */
+export function closeSpans(t: RawTopic): void {
+  const kids = kidIds(t);
+  each(t, (e) => {
+    const at = overChildren(e) ? (idsOf(e) ?? []).map((id) => kids.indexOf(id)) : [];
+    return at.length > 0 && at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])) ? written(e, kids, [at[0], at[at.length - 1]]) : e;
+  });
 }
 
 /** The frames over [t]'s children that name Nodes of which none is in [there] any more, with those names. */
@@ -509,11 +521,13 @@ export const isSpanList = (key: string): key is Kind => (KINDS as readonly strin
 /**
  * One list of spans changed on two sides since [base] (all three with their ids: comparable()). Each span on its own:
  * a Node both sides did not take out of it is in it, also one only one side put in; its other fields are chosen by [pick].
- * One taken away on one side stays away, unless the other side changed more than which Nodes it is round. Null when the
+ * One taken away on one side stays away, unless the other side changed more than which Nodes it is round. A Node a side
+ * does not have ([there]) was deleted there, not taken out: if the merge keeps it, it is still in the span. Null when the
  * entries have no ids to tell them apart: then the list is chosen whole.
  */
 export function mergeSpans(
   base: unknown, mine: unknown, theirs: unknown, later: 'mine' | 'theirs', pick: (base: unknown, mine: unknown, theirs: unknown) => unknown, same: (a: unknown, b: unknown) => boolean,
+  there: { mine: (id: string) => boolean; theirs: (id: string) => boolean } = { mine: () => true, theirs: () => true },
 ): Json[] | null {
   const lists: unknown[] = [base, mine, theirs].map((v) => v ?? []);
   if (!lists.every((l): l is Json[] => Array.isArray(l) && l.every((e) => isObject(e) && typeof e.id === 'string'))) return null;
@@ -523,13 +537,14 @@ export function mergeSpans(
     const b = B.get(id), m = M.get(id), t = T.get(id);
     if (!m || !t) {
       const one = (m ?? t)!;
-      if (!b || !same(plain(b), plain(one))) out.push(one);
+      const had = b ? idsOf(b) ?? [] : [];
+      if (!b || !same(plain(b), plain(one)) || (had.length > 0 && !had.some(m ? there.theirs : there.mine))) out.push(one);
       continue;
     }
     const last = later === 'mine' ? m : t;
     const e: Json = {};
     for (const k of new Set([...Object.keys(last), ...Object.keys(m), ...Object.keys(t)])) {
-      const v = k === IDS_KEY ? mergeIds(b && idsOf(b), idsOf(m), idsOf(t), later)
+      const v = k === IDS_KEY ? mergeIds(b && idsOf(b), idsOf(m), idsOf(t), later, there)
         : k === 'range' && overChildren(m) && overChildren(t) ? last.range // (written again from the ids)
         : pick(b?.[k], m[k], t[k]);
       if (v !== undefined) e[k] = v;
@@ -579,13 +594,38 @@ export function joinTwins(
 }
 
 /**
+ * Before a merge settles: the Nodes both sides ([mine], [theirs]: central Nodes) have in a span are what it is round, with
+ * the ones only one side put there as far as they still stand with them (the other side may have moved those away).
+ */
+export function holdCommon(root: RawTopic, mine: RawTopic, theirs: RawTopic): void {
+  const read = (side: RawTopic): Map<string, string[]> => {
+    const all = new Map<string, string[]>();
+    walk(side, (t) => { for (const kind of KINDS) for (const e of entriesOf(t, kind)) all.set(`${t.id} ${kind} ${String(e.id)}`, idsOf(e) ?? []); });
+    return all;
+  };
+  const [M, T] = [mine, theirs].map(read);
+  if (M.size === 0 || T.size === 0) return;
+  walk(root, (t) => {
+    if (!hasSpans(t)) return;
+    const kids = kidIds(t);
+    each(t, (e, kind) => {
+      const key = `${t.id} ${kind} ${String(e.id)}`, m = M.get(key), th = T.get(key), ids = overChildren(e) ? idsOf(e) : null;
+      if (!m || !th || !ids || !ids.some((x) => m.includes(x) && th.includes(x) && kids.includes(x))) return e;
+      const at = movedStretch(kids, ids, new Set(ids.filter((x) => !m.includes(x) || !th.includes(x))));
+      return at ? written(e, kids, at) : e;
+    });
+  });
+}
+
+/**
  * After a merge settled: a frame one side took away ([mine], [theirs], [base]: central Nodes) while the other only took
- * it along to another parent stays away. Not when its Nodes are gone on that side too: then it went with them.
+ * it along to another parent stays away. Not when its Nodes, or the one they were under, are gone on that
+ * side too: then it went with them.
  */
 export function dropTakenAway(root: RawTopic, base: RawTopic, mine: RawTopic, theirs: RawTopic, same: (a: unknown, b: unknown) => boolean): void {
-  const read = (side: RawTopic): { frames: Map<unknown, Json>; nodes: Set<string> } => {
-    const frames = new Map<unknown, Json>(), nodes = new Set<string>();
-    walk(side, (t) => { nodes.add(t.id); for (const e of entriesOf(t, 'boundaries')) if (typeof e.id === 'string') frames.set(e.id, e); });
+  const read = (side: RawTopic): { frames: Map<unknown, { e: Json; on: string }>; nodes: Set<string> } => {
+    const frames = new Map<unknown, { e: Json; on: string }>(), nodes = new Set<string>();
+    walk(side, (t) => { nodes.add(t.id); for (const e of entriesOf(t, 'boundaries')) if (typeof e.id === 'string') frames.set(e.id, { e, on: t.id }); });
     return { frames, nodes };
   };
   const [B, M, T] = [base, mine, theirs].map(read);
@@ -593,14 +633,16 @@ export function dropTakenAway(root: RawTopic, base: RawTopic, mine: RawTopic, th
   const away = new Set<unknown>();
   for (const [id, was] of B.frames) {
     const here = M.frames.get(id) ?? T.frames.get(id), without = M.frames.has(id) ? T : M;
-    if (here && !without.frames.has(id) && same(named(was), named(here)) && (idsOf(was) ?? []).some((x) => without.nodes.has(x))) away.add(id);
+    if (here && !without.frames.has(id) && same(named(was.e), named(here.e)) && without.nodes.has(was.on) && (idsOf(was.e) ?? []).some((x) => without.nodes.has(x))) away.add(id);
   }
   if (away.size > 0) walk(root, (t) => { if (hasSpans(t)) each(t, (e, kind) => (kind === 'boundaries' && away.has(e.id) ? null : e)); });
 }
 
-function mergeIds(base: string[] | null | undefined, mine: string[] | null, theirs: string[] | null, later: 'mine' | 'theirs'): string[] | undefined {
+function mergeIds(
+  base: string[] | null | undefined, mine: string[] | null, theirs: string[] | null, later: 'mine' | 'theirs', there: { mine: (id: string) => boolean; theirs: (id: string) => boolean },
+): string[] | undefined {
   if (!mine || !theirs) return mine ?? theirs ?? undefined;
-  const all = [...new Set([...mine, ...theirs])].filter((x) => (mine.includes(x) && theirs.includes(x)) || !base?.includes(x));
+  const all = [...new Set([...mine, ...theirs])].filter((x) => !base?.includes(x) || ((mine.includes(x) || !there.mine(x)) && (theirs.includes(x) || !there.theirs(x))));
   return all.length > 0 ? all : later === 'mine' ? mine : theirs;
 }
 
