@@ -134,6 +134,7 @@
     "src/planner/history.ts",
     "src/planner/icons.ts",
     "src/planner/levelkeep.ts",
+    "src/planner/levelwheel.ts",
     "src/planner/model.ts",
     "src/planner/shareddays.ts",
     "src/planner/square.ts",

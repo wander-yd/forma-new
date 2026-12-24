@@ -2,7 +2,8 @@
 // Daywheel here, the day shared with the Daywheel tab, the wheel at 50, 100 and 150 %, whose keys are whose, moving,
 // resizing and deleting the box, the minute that passes, and the phone (pan, tap, scroll, type). And the time levels around
 // it (B2, desktop): from the year to the day and back, their cards, the Sprint of the week, and that no file changes; and
-// planning in them (B3): cards dragged to another time, Nodes carried in, Add cards, and what was not done in time.
+// planning in them (B3): cards dragged to another time, Nodes carried in, Add cards, and what was not done in time. And
+// the wheel, their second look (B3w).
 import { isWebkit } from './engine.mjs';
 
 export async function daywheelBoxChecks({ part, open, same, ok }) {
@@ -489,6 +490,122 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     await settle(page);
     ok(!(await m(() => map.mapText())).includes('priority-1'), 'after the list of branches the keys are the map\'s');
+  });
+
+  /** The middle of the slice (or quarter, or middle) of the wheel that stands for a period, on the page. */
+  const spotOn = (page) => (key) => page.locator(`.fpw [data-col="${key}"] .fpw-hit`).evaluate((h) => {
+    const b = h.getBBox(), c = new DOMPoint(b.x + b.width / 2, b.y + b.height / 2).matrixTransform(h.getScreenCTM());
+    return { x: c.x, y: c.y };
+  });
+
+  await scenario('levels: the wheel', async ({ page, m, box, file, at }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 260); map.look(-160, -60, 1); });
+    await settle(page);
+    const look = (name) => page.locator('.fpl-looks button', { hasText: name });
+    same(await look('Wheel').count(), 0, 'a day is the Daywheel: no switch');
+    await page.locator('.fpl-step', { hasText: '2027' }).click();
+    await settle(page);
+    const asColumns = await columns(page), selected = await m(() => map.selected());
+    await look('Wheel').click();
+    await settle(page);
+    const spot = spotOn(page);
+    const over = () => page.locator('.fpl-over').evaluateAll((l) => l.map((x) => x.dataset.col));
+    same([(await file()).formaDaywheel, await m(() => map.selected())], [{ look: 'wheel' }, selected], 'the box keeps its look in the file; what was selected stays');
+    same([await page.locator('.fpw-cell').count(), await columns(page)], [16, asColumns], 'a year: 12 months and 4 quarters, and beside them the same cards as the columns');
+    const w = await page.locator('.fpw').boundingBox(), l = await page.locator('.fpl-scroll').boundingBox();
+    ok(w.width > 200 && w.height > 200 && l.x >= w.x + w.width, `the wheel is left of the list (${JSON.stringify([w, l])})`);
+    // A card of the list let go on a month; on a month it is in already its day stays; on the middle, some time in the year.
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]:not([data-shadow])`);
+    const from = await middle(card('ch2')), oct = await spot('2027-10');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(oct.x, oct.y, { steps: 6 });
+    same(await over(), ['2027-10'], 'carried over October, it lights up');
+    await page.mouse.up();
+    await settle(page);
+    same([await times(m, ['ch2']), await over(), await path(page)], [{ ch2: '2027-10' }, [], '2027'], 'let go there: some time in October, and the page stays');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await card('ethics').scrollIntoViewIfNeeded();
+    await mouseDrag(page, await middle(card('ethics')), await spot('2027-08'));
+    same(await times(m, ['ethics']), { ethics: '2027-08-09' }, 'its own month: its day stays');
+    await mouseDrag(page, await middle(card('ethics')), await spot('2027-Q4'));
+    same(await times(m, ['ethics']), { ethics: '2027-Q4' }, 'a quarter at the end of its line');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // A Node of the map; one undo each.
+    await mouseDrag(page, await at('Answer emails'), await spot('2027'));
+    same(await times(m, ['email']), { email: '2027' }, 'a Node of the map let go on the middle: some time in the year');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+  });
+
+  await scenario('levels: the wheel, going in', async ({ page, m, box, file }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 260); map.look(-160, -60, 1); });
+    await settle(page);
+    const look = (name) => page.locator('.fpl-looks button', { hasText: name });
+    await page.locator('.fpl-step', { hasText: '2027' }).click();
+    await look('Wheel').click();
+    await settle(page);
+    const spot = spotOn(page);
+    // By the pieces: a quarter, a month, a week, a day.
+    const go = async (key) => { const p = await spot(key); await page.mouse.click(p.x, p.y); await settle(page); return [await path(page), await page.locator('.fpw-cell').count()]; };
+    same(await go('2027-Q3'), ['2027 › Q3 Jul – Sep', 3], 'a click on Q3: its 3 months');
+    same(await go('2027-08'), ['2027 › Q3 Jul – Sep › August', 4], 'August: its 4 weeks');
+    const b0 = await box().boundingBox();
+    const w3 = await spot('2027-W33');
+    await mouseDrag(page, w3, { x: w3.x + 60, y: w3.y + 30 });
+    same([await box().boundingBox(), await path(page)], [b0, '2027 › Q3 Jul – Sep › August'], 'a drag from a piece moves nothing');
+    same(await go('2027-W32'), ['2027 › Q3 Jul – Sep › August › W2', 7], 'a week: its 7 days');
+    same(await go('2027-08-10'), ['2027 › Q3 Jul – Sep › August › W2 › Tue 10', 0], 'a day: the Daywheel');
+    ok(await box().locator('.pl-holder').isVisible(), 'which shows');
+    // A double click on a day, with the colour tool on: the second press is not one on the hours that came under it.
+    await box().locator('.pl-tool-colour').click();
+    await page.locator('.fpl-step', { hasText: 'W2' }).click();
+    await settle(page);
+    const wed = await spot('2027-08-11');
+    await page.mouse.dblclick(wed.x, wed.y);
+    await settle(page);
+    same([await path(page), await m(() => Object.keys(map.dayFiles()))], ['2027 › Q3 Jul – Sep › August › W2 › Wed 11', []], 'a double click on a day opens it, and paints nothing');
+    await page.mouse.click(wed.x, wed.y);
+    await settle(page);
+    same(await m(() => Object.keys(map.dayFiles())), ['planner/2027-08-11.json'], 'the next press does');
+    // Undo of the switch, from the page: columns again, and the head says so.
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([(await file()).formaDaywheel, await page.locator('.fpw').count(), await look('Columns').getAttribute('aria-pressed')], [{}, 0, 'true'], 'one Ctrl+Z: columns');
+  });
+
+  await scenario('levels: the wheel at 50 and 150 %, narrow, empty', async ({ page, m, box }) => {
+    await plan(page, m);
+    const id = await m(() => { const i = map.addDaywheel(0, 200); map.look(-160, 130, 1); return i; });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await page.locator('.fpl-looks button', { hasText: 'Wheel' }).click();
+    for (const [s, key] of [[0.5, '2027-W33'], [1.5, '2027-W31']]) {
+      await m((z) => map.look(-60 / z, 200 - 70 / z, z), s);
+      await settle(page);
+      const r = await page.locator(`.fpw [data-col="${key}"] .fpw-name`).boundingBox();
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+      await settle(page);
+      same(await path(page), `2027 › Q3 Jul – Sep › August › ${key === '2027-W33' ? 'W3' : 'W1'}`, `${s}: a click goes into the week under the mouse`);
+      await page.locator('.fpl-step', { hasText: 'August' }).click();
+    }
+    await m((i) => { map.resizeDaywheel(i, 380, 560); map.look(-160, 130, 1); }, id);
+    await settle(page);
+    const w = await page.locator('.fpw').boundingBox(), l = await page.locator('.fpl-scroll').boundingBox(), b = await box().boundingBox();
+    ok(l.y >= w.y + w.height && w.height > 180 && l.height > 120 && l.y + l.height <= b.y + b.height, `a narrow box: the wheel is over the list (${JSON.stringify([w, l])})`);
+    await m((i) => map.resizeDaywheel(i, 300, 560), id);
+    await settle(page);
+    const edge = await box().boundingBox();
+    ok(await page.locator('.fpl-nav button').evaluateAll((all, right) => all.every((x) => x.getBoundingClientRect().right <= right), edge.x + edge.width), 'in the narrowest box every button of its head is inside it');
+    await page.getByLabel('Next month').click();
+    await page.getByLabel('Next month').click();
+    await settle(page);
+    same([await page.locator('.fpw-cell').count(), await page.locator('.fpl-empty').textContent()], [4, 'Nothing here yet. Drag a Node onto the wheel, or press + Add cards.'], 'a month with nothing says how to fill it');
   });
 
   await scenario('levels: a card carried by a finger', async ({ page, m }) => {

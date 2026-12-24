@@ -15,7 +15,7 @@ import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, ta
 import type { Priority } from './board/priority';
 import { type NewSprint, type AddResult, type Sprint, addSprint, canPin, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
-import { addDaywheelBox, setDaywheelBoxSize } from './planner/box';
+import { type DaywheelLook, addDaywheelBox, setDaywheelBoxLook, setDaywheelBoxSize } from './planner/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
@@ -498,10 +498,20 @@ export class ViewHost implements StoreView {
 
   /** The size of Daywheel box [id] (null: as a new one), as one undo step. The selection stays. */
   setDaywheelBoxSize(id: string, size: { width: number; height: number } | null): boolean {
+    return this.changeBox(id, (t) => setDaywheelBoxSize(t, size));
+  }
+
+  /** Daywheel box [id] shows its levels as columns or as a wheel, as one undo step. The selection stays. */
+  setDaywheelBoxLook(id: string, look: DaywheelLook): boolean {
+    return this.changeBox(id, (t) => setDaywheelBoxLook(t, look));
+  }
+
+  /** Runs [set] on Node [id], as one undo step when it says that it changed something. The selection stays. */
+  private changeBox(id: string, set: (t: RawTopic) => boolean): boolean {
     let any = false;
     this.change(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
-      any = !!t && setDaywheelBoxSize(t, size);
+      any = !!t && set(t);
       return any ? '' : null;
     }, false, true);
     return any;
@@ -509,13 +519,7 @@ export class ViewHost implements StoreView {
 
   /** The size of Sprint box [id] set by its corner (null: automatic), as one undo step. The selection stays. */
   setSprintBoxSize(id: string, width: number | null, height: number | null): boolean {
-    let any = false;
-    this.change(() => {
-      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
-      any = !!t && setBoxSize(t, width, height);
-      return any ? '' : null;
-    }, false, true);
-    return any;
+    return this.changeBox(id, (t) => setBoxSize(t, width, height));
   }
 
   /** Rows by area on or off for Sprint box [id], as one undo step. The selection stays. */
