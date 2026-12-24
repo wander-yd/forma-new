@@ -4,7 +4,7 @@
 // IndexSource.
 
 import { readMap } from '../forma';
-import { type RawSheet, RawTopic, attached, detachedOf } from '../xmind';
+import { type RawSheet, RawTopic, detachedOf } from '../xmind';
 import { isPage } from '../page';
 import { isNoteBox, noteText } from './model';
 import { linkedNames } from './filelinks';
@@ -24,6 +24,7 @@ import { docOf } from '../dockey';
 import { docHolders, docTopics, expandDoc } from '../store/fold';
 import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 import { isViewFrame } from '../viewkey';
+import { inReading } from '../spans';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -66,8 +67,8 @@ export function placesIn(root: RawTopic, allLines = false): LinkPlace[] {
     if (lid) out.push({ id: lid, title, trail, alias: true });
     if (note) linesOf(t, trail === '' ? title : `${trail}${SEP}${title}`, allLines, out);
     const next = trail === '' ? (t === root && isPage(root) ? '' : title) : `${trail}${SEP}${title}`; // a page's title is the file's name: no step
-    const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
-    below(attached(t), false);
+    const below = (list: readonly RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
+    below(inReading(t), false);
     below(detachedOf(t), t === root);
   };
   visit(root, '', false);

@@ -344,7 +344,7 @@ export class Gantts implements SpaceObject {
   private holder(id: string): string | null {
     const frame = this.shown.pick(id, this.pressedIn, this.active), root = this.host.doc?.sheets[0].rootTopic;
     if (frame !== null || !this.laid.size || !root) return frame;
-    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+    for (let up = parentOf(root, id); up && up.list !== 'detached'; up = parentOf(root, up.parent.id)) {
       if (this.laid.has(up.parent.id) && isInPlace(this.active, up.parent.id)) return up.parent.id;
     }
     return null;
@@ -362,7 +362,7 @@ export class Gantts implements SpaceObject {
     const here = this.pressedIn !== null && !isInPlace(this.active, this.pressedIn) ? this.pressedIn : null;
     return [...new Set(ids.map((id) => {
       if (boxes.has(id) || this.shown.has(id) || this.fx.elsewhere(id)) return id;
-      for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+      for (let up = parentOf(root, id); up && up.list !== 'detached'; up = parentOf(root, up.parent.id)) {
         // (Only a Gantt in place hides Nodes of the map: a row of a box beside it stands for nothing but itself.)
         if (this.shown.inPlace(up.parent.id, this.active) !== null || (here !== null && this.shown.inFrame(up.parent.id, here))) return up.parent.id;
         if (boxes.get(up.parent.id)?.panel) return id;
@@ -382,7 +382,7 @@ export class Gantts implements SpaceObject {
     this.pressedOnBoard = false;
     if (!this.active.size) return false;
     let changed = false;
-    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+    for (let up = parentOf(root, id); up && up.list !== 'detached'; up = parentOf(root, up.parent.id)) {
       if (!this.active.delete(up.parent.id)) continue;
       this.hidden.add(up.parent.id);
       changed = true;

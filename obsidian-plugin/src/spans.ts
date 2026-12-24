@@ -11,7 +11,7 @@
 // meant (Enter on the last Node of a frame, or on the one after it?) does the edit itself say so: keepSpans() before it
 // changes a parent's children, joinSpans() after; movingSpans() round a drag. Nothing is drawn here. A pure calculation.
 
-import { type RawTopic, attached, detachedOf } from './xmind';
+import { type RawTopic, attached, detachedOf, indexTopics, summariesOf } from './xmind';
 import { setReference } from './board/model';
 
 type Json = Record<string, unknown>;
@@ -26,7 +26,6 @@ const entriesOf = (t: RawTopic, kind: Kind): Json[] => {
   const v = t[kind];
   return Array.isArray(v) ? v.filter(isObject) : [];
 };
-const summariesOf = (t: RawTopic): RawTopic[] => (Array.isArray(t.children?.summary) ? (t.children.summary as RawTopic[]) : []);
 
 /** The numbers of a range over children; null for "master" and for anything else. */
 function numbers(e: Json): [number, number] | null {
@@ -150,6 +149,31 @@ export function spansOf(t: RawTopic): Span[] {
   }));
 }
 
+/** The Nodes right under [t] as a list reads them: its children, the Node of each summary right after the last one it is about (one about nothing is left out: it is not drawn). */
+export function inReading(t: RawTopic): readonly RawTopic[] {
+  const kids = attached(t);
+  if (summariesOf(t).length === 0) return kids;
+  const after = new Map<string, RawTopic[]>();
+  // The one about fewer Nodes first: it stands closer to them.
+  for (const s of spansOf(t).filter((x) => x.topic !== null).sort((a, b) => a.ids.length - b.ids.length)) {
+    const last = s.ids[s.ids.length - 1], there = after.get(last) ?? [];
+    if (!there.includes(s.topic!)) after.set(last, [...there, s.topic!]);
+  }
+  return kids.flatMap((k) => [k, ...(after.get(k.id) ?? [])]);
+}
+
+/**
+ * For a Node [id] that is the Node of a summary or under one: the children that summary is about, and the Node [holder]
+ * they hang from (of summaries inside one another the outermost). It is in sight where they are. Null: it is in no summary.
+ */
+export function aboutOf(root: RawTopic, id: string, index = indexTopics(root)): { holder: RawTopic; ids: string[] } | null {
+  let out: { holder: RawTopic; ids: string[] } | null = null;
+  for (let below = id, at = index.parents.get(id); at; below = at.parent.id, at = index.parents.get(below)) {
+    if (at.list === 'summary') out = { holder: at.parent, ids: spansOf(at.parent).find((s) => s.topic?.id === below)?.ids ?? [] };
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ said by the edit itself
 
 /** Before the children of [t] change: each of its spans gets its ids, so it still knows its Nodes afterwards. */
@@ -230,36 +254,44 @@ function movedInSpans(t: RawTopic, moved: ReadonlySet<string>): void {
 
 // ------------------------------------------------------------------ made and changed by hand (B2)
 
-/** A boundary where it is kept: on [t], over its children or ([own], the range "master") round [t] itself; [parent]: what [t] hangs from. */
-export interface Boundary { key: string; t: RawTopic; parent: RawTopic | null; entry: Json; own: boolean; /** The Nodes it is round, in order. */ ids: string[] }
+/**
+ * A boundary or summary where it is kept: on [t], over its children or (a boundary, [own], the range "master") round [t]
+ * itself; [parent]: what [t] hangs from; [topic]: the Node of a summary (null: it is a boundary).
+ */
+export interface Round { key: string; t: RawTopic; parent: RawTopic | null; entry: Json; own: boolean; /** The Nodes it is round, in order. */ ids: string[]; topic: RawTopic | null }
 
 /**
- * Every boundary under [root] that is round something, by a name that stays the same while the map changes: its id, or
- * where it is kept when it has none, or one that another has too (each of those, so it does not hang on their order).
- * One round the central Node is no boundary.
+ * Every boundary under [root] that is round something and every summary that is about something, by a name that stays the
+ * same while the map changes: its id, or where it is kept when it has none, or one that another has too (each of those,
+ * so it does not hang on their order). One round the central Node is no boundary; a summary has a Node of its own.
  */
-export function boundariesOf(root: RawTopic): Boundary[] {
-  const out: Boundary[] = [], ids = new Map<unknown, number>();
+export function roundsOf(root: RawTopic): Round[] {
+  const out: Round[] = [], ids = new Map<unknown, number>(), topics = new Set<RawTopic>();
   walk(root, (t, parent, list) => {
-    if (!Array.isArray(t.boundaries)) return;
+    if (!hasSpans(t)) return;
     const kids = kidIds(t);
-    entriesOf(t, 'boundaries').forEach((entry, i) => {
-      ids.set(entry.id, (ids.get(entry.id) ?? 0) + 1); // (also one that is round nothing for now: its Node is being moved)
-      const own = entry.range === 'master';
-      if (own && (!parent || (list !== 'attached' && list !== 'detached'))) return;
-      const at = !own && overChildren(entry) ? readStretch(entry, kids) : null;
-      if (!own && !at) return;
-      out.push({ key: `${t.id}#${i}`, t, parent, entry, own, ids: at ? kids.slice(at[0], at[1] + 1) : [t.id] });
-    });
+    for (const kind of KINDS) {
+      entriesOf(t, kind).forEach((entry, i) => {
+        ids.set(entry.id, (ids.get(entry.id) ?? 0) + 1); // (also one that is round nothing for now: its Node is being moved)
+        const own = kind === 'boundaries' && entry.range === 'master';
+        if (own && (!parent || (list !== 'attached' && list !== 'detached'))) return;
+        const at = !own && overChildren(entry) ? readStretch(entry, kids) : null;
+        const topic = kind === 'summaries' ? summariesOf(t).find((s) => s.id === entry.topicId) ?? null : null;
+        if ((!own && !at) || (kind === 'summaries' && (!topic || topics.has(topic)))) return;
+        if (topic) topics.add(topic);
+        out.push({ key: `${t.id}#${kind === 'summaries' ? 's' : ''}${i}`, t, parent, entry, own, ids: at ? kids.slice(at[0], at[1] + 1) : [t.id], topic });
+      });
+    }
   });
   for (const b of out) if (typeof b.entry.id === 'string' && b.entry.id !== '' && ids.get(b.entry.id) === 1) b.key = b.entry.id;
   return out;
 }
 
-const boundary = (root: RawTopic, key: string): Boundary | null => boundariesOf(root).find((b) => b.key === key) ?? null;
+export const boundariesOf = (root: RawTopic): Round[] => roundsOf(root).filter((b) => b.topic === null);
+const roundOf = (root: RawTopic, key: string): Round | null => roundsOf(root).find((b) => b.key === key) ?? null;
 const replaced = (t: RawTopic, was: Json, now: Json | null): void => each(t, (e) => (e === was ? now : e));
 
-/** The Nodes of [ids] a boundary can be put round: children of another Node (not the central Node, nor what stands free), the top ones only, with their parents. */
+/** The Nodes of [ids] a boundary or summary can be put round: children of another Node (not the central Node, nor what stands free), the top ones only, with their parents. */
 function framable(root: RawTopic, ids: readonly string[]): Map<RawTopic, Set<string>> {
   const want = new Set(ids), out = new Map<RawTopic, Set<string>>();
   const down = (t: RawTopic): void => {
@@ -268,6 +300,7 @@ function framable(root: RawTopic, ids: readonly string[]): Map<RawTopic, Set<str
       else if (out.has(t)) out.get(t)!.add(c.id);
       else out.set(t, new Set([c.id]));
     }
+    for (const s of summariesOf(t)) if (!want.has(s.id)) down(s);
   };
   if (want.has(root.id)) return out;
   down(root);
@@ -275,7 +308,7 @@ function framable(root: RawTopic, ids: readonly string[]): Map<RawTopic, Set<str
   return out;
 }
 
-/** Is there a Node in [ids] a boundary can be put round? */
+/** Is there a Node in [ids] a boundary or summary can be put round? */
 export const canBound = (root: RawTopic, ids: readonly string[]): boolean => framable(root, ids).size > 0;
 
 /**
@@ -284,7 +317,34 @@ export const canBound = (root: RawTopic, ids: readonly string[]): boolean => fra
  * order of the map; empty when none can be made.
  */
 export function addBoundaries(root: RawTopic, ids: readonly string[], fresh: () => string, hidden: (id: string) => boolean = () => false): string[] {
-  const had = boundariesOf(root), out: string[] = [];
+  return addRounds(root, ids, hidden, boundariesOf(root), (t, kids, at) => {
+    const entry = written({ id: fresh() }, kids, at);
+    put(t, 'boundaries', [...((t.boundaries as Json[] | undefined) ?? []), entry]);
+    return entry.id as string;
+  });
+}
+
+/** A summary about each stretch of neighbours among the Nodes [ids], as addBoundaries; its Node is called [title]. Returns the ids of their Nodes. */
+export function addSummaries(root: RawTopic, ids: readonly string[], title: string, fresh: () => string, hidden: (id: string) => boolean = () => false): string[] {
+  const had = roundsOf(root).filter((b) => b.topic !== null).map((b) => ({ ...b, key: b.topic!.id }));
+  return addRounds(root, ids, hidden, had, (t, kids, at) => {
+    const topic: RawTopic = { id: fresh(), title };
+    put(t, 'summaries', [...((t.summaries as Json[] | undefined) ?? []), written({ id: fresh(), topicId: topic.id }, kids, at)]);
+    t.children = { ...t.children, summary: [...summariesOf(t), topic] };
+    return topic.id;
+  });
+}
+
+/** The Node [topic], just put among the children of [t], becomes the summary of its neighbours [ids] (a paste of all of them together). */
+export function makeSummaryOf(t: RawTopic, topic: RawTopic, ids: readonly string[], fresh: () => string): void {
+  keepSpans(t);
+  t.children = { ...t.children, attached: attached(t).filter((x) => x !== topic), summary: [...summariesOf(t), topic] };
+  const kids = kidIds(t);
+  put(t, 'summaries', [...((t.summaries as Json[] | undefined) ?? []), written({ id: fresh(), topicId: topic.id }, kids, [kids.indexOf(ids[0]), kids.indexOf(ids[ids.length - 1])])]);
+}
+
+function addRounds(root: RawTopic, ids: readonly string[], hidden: (id: string) => boolean, had: readonly Round[], make: (t: RawTopic, kids: string[], at: Stretch) => string): string[] {
+  const out: string[] = [];
   for (const [t, picked] of framable(root, ids)) {
     const kids = kidIds(t), stretches: Stretch[] = [];
     kids.forEach((id, i) => {
@@ -295,10 +355,7 @@ export function addBoundaries(root: RawTopic, ids: readonly string[], fresh: () 
     for (const at of stretches) {
       const round = kids.slice(at[0], at[1] + 1);
       const same = had.find((b) => (b.own ? b.parent : b.t) === t && sameSet(b.ids, round));
-      if (same) { out.push(same.key); continue; }
-      const entry = written({ id: fresh() }, kids, at);
-      put(t, 'boundaries', [...((t.boundaries as Json[] | undefined) ?? []), entry]);
-      out.push(entry.id as string);
+      out.push(same ? same.key : make(t, kids, at));
     }
   }
   return out;
@@ -306,14 +363,20 @@ export function addBoundaries(root: RawTopic, ids: readonly string[], fresh: () 
 
 /** Takes boundary [key] away; its Nodes stay. False when there is none. */
 export function removeBoundary(root: RawTopic, key: string): boolean {
-  const b = boundary(root, key);
+  const b = roundOf(root, key);
   if (b) replaced(b.t, b.entry, null);
   return b !== null;
 }
 
+/** The Node [topic] of a summary of [t] goes: so does its bracket. */
+export function takeOutSummary(t: RawTopic, topic: RawTopic): void {
+  takeSummary(t, topic);
+  each(t, (e, kind) => (kind === 'summaries' && e.topicId === topic.id ? null : e));
+}
+
 /** Gives boundary [key] its [name] (none when empty). False when nothing changed. */
 export function nameBoundary(root: RawTopic, key: string, name: string): boolean {
-  const b = boundary(root, key);
+  const b = roundOf(root, key);
   if (!b || (typeof b.entry.title === 'string' ? b.entry.title : '') === name) return false;
   const { title: _title, ...rest } = b.entry;
   replaced(b.t, b.entry, name === '' ? rest : { ...rest, title: name });
@@ -321,7 +384,7 @@ export function nameBoundary(root: RawTopic, key: string, name: string): boolean
 }
 
 /** Boundary [b] as one over the children of its Node's parent, so that it can be round more than that Node; null when that Node stands free. */
-function overParent(b: Boundary): { t: RawTopic; entry: Json } | null {
+function overParent(b: Round): { t: RawTopic; entry: Json } | null {
   if (!b.own) return { t: b.t, entry: b.entry };
   if (!b.parent || !attached(b.parent).includes(b.t)) return null;
   const at = kidIds(b.parent).indexOf(b.t.id), entry = written(b.entry, kidIds(b.parent), [at, at]);
@@ -330,9 +393,9 @@ function overParent(b: Boundary): { t: RawTopic; entry: Json } | null {
   return { t: b.parent, entry };
 }
 
-/** The first ([end] 'from') or last Node of boundary [key] is now [id], one of the children it is among; never past its other end. False when nothing changed. */
+/** The first ([end] 'from') or last Node of boundary or summary [key] is now [id], one of the children it is among; never past its other end. False when nothing changed. */
 export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: string): boolean {
-  const b = boundary(root, key), t = b?.own ? b.parent : b?.t;
+  const b = roundOf(root, key), t = b?.own ? b.parent : b?.t;
   if (!b || !t) return false;
   const kids = kidIds(t), i = kids.indexOf(id), at: Stretch = [kids.indexOf(b.ids[0]), kids.indexOf(b.ids[b.ids.length - 1])];
   if (i < 0 || at[0] < 0) return false;
@@ -346,7 +409,7 @@ export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: str
 
 /**
  * Nodes [moved] were just let go among the children of [t], with the pointer inside the frames of the boundaries [inside]
- * (their keys) and of no other: they are in those and out of the others, as far as they stand at an end. (One put
+ * (their keys) and of no other: they are in those and out of the others, as far as they stand at an end; a summary's bracket counts as a boundary here. (One put
  * between two Nodes of a boundary is in it; a boundary all of whose Nodes were moved goes with them.) Let go just
  * outside a boundary that begins or ends with [hidden] Nodes, they stand between those and the ones in sight: they are
  * put past them, which looks the same. Let go inside one with only hidden Nodes between: they are put next to it. (That
@@ -354,10 +417,10 @@ export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: str
  * ones has them between its Nodes then, and so in it too: a stretch has no holes.)
  */
 export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet<string>, inside: ReadonlySet<string>, hidden: (id: string) => boolean = () => false): void {
-  const here = boundariesOf(root).filter((b) => (b.own ? b.parent : b.t) === t);
+  const here = roundsOf(root).filter((b) => (b.own ? b.parent : b.t) === t);
   const list = attached(t);
   // Those that stay of [b]: the first and the last place, [-1, -2] with none.
-  const stretch = (b: Boundary): Stretch => {
+  const stretch = (b: Round): Stretch => {
     const at = list.flatMap((x, i) => (b.ids.includes(x.id) && !moved.has(x.id) ? [i] : []));
     return at.length > 0 ? [at[0], at[at.length - 1]] : [-1, -2];
   };
@@ -388,7 +451,7 @@ export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet
     }
   }
   const kids = kidIds(t);
-  for (const b of boundariesOf(root)) {
+  for (const b of roundsOf(root)) {
     // (Its Nodes as they were before the order changed: read now, a hidden one just passed would count as between them.)
     const still = here.find((x) => x.key === b.key)?.ids.filter((id) => !moved.has(id) && kids.includes(id)) ?? [];
     if (still.length === 0) continue;

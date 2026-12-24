@@ -5,7 +5,7 @@
 // the title of that file last copied into the door's own title (so the door's title follows the file's, but a title
 // typed on the door is never written over until the file's title changes again). Only calculates.
 
-import { RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { CHILD_LISTS, RawTopic, attached, childrenIn, detachedOf, findTopic, inSummary } from './xmind';
 import { plainTitle } from './note/words';
 import { inlineText, readInline } from './note/markdown';
 import { fileWords } from './store/rootname';
@@ -36,8 +36,7 @@ export function doorsIn(root: RawTopic): { id: string; door: DoorRef }[] {
   const visit = (t: RawTopic): void => {
     const d = doorOf(t);
     if (d) out.push({ id: t.id, door: d });
-    for (const k of attached(t)) visit(k);
-    for (const k of detachedOf(t)) visit(k);
+    for (const list of CHILD_LISTS) childrenIn(t, list).forEach(visit);
   };
   visit(root);
   return out;
@@ -145,11 +144,11 @@ export function followTitle(t: RawTopic, now: string, was?: string): boolean {
   return true;
 }
 
-/** Can Node [id] of the sheet [root] become a door: any Node but the central one and a note box (a board's own menu has no such item). */
+/** Can Node [id] of the sheet [root] become a door: any Node but the central one, a note box and part of a summary (a board's own menu has no such item). */
 export function canBeDoor(root: RawTopic, id: string): boolean {
   if (id === root.id) return false;
   const t = findTopic(root, id);
-  return !!t && !doorOf(t) && !docOf(t) && !isNoteBox(t, detachedOf(root).includes(t));
+  return !!t && !doorOf(t) && !docOf(t) && !isNoteBox(t, detachedOf(root).includes(t)) && !inSummary(root, id);
 }
 
 /** A link to a whole file: the name it has, the id after #^ (a door's file has it as its central Node), the words after the bar. */

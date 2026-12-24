@@ -1,10 +1,11 @@
 // Where the boundaries of a tree are drawn (docs/design/boundary-summary.md, B2): what the layout leaves room for, and the
 // rectangle round the Nodes as laid out. A boundary holds no place of its own: it is always worked out from its Nodes.
-// Only calculates. Which Nodes a boundary is round is src/spans.ts.
+// So is the bracket of a summary (B3), a frame here too ([sum]): only its outer edge is drawn, and the layout puts the
+// summary's Node beside it (layout.ts placeSummaries). Only calculates. Which Nodes each is round is src/spans.ts.
 
-import type { Box } from './layout';
+import { type Box, hangsFrom } from './layout';
 import { type RawTopic, attached } from './xmind';
-import { boundariesOf } from './spans';
+import { roundsOf } from './spans';
 
 export interface Pt { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
@@ -15,6 +16,9 @@ export interface Area { x: number; y: number; w: number; h: number }
  * than [nameMax].
  */
 export const FRAME = { pad: 4, padX: 9, name: 18, size: 12, nameX: 9, nameMax: 320, radius: 8, handle: 8, stroke: 1.5 };
+
+/** The bracket of a summary (px): [gap] from its Nodes, [w] wide with the point in its middle, and [stem] from there to its Node. */
+export const SUM = { gap: 8, w: 12, stem: 10 };
 
 /** A boundary to lay out: the children [ids] of Node [parent] (null: one floating Node). */
 export interface FrameSpec {
@@ -27,9 +31,11 @@ export interface FrameSpec {
   line: boolean;
   /** How wide its name is drawn. */
   nameW: number;
+  /** It is a summary's bracket, and this is the summary's Node. */
+  sum?: RawTopic;
 }
 
-/** The boundaries of a tree, by the Node whose children they are round ('' : each round one floating Node), the outer ones first. */
+/** The boundaries and brackets of a tree, by the Node whose children they are round ('' : each round one floating Node), the outer ones first. */
 export type FrameSpecs = ReadonlyMap<string, FrameSpec[]>;
 
 /** [name] on one line, as much of it as fits in [max] px. */
@@ -46,26 +52,27 @@ function fitted(name: string, widthOf: (s: string) => number, max: number): stri
 }
 
 /**
- * The boundaries of the file [root]. [widthOf]: how wide a name is; [naming]: the one whose name is being typed and its
- * text; [skip]: the Node looked at alone (the boundary round it is not drawn: it is all there is).
+ * The boundaries and summaries of the file [root]. [widthOf]: how wide a name is; [naming]: the one whose name is being typed and its
+ * text; [skip]: the Node looked at alone (what is round it is not drawn: it is all there is).
  */
 export function frameSpecs(root: RawTopic, widthOf: (name: string) => number, naming: { key: string; text: string } | null = null, skip: string | null = null): FrameSpecs {
   const out = new Map<string, FrameSpec[]>();
-  for (const b of boundariesOf(root)) {
+  for (const b of roundsOf(root)) {
     if (skip !== null && b.ids.includes(skip)) continue;
     const parent = !b.own ? b.t.id : b.parent && attached(b.parent).includes(b.t) ? b.parent.id : null;
-    const typed = naming?.key === b.key;
-    const title = typed ? naming.text : typeof b.entry.title === 'string' ? b.entry.title : '';
+    const typed = naming?.key === b.key && !b.topic;
+    const title = b.topic ? '' : typed ? naming.text : typeof b.entry.title === 'string' ? b.entry.title : '';
     const words = fitted(title, widthOf, FRAME.nameMax);
-    const spec: FrameSpec = { key: b.key, parent, ids: b.ids, words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(widthOf(words)) };
+    const spec: FrameSpec = { key: b.key, parent, ids: b.ids, words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(widthOf(words)), ...(b.topic ? { sum: b.topic } : {}) };
     out.set(parent ?? '', [...(out.get(parent ?? '') ?? []), spec]);
   }
-  // Outer first. Of two round the same Nodes the one that is a Node's own comes later in the file's order: inside.
-  for (const list of out.values()) list.sort((a, b) => b.ids.length - a.ids.length);
+  // Outer first. Of two round the same Nodes the one that is a Node's own comes later in the file's order: inside. A
+  // bracket is outside a boundary round the same Nodes.
+  for (const list of out.values()) list.sort((a, b) => b.ids.length - a.ids.length || (b.sum ? 1 : 0) - (a.sum ? 1 : 0));
   return out;
 }
 
-const headOf = (f: FrameSpec, named: boolean): number => FRAME.pad + (named && f.line ? FRAME.name : 0);
+export const headOf = (f: FrameSpec, named: boolean): number => FRAME.pad + (named && f.line ? FRAME.name : 0);
 
 /** The room (px) to leave above and below each of some children, for the boundaries that begin and end there. */
 export interface Room { above: number[]; below: number[] }
@@ -80,6 +87,7 @@ export function roomFor(frames: readonly FrameSpec[] | undefined, kids: readonly
   const at = new Map(kids.map((id, i) => [id, i]));
   let room: Room | null = null;
   for (const f of frames) {
+    if (f.sum) continue; // (its Node is laid out beside them)
     const here = f.ids.flatMap((id) => at.get(id) ?? []);
     if (here.length === 0) continue;
     room ??= { above: kids.map(() => 0), below: kids.map(() => 0) };
@@ -96,6 +104,8 @@ export interface FramePiece extends Area {
   ids: string[];
   /** Its name (or the place for one) is here. */
   named: boolean;
+  /** Of a summary: where its bracket begins ([x] or [x] + [w] is where it ends, by [side]), and the height its point is at, with its Node at [to]. */
+  bracket?: { x: number; to: number | null; y: number };
 }
 
 /** A boundary as drawn: one piece, or two when its Nodes are on both sides of the central Node. */
@@ -119,7 +129,7 @@ export function framesIn(specs: FrameSpecs, boxes: readonly Box[]): FramesLaid {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const made = new Map<string, TreeFrame[]>();
   const lay = (parent: string): Area[] => {
-    const done: TreeFrame[] = [];
+    const done: TreeFrame[] = [], whole: { ids: string[]; side: 1 | -1; at: Area }[] = [];
     // From the inside out: an outer one goes round the ones inside it.
     for (const f of [...(specs.get(parent) ?? [])].reverse()) {
       const seen = f.ids.filter((id) => byId.has(id));
@@ -131,10 +141,22 @@ export function framesIn(specs: FrameSpecs, boxes: readonly Box[]): FramesLaid {
         const has = new Set(ids);
         let at: Area | undefined;
         for (const id of ids) at = join(at, reach.get(id)!);
-        for (const d of done) for (const p of d.pieces) if (p.side === side && p.ids.every((id) => has.has(id))) at = join(at, p);
+        for (const d of whole) if (d.side === side && d.ids.every((id) => has.has(id))) at = join(at, d.at);
+        if (f.sum) {
+          const a = at!, own = byId.get(f.sum.id), node = own?.side === side ? own : undefined;
+          // The bracket stands just before its Node; without one here (it is on the other side) just past what it is about.
+          const x = node ? (side > 0 ? node.x - SUM.stem - SUM.w : node.x + node.w + SUM.stem + SUM.w) : side > 0 ? a.x + a.w + SUM.gap : a.x - SUM.gap;
+          const end = x + side * SUM.w, left = Math.min(a.x, end);
+          const piece: FramePiece = { side, ids, named: false, x: left, y: a.y, w: Math.max(a.x + a.w, end) - left, h: a.h, bracket: { x, to: node ? (side > 0 ? node.x : node.x + node.w) : null, y: a.y + a.h / 2 } };
+          pieces.push(piece);
+          whole.push({ ids, side, at: node ? join(piece, reach.get(f.sum.id)!) : piece });
+          continue;
+        }
         const named = side > 0 || !right, head = headOf(f, named), a = at!;
         const w = Math.max(a.w + 2 * FRAME.padX, named && f.line ? f.nameW + 2 * FRAME.nameX : 0);
-        pieces.push({ side, ids, named, x: side > 0 ? a.x - FRAME.padX : a.x + a.w + FRAME.padX - w, y: a.y - head, w, h: a.h + head + FRAME.pad });
+        const piece: FramePiece = { side, ids, named, x: side > 0 ? a.x - FRAME.padX : a.x + a.w + FRAME.padX - w, y: a.y - head, w, h: a.h + head + FRAME.pad };
+        pieces.push(piece);
+        whole.push({ ids, side, at: piece });
       }
       if (pieces.length > 0) done.push({ ...f, pieces });
     }
@@ -156,7 +178,8 @@ export function framesIn(specs: FrameSpecs, boxes: readonly Box[]): FramesLaid {
     const b = boxes[i];
     grow(b.id, b);
     if (specs.has(b.id)) for (const p of lay(b.id)) grow(b.id, p);
-    if (b.parentId && byId.has(b.parentId)) grow(b.parentId, reach.get(b.id)!);
+    const up = hangsFrom(b);
+    if (up && byId.has(up)) grow(up, reach.get(b.id)!);
   }
   lay('');
   const frames = made.get('') ?? [];
@@ -196,7 +219,8 @@ export function handlesOf(f: TreeFrame, boxes: readonly Box[]): FrameHandle[] {
     const id = end === 'from' ? seen[0] : seen[seen.length - 1];
     const piece = f.pieces.find((p) => p.ids.includes(id))!;
     const top = (end === 'from') !== upwards(piece, boxes, parent);
-    return [{ end, id, piece, top, x: piece.side > 0 ? piece.x + piece.w : piece.x, y: top ? piece.y : piece.y + piece.h }];
+    const x = piece.bracket ? piece.bracket.x + (piece.side * SUM.w) / 2 : piece.side > 0 ? piece.x + piece.w : piece.x;
+    return [{ end, id, piece, top, x, y: top ? piece.y : piece.y + piece.h }];
   });
 }
 
@@ -239,6 +263,12 @@ export function frameHit(frames: readonly TreeFrame[], boxes: readonly Box[], p:
   for (let i = frames.length - 1; i >= 0; i--) {
     const f = frames[i];
     for (const piece of f.pieces) {
+      if (piece.bracket) {
+        // Of a summary only the bracket itself: its Nodes are not inside a line.
+        const { x, to } = piece.bracket, end = to ?? x + piece.side * SUM.w;
+        if (!edge && inside(p, { x: Math.min(x, end), y: piece.y, w: Math.abs(end - x), h: piece.h }, Math.min(reach, SUM.gap / 2))) edge = { frame: f, part: 'edge' };
+        continue;
+      }
       if (piece.named) {
         const n = nameArea(f, piece), dx = Math.max(0, least - n.w) / 2, dy = Math.max(0, least - n.h) / 2;
         // (Without a name there is something to touch only with a finger: a mouse has the edge.)
