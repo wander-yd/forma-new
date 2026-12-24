@@ -3,7 +3,7 @@
 // Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { PAGE, PICTURE_MAX, clampZoom, clipToTop, neighbours, pageLabel, readingOrder, sheetHeight, snapAfterDrag, swipeCloses, taskCount, toggleTask } from './page';
+import { PAGE, PICTURE_MAX, clampZoom, clipToTop, neighbours, pageLabel, readingOrder, sheetHeight, snapAfterDrag, swipeCloses, taskCount, toggleTask, pictureAt, setPicture } from './page';
 
 // ---- the sheet's size: a bit more than half the view when it opens, all of it when pulled up
 assert.equal(sheetHeight('half', 800), Math.round(800 * PAGE.half));
@@ -71,3 +71,19 @@ assert.equal(swipeCloses(120, 1), true);
 assert.equal(swipeCloses(30, 1), false, 'a short swipe is not a close');
 assert.equal(swipeCloses(300, 2.5), false, 'zoomed in, a drag moves the picture');
 assert.equal(swipeCloses(-200, 1), false, 'up is not down');
+
+// Picture tools P4: the page's buttons under a full-screen picture work on one block of the note.
+const shot = 'Trip\n* one\n![[a.png|400x200]]\n![[a.png|400x200]]<!--crop:0.25,0,0.25,0--> ^k1ab\n![[song.mp3]]\n  ![[b.png]]';
+assert.deepEqual(pictureAt(shot, 2), { target: 'a.png', width: 400, height: 200 });
+assert.deepEqual(pictureAt(shot, 3), { target: 'a.png', width: 400, height: 200, crop: { l: 0.25, t: 0, r: 0.25, b: 0 } });
+assert.equal(pictureAt(shot, 0), null, 'words are no picture');
+assert.equal(pictureAt(shot, 4), null, 'a song is no picture');
+assert.equal(pictureAt(shot, -1), null);
+assert.equal(pictureAt(shot, 99), null);
+assert.equal(setPicture(shot, 2, { width: 400, height: 200, crop: { l: 0, t: 0.5, r: 0, b: 0 } }),
+  shot.replace('![[a.png|400x200]]\n', '![[a.png|400x200]]<!--crop:0,0.5,0,0-->\n'), 'only that line changes, not its twin');
+assert.equal(setPicture(shot, 3, { width: 400, height: 200 }), shot.replace('<!--crop:0.25,0,0.25,0-->', ''), 'no crop takes the mark away, the line id stays');
+assert.equal(setPicture(shot, 3, { width: 100, height: 50, crop: { l: 0.25, t: 0, r: 0.25, b: 0 } }),
+  shot.replace('|400x200]]<!--', '|100x50]]<!--'), 'a new size keeps the crop');
+assert.equal(setPicture(shot, 5, { width: 60, height: 40 }), shot.replace('![[b.png]]', '![[b.png|60x40]]'), 'a picture with no size gets one, its indent kept');
+assert.equal(setPicture(shot, 1, { width: 1, height: 1 }), null);

@@ -3,8 +3,10 @@
 // bottom that covers a bit more than half the view; pulled up it covers all of it. It only shows the note. The map
 // above stays in view, and another note tapped there takes its place.
 
-import { baseName } from '../attach/embed';
+import { baseName, fileKind } from '../attach/embed';
 import { readMarkdown, writeMarkdown } from './markdown';
+import { type Crop, isCropped } from './syntax/crop';
+import type { Embed } from './syntax/embed';
 
 export type PageMode = 'half' | 'full';
 
@@ -78,6 +80,28 @@ export function toggleTask(text: string, n: number): string | null {
     return writeMarkdown(doc);
   }
   return null;
+}
+
+/** The picture that is block [index] of the note (the block the page draws at that place), or null when that block is no picture. */
+export function pictureAt(text: string, index: number): Embed | null {
+  const b = readMarkdown(text).blocks[index];
+  if (b?.type !== 'embed' || fileKind(b.target) !== 'image') return null;
+  return { target: b.target, ...(b.alias !== undefined ? { alias: b.alias } : {}), ...(b.width !== undefined ? { width: b.width } : {}),
+    ...(b.height !== undefined ? { height: b.height } : {}), ...(b.crop ? { crop: b.crop } : {}) };
+}
+
+/**
+ * The note text with the picture that is block [index] at size [to] (the whole picture's) and cut as [to] says; null
+ * when that block is no picture. Only that line changes: everything else is written back as it was typed.
+ */
+export function setPicture(text: string, index: number, to: { width: number; height: number; crop?: Crop }): string | null {
+  const doc = readMarkdown(text);
+  const b = doc.blocks[index];
+  if (b?.type !== 'embed' || fileKind(b.target) !== 'image') return null;
+  b.width = to.width;
+  b.height = to.height;
+  if (to.crop && isCropped(to.crop)) b.crop = to.crop; else delete b.crop;
+  return writeMarkdown(doc);
 }
 
 /** The path line in the page's header: the name of the Forma space (the file) the note is in. A note box is on the space itself, so there is no branch to add. */
