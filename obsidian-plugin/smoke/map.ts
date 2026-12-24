@@ -28,6 +28,11 @@ import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
+import { Daywheels } from '../src/obsidian/daywheel';
+import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
+import { EMPTY_TEMPLATE } from '../src/planner/model';
+import { SharedDays } from '../src/planner/shareddays';
+import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
 import { lineBounds, meets } from '../src/space/cull';
 import { FOLD_DISTANCE } from '../src/fold';
@@ -166,7 +171,21 @@ const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, wri
 const deviceSizes = new DeviceSizes(deviceStore, { now: () => Date.now(), later: (f, ms) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); } });
 /** Keys in Forma, as the plugin gives them to each tab (main.ts). */
 const formaKeys = new FormaKeys(false, async () => {});
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys);
+/** The Daywheels of the app (main.ts): the days are files in memory, apart from the vault of the maps. */
+const dayFiles = new Map<string, string>();
+const plannerHost: PlannerHost = {
+  plannerMode: 'dual', plannerSplit: 'ampm', plannerNumbers: true, plannerActivities: true, plannerSquare: false,
+  plannerQuarters: false, plannerRules: '', plannerTimeLabels: false, plannerDebug: false,
+  plannerTemplates: [{ id: 'default', name: 'Default', quarters: [...EMPTY_TEMPLATE] }], plannerWeekdays: Array(7).fill('default'), plannerFolder: 'My week',
+  async savePlanner(patch: Partial<PlannerPrefs>) { Object.assign(plannerHost, patch); daywheels.redraw(); },
+};
+const daywheels: Daywheels = new Daywheels(plannerHost, new SharedDays({
+  async exists(p) { return [...dayFiles.keys()].some((k) => k === p || k.startsWith(p + '/')); },
+  async read(p) { const v = dayFiles.get(p); if (v === undefined) throw new Error(`${p} not found`); return v; },
+  async write(p, d) { dayFiles.set(p, d); },
+  async mkdir() {},
+}));
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -1446,6 +1465,20 @@ const map = {
   /** How many times the vault wrote a file. */
   writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
+  daywheelBoxIds: (): string[] => detachedOf(host.doc!.sheets[0].rootTopic).filter(isDaywheelBox).map((t) => t.id),
+  /** Puts a Daywheel box with its corner at a point of the map, as Daywheel here does. */
+  addDaywheel: (x: number, y: number): string => host.addDaywheelBox({ x, y })!,
+  /** Gives a Daywheel box a size, as its corner does. */
+  resizeDaywheel: (id: string, width: number, height: number): boolean => host.setDaywheelBoxSize(id, { width, height }),
+  /** The day files, by path. */
+  dayFiles: (): Record<string, string> => Object.fromEntries(dayFiles),
+  /** Opens the Daywheel tab beside the map (its own part of the page), sharing the days with the boxes. */
+  async openDaywheelTab(): Promise<void> {
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'smoke-daywheel-tab';
+    Object.assign(el.style, { position: 'fixed', top: '0', left: '0', width: '320px', height: '100%', overflow: 'auto', background: 'white', zIndex: '50' });
+    await daywheels.make(el, { isMobile: false, isActive: () => el.contains(document.activeElement), onShow: () => () => {} }).open();
+  },
   setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
   setPriority(titles: string[], priority: 1 | 2 | 3): void { map.select(titles); host.send({ do: 'priority', priority }); map.select([]); },

@@ -118,8 +118,8 @@ export interface TextCtx { day: () => Day; apply: (d: Day) => void; close: () =>
 function box(el: HTMLElement, placeholder: string, value: string, ctx: TextCtx, save: (v: string) => void): HTMLInputElement {
   const row = el.createDiv({ cls: 'pl-textrow' });
   const input = row.createEl('input', { type: 'text', cls: 'pl-activity', attr: { placeholder } });
-  input.value = value;
-  input.addEventListener('change', () => save(input.value));
+  input.defaultValue = value;
+  input.addEventListener('change', () => { save(input.value); input.defaultValue = input.value; }); // (default = what is saved)
   enterLeaves(input);
   const x = row.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Close' } });
   ctx.icon(x, 'x');
@@ -135,14 +135,14 @@ export function hourText(el: HTMLElement, ctx: TextCtx, from: number, to: number
   const save = (v: string) => { if (!labels().every((l) => l === v.trim())) ctx.apply(setLabel(ctx.day(), from, to, v)); };
   const name = from === to ? hhmm(from) : `${hhmm(from)}–${hhmm((to + 1) % 24)}`;
   const input = box(el, `${name} activity`, l0.every((l) => l === l0[0]) ? l0[0] : '', ctx, save);
-  return () => save(input.value);
+  return () => { if (input.value !== input.defaultValue) save(input.value); }; // not typed in: another Daywheel may have changed it since
 }
 
 /** Deliverable + done of the Quarter starting at `start`. Returns a flush. */
 export function quarterText(el: HTMLElement, ctx: TextCtx, start: number, name: string): () => void {
   const cp = checkpointAt(ctx.day(), start);
-  let done = cp?.done ?? false;
-  const save = (v: string) => {
+  const isDone = () => checkpointAt(ctx.day(), start)?.done ?? false;
+  const save = (v: string, done = isDone()) => {
     const now = checkpointAt(ctx.day(), start);
     if ((now?.deliverable ?? '') === v.trim() && (now?.done ?? false) === done) return;
     ctx.apply(setCheckpoint(ctx.day(), start, { deliverable: v, done }));
@@ -150,9 +150,9 @@ export function quarterText(el: HTMLElement, ctx: TextCtx, start: number, name: 
   const input = box(el, `${name} deliverable`, cp?.deliverable ?? '', ctx, save);
   const tick = el.querySelector('.pl-textrow')!.createDiv({ cls: 'pl-tick clickable-icon', attr: { 'aria-label': 'Done' } });
   ctx.icon(tick, 'check');
-  tick.toggleClass('is-done', done);
-  tick.onclick = () => { done = !done; tick.toggleClass('is-done', done); save(input.value); };
+  tick.toggleClass('is-done', isDone());
+  tick.onclick = () => { save(input.value, !isDone()); tick.toggleClass('is-done', isDone()); };
   const row = el.querySelector('.pl-textrow')!;
   row.insertBefore(tick, row.children[1]); // ✓ before ×
-  return () => save(input.value);
+  return () => { if (input.value !== input.defaultValue) save(input.value); };
 }

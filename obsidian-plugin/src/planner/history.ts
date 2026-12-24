@@ -23,6 +23,17 @@ export class History {
   /** A new edit: kept for undo; anything that was undone can no longer be redone. */
   record(step: Step): void { this.steps.record(step); }
 
+  /**
+   * Is there a step to undo (or redo) from `cur`? Not when a day it changed is different now (edited from that day's own
+   * Daywheel, or read again from the file): putting the step back would lose that. Undone there, the step can go again.
+   */
+  can(dir: 'undo' | 'redo', cur: [Day, Day]): boolean {
+    const step = this.steps.stacks[dir].slice(-1)[0] as Step | undefined;
+    if (!step) return false;
+    const from = dir === 'undo' ? step.after : step.before;
+    return changedDays(step.before, step.after).every((i) => same(from[i], cur[i]));
+  }
+
   /** The days after undoing (or redoing) one step from `cur`, or null if there is nothing to do. */
   travel(dir: 'undo' | 'redo', cur: [Day, Day]): [Day, Day] | null {
     const step = dir === 'undo' ? this.steps.undo() : this.steps.redo();

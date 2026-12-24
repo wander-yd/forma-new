@@ -1,21 +1,46 @@
 // What the Daywheel screen (app.ts) needs from the app it runs in: Obsidian today (src/obsidian/daywheel.ts),
 // a standalone app later. Nothing here may come from Obsidian.
 
-import { TextFiles } from '../core/files';
 import type { IconFn } from '../core/platform';
+import type { SharedDays } from './shareddays';
 
 export type { IconFn };
 
 export interface DaywheelPlatform {
-  /** The vault (or app) files the day files are read from and saved to. */
-  files: TextFiles;
+  /** The app's one shared copy of the days (their files too): every Daywheel that is open gets the same one. */
+  days: SharedDays;
   /** A short message on screen ("Copied", "could not save"); `ms` = how long it stays. */
   notice(message: string, ms?: number): void;
   icon: IconFn;
   /** A phone or tablet: the soft keyboard is watched (keyboard.ts). */
   isMobile: boolean;
-  /** The Daywheel is the screen in front, so Ctrl+Z / Ctrl+Y are for it. */
+  /** The Daywheel is what is being used, so Ctrl+Z / Ctrl+Y are for it. */
   isActive(): boolean;
   /** Calls `f` each time the Daywheel comes back on screen (a day file may have synced in). Returns a stop function. */
   onShow(f: () => void): () => void;
+  /**
+   * It is a box in a Forma space: open for days, so showing today it goes on to the next day by itself; and the map keeps
+   * the text being typed clear of a phone's keyboard, so its own list does not (keyboard.ts).
+   */
+  inMap?: boolean;
+  /** It was closed. */
+  closed?(): void;
 }
+
+/** A Daywheel inside something else (a box in a Forma space, mapview/daywheelbox.ts), as that sees it. */
+export interface DaywheelScreen {
+  open(): Promise<void>;
+  /** Stops it; what was typed is saved. */
+  close(): void;
+  /** Is the point of the page on the wheel (with the room around it)? */
+  onWheel(x: number, y: number): boolean;
+  /** A tap on the wheel there, with no tool: picks an hour or a Quarter for the list. */
+  tap(x: number, y: number): void;
+}
+
+/** What the app gives a map screen to make one: the days, icons and settings are the app's; when it is in use and in front, the caller's. */
+export type DaywheelMaker = (root: HTMLElement, o: {
+  /** The keys are for it (Ctrl+Z / Ctrl+Y). */
+  active(): boolean;
+  onShow(f: () => void): () => void;
+}) => DaywheelScreen;

@@ -82,11 +82,11 @@ const NEW_NODE = { w: 80, h: 36 };
 /** Space kept between the new Node and what is above it (map units). */
 const BELOW_GAP = 32;
 
-/** About how tall floating object [t] is when nothing is drawn to measure: a row for each Node at the end of a branch; a note box, board, Sprint box or picture a fixed amount. */
+/** About how tall floating object [t] is when nothing is drawn to measure: a row for each Node at the end of a branch; a note box, board, Sprint box, Daywheel box or picture a fixed amount. */
 function guessHeight(t: RawTopic): number {
   const kind = floatKind(t);
   if (kind === 'note') return 200;
-  if (kind === 'board' || kind === 'sprint') return 480;
+  if (kind === 'board' || kind === 'sprint' || kind === 'daywheel') return 480;
   if (kind === 'picture') return 320;
   const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
   return Math.max(60, rows(t) * 44);

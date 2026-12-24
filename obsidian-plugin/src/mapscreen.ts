@@ -200,6 +200,7 @@ export class MapScreen {
     get objects() { return screen.kinds.registry; },
     get localBoards() { return screen.kinds.localBoards; },
     get sprintBoxes() { return screen.kinds.sprintBoxes; },
+    get daywheelBoxes() { return screen.kinds.daywheelBoxes; },
     get freeFiles() { return screen.kinds.freeFiles; },
     get notePictures() { return screen.kinds.notePictures; },
     get preview() { return screen.preview; },
@@ -617,7 +618,7 @@ export class MapScreen {
     this.setNoteView(); // notes the new size brings into view show, whatever happens next
     this.drawing.refill(); // and so do the Nodes and lines
     this.place.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
-    if (this.host.finishEditing) {
+    if (this.host.finishEditing || this.kinds.registry.typedAt()) {
       if (!this.notePages.page.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
       return;
     }
@@ -672,6 +673,11 @@ export class MapScreen {
   private revealTarget(): RevealTarget | null {
     const input = this.editing.input;
     let r = this.editing.caret();
+    const inside = input ? null : this.kinds.registry.typedAt();
+    if (inside) {
+      const v = this.svg.getBoundingClientRect();
+      r = { x: inside.x - v.x, y: inside.y - v.y, w: inside.width, h: inside.height };
+    }
     if (!r) {
       const b = this.boxes.find((x) => x.id === this.host.selected);
       if (b) r = this.viewport.rectToScreen(b);
@@ -686,7 +692,7 @@ export class MapScreen {
       r = clipToTop(r, H - cover - 2 * Math.max(20, 0.05 * H));
     }
     // The format bar fixed at the top covers the top of the view the way the typing buttons cover the bottom.
-    return { rect: r, typing: !!input, below: input ? 64 : cover, above: input ? this.bars.topCover : 0 };
+    return { rect: r, typing: !!input || !!inside, below: input ? 64 : cover, above: input ? this.bars.topCover : 0 };
   }
 
   private cancelReveal(): void {
@@ -699,7 +705,7 @@ export class MapScreen {
    */
   private revealSoon(reason: RevealReason): void {
     const doc = this.host.doc, selection = this.host.selectedIds, editor = this.editing.input;
-    this.viewport.revealSoon(reason, !doc || (!this.host.selected && !editor) ? null : {
+    this.viewport.revealSoon(reason, !doc || (!this.host.selected && !editor && !this.kinds.registry.typedAt()) ? null : {
       current: () => doc === this.host.doc && selection === this.host.selectedIds && editor === this.editing.input && !this.gestures.pressing,
       target: () => this.revealTarget(),
     });
@@ -879,11 +885,11 @@ export class MapScreen {
     dragged: () => this.nodeDrag.fading,
     held: () => this.down.size > 0,
     focused: () => this.focusedNode(),
-    added: (g) => { this.links.mark(g); if (g.dataset.id) this.kinds.sprintBoxes.restoreScroll(g.dataset.id); },
+    added: (g) => { this.links.mark(g); if (g.dataset.id) this.kinds.registry.placed(g.dataset.id); },
     far: { show: (src) => this.farCanvas?.show(src) },
     drawn: () => {
       this.links.redrawn(this.world);
-      this.kinds.sprintBoxes.restoreScroll();
+      this.kinds.registry.placed();
       this.bars.minimap?.redrawn(); // the layout changed: its picture is made again
       this.applyTransform();
       this.notePages.sync();
