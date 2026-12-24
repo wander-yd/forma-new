@@ -8,7 +8,8 @@ import type { Status } from '../board/model';
 import { button, part } from './dom';
 import { type SubContext, count } from './sprintcard';
 import { fieldShown } from '../board/display';
-import { CARD_TAGS, SUB_TAGS, noteIcon, tagChips } from './badges';
+import { CARD_TAGS, SUB_TAGS, noteIcon, tagChips, timeBadge } from './badges';
+import type { TimeMark } from '../whenmarks';
 import { noteOf } from '../note';
 import { tagsOf } from '../tags';
 import { drawTitle } from './title';
@@ -37,6 +38,8 @@ export interface PhoneRow {
   tags?: string[];
   /** The most chips the row shows (a card: 3, a task under it: 2). */
   tagLimit?: number;
+  /** The Node's time, a small tag on the right (planner A2). */
+  time?: TimeMark;
   /** The Node holds a note: its row wears the page icon, a mark only (the card's menu has Show note; NP1b). */
   note?: boolean;
   /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
@@ -77,6 +80,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
   if (row.sub) part(text, 'fsp-lane', row.sub);
   if (row.note && !row.folded) noteIcon(card, row.id, 'fsp-noteicon');
   if (row.tag) part(card, 'fsp-tag', row.tag);
+  if (row.time) timeBadge(card, row.time, 'fsp-when');
   if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags', row.tagLimit ?? CARD_TAGS);
   return card;
 }
@@ -90,6 +94,7 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
   const card = drawPhoneRow(parent, {
     id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, written: c.written, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded, sub: c.lane,
     tags: !subs || fieldShown(subs.display, 'tags') ? tagsOf(c.topic) : [], note: noteOf(c.topic).trim() !== '',
+    time: !c.folded && subs && fieldShown(subs.display, 'when') ? subs.time?.(c.topic.id) : undefined,
   });
   if (subs && c.subs.length > 0 && fieldShown(subs.display, 'subtasks')) {
     // The fold at the row's right end: a 44 px button that hides the card's whole list of tasks, or shows it again
@@ -136,6 +141,6 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
     }
     const { sub } = row;
     drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, written: sub.written, tag: null, tick: sub.leaf, colour, depth: row.depth + 1, note: sub.note,
-      tags: fieldShown(ctx.display, 'tags') ? sub.tags : [], tagLimit: SUB_TAGS });
+      tags: fieldShown(ctx.display, 'tags') ? sub.tags : [], tagLimit: SUB_TAGS, time: fieldShown(ctx.display, 'when') ? ctx.time?.(sub.id) : undefined });
   }
 }

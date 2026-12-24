@@ -1,5 +1,6 @@
 // What a board card and a Sprint card both show the same way.
 import type { Priority } from '../board/priority';
+import type { TimeMark } from '../whenmarks';
 import { part } from './dom';
 import { tagColour } from '../tags';
 
@@ -28,6 +29,16 @@ export function tagChips(parent: HTMLElement, names: string[], cls: string, limi
 /** "P1" to "P3" in the priority's colour. [cls]: the card's own class for it, before the shared ones. */
 export function priorityBadge(parent: HTMLElement, priority: Priority, cls = ''): HTMLElement {
   return part(parent, (cls ? cls + ' ' : '') + 'fb-priority fb-p' + priority, 'P' + priority);
+}
+
+/** A Node's time ("Aug W2"), red when it runs outside the time of the Node above (data-late, styles.css). [cls]: the card's own class. */
+export function timeBadge(parent: HTMLElement, mark: TimeMark, cls: string): HTMLElement {
+  const el = part(parent, cls + ' fm-when', mark.text);
+  if (mark.late) {
+    el.dataset.late = '';
+    el.title = 'Outside the time of the Node above';
+  }
+  return el;
 }
 
 /** Progress of a Node with child tasks, as "2/5". */

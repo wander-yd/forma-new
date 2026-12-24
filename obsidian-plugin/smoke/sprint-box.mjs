@@ -121,7 +121,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['A2'], 'a click on a card selects its Node');
     same(await card('a2').getAttribute('aria-pressed'), 'true', 'the card shows it');
     const c = await card('a2').boundingBox();
-    same(titles(await rightClick(page, m, c.x + 20, c.y + 10)).map((i) => (Array.isArray(i) ? i[0] : i)), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Show as lane', 'Remove from Sprint', 'Open in map'], 'right-click a card');
+    same(titles(await rightClick(page, m, c.x + 20, c.y + 10)).map((i) => (Array.isArray(i) ? i[0] : i)), ['Status', 'Priority', 'When', 'Tags…', 'Add subtask', 'Show as lane', 'Remove from Sprint', 'Open in map'], 'right-click a card');
     await m(() => map.pick(['Remove from Sprint']));
     await settle(page);
     same(await box().locator('[data-scard]').count(), 1, 'Remove from Sprint takes the card out');
@@ -823,7 +823,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     // ---- the menus: Add subtask on a card and on a subtask; no Remove from Sprint on a subtask
     const top = (menu) => titles(menu).map((t) => (Array.isArray(t) ? t[0] : t));
     let r = await sub('a1').boundingBox();
-    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + r.height / 2)), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Open in map'], 'a subtask\'s menu');
+    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + r.height / 2)), ['Status', 'Priority', 'When', 'Tags…', 'Add subtask', 'Open in map'], 'a subtask\'s menu');
     same(await m(() => map.selected()), ['A1'], 'for the subtask alone');
     await m(() => map.pick(['Add subtask']));
     ok(await m(() => map.noteEditorOpen()), 'Add subtask in the menu opens the new subtask');
@@ -834,7 +834,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle(page);
     r = await card('b').boundingBox();
-    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + 12)), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Show as lane', 'Remove from Sprint', 'Open in map'], 'a card\'s menu has Add subtask');
+    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + 12)), ['Status', 'Priority', 'When', 'Tags…', 'Add subtask', 'Show as lane', 'Remove from Sprint', 'Open in map'], 'a card\'s menu has Add subtask');
     await page.keyboard.press('Escape');
     // ---- drag a subtask out of its card into the Done column: beside its card, pinned, Done
     const press = async (el) => { const b = await el.boundingBox(); await page.mouse.move(b.x + 24, b.y + b.height / 2); await page.mouse.down(); };
@@ -936,7 +936,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await box().locator('.fsb-display').click();
     await settle(page);
     same(await box().locator('.fk-choicename').allTextContents(), ['Lanes', 'On cards', 'Cards', 'Done subtasks'], 'Lanes first (Lane style only while rows are drawn), then the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
-    same(await box().locator('.fk-choice').nth(1).locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags'], 'the fields of a card');
+    same(await box().locator('.fk-choice').nth(1).locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags', 'Time'], 'the fields of a card');
     same(await saved(), { sprint: await saved().then((v) => v.sprint), style: 'top' }, 'opening the panel writes nothing');
     if (process.env.SMOKE_DISPLAY_SHOT) await box().screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
     // Priority off: the badge goes, the choice is in the file.

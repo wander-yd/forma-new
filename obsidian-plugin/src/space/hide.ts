@@ -42,19 +42,26 @@ export interface LookFilter {
 export interface LookOptions {
   hideDone: boolean;
   filter: LookFilter;
+  /** The labels of Nodes' times are not shown (planner-levels.md §8); it hides no Node. */
+  hideTimes?: true;
 }
 
 export const NO_LOOK: LookOptions = { hideDone: false, filter: {} };
 
-/** Does [o] hide anything at all (Hide Done on, or any filter set)? */
-export function lookOn(o: LookOptions): boolean {
+/** Does [o] hide any Node (Hide Done on, or any filter set)? */
+export function hidesNodes(o: LookOptions): boolean {
   return o.hideDone || filtering(o.filter);
 }
 
-/** How many options are on, for the number on the Display button (Hide Done counts 1, each kind of filter 1). */
+/** Is any option of [o] on (one that hides Nodes, or the time labels off)? */
+export function lookOn(o: LookOptions): boolean {
+  return hidesNodes(o) || !!o.hideTimes;
+}
+
+/** How many options are on, for the number on the Display button (Hide Done counts 1, Time labels off 1, each kind of filter 1). */
 export function lookCount(o: LookOptions): number {
   const f = o.filter;
-  return (o.hideDone ? 1 : 0) + [f.statuses, f.priorities, f.tags].filter((v) => (v?.length ?? 0) > 0).length;
+  return (o.hideDone ? 1 : 0) + (o.hideTimes ? 1 : 0) + [f.statuses, f.priorities, f.tags].filter((v) => (v?.length ?? 0) > 0).length;
 }
 
 export interface HideInput {
@@ -158,7 +165,7 @@ function untouched(t: RawTopic, floating: boolean): boolean {
 export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, input: HideInput = {}): HideResult {
   const hidden = new Set<string>(), grey = new Set<string>(), marks = new Map<string, number>(), forced = new Set<string>();
   const same = (n: number | null): number | null => n;
-  if (!lookOn(options)) return { tree: shown, hidden, grey, marks, forced, right: same };
+  if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, right: same };
   const fields = fieldsOf(root, input.hung);
   const keep = input.keep ?? new Set<string>(), open = input.open ?? new Set<string>();
   const filter: SearchFilter = options.filter;

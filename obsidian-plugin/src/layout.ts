@@ -14,6 +14,7 @@ import { RawTopic, attached, isFolded } from './xmind';
 import { checkOf, drawnAsNote, isNoteBox, noteOf, noteText, type Check } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
+import { docOf, openOf } from './dockey';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
@@ -101,6 +102,8 @@ export interface Box {
    * drawn keep their place. See cornerOf / centreFor.
    */
   anchor?: { w: number; h: number };
+  /** The note box shows an .md of the vault (docs/design/embedded-markdown.md, EM3): its file, and how it is drawn. */
+  doc?: DocBox;
   /** The chips of the Node's tags (tagrow.ts): a row under the title, or at the foot of a note box; the box is as tall as it needs them. */
   tags?: TagRowBox;
   /** The Node has a note: the page icon sits at the end of its title, inside the box, in the width NOTE_MARK.reserve gave it (space/notemark.ts). */
@@ -114,11 +117,32 @@ export interface Box {
   page?: { created: string; textH: number };
   /** The number of a numbered list (note/numbers.ts), drawn before the title; [w] is the room it takes, part of the box. */
   num?: TitleNumber;
+  /** The label of the Node's time (A2), at the end of its title's first line before the marks; [w] is its width (space/whenmark.ts). */
+  when?: TimeLabel;
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
 }
 
+/** How a note box that shows an .md is drawn. */
+export interface DocBox {
+  file: string;
+  /** 'open': its text is there; 'wait': not read yet; 'gone': there is no such file (a grey box). */
+  state: 'open' | 'wait' | 'gone';
+  /** The row under its text: 'more' (cut off, the rest is behind Show all), 'less' (all of it is shown) or 'choose' (another file for one that is gone). */
+  row?: 'more' | 'less' | 'choose';
+  /** How tall the text above that row is drawn. */
+  textH?: number;
+}
+
+/** A note box that shows an .md: how tall it is drawn before the rest is behind Show all, the row at its foot, and its width while its text is not there. */
+export const DOC = { maxH: 600, row: 28, emptyW: 240, emptyMinW: 160 };
+
+/** A note box that shows an .md is placed by its top-left corner (its words, and so its size, change without the map being open). */
+const DOC_ANCHOR = { w: 0, h: 0 };
+
 export interface TitleNumber { text: string; w: number }
+
+export interface TimeLabel { text: string; late: boolean; w: number }
 
 /** Where the words of a title start in box [b]: after its padding and its number. */
 export const textLeft = (b: Pick<Box, 'x' | 'num'>, padX: number): number => b.x + padX + (b.num?.w ?? 0);
@@ -137,6 +161,34 @@ export function withNumbers(measure: Measure, labels: ReadonlyMap<string, string
     // (A Node drawn as a note grows past its set width for a wider picture.)
     const w = m.rich?.asNote ? Math.max(customWidth ?? 0, m.w + room) : customWidth ?? m.w + room;
     return { ...m, w, num: { text: label, w: room } };
+  };
+}
+
+/** The label of a Node's time: a small pill [h] px high, its words at [size] px with [padX] on each side, [gap] px after the title. */
+export const WHEN_MARK = { h: 16, size: 11, padX: 6, gap: 6 };
+
+/** The room box [b]'s time label takes from the width of its words. */
+export const whenRoom = (b: Pick<Box, 'when'>): number => (b.when ? b.when.w + WHEN_MARK.gap : 0);
+
+/** The least width a set width leaves for the words beside a time label: a Node set narrower grows. */
+const TIMED_WORDS = 48;
+
+/**
+ * [measure] with room for the time labels of [marks] (by Node id), as [withNumbers] does for numbers: the words of a
+ * Node with a set width wrap that much earlier, but never into less than [TIMED_WORDS]: a Node set narrower than that
+ * grows, so its label stays inside. [widthOf]: the pill's width for its words. A table title shows none.
+ */
+export function withTimes(measure: Measure, marks: ReadonlyMap<string, { text: string; late: boolean }>, widthOf: (text: string) => number): Measure {
+  return (text, depth, customWidth, id, check, asNote) => {
+    const mark = id === undefined ? undefined : marks.get(id);
+    if (!mark) return measure(text, depth, customWidth, id, check, asNote);
+    const w = widthOf(mark.text), room = w + WHEN_MARK.gap;
+    const words = customWidth === undefined ? undefined : Math.max(TIMED_WORDS, customWidth - room);
+    const m = measure(text, depth, words, id, check, asNote);
+    if (m.tableTitle) return measure(text, depth, customWidth, id, check, asNote);
+    // (A Node drawn as a note grows past its set width for a wider picture.)
+    const wide = words === undefined ? m.w + room : m.rich?.asNote ? Math.max(customWidth!, m.w + room) : Math.max(customWidth!, words + room);
+    return { ...m, w: wide, when: { text: mark.text, late: mark.late, w } };
   };
 }
 
@@ -188,9 +240,10 @@ export function expandTabs(text: string): string {
 
 /**
  * Size and wrapped lines (as plain text) of a note's text, at its [customWidth] or as wide as the text needs.
- * [anchor]: the size its stored position is the centre of, when not the drawn size (see Box.anchor).
+ * [anchor]: the size its stored position is the centre of, when not the drawn size (see Box.anchor). [doc]: the .md the
+ * box shows, when it shows one ([open]: its text is there).
  */
-export type MeasureNote = (text: string, customWidth?: number, id?: string) => { w: number; h: number; lines: string[]; anchor?: { w: number; h: number } };
+export type MeasureNote = (text: string, customWidth?: number, id?: string, doc?: { file: string; open: boolean }) => { w: number; h: number; lines: string[]; anchor?: { w: number; h: number }; doc?: DocBox };
 
 /**
  * Size of a topic's box and its wrapped lines. [customWidth]: the box
@@ -204,6 +257,8 @@ export type Measure = (text: string, depth: number, customWidth?: number, id?: s
   doorMark?: true;
   /** The number of a numbered list is in [w] (withNumbers). */
   num?: TitleNumber;
+  /** The label of the Node's time is in [w] (withTimes). */
+  when?: TimeLabel;
 };
 
 /**
@@ -275,7 +330,8 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t), asNote);
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
   // (A Node drawn as a note grows past its set width for a wider picture, so the mark needs its room past that.)
-  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw ?? m.w + reserve };
+  // (One with a time may have been measured wider than its set width, for the label: withTimes.)
+  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw === undefined ? m.w + reserve : m.when ? Math.max(cw, m.w + reserve) : cw };
   if (withNote) out.noteMark = true;
   if (isDoor) out.doorMark = true;
   return out;
@@ -311,6 +367,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
     if (sized.num) box.num = sized.num;
+    if (sized.when) box.when = sized.when;
     if (cw !== undefined) box.customWidth = cw;
     const first = boxes.length;
     boxes.push(box);
@@ -497,7 +554,9 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
   detached(root).forEach((f, i) => {
     if (measureNote && isNoteBox(f, true)) {
       const text = noteText(f);
-      const m = measureNote(text, customWidthOf(f), f.id);
+      const ref = docOf(f);
+      const sized = measureNote(text, customWidthOf(f), f.id, ref ? { file: ref.file, open: openOf(f) !== null } : undefined);
+      const m = ref ? { ...sized, anchor: DOC_ANCHOR } : sized;
       const c = cornerOf(m, positionOf(f) ?? floatingFallback(i));
       const title = f.title ?? '';
       // The chips go at the foot; the position is still the centre of the plain text's size, so the corner stays.
@@ -506,6 +565,7 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
         id: f.id, title, depth: 1, x: c.x, y: c.y, w: tagged?.w ?? m.w, h: tagged?.h ?? m.h, parentId: null,
         folded: false, hiddenChildren: 0, foldable: false, floating: true, lines: title.split('\n'), side: 1,
         noteLines: m.lines, noteText: text, ...((m.anchor ?? tagged) ? { anchor: m.anchor ?? { w: m.w, h: m.h } } : {}),
+        ...(m.doc ? { doc: m.doc } : {}),
         ...(tagged ? { tags: tagged.row } : {}),
         ...(customWidthOf(f) !== undefined ? { customWidth: customWidthOf(f) } : {}),
       });
@@ -636,11 +696,19 @@ export function preserveFloatingPositions(before: RawTopic, after: RawTopic, pla
     if (!t) return;
     const centre = positionOf(old) ?? floatingFallback(index);
     if (!positionOf(t)) t.position = centre;
+    if (docOf(old) && !docOf(t) && isNoteBox(old, true) && !isNoteBox(t, true)) {
+      // It became a Node (whose place is its centre) where its corner was: the Node is where the box was.
+      const at = positionOf(t);
+      if (at && at.x === centre.x && at.y === centre.y) t.position = centreFor(plain(noteText(old), customWidthOf(old)), centre);
+      return;
+    }
     if (!isNoteBox(old, true) || !isNoteBox(t, true)) return;
     const from = noteText(old), to = noteText(t);
     const oldWidth = customWidthOf(old), width = customWidthOf(t);
-    if (from === to && oldWidth === width) return;
-    const corner = cornerOf(plain(from, oldWidth), centre);
-    t.position = centreFor(plain(to, width), corner);
+    const wasDoc = docOf(old) !== null, isDoc = docOf(t) !== null;
+    if (wasDoc === isDoc && (isDoc || (from === to && oldWidth === width))) return;
+    // (The place of one that shows an .md is its corner.)
+    const corner = wasDoc ? centre : cornerOf(plain(from, oldWidth), centre);
+    t.position = isDoc ? corner : centreFor(plain(to, width), corner);
   });
 }

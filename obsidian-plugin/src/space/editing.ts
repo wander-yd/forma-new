@@ -10,14 +10,15 @@
 // ([lend]) so its keys reach it.
 
 import { ownText } from '../note/pasted';
-import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf, textLeft } from '../layout';
+import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf, textLeft, whenRoom } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
 import { addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
-import type { Pictures } from '../attach/shown';
+import type { PicturesOf } from '../attach/shown';
+import { docOf } from '../dockey';
 import type { LinkSource } from '../note/linkindex';
 import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
@@ -62,7 +63,7 @@ export interface EditPreview {
 /** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -113,11 +114,11 @@ export interface EditingSurface {
   ownFile(): string | null;
   /** Where a link can lead to (the Ctrl+K box). */
   readonly links: LinkSource;
-  /** Files pasted while typing, saved as attachments: their lines. */
-  pastePictures(files: File[]): Promise<string[]>;
+  /** Files pasted while typing, saved as attachments: their lines, as the text of the file [from] has them (left out: the open one). */
+  pastePictures(files: File[], from?: string): Promise<string[]>;
   notice?(message: string): void;
   /** The pictures notes show. */
-  readonly pictures: Pictures;
+  readonly pictures: PicturesOf;
   /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
   /** The line ids of the file's note boxes other than [id]. */
@@ -457,7 +458,8 @@ export class Editing {
 
   /**
    * What was typed in note [id] (it opened with [initial]) is written as one undo step: a note made by a double tap is
-   * made with it ([corner]: where it was made), a note left empty goes away (OneNote), an unchanged one stays.
+   * made with it ([corner]: where it was made), a note left empty goes away (OneNote; not one that shows an .md: the file
+   * is empty then), an unchanged one stays.
    * [save] false drops the typing (and a new note with it). The note editor on the map ends here, and so does the
    * phone's note page.
    */
@@ -469,7 +471,7 @@ export class Editing {
     if (pending && host.doc) {
       if (!save || text.trim() === '' || !corner) this.discardPendingNote();
       else this.commitPendingNote(pending, text, corner, picked);
-    } else if (save && text.trim() === '' && host.doc) {
+    } else if (save && text.trim() === '' && host.doc && !docOf(findTopic(host.doc.sheets[0].rootTopic, id))) {
       const root = host.doc.sheets[0].rootTopic;
       host.change(() => deleteTopics(root, [id]), false, true);
     } else if (save && (text !== initial || picked)) host.setNoteBody(id, text, picked);
@@ -501,7 +503,7 @@ export class Editing {
   /** Opens [box] for typing. [at]: where the note was clicked (map-view coordinates), so the caret starts there. */
   start(box: Box, at?: { x: number; y: number }): void {
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
-    if (box.panel) return;
+    if (box.panel || (box.doc && box.doc.state !== 'open')) return; // (an .md that is not there has nothing to type in)
     if (host.finishEditing) host.finishEditing(true); // one title editor at a time
     // A note edits all its text (title, then body) in the note editor, formatted: on a desktop over the note, on a
     // phone in its note page (P2). The text box below is for titles only.
@@ -576,7 +578,8 @@ export class Editing {
         top: `${viewport.ty + (b.y + f.padY) * sc}px`,
         // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
-        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
+        // (With a time label the box holds it, and the marks after it: the text stops before them, so it never runs under the label.)
+        width: `${((b.w - 2 * f.padX - (b.num?.w ?? 0) - (b.when ? whenRoom(b) + (b.noteMark ? NOTE_MARK.reserve : 0) + (b.doorMark ? DOOR_MARK.reserve : 0) : 0)) * sc + EDITOR_WRAP_SLACK) * k}px`,
         // The chips of its tags sit under the text: the editor stops above them.
         height: `${(b.page ? b.page.textH : b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
@@ -821,8 +824,8 @@ export class Editing {
         this.view.revealSoon(moveCaret ? 'caret' : 'resize');
       },
       openLink: (href, newTab) => this.view.openLink(href, newTab, this.editingPreview?.id),
-      ownFile: () => this.view.ownFile(),
-      links: this.view.links,
+      ownFile: () => box.doc?.file ?? this.view.ownFile(),
+      links: box.doc ? this.view.links.of?.(box.doc.file) ?? this.view.links : this.view.links,
       suggest: { parent: container, above: this.view.mobile(), self: box.id },
       // The line with an attachment's link is in the editor: the note box or Node is laid out around it, its corner kept.
       resized: () => {
@@ -845,13 +848,13 @@ export class Editing {
       // A phone's title (one with files): its link box fills the screen, and a selected file has a button for its link.
       ...(title && mobile ? { touch: { linkScreen: () => container } } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
-      pastePictures: (files) => this.view.pastePictures(files),
+      pastePictures: (files) => this.view.pastePictures(files, box.doc?.file),
       notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
-    }, this.view.pictures);
+    }, box.doc ? this.view.pictures.of(box.doc.file) : this.view.pictures);
     const wrap = editor.dom;
     // The central Node's table sits on its dark fill: the editor gets the same white page as the drawn table (render.ts).
     if (mode === 'table') wrap.classList.toggle('fn-central-table', box.depth === 0);
@@ -899,7 +902,7 @@ export class Editing {
         left: `${viewport.tx + textLeft(b, padX) * sc}px`,
         top: `${viewport.ty + (b.y + padY) * sc}px`,
         // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
-        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
+        width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look ? whenRoom(b) : 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };

@@ -4,7 +4,7 @@
 // when both this device and the other one changed the map, the two are merged into one (N5b, §7).
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
-import type { RawSheet, XmindDoc } from '../xmind';
+import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { History } from '../edit';
 import { otherFiles, packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
@@ -59,6 +59,10 @@ export interface Saver {
   flush?(): void;
   /** Sheets in memory as a file has them (the .md files they show folded away, EM2). */
   asFile?(sheets: RawSheet[]): RawSheet[];
+  /** Is it known that the .md that [t] shows is not there (EM3)? */
+  docGone?(t: RawTopic): boolean;
+  /** Topic [id] shows no .md any more: its words are in the map and saved (EM3). */
+  forgetDoc?(id: string): void;
 }
 
 /**
@@ -1018,6 +1022,9 @@ export class FileSaver implements Saver {
     return out;
   }
 
+  docGone(t: RawTopic): boolean { return !!this.docs?.docGone(t); }
+  forgetDoc(id: string): void { this.docs?.forget(id); }
+
   /** Is there an .md whose text the map does not show yet? */
   get partial(): boolean { return !!this.docs?.any() && this.docs.unread(); }
 
@@ -1372,11 +1379,12 @@ const someTitles = (named: string[]): string =>
 
 /**
  * The end of a merge message: which Nodes both sides changed, which side was kept there, where the other one is; and
- * which changes were left out because their Nodes are in a door's file now (X3), and where that side is kept.
+ * which changes were left out because their Nodes are in a door's file now (X3), and where that side is kept; which .md
+ * files are not shown any more.
  */
 function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
   let out = '';
-  const both = clashes.filter((c) => c.what !== 'moved');
+  const both = clashes.filter((c) => c.what !== 'moved' && c.what !== 'unfiled');
   const loser = copies[later === 'mine' ? 'theirs' : 'mine'];
   if (both.length && loser) {
     const named = [...new Set(both.map((c) => c.title).filter((t) => t))];
@@ -1392,6 +1400,11 @@ function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
     const where = files.length === 1 ? ` now in ${nameOf(files[0])}` : ' now in their own files';
     const what = named.length ? `${someTitles(named)} ${named.length === 1 ? 'is' : 'are'}${where}` : `Some Nodes are${where}`;
     out += ` ${what} (moved out of this map), so the change ${side === 'mine' ? 'made here' : 'from the other version'} is not merged in; that version is in ${nameOf(copy)}.`;
+  }
+  for (const c of clashes) {
+    if (c.what !== 'unfiled') continue;
+    const copy = copies[c.side!];
+    out += ` ${nameOf(c.file!)} is not shown any more: its box was made into Nodes on one of the devices.${copy ? ` The version with the file is in ${nameOf(copy)}.` : ''}`;
   }
   return out;
 }

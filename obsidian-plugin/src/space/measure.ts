@@ -1,8 +1,10 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { NOTE, withNumbers, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
+import { DOC, NOTE, WHEN_MARK, withNumbers, withTimes, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
 import { numberLabels } from '../note';
+import { timeMarks } from '../whenmarks';
+import { dayOf } from '../core/days';
 import type { RawTopic } from '../xmind';
 import { TAG, layoutTagRow } from '../tagrow';
 import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapWithTails } from '../wrap';
@@ -12,6 +14,7 @@ import { hasFiles, isRich, titleKey, titleWords } from '../note/titlehtml';
 import type { Pictures } from '../attach/shown';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { font } from './font';
+import { docName } from '../dockey';
 import type { Editing } from './editing';
 
 type Size = { w: number; h: number };
@@ -46,6 +49,10 @@ export interface MeasureSurface {
   scale: () => number;
   /** The vault's pictures, for the ones written among the words of a title; without it every title is words only. */
   pictures?: Pictures;
+  /** What is known of note box [id] that shows an .md: the file is not there, and whether all of a long text is shown. */
+  docBox?: (id: string) => { gone: boolean; all: boolean };
+  /** Are the labels of Nodes' times shown (the tab's Display panel)? Absent: they are. */
+  times?: () => boolean;
   /** The words shown in grey in a page's empty title (the file's name, src/page.ts): measured in its place. */
   hint?: () => string;
 }
@@ -131,16 +138,47 @@ export class Measuring {
   }
 
   /**
-   * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists.
+   * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists and
+   * for the labels of its Nodes' times.
    * Numbers are counted over the whole file, so a hidden or unshown sibling keeps its number.
    */
   titles(root: RawTopic): Measure {
     const labels = numberLabels(root);
-    return labels.size ? withNumbers(this.title, labels, (depth, text) => this.numberWidth(depth, text)) : this.title;
+    const numbered = labels.size ? withNumbers(this.title, labels, (depth, text) => this.numberWidth(depth, text)) : this.title;
+    const times = this.s.times?.() === false ? null : timeMarks(root, dayOf());
+    return times?.size ? withTimes(numbered, times, (text) => this.timeWidth(text)) : numbered;
   }
 
-  /** A note measured as drawn (the finished note). */
-  get note(): MeasureNote { return this.s.notes.measure; }
+  /** The width of a time label's pill. */
+  private timeWidth(text: string): number {
+    const ctx = this.s.ctx;
+    ctx.font = `500 ${WHEN_MARK.size}px sans-serif`;
+    return Math.ceil(ctx.measureText(text).width) + 2 * WHEN_MARK.padX;
+  }
+
+  /** A note measured as drawn (the finished note). One that shows an .md: see docNote. */
+  readonly note: MeasureNote = (text, width, id, doc) => (doc ? this.docNote(text, width, id, doc) : this.s.notes.measure(text, width, id));
+
+  /**
+   * A note box that shows an .md (EM3): as any note, but a text taller than DOC.maxH is cut off with Show all under it (or
+   * is shown whole, with Show less). While the text is not there: the file's name, and what can be done when it is gone.
+   */
+  private docNote(text: string, width: number | undefined, id: string | undefined, doc: { file: string; open: boolean }): ReturnType<MeasureNote> {
+    const known = id === undefined ? undefined : this.s.docBox?.(id);
+    if (!doc.open) {
+      const w = Math.max(DOC.emptyMinW, width ?? DOC.emptyW), lineH = NOTE.size * NOTE.lineH, ctx = this.s.ctx;
+      ctx.font = `400 ${NOTE.size}px sans-serif`;
+      const wrap = (s: string): string[] => wrapLines(s, w - 2 * NOTE.padX, (x) => ctx.measureText(x).width);
+      // (Under the name: words that an older Forma let someone type there.)
+      const lines = [`${docName(doc.file)}.md`, ...text.split('\n').slice(1), ...(known?.gone ? ['Cannot find this file'] : [])].flatMap(wrap);
+      const textH = lines.length * lineH;
+      return { w, h: textH + 2 * NOTE.padY + (known?.gone ? DOC.row : 0), lines, doc: { file: doc.file, state: known?.gone ? 'gone' : 'wait', textH, ...(known?.gone ? { row: 'choose' as const } : {}) } };
+    }
+    const m = this.s.notes.measure(text, width, id, doc);
+    if (m.h <= DOC.maxH) return { ...m, doc: { file: doc.file, state: 'open' } };
+    const all = known?.all === true, h = all ? m.h + DOC.row : DOC.maxH;
+    return { ...m, h, doc: { file: doc.file, state: 'open', row: all ? 'less' : 'more', textH: h - DOC.row - 2 * NOTE.padY } };
+  }
 
   /**
    * The row of tag chips (design 2026-12-15, tags T2): under a Node's title, at the foot of a note box. The box grows by the
@@ -305,8 +343,9 @@ export class Measuring {
    * loaded later), and a box measured from the drawn note then leaves the last lines outside it. Trailing spaces
    * count too: Markdown discards them, the editor shows them. Same width limits and zoom as the finished note.
    */
-  readonly typed: MeasureNote = (text, width, id) => {
-    const drawn = this.note(text, width, id);
+  readonly typed: MeasureNote = (text, width, id, doc) => {
+    // (All of it is shown while it is typed in.)
+    const drawn = { ...this.s.notes.measure(text, width, id, doc), ...(doc ? { doc: { file: doc.file, state: 'open' as const } } : {}) };
     const editor = this.s.editor();
     if (!editor || id !== this.s.preview()?.id) return drawn; // only the note being typed in has this editor
     const wrap = editor.dom;

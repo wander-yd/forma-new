@@ -85,6 +85,16 @@ function setup(detached: RawTopic[]): { doc: XmindDoc; host: ViewHost; view: Not
   s.host.undo();
   assert.equal(noteText(findTopic(s.doc.sheets[0].rootTopic, 'n')!), 'Hello\n![[a.png|120x60]]', 'one undo puts the picture back in the note');
   assert.equal(detachedOf(s.doc.sheets[0].rootTopic).length, 1);
+  // Out of a box that shows an .md in another folder: the line is written for the map.
+  {
+    const s4 = setup([{ ...textToNote('Hello'), id: 'm', formaDoc: { file: 'Notes/x.md', view: 'note' }, formaDocOpen: { head: '' } } as unknown as RawTopic]);
+    const asked: unknown[] = [];
+    s4.host.movedText = (text, from, to) => { asked.push([from, to]); return text.replace('a.png', 'Notes/a.png'); };
+    s4.drag.out = { id: 'm', text: 'Hello', line: '![[a.png|120x60]]' };
+    s4.view.dropOut({ x: 5, y: 5 });
+    assert.deepEqual(asked, [['Notes/x.md', null]]);
+    assert.equal(detachedOf(s4.doc.sheets[0].rootTopic).find((t) => t.id !== 'm')!.title, '![[Notes/a.png|120x60]]');
+  }
   // Nothing taken out, nothing done.
   s.drag.out = null;
   s.view.dropOut({ x: 1, y: 1 });

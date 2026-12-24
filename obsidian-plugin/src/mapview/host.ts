@@ -65,8 +65,8 @@ export interface MapHost {
   pasteFiles?(): Promise<boolean>;
   /** Adds [files] as pasted: free pictures, or the selected Node's picture children. */
   addPastedFiles?(files: File[]): Promise<void>;
-  /** Saves [files] as attachments and gives their lines, for a text being pasted. */
-  pastePictures?(files: File[]): Promise<string[]>;
+  /** Saves [files] as attachments and gives their lines, for a text being pasted into the file [from] (left out: this map). */
+  pastePictures?(files: File[], from?: string): Promise<string[]>;
 }
 
 /** A paste must not need a camera jump. Keep an on-screen tap or the usual

@@ -7,10 +7,13 @@
 // LV3), those Nodes live in the door's file now. The merge never puts them back in this map, even when the other side
 // changed them (the usual rule would keep a Node deleted on one side and changed on the other): that would hold the same
 // Node in two files. What the other side changed there is left out and that side's whole map is kept in a copy.
+// The words of a note box that one side turned into an .md (EM3) go the same way: they are in that file. When the other
+// side made Nodes of them, the Nodes stay and the box lets go of the file, which stays in the vault: nothing is lost.
 
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
-import { DOC_KEY } from '../dockey';
+import { DOC_KEY, docOf } from '../dockey';
+import { NOTE_FLAG, isNoteBox } from '../note/model';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { setReference } from '../board/model';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
@@ -23,12 +26,13 @@ export interface Clash {
   title: string;
   /**
    * What clashed: a field name, 'place' (moved on both sides), 'deleted' (deleted on one side, changed on the other),
-   * 'moved' (changed on one side, taken to a door's file on the other: the change is left out, see [file]).
+   * 'moved' (changed on one side, taken to a door's file or turned into an .md on the other: the change is left out,
+   * see [file]), 'unfiled' (shown from the .md [file] on [side], made into Nodes on the other: the Nodes are kept).
    */
   what: string;
-  /** For 'moved': the vault path of the door's file that holds the Node now. */
+  /** For 'moved': the vault path of the file that holds the Node, or its words, now. */
   file?: string;
-  /** For 'moved': the side whose change was left out. */
+  /** For 'moved': the side whose change was left out. For 'unfiled': the side that shows the file. */
   side?: Side;
 }
 
@@ -85,6 +89,9 @@ function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, c
   if (all === null) return one(base, mine, theirs);
   return all.length > 0 ? all : undefined;
 }
+
+/** The words of a Node and what they are shown as: with a file they are its name only (fold.ts foldDoc). */
+const WORDS = ['title', 'notes', NOTE_FLAG];
 
 /** One Node, flat: its own fields, where it hangs, and its children's ids per list ('attached', 'detached', ...). */
 interface Flat {
@@ -177,6 +184,21 @@ function subtree(tree: Tree, id: string): string[] {
   return out;
 }
 
+/**
+ * A Node that shows an .md on one side ([filed]) and has its words in the map on the other: they must not end up in both.
+ * [unfiled]: the other side made it, or its words, into Nodes, so it is no note box any more. [rootId]: the root, right
+ * under which a Node floats.
+ */
+function filedOnOne(m: Flat, t: Flat, rootId: string): { filed: Side; file: string; unfiled: boolean } | null {
+  const doc = (f: Flat): ReturnType<typeof docOf> => docOf(f.fields as unknown as RawTopic);
+  const inM = doc(m), inT = doc(t);
+  if ((inM === null) === (inT === null)) return null;
+  const { file, view } = (inM ?? inT)!, plain = inM ? t : m;
+  const floats = plain.parent === rootId && plain.list === 'detached';
+  const box = floats && isNoteBox({ ...plain.fields, children: { attached: (plain.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
+  return { filed: inM ? 'mine' : 'theirs', file, unfiled: view === 'note' && !box };
+}
+
 /** The ids of a list as [side] orders it, keeping only [keep]. */
 const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): string[] =>
   (tree.get(parent)?.kids[list] ?? []).filter((id) => keep.has(id));
@@ -263,13 +285,30 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     } else {
       const keys = new Set([...Object.keys(m!.fields), ...Object.keys(t!.fields)]);
       const out: Record<string, unknown> = {};
+      const one = filedOnOne(m!, t!, rootId);
+      const doc = one?.unfiled ? undefined : pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
+      if (one) {
+        // Its words are the ones of the side whose file, or no file, it takes.
+        const [withFile, plain, side] = one.filed === 'mine' ? [m!, t!, 'theirs' as const] : [t!, m!, 'mine' as const];
+        const from = doc === undefined ? plain : withFile;
+        for (const k of WORDS) if (from.fields[k] !== undefined) out[k] = from.fields[k];
+        const was = b?.fields[DOC_KEY], now = withFile.fields[DOC_KEY];
+        if (one.unfiled && canon(unseen(now)) !== canon(unseen(was))) {
+          clashes.push({ id, title: String(withFile.fields.title ?? ''), what: 'unfiled', file: one.file, side: one.filed });
+          if (docOf(withFile.fields as unknown as RawTopic)?.draft) left.sides.add(one.filed); // (words that are in no file yet)
+        } else if (!one.unfiled && was === undefined && WORDS.some((k) => canon(plain.fields[k]) !== canon(b?.fields[k]))) {
+          left.sides.add(side);
+          clashes.push({ id, title: String(withFile.fields.title ?? ''), what: 'moved', file: one.file, side });
+        }
+      }
       for (const k of keys) {
+        if (one && WORDS.includes(k)) continue;
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
         const v = isSpanList(k)
           ? pickSpans(bl, ml, tl, later, () => note(id, k), M, T)
           : k === DOC_KEY
-          ? pickDoc(bl, ml, tl, later, () => note(id, k))
+          ? doc
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
           : pick(bl, ml, tl, later, () => note(id, k));
@@ -591,6 +630,6 @@ function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, lat
   }
   // Kept in a copy: the side that lost a clash, and each side whose change to a Node now in a door's file was left out.
   const keep = new Set<Side>(left.sides);
-  if (clashes.some((c) => c.what !== 'moved')) keep.add(later === 'mine' ? 'theirs' : 'mine');
+  if (clashes.some((c) => c.what !== 'moved' && c.what !== 'unfiled')) keep.add(later === 'mine' ? 'theirs' : 'mine');
   return { doc: { sheets, entries }, clashes, keep: [...keep] };
 }

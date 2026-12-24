@@ -35,6 +35,17 @@ both(null, 'mine', 'theirs', 'theirs', 'mine', 'theirs');
 both(null, 'same', 'same', 'same', null);
 both('', 'x', '', 'x', null);
 
+// An empty line says nothing about where it was: lines are lined up by their words first, so the line that was changed on
+// one side and taken away on the other is seen as the same one (it was merged into a wrong order, without a word).
+both(L('b0', ''), L('b0', 'm'), L('', 'b0'), L('', 'b0', 'm'), 'theirs', 'mine');
+both(L('b0', ''), L('b0', 'm'), L('', 'b0'), L('', 'b0'), 'mine', 'theirs');
+// A line that is there more often, and one that was moved: where the result has lines in an order neither side has, or a
+// line back that one side took away, it says so and the caller keeps a copy.
+both(L('a', 'r', 'b'), L('r', 'a', 'b'), L('a', 'new', 'r', 'b'), L('new', 'r', 'a', 'b'), 'theirs');
+both(L('a', 'b', 'c'), L('b', 'c'), L('b', 'a', 'c'), L('b', 'a', 'c'), 'theirs');
+// A line moved on one side and another changed on the other is no clash.
+both(L('a', 'b', 'c', 'd'), L('a', 'b', 'c', 'D'), L('b', 'a', 'c', 'd'), L('b', 'a', 'c', 'D'), null);
+
 // Random edits: a line only one side touched is never lost, the merge is the same whichever side is called mine (but for
 // the order of lines added at one spot), and nothing that is in neither side appears.
 {

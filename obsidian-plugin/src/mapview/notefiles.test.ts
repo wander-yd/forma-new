@@ -1,0 +1,307 @@
+// Turn into Markdown file and Bring back into this map (mapview/notefiles.ts, EM3) on real stores and a disk in memory:
+// the words are never in no file, the file goes to the trash only when nothing else needs it, a missing file, one that
+// moved, another one chosen, and Syncthing's conflict copies. Run with `npm test`.
+import assert from 'node:assert/strict';
+import type { Files } from '../core/files';
+import type { BranchItem } from '../branchpick';
+import { docOf, openOf } from '../dockey';
+import { newForma, readMap, writeMap } from '../forma';
+import type { MeasureNote } from '../layout';
+import { noteText, setNoteText } from '../note/model';
+import type { LinkRules } from '../note/movelinks';
+import type { MapStore } from '../store/mapstore';
+import { NoteFiles } from '../store/notefile';
+import { MapStores } from '../store/registry';
+import { ViewHost } from '../viewhost';
+import { type RawTopic, detachedOf, findTopic } from '../xmind';
+import { type KeepQuestion, NoteFilesFlow } from './notefiles';
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+class Disk implements Files {
+  data = new Map<string, Uint8Array>();
+  trashed: string[] = [];
+  writes: string[] = [];
+  fail = '';
+  text(p: string): string { return dec.decode(this.data.get(p)!); }
+  put(p: string, t: string): void { this.data.set(p, enc.encode(t)); }
+  async exists(p: string) { return this.data.has(p); }
+  async read(p: string) { if (!this.data.has(p)) throw new Error('not found'); return this.text(p); }
+  async write(p: string, t: string) { this.put(p, t); }
+  async mkdir() {}
+  async readBytes(p: string) { const b = this.data.get(p); if (!b) throw new Error('not found'); return b; }
+  async writeBytes(p: string, b: Uint8Array) { if (p === this.fail) throw new Error('disk full'); this.writes.push(p); this.data.set(p, b); }
+  async trash(p: string) { this.data.delete(p); this.trashed.push(p); }
+}
+const plain: MeasureNote = (text, width) => ({ w: width ?? 100, h: text.split('\n').length * 20, lines: text.split('\n') });
+const MAP = 'Plans/Life.forma';
+const TEXT = 'Trip to Japan\n- [ ] Book the flight\nsee [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]]';
+
+interface World { disk: Disk; store: MapStore; stores: MapStores; host: ViewHost; flow: NoteFilesFlow; notices: string[]; asked: KeepQuestion[]; answer: 'keep' | 'trash' | null; links: string[]; naming: { here: boolean; spaces: string[] }; spaces: string[]; pickIt: string | null; picks: BranchItem[]; t(id?: string): RawTopic; saved(): RawTopic; opened: string[] }
+async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promise<World> {
+  if (!disk.data.has(MAP)) {
+    const doc = readMap(newForma());
+    const note: RawTopic = { id: 'n', title: '', formaNote: true, position: { x: 100, y: 100 } };
+    setNoteText(note, TEXT);
+    doc.sheets[0].rootTopic = { id: 'root', title: 'Life', children: { attached: [{ id: '01HAAAAAAAAAAAAAAAAAAAAAAA', title: 'A' }], detached: [note] } };
+    edit?.(doc.sheets[0].rootTopic);
+    disk.data.set(MAP, writeMap(doc, 'forma'));
+  }
+  const notices: string[] = [];
+  const stores = new MapStores(disk, (_p, m) => notices.push(m));
+  const store = await stores.open(MAP);
+  await stores.settled();
+  const w = { disk, store, stores, notices, asked: [] as KeepQuestion[], answer: null, links: [] as string[], naming: { here: false, spaces: [] }, spaces: [] as string[], pickIt: null, picks: [] as BranchItem[], opened: [] as string[] } as unknown as World;
+  const linkRules: LinkRules = { resolve: (n) => [...disk.data.keys()].find((p) => p === n || p.endsWith(`/${n}`) || p === `${n}.md` || p.endsWith(`/${n}.md`)) ?? null, textFor: (p) => p, exists: (p) => disk.data.has(p) };
+  const host = new ViewHost({ linkRules, render() {}, cancelReveal() {}, edit() {}, insertInEditor: () => false, plainNote: plain, notice: (m) => notices.push(m), filePath: () => MAP, docsLeft: (f) => w.flow.left(f), deleting: (ids) => w.flow.going(ids) });
+  host.attach(store);
+  w.host = host;
+  w.t = (id = 'n') => findTopic(store.doc.sheets[0].rootTopic, id)!;
+  w.saved = () => findTopic(readMap(disk.data.get(MAP)!).sheets[0].rootTopic, 'n')!;
+  const mds = (): string[] => [...disk.data.keys()].filter((p) => p.endsWith('.md'));
+  w.flow = new NoteFilesFlow({
+    doc: () => store.doc, path: () => MAP,
+    change: (e) => host.change(e, false, true),
+    derive: (e) => host.change(e, false, true, true, true),
+    saves: () => ({ get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => stores.settled(), asFile: (s) => s }),
+    restartUndo: () => store.restartUndo(),
+    files: new NoteFiles({ files: disk, notes: () => mds().map((path) => ({ path, size: disk.data.get(path)!.length })) }),
+    links: linkRules,
+    notes: mds,
+    linkedFrom: () => w.links,
+    naming: async () => w.naming,
+    showing: async () => w.spaces,
+    gone: (t) => !!store.saver.docGone?.(t),
+    foundMoved: (a, b) => stores.foundMoved(a, b),
+    check: () => store.check(),
+    forget: (id) => store.saver.forgetDoc?.(id),
+    openNote: (p) => w.opened.push(p),
+    ask: async (q) => { w.asked.push(q); return w.answer; },
+    pick: (items, onPick) => { w.picks = items; const i = items.find((x) => x.id === w.pickIt); if (i) onPick(i); },
+    notice: (m) => notices.push(m),
+  });
+  return w;
+}
+const MD = 'Plans/Trip to Japan.md';
+
+void (async () => {
+  // Into a file: the words are in it, the map has its name and place, and a link to a place of the map names the map.
+  const w = await world();
+  await w.flow.toFile('n');
+  await w.stores.settled();
+  const inFile = `${TEXT.replace('[[#^', `[[${MAP}#^`)}\n`;
+  assert.equal(w.disk.text(MD), inFile);
+  assert.equal(noteText(w.t()), inFile.trimEnd());
+  assert.deepEqual([w.saved().title, w.saved().notes, docOf(w.saved())?.file], ['Trip to Japan', undefined, MD]);
+  assert.ok(w.disk.writes.indexOf(MD) < w.disk.writes.indexOf(MAP), 'the file is there before the words leave the map');
+  assert.deepEqual([w.host.canUndo, w.disk.writes.filter((p) => p === MD).length], [false, 1], 'no undo step, and the file is written once');
+  assert.match(w.notices.join('\n'), /Trip to Japan\.md now\. Undo starts again here; Bring back/);
+
+  // Typing in it goes to the file; undo takes it back there.
+  w.host.setNoteBody('n', noteText(w.t()).replace('flight', 'train'));
+  await w.stores.settled();
+  assert.match(w.disk.text(MD), /Book the train/);
+  w.host.undo();
+  await w.stores.settled();
+  assert.equal(w.disk.text(MD), inFile);
+  assert.deepEqual(w.notices.length, 1);
+
+  // Back: the map has the words on disk, then the file goes to the trash; the link is the map's own again.
+  await w.flow.bringBack('n');
+  await w.stores.settled();
+  assert.deepEqual([noteText(w.t()), docOf(w.t()), openOf(w.t())], [TEXT, null, null]);
+  assert.equal(noteText(w.saved()), TEXT);
+  assert.deepEqual([w.disk.trashed, w.asked, w.host.canUndo], [[MD], [], false]);
+  assert.match(w.notices[1], /in the trash/);
+  // And into a file of the same name again.
+  await w.flow.toFile('n');
+  await w.stores.settled();
+  assert.equal(w.disk.text(MD), inFile);
+  assert.equal(noteText(w.t()), inFile.trimEnd());
+  assert.ok(openOf(w.t()), 'its text is shown');
+
+  // Something needs the file: asked, and nothing is done until there is an answer.
+  w.links = ['Day.md'];
+  w.spaces = ['Work.forma'];
+  w.disk.put(MD, `---\ntags: [x]\n---\n${inFile}`);
+  w.stores.changedOutside(MD);
+  await w.stores.settled();
+  await w.flow.bringBack('n');
+  assert.deepEqual(w.asked.map((q) => [q.file, q.why.length]), [[MD, 3]]);
+  assert.match(w.asked[0].why.join(' '), /properties.*Day\.md.*Work\.forma/);
+  assert.ok(docOf(w.t()), 'closed without an answer: still the file');
+  // Nodes and note boxes that link to it, here and in other Forma files, are asked about too.
+  w.naming = { here: true, spaces: ['Trips.forma'] };
+  await w.flow.bringBack('n');
+  assert.match(w.asked[1].why.join(' '), /in this map links to it.*Trips\.forma/);
+  w.answer = 'keep';
+  await w.flow.bringBack('n');
+  await w.stores.settled();
+  assert.equal(noteText(w.t()), TEXT);
+  assert.ok(w.disk.data.has(MD));
+  assert.match(w.notices[w.notices.length - 1], /still in the vault/);
+  // The kept file is not written over by the next one.
+  await w.flow.toFile('n');
+  await w.stores.settled();
+  assert.equal(docOf(w.t())?.file, 'Plans/Trip to Japan 1.md');
+
+  // A file with attachments never goes by itself, and nothing is asked.
+  {
+    const p = await world((r) => setNoteText((r.children!.detached as RawTopic[])[0], 'Cat\n![[cat.png]]'));
+    p.links = ['Day.md'];
+    await p.flow.toFile('n');
+    await p.flow.bringBack('n');
+    await p.stores.settled();
+    assert.equal(noteText(p.t()), 'Cat\n![[cat.png]]');
+    assert.deepEqual([p.disk.trashed, p.asked, p.disk.data.has('Plans/Cat.md')], [[], [], true]);
+    assert.match(p.notices[1], /attachments/);
+  }
+
+  // The file cannot be written: nothing changes. The map cannot be saved: the words are in the file.
+  {
+    const p = await world();
+    p.disk.fail = MD;
+    await p.flow.toFile('n');
+    assert.deepEqual([noteText(p.t()), docOf(p.t()), p.host.canUndo], [TEXT, null, false]);
+    assert.match(p.notices[0], /could not write.*nothing was changed/);
+    p.disk.fail = MAP;
+    await p.flow.toFile('n');
+    assert.ok(p.disk.data.has(MD));
+    assert.equal(noteText(p.saved()), TEXT, 'and the map on disk still has them too');
+    assert.match(p.notices[p.notices.length - 1], /could not be saved yet/);
+    // Bringing back while the map cannot be saved keeps the file.
+    await p.flow.bringBack('n');
+    assert.deepEqual(p.disk.trashed, []);
+    assert.match(p.notices[p.notices.length - 1], /is kept/);
+  }
+
+  // A file of any kind in the words: the .md is not taken to the trash, not when it comes back and not when it was made for nothing.
+  {
+    const p = await world((root) => setNoteText(detachedOf(root)[0], 'Poster\n![[design.psd]]'));
+    p.disk.put('design.psd', 'x');
+    const write = p.disk.writeBytes.bind(p.disk);
+    p.disk.writeBytes = async (path, b) => { await write(path, b); if (path.endsWith('.md')) { p.disk.writeBytes = write; p.host.setNoteBody('n', 'Poster\n![[design.psd]]\nmore'); } };
+    await p.flow.toFile('n');
+    assert.equal(docOf(p.t()), null);
+    assert.deepEqual([p.disk.trashed, p.disk.data.has('Plans/Poster.md')], [[], true]);
+    assert.match(p.notices[p.notices.length - 1], /changed meanwhile.*Poster\.md was made/);
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    assert.ok(docOf(p.t()));
+    await p.flow.bringBack('n');
+    assert.equal(docOf(p.t()), null);
+    assert.deepEqual(p.disk.trashed, []);
+  }
+
+  // Changed on the disk a moment before: not brought back over it.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    p.disk.put(MD, 'other words\n');
+    await p.flow.bringBack('n');
+    assert.ok(docOf(p.t()));
+    assert.match(p.notices[p.notices.length - 1], /not saved yet/);
+    await p.stores.settled();
+    assert.equal(noteText(p.t()), 'other words');
+    // There, but it cannot be read just now: that is not "gone", so nothing is done either.
+    const read = p.disk.read;
+    p.disk.read = async () => { throw new Error('busy'); };
+    await p.flow.bringBack('n');
+    assert.ok(docOf(p.t()) && p.disk.data.has(MD));
+    assert.match(p.notices[p.notices.length - 1], /cannot be read now/);
+    p.disk.read = read;
+  }
+
+  // Not there: the name only, known as gone, nothing written; back when it is back.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    const text = p.disk.text(MD);
+    p.disk.data.delete(MD);
+    p.stores.deleted(MD);
+    await p.stores.settled();
+    const gone = (): boolean => p.store.saver.docGone!(p.t());
+    assert.deepEqual([openOf(p.t()), noteText(p.t()), gone()], [null, 'Trip to Japan', true]);
+    p.disk.writes.length = 0;
+    p.flow.missing(['n']);
+    await p.flow.idle();
+    await p.flow.bringBack('n');
+    assert.match(p.notices[p.notices.length - 1], /cannot find/);
+    p.host.change(() => { p.t('01HAAAAAAAAAAAAAAAAAAAAAAA').title = 'B'; return 'n'; });
+    await p.stores.settled();
+    assert.deepEqual(p.disk.writes, [MAP], 'the missing file is not made again');
+    p.disk.put(MD, text);
+    p.stores.changedOutside(MD);
+    await p.stores.settled();
+    assert.deepEqual([noteText(p.t()), gone()], [text.trimEnd(), false]);
+
+    // Moved while the map was closed: found by its words, and the map says so on disk; an undo step from before follows.
+    p.host.change(() => { p.t('01HAAAAAAAAAAAAAAAAAAAAAAA').title = 'C'; return 'n'; });
+    await p.stores.settled();
+    p.disk.data.delete(MD);
+    p.disk.put('Old/Japan.md', text);
+    const q = await world(undefined, p.disk);
+    assert.ok(q.store.saver.docGone!(q.t()));
+    q.flow.missing(['n']);
+    await q.flow.idle();
+    await q.stores.settled();
+    assert.deepEqual([docOf(q.t())?.file, noteText(q.t()), docOf(q.saved())?.file], ['Old/Japan.md', text.trimEnd(), 'Old/Japan.md']);
+    assert.match(q.notices[0], /was moved: it is Old\/Japan\.md/);
+
+    // Another one chosen by hand.
+    q.disk.data.delete('Old/Japan.md');
+    q.stores.deleted('Old/Japan.md');
+    q.disk.put('Diary.md', 'dear diary\n');
+    q.disk.put('Diary.sync-conflict-20261223-101010-ABC1234.md', 'x\n');
+    await q.stores.settled();
+    q.pickIt = 'Diary.md';
+    q.flow.choose('n');
+    await q.stores.settled();
+    assert.deepEqual(q.picks.map((x) => x.id), ['Diary.md'], 'no conflict copies to pick');
+    assert.deepEqual([docOf(q.t())?.file, noteText(q.t()), docOf(q.saved())?.file], ['Diary.md', 'dear diary', 'Diary.md']);
+
+    // A conflict copy of it is said, once (review 2026-12-23, finding 1).
+    const before = q.notices.length;
+    q.flow.noteCame('Diary.sync-conflict-20261223-101010-ABC1234.md');
+    q.flow.loaded();
+    q.flow.noteCame('Diary (conflict 2026-12-23 1312).md'); // Forma's own: said when it was made
+    q.flow.noteCame('Other.sync-conflict-20261223-101010-ABC1234.md');
+    assert.deepEqual(q.notices.slice(before), ['Forma: Diary.md was changed on two devices; the other version is in Diary.sync-conflict-20261223-101010-ABC1234.md']);
+  }
+
+  // Deleted while its file is not there: nothing says that it is still in the vault.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    p.disk.data.delete(MD);
+    const said = p.notices.length;
+    assert.equal(p.flow.going(['n']), null);
+    p.flow.left([MD]);
+    assert.equal(p.notices.length, said);
+  }
+
+  // The box is deleted, or becomes a Node: the file stays, and that is said.
+  {
+    const p = await world();
+    await p.flow.toFile('n');
+    p.host.selected = 'n';
+    p.host.deleteSelected();
+    await p.stores.settled();
+    assert.ok(p.disk.data.has(MD) && !p.t());
+    assert.match(p.notices[p.notices.length - 1], /still in the vault; only the box is gone/);
+    p.host.undo();
+    await p.stores.settled();
+    assert.ok(openOf(p.t()), 'an undo shows it again');
+    p.host.change(() => { const r = p.store.doc.sheets[0].rootTopic, t = p.t(); r.children!.detached = []; r.children!.attached!.push(t); return 'n'; });
+    await p.stores.settled();
+    assert.equal(docOf(p.t()), null);
+    assert.match(p.notices[p.notices.length - 1], /not shown here any more/);
+    assert.match(p.disk.text(MD), /Japan/);
+    p.host.undo();
+    await p.stores.settled();
+    assert.ok(openOf(p.t()) && p.disk.text(MD).includes('flight'));
+  }
+  console.log('notefiles.test.ts: ok');
+})().catch((e) => { console.error(e); process.exit(1); });

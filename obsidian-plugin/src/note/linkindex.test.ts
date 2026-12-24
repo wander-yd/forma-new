@@ -110,6 +110,27 @@ const tree = (): RawTopic => ({
     read: async (path) => { reads++; return store.get(path)!.bytes; },
   });
   void (async () => {
+    // A map that shows an .md: a line of it is a place of the map, found by the search too, and read again when the .md changes.
+    const shows = readMap(newForma());
+    shows.sheets[0].rootTopic.children = { detached: [{ id: 'box', title: 'Trip', formaNote: true, formaDoc: { file: 'Trip.md', view: 'note' }, position: { x: 0, y: 0 } }] };
+    const maps = new Map([['Life.forma', writeMap(shows, 'forma')]]);
+    let md: { text: string; at: number } | null = { text: 'Trip\nbook the flight ^k3x9ab\nsee [[Life.forma#^zz11|x]]\n', at: 1 }, mapReads = 0;
+    const withNotes = new FormaIndex({
+      files: () => [...maps].map(([path, b]) => ({ path, mtime: 1, size: b.length })), read: async (p) => { mapReads++; return maps.get(p)!; },
+      note: { version: () => (md ? `${md.at}` : null), read: async () => md!.text },
+    });
+    assert.ok((await withNotes.places('Life.forma'))!.some((p) => p.id === 'k3x9ab' && p.line));
+    assert.equal((await withNotes.find('k3x9ab', undefined, 'Life.forma'))?.path, 'Life.forma');
+    assert.deepEqual((await withNotes.allRefs())[0].refs, [], 'the links in the .md are told by the app, as those of any note');
+    assert.match(JSON.stringify(await withNotes.searchEntries()), /flight/);
+    const reads0 = mapReads;
+    await withNotes.places('Life.forma');
+    assert.equal(mapReads, reads0, 'nothing changed: nothing is read');
+    md = { text: 'Trip\nbook the train\n', at: 2 };
+    assert.ok(!(await withNotes.places('Life.forma'))!.some((p) => p.id === 'k3x9ab'));
+    assert.match(JSON.stringify(await withNotes.searchEntries()), /train/);
+    md = null;
+    assert.deepEqual((await withNotes.places('Life.forma'))!.filter((p) => p.id === 'box').map((p) => p.title), ['Trip'], 'not there: its name');
     const found = await index.find('idB');
     assert.deepEqual(found && [found.path, found.place.title], ['Sub/B.forma', 'In B'], 'found by id in whichever file has it');
     assert.equal(await index.find('missing'), null);
