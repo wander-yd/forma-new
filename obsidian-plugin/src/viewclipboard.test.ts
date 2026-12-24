@@ -50,7 +50,7 @@ void (async () => {
   const sheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [], detached: [box, own] } } };
   const host = {
     bus: new Bus(), doc: { sheets: [sheet], entries: {} }, selected: '', selectedIds: [] as string[],
-    movedText: (text: string, from: string | null, to: string | null) => (from === to ? text : moveLinks(text, from ?? map, to ?? map, map, { resolve: (name) => (name === map ? map : null), textFor: (path) => path })),
+    movedText: (text: string, from: string | null, to: string | null, along?: string) => (from === to ? text : moveLinks(text, from ?? map, to ?? map, map, { resolve: (name) => (name === map ? map : null), textFor: (path) => path }, along)),
   };
   const view = new ViewClipboard(host as unknown as ViewHost, () => {});
   const copied = (t: RawTopic): string => {
@@ -68,5 +68,8 @@ void (async () => {
   const both = (...ids: string[]): string => { host.selectedIds = ids; host.selected = ids[0]; (host.bus as unknown as Bus<{ command: [unknown] }>).emit('command', { do: 'copy' }); return clipToText(view.decode(null, false, false, 'note').clip!); };
   assert.equal(view.forNote(both('a', 'b'), box), 'A\nB');
   assert.equal(view.forNote(both('l1', 'l2'), box), `see [[#^${lid}|line]]\n\n\nx ^${lid}`);
+  const other = { file: 'Other.md' }, shown = { ...box, formaDoc: { ...(box.formaDoc as object), ...other } };
+  (sheet.rootTopic.children.detached as RawTopic[]).splice(3, 0, { ...shown, id: 'mid', title: 'M' });
+  assert.equal(view.forNote(both('l1', 'mid', 'l2'), box), `see [[#^${lid}|line]]\n\n\nM\n\n\nx ^${lid}`, 'also with a box of another file between them');
   assert.equal(view.forNote('from elsewhere [[#^x]]', box), 'from elsewhere [[#^x]]');
 })();

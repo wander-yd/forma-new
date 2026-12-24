@@ -312,14 +312,15 @@ export class ViewClipboard {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
     if (!clip || clip.topics.every((t) => (docOf(t)?.file ?? null) === to)) return text;
-    // What stands together and comes from one file is one text: a link to a line of it goes along with that line.
+    // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
     const runs: { from: string | null; topics: RawTopic[] }[] = [];
     for (const t of clip.topics) {
       const from = docOf(t)?.file ?? null, last = runs[runs.length - 1];
       if (last?.from === from) last.topics.push(t);
       else runs.push({ from, topics: [t] });
     }
-    return runs.map((r) => this.host.movedText(clipToText({ ...clip, topics: r.topics, relationships: [] }), r.from, to)).join('\n\n\n');
+    const words = runs.map((r) => ({ from: r.from, text: clipToText({ ...clip, topics: r.topics, relationships: [] }) }));
+    return words.map((w) => this.host.movedText(w.text, w.from, to, words.filter((x) => x.from === w.from).map((x) => x.text).join('\n'))).join('\n\n\n');
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */

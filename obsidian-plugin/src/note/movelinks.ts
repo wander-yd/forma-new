@@ -28,10 +28,10 @@ const decoded = (s: string): string => { try { return decodeURIComponent(s); } c
 /**
  * [text], written in the file [from], as it is to be written in [to]. [map]: the Forma file one of the two is about: a
  * link to a place in it is [[#^id]] in the map itself and [[Folder/Map.forma#^id]] in the .md (an id of one of the
- * text's own lines stays: that line moves with it).
+ * text's own lines stays: that line moves with it; so does one of [along], other text of [from] that moves too).
  */
-export function moveLinks(text: string, from: string, to: string, map: string, rules: LinkRules): string {
-  const own = new Set(lineIdsOf(text));
+export function moveLinks(text: string, from: string, to: string, map: string, rules: LinkRules, along = ''): string {
+  const own = new Set([...lineIdsOf(text), ...lineIdsOf(along)]);
   /** How [name] is to be written in [to]; null: as it is. */
   const file = (name: string): string | null => {
     const there = rules.resolve(name, from);
