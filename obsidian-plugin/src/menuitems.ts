@@ -29,7 +29,7 @@ export const RECENTRE = item('Recentre', 'locate-fixed', { do: 'recentre' });
 /** On a page, which has no centre: Recentre goes to its title at the top left (docs/design/page-space.md). */
 export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recentre' });
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
-export const copyPictureItem = (target: string): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target });
+export const copyPictureItem = (target: string, from: string | null = null): MenuItem => item('Copy picture', 'image', { do: 'copy-picture', target, ...(from === null ? {} : { from }) });
 export const lineLinkItem = (id: string, index: number): MenuItem => item('Copy link to line', 'link', { do: 'copy-line-link', id, index });
 
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */

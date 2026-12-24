@@ -13,6 +13,7 @@ import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
+import { docOf } from './dockey';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
 import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
@@ -141,7 +142,7 @@ export class ViewClipboard {
           break;
         case 'copy-link': void this.copyLink(); break;
         case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
-        case 'copy-picture': void this.copyPicture(c.target); break;
+        case 'copy-picture': void this.copyPicture(c.target, c.from); break;
       }
     });
   }
@@ -164,7 +165,7 @@ export class ViewClipboard {
   private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return quiet(this.pictureFile(pic.target, this.filePath()).then(async (file) => {
+    return quiet(this.pictureFile(pic.target, docOf(topics[0])?.file ?? this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
@@ -180,11 +181,11 @@ export class ViewClipboard {
     const uses = pictureUses(clip);
     if (uses.length === 0) return copyHtml(clip);
     const loaded = new Map<string, OutPicture | null>();
-    const all = uses.map((u) => this.pictureFile(u.target, this.filePath())
+    const all = uses.map((u) => this.pictureFile(u.target, u.from ?? this.filePath())
       .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
       .catch(() => null)
-      .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
-    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop) => loaded.get(useKey(target, crop)) ?? null));
+      .then((pic) => { loaded.set(useKey(u.target, u.crop, u.from), pic); }));
+    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop, from) => loaded.get(useKey(target, crop, from)) ?? null));
   }
 
   /**
@@ -192,12 +193,12 @@ export class ViewClipboard {
    * clipboard, alone: the Node or note around it stays where it is. A picture the vault does not have or the page cannot
    * read says so and leaves the clipboard as it was.
    */
-  private async copyPicture(target: string): Promise<void> {
+  private async copyPicture(target: string, from?: string): Promise<void> {
     const failed = (): void => this.notice('Could not copy the picture');
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
     // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
     // for the picture inside the item.
-    const png = quiet(this.pictureFile(target, this.filePath()).then(async (file) => {
+    const png = quiet(this.pictureFile(target, from ?? this.filePath()).then(async (file) => {
       const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
       if (!blob) throw new Error('no picture');
       return blob;

@@ -28,6 +28,8 @@ import { pictureMime } from './attach/copyout';
 import type { Dialogs, VaultPlatform } from './core/platform';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
+import { openOf } from './dockey';
+import { docTopics } from './store/fold';
 import { PlayerLayer } from './mapview/playerlayer';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
@@ -162,7 +164,7 @@ export class MapScreen {
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
   private pictures = new VaultPictures(this.vaultPlatform, () => this.shell.file()?.path ?? '');
   /** Plays a note's video or audio over its card (mapview/playerlayer.ts). */
-  private players = new PlayerLayer(this.contentEl, (t) => this.pictures.url(t));
+  private players = new PlayerLayer(this.contentEl, (t, id) => this.pictures.of(this.otherFiles.noteFiles.fileOf(id)).url(t));
   /** The first frames of videos, on the space and in notes and titles (attach/draw.ts). */
   private readonly frames = new FrameReader<VaultPictures>(this.pictures,
     (target, pics) => { const path = pics.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
@@ -263,7 +265,7 @@ export class MapScreen {
     undoElsewhere: () => this.otherFiles.doorWrites.undoKey(),
     outsideSprints: () => this.otherFiles.outside.open,
     deleting: (ids) => [this.kinds.sprintBoxes.doorsGoing(ids), this.otherFiles.noteFiles.going(ids)].filter((x) => x !== null).join('\n') || null,
-    linkRules: { resolve: (name, from) => this.linkFiles.rules.resolve(name, from), textFor: (path, from) => this.linkFiles.rules.textFor(path, from) },
+    linkRules: { resolve: (name, from) => this.linkFiles.rules.resolve(name, from), textFor: (path, from) => this.linkFiles.rules.textFor(path, from), exists: (path) => this.linkFiles.rules.exists!(path) },
     docsLeft: (files) => this.otherFiles.noteFiles.left(files),
     titled: (id, was) => { void this.otherFiles.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),
@@ -300,6 +302,7 @@ export class MapScreen {
     pan: () => this.viewport.pan,
     jumpTo: (pan) => this.viewport.jumpTo(pan),
     fitted: () => this.viewport.fitted,
+    wordsComing: () => !!this.host.doc && docTopics(this.host.doc.sheets).some((t) => !openOf(t) && !this.otherFiles.noteFiles.box(t.id).gone),
     render: () => this.render(),
     updateChrome: () => this.bars.update(),
     revealSoon: () => this.revealSoon('navigate'),
@@ -898,6 +901,7 @@ export class MapScreen {
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
     this.where.drawn(); // back at all branches the view went where they were seen: that was used by this draw
     this.outline.changed();
+    this.links.drawn();
   }
 
   /** The picture file [target] means in a text of the file at [from] (null: the open one), for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */

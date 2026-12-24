@@ -16,7 +16,7 @@ import { addChildPictures, addPictures, pictureLine, splitFree, takesPictureChil
 import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
-import { docOf } from '../dockey';
+import { docOf, wordsHere } from '../dockey';
 import { type RawTopic, findTopic } from '../xmind';
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 
@@ -117,11 +117,15 @@ export class AttachTool {
     const doc = h.view.doc;
     if (files.length === 0 || !doc) return;
     // In a note box that shows an .md the lines are read as part of that file.
-    const own = id === null ? null : docOf(findTopic(doc.sheets[0].rootTopic, id));
-    const lines = await this.linesFor(files, own?.file ?? h.view.ownPath);
+    const owner = (): string | null => { const t = id === null ? null : findTopic(doc.sheets[0].rootTopic, id); return wordsHere(t) ? docOf(t)?.file ?? null : null; };
+    const own = owner();
+    let lines = await this.linesFor(files, own ?? h.view.ownPath);
     if (lines.length === 0) return;
     // The map may have been closed or switched while files were read and saved: the lines belong to the old one.
     if (h.view.doc !== doc) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+    // (The box's file came, went or was moved meanwhile.)
+    const now = owner();
+    if (now !== own) lines = lines.map((l) => h.view.movedText(l, own, now));
     // Dropped on the note open for typing: at its caret, and it stays open.
     if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
     this.place(lines, id, point, asChild);

@@ -130,7 +130,12 @@ export class NoteFilesFlow {
       showDoc(sheet, at, path, 'note', body);
       return id;
     });
-    if (!ok) { await this.d.files.discard(path, body); this.d.notice('Forma: the note box changed meanwhile; it stays as it was'); return; }
+    if (!ok) {
+      const kept = this.holds(body, path);
+      if (!kept) await this.d.files.discard(path, body);
+      this.d.notice(`Forma: the note box changed meanwhile; it stays as it was${kept ? `. ${nameOf(path)} was made: delete it if you do not need it` : ''}`);
+      return;
+    }
     this.d.restartUndo();
     if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: ${nameOf(path)} was made, but this map could not be saved yet`); return; }
     this.d.notice(`Forma: its words are in ${nameOf(path)} now. ${RESTART_NOTE}; Bring back into this map undoes it`);
@@ -152,7 +157,7 @@ export class NoteFilesFlow {
     const disk = await this.d.files.read(file);
     if (disk !== null && !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet; try again in a moment`); return; }
     // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
-    const files = [...namesIn(text)].some(isAttachment);
+    const files = this.holds(text, file);
     let trash = disk !== null && !files;
     if (trash) {
       const why = await this.needs(file, text);
@@ -186,6 +191,11 @@ export class NoteFilesFlow {
     if (went === 'gone') this.d.notice(`Forma: brought back; ${nameOf(file)} is in the trash. ${RESTART_NOTE}`);
     else if (went === 'other') this.d.notice(`Forma: brought back; ${nameOf(file)} was changed meanwhile and is kept`);
     else this.d.notice(`Forma: brought back; ${nameOf(file)} is not needed any more, delete it yourself`);
+  }
+
+  /** Does [text], in the .md [file], show or link a file that is no note and no map? */
+  private holds(text: string, file: string): boolean {
+    return [...namesIn(text)].some((name) => isAttachment(name) || !/\.(md|forma|xmind)$/i.test(this.d.links.resolve(name, file) ?? '.md'));
   }
 
   /** What still needs the file [file] (with the text [text]) beside this box, in words to show. */

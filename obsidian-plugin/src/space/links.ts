@@ -67,6 +67,8 @@ export interface LinksSurface {
   jumpTo(pan: Pan): void;
   /** Has the map been fitted to the view yet (it has a size to move in)? */
   fitted(): boolean;
+  /** Does the map show an .md whose text is still being read? */
+  wordsComing?(): boolean;
   /** Draws the map and its chrome again. */
   render(): void;
   updateChrome(): void;
@@ -124,7 +126,9 @@ export class Links {
   }
 
   /** The file is closed: a note a link asked for that was never shown is not shown in the next file. */
-  closed(): void { this.pending = null; }
+  closed(): void { this.pending = null; this.waiting = false; }
+  /** The place asked for was not there yet, and the text of an .md is still to come. */
+  private waiting = false;
 
   /** The map was drawn again: the checked ids are old. Links in [scope] are checked. */
   redrawn(scope: ParentNode): void {
@@ -221,10 +225,21 @@ export class Links {
     const id = this.pending;
     if (id === null || !this.view.root() || !this.view.fitted()) return;
     this.pending = null;
-    if (!this.goTo(id)) this.view.notice(lost(id));
+    if (!this.goTo(id)) {
+      // It may be a line of an .md that is still being read: drawn() looks again.
+      if (this.view.wordsComing?.()) { this.pending = id; this.waiting = true; return; }
+      this.view.notice(lost(id));
+    }
     // Coming from another file (it was opened a moment ago): Obsidian's own back goes there. A link followed in a file
     // that was open already keeps the way back.
     if (this.view.now() - this.loadedAt < ARRIVAL_MS) { this.back.clear(); this.view.updateChrome(); }
+  }
+
+  /** The map was drawn again: a line that was waited for may be there now. */
+  drawn(): void {
+    if (!this.waiting) return;
+    this.waiting = false;
+    this.settle();
   }
 
   /**

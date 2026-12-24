@@ -14,12 +14,15 @@ export interface LinkRules {
   resolve(name: string, from: string): string | null;
   /** The link text for the file [path] as seen from [from]. */
   textFor(path: string, from: string): string;
+  /** Is there a file at [path]? (Left out: not known.) */
+  exists?(path: string): boolean;
 }
 
 /** [text](address) and ![alt](address): the address with its brackets, when it has some. */
 const ADDRESS = /(\]\([ \t]*)(<[^<>\n]+>|(?:[^\s()<>]|\([^\s()]*\))+)/g;
 const OUTSIDE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
 const folder = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
+const coded = (c: string): string => `%${c.charCodeAt(0).toString(16).toUpperCase()}`;
 const decoded = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /**
@@ -56,6 +59,7 @@ export function moveLinks(text: string, from: string, to: string, map: string, r
     const relative = /^\.\.?\//.test(name) && folder(from) !== folder(to);
     if (next === null && !relative) return whole;
     const path = next ?? seen;
-    return start + (angled ? `<${path}${after}>` : encodeURI(path).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29')) + after);
+    // (A # or ? of the name itself would read as the start of a heading.)
+    return start + (angled ? `<${path.replace(/[%#?]/g, coded)}${after}>` : encodeURI(path).replace(/[()#?]/g, coded) + after);
   });
 }

@@ -182,6 +182,15 @@ void (async () => {
   const bad = make({}, { fitted: true });
   bad.links.askFor(`#^${'m'.repeat(26)}`);
   assert.ok(bad.log.includes('notice Forma: cannot find that note'));
+  // It may be a line of an .md that is still being read: looked for again when the map is drawn, and only then said to be lost.
+  let coming = true;
+  const reading = make({ wordsComing: () => coming });
+  reading.links.askFor('#^line22');
+  reading.links.drawn();
+  assert.ok(!reading.log.some((l) => l.startsWith('notice')));
+  coming = false;
+  reading.links.drawn();
+  assert.equal(reading.log.filter((l) => l.startsWith('notice')).length, 1);
   const lost = make({}, { fitted: true });
   lost.links.askFor('#^lost11');
   assert.ok(lost.log.includes('notice Forma: that line was deleted'), 'a line id nothing has: the line was deleted');

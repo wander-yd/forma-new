@@ -68,7 +68,7 @@ export type Command =
   | { do: 'turn'; to: 'page' | 'map' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
-  | { do: 'copy-picture'; target: string }
+  | { do: 'copy-picture'; target: string; /** The .md the picture is named in, when it is not the map (a note box that shows one). */ from?: string }
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
   | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */

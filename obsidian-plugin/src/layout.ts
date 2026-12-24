@@ -660,6 +660,12 @@ export function preserveFloatingPositions(before: RawTopic, after: RawTopic, pla
     if (!t) return;
     const centre = positionOf(old) ?? floatingFallback(index);
     if (!positionOf(t)) t.position = centre;
+    if (docOf(old) && !docOf(t) && isNoteBox(old, true) && !isNoteBox(t, true)) {
+      // It became a Node (whose place is its centre) where its corner was: the Node is where the box was.
+      const at = positionOf(t);
+      if (at && at.x === centre.x && at.y === centre.y) t.position = centreFor(plain(noteText(old), customWidthOf(old)), centre);
+      return;
+    }
     if (!isNoteBox(old, true) || !isNoteBox(t, true)) return;
     const from = noteText(old), to = noteText(t);
     const oldWidth = customWidthOf(old), width = customWidthOf(t);

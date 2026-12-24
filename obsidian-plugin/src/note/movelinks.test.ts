@@ -37,4 +37,7 @@ assert.equal(
   '![cat](Plans/pics/cat%201.png) [t](Notes/Trip.md#Food) [w](https://a.b/c) [h](#Food) ![](<pics/dog.png>)',
 );
 assert.equal(moveLinks('![cat](./pics/cat%201.png)', MD, MAP, MAP, rules), '![cat](./pics/cat%201.png)', 'the same folder: as it was');
+// A # in the name of a file stays part of the name.
+const hash: LinkRules = { resolve: (n) => (n.endsWith('shot #1.png') ? 'img/shot #1.png' : null), textFor: (p) => p };
+assert.equal(moveLinks('![x](../img/shot%20%231.png) ![y](<../img/shot %231.png>)', 'Trips/Map.forma', 'Day.md', 'Trips/Map.forma', hash), '![x](img/shot%20%231.png) ![y](<img/shot %231.png>)');
 console.log('movelinks.test.ts: ok');

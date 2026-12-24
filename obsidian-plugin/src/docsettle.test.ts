@@ -21,6 +21,7 @@ const PICS = ['Plans/a.png', 'Notes/a.png', 'Notes/b.png'];
 const rules: LinkRules = {
   resolve: (name, from) => (name === OWN ? OWN : PICS.find((p) => p === from.slice(0, from.lastIndexOf('/') + 1) + name) ?? PICS.find((p) => p === name || p.endsWith(`/${name}`)) ?? null),
   textFor: (path) => path,
+  exists: (path) => path !== 'Plans/Gone.md',
 };
 const settle = (before: RawSheet, after: RawSheet): string[] => {
   const left = settleDocs(before, after, OWN, plain, rules);
@@ -86,23 +87,46 @@ assert.deepEqual(cornerIn(doc, 'n'), corner, 'drawn where it was');
   gone.rootTopic.children!.detached = [];
   assert.deepEqual(settle(doc, gone), [], 'deleted: said by the delete itself');
 }
-// While its file is missing nothing is changed about it.
+// One whose file is missing lets go of it too when it becomes a Node (the file would write over what is typed in the Node).
 {
   const s = copy(doc);
   delete at(s, 'n').formaDocOpen;
   const under = copy(s);
   at(under, 'n').children = { attached: [{ id: 'k', title: 'K' }] };
-  assert.deepEqual(settle(s, under), []);
-  assert.ok(docOf(at(under, 'n')));
+  assert.deepEqual(settle(s, under), ['Plans/one two.md']);
+  assert.equal(docOf(at(under, 'n')), null);
+  assert.deepEqual(settle(s, copy(s)), [], 'left as a box it keeps the file');
+}
+// Pasted when its file is not there any more (brought back after the copy): an ordinary note box with its words.
+{
+  const s = sheet(box('n', ''));
+  showDoc(s, at(s, 'n'), 'Plans/Gone.md', 'note', 'the words\n');
+  assert.deepEqual(settle(sheet(), s), []);
+  assert.equal(docOf(at(s, 'n')), null);
+  assert.equal(noteText(at(s, 'n')), 'the words');
+  assert.deepEqual(cornerIn(s, 'n'), { x: 100, y: 200 });
+}
+// A box that becomes a Node (a Node is let go on it) stays where it was: its place is its centre now, not its corner.
+{
+  const s = copy(doc);
+  at(s, 'n').children = { attached: [{ id: 'k', title: 'K' }] };
+  assert.deepEqual(settle(doc, s), ['Plans/one two.md']);
+  const size = plain('one two\nthree');
+  assert.deepEqual(at(s, 'n').position, { x: corner.x + size.w / 2, y: corner.y + size.h / 2 });
 }
 // A link to a place of the map names the map in the .md; one to a line of the text, or one the file had before, stays.
 {
   const was = copy(doc);
+  was.rootTopic.children!.attached!.push({ id: '01HAAAAAAAAAAAAAAAAAAAAAAA', title: 'A' });
   at(was, 'n').title = 'old [[#^old123|block]]';
   const s = copy(was);
   at(s, 'n').title = 'old [[#^old123|block]] new [[#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]] [[#^lin3id|line]] ^lin3id';
   settle(was, s);
   assert.equal(at(s, 'n').title, `old [[#^old123|block]] new [[${OWN}#^01HAAAAAAAAAAAAAAAAAAAAAAA|A]] [[#^lin3id|line]] ^lin3id`);
+  // An id that is no place of the map (Obsidian's own, alone on its line under a table) is the .md's: left as typed.
+  at(s, 'n').title = 'see [[#^budget]]';
+  settle(was, s);
+  assert.equal(at(s, 'n').title, 'see [[#^budget]]');
 }
 // Words that come into the map this way still lead where they led from the .md's own folder: a copy, a box that became a
 // Node, and one read into a branch (its new Nodes, not one that was there).

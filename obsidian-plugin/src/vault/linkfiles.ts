@@ -30,18 +30,19 @@ export const restAWhile = (): Promise<void> => new Promise((done) => { window.se
  * The index of the Forma files of a vault (links, who links here, search): the app makes one and every tab uses it
  * (ScreenShell.index), so a file is read once per version for all of them.
  */
-export function newVaultIndex(files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
+export function newVaultIndex(files: Pick<Files, 'readBytes' | 'read'>, vault: Pick<Vault, 'list' | 'get'>, rest?: () => Promise<void>): FormaIndex {
   return new FormaIndex({
     rest,
     files: () => vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
     read: (path) => files.readBytes(path),
+    note: { version: (path) => { const f = vault.get(path); return f && `${f.mtime}:${f.size}`; }, read: (path) => files.read(path) },
   });
 }
 
 const shared = new WeakMap<object, FormaIndex>();
 
 /** The one index of the vault [key] (the app's vault object): made by the first screen that asks, the same for the others. */
-export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
+export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes' | 'read'>, vault: Pick<Vault, 'list' | 'get'>, rest?: () => Promise<void>): FormaIndex {
   let index = shared.get(key);
   if (!index) { index = newVaultIndex(files, vault, rest); shared.set(key, index); }
   return index;
@@ -79,6 +80,7 @@ export class LinkFiles implements LinkSource {
   readonly rules: LinkRules = {
     resolve: (name, from) => this.resolvePath(name, from),
     textFor: (path, from) => this.platform.links.textFor(path, from),
+    exists: (path) => this.platform.vault.get(path) !== null,
   };
 
   /** What the search finds in the other Forma files (read once per version of a file, with the links: note/linkindex.ts). */

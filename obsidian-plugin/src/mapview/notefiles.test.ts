@@ -13,7 +13,7 @@ import type { MapStore } from '../store/mapstore';
 import { NoteFiles } from '../store/notefile';
 import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
-import { type RawTopic, findTopic } from '../xmind';
+import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { type KeepQuestion, NoteFilesFlow } from './notefiles';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -172,6 +172,24 @@ void (async () => {
     await p.flow.bringBack('n');
     assert.deepEqual(p.disk.trashed, []);
     assert.match(p.notices[p.notices.length - 1], /is kept/);
+  }
+
+  // A file of any kind in the words: the .md is not taken to the trash, not when it comes back and not when it was made for nothing.
+  {
+    const p = await world((root) => setNoteText(detachedOf(root)[0], 'Poster\n![[design.psd]]'));
+    p.disk.put('design.psd', 'x');
+    const write = p.disk.writeBytes.bind(p.disk);
+    p.disk.writeBytes = async (path, b) => { await write(path, b); if (path.endsWith('.md')) { p.disk.writeBytes = write; p.host.setNoteBody('n', 'Poster\n![[design.psd]]\nmore'); } };
+    await p.flow.toFile('n');
+    assert.equal(docOf(p.t()), null);
+    assert.deepEqual([p.disk.trashed, p.disk.data.has('Plans/Poster.md')], [[], true]);
+    assert.match(p.notices[p.notices.length - 1], /changed meanwhile.*Poster\.md was made/);
+    await p.flow.toFile('n');
+    await p.stores.settled();
+    assert.ok(docOf(p.t()));
+    await p.flow.bringBack('n');
+    assert.equal(docOf(p.t()), null);
+    assert.deepEqual(p.disk.trashed, []);
   }
 
   // Changed on the disk a moment before: not brought back over it.
