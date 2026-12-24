@@ -41,10 +41,20 @@ const shifted = (a: Area, dx: number, dy: number): Area => ({ ...a, x: a.x + dx,
 /** What stands on the space by itself in [laid], with how far it reaches. */
 const thingsIn = (laid: Laid): Thing[] => laid.boxes.filter((b) => b.floating && !b.parentId).map((b) => ({ id: b.id, own: b, at: laid.reach.get(b.id) ?? b }));
 
+/** The free frames of [root] where they are saved. */
+const framesAt = (root: RawTopic): { id: string; at: Area }[] => detachedOf(root).flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i) }] : []));
+
+/** Saves frames [ids] as large as they are drawn in [now]. */
+function saveAll(root: RawTopic, now: FramesNow, ids: ReadonlySet<string>): void {
+  for (const id of ids) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, now.drawn.get(id)!); }
+}
+
 export class FreeFrames {
   /** The last layout: null before the first one of a file (then nothing in it counts as a change). */
   private now: FramesNow | null = null;
   private things: Thing[] = [];
+  /** The last layout with everything on the space in sight: what is in the frames that a look at one branch, a filter or Hide Done hides. */
+  private last: FramesNow | null = null;
 
   constructor(private readonly view: FreeFramesSurface) {}
 
@@ -58,7 +68,7 @@ export class FreeFrames {
   /** The free frames of [shown] as drawn round [laid], the larger ones first. [naming]: the one whose name is being typed. */
   lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
     const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i) }] : []));
-    if (topics.length === 0) { this.now = NONE; this.things = []; return []; }
+    if (topics.length === 0) { this.now = NONE; this.things = []; if (!this.root || !this.any(this.root)) this.last = NONE; return []; }
     this.things = thingsIn(laid);
     this.relay(topics);
     const size = (a: Area): number => a.w * a.h;
@@ -74,7 +84,9 @@ export class FreeFrames {
   }
 
   private relay(frames: readonly { id: string; at: Area }[]): void {
-    this.now = layFrames(frames, this.things, this.now);
+    // (Back from a look that hid every frame: what is known is from before it.)
+    this.now = layFrames(frames, this.things, this.now === NONE ? this.last : this.now);
+    if (this.root && this.allSeen(this.root)) this.last = this.now;
   }
 
   /**
@@ -101,18 +113,35 @@ export class FreeFrames {
   settle(edited: (id: string) => boolean): boolean {
     const root = this.root, first = this.now;
     if (!root || !first) return false;
+    this.settleHidden(root, edited);
     // (Each time round a frame takes in at least one thing more, or it ends.)
     for (let n = 0, grew: ReadonlySet<string> = this.grew(first, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
-      const drawn = this.now!.drawn;
-      for (const id of grew) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, drawn.get(id)!); }
-      this.relay(detachedOf(root).flatMap((t, i) => (isFreeFrame(t) && this.is(t.id) ? [{ id: t.id, at: savedArea(t, i) }] : [])));
+      saveAll(root, this.now!, grew);
+      this.relay(framesAt(root).filter((f) => this.is(f.id)));
     }
     return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
+  }
+
+  /** The same for the frames that are out of sight, when what is in one was edited (a tree looked at alone): on the whole map, as it was last seen. */
+  private settleHidden(root: RawTopic, edited: (id: string) => boolean): void {
+    const now = this.now!, last = this.last;
+    if (!last || ![...last.things.values()].some((t) => !now.at.has(t.home) && edited(t.id))) return;
+    const things = thingsIn(this.view.everything(root));
+    const lay = (were: FramesNow): FramesNow => layFrames(framesAt(root), things, were);
+    // (Those in sight are saved as they are seen.)
+    const hidden = (ids: ReadonlySet<string>): Set<string> => new Set([...ids].filter((id) => !now.at.has(id)));
+    let all = lay(last);
+    for (let n = 0, grew = hidden(this.grew(all, edited)); n < 20 && grew.size > 0; n++, grew = hidden(all.changed)) {
+      saveAll(root, all, grew);
+      all = lay(all);
+    }
+    this.last = all;
   }
 
   /** Another file, or none. */
   reset(): void {
     this.now = null;
+    this.last = null;
     this.things = [];
   }
 
@@ -138,12 +167,15 @@ export class FreeFrames {
     return mine[0]?.id ?? null;
   }
 
+  /** Is everything that stands on the space of [root] in sight? */
+  private allSeen(root: RawTopic): boolean {
+    const seen = new Set(this.things.map((t) => t.id));
+    return !!this.now && detachedOf(root).every((t) => (isFreeFrame(t) ? this.now!.at.has(t.id) : seen.has(t.id)));
+  }
+
   /** What is in which frame, with what is out of sight now (Hide Done, a filter, one branch looked at) too. */
   private whole(root: RawTopic): FramesNow {
-    const seen = new Set(this.things.map((t) => t.id));
-    const tops = detachedOf(root);
-    if (this.now && tops.every((t) => (isFreeFrame(t) ? this.now!.at.has(t.id) : seen.has(t.id)))) return this.now;
-    return layFrames(tops.flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i) }] : [])), thingsIn(this.view.everything(root)), this.now);
+    return this.now && this.allSeen(root) ? this.now : layFrames(framesAt(root), thingsIn(this.view.everything(root)), this.last ?? this.now);
   }
 
   /** The free frames among [ids]. */

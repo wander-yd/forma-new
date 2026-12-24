@@ -82,6 +82,18 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
   });
 }
 
+/** Puts floating topics [ids], drawn in [boxes], one under the other with everything under them: the first one's top-left at [at]. */
+export function putUnder(sheet: RawSheet, ids: readonly string[], boxes: readonly Box[], at: { x: number; y: number }, gap = PLACE_GAP): void {
+  const floats = new Map(detachedOf(sheet.rootTopic).map((t) => [t.id, t])), byId = new Map(boxes.map((b) => [b.id, b]));
+  let y = at.y;
+  for (const id of ids) {
+    const t = floats.get(id), own = boxes.filter((b) => topOf(b, byId) === id);
+    if (!t || own.length === 0) continue;
+    const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 }, top = minOf(own.map((b) => b.y));
+    t.position = { x: Math.round(p.x + at.x - minOf(own.map((b) => b.x))), y: Math.round(p.y + y - top) };
+    y += maxOf(own.map((b) => b.y + b.h)) - top + gap;
+  }
+}
 
 /** How big a new Node on a page is taken to be when a drawing is not at hand: where its middle is from the corner (map units). */
 const NEW_NODE = { w: 80, h: 36 };

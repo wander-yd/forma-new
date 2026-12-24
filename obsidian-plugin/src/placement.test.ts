@@ -2,8 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic } from './xmind';
-import { layoutTree } from './layout';
-import { placeClear } from './placement';
+import { type Box, layoutTree } from './layout';
+import { placeClear, putUnder } from './placement';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const measureNote = (t: string): { w: number; h: number; lines: string[] } => ({ w: 100, h: 20 * t.split('\n').length, lines: t.split('\n') });
@@ -83,3 +83,12 @@ s = sheetOf(note('n1', 400, 500, 'one'), note('n2', 400, 505, 'new'));
 placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
 assert.equal(posY(s, 'n2'), 505);
 console.log('placement ok');
+
+// Trees put one under the other from a point: each as large as it is with its branches (src/placement.ts putUnder).
+{
+  const sh = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'a', title: 'a', position: { x: 0, y: 0 } }, { id: 'b', title: 'b', position: { x: 0, y: 0 } }] } } } as unknown as RawSheet;
+  const box = (id: string, x: number, y: number, h: number, parentId: string | null = null): Box => ({ id, x, y, w: 40, h, parentId, floating: parentId === null, depth: 0, lines: [], side: 1 }) as unknown as Box;
+  putUnder(sh, ['a', 'b'], [box('a', -20, -10, 20), box('a1', 60, -100, 200, 'a'), box('b', -20, -10, 20)], { x: 500, y: 300 });
+  assert.deepEqual((sh.rootTopic.children!.detached as RawTopic[]).map((t) => t.position), [{ x: 520, y: 400 }, { x: 520, y: 534 }]);
+}
+console.log('ok - put under');

@@ -1,10 +1,10 @@
 // Map paste destinations, floating positions and the paste options chip.
 // The shared ViewClipboard handles copying, cutting and reading the clipboard.
 
-import { placeClear } from '../placement';
+import { PLACE_GAP, placeClear, putUnder } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
-import { isFreeFrame } from '../framekey';
+import { isFreeFrame, savedArea } from '../frame';
 import { docOf, wordsHere } from '../dockey';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
@@ -12,7 +12,7 @@ import { announceAddress } from '../note/pasteaddress';
 import { loneAddress } from '../linktitle';
 import { onlyPictures, pictureFiles, placePictures } from '../note/pastedpictures';
 import {
-  Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
+  Clip, PasteMode, TextPasteMode, clipSourceText, looseOf, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
 import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoptions';
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
@@ -163,8 +163,12 @@ export class PasteTool {
         const sheet = h.view.doc!.sheets[0];
         const made = pasteFloating(sheet, clip, at);
         // Several notes (paste as separate notes): one under the other.
-        // (With a free frame among them they keep their places in it.)
-        if (made.length > 1 && !clip.topics.some(isFreeFrame)) {
+        // (With a free frame among them they keep their places in it; what was in a tree goes under the frame.)
+        const loose = looseOf(clip, made);
+        if (loose.length > 0) {
+          const areas = made.map((id) => findTopic(sheet.rootTopic, id)!).filter(isFreeFrame).map((t) => savedArea(t));
+          putUnder(sheet, loose, h.layout(), { x: areas[0].x, y: Math.max(...areas.map((a) => a.y + a.h)) + PLACE_GAP });
+        } else if (made.length > 1 && !clip.topics.some(isFreeFrame)) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }

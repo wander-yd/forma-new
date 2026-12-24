@@ -10,6 +10,7 @@ import { RawTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, NOTE } from './layout';
+import { placeClear } from './placement';
 import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
 import { MAP_EXTENSIONS } from './forma';
@@ -281,6 +282,7 @@ export class MapScreen {
     drawnPlaces: () => this.pageTurn.drawnPlaces(),
     settled: (edited) => this.freeFrames.settle(edited),
     withContents: (ids) => this.freeFrames.withContents(ids),
+    placeCopies: (ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [ids], () => this.mapLayout(sheet.rootTopic)); },
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
       if (this.kinds.registry.edit(id)) return;

@@ -54,6 +54,8 @@ export interface Clip {
   sums?: { id: string; about: string[] }[];
   /** Copied with a free frame: the side each tree standing on the space grew on, so that it is in the copy as it was in the frame. */
   sides?: { id: string; side: Side }[];
+  /** Copied with a free frame: the topics that were in a tree, so they have no place of their own beside it. */
+  loose?: string[];
 }
 
 /** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
@@ -126,17 +128,18 @@ export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic)
     const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
     return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
   });
-  const topics = top.map(clone), sides: { id: string; side: Side }[] = [];
+  const topics = top.map(clone), sides: { id: string; side: Side }[] = [], loose: string[] = [];
   if (top.some(isFreeFrame)) {
     const tops = new Set(detachedOf(sheet.rootTopic));
     top.forEach((t, i) => {
-      if (!tops.has(t) || attached(t).length === 0) return;
+      if (!tops.has(t)) { loose.push(t.id); return; }
+      if (attached(t).length === 0) return;
       const at = drawn?.(t);
       if (at) topics[i].position = { x: at.x, y: at.y };
       sides.push({ id: t.id, side: homeSide(sheet.rootTopic, t) });
     });
   }
-  return { topics, relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), ...(sides.length > 0 ? { sides } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
+  return { topics, relationships: rels.map(clone), ...(sums.length > 0 ? { sums } : {}), ...(sides.length > 0 ? { sides } : {}), ...(loose.length > 0 ? { loose } : {}), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
 }
 
 /** A copy has no line ids (" ^k3x9ab" at the end of a line): the lines would have them twice, and a link would not know which is meant. */
@@ -240,6 +243,9 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
   return out;
 }
 
+/** Those of [made], pasted from [clip] in its order, that were in a tree where they were copied together with a free frame. */
+export const looseOf = <T>(clip: Clip, made: readonly T[]): T[] => made.filter((_, i) => clip.loose?.includes(clip.topics[i].id));
+
 /** How far below the original a duplicated floating topic goes. */
 export const DUPLICATE_FLOATING_OFFSET = 80;
 /** How far below a free frame its copy goes. */
@@ -269,6 +275,12 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
     const side = clip.sides?.find((s) => s.id === clip.topics[i].id)?.side;
     if (side !== undefined && homeSide(root, t) !== side) t.growSide = side < 0 ? 'left' : 'right';
   });
+  // (From a tree, pasted with a frame: under the frames. Where exactly, once they are laid out: mapview/clipboard.ts.)
+  const loose = looseOf(clip, fresh.topics);
+  if (loose.length > 0) {
+    const under = Math.max(...fresh.topics.filter(isFreeFrame).map((t) => { const a = savedArea(t); return a.y + a.h; }));
+    loose.forEach((t, i) => { t.position = { x: Math.round(point.x + 60), y: Math.round(under + 60 * (i + 1)) }; });
+  }
   root.children ??= {};
   const list = ((root.children.detached as RawTopic[] | undefined) ?? []);
   list.push(...fresh.topics);

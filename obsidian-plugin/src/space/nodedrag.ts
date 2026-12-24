@@ -66,7 +66,7 @@ export interface NodeDragSurface {
   /** The boundaries the pointer is in (space/boundaries.ts): Nodes let go there are in them, and let go outside they are not. */
   readonly boundaries?: Pick<Boundaries, 'around'>;
   /** The free frames (space/freeframes.ts): one lifted takes everything in it along, and it only moves. */
-  readonly freeFrames?: Pick<FreeFrames, 'carried' | 'stopped' | 'move' | 'lit'>;
+  readonly freeFrames?: Pick<FreeFrames, 'is' | 'carried' | 'stopped' | 'move' | 'lit'>;
   /** How far each Node reaches with everything under it, as drawn. */
   reach?(): ReadonlyMap<string, Area>;
 }
@@ -114,8 +114,10 @@ export class NodeDrag {
     // Node, they stay.
     const lifted = topLevel(root, host.selectedIds);
     const alone = (x: string): boolean => this.view.objects.alone(x);
-    const whole = this.view.freeFrames?.carried(lifted) ?? null;
-    const ids = whole ?? (alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x)));
+    // Lifted by a free frame or something that stands on the space, a frame among them takes all it holds along; by a Node
+    // of a tree, the frames stay.
+    const free = this.view.freeFrames, held = free?.carried(lifted) ?? null, whole = held?.includes(id) ? held : null;
+    const ids = whole ?? (alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x) && !free?.is(x)));
     if (ids.length === 0) return false; // only the root was selected
     // Xmind: the originals fade to 30 % (the drawing does it, also for Nodes drawn later as the map scrolls), a 70 %
     // preview follows the finger.

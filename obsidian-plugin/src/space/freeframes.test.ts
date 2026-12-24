@@ -10,6 +10,7 @@ import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } 
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { FRAME_KEY, savedArea } from '../frame';
 import { copyTopics, paste, pasteFloating } from '../paste';
+import { placeClear } from '../placement';
 import { ViewHost } from '../viewhost';
 import { Boundaries } from './boundaries';
 import { FreeFrames } from './freeframes';
@@ -49,6 +50,7 @@ function make(mobile = false) {
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
     settled: (edited) => free.settle(edited), withContents: (ids) => free.withContents(ids),
+    placeCopies: (ids) => placeClear(host.doc!.sheets[0], [ids], () => lay(host.doc!.sheets[0].rootTopic)),
   });
   const free = new FreeFrames({
     host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids,
@@ -279,6 +281,58 @@ function make(mobile = false) {
   assert.deepEqual([v.free.area(f), v.free.area(outer)], typed, 'as they were while it was typed');
   assert.ok(v.saved(f).h > inAt.h && v.saved(outer).h > outAt.h, `both are saved larger: ${JSON.stringify([v.saved(f), v.saved(outer)])}`);
   assert.deepEqual([v.free.area(f), v.free.area(outer)], [v.saved(f), v.saved(outer)]);
+}
+
+// A tree looked at alone (its frame is out of sight) that grows a lot is still in its frame when everything is back, in the same undo step.
+{
+  const v = make();
+  const f = v.make('t'), at = v.saved(f);
+  v.hide(f, 'n1', 'n2', 'far');
+  v.host.change(() => { findTopic(v.root(), 'far')!.title = 'y'; return 't'; });
+  assert.deepEqual(v.saved(f), at, 'an edit elsewhere leaves it');
+  v.host.change(() => { (findTopic(v.root(), 't')!.children!.attached as RawTopic[]).push(...Array.from({ length: 20 }, (_, i) => node(`x${i}`))); return 't'; });
+  const grown = v.saved(f);
+  assert.ok(grown.h > at.h * 2, 'it is saved round the tree');
+  v.hide();
+  assert.deepEqual([v.inside(f), v.free.area(f)], ['n1 t', grown], 'the tree is in it (and the note it grew over)');
+  v.host.undo();
+  assert.deepEqual(v.saved(f), at);
+}
+
+// A Node of a tree pressed while a frame is selected too is moved as ever; the frame stays. Pressed on what is in the frame, the frame goes.
+{
+  const v = make();
+  const f = v.make('n1', 'n2'), at = v.saved(f);
+  v.host.selectedIds = ['a1', f];
+  v.draw();
+  v.slide(v.box('a1').c, { x: v.box('t1').cx, y: v.box('t1').cy });
+  assert.deepEqual([v.saved(f), (findTopic(v.root(), 'a')!.children!.attached as RawTopic[]).map((t) => t.id)], [at, ['a2']], 'a1 went, the frame did not');
+  assert.ok(findTopic(findTopic(v.root(), 't')!, 'a1'));
+}
+
+// Duplicated over something else, the copy goes below that: what was there is not in it.
+{
+  const v = make();
+  const f = v.make('n1'), under = note('u', 100, 0);
+  v.host.change(() => { under.position = { x: 100, y: v.saved(f).y + v.saved(f).h + 40 }; (v.root().children!.detached as RawTopic[]).push(under); return 'u'; });
+  v.host.selected = f;
+  v.draw();
+  v.host.duplicateSelected();
+  const copy = v.host.selected!;
+  assert.equal(v.inside(copy).split(' ').length, 1);
+  assert.ok(!v.inside(copy).split(' ').includes('u') && v.saved(copy).y > v.box('u').y - 100);
+}
+
+// A Node of a tree copied with a frame has no place on the space: it is pasted below the frame, near where the paste is.
+{
+  const v = make();
+  const f = v.make('n1', 'n2');
+  const clip = copyTopics(v.host.doc!.sheets[0], v.host.withContents([f, 'a', 't']));
+  let made: string[] = [];
+  v.host.change(() => { made = pasteFloating(v.host.doc!.sheets[0], clip, { x: 5000, y: 5000 }); return made[0]; });
+  const at = (title: string) => made.map((id) => findTopic(v.root(), id)!).find((t) => t.title === title)!.position as Pt, bottom = 5000 + v.saved(f).h;
+  assert.ok(Math.abs(at('a').x - 5000) < 200 && at('a').y > bottom && at('a').y < bottom + 200, JSON.stringify(at('a')));
+  assert.deepEqual({ x: at('t').x - 5000, y: at('t').y - 5000 }, { x: v.pos('t').x - v.saved(f).x, y: v.pos('t').y - v.saved(f).y }, 'what stands on the space keeps its place beside the frame');
 }
 
 // A copy pasted past the central Node: a tree in it keeps its side, so it is in the copy as it was in the frame.

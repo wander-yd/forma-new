@@ -89,6 +89,21 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     let all = await m(() => map.freeFrames());
     same([all.length, all.map((x) => x.inside.length), all[0].w === all[1].w && all[0].h === all[1].h], [2, [1, 1], true], 'pasted: a frame with the note in it');
     await page.keyboard.press('Control+z'); await settle();
+    // Duplicated over something: below it. With a Node of the tree: that one goes under the pasted frame, not off the screen.
+    await m((y) => { map.addNotes([{ text: 'Below', x: 60, y, width: 140 }]); map.selectIds([map.freeFrames()[0].id]); }, 160 + before.h + 30); await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle(); await m(() => map.pick(['Duplicate'])); await settle();
+    all = await m(() => map.freeFrames());
+    same(all.map((x) => x.inside.length), [1, 1], 'duplicated: what is below the frame is not in the copy');
+    ok(all[1].top >= await m(() => map.rect('note:Below').bottom), 'it is below that');
+    await page.keyboard.press('Control+z'); await settle();
+    const id = all[0].id;
+    await m(([f]) => { map.select(['A']); map.selectIds([...map.selectedIds(), f]); }, [id]); await settle();
+    await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle(); await m(() => map.pick(['Copy'])); await settle();
+    const spot = { x: before.right + 80, y: before.top - 60 };
+    await page.mouse.click(spot.x, spot.y); await page.keyboard.press('Control+v'); await settle();
+    all = await m(() => map.freeFrames());
+    const a = await m(() => { const all = [...document.querySelectorAll('g[data-id]')].filter((g) => g.querySelector('text')?.textContent === 'A').map((g) => g.getBoundingClientRect()); return all.map((r) => ({ x: r.left, y: r.top })); });
+    ok(a.length === 2 && close(a[1].x, all[1].left, 200) && a[1].y > all[1].bottom && a[1].y < all[1].bottom + 250, `under the frame: ${JSON.stringify([a, all[1]])}`);
+    await page.keyboard.press('Control+z'); await settle();
     // Deleted alone: the note stays.
     f = (await m(() => map.freeFrames()))[0];
     await page.mouse.click(line(f).x, line(f).y); await page.keyboard.press('Delete'); await settle();
