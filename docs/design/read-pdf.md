@@ -1,0 +1,158 @@
+# 在 Forma space 里读 PDF
+
+**状态（2026-12-24）：用法已定，还没写代码。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。写代码要等他看过再回 go（第 8 节）。
+
+> 仓库里的这份是正本。相关：[attachments.md](attachments.md)（附件，A7 的 “PDF 打印件” 由这份代替）、[free-attachments.md](free-attachments.md)（自由的图片和文件）、[web-shell.md](web-shell.md)（网页版）。读的代码：`main` ea743b6（0.5.44）。图是真的 Forma 画面加上画上去的按钮，源文件在 `read-pdf/source/`；图里的论文是编的。
+
+![电脑](read-pdf/desktop.png)
+
+## 1. 一句话
+
+PDF 刚放进来是一张小卡片，和现在一样。右键 → **Show pages**，它就变成一页，像一张图片。选中它，下面出现 `‹ 3 / 12 ›`，原地翻页。想看大，按最右边的按钮全屏。旁边照样写 Node 和 note box。
+
+## 2. 怎么用
+
+| 做什么 | 电脑 | 手机（直向） |
+|---|---|---|
+| 放进来 | 拖进来或 Ctrl+V，和现在一样 | 点一下空白处 → **Add files…**（新的，和 Add note… 在一起）。现在手机只能从 note 页或 Quick capture 的 📎 加，放不到空白处 |
+| 刚放进来 | 小卡片：名字和大小。双击在 Obsidian 里打开 | 一样，再点一下打开 |
+| 看到页 | 右键 → **Show pages** | ⋮ → **Show pages** |
+| 没选中时 | 那一页，右下角小字 `3 / 12` | 一样 |
+| 翻页 | 选中后按 `‹` `›`，或 Page Up / Page Down | 点一下选中，再按 `‹` `›`（44 px） |
+| 跳到某一页 | 按 `3 / 12`，打数字，Enter | 一样 |
+| 看大 | 按全屏按钮，或双击那一页 | 按全屏按钮，或再点一下那一页 |
+| 全屏里翻页 | `‹` `›`、左右方向键、滚轮滚过页底 | 左右滑；两指放大；放大后拖着看 |
+| 关掉全屏 | Esc 或 ✕ | ✕ 或往下滑，和图片一样 |
+| 改大小 | 拖四个角，比例不变 | 拖右边的圆点 |
+| 搬动 | 按住那一页拖 | 长按再拖 |
+| 变回小卡片 | 右键 → Show as card | ⋮ 菜单里一样 |
+| 选字、搜索、画重点 | 右键 → Open in Obsidian，直接开在同一页 | 一样 |
+
+- 翻页**不算改文件**，不进 Ctrl+Z。
+- 按钮条在页的下面，不盖住字。页比屏幕还高时，按钮条停在屏幕底边。
+- 滚轮和两指在 space 上永远是移动和放大 space，不会变成翻页。
+- 同一份 PDF 可以放两次，各自停在不同的页，用来对照。
+- 页永远是白底，深色主题也一样，免得图变色。
+
+![手机](read-pdf/phone.png)
+
+![电脑全屏](read-pdf/desktop-full.png)
+
+## 3. 在 note box、Node 和看板里
+
+- **note box 和 Node 里也一样**：先是卡片，右键 → Show pages 才变成一页，宽度不超过那个框。
+- **以前放的 PDF 都不会自己变**，还是卡片。
+- 看板、Sprint 框和 Quick capture 里一直是卡片，太窄，看不了字。
+
+## 4. 先查到的事
+
+### 现在的代码
+
+- PDF 现在只有卡片：图标、名字、大小；双击在 Obsidian 的新标签页打开。space 上、note box 里、Node 里都是（`attach/shown.ts`、`attach/card.ts`）。
+- 影片已经是这次要的样子：平时是一张图，原地播放，大小写在那一行里，所以排版不用等文件（`attach/draw.ts` 的 `FrameReader`）。PDF 照这个做。
+- 图片的全屏已经有了（`ui/pictureview.ts`：两指放大、往下滑关掉），但只看一张，没有翻页。
+
+### Obsidian 自带的 PDF
+
+| 办法 | 能不能用 |
+|---|---|
+| **Obsidian 的 PDF 程序库**（`loadPdfJs()`，就是 Mozilla 的 PDF.js） | **用这个。** 是写在 Obsidian 官方文档里的接口，电脑和手机同一个。插件不用变大 |
+| Obsidian 的 PDF 阅读画面，整个放进 space | 不用。没有给插件用的正式接口，Obsidian 一改就可能坏；它是会滚动的网页，放在会缩放的 space 里字会糊、位置会错 |
+| 自己带一份 PDF.js | 插件不用。只有网页版需要，因为那里没有 Obsidian（第 6 节） |
+
+用的时候要小心：
+
+- Obsidian 没说里面是 PDF.js 的哪一版。同一段代码我在 3.11、5.3、6.5 三版都跑过，都能画。所以只用这几版都有的几个动作：打开、拿一页、画、关掉。
+- **自己读文件内容再交给它**，不给它文件地址。2026 年有一批 Linux 版 Obsidian，新的 Electron 不准 PDF.js 去读那个地址，PDF 一片空白。
+- 关掉 PDF.js 里 “把字体变成程序来跑” 的选项（`isEvalSupported: false`）。旧版（4.2.67 之前）在那里有过安全漏洞。PDF 里的脚本也不跑。
+- 载入失败、有密码、文件坏了：变回卡片，写一句原因，可以在 Obsidian 里打开。不会弄坏 space。
+
+### 别的 app
+
+| App | 怎么做 | 学什么 |
+|---|---|---|
+| Obsidian Canvas | 把整个阅读画面放进卡片 | 有人说字糊；手机上 PDF 多的页面会让 app 关掉，用户要求 “点了才显示” |
+| Miro | 一份 PDF 原地翻页，也能拆成一页一页 | 拆开后 board 变慢，因为每一页都带着整份 PDF。2022 年试过 “一个人翻页，大家都跟着翻”，被抱怨后改回各翻各的 |
+| OneNote | 打印件：每一页变成一张图，从上到下全部排开 | 长的 PDF 会把页面塞满，所以我们一次只放一页 |
+| Heptabase | PDF 是一张卡片，画的重点能拖到白板上 | 重点以后再说（第 9 节） |
+
+## 5. 速度和内存
+
+我在云端电脑的 Chromium 里试了三种 PDF：300 页的文字、40 页的扫描（46 MB）、10 页线条很多的图。
+
+| 试了什么 | 结果 |
+|---|---|
+| 打开一份 PDF，拿到第一页 | 0.04 – 0.1 秒 |
+| 翻一页（800 px 宽，画好并变成图片） | 0.08 – 0.14 秒 |
+| 同上，网页部分慢 4 倍（假装手机） | 0.11 – 0.21 秒 |
+| 12 份 PDF 全部一直开着 | 浏览器用 1,190 MB |
+| 12 份 PDF，**画完就关，只留图片** | 437 MB |
+
+**真的手机没试过。** PDF.js 画页的那部分在另一条线程，慢 4 倍的设定管不到它，所以手机上会比表里慢。R2 发布后要在你的手机上看。
+
+照这个结果定的规则：
+
+1. **space 上只有图片，没有打开着的 PDF。** 画完一页就留一张图；几秒没翻页就把 PDF 关掉。手机同时最多开 1 份，电脑 2 份。
+2. **看不见的不画。** 打开 space 时不等 PDF，先画空白页（大小已经知道），再一份一份补上。缩得很小时只用 800 px 那张，不换清楚的。
+3. **两种清楚程度**：平时 800 px 宽，放大后 1600 px。停下来才换清楚的，移动时不重画。一张图最多 400 万像素。
+4. 图片存成 JPEG。1600 px 的一页，WebP 要 0.29 秒，JPEG 0.02 秒。
+5. 图片总量有上限（手机约 60 MB，电脑约 200 MB），超过就丢掉最久没看的，回来时再画。
+6. 太大的 PDF（手机超过 100 MB，电脑超过 300 MB）留着当卡片，在 Obsidian 里开。
+
+图片本身和现在的图片画法一样，所以 space 移动和放大的速度跟放同样多的图片一样。
+
+## 6. 怎么存，网页版怎么办
+
+**`.forma` 不加新字段。** 用 Obsidian 本来就有的写法：
+
+| 写法 | 意思 |
+|---|---|
+| `![[a.pdf]]`，或卡片形状的大小 | 卡片（现在的都是这样） |
+| `![[a.pdf\|300x424]]` | 看得到页，300 × 424 |
+| `![[a.pdf#page=3\|300x424]]` | 看得到页，从第 3 页开始 |
+
+- 旧版 Forma 打开这样的文件，会画成一张很大的卡片，什么都不会丢。
+- 自己手写过宽和高的 PDF 行，会从卡片变成页。
+- 横的 PDF 按它自己的形状。同一份里有直有横时，框不变，页放在中间，旁边留白，免得翻页时旁边的东西跳来跳去。
+- 停在哪一页记在这台设备上，和 Hide Done 的记忆同一个地方（按文件和那个东西的 id）。右键 → **Start at this page** 才把 `#page=` 写进文件，那一页就是两台设备第一次打开时看到的；已经翻过的设备留在自己那一页。
+
+**网页版**没有 Obsidian，要自己带 PDF.js：压缩后约 0.55 MB，第一次看到 PDF 才下载，不影响打开速度。授权是 Apache 2.0，和 Forma 的 MIT 可以一起用。没有内嵌字体的中文 PDF 还要另一份字表（1.7 MB），也是用到才下载。
+
+代码的位置：`core/platform.ts` 加一个可有可无的 `pdf`（给 PDF.js；没有就全部是卡片）；`attach/pdfpages.ts` 负责打开、画、关、丢，只有这一处碰 PDF.js；`space/objects/files.ts` 画那一页和按钮条；`ui/pdfview.ts` 是全屏。
+
+## 7. Andrew 已决定的
+
+1. **刚放进来的 PDF 先看到什么？** 直接看到第一页（推荐），还是先是小卡片。**已定（2026-12-24）：B，先是小卡片**，要看才按 Show pages。
+
+![两种样子](read-pdf/choice-look.png)
+
+2. **翻到哪一页，手机和电脑要不要一样？** 各记各的（推荐），还是跟着文件走。跟着文件走的话，翻页会改 `.forma`，要同步；两台设备都翻过，会有一边的页数被盖掉。**已定（2026-12-24）：A，各记各的。**
+
+我自己定的，不对就说：双击看得到页的 PDF 是 Forma 全屏（和图片一样），双击卡片还是去 Obsidian；一次只放一页，不把整份排开。
+
+## 8. 分步
+
+每一步一个 PR。**都还没有 go。** 顺序排在图片工具和自由连线后面。
+
+| 步 | 做什么 | 看得到吗 | 改 `.forma` 格式吗 | 模型和 effort |
+|---|---|---|---|---|
+| R1 | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
+| R2 | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
+| R3 | 全屏：电脑和手机，滑动翻页、放大。和图片的全屏共用手势 | 看得到 | 不 | Sonnet 5.6 high |
+| R4 | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
+| R5 | 网页版：自己带 PDF.js，用到才下载 | 只有网页版 | 不 | Sonnet 5.6 medium |
+
+- R2 之前，双击还是去 Obsidian；R3 之后才是 Forma 全屏。
+- **R2 发布后请先在手机上试**：一份中文的、一份扫描的、一份很长的。真的 Obsidian 里有三件事我在云端看不到：手机上翻一页要多久、没有内嵌字体的中文字出不出来、放 10 份会不会让 app 关掉。不好的话先修，再做 R3。
+- 图片的按钮排在 [picture-tools.md](picture-tools.md)，先做（`ui/picturebar.ts`）。R2 用同一个样子和同一段代码，只是换成翻页的按钮；放在页的下面，因为翻页时手要在同一个地方。
+
+## 9. 这次不做
+
+- 在页上选字、复制、搜索、画重点、写字：先用 Open in Obsidian。选字可以以后加一层，不用改前面的。
+- 点 PDF 里的链接和目录。
+- 把一页拆出来当一张图片放在 space 上。
+- 阅读进度、书单、EPUB：是另一个计划，不在这里。
+
+## 来源
+
+[Obsidian loadPdfJs](https://docs.obsidian.md/Reference/TypeScript+API/loadPdfJs) · [Linux 上 PDF 空白](https://forum.obsidian.md/t/pdf-viewer-fails-when-app-pdf-url-is-cross-origin-under-electron-39-8-10-cors-enforcement/114368) · [手机上 PDF 太多会关掉](https://forum.obsidian.md/t/mobile-settings-option-to-stop-auto-rendering-inline-pdfs-and-only-render-on-click/66383) · [Canvas 里 PDF 字糊](https://forum.obsidian.md/t/canvas-improve-pdf-files-rendering-quality/50461) · [PDF.js 的旧漏洞](https://github.com/advisories/GHSA-wgrm-67xf-hhpq) · [Miro 各翻各的](https://community.miro.com/ask-the-community-45/resolved-multipage-pdf-indepedent-paging-per-user-8437) · [Miro 拆页变慢](https://community.miro.com/ideas/pdf-extract-pages-feature-improve-miro-performance-10955) · [OneNote 打印件](https://support.microsoft.com/en-us/oneNote/onenote-for-mac-help-and-learning/insert-pdf-printouts-into-notes-in-onenote-for-mac) · [Heptabase PDF](https://wiki.heptabase.com/pdf-annotation)。Obsidian 和 Miro 的几条是论坛帖子，有的是 2022 – 2023 年的，现在可能已经不同。

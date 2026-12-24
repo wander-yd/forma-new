@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 自由连线：从一样东西拉一条线到另一样 | 2026-12-24 | XMind（Relationship 新旧说明、两帖用户请求）、Excalidraw（公开源码 `binding.ts`、直角箭头文章）、Obsidian Canvas（帮助、论坛）、Miro（一帖）、iThoughts（说明） | 选一个再点另一个，或从边上拖过去；XMind 折起后线全部不见，用户要它接到看得见的上级；Canvas 的线固定在一边，搬动后穿过卡片；Miro 鼠标经过就出圆点，常误拉；直角绕路最难做 | [../design/connectors.md](../design/connectors.md) |
+| 在 space 里看 PDF、原地翻页 | 2026-12-24 | Obsidian（`loadPdfJs` 文档、论坛）、Obsidian Canvas（论坛）、Miro（社区帖子）、OneNote（支持文档）、Heptabase（帮助页） | Obsidian 把 PDF.js 正式开放给插件；Miro 一份 PDF 原地翻页、各翻各的，拆成一页一页会变慢；OneNote 把每一页排成一张图；手机上同时画很多 PDF 会让 Obsidian 关掉 | [../design/read-pdf.md](../design/read-pdf.md) |
 | 点图出现按钮、裁剪 | 2026-12-24 | OneNote（Windows 预览版的裁剪，只读到报道）、Google Docs（帮助页） | 都是选中图、按 Crop、拖把手，Enter 或点外面完成；原图留着，可以还原 | [picture-tools](../design/picture-tools.md) 第 2 节 |
 | 框住几样东西（boundary、summary、分组框） | 2026-12-23 | XMind（Boundary、Summary、Zone 的说明，用户帖子）、Obsidian Canvas（帮助、论坛、JSON Canvas 格式）、FigJam（Section）、iThoughts（boundary 和 group）、Miro（frame，只读到一帖） | 大家都分两种：树里的框贴着 Node 走，自由的框有自己的大小、按位置算在里面；XMind 的 Zone 能折起，Canvas 不能、一直有人要；XMind 排序后框会框错，因为记的是第几个；遇到折起、筛选时怎样，没有一家写 | [../design/boundary-summary.md](../design/boundary-summary.md) |
 | 同一份任务，几个样子（view）：什么共用，删一张会怎样 | 2026-12-23 | Notion（linked database）、Coda（connected view）、Trello（mirror card）、Miro（synced copy），都是帮助页 | 内容共用，筛选各自的；Trello 的镜子上不能删；原来的没了，副本留着并写一句话 | [add-view](../design/add-view.md) |
@@ -73,7 +74,7 @@
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
 | XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down、Boundary、Summary、Zone | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels、planner-levels、boundary-summary |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels、picture-tools |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels、picture-tools、read-pdf |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
@@ -86,7 +87,8 @@
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径、block embed 和 reference 的区别 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view、map-levels |
 | Roam | block embed、ref、别名 | internal-links、map-levels |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
-| Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
+| Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels、read-pdf |
+| Obsidian Canvas（PDF） | 在画布里看 PDF 的问题：字糊、手机上会关掉 | read-pdf |
 | Obsidian Canvas（group）、FigJam（Section）、iThoughts | 框住几样东西，搬、改大小、折起、删 | boundary-summary |
 | XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
@@ -98,7 +100,7 @@
 | Trello | 看板、标签、悬停按键、看板里打字过滤 | search、kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up（只复制、不写回） | outline-view、map-levels、master-behind-doors |
-| Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
+| Miro | 快捷键：看全图、看选中的、快捷键表；PDF 原地翻页 | ui-ux-review、read-pdf |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
 | Windows 文件管理器、macOS Finder、VS Code、iPhone 返回键 | 路径栏、段旁边的下拉、往上一层、路径太长怎么收、长按返回 | path-bar |
