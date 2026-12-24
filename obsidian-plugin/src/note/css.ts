@@ -173,6 +173,19 @@ ${fillCss()}
 .fn-pic-more.fn-above { top: auto; bottom: calc(100% + 4px); }
 .fn-pic-more button { justify-content: flex-start; }
 .fn-pic-more[hidden] { display: none; }
+.fn-pic-bar button[data-pic="done"] { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-cropframe { position: absolute; z-index: 14; box-sizing: border-box; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fn-cropframe-clip { position: absolute; inset: 0; overflow: hidden; }
+.fn-cropframe-keep { position: absolute; box-sizing: border-box; outline: 1px dashed #111111; outline-offset: -1px; box-shadow: 0 0 0 1px #ffffff inset, 0 0 0 9999px rgba(127, 127, 127, 0.7); box-shadow: 0 0 0 1px #ffffff inset, 0 0 0 9999px color-mix(in srgb, var(--forma-background-primary, #ffffff) 72%, transparent); }
+.fn-crophandle { position: absolute; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+.fn-crophandle::after { content: ""; position: absolute; box-sizing: border-box; background: #111111; border: 1px solid #ffffff; }
+.fn-crophandle-left, .fn-crophandle-right { cursor: ew-resize; height: 28px; margin-top: -14px; }
+.fn-crophandle-top, .fn-crophandle-bottom { cursor: ns-resize; width: 28px; margin-left: -14px; }
+.fn-crophandle-left::after, .fn-crophandle-right::after { left: 6px; top: 3px; width: 6px; height: 22px; }
+.fn-crophandle-top::after, .fn-crophandle-bottom::after { left: 3px; top: 6px; width: 22px; height: 6px; }
+.fn-crophandle-tl, .fn-crophandle-br { cursor: nwse-resize; }
+.fn-crophandle-tr, .fn-crophandle-bl { cursor: nesw-resize; }
+.fn-crophandle-tl::after, .fn-crophandle-tr::after, .fn-crophandle-bl::after, .fn-crophandle-br::after { left: 3px; top: 3px; width: 12px; height: 12px; }
 .fn-sel-palette { position: absolute; top: calc(100% + 4px); width: max-content; padding: 3px; box-sizing: border-box; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .fn-sel-palette.fn-above { top: auto; bottom: calc(100% + 4px); }
 .fn-sel-palette button { cursor: pointer; color: var(--forma-text-normal, #222222); font: inherit; padding: 4px 9px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }

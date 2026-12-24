@@ -16,6 +16,7 @@ import { clipToText, copyTopics, outlineText, paste, textToNoteClip } from '../p
 import { addChildPictures, childPicture, cropOf, freePicture, newPicture } from './free';
 import { dropPictures, freeToNote, goesInNote, noteToFree } from './intonote';
 import { pictureSize } from './size';
+import { NO_CROP, dragCrop } from './crop';
 import { copiedPictures } from './copyout';
 import { pictureUses } from './richcopy';
 import { embedNode } from './markup';
@@ -195,6 +196,22 @@ for (const [w, h, c] of [[237, 151, { l: 0.235, t: 0.095, r: 0.2, b: 0.09 }], [2
   assert.deepEqual(cropOf(kid), CROP);
   assert.ok(childPicture(kid));
   assert.equal(detachedOf(sheet.rootTopic).length, 1);
+}
+
+// The crop frame's drags (P3): a side cuts that side, a corner two; never past the whole picture, at least 24 is kept.
+{
+  const whole = { w: 400, h: 200 };
+  assert.deepEqual(dragCrop(whole, NO_CROP, 'left', 100, 50), { l: 0.25, t: 0, r: 0, b: 0 }, 'a side takes its own direction only');
+  assert.deepEqual(dragCrop(whole, NO_CROP, 'br', -100, -50), { l: 0, t: 0, r: 0.25, b: 0.25 });
+  assert.deepEqual(dragCrop(whole, NO_CROP, 'tl', 40, 20), { l: 0.1, t: 0.1, r: 0, b: 0 });
+  assert.deepEqual(dragCrop(whole, NO_CROP, 'left', -80, 0), NO_CROP, 'nothing past the picture');
+  assert.equal(dragCrop(whole, NO_CROP, 'right', -1000, 0).r, 0.94, 'at least 24 is left');
+  assert.equal(dragCrop(whole, NO_CROP, 'top', 0, 1000).t, 0.88);
+  // Dragged back out, a side is exactly uncut, also where the sizes do not divide evenly.
+  const odd = { w: 301, h: 199 };
+  const cut = dragCrop(odd, NO_CROP, 'tl', 37, 23);
+  assert.deepEqual(dragCrop(odd, cut, 'tl', -500, -500), NO_CROP);
+  assert.equal(dragCrop(odd, cut, 'right', -30, 0).l, cut.l, 'the other sides stay');
 }
 
 console.log('crop: ok');
