@@ -1,6 +1,6 @@
 # Add view：同一份任务，旁边多一个样子
 
-**状态：2026-12-23 设计已定；V1、V2 已合并（看不到变化），V3（Add view → Kanban）已做好，等合并卡；V4、V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
+**状态：2026-12-23 设计已定；V1、V2 已合并（看不到变化），V3（Add view → Kanban）和 V4（Add view → Gantt）已做好；V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
 图是示意图，不是最后的样子。图的源文件在 [add-view/source](add-view/source/gen.cjs)。
 
 ## 1. 一句话
@@ -94,6 +94,8 @@
 - V4、V5 从这里接着做：新的样子加进 `branchview.ts` 的 `ViewLook` 和 `LOOK_WORDS`（Gantt 还要在 `openGantts` 里多给一对 source 和 frame），`menuitems.ts` 的 `addViewItem` 就多一行；不认识的 `as` 现在写 “Update Forma to see this view”，框和字段都留着。
 - 和原来写的不一样的地方，都选了保守的做法，在 [decisions.md](../decisions.md)（2026-12-24，V3）。
 - Add view、改 Display、删框，都是一步 undo。
+- **V4 已做好**（Add view → Gantt）：`formaView.as = "gantt"`，这个框自己的刻度在 `display.scale`（Months 是默认，不写）。`gantt/open.ts` 的 `openGantts` 多给每个 Gantt 框一对 frame → source；刻度读写用 `frameScale` / `setFrameScale`。一个 Node 可以同时是几个 Gantt 的一行、也在导图上：`mapview/gantts.ts` 记住最后在哪一份上按的（`pressedIn`），那一份是选中，别处是浅色的边。横条和原地的 Gantt 一样能拖（G2）。框里的行只能看：改字在导图上。
+- V5 从这里接着做：新的样子加进 `ViewLook` 和 `LOOK_WORDS`，`menus.ts` 的 `viewItems` 里加上它。
 
 ## 9. 分步计划（已同意，五步都做）
 

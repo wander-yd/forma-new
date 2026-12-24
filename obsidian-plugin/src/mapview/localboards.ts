@@ -55,6 +55,8 @@ export interface LocalBoardEffects extends CardEditorEffects, Omit<ViewBoxEffect
   outsideSprints?(): readonly Sprint[] | null;
   /** The Nodes, notes and panels as drawn now. */
   drawn(): Box[];
+  /** Is Node [id] picked in a Gantt box beside the map? Its cards then have the pale edge. */
+  pickedElsewhere?(id: string): boolean;
   /** Nothing waits to be brought on screen (an edit, a tap) any more. */
   cancelReveal(): void;
   /** The last tap is forgotten: the next one is no double tap. */
@@ -393,7 +395,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const on = new Map(selected.map(id => [id, onMap && this.asCard(id, onMap) ? this.frameFor(id) : null]));
     for (const [frame, cards] of this.marked) {
       for (const [el, card] of cards) {
-        const value = !on.has(card) ? 'false' : !onMap || on.get(card) === frame ? 'true' : 'other';
+        const value = !on.has(card) ? 'false' : !this.fx.pickedElsewhere?.(card) && (!onMap || on.get(card) === frame) ? 'true' : 'other';
         if (el.dataset.selected !== value) el.dataset.selected = value;
       }
     }
@@ -456,7 +458,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!b?.panel || !root) return null;
     const view = this.views.has(b.id) ? b.id : undefined;
-    if (view === undefined && isViewBox(findTopic(root, b.id))) return null;
+    if (view !== undefined ? this.views.isGantt(view) : isViewBox(findTopic(root, b.id))) return null; // (their own kinds)
     const card = this.cardAt(x, y);
     const lane = card ? null : this.laneAt(x, y);
     const at = card ?? lane;
@@ -480,14 +482,19 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** The phone's ⋮ on a box beside a branch: the box's own menu. While several are picked, only the way out: Remove view would delete them all. */
   moreMenu(id: string, multi: boolean): MenuEntry[] | null {
+    const own = this.viewMenu(id);
+    return own && multi ? [multiSelectItem(true)] : own;
+  }
+
+  /** The menu of box [id] beside a branch itself, whatever is in it (a Gantt one asks for it too); null for anything else. */
+  viewMenu(id: string): MenuEntry[] | null {
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!root || !this.views.has(id)) return null;
-    return multi ? [multiSelectItem(true)] : this.views.menu(root, id);
+    return root && this.views.has(id) ? this.views.menu(root, id) : null;
   }
 
   /** The ⋯ of board [id]: a box beside a branch has its own menu, which is about that box alone. */
   private openMenu(id: string, x: number, y: number): void {
-    const own = this.moreMenu(id, false);
+    const own = this.viewMenu(id);
     if (own) this.host.selected = id;
     this.fx.boardMenu(id, x, y, own);
   }

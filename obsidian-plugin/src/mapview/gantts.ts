@@ -2,8 +2,9 @@
 // (docs/design/planner-levels.md section 7, G1). This is its control: which ones are open, what is folded, the window of
 // time each shows, the presses and the menus. What it lists is gantt/rows.ts, its time axis gantt/axis.ts, its drawing
 // gantt/draw.ts. What a Gantt shows (its source) and what it is drawn for (its frame) are two Nodes, one and the same for
-// one in place (gantt/open.ts), as for a board. On a desktop the bars are dragged (G2: gantt/hold.ts, gantt/bardrag.ts); a phone
-// only looks at them, and gives a time with When.
+// one in place (gantt/open.ts), as for a board; a view box beside a branch (Add view) is a frame of its own, so a Node can
+// be a row of several Gantts and a Node of the map too. On a desktop the bars are dragged (G2: gantt/hold.ts,
+// gantt/bardrag.ts); a phone only looks at them, and gives a time with When.
 //
 // Which Nodes are a Gantt and its scale are in the file (formaGantt); the window and what is folded in it are for this tab
 // and session. Its size follows from its rows, so nothing is measured on the page.
@@ -16,8 +17,9 @@ import type { Box, BranchPanels } from '../layout';
 import { plainTitle } from '../note/words';
 import { boardScope, holdsDoor, homeBehind } from '../board/doorboard';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
+import { DrawnCards, isInPlace } from '../board/frame';
 import { displayOf } from '../board/display';
-import { canTurnIntoGantt, openGantt, openGantts } from '../gantt/open';
+import { canTurnIntoGantt, frameScale, openGantt, openGantts, setFrameScale } from '../gantt/open';
 import { type Moved, ganttRows, isLarge, timeWith, rowColours, rowsDays } from '../gantt/rows';
 import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
 import { type GanttAct, type GanttDrawing, type GanttModel, type GanttRow, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize, metricsOf } from '../gantt/draw';
@@ -51,7 +53,11 @@ export interface GanttEffects {
   /** A Gantt's top-left corner on the map now, and a call that keeps it there after it changed size. */
   corner(id: string): { x: number; y: number } | null;
   pin(id: string, x: number, y: number): void;
-  /** The Gantt's own menu (its Node's right-click menu) at [x], [y]: its ⋯ button. */
+  /** Is page element [at] part of the map's drawing (not a bar, a menu or an editor over it)? */
+  onDrawing(at: Element): boolean;
+  /** The menu of view box [id] itself (a box beside its branch), or null for a Gantt in place. */
+  boxMenu(id: string): MenuEntry[] | null;
+  /** The Gantt's own menu (the box's, or its Node's right-click menu) at [x], [y]: its ⋯ button. */
   ownMenu(id: string, x: number, y: number): void;
   /** Is Node [id] drawn as a card of a Sprint box? It is in sight there, whatever its row does. */
   elsewhere(id: string): boolean;
@@ -59,10 +65,10 @@ export interface GanttEffects {
   onBoard(id: string): boolean;
   /** Opens the right-click menu for [e]. */
   menu(e: MouseEvent): void;
-  /** The menu of the rows [ids]. */
-  rowMenu(ids: string[]): MenuEntry[];
-  /** A phone tapped row [id] of Gantt [frame]: it is selected and its menu opens under it. */
-  openCard(id: string, frame: string): void;
+  /** The menu of the rows [ids]; [view]: of a box beside the map. */
+  rowMenu(ids: string[], view: boolean): MenuEntry[];
+  /** A phone tapped row [id] of Gantt [frame]: it is selected and its menu opens under it. [view]: that Gantt is a box beside its branch. */
+  openCard(id: string, frame: string, view: boolean): void;
   /** This file's joined read: a door in a Gantt lists its file's tasks (src/doorjoin.ts). */
   doors(): DoorJoin | null;
   /** Opens file [path] at its Node [id]. */
@@ -109,8 +115,10 @@ export class Gantts implements SpaceObject {
   private laid = new Map<string, Laid>();
   /** Drawings of the layout before, used again while what they are drawn from is the same. */
   private before = new Map<string, Laid>();
-  /** Every row that is drawn, with its Gantt. */
-  private readonly shown = new Map<string, string>();
+  /** Every row that is drawn, with the Gantts that draw it. */
+  private readonly shown = new DrawnCards();
+  // The Gantt the last press on the drawing was in (null: elsewhere on it). A Node drawn in several places is dealt with there.
+  private pressedIn: string | null = null;
   private right: number | null = null;
   private join: Joined | null = null;
   private readonly text: TextWidths;
@@ -129,6 +137,8 @@ export class Gantts implements SpaceObject {
     this.text = new TextWidths(fx.container.ownerDocument);
     // (Any other press ends it, one on a button over the map too: the Sprint box forgets what was picked in it then as well.)
     fx.container.addEventListener('pointerdown', (e) => {
+      const hit = e.target as Element;
+      if (fx.onDrawing(hit)) this.pressedIn = frameOf(hit) ?? null;
       this.pressedCard = at(e.target, '[data-sprint-box],[data-local-board]') !== null;
       this.pressedBoard = at(e.target, '[data-local-board]') !== null;
       this.pressedGantt = at(e.target, '[data-local-gantt]') !== null;
@@ -143,6 +153,7 @@ export class Gantts implements SpaceObject {
     this.laid.clear();
     this.before.clear();
     this.shown.clear();
+    this.pressedIn = null;
     this.right = null;
     this.join = null;
   }
@@ -161,7 +172,8 @@ export class Gantts implements SpaceObject {
       this.right = null;
       return undefined;
     }
-    this.right ??= this.fx.sides();
+    // (A view box floats beside the tree, so only a Gantt in place changes which side the branches are on.)
+    this.right = this.inPlaceOpen() ? this.right ?? this.fx.sides() : null;
     // The joined read (a copy of the whole map) only when an open Gantt holds a door.
     if ([...this.active.values()].some((id) => { const t = findTopic(root, id); return !!t && holdsDoor(t); })) this.join = this.fx.doors()?.of(sheet) ?? null;
     const today = dayOf(), rowsOf = this.rowsOf(root, today);
@@ -171,17 +183,18 @@ export class Gantts implements SpaceObject {
         // (The file's own Node: for one with two sides the layout asks with a copy that holds only some of its Nodes.)
         const source = this.active.get(t.id), real = source === undefined ? null : findTopic(root, source);
         if (source === undefined || !real) return undefined;
-        const session = this.session(t.id), look = ganttOf(t);
+        const session = this.session(t.id), view = !isInPlace(this.active, t.id);
         const scope = boardScope(this.join, real);
         session.large = isLarge(scope, session.large);
         const rows = rowsOf(source, scope, session);
-        const model: GanttModel = { frame: t.id, name: plainTitle(real.title ?? '').split('\n')[0].trim() || 'Untitled', scale: look.scale, desktop: this.fx.desktop, today, rows };
+        const model: GanttModel = { frame: t.id, name: plainTitle(real.title ?? '').split('\n')[0].trim() || 'Untitled', ...(view ? { view } : {}), scale: frameScale(t), desktop: this.fx.desktop, today, rows };
         const key = JSON.stringify(model), was = this.before.get(t.id);
         const from = this.windowOf(t.id, model);
         const same = was && was.key === key && was.source === source;
         this.laid.set(t.id, { model, key, source, from, drawing: same ? was.drawing : null, moved: null });
-        for (const r of rows) this.shown.set(r.id, t.id);
-        return ganttSize(model);
+        for (const r of rows) this.shown.add(r.id, t.id);
+        // A box's place in the file is its top-left corner: it grows down and right.
+        return view ? { ...ganttSize(model), anchor: { w: 0, h: 0 } } : ganttSize(model);
       },
     };
   }
@@ -202,6 +215,11 @@ export class Gantts implements SpaceObject {
     const real = moved && root ? findTopic(root, l.source) : null;
     if (!moved || !root || !real) return undefined;
     return l.moved ??= this.rowsOf(root, l.model.today, moved)(l.source, boardScope(this.join, real), this.session(frame));
+  }
+
+  /** Is a Gantt drawn in place of a branch? */
+  private inPlaceOpen(): boolean {
+    return [...this.active.keys()].some((frame) => isInPlace(this.active, frame));
   }
 
   private session(frame: string): Session {
@@ -266,13 +284,34 @@ export class Gantts implements SpaceObject {
     for (const l of this.laid.values()) if (l.drawing) this.mark(l.drawing);
   }
 
-  /** Each row shows whether it is selected. */
+  /**
+   * Each row shows whether it is selected. With a box beside a branch a Node is drawn in several places: it is selected where
+   * it was picked, its other rows have a pale mark ('other').
+   */
   private mark(d: GanttDrawing): void {
-    const on = new Set(this.selected);
+    const on = new Set(this.selected), frame = d.el.dataset.localGantt!;
+    const views = [...this.active.keys()].some((f) => !isInPlace(this.active, f));
     for (const [el, id] of d.rows) {
-      const value = String(on.has(id));
+      // (The first row of a Gantt in place is the Node it is drawn for: that Gantt is where the map draws it.)
+      const here = !views || id === frame || this.pickedFrame(id) === frame;
+      const value = !on.has(id) ? 'false' : here ? 'true' : 'other';
       if (el.dataset.selected !== value) el.dataset.selected = value;
     }
+  }
+
+  /** The Gantt that Node [id] is dealt with in now; null when that is the map's own Node, or none draws it. */
+  private pickedFrame(id: string): string | null {
+    return this.onMap(id) && !this.isRow(id) ? null : this.shown.pick(id, this.pressedIn, this.active);
+  }
+
+  /** Was Node [id] picked in a box beside the map that draws it, whether the map draws it too or not? */
+  pickedInView(id: string): boolean {
+    return this.pressedIn !== null && this.shown.inFrame(id, this.pressedIn) && !isInPlace(this.active, this.pressedIn);
+  }
+
+  /** Is Node [id], which the map draws too, selected in a box beside the map? Its own box on the map then has a pale edge. */
+  pickedInside(id: string): boolean {
+    return this.pickedInView(id);
   }
 
   /** The window of Gantt [frame] starts at [from] now. Nothing else on the map changes, so only its axis and bars are painted. */
@@ -297,15 +336,17 @@ export class Gantts implements SpaceObject {
 
   /** The Gantt that Node [id] is in, with a row of its own or folded away in it; null for any other. */
   private holder(id: string): string | null {
-    const frame = this.shown.get(id), root = this.host.doc?.sheets[0].rootTopic;
-    if (frame !== undefined || !this.laid.size || !root) return frame ?? null;
-    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) if (this.laid.has(up.parent.id)) return up.parent.id;
+    const frame = this.shown.pick(id, this.pressedIn, this.active), root = this.host.doc?.sheets[0].rootTopic;
+    if (frame !== null || !this.laid.size || !root) return frame;
+    for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
+      if (this.laid.has(up.parent.id) && isInPlace(this.active, up.parent.id)) return up.parent.id;
+    }
     return null;
   }
 
-  /** Is [id] a Node that only a Gantt shows, or folds away? */
+  /** Is [id] dealt with as a row of a Gantt: only a Gantt shows it or folds it away, or it was picked in a box beside the map? */
   private isRow(id: string): boolean {
-    return !this.onMap(id) && this.holder(id) !== null;
+    return this.pickedInView(id) || (!this.onMap(id) && this.holder(id) !== null);
   }
 
   /** What is hidden inside a Gantt (under a folded row, or with no row) becomes the nearest row above it. */
@@ -314,7 +355,8 @@ export class Gantts implements SpaceObject {
     return [...new Set(ids.map((id) => {
       if (boxes.has(id) || this.shown.has(id) || this.fx.elsewhere(id)) return id;
       for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
-        if (this.shown.has(up.parent.id)) return up.parent.id;
+        // (Only a Gantt in place hides Nodes of the map: a row of a box beside it stands for nothing but itself.)
+        if (this.shown.inPlace(up.parent.id, this.active) !== null) return up.parent.id;
         if (boxes.get(up.parent.id)?.panel) return id;
       }
       return id;
@@ -322,11 +364,13 @@ export class Gantts implements SpaceObject {
   }
 
   owners(ids: string[]): string[] {
-    return [...new Set(ids.map((id) => (this.isRow(id) ? this.holder(id)! : id)))];
+    return [...new Set(ids.map((id) => (!this.onMap(id) ? this.holder(id) ?? id : id)))];
   }
 
   /** Explicit navigation to a Node of a Gantt goes to it on the map: the Gantt closes for now. */
   reveal(root: RawTopic, id: string): boolean {
+    // The map is where it goes: what is selected next is a Node there, whatever Gantt it was last pressed in.
+    this.pressedIn = null;
     if (!this.active.size) return false;
     let changed = false;
     for (let up = parentOf(root, id); up?.list === 'attached'; up = parentOf(root, up.parent.id)) {
@@ -364,13 +408,13 @@ export class Gantts implements SpaceObject {
     if (frame === undefined || at(target, '[data-act],[data-fold]')) return null;
     const off = at(target, '[data-off]')?.dataset.off;
     if (off !== undefined) return () => this.showBar(frame, off);
-    const id = this.rowUnder(target, frame);
+    const id = this.rowUnder(target, frame), own = this.active.get(frame);
     if (id === null || id === frame) return null;
     if (homeBehind(this.join, id)) return () => { this.openBehind(id); };
     // (In Multi-select the row is added to what is picked; not to the Gantt's own Node, which holds it: Delete would take the branch.)
     return () => {
-      if (this.host.multiMode && this.host.selectedIds.includes(frame)) this.host.selectedIds = this.host.selectedIds.filter((x) => x !== frame);
-      this.fx.openCard(id, frame);
+      if (this.host.multiMode && id !== own && this.host.selectedIds.includes(own!)) this.host.selectedIds = this.host.selectedIds.filter((x) => x !== own);
+      this.fx.openCard(id, frame, !isInPlace(this.active, frame));
     };
   }
 
@@ -511,7 +555,8 @@ export class Gantts implements SpaceObject {
    * Node, which holds them all: Delete would take the whole branch.
    */
   private pick(id: string, frame: string, more: boolean): void {
-    if (more && id !== frame) this.host.selectedIds = toggle(this.host.selectedIds.filter((x) => this.isRow(x)), id, true);
+    const own = this.active.get(frame);
+    if (more && id !== own) this.host.selectedIds = toggle(this.host.selectedIds.filter((x) => x !== own && this.isRow(x)), id, true);
     else this.host.selected = id;
     this.fx.settle();
     this.fx.redraw();
@@ -531,6 +576,7 @@ export class Gantts implements SpaceObject {
     if (this.laid.get(frame)?.model.today !== dayOf()) this.fx.redraw(); // (left open past midnight: a new drawing, with a new button)
     const l = this.laid.get(frame);
     if (!l) return;
+    if (act === 'home') return this.host.send({ do: 'board-open', id: l.source });
     if (act === 'more') return this.fx.ownMenu(frame, r.left, r.bottom + 2);
     if (act === 'today') return this.showFrom(frame, aroundToday(l.model.scale, chartWidth(l.model.desktop), l.model.today));
     if (act === 'earlier' || act === 'later') return this.showFrom(frame, stepFrom(l.from, l.model.scale, act === 'later' ? 1 : -1));
@@ -539,7 +585,7 @@ export class Gantts implements SpaceObject {
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, frame) : null;
-      return t && setGantt(t, { scale }) ? frame : null;
+      return t && setFrameScale(t, scale) ? frame : null;
     }, false, true);
   }
 
@@ -564,14 +610,21 @@ export class Gantts implements SpaceObject {
 
   menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
     if (!b?.panel || !this.laid.has(b.id)) return null;
-    const row = this.rowAt(x, y);
-    if (!row) return null; // its title bar, its axis and its own row: the Node's menu
+    const row = this.rowAt(x, y), view = !isInPlace(this.active, b.id);
+    if (!row) {
+      // Its title bar and its axis, and the first row of a Gantt in place: the Node's menu, or the box's own.
+      const own = view ? this.fx.boxMenu(b.id) : null;
+      if (!own) return null;
+      this.host.finishEditing?.(true);
+      this.host.selected = b.id;
+      return own;
+    }
     this.host.finishEditing?.(true);
     // A row behind a door is changed in its own file: its menu opens it there.
     const home = homeBehind(this.join, row.id);
     if (home || !this.host.selectedIds.includes(row.id)) this.host.selected = row.id;
     if (home) return [{ title: `Open in ${fileLabel(home)}`, icon: 'map', cmd: { do: 'board-open', id: row.id } }];
-    return this.fx.rowMenu(this.host.selectedIds);
+    return this.fx.rowMenu(this.host.selectedIds, view);
   }
 
   nodeAt(x: number, y: number): string | null {
@@ -633,7 +686,7 @@ export class Gantts implements SpaceObject {
     const on = !this.active.has(id);
     if (on && !canTurnIntoGantt(root, t)) return;
     // The main branches stay on their sides: counted on the whole map (only a part of it may be drawn now), before the change.
-    if (on && !this.active.size) this.right = this.fx.sides();
+    if (on && !this.inPlaceOpen()) this.right = this.fx.sides();
     this.hidden.delete(id);
     // (Closed by navigation, it is still one in the file: nothing changes there, it is drawn again.)
     this.host.change(() => ((on ? openGantt(t) : setGantt(t, { open: false })) ? id : null), false, true);

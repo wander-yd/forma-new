@@ -99,7 +99,7 @@ const PRIORITY: Shape = ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 
 const WHEN: Shape = ['When', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month', 'This quarter', '-', 'Pick…', 'No time']];
 const KEYS: Shape[] = ['Edit', 'Add child', 'Add sibling', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-'];
 assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
-  ['Add link…', 'Copy link', '-', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban']], '-',
+  ['Add link…', 'Copy link', '-', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt']], '-',
     ['Branch', [LEVELS, 'Unfold all', '-', ['Select', ['All Descendants', '-', 'Select All']]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '-', 'Copy', 'Paste', '-', 'Tags…']]], 'central topic');
 const onA = topicMenu(root, boxes, ['a'], box('a'));
@@ -112,7 +112,7 @@ const onA = topicMenu(root, boxes, ['a'], box('a'));
   assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
 }
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
-assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note']], ['Add view', ['Kanban']], '-', WHEN, 'Reference', '-',
+assert.deepEqual(shape(onA), ['Add link…', 'Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note']], ['Add view', ['Kanban', 'Gantt']], '-', WHEN, 'Reference', '-',
   ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '-', ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', '-', 'Select All']]]],
   ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], PRIORITY, 'Tags…', '-', 'Move to its own file', 'Make it a door to a file…']]], 'main topic');
 // Key hints: the rows that have a key say it ('Mod' is Ctrl, or Cmd on a Mac); a submenu has none.
@@ -247,6 +247,11 @@ assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
 assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
 assert.ok(!shape(moreMenu(root, t('a'), false, box('a'))).includes('Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
 // Add view (V3): a Node drawn on the map, a board in place and the central Node have one; not a note box, or several Nodes.
+for (const id of ['root', 'a']) {
+  assert.deepEqual(item(topicMenu(root, boxes, [id], box(id)), 'Gantt'), { do: 'add-view', id, as: 'gantt' }, `right-click on ${id}: a Gantt`);
+  assert.deepEqual(item(moreMenu(root, t(id), false, box(id)), 'Gantt'), { do: 'add-view', id, as: 'gantt' }, `⋮ on ${id}: a Gantt`);
+}
+assert.ok(!JSON.stringify(topicMenu(root, boxes, ['a2'], box('a2'))).includes('"gantt"'), 'a leaf has nothing to list');
 for (const id of ['root', 'a', 'a1']) {
   assert.deepEqual(item(topicMenu(root, boxes, [id], box(id)), 'Kanban'), { do: 'add-view', id, as: 'kanban' }, `right-click on ${id}`);
   assert.deepEqual(item(moreMenu(root, t(id), false, box(id)), 'Kanban'), { do: 'add-view', id, as: 'kanban' }, `⋮ on ${id}`);
