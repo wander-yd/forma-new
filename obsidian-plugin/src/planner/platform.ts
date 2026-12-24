@@ -3,6 +3,8 @@
 
 import type { IconFn } from '../core/platform';
 import type { SharedDays } from './shareddays';
+import type { HourLink } from './model';
+import type { Also } from './history';
 
 export type { IconFn };
 
@@ -38,6 +40,20 @@ export interface DaywheelLevels {
   page: HTMLElement;
   /** It shows [date] now ([corrupt]: its file cannot be read). */
   shown(date: string, corrupt: boolean): void;
+  /** The tasks of the map that hours were given (planner B5). */
+  links?: HourTasks;
+}
+
+/** What a Daywheel asks about the tasks its hours were given. */
+export interface HourTasks {
+  /** The title of the task when it can still be marked Done; null: it is Done, or it is not there. */
+  todo(node: HourLink): string | null;
+  /** Marks them Done. */
+  done(nodes: HourLink[]): void;
+  /** Goes to it on the map. */
+  go(node: HourLink): void;
+  /** The hours of [date] each task has, by its id (its card says them). */
+  timed(date: string, hours: ReadonlyMap<string, number[]>): void;
 }
 
 /** A Daywheel inside something else (a box in a Forma space, mapview/daywheelbox.ts), as that sees it. */
@@ -53,6 +69,14 @@ export interface DaywheelScreen {
   go(date: string): Promise<void>;
   /** Today as the Daywheel counts it: with Sun/Night a day starts at 06:00. */
   today(): string;
+  /** The hours of the list on the day shown, with what each says and the id of its task; none when it cannot be written. */
+  listHours(): { hour: number; label: string; task?: string }[];
+  /** The hour at a point of the page (a row of the list, a piece of the wheel); null: none. */
+  hourUnder(x: number, y: number): number | null;
+  /** Marks [hour] as where a carried task would land; null: no mark. */
+  markHour(hour: number | null): void;
+  /** [hour] is for task [node], named [title]: one step of the day's undo, and [also] goes back and forth with it. */
+  putTask(hour: number, node: HourLink, title: string, also?: Also): void;
 }
 
 /** What the app gives a map screen to make one: the days, icons and settings are the app's; when it is in use and in front, the caller's. */

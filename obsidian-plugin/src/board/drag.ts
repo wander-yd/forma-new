@@ -23,6 +23,8 @@ export interface DragMarks {
   ordered?: boolean;
   /** What scrolls while the pointer, now at client point ([x], [y]), is near its left or right edge; left out: nothing does. */
   scroller?(x: number, y: number): HTMLElement | null;
+  /** What scrolls up and down while the pointer is near its top or bottom (a Daywheel's list of hours). */
+  list?(x: number, y: number): HTMLElement | null;
   /**
    * The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. [at] is
    * the element right under the pointer, inside [hit].
@@ -153,7 +155,7 @@ export class BoardDrag {
       ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? p.card.querySelector('img')?.alt ?? p.card.querySelector<HTMLElement>('[title]')?.title ?? '';
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
-      if (this.marks.scroller) this.frame = window.requestAnimationFrame(() => this.scroll());
+      if (this.marks.scroller || this.marks.list) this.frame = window.requestAnimationFrame(() => this.scroll());
       this.marks.started?.();
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
@@ -243,7 +245,11 @@ export class BoardDrag {
     const dx = !r ? 0 : this.x < r.left + 35 ? -10 : this.x > r.right - 35 ? 10 : 0;
     const was = pane?.scrollLeft;
     if (pane && dx) pane.scrollBy(dx, 0);
-    if (pane && pane.scrollLeft !== was) {
+    const list = this.marks.list?.(this.x, this.y), at = list?.getBoundingClientRect();
+    const dy = !at ? 0 : this.y < at.top + 22 ? -6 : this.y > at.bottom - 22 ? 6 : 0;
+    const top = list?.scrollTop;
+    if (list && dy) list.scrollTop += dy;
+    if ((pane && pane.scrollLeft !== was) || (list && list.scrollTop !== top)) {
       // The cards slide under a still pointer: what it rests on is asked again.
       this.rest(this.under(this.x, this.y));
       if (!this.armed) this.taken(this.x, this.y, !this.target(this.x, this.y));

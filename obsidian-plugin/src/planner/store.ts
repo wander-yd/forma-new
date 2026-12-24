@@ -19,7 +19,7 @@ const isEmpty = (d: Day) => !d.hours.length && !d.quarters.length && !d.checkpoi
 
 /** Serialized form: stable key order, no `date` (the filename holds it). */
 export function serializeDay(d: Day): string {
-  const hours = d.hours.map(({ hour, category, label, done }) => ({ hour, category, label, ...(done ? { done } : {}) }));
+  const hours = d.hours.map(({ hour, category, label, done, node }) => ({ hour, category, label, ...(done ? { done } : {}), ...(node ? { node: { file: node.file, id: node.id } } : {}) }));
   const quarters = d.quarters.map(({ start_hour, category }) => ({ start_hour, category }));
   const checkpoints = d.checkpoints.map(({ start_hour, deliverable, done }) => ({ start_hour, deliverable, done }));
   return JSON.stringify({ version: 4, ...(d.template !== undefined ? { template: d.template } : {}), ...(d.note !== undefined ? { note: d.note } : {}), hours, quarters, checkpoints }, null, 2) + '\n';

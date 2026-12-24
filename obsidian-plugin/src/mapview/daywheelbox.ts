@@ -14,6 +14,8 @@
 // A phone has the levels as one list (B4): nothing is carried there, and a finger held on a card picks its time.
 //
 // A card carried to another column gets the time of it (B3), and so does a Node of the map let go on one (dropAt, dropIn).
+// On a day, one card or Node let go on an hour (of the list or the wheel) is put into that hour (B5, planner/hourput.ts);
+// a phone picks the hour in the sheet a card opens.
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
@@ -22,13 +24,17 @@ import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
 import { dragResize } from '../ui/resize-drag';
 import { LevelScreen } from '../planner/levelscreen';
+import { type TaskSource, drawHourChoices, hourTasks, putInHour } from '../planner/hourput';
+import { hourPut } from '../planner/moves';
+import type { WhenExtra } from '../ui/whenpicker';
+import { wikiHref } from '../note/wikilink';
 import { BoardDrag, holdToLift } from '../board/drag';
 import type { When } from '../when';
 import { levelFor, withLevel } from '../planner/levelkeep';
 import { timeCardMenu } from '../sprint/menu';
 import type { Sprint } from '../sprint/model';
 import type { Status } from '../board/model';
-import type { RawSheet, RawTopic } from '../xmind';
+import { type RawSheet, type RawTopic, findTopic } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { KeyValue } from '../space/viewmemory';
 import { toggle } from '../selection';
@@ -59,7 +65,9 @@ export interface DaywheelBoxEffects {
   /** Each Node of [times] gets its time, in the file it lives in. */
   setTimes(times: ReadonlyMap<string, When | null>): void;
   /** The When window (a sheet on a phone) over the Nodes [ids] of the tree [root] gives now; [apply] writes what was picked. */
-  whenPick(root: () => RawTopic | null, ids: string[], apply: (when: When | null) => void): void;
+  whenPick(root: () => RawTopic | null, ids: string[], apply: (when: When | null) => void, first?: WhenExtra): void;
+  /** The Forma file Node [id] lives in. */
+  homeOf(id: string): string;
   /** Goes to Node [id] on the map (or in its own file, behind a door). */
   open(id: string): void;
   openLink(href: string, from: string | undefined): void;
@@ -98,8 +106,8 @@ interface Shown {
   stop(): void;
 }
 
-/** Nodes carried over a box: the times they get when they are let go. */
-export interface TimeDrop { times: Map<string, When> }
+/** Nodes carried over a box: the times they get when they are let go. [hour]: the one Node goes into that hour of box [box]. */
+export interface TimeDrop { times: Map<string, When>; hour?: { box: string; hour: number } }
 
 export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   readonly kind = 'daywheel';
@@ -138,6 +146,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
       takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
+      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list') ?? null,
       // (Only over the columns: beside them, the list of Add cards is not their edge.)
       scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
       started: () => { for (const { levels } of this.shown.values()) levels.hold(true); },
@@ -251,8 +260,9 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     root.tabIndex = -1; // (takes the focus from the map or a text box when the wheel is pressed)
     const on = this.listen(id, el, root);
     const levels = this.makeLevels(id, doc, root, () => app);
+    const links = hourTasks(this.tasks(id), (day, hours) => levels.timed(day, hours));
     const app = this.fx.make!(root, {
-      levels: { head: levels.head, tasks: levels.tasks, page: levels.page, shown: (day, corrupt) => levels.shown(day, corrupt) },
+      levels: { head: levels.head, tasks: levels.tasks, page: levels.page, shown: (day, corrupt) => levels.shown(day, corrupt), links },
       active: () => this.inUse === id && this.visible() && !root.classList.contains('is-level'),
       onShow: (f) => {
         const front = this.fx.onFront(f);
@@ -319,7 +329,36 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   /** The time of card [node] is picked, over the joined read: it may live in a file behind a door. */
   private pickTime(node: string): void {
     this.pick(node);
-    this.fx.whenPick(() => this.fx.read()?.sheet.rootTopic ?? null, [node], (when) => this.fx.setTimes(new Map([[node, when]])));
+    this.fx.whenPick(() => this.fx.read()?.sheet.rootTopic ?? null, [node], (when) => this.fx.setTimes(new Map([[node, when]])), this.hourChoices(node));
+  }
+
+  /** The map the hours of box [id] are linked to. */
+  private tasks(id: string): TaskSource {
+    return {
+      root: () => this.fx.read()?.sheet.rootTopic ?? null,
+      fileOf: (node) => this.fx.homeOf(node),
+      setTimes: (times) => this.fx.setTimes(times),
+      setStatus: (ids, status) => { this.fx.setStatus(ids, status); this.fx.container.focus({ preventScroll: true }); },
+      go: (node, file) => {
+        const root = this.fx.read()?.sheet.rootTopic;
+        if (root && findTopic(root, node)) this.fx.open(node);
+        else this.fx.openLink(wikiHref(`${file}#^${node}`), undefined);
+      },
+      alive: () => this.shown.has(id),
+    };
+  }
+
+  /** The hours in the sheet of card [node] (a phone): only for a card of a day, which the box shows. */
+  private hourChoices(node: string): WhenExtra | undefined {
+    if (this.fx.desktop) return undefined;
+    const found = [...this.shown].find(([, s]) => s.levels.level === 'day' && s.levels.has(node));
+    if (!found) return undefined;
+    const [id, { app, levels }] = found, root = this.fx.read()?.sheet.rootTopic, hours = app.listHours();
+    if (!root || hours.length === 0 || !hourPut(root, node, levels.period)) return undefined;
+    return (el, close) => drawHourChoices(el, hours, node, (hour) => {
+      close();
+      putInHour(app, this.tasks(id), node, hour, levels.period);
+    });
   }
 
   /** A press on card [node] of box [id], drawn as [el]: it is selected (Shift or Ctrl adds), and a drag from there carries what is. */
@@ -367,21 +406,42 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     return (id && this.shown.get(id)?.levels) || null;
   }
 
-  /** Nodes [ids] over a box: the times a drop there gives them, its column marked; null where they cannot go. (On a phone the box takes none.) */
+  /**
+   * Nodes [ids] over a box: the times a drop there gives them, its column marked, or the hour one Node goes into; null
+   * where they cannot go. (On a phone the box takes none.)
+   */
   dropAt(ids: string[], x: number, y: number): TimeDrop | null | undefined {
-    this.endDrop();
-    if (!this.fx.desktop) return undefined;
-    const at = this.at(x, y), levels = this.levelsAt(at);
-    if (!at || !levels) return undefined;
-    const times = levels.dropAt(ids, at);
+    for (const { levels } of this.shown.values()) levels.endDrop();
+    const at = this.fx.desktop ? this.at(x, y) : null;
+    const box = at?.closest<HTMLElement>('.fdw')?.dataset.daywheelBox;
+    const shown = box ? this.shown.get(box) : undefined;
+    const hour = shown && shown.levels.level === 'day' && ids.length === 1 ? shown.app.hourUnder(x, y) : null;
+    const root = hour === null ? null : this.fx.read()?.sheet.rootTopic;
+    const put = root ? hourPut(root, ids[0], shown!.levels.period) : null;
+    this.markHour(put ? box! : null, put ? hour : null);
+    if (put) return { times: new Map(put.time ? [[ids[0], put.time]] : []), hour: { box: box!, hour: hour! } };
+    if (!at || !shown) return undefined;
+    const times = shown.levels.dropAt(ids, at);
     return times && { times };
+  }
+
+  private markHour(box: string | null, hour: number | null): void {
+    for (const [id, { app }] of this.shown) app.markHour(id === box ? hour : null);
   }
 
   endDrop(): void {
     for (const { levels } of this.shown.values()) levels.endDrop();
+    this.markHour(null, null);
   }
 
-  dropIn(_ids: string[], to: TimeDrop): void { this.fx.setTimes(to.times); }
+  dropIn(ids: string[], to: TimeDrop): void {
+    if (!to.hour) { this.fx.setTimes(to.times); return; }
+    const { box, hour } = to.hour, shown = this.shown.get(box);
+    this.markHour(null, null);
+    if (!shown || !putInHour(shown.app, this.tasks(box), ids[0], hour, shown.levels.period)) return;
+    // The last thing changed is the day: its ↶ and Ctrl+Z take it back (with the time the task got).
+    shown.el.querySelector<HTMLElement>('.fdw-view')?.focus({ preventScroll: true });
+  }
 
   /** Card [id] of a board carried over a box, as dropAt; with [drop] it is let go there: it gets the time and stays on its board. */
   timeCard(id: string, x: number, y: number, drop: boolean): boolean {

@@ -268,3 +268,15 @@ export function rangeLabel(key: string): string {
   const day = (d: string): string => `${+d.slice(8)} ${monthShort(+d.slice(5, 7))} ${d.slice(0, 4)}`;
   return `${day(start)} – ${day(end)}`;
 }
+
+/** The hours a task has on a day, in words: 9 and 10 are "09 – 11", with others after a comma. [hours] in order. */
+export function hoursLabel(hours: readonly number[]): string {
+  const two = (h: number): string => String(h % 24).padStart(2, '0');
+  const runs: [number, number][] = [];
+  for (const h of hours) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === h) last[1] = h + 1;
+    else runs.push([h, h + 1]);
+  }
+  return runs.map(([from, to]) => `${two(from)} – ${two(to)}`).join(', ');
+}

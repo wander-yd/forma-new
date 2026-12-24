@@ -1305,6 +1305,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return !!j && at !== undefined && at !== j.files[0];
   }
 
+  /** The file Node [id] lives in, when files are joined through doors. */
+  homeOf(id: string): string | undefined { return this.through?.home.get(id); }
+
   /** The sheet the boxes read now: the joined read when files are joined through doors, else this file's (only read here). */
   readNow(): RawSheet | undefined {
     return this.through?.sheet ?? this.host.doc?.sheets[0];
