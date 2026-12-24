@@ -87,6 +87,13 @@ void (async () => {
     for (const t of [home, home2]) assert.deepEqual([t.title, noteOf(t)], [`[x](Plans/pic.png) [[#^${id}|A]]`, `[x](Plans/pic.png) [[#^${id}|A]]`]);
     assert.equal(paste('in', 'plan').title, there, 'in the same file: as it is');
     assert.equal(paste('plan', null).title, 'Plan');
+    // Into a note box, as text: a Node's own title is the map's, what is under it is the file's, also further down.
+    const rel = '[x](./pic.png)';
+    const two: RawTopic = { id: 'two', title: rel, formaDoc: { file: 'Other/Two.md', view: 'branch' }, formaDocOpen: { rev: 1 }, children: { attached: [{ id: 'two1', title: rel }] } };
+    (sheet.rootTopic.children.attached as RawTopic[]).push(two, { id: 'up', title: 'up', children: { attached: [{ ...two, id: 'three' }] } });
+    const plain: RawTopic = { ...own, id: 'plain' };
+    assert.equal(view.forNote(both('two'), plain), `${rel}\n\t[x](Other/pic.png)`);
+    assert.equal(view.forNote(both('up'), plain), `up\n\t${rel}\n\t\t[x](Other/pic.png)`);
   }
   // Copied in another map: its links and pictures are that map's.
   copiedIn = 'Notes/A.forma';

@@ -33,7 +33,7 @@ function cropFor(t: RawTopic, title: string): Crop {
 }
 
 /** The .md that the Nodes under [t] are in, when its own title is in [file] (undefined: the map's). */
-function inFile(t: RawTopic, file: string | undefined): string | undefined {
+export function inFile(t: RawTopic, file: string | undefined): string | undefined {
   const doc = docOf(t);
   return doc && doc.view !== 'note' ? doc.file : file;
 }

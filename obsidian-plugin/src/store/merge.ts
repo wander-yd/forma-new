@@ -208,7 +208,9 @@ function filedOnOne(base: Flat | undefined, m: Flat, t: Flat, rootId: string): {
   if (view !== 'note') return { filed: inM ? 'mine' : 'theirs', file, unfiled: docIn(base) !== null, tree: true };
   const floats = plain.parent === rootId && plain.list === 'detached';
   const box = floats && isNoteBox({ ...plain.fields, children: { attached: (plain.kids.attached ?? []).map((id) => ({ id })) } } as unknown as RawTopic, true);
-  return { filed: inM ? 'mine' : 'theirs', file, unfiled: !box, tree: false };
+  // (One that was no note box in the base either is plain because the other side did nothing: it has a file now, shown as a note box.)
+  const unfiled = !box && (!base || docIn(base) !== null || base.fields[NOTE_FLAG] === true);
+  return { filed: inM ? 'mine' : 'theirs', file, unfiled, tree: false };
 }
 
 /** The ids of a list as [side] orders it, keeping only [keep]. */
@@ -221,25 +223,28 @@ const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): st
  * that side. Each with the door's file and the side that took it. A door both versions already had takes nothing: its
  * children are its own (LV2). The same for the Nodes under one that was turned into an .md (EM4): the ones it had in the
  * base, or that are kept for the lines of the file, and one that was dragged into a file that was there ([doc]: the Node that shows it).
+ * [stay]: the same, but the other side has the file no more, so the merged map has not either: they stay where they were.
  */
 interface Moved { file: string; by: Side; doc?: string }
-function movedOut(B: Tree, M: Tree, T: Tree): Map<string, Moved> {
-  const out = new Map<string, Moved>();
+function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay: Set<string> } {
+  const out = new Map<string, Moved>(), stay = new Set<string>();
   const doorIn = (f: Flat | undefined, id: string) => (f ? doorOf({ ...f.fields, id } as RawTopic) : null);
-  for (const [by, S] of [['mine', M], ['theirs', T]] as const) {
+  for (const [by, S, O] of [['mine', M, T], ['theirs', T, M]] as const) {
     for (const [id, f] of S) {
       const doc = docIn(f);
-      if (doc && doc.view !== 'note' && !docIn(B.get(id))) {
+      if (doc && !docIn(B.get(id))) {
         const lines = keptRecords(f.fields as unknown as RawTopic).map((r) => String(r.id));
         for (const x of [...subtree(B, id), ...lines]) if (x !== id && !S.has(x)) out.set(x, { file: doc.file, by, doc: id });
         continue;
       }
       // Dragged into one that was there already: the lines of its file have it now.
-      if (doc && doc.view !== 'note') {
+      if (doc) {
         const had = new Set(keptRecords(B.get(id)!.fields as unknown as RawTopic).map((r) => String(r.id)));
         for (const r of keptRecords(f.fields as unknown as RawTopic)) {
           const x = String(r.id);
-          if (B.has(x) && !had.has(x) && !S.has(x)) out.set(x, { file: doc.file, by, doc: id });
+          if (!B.has(x) || had.has(x) || S.has(x)) continue;
+          if (!O.has(id) || docIn(O.get(id))) out.set(x, { file: doc.file, by, doc: id });
+          else stay.add(x);
         }
         continue;
       }
@@ -248,7 +253,7 @@ function movedOut(B: Tree, M: Tree, T: Tree): Map<string, Moved> {
       for (const x of subtree(B, id)) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
     }
   }
-  return out;
+  return { moved: out, stay };
 }
 
 /** What a merge left out because it is in a door's file now: the ids, and the sides whose changes there were left out. */
@@ -264,7 +269,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const ids = new Set<string>([...M.keys(), ...T.keys()]);
   const clashed = new Map<string, string>();
   const note = (id: string, what: string): void => { if (!clashed.has(id)) clashed.set(id, what); };
-  const moved = movedOut(B, M, T);
+  const { moved, stay } = movedOut(B, M, T);
   for (const id of moved.keys()) left.ids.add(id);
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {
@@ -302,7 +307,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       if (changed(B, other === 'mine' ? M : T, id)) leaveOut(id, other, gone.file);
       continue;
     }
-    if (inM && inT) kept.add(id);
+    if ((inM && inT) || stay.has(id)) kept.add(id);
     else if (!inB) kept.add(id); // new on one side
     else {
       const other = inM ? M : T;

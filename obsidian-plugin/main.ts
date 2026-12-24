@@ -356,7 +356,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.addRibbonIcon('file-search', 'Forma: Quick switch', openSwitch); // (a phone has no key for it: its menu has this)
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
-    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels));
+    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));
   }

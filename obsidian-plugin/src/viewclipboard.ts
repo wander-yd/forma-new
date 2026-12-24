@@ -1,24 +1,24 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipNote, clipToText, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
-import { findTopic } from './xmind';
+import { attached, findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
 import { exactCopy, forgetCopy } from './note/share';
 import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
 import type { LineClaim } from './note/linkindex';
-import { noteText } from './note/model';
+import { noteText, setNoteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
-import { docOf } from './dockey';
+import { docOf, holdsDoc } from './dockey';
 import { wordsOfCopies } from './docsettle';
 import { fileWith, titleFile } from './store/fold';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
-import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
+import { type OutPicture, clipRichHtml, copyHtml, inFile, pictureUses, useKey } from './attach/richcopy';
 import { NO_CROP } from './attach/free';
 import type { RawTopic } from './xmind';
 
@@ -325,16 +325,24 @@ export class ViewClipboard {
   forNote(text: string, into: RawTopic | null): string {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
-    if (!clip || (to === null && !clip.files && !clip.topics.some((t) => docOf(t)))) return text; // (from map to map: as it is written)
-    // What stands together and comes from one file is one text. A link to a line that comes along stays with that line.
-    const runs: { from: string | null; topics: RawTopic[] }[] = [];
-    for (const t of clip.topics) {
-      const from = docOf(t)?.file ?? clip.files?.[t.id] ?? clip.path ?? null, last = runs[runs.length - 1];
-      if (last?.from === from) last.topics.push(t);
-      else runs.push({ from, topics: [t] });
-    }
-    const words = runs.map((r) => ({ from: r.from, text: clipToText({ ...clip, topics: r.topics, relationships: [] }) }));
-    return words.map((w) => this.host.movedText(w.text, w.from, to, words.filter((x) => x.from === w.from).map((x) => x.text).join('\n'))).join('\n\n\n');
+    if (!clip || (to === null && !clip.files && !clip.topics.some((t) => docOf(t) || holdsDoc(t)))) return text; // (from map to map: as it is written)
+    // Each text is from one file: a Node's title from the one the Node is in, those under it from the one it shows.
+    const topics = structuredClone(clip.topics);
+    const each = (change: (text: string, from: string | null) => string): void => {
+      const title = (t: RawTopic, from: string | undefined): void => {
+        if (t.title) t.title = change(t.title, from ?? clip.path ?? null);
+        for (const c of attached(t)) title(c, inFile(t, from));
+      };
+      for (const t of topics) {
+        if (clipNote(clip, t)) setNoteText(t, change(noteText(t), docOf(t)?.file ?? clip.path ?? null));
+        else title(t, clip.files?.[t.id]);
+      }
+    };
+    // A link to a line that comes along stays with that line.
+    const along = new Map<string | null, string>();
+    each((s, from) => { along.set(from, `${along.get(from) ?? ''}${s}\n`); return s; });
+    each((s, from) => this.host.movedText(s, from, to, along.get(from)));
+    return clipToText({ ...clip, topics, relationships: [] });
   }
 
   /**

@@ -51,12 +51,12 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
 import { sprintReads } from '../sprint/reads';
-import { type Joined, joinDoors } from '../joined';
+import { type Joined, joinDoors, joinNotes } from '../joined';
 import { fileWith } from '../store/fold';
 import type { DoorSheets } from '../doorsheets';
 import type { DoorWrites } from '../doorwrite';
 import { autoOn, pinOn, priorityOn, statusOn, tagOn, timesOn, whenOn } from '../cardedits';
-import { doorsIn, fileLabel } from '../door';
+import { doorsIn } from '../door';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -1277,7 +1277,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const joined = this.join.joined;
     // A file not read yet is read in the background; the map is drawn again when it comes.
     if (joined.doors.some((d) => d.state === 'unread')) void doors.refresh(master);
-    this.notes = notesOf(joined);
+    this.notes = joinNotes(joined);
     if (joined.files.length < 2) return file;
     this.through = joined;
     return joined.sheet;
@@ -2122,20 +2122,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 /** Can [saved] go back into [t] with every field in its place (none of them was taken out by the typing)? */
 function inPlace(t: RawTopic, saved: Readonly<Record<string, unknown>>): boolean {
   return Object.keys(saved).every((k) => k in t || saved[k] === undefined);
-}
-
-/**
- * What a box says about the files behind the doors of the master map (docs/design/master-behind-doors.md §4.2, §7): a file
- * that cannot be read is not silently left out, one still being read is told, and a Node that lives in two files is shown once.
- */
-function notesOf(j: Joined): string[] {
-  const names = (state: 'lost' | 'unread'): string => [...new Set(j.doors.filter((d) => d.state === state).map((d) => fileLabel(d.file)))].join(', ');
-  const out: string[] = [];
-  const lost = names('lost'), unread = names('unread');
-  if (lost) out.push(`${lost} cannot be read: the cards in it are not shown.`);
-  if (unread) out.push(`Reading ${unread}…`);
-  if (j.dupes.length > 0) out.push(`${j.dupes.length === 1 ? 'A Node is' : j.dupes.length + ' Nodes are'} in two files: each is shown once.`);
-  return out;
 }
 
 /**

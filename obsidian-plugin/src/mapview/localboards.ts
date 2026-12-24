@@ -11,7 +11,7 @@ import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, findTopic, indexTopics } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
-import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
+import { canTurnIntoBoard, isNoteAt, noteOf, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
 import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
@@ -1805,9 +1805,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const file = 'id' in place ? titleFile(root, place.id) : fileWith(root, 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row);
     const inner = existing && openOf(existing) ? docOf(existing)!.file : file;
     const text = existing ? noteText(existing) : '', title = existing?.title ?? '';
-    const move = (words: string, from: string | null, to: string | null): string => (from === to ? words : this.host.movedText(words, from, to));
+    const shown = inner === file ? undefined : { note: this.host.movedText(noteOf(existing!), inner, file), back: (note: string) => this.host.movedText(note, file, inner) };
     this.closeEditor = openCardEditor(this.host, this.fx, {
-      initial: inner === file ? text : title + move(text.slice(title.length), inner, file),
+      initial: shown?.note ? `${title}\n${shown.note}` : text,
       anchor: () => this.anchor(place),
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
@@ -1835,7 +1835,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
           return this.inFiles(j, place.frame, (sh) => { const r = sh.rootTopic; const id = addObjectCard(r, source, display.grouping, place.row, place.status, text, display.subtasks); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Card added to ${this.named(place.row)}`);
         }
         // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
-        if ('id' in place) return this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text, (note) => move(note, file, inner)))));
+        if ('id' in place) return this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text, shown))));
         if ('parent' in place) return this.keeping(this.boardOf(place.parent, place.frame), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));
         const b = this.board(place.frame);
         if (b) {

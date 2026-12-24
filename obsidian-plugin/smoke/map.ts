@@ -27,7 +27,11 @@ import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
-import { setMasterMap } from '../src/sprint/master';
+import { masterMapPath, setMasterMap } from '../src/sprint/master';
+import { DaywheelTabLevels } from '../src/daywheeltab';
+import { BRANCH_COLOURS } from '../src/core/colours';
+import { fillMenu } from '../src/obsidian/platform';
+import { plainDialogs as plainDialogs_ } from '../src/ui/dialogs';
 import { Daywheels } from '../src/obsidian/daywheel';
 import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
 import { EMPTY_TEMPLATE } from '../src/planner/model';
@@ -60,6 +64,11 @@ function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[
   input.dispatchEvent(new Event('input'));
   return { input, rows: [...(input.nextElementSibling?.children ?? [])] as HTMLElement[] };
 }
+
+/** The Daywheel tab with its levels (map.openLevelsTab). */
+let tab: DaywheelTabLevels | null = null;
+let tabUndo: (() => void) | null = null;
+const tabAsked: string[] = [];
 
 /** The content elements of the plain-page dialogs (src/ui/dialog.ts) open now, oldest first. */
 function plainDialogs(): HTMLElement[] { return [...document.querySelectorAll<HTMLElement>('.forma-dialog .modal-content')]; }
@@ -1508,6 +1517,42 @@ const map = {
     Object.assign(el.style, { position: 'fixed', top: '0', left: '0', width: '320px', height: '100%', overflow: 'auto', background: 'white', zIndex: '50' });
     await daywheels.make(el, { isMobile: false, isActive: () => el.contains(document.activeElement), onShow: () => () => {} }).open();
   },
+  /**
+   * The Daywheel tab with its time levels (src/daywheeltab.ts), over the whole window, on the Master map "Map.forma".
+   * [phone]: as on a phone. Tells what it asked the app for in tabAsked.
+   */
+  async openLevelsTab(phone: boolean): Promise<void> {
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'smoke-levels-tab view-content';
+    Object.assign(el.style, { position: 'fixed', inset: '0', overflow: 'hidden', background: 'white', zIndex: '50', boxSizing: 'border-box' });
+    el.tabIndex = -1;
+    const levels = new DaywheelTabLevels({
+      root: el,
+      phone,
+      master: () => masterMapPath(),
+      exists: (path) => !!vault.getFileByPath(path),
+      stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
+      index: sharedVaultIndex(vault as never, new ObsidianFiles(vault as never), obsidianVault(leaf.app as never), restAWhile),
+      notice: (message) => { notices.push(message); },
+      undoNotice: (message, undo) => { notices.push(message); tabUndo = undo; },
+      menu: (items, at) => { const m = new Menu(); fillMenu(m as never, items); m.showAtPosition(at); },
+      dialogs: plainDialogs_(document),
+      open: (path, id) => { tabAsked.push(`open ${path} ${id}`); },
+      link: (href) => { tabAsked.push(`link ${href}`); },
+      kept: localStore(leaf.app as never),
+      colours: BRANCH_COLOURS,
+    }, () => daywheel);
+    const daywheel = daywheels.make(el, { isMobile: phone, isActive: () => el.contains(document.activeElement) && !levels.away, onShow: () => () => {}, levels: levels.levels });
+    const opened = daywheel.open();
+    await levels.start();
+    await opened;
+    tab = levels;
+  },
+  /** What the tab wrote is on disk. */
+  levelsTabIdle: async (): Promise<void> => { await tab!.idle(); await stores.settled(); },
+  /** Undo on the notice of the tab's last change. */
+  async levelsTabUndo(): Promise<void> { tabUndo!(); await map.levelsTabIdle(); },
+  levelsTabAsked: (): string[] => tabAsked,
   setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
   setPriority(titles: string[], priority: 1 | 2 | 3): void { map.select(titles); host.send({ do: 'priority', priority }); map.select([]); },

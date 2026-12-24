@@ -86,6 +86,24 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
     assert.deepEqual([ids(r.s), r.clashes.map((c) => [c.what, c.file, c.side]), r.keep], [['root', 'b'], f ? [['moved', 'b.md', other]] : [], f ? [other] : []]);
   }
 
+  // Brought back on the other one meanwhile: there is no file it could be in, so it stays where it was.
+  {
+    const into = edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); const [o] = s.rootTopic.children!.attached!.splice(1, 1); attached(at(s, 'l1')).push(o); foldSheets([s]); });
+    r = merge(F.sheet, into, edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); letGoOfDoc(at(s, 'b')); }));
+    assert.deepEqual([ids(r.s).sort(), docOf(at(r.s, 'b')), r.keep], [['b', 'c1', 'c2', 'c3', 'l1', 'l2', 'o', 'root'], null, [filer]]);
+    // Taken away there instead: the board comes back with its file, which has it.
+    r = merge(F.sheet, into, edit(F.sheet, (s) => { s.rootTopic.children!.attached!.shift(); }));
+    assert.deepEqual([ids(r.s), docOf(at(r.s, 'b'))?.file], [['root', 'b'], 'b.md']);
+  }
+  // Made a file and shown as a note box between two syncs: it is one, with the file; what the other one did to its Nodes is in a copy.
+  for (const f of [null, (s: RawSheet): void => { at(s, 'c1').title = 'C1'; }]) {
+    const loose = edit(B, (s) => { s.rootTopic.children = { attached: [at(s, 'o')], detached: [at(s, 'b')] }; });
+    const made = filed(loose, 'b');
+    const box = edit(made.sheet, (s) => { expandDoc(s, at(s, 'b'), made.text, 3); showAs(s, at(s, 'b'), 'note'); foldSheets([s]); });
+    r = merge(loose, box, edit(loose, f ?? ((s) => { at(s, 'o').title = 'O'; })));
+    assert.deepEqual([ids(r.s), docOf(at(r.s, 'b'))?.view, at(r.s, 'b').formaNote, findTopic(r.s.rootTopic, 'c1'), r.keep], [['root', 'o'], 'note', true, null, f ? [other] : []]);
+  }
+
   // Brought back on the other one: the Nodes stay, the file is let go of, also when a card of it was changed here.
   const back = edit(F.sheet, (s) => { expandDoc(s, at(s, 'b'), F.text, 3); letGoOfDoc(at(s, 'b')); });
   r = merge(F.sheet, F.sheet, back);

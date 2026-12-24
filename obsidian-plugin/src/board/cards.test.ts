@@ -58,8 +58,12 @@ assert.equal(noteText(added), 'Post\n\n1. first\n2. second');
 assert.equal(added.formaNote, undefined, 'editing an attached topic never turns it into a floating note');
 { // The note of a card that shows an .md is written as that file has it; one that was not touched stays as it is.
   const t: RawTopic = { id: 'w', title: 'W', notes: { plain: { content: 'old' } } }, top: RawTopic = { id: 'top', title: '', children: { attached: [t] } };
-  writeCard(top, 'w', 'W2\nnew', (note) => `<${note}>`);
-  assert.deepEqual([t.title, noteOf(t)], ['W2', '<new>']);
+  const shown = { note: 'OLD\nmore', back: (note: string) => `<${note}>` };
+  t.title = 'A\nB';
+  writeCard(top, 'w', 'A2\nB\nOLD\nmore', shown);
+  assert.deepEqual([t.title, noteOf(t)], ['A2\nB', 'old']);
+  writeCard(top, 'w', 'A2\nB\nnew', shown);
+  assert.deepEqual([t.title, noteOf(t)], ['A2\nB', '<new>']);
 }
 assert.equal(writeCard(root, id, ''), null, 'empty edits do not erase existing cards');
 assert.equal(added.title, 'Post');
