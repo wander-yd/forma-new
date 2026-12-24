@@ -235,10 +235,10 @@ export interface Boundary { key: string; t: RawTopic; parent: RawTopic | null; e
 
 /**
  * Every boundary under [root] that is round something, by a name that stays the same while the map changes: its id, or
- * where it is kept when it has none (or one that another has too). One round the central Node is no boundary.
+ * where it is kept when it has none, or one that another has too (each of those, so it does not hang on their order). One round the central Node is no boundary.
  */
 export function boundariesOf(root: RawTopic): Boundary[] {
-  const out: Boundary[] = [], used = new Set<string>();
+  const out: Boundary[] = [], ids = new Map<unknown, number>();
   walk(root, (t, parent, list) => {
     if (!Array.isArray(t.boundaries)) return;
     const kids = kidIds(t);
@@ -247,11 +247,11 @@ export function boundariesOf(root: RawTopic): Boundary[] {
       if (own && (!parent || (list !== 'attached' && list !== 'detached'))) return;
       const at = !own && overChildren(entry) ? readStretch(entry, kids) : null;
       if (!own && !at) return;
-      const id = typeof entry.id === 'string' && entry.id !== '' && !used.has(entry.id) ? entry.id : `${t.id}#${i}`;
-      used.add(id);
-      out.push({ key: id, t, parent, entry, own, ids: at ? kids.slice(at[0], at[1] + 1) : [t.id] });
+      ids.set(entry.id, (ids.get(entry.id) ?? 0) + 1);
+      out.push({ key: `${t.id}#${i}`, t, parent, entry, own, ids: at ? kids.slice(at[0], at[1] + 1) : [t.id] });
     });
   });
+  for (const b of out) if (typeof b.entry.id === 'string' && b.entry.id !== '' && ids.get(b.entry.id) === 1) b.key = b.entry.id;
   return out;
 }
 

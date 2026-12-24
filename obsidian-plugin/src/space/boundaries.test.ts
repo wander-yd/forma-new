@@ -297,6 +297,15 @@ for (const last of ['x', 'none']) {
   else assert.deepEqual([root.children!.attached!.map((t) => t.id).join(' '), ...boundariesOf(root).map((b) => b.ids.join(' '))], ['a b x h1 h2', 'a b x', 'h1 h2']);
 }
 
+// Two with the same id in the file: a Node that passes the other's keeps its own.
+{
+  const own = (id: string): RawTopic => ({ ...node(id), boundaries: [{ id: 'same', range: 'master', title: id }] });
+  const root = node('r', node('a'), own('h1'), own('m'), node('c'));
+  const [key] = addBoundaries(root, ['a'], () => 'f');
+  dropInBoundaries(root, root, new Set(['m']), new Set([key]), (id) => id === 'h1');
+  assert.deepEqual(boundariesOf(root).map((b) => `${b.entry.title ?? b.key}: ${b.ids.join(' ')}`).sort(), ['f: a m', 'h1: h1', 'm: m']);
+}
+
 // Any Nodes let go anywhere, with any boundaries round any and any hidden: what was let go in a boundary is in it, and no
 // other Node ever changes boundaries by it.
 {
