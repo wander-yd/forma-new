@@ -3,9 +3,11 @@
 // it and its saves have finished. No page, no Obsidian, no timers (FS14).
 
 import { readMap } from '../forma';
+import type { RawSheet } from '../xmind';
 import { speed } from '../core/speedlog';
 import type { Files } from '../core/files';
 import { FileSaver } from './filesaver';
+import { docTopics } from './fold';
 import { MapStore, type StoreView } from './mapstore';
 import { ReadOnlySaver, type SaverOptions } from './saver';
 import { isConflictCopy, syncOriginal } from './saves';
@@ -104,6 +106,20 @@ export class MapStores {
     // (A map with no .md is handed over at once, as ever: an edit made right away goes before a conflict copy is merged in.)
     if (whole && store.saver instanceof FileSaver && store.saver.partial) await store.saver.whole();
     return store;
+  }
+
+  /**
+   * The first sheet (a copy) of the map [path] that is open here, with its .md files as they are now; null when nobody
+   * has it open, it shows no .md, something is typed in it, or it cannot take in now what the disk has: the files say it then. A line of
+   * an .md that the .forma has no record of keeps its id in an open map, whatever its words become (EM7).
+   */
+  async sheetNow(path: string): Promise<RawSheet | null> {
+    const entry = this.entries.get(path), store = entry?.store;
+    if (!entry || !store || !(entry.saver instanceof FileSaver) || store.typing || docTopics(store.doc.sheets).length === 0) return null;
+    store.check();
+    await store.idle();
+    if (this.entries.get(path) !== entry || store.typing || entry.saver.partial || entry.saver.closed) return null;
+    return JSON.parse(JSON.stringify(store.doc.sheets[0])) as RawSheet;
   }
 
   /** open() for whoever works on the map without showing it (quick capture, doors, the page list): with the text of every .md it shows. */

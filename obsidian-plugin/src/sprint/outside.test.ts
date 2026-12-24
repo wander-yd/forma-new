@@ -26,7 +26,7 @@ class Fake implements DoorSource {
   put(path: string, id: string, kids: RawTopic[] = []): void { this.files.set(path, { id, version: '1', bytes: bytesOf(id, kids) }); }
   async fileOf(file: string, id: string): Promise<string | null> { return this.files.get(file)?.id === id ? file : null; }
   versionOf(path: string): string | null { return this.files.get(path)?.version ?? null; }
-  async bytesOf(path: string): Promise<Uint8Array> { return this.files.get(path)!.bytes; }
+  async sheetOf(path: string): Promise<{ sheet: RawSheet; whole: boolean }> { return { sheet: readMap(this.files.get(path)!.bytes).sheets[0], whole: true }; }
 }
 
 void (async () => {
@@ -34,10 +34,12 @@ void (async () => {
   src.put('RA.forma', 'raRoot', [{ id: 'drj', title: 'Dr J' }]);
   src.put('Other.forma', 'otherRoot');
   let own: string | null = 'RA.forma', masterPath = 'Master.forma', told = 0;
-  let sheet: RawSheet | null = master(true);
+  let sheet: RawSheet | null = master(true), whole = true;
+  const laters: { ms: number; go: () => void }[] = [];
   const outside = new OutsideSprints({
     master: () => masterPath, own: () => own,
-    readMaster: async () => sheet,
+    readMaster: async () => sheet && { sheet, whole },
+    later: (ms) => new Promise((go) => { laters.push({ ms, go }); }),
     sheets: new DoorSheets(src, () => {}),
     changed: () => { told++; },
   });
@@ -48,6 +50,22 @@ void (async () => {
   assert.equal(told, 1);
   await outside.refresh();
   assert.equal(told, 1, 'told only when the answer changed');
+
+  // An .md of the master map cannot be read just now, and the door may be in it: what was known stands, and it is read again by itself.
+  const doors = sheet.rootTopic.children;
+  sheet.rootTopic.children = undefined;
+  whole = false;
+  await outside.refresh();
+  assert.ok(outside.open, 'not taken away for a file that is held');
+  assert.equal(laters.length, 1);
+  whole = true;
+  laters.pop()!.go();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(outside.open as unknown, null, 'read whole: there is no door');
+  sheet.rootTopic.children = doors;
+  await outside.refresh();
+  assert.ok(outside.open);
+  assert.equal(laters.length, 0);
 
   own = 'Other.forma';
   await outside.refresh();
@@ -84,7 +102,7 @@ void (async () => {
   assert.equal(outside.open, null, 'a new file loaded: nothing known');
   const slow = new OutsideSprints({
     master: () => masterPath, own: () => own,
-    readMaster: async () => { own = 'Other.forma'; return sheet; },
+    readMaster: async () => { own = 'Other.forma'; return { sheet, whole: true }; },
     sheets: new DoorSheets(src, () => {}),
     changed: () => { told++; },
   });

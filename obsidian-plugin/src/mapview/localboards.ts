@@ -42,7 +42,7 @@ import { type KeptLook, KeptPanels } from '../space/keptpanels';
 import { holdsAny, panelsToMeasure } from '../space/panelfind';
 import type { Ghost } from '../space/ghost';
 import { type GhostSpec, readGhost } from '../space/ghostread';
-import type { Joined } from '../joined';
+import { type Joined, fileUnder } from '../joined';
 import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
 import { behindDoor, boardScope, holdsDoor, homeBehind, rollsThroughDoor } from '../board/doorboard';
@@ -936,7 +936,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** The pictures as card [t] sees them: from the file it lives in (behind a door that is another one). */
   private picturesFor(t: RawTopic): Pictures {
-    return this.fx.pictures.of(homeBehind(this.join, t.id));
+    const j = this.join, root = this.host.doc?.sheets[0].rootTopic;
+    // (A card whose words are in an .md: from there, on this map and behind a door.)
+    return this.fx.pictures.of((j ? j.words.get(t.id) : root && titleFile(root, t.id)) ?? homeBehind(j, t.id));
+  }
+
+  /** The .md the title of Node [id] is in ([under]: its note and what is under it), as a board drawn through a door reads it; null when that is no .md. */
+  mdOf(id: string, under = false): string | null {
+    const j = this.join;
+    return j && (under ? fileUnder(j, id) : j.words.get(id) ?? null);
   }
 
   private build({ frame, source: real }: Parts, cards: [HTMLElement, string][]): HTMLElement {
@@ -1803,7 +1811,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if ('id' in place && !existing) return;
     // The note of a card that shows an .md is in that file, its title is where the card is: they are typed in one text.
     const above = 'id' in place ? undefined : 'parent' in place ? place.parent : place.row === DIRECT ? this.sourceOf(place.frame) : place.row;
-    const file = 'id' in place ? titleFile(root, place.id) : fileWith(root, above!);
+    const behind = 'id' in place ? null : this.through(above!);
+    const file = 'id' in place ? titleFile(root, place.id) : behind ? fileUnder(behind, above!) : fileWith(root, above!);
     const inner = existing && openOf(existing) ? docOf(existing)!.file : file;
     const text = existing ? noteText(existing) : '', title = existing?.title ?? '';
     const shown = inner === file ? undefined : { note: this.host.movedText(noteOf(existing!), inner, file), back: (note: string) => this.host.movedText(note, file, inner) };

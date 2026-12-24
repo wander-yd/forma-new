@@ -40,6 +40,8 @@ export interface DaywheelTabDeps {
   stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
   /** The reads of the files behind the doors. */
   index: DoorSource;
+  /** Waits so many ms (doorsheets.ts). */
+  later?(ms: number): Promise<void>;
   notice(message: string): void;
   undoNotice(message: string, undo: () => void): void;
   menu(items: MenuItem[], at: MenuPoint): void;
@@ -87,7 +89,7 @@ export class DaywheelTabLevels {
 
   /** [app]: the Daywheel the levels stand around, made with [levels] right after this. */
   constructor(private readonly d: DaywheelTabDeps, private readonly app: () => DaywheelScreen) {
-    this.doors = new DoorSheets(d.index, () => this.screen.refresh());
+    this.doors = new DoorSheets(d.index, () => this.screen.refresh(), d.later);
     this.writes = new DoorWrites({
       stores: d.stores,
       host: null,
@@ -129,7 +131,7 @@ export class DaywheelTabLevels {
       pick: (node) => this.pick(node),
       giveKeys: () => d.root.focus({ preventScroll: true }),
       open: (node) => this.openNode(node),
-      link: (href, node) => d.link(href, (node && this.homeOf(node)) || d.master()),
+      link: (href, node) => d.link(href, (node && (this.joined()?.words.get(node) ?? this.homeOf(node))) || d.master()),
       selected: () => (this.selected ? [this.selected] : []),
       colours: d.colours,
     });

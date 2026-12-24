@@ -358,6 +358,19 @@ const map = {
   pinInFile(path: string, id: string, status: 'backlog' | 'wip' | 'done' = 'backlog'): void {
     map.editFile(path, id, { formaTask: { sprint: map.sprintIds()[0], status } });
   },
+  /** The same for the Node called [title] of file [path], also one whose words are in an .md it shows: through the file's own document, as a tab of it does. */
+  async pinTitleInFile(path: string, title: string): Promise<void> {
+    const store = await stores.openWhole(path), pin = map.sprintIds()[0];
+    store.edit((doc) => {
+      const all = (t: RawTopic): RawTopic[] => [t, ...attached(t).flatMap(all)];
+      const t = all(doc.sheets[0].rootTopic).find((x) => x.title === title);
+      if (t) t.formaTask = { ...(t.formaTask as object | undefined), sprint: pin };
+      return !!t;
+    });
+    await store.idle();
+    stores.release(store);
+    vault.emit('modify', new TFile(path));
+  },
   /** Makes Node [id] a door to Forma file [file] whose central Node is [rootId] (map-levels.md, LV2), as one undo step. */
   makeDoor(id: string, file: string, rootId: string): void {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });

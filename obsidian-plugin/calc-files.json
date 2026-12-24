@@ -241,6 +241,7 @@
     "src/store/saves.ts",
     "src/store/savewords.ts",
     "src/store/snapshot.ts",
+    "src/store/unfold.ts",
     "src/tagpick.ts",
     "src/tagrow.ts",
     "src/tags.ts",
