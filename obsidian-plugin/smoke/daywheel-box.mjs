@@ -814,7 +814,8 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
   /** The parts of a phone's list: each name with its cards, or "-" when it is folded. */
   const listed = (page, where) => page.locator(`${where} .fpl-col`).evaluateAll((cols) => cols.map((c) => `${c.querySelector('.fpl-colname').textContent}: ${c.querySelector('.fpl-cards') ? [...c.querySelectorAll('.fs-title')].map((t) => t.textContent).join(', ') : c.querySelector('.fpl-fold') ? '- ' + c.querySelector('.fpl-fold').textContent : ''}`));
 
-  await scenario('tab levels: a phone\'s list', async ({ page, m }) => {
+  for (let again = 1; again <= 8; again++) // TEMPORARY: to catch the WebKit timeout in CI
+  await scenario(`tab levels: a phone's list ${again}`, async ({ page, m }) => {
     await plan(page, m);
     await m(() => map.openLevelsTab(true));
     await settle(page);
