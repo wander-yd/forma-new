@@ -5,6 +5,7 @@
 // - kept: headings, paragraphs and blank lines, bold, italic, underline, strike, highlight, inline code, links to the
 //   web, mail and Obsidian, lists with their levels and numbering (HTML lists, OneNote's <ol> inside <ol>, and Word's
 //   mso-list paragraphs), data tables with alignment and cell colours (the palette's nearest, fill.ts), code blocks;
+// - OneNote's To Do tag (a small picture) becomes a task box; its other tags are dropped;
 // - dropped: font, size, text colour, Word's mso-* and o:p noise, layout tables (their contents stay, as lines),
 //   scripts, styles, hidden text, pictures, comments, and links that are not to the web (onenote:, javascript:, ../x).
 //
@@ -311,8 +312,11 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   return { ...ctx, marks: [...marks], href, link, hl: marks.has('highlight') ? hl : undefined };
 }
 
-/** A line being gathered: a paragraph (at a depth), a heading, or a list item. */
-type Open = { runs: Run[] } & (
+/** OneNote's To Do tag: a small picture at the start of a line, told by its alt words (the plain text has nothing). */
+const isToDo = (el: HEl): boolean => el.tag === 'img' && el.attrs.alt === 'To Do';
+
+/** A line being gathered: a paragraph (at a depth), a heading, or a list item. [box]: it has OneNote's To Do tag. */
+type Open = { runs: Run[]; box?: boolean } & (
   | { kind: 'p'; depth: number }
   | { kind: 'h'; level: number }
   | { kind: 'li'; style: Style; depth: number; ord?: number }
@@ -398,6 +402,7 @@ class Reader {
     if (typeof n === 'string') { this.text(n, ctx); return; }
     const tag = n.tag;
     const css = cssOf(n);
+    if (ctx.onenote && isToDo(n)) { this.toDo(); return; }
     if (SKIP.has(tag) || hidden(n, css) || /mso-list:\s*ignore/i.test(n.attrs.style ?? '')) return;
     const c = inside(ctx, n, css);
     if (tag === 'br') { this.lineBreak(); return; }
@@ -475,6 +480,12 @@ class Reader {
     });
   }
 
+  /** The line being gathered (or begun here) is a task. */
+  private toDo(): void {
+    this.open ??= { kind: 'p', depth: this.lists.length, runs: [] };
+    this.open.box = false;
+  }
+
   private lineBreak(): void {
     if (this.open?.kind === 'h') { this.open.runs.push({ text: ' ' }); return; }
     if (this.open && visible(this.open.runs)) { this.flush(); this.afterBreak = true; return; }
@@ -493,13 +504,16 @@ class Reader {
       if (o.kind !== 'li' && o.runs.some((r) => r.text.includes('\u00a0'))) this.out.push({ type: 'blank' });
       return;
     }
-    if (o.kind === 'h') {
+    if (o.kind === 'h' && o.box === undefined) {
       // A heading is bold already.
       this.out.push({ type: 'heading', level: o.level, content: tidyRuns(runs.map((r) => ({ ...r, marks: r.marks?.filter((m) => m !== 'bold') }))) });
-    } else if (o.kind === 'li') {
-      const b: Block = { type: 'item', style: o.style, depth: o.depth, content: runs };
-      // A box character first is a to-do (Forma's own copy writes them so; OneNote's tags paste as text).
-      const box = /^([☐☑☒◪])\s+/.exec(runs[0].text);
+    } else if (o.kind === 'li' || o.box !== undefined) {
+      // A tagged line outside a list is a task too (and a tagged heading: a note's heading cannot have a box).
+      const style = o.kind === 'li' ? o.style : 'bullet';
+      const b: Block = { type: 'item', style, depth: o.kind === 'h' ? 0 : o.depth, content: runs };
+      if (o.box !== undefined) b.checked = o.box;
+      // A box character first is a to-do (Forma's own copy writes them so).
+      const box = o.box === undefined ? /^([☐☑☒◪])\s+/.exec(runs[0].text) : null;
       if (box) {
         b.checked = box[1] === '☑' || box[1] === '☒';
         if (box[1] === '◪') b.wip = true;
@@ -507,9 +521,9 @@ class Reader {
         if (b.content.length === 0) return;
       }
       // The number it starts at: numberItems reads it from where the item came from (as when typed).
-      if (o.ord !== undefined && ORDERED.has(o.style)) b.src = { raw: '', key: '', ord: o.ord };
+      if (o.kind === 'li' && o.ord !== undefined && ORDERED.has(style)) b.src = { raw: '', key: '', ord: o.ord };
       this.out.push(b);
-    } else {
+    } else if (o.kind === 'p') {
       this.out.push({ type: 'paragraph', depth: o.depth, content: runs });
     }
   }
@@ -632,7 +646,7 @@ function rowsOf(table: HEl): HEl[][] {
 }
 
 const has = (el: HEl, tags: ReadonlySet<string>): boolean =>
-  el.kids.some((k) => typeof k !== 'string' && (tags.has(k.tag) || has(k, tags)));
+  el.kids.some((k) => typeof k !== 'string' && !isToDo(k) && (tags.has(k.tag) || has(k, tags)));
 
 const count = (el: HEl, tags: ReadonlySet<string>): number =>
   el.kids.reduce((n, k) => n + (typeof k === 'string' ? 0 : (tags.has(k.tag) ? 1 : 0) + count(k, tags)), 0);
@@ -718,7 +732,9 @@ function cellRuns(td: HEl, ctx: Ctx): Run[] {
   blocks.forEach((b, i) => {
     if (b.type === 'paragraph' || b.type === 'heading') lines.push(b.content);
     else if (b.type === 'item') {
-      const head = ORDERED.has(b.style) ? `${markFor(nums[i] ?? 1, b.style)}. ` : '• ';
+      // A cell has no task lines: a to-do's box stays as a character.
+      const box = b.checked === undefined ? '' : b.checked ? '☑ ' : '☐ ';
+      const head = ORDERED.has(b.style) ? `${markFor(nums[i] ?? 1, b.style)}. ${box}` : box || '• ';
       lines.push([{ text: '\t'.repeat(b.depth) + head }, ...b.content]);
     } else if (b.type === 'code') lines.push([{ text: b.text }]);
   });

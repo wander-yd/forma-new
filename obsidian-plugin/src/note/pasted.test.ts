@@ -5,7 +5,7 @@
 // back out of the Markdown writer and reads the same (every sample is round-tripped).
 
 import assert from 'node:assert/strict';
-import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
+import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE, ONENOTE_TODOS, ONENOTE_TODO_ICON } from './pasted.samples';
 import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
@@ -292,4 +292,26 @@ console.log('ok - pasted HTML');
   // Only the two that stand side by side.
   const two = ONENOTE_SIDE_BY_SIDE.slice(0, ONENOTE_SIDE_BY_SIDE.indexOf('<div style="direction:ltr;margin-top:1.4in')).replace(/<h1[^>]*>(\w+)<\/h1>\s*<ol[^>]*>[\s\S]*?<\/ol>/g, '<p>$1</p>') + '</div></div>';
   assert.equal(pastedMarkdown(two, ''), 'Alpha\n\n\nBeta');
+}
+
+// 16. OneNote's To Do tag (a small picture at the start of a line) pastes as a task box; other tag icons are dropped.
+{
+  const onenote = (body: string): string => `<div style="direction:ltr;border-width:100%">${body}</div>`;
+  const out = '1. Plain item\n2. [ ] Check the form\n\ta. [ ] first paper\n\tb. [ ] second paper';
+  assert.equal(md(ONENOTE_TODOS), out);
+  assert.equal(pastedMarkdown(ONENOTE_TODOS, 'Plain item\nCheck the form\nfirst paper\nsecond paper'), out);
+  // A tagged line that is not in a list.
+  assert.equal(md(onenote(`<p style="margin:0in">${ONENOTE_TODO_ICON}&nbsp;<span>buy milk</span></p><p>after</p>`)), '- [ ] buy milk\nafter');
+  // A bulleted one.
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TODO_ICON}&nbsp;eggs</li></ul>`)), '- [ ] eggs');
+  // A table has no task lines: the box stays as a character in its cell.
+  assert.equal(md(onenote(`<table><tr><th>A</th></tr><tr><td><p>${ONENOTE_TODO_ICON}&nbsp;cell</p></td></tr></table>`)), '| A |\n| --- |\n| \u2610 cell |');
+  // A tag with no words after it makes no line of its own, and does not move to the next line.
+  assert.equal(md(onenote(`<p>${ONENOTE_TODO_ICON}&nbsp;</p><p>next</p>`)), 'next');
+  // Another app's picture that happens to be called "To Do" is not a tag.
+  assert.equal(md('<ul><li><img src="https://example.com/a.png" alt="To Do">x</li></ul>'), '- x');
+  // Other tags are still dropped.
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TODO_ICON.replace('alt="To Do"', 'alt="Important"')}&nbsp;star</li></ul>`)), '- star');
+  // A table without header cells stays a table when a cell is tagged.
+  assert.equal(md(onenote(`<table><tr><td>A</td><td>B</td></tr><tr><td>${ONENOTE_TODO_ICON}&nbsp;cell</td><td>x</td></tr></table>`)), '| A | B |\n| --- | --- |\n| \u2610 cell | x |');
 }

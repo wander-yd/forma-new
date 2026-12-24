@@ -303,3 +303,28 @@ export const ONENOTE_SIDE_BY_SIDE = `
 </tbody></table>
 </div>
 </div>`;
+
+/** OneNote's icon for a To Do tag that is not ticked (an empty circle, 16x16), from the owner's real copy. */
+export const ONENOTE_TODO_ICON = `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAH6SURBVDhPndMxj9JgGMDx560UvAEkLYJpHHAUGDgWQgQ66qCLJhy3XFIoxk9AUpJ+AdpvcBAdzxgT42DOc2lJSAOXSELkda0DzUFKAyuVtw6KwcYLxt/U4f+0Sd/3QeAzGAwqvV5PmM/nd2maJgAArutSiUTCKpVKnXw+/2a3R9sHx3Fudbvd1xjjhzzPn2Yymfcsy04RQsi2bW4ymTzRNO15KpU6r9frVYZhVr9fsFwumXa73UcIbRqNxkkymfy8+5Ut0zRznU7nJSEk2Gw2H0SjUQcAABRFOW+1Wl8JIQf+IT/P825KkoQVRbkAAADDMKqCIHiWZaX88XUsy0oJguAZhlGldF1/US6XOxzHYX94HY7jMM/zXU3TRMq27Xg2m33nj/Y5PDx86zjObSoYDG7C4fDMH+wTiUSuaJoGCgAgEAgQf7APQggBQIByXZdarVYJf7CP4zh3XNelqFgsdjUajZ75g33G4/FThmGmYBjG0X8c431BELx+v38MAACqqn6UJAn/y0UihBxIkvRFVdVPAPDzJ4qieIwQQrIsX5qmmfMPbZmmmZNl+RIhdEMUxQr8ZZnOMMaPfi3TB5ZlvxFCNovFIokxfqzreiOdTl/UarXKH8u0azgcHum6fjKbze6FQqENAHxfr9eBeDw+LRaLrwqFwtlu/wM0893BULjmOAAAAABJRU5ErkJggg==" width="16" height="16" alt="To Do">`;
+
+/**
+ * OneNote desktop, list items with a To Do tag (shape of the owner's real copy of 2026-12-23, words made up): the tag
+ * is a small picture at the start of the <li>, then a no-break space, then the words (or a link around them). The
+ * plain text of the same copy says nothing about the box.
+ */
+const TAGGED_LI = (words: string, value = ''): string => `<li${value} style="color:#000000;margin-top:0;margin-bottom:0;vertical-align:middle" lang="en-MY">${ONENOTE_TODO_ICON}&nbsp;${words}</li>`;
+const WORDS = (w: string): string => `<span style="font-family:Aptos;
+       font-size:11.0pt">${w}</span>`;
+export const ONENOTE_TODOS = `
+<div style="direction:ltr;border-width:100%">
+<div style="direction:ltr;margin-top:0in;margin-left:0in;width:4.8in">
+<ol type="1" style="direction:ltr;unicode-bidi:embed;margin-top:0in;margin-bottom:0in;font-family:Aptos;font-size:11.0pt">
+ <li value="1" style="margin-top:0;margin-bottom:0;vertical-align:middle">${WORDS('Plain item')}</li>
+ ${TAGGED_LI(`<a href="onenote:#Page&amp;section-id={1}&amp;page-id={2}">${WORDS('Check the form')}</a>`)}
+ <ol type="a" style="margin-top:0in;margin-bottom:0in">
+  ${TAGGED_LI(WORDS('first paper'), ' value="1"')}
+  ${TAGGED_LI(WORDS('second paper'))}
+ </ol>
+</ol>
+</div>
+</div>`;
