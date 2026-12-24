@@ -1,6 +1,6 @@
 # Add view：同一份任务，旁边多一个样子
 
-**状态：2026-12-23 设计已定；V1、V2 已合并（看不到变化），V3（Add view → Kanban）和 V4（Add view → Gantt）已做好；V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
+**状态：2026-12-23 设计已定；V1、V2 已合并（看不到变化），V3（Add view → Kanban）、V4（Add view → Gantt）和 V5（Add view → Daywheel）都做好了。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
 图是示意图，不是最后的样子。图的源文件在 [add-view/source](add-view/source/gen.cjs)。
 
 ## 1. 一句话
@@ -96,6 +96,7 @@
 - Add view、改 Display、删框，都是一步 undo。
 - **V4 已做好**（Add view → Gantt）：`formaView.as = "gantt"`，这个框自己的刻度在 `display.scale`（Months 是默认，不写）。`gantt/open.ts` 的 `openGantts` 多给每个 Gantt 框一对 frame → source；刻度读写用 `frameScale` / `setFrameScale`。一个 Node 可以同时是几个 Gantt 的一行、也在导图上：`mapview/gantts.ts` 记住最后在哪一份上按的（`pressedIn`），那一份是选中，别处是浅色的边。横条和原地的 Gantt 一样能拖（G2）。框里的行只能看：改字在导图上。
 - V5 从这里接着做：新的样子加进 `ViewLook` 和 `LOOK_WORDS`，`menus.ts` 的 `viewItems` 里加上它。
+- **V5 已做好**（Add view → Daywheel）：`formaView.as = "daywheel"`，大小在 `width` / `height`，Columns / Wheel 在 `display.look`。画和操作就是 Daywheel 框（`mapview/daywheelbox.ts`），多一行分支的名字；卡片只限这个分支（`planner/levels.ts` 的 `branchIds`，经 `LevelHooks.read().only`）。一天的小时还是那一天的，几个框看到的一样。电脑和手机都有这个菜单（B4 已合并，手机的框是一张列表，大小和电脑上一样）；iPhone、iPad 上没有（和 Daywheel 框一样，是普通 Node）。选了保守做法的地方在 [decisions.md](../decisions.md)（2026-12-24，V5）。
 
 ## 9. 分步计划（已同意，五步都做）
 

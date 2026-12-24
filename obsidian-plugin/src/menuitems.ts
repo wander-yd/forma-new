@@ -62,9 +62,10 @@ export const ganttItem = (id: string): MenuItem => item('Turn into Gantt', 'gant
 /** The same words as for a board, for a Node shown as a Gantt. */
 export const ganttToMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-gantt', id });
 
+const VIEW_ICONS: Record<ViewLook, string> = { kanban: 'kanban', gantt: 'gantt-chart', daywheel: 'clock' };
 /** Another look at the branch of Node [id], beside it (docs/design/add-view.md); each look is one item of the list. */
 export const ADD_VIEW_HEAD = { title: 'Add view', icon: 'panel-right-open' };
-export const addViewItem = (id: string, as: ViewLook): MenuItem => item(LOOK_WORDS[as].menu, as === 'gantt' ? 'gantt-chart' : 'kanban', { do: 'add-view', id, as });
+export const addViewItem = (id: string, as: ViewLook): MenuItem => item(LOOK_WORDS[as].menu, VIEW_ICONS[as], { do: 'add-view', id, as });
 /** The box of a view goes; the Nodes it shows stay. */
 export const REMOVE_VIEW = item('Remove view', 'x', { do: 'delete' });
 /** A card drawn in a box beside the map, or the branch a box shows: goes to the Node itself. */
