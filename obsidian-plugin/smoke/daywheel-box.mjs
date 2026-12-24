@@ -10,6 +10,7 @@ import { isWebkit } from './engine.mjs';
 export async function daywheelBoxChecks({ part, open, same, ok }) {
   const near = (a, b, by = 1.5) => Math.abs(a - b) < by;
   const settle = (page) => page.waitForTimeout(450);
+  process.env.SMOKE_FULL_ERRORS = '1'; // TEMPORARY: what WebKit says in CI
   const scenario = (name, run, mobile = false) => part(`${mobile ? 'phone' : 'desktop'} daywheel box ${name}`, async () => {
     const ctx = await open(mobile);
     const { page, m } = ctx;
