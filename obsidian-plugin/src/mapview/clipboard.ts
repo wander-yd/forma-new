@@ -131,7 +131,9 @@ export class PasteTool {
     // A web address alone: it is pasted as it is, and takes its page's title when that comes (linktitles.ts).
     const url = loneAddress(text ?? '');
     if (url) announceAddress(h.contentEl, url);
-    if (id) {
+    // A free frame stands on the space: over the central Node (selected after a cut) it is pasted there with what is in it, and so is one with nothing in it.
+    const onSpace = clip.topics.some(isFreeFrame) && (id === doc.sheets[0].rootTopic.id || clip.topics.every(isFreeFrame));
+    if (id && !onSpace) {
       // A selected note takes the text into itself (OneNote), not as child topics.
       const isNote = isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1;
       const own = h.view.ownPath;

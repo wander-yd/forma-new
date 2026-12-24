@@ -396,6 +396,7 @@ export class MapScreen {
     boxes: () => this.boxes,
     everything: (root) => this.drawing.everything(root),
     drawn: () => this.drawing.drawn(),
+    looking: () => this.where.id !== null,
     widthOf: (name) => this.measuring.boundaryName(name),
     leaveOut: (ids) => this.kinds.registry.leaveOut(ids),
     unpin: (id) => this.pins.drop(id),

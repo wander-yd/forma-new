@@ -113,6 +113,13 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     same(all.map((x) => x.inside.includes('Low')), [false, false], 'the note there is not in it');
     ok(all[1].top > (await m(() => map.rect('note:Low'))).bottom && all[1].bottom <= 801, `below it, in view: ${JSON.stringify(all[1])}`);
     await page.keyboard.press('Control+z'); await settle();
+    // Cut and pasted at once (the cut selects the central Node): back on the space with what was in it, not as branches.
+    f = (await m(() => map.freeFrames()))[0];
+    await page.mouse.click(line(f).x, line(f).y, { button: 'right' }); await settle(); await m(() => map.pick(['Cut'])); await settle();
+    same((await m(() => map.freeFrames())).length, 0, 'cut');
+    await page.keyboard.press('Control+v'); await settle();
+    same((await m(() => map.freeFrames())).map((x) => [x.name, x.inside]), [[f.name, f.inside]], 'and pasted again');
+    await page.keyboard.press('Control+z'); await settle(); await page.keyboard.press('Control+z'); await settle();
     // Deleted alone: the note stays.
     f = (await m(() => map.freeFrames()))[0];
     await page.mouse.click(line(f).x, line(f).y); await page.keyboard.press('Delete'); await settle();

@@ -9,7 +9,7 @@
 import { type Box, centreFor, hangsFrom } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
 import {
-  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
+  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, holds, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
 } from '../frame';
 import { positionOf } from '../floating';
 import { homeSide } from '../sides';
@@ -28,6 +28,8 @@ export interface FreeFramesSurface {
   boxes(): readonly Box[];
   /** The whole map laid out, with what Hide Done, a filter or a look at one branch hides. */
   everything(root: RawTopic): Laid;
+  /** Is one branch looked at alone? */
+  looking(): boolean;
   /** What is on the page now, with how far each Node reaches. */
   drawn(): Laid;
   /** How wide a frame's name is drawn. */
@@ -172,8 +174,9 @@ export class FreeFrames {
     if (!root || !first) return false;
     if (this.holdCorners(root, edited)) return true;
     this.settleHidden(root, edited);
+    this.takeIn(root, edited);
     // (Each time round a frame takes in at least one thing more, or it ends.)
-    for (let n = 0, grew: ReadonlySet<string> = this.grew(first, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
+    for (let n = 0, grew: ReadonlySet<string> = this.grew(this.now!, edited); n < 20 && grew.size > 0; n++, grew = this.now!.changed) {
       saveAll(root, this.now!, grew);
       this.relay(framesAt(root).filter((f) => this.is(f.id)));
     }
@@ -182,18 +185,35 @@ export class FreeFrames {
     return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
   }
 
+  /**
+   * A frame can be drawn larger than it is saved (a picture that came in late, another font). What the edit put in the part
+   * that is seen is in it: it is saved so.
+   */
+  private takeIn(root: RawTopic, edited: (id: string) => boolean): void {
+    const now = this.now!, size = (a: Area): number => a.w * a.h, into = new Set<string>();
+    for (const t of this.things) {
+      if (!edited(t.id)) continue;
+      const home = now.things.get(t.id)?.home, least = home === undefined ? Infinity : size(now.at.get(home)!);
+      const seen = [...now.drawn].filter(([id, a]) => !sameArea(a, now.at.get(id)!) && size(now.at.get(id)!) < least && holds(a, t.at)).sort((a, b) => size(a[1]) - size(b[1]))[0];
+      if (seen) into.add(seen[0]);
+    }
+    if (into.size === 0) return;
+    saveAll(root, now, into);
+    this.relay(framesAt(root).filter((f) => this.is(f.id)));
+  }
+
   /** Did the edit change [id], or a frame it is in? */
   private touched(id: string | undefined, edited: (id: string) => boolean): boolean {
     return id !== undefined && (edited(id) || this.touched(this.now!.things.get(id)?.home, edited));
   }
 
   /**
-   * Hide Done or a filter hides Nodes of a tree: a frame saved with an edit of it, or of the tree, goes round those too, or
+   * Hide Done, a filter or a look at one branch hides Nodes of a tree: a frame saved with an edit of it, or of the tree, goes round those too, or
    * most of the tree could be out of it when the file is opened with everything in sight.
    */
   private coverHidden(root: RawTopic, edited: (id: string) => boolean): void {
     const now = this.now!;
-    if (!this.boxes.some((b) => (b.hiddenHere ?? 0) > 0) || ![...now.things.keys()].some((id) => this.touched(id, edited))) return;
+    if ((!this.view.looking() && !this.boxes.some((b) => (b.hiddenHere ?? 0) > 0)) || ![...now.things.keys()].some((id) => this.touched(id, edited))) return;
     const all = new Map(thingsIn(this.view.everything(root)).map((t) => [t.id, t.at]));
     // (The smallest first: one that grows can make the one it is in grow.)
     for (const f of framesAt(root).filter((x) => now.at.has(x.id)).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h)) {

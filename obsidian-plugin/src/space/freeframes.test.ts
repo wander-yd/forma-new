@@ -37,7 +37,7 @@ function make(mobile = false) {
   const world = { appendChild() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], ownerDocument: page } as unknown as SVGGElement;
   const viewport = new Viewport({ size: () => ({ w: 1000, h: 800 }), apply: () => {} });
   viewport.jumpTo({ tx: 100, ty: 100, scale: 1 });
-  let font = 20;
+  let font = 20, looking = false;
   const pins = new CornerPins();
   const boards = { right: null, measure: (t: RawTopic) => (t.id.startsWith('kb') ? { w: 100, h: 20 + 20 * (t.children?.attached?.length ?? 0) } : undefined) };
   let boxes: Box[] = [], laid: FramesLaid = { frames: [], reach: new Map() }, focus: string | null = null, hidden: string[] = [], drawn = 0;
@@ -48,7 +48,7 @@ function make(mobile = false) {
     const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
     boxes = lay(without(root));
     pins.apply(boxes, host.doc!.sheets); // (as the map's draw does)
-    for (const b of boxes) { const n = (findTopic(root, b.id)?.children?.attached as RawTopic[] | undefined ?? []).filter((k) => hidden.includes(k.id)).length; if (n > 0) b.hiddenHere = n; }
+    for (const b of boxes) { const n = (findTopic(root, b.id)?.children?.attached as RawTopic[] | undefined ?? []).filter((k) => hidden.includes(k.id)).length; if (n > 0 && !looking) b.hiddenHere = n; }
     const tree = framesIn(specs, boxes, true);
     laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
     const ids = new Set(boxes.map((b) => b.id));
@@ -64,7 +64,7 @@ function make(mobile = false) {
     placeCopies: (made, ids) => placeClear(host.doc!.sheets[0], [made], () => lay(host.doc!.sheets[0].rootTopic), undefined, { apart: free.others(ids) }),
   });
   const free = new FreeFrames({
-    host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids, unpin: (id) => pins.drop(id),
+    host, boxes: () => boxes, widthOf: (s) => s.length * 7, leaveOut: (ids) => ids, looking: () => looking, unpin: (id) => pins.drop(id),
     drawn: () => ({ boxes, reach: framesIn(frameSpecs(host.doc!.sheets[0].rootTopic, () => 0, null, null), boxes, true).reach }),
     everything: (root) => { const all = lay(root); return { boxes: all, reach: framesIn(frameSpecs(root, () => 0, null, null), all, true).reach }; },
   });
@@ -103,6 +103,8 @@ function make(mobile = false) {
     host, bounds, free, viewport, fresh, named, root, text,
     cursor: () => cursor, draws: () => drawn,
     hide: (...ids: string[]) => { hidden = ids; draw(); },
+    /** One branch looked at alone: [ids] are out of sight. */
+    look: (...ids: string[]) => { hidden = ids; looking = true; draw(); },
     /** Another font, or a picture that came in: every note is [h] for each line from now on. */
     font: (h: number) => { font = h; draw(); },
     draw,
@@ -133,7 +135,7 @@ function make(mobile = false) {
     /** Board [id] shifted on screen by [dy], as when it got another height and kept its corner. */
     pin(id: string, dy: number): void { const b = boxes.find((x) => x.id === id)!; pins.hold(boxes, id, b.x, b.y + dy); draw(); },
     /** The file opened again: nothing is shifted. */
-    reopen(...left: string[]): void { pins.clear(); free.reset(); hidden = left; draw(); },
+    reopen(...left: string[]): void { pins.clear(); free.reset(); hidden = left; looking = false; draw(); },
   };
 }
 
@@ -602,6 +604,27 @@ function make(mobile = false) {
   assert.equal(v.inside(f), 't');
   v.reopen();
   assert.deepEqual([v.inside(f), v.free.area(f)], ['t', v.saved(f)]);
+}
+
+// Made while one branch of a tree is looked at: round all of the tree too (nothing says on a Node that others are out of sight).
+{
+  const v = make(), more = Array.from({ length: 14 }, (_, i) => `d${i}`);
+  v.host.change(() => { const t = findTopic(v.root(), 't')!; t.position = { x: 100, y: 2000 }; (t.children!.attached as RawTopic[]).push(...more.map((id) => node(id))); return 't'; });
+  v.look(...more);
+  const f = v.make('t');
+  v.reopen();
+  assert.deepEqual([v.inside(f), v.free.area(f)], ['t', v.saved(f)]);
+}
+
+// A frame drawn larger than saved (a picture came in late): what is let go where it is seen now is in it, and it is saved so.
+{
+  const v = make(), f = v.make('n1', 'n2'), a = v.saved(f);
+  v.font(150);
+  assert.deepEqual(v.saved(f), a);
+  const on = v.on(f);
+  assert.ok(on.b - on.y > a.h + 40, 'it is drawn larger');
+  v.host.change(() => { detachedOf(v.root()).push({ ...node('late'), position: { x: 200, y: a.y + a.h + 22 } }); return 'late'; });
+  assert.deepEqual([v.inside(f), v.saved(f).h > a.h], ['late n1 n2', true]);
 }
 
 // Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.
