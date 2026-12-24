@@ -111,6 +111,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: The Daywheel link (pick a card from the current Sprint into an hour or quarter) comes after the Sprint PRs, as its own step.
 - 2026-12-14: Sprint is a box in the Forma space on the master map, not a full-screen tab (the tab goes). One box per Sprint: it can be moved and resized; Delete removes only the box; an ended Sprint's box folds into a record card and the next Sprint gets its own box beside it. See [design/sprint-module.md](design/sprint-module.md).
 - 2026-12-14: A Sprint box gets a switch to show its cards in one row per area (main branch), like the in-place board's Left column, right after M1 (M1b).
+- 2026-12-24 (owner, [design/priority-as-time.md](design/priority-as-time.md); design only, nothing built): **priority says when a Node is meant to be done**: P1 this Sprint, P2 the next one, P3 Someday (no P4). The pin still decides what is in a Sprint (2026-12-14 stays): the Sprint box only says which P1 Nodes are not in it, with Add. End Sprint lists the P2 Nodes; the ticked ones go into the new Sprint and become P1. Nothing moves by itself. **Deviations** (small, conservative): (a) a P1 Node whose When is wholly outside the Sprint is not counted: the time is the more exact of the two; (b) the phone shows the line without Add, since planning stays on the desktop; (c) a card taken out of the Sprint keeps its P1, so the line names it again.
 
 ## Attachments
 

@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 优先级和 Sprint 的关系，Someday（以后再说）放哪里 | 2026-12-24 | Todoist（优先级帮助页）、Linear（cycle 帮助页）、Things 3（Today、Anytime、Upcoming、Someday 帮助页） | 三家都不把优先级当成 Sprint：Todoist 只排序，Linear 自动加进来的看“开始做了没有”；Things 的 Someday 单独一张清单，不混进平常的 | [priority-as-time](../design/priority-as-time.md) 第 3 节 |
 | 用链接分享给别人看、一起编辑、服务器和月费 | 2026-12-24 | Excalidraw（官方博客、社区帖子）、Obsidian Share Note 插件（文档）、tldraw sync（文档）、Relay 插件（插件页）、Obsidian Publish（价格）；Cloudflare、Vercel、Supabase、Hetzner 的价格 | Excalidraw 免费链接是那一刻的副本，加密，钥匙在 `#` 后面；Share Note 更新后链接不变、能删除，但附件不加密；tldraw 由服务器保管正本，所以不能加密内容；Cloudflare 免费版不用填卡就能存 5 GB，也能当以后的房间 | [../design/share-link.md](../design/share-link.md) |
 | 自由连线：从一样东西拉一条线到另一样 | 2026-12-24 | XMind（Relationship 新旧说明、两帖用户请求）、Excalidraw（公开源码 `binding.ts`、直角箭头文章）、Obsidian Canvas（帮助、论坛）、Miro（一帖）、iThoughts（说明） | 选一个再点另一个，或从边上拖过去；XMind 折起后线全部不见，用户要它接到看得见的上级；Canvas 的线固定在一边，搬动后穿过卡片；Miro 鼠标经过就出圆点，常误拉；直角绕路最难做 | [../design/connectors.md](../design/connectors.md) |
 | 在 space 里看 PDF、原地翻页 | 2026-12-24 | Obsidian（`loadPdfJs` 文档、论坛）、Obsidian Canvas（论坛）、Miro（社区帖子）、OneNote（支持文档）、Heptabase（帮助页） | Obsidian 把 PDF.js 正式开放给插件；Miro 一份 PDF 原地翻页、各翻各的，拆成一页一页会变慢；OneNote 把每一页排成一张图；手机上同时画很多 PDF 会让 Obsidian 关掉 | [../design/read-pdf.md](../design/read-pdf.md) |

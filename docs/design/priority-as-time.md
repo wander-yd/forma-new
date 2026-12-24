@@ -1,6 +1,6 @@
 # P1、P2、P3 当作时间：这个 Sprint、下一个、以后再说
 
-**状态（2026-12-24）：设计，只有文档，没有写代码。** 用法问题在第 7 节；没有答的，正文先按推荐的写。每一步都要等 Andrew 说 go。
+**状态（2026-12-24）：用法都已决定（第 7 节），只有文档，没有写代码。** 第 8 节的步骤等 Andrew 说 go。
 
 > 仓库里的这份是正本。相关：[sprint-view.md](sprint-view.md)（图钉的 10 个决定）、[sprint-module.md](sprint-module.md)（Sprint 框）、[planner-levels.md](planner-levels.md)（When）、[typing-tags-priority.md](typing-tags-priority.md)（按 1 2 3、打 `!1`）。读的代码：`main` 2be16de。图在 [priority-as-time/](priority-as-time/)，是真的 Sprint 框，再把这份设计要加的画上去（`source/gen.mjs`）。
 
@@ -16,7 +16,7 @@
 
 | 想做的 | 现在 |
 |---|---|
-| 把 P1 都放进这个 Sprint | 能，要三下：Add cards → P1 → Add all |
+| 把 P1 都放进这个 Sprint | 能，要三下：Add cards → P1 → Add all（[现在的样子](priority-as-time/now.png)） |
 | 把 P2 都放进下一个 Sprint | 能，在下一个 Sprint 的框里同样三下 |
 | 知道还有哪些 P1 没放进来 | **不能**，要自己打开 Add cards 去筛 |
 | 看“以后再说”的清单 | 勉强：Add cards 筛 P3，或搜索 `!3` |
@@ -32,15 +32,15 @@
 |---|---|---|---|
 | 0. 不改 | 没有事，要自己去筛 | 不用做 | 会忘记 P1 |
 | 1. 最小：只把 Add cards 分组 | 没有事；打开 Add cards 时 P1 在最上面 | 很小，Someday 不再混进来 | 不打开就看不到 |
-| **2. 提醒，你来加（推荐）** = 1 + 框上一行 | 框上写着哪几个 P1 还没进来，Add 一下 | 不会漏；Sprint 里有什么仍然由你定 | 多按一下 |
+| **2. 提醒，你来加（Andrew 选了这个）** = 1 + 框上一行 | 框上写着哪几个 P1 还没进来，Add 一下 | 不会漏；Sprint 里有什么仍然由你定 | 多按一下 |
 | 3. 标 P1 就放进去 | 马上进这个 Sprint，有 Undo | 少按一下 | Sprint 做到一半会越来越满；按错 1 就改了承诺 |
 | 4. P1 就等于这个 Sprint，没有图钉 | 所有 P1 都在里面 | 只有一件事要记 | 见下 |
 
 图：[提醒](priority-as-time/choice-a.png)、[自动放进去](priority-as-time/choice-b.png)、[等于](priority-as-time/choice-c.png)。
 
-**为什么不推荐第 4 种：**
+**为什么没有推荐第 4 种：**
 
-- 正在做的 P2 会被移去下一个 Sprint。Andrew 的 Form 文件里，放在 Sprint 的那张卡片 Kanban 正好是 P2、WIP。
+- 正在做的 P2 会被移去下一个 Sprint。Andrew 现在放在 Sprint 里的卡片，看得到的那一张正好是 P2、WIP。
 - 改掉 12-14 的两个决定（[decisions.md](../decisions.md)）：“卡片靠图钉进 Sprint，P1 只用来排序和筛选”；“P3 的快活儿可以承诺，暂时开始不了的 P1 可以不承诺”（sprint-view 决定 1）。
 - 每次结束 Sprint，都要把整张图的 P2 改成 P1。
 
@@ -68,7 +68,7 @@
 
 ![结束 Sprint 时带上 P2](priority-as-time/end-sprint.png)
 
-- 没做完的卡片照旧逐张选去处，优先级不变。
+- 没做完的卡片照旧逐张选去处，优先级不变（[现在的窗口](priority-as-time/end-now.png)）。
 - 下面多一段：P2 有几张，打勾的进新的 Sprint 并变成 P1，不打勾的不动。跟结束一起是一次撤销。
 - 没有勾 Start Sprint 4、也没有下一个 Sprint：不显示这一段。已经在下一个 Sprint 里的 P2 也不列。
 
@@ -109,9 +109,9 @@
 
 | # | 问题 | 决定 |
 |---|---|---|
-| 1 | 标 P1 之后，Sprint 要怎样：提醒 / 自动放进去 / P1 就等于这个 Sprint | 等 Andrew 回答，推荐提醒 |
-| 2 | 结束 Sprint 时，P2 要不要变成 P1 | 等 Andrew 回答 |
-| 3 | 要不要 P4 | 等 Andrew 回答 |
+| 1 | 标 P1 之后，Sprint 要怎样：提醒 / 自动放进去 / P1 就等于这个 Sprint | **已定（2026-12-24）：提醒，他来加** |
+| 2 | 结束 Sprint 时，P2 要不要带进新的 Sprint | **已定（2026-12-24）：在窗口里列出来，他打勾**；打勾的进新的 Sprint，P2 变 P1 |
+| 3 | 要不要 P4 | **已定（2026-12-24）：不加，P3 就是 Someday** |
 
 ## 8. 步骤（每一步等 go）
 

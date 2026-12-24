@@ -120,6 +120,11 @@ const scenes = {
       list.insertAdjacentHTML('afterend', `<div class="fe-ask pt-asked">P2, planned for the next Sprint: 2. Bring into Sprint 4?</div><div class="fe-list">${row('Read 5 papers', 'Thesis')}${row('Gym plan', 'Health')}</div>`);
     });
   } },
+  // The window as it is today.
+  'end-now': { w: 1300, h: 900, pins: { sprint3: ['ch2', 'dent', 'ethics', 'pass'] }, sprints: [SPRINTS[0]], done: ['dent', 'ethics'], shot: '.forma-endsprint', after: async (page) => {
+    await page.locator('.fsb').first().getByRole('button', { name: 'End Sprint' }).click();
+    await page.waitForTimeout(400);
+  } },
   // A phone: the same line over the list, to look at.
   phone: { mobile: true, pins: { sprint3: ['ch2', 'dent'] }, go: async (page) => { await page.evaluate(() => map.command('show-sprint')); await page.waitForTimeout(500); }, clip: { x: 0, y: 0, width: 411, height: 620 }, after: async (page) => {
     await line(page, '<div class="pt-line pt-phone"><span>2 P1 not in this Sprint</span><u>▾</u></div><div class="pt-names"><div><span class="pt-p pt-1">P1</span> Ethics form</div><div><span class="pt-p pt-1">P1</span> Renew passport</div></div>', 0, 152);
