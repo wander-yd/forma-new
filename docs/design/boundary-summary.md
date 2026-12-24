@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-24）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）、B3（Summary，搜索和大纲）、B4（自由的框）B5（折起、颜色、Fit to contents、Boundary here）和 B6（Move to its own file、Copy as outline、看板来回）做好了：六步全部做完。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
+**状态（2026-12-24）：用法已定；B1（框和 Summary 跟着对的 Node）、B2（画出树里的框，能建、写名字、拖、改范围）、B3（Summary，搜索和大纲）、B4（自由的框）、B5（折起、颜色、Fit to contents、Boundary here）和 B6（Move to its own file、Copy as outline、看板来回）做好了：六步全部做完。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -221,7 +221,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 ## 18. B6 做成什么样
 
 - **Move to its own file**：有框的 Node 现在可以搬了。搬走那一层上的框，在新页面里变成围着同样几棵树的自由框，名字不变；更深处的框和 summary 跟着它们的 Node 走。框住 Node 自己的框留在原处（门上）。
-- **不能搬的两种情况**（菜单里照样有这一项，点了会说为什么，什么都不动）：这一层有 Summary（页面上没有它的位置，先把它拖走或删掉）；这一层有两个互相交叉、谁也不在谁里面的框（页面画不出来，先删一个）。
+- **不能搬的两种情况**（菜单里照样有这一项，点了会说为什么，什么都不动）：这一层有 Summary（页面上没有它的位置，先把它拖走或删掉）；这一层有两个互相交叉、或者框着同样几样的框（页面上分不开，先删一个）。
 - **Bring back into this map**：围着树的自由框变回 Boundary（B4 已经会）。现在谁在框里按屏幕实际排出的大小算，不再靠估。
 - **Copy as outline**：summary 写成一行，排在它括的最后一个后面，下级缩进；它括的 Node 全被选中时也带上它。框的名字不写。
 - **看板来回**：不用改代码，加了测试：在看板里换 Lane 顺序、换卡片顺序、跨 Lane 搬卡片，变回导图后框和 summary 还在原来的 Node 上。
@@ -232,7 +232,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - B6：XMind 给 boundary 存的样式在搬到新页面时不带过去（名字带过去）；Forma 本来就不画这些样式。
 - B6：自由框没有分支颜色的要求，新页面上的框是灰色的。
 - B6：Make it a door to a file… 遇到有框或 summary 的分支，和以前一样：分支留在门下面，不搬。
-- B6：两个框互相交叉时不搬（不猜该怎么画）。
+- B6：两个框互相交叉、或框着同样几样时不搬（不然回来时会少一个）。
 - B6：“summary 不丢字”只做在 Copy as outline；Ctrl+C 贴到别的 App 的纯文字照旧，不写 summary。
 - B5：第 5 节说“看位置，不另外记名单”。折起是唯一的例外：藏起来的东西和一样位置上的别的东西分不开，所以折起时记下里面东西的 id。打开后名单删掉，又回到只看位置。名单里的东西被别的设备搬到远处时，它重新看得见。
 - B5：折起时，拖东西到那一条上不会放进去；放进藏起来的地方的东西也不收进框。

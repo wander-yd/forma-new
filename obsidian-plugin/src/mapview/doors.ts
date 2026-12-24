@@ -27,7 +27,7 @@ import { nameWords } from '../store/rootname';
 import {
   Branches, Sizes, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, moveRefusal, sharedIds, takeBranches,
 } from '../doormove';
-import { hasSpans } from '../spans';
+import { spansOf } from '../spans';
 
 export interface DoorsDeps {
   doc(): XmindDoc | null;
@@ -312,7 +312,7 @@ export class Doors {
     // Only branches that could go to a file of their own (not a board's lanes and cards): others stay under the door.
     // (Not from a read-only copy: what it gives up would stay in it on disk, so the Nodes would be in two files.
     // Nor with Boundaries or summaries over them: those stay with their Nodes, under the door.)
-    const spanned = hasSpans(t) || summariesOf(t).length > 0;
+    const spanned = spansOf(t).length > 0 || summariesOf(t).length > 0;
     const parts = !doorOf(t) && !spanned && !this.readOnly() && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
     // Put in that file by this (taken out again when the door is not made); false when it had them all already.
     let added = false;

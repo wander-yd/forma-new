@@ -87,6 +87,8 @@ const text = (v: unknown): string => JSON.stringify(v);
   cr.children!.attached!.push({ id: 'z', title: 'Dr Z' });
   cr.boundaries = [{ id: 'b1', range: '(0,1)' }, { id: 'b2', range: '(1,2)' }];
   assert.match(moveRefusal(c.rootTopic, 'ra')!, /cross/);
+  cr.boundaries = [{ id: 'b1', range: '(0,1)' }, { id: 'b2', range: '(0,1)' }];
+  assert.match(moveRefusal(c.rootTopic, 'ra')!, /same/, 'two round the same ones would come back as one');
 }
 console.log('ok - which Nodes can move to their own file');
 
@@ -388,6 +390,20 @@ console.log('ok - a branch moved to its own file is a page, and comes back');
   findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: root.id };
   bringIn(sheet, 'ra', readMap(writeMap(file, 'forma')).sheets[0], sizes);
   assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => [b.entry.title, b.ids]), [['J', ['j']]]);
+}
+{
+  // What the screen cannot measure for another file (a picture, a board, a Gantt in the tree) is guessed on the way back.
+  const sheet = academic();
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const file = { id: 's2', rootTopic: { id: 'raRoot', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'F', title: 'F', position: { x: 0, y: 130 }, formaFrame: { width: 400, height: 320 } },
+    { id: 'shot', title: 'shot', position: { x: 60, y: 280 }, children: { attached: [{ id: 'p', title: '![[pic.png|300x250]]', formaFile: {} }] } },
+  ] } } } as unknown as RawSheet;
+  // (As a screen measures it without the other file's pictures: a line of text, far above where the frame is.)
+  const sizes: Sizes = () => new Map([['shot', { own: { x: 0, y: -900, w: 80, h: 36 }, at: { x: 0, y: -900, w: 80, h: 36 } }]]);
+  bringIn(sheet, 'ra', file, sizes);
+  assert.deepEqual(boundariesOf(sheet.rootTopic).map((b) => b.ids), [['shot']]);
 }
 console.log('ok - boundaries over moved branches go to the page and come back');
 
@@ -796,6 +812,8 @@ void (async () => {
   ra.summaries = [{ id: 's', range: '(0,1)', topicId: 'sum' }];
   ra.children!.summary = [{ id: 'sum', title: 'Both doctors' }];
   findTopic(sheet.rootTopic, 'pub')!.boundaries = [{ id: 'b', range: '(0,0)', title: 'Papers', formaIds: ['p1'] }];
+  sheet.rootTopic.children!.attached!.push({ id: 'own', title: 'Own', boundaries: [{ id: 'm', range: 'master' }], children: { attached: [{ id: 'o1', title: 'o' }] } });
+  vault.map.set('More.forma', { bytes: withFile('more', 'More', []), mtime: 1 });
   vault.map.set('Academic.forma', { bytes: writeMap({ sheets: [sheet], entries: {} }, 'forma'), mtime: 1 });
   vault.map.set('Other.forma', { bytes: withFile('other', 'Other', []), mtime: 1 });
   const h = harness(vault, 'Academic.forma');
@@ -808,7 +826,9 @@ void (async () => {
   await h.pick('pub', 'Other.forma');
   assert.equal(doorOf(at('pub'))?.file, 'Other.forma');
   assert.deepEqual(kids(at('pub')), ['p1'], 'framed branches stay under the door');
-  assert.equal(boundariesOf(h.root()).length, 1);
+  assert.equal(boundariesOf(h.root()).length, 2);
+  await h.pick('own', 'More.forma');
+  assert.deepEqual(kids(at('own')), [], 'a frame round the Node itself stays on it: its branches go to the file');
   h.doors.remove('pub');
   await h.doors.moveOut('pub');
   const file = sheetOf(vault.map.get(`${doorOf(at('pub'))!.file}`)?.bytes)!;

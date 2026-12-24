@@ -11,7 +11,8 @@ import { attached, detachedOf, findTopic } from './xmind';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
-import { isInPlaceView } from './board/display';
+import { displayOf, isInPlaceView } from './board/display';
+import { ganttOf } from './ganttkey';
 import { isViewBox } from './viewbox';
 import { followNode } from './viewkey';
 import { hasFileKey } from './filekey';
@@ -88,14 +89,15 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
 /**
  * Why the branches of Node [id] cannot go to a page now, in words for the user; null when they can (boundary-summary.md,
  * B6). A Boundary over them becomes a free Boundary on the page; a Summary has no place there, nor do two Boundaries
- * of which neither is inside the other.
+ * of which neither is inside the other with fewer branches (two round the same ones would come back as one).
  */
 export function moveRefusal(root: RawTopic, id: string): string | null {
   const t = findTopic(root, id);
   const spans = t ? spansOf(t) : [];
   if (spans.some((s) => s.topic !== null)) return 'a Summary is about these branches, and a page has no place for it. Drag the Summary away or delete it first';
-  const cross = (a: readonly string[], b: readonly string[]): boolean => a.some((x) => b.includes(x)) && !a.every((x) => b.includes(x)) && !b.every((x) => a.includes(x));
-  return spans.some((a) => spans.some((b) => cross(a.ids, b.ids))) ? 'two Boundaries on these branches cross each other, and a page cannot show that. Remove one of them first' : null;
+  const within = (a: readonly string[], b: readonly string[]): boolean => a.length < b.length && a.every((x) => b.includes(x));
+  const clash = spans.some((a, i) => spans.slice(i + 1).some((b) => a.ids.some((x) => b.ids.includes(x)) && !within(a.ids, b.ids) && !within(b.ids, a.ids)));
+  return clash ? 'two Boundaries on these branches cross each other or are round the same ones, and a page cannot keep both apart. Remove one of them first' : null;
 }
 
 /** The Boundaries over the children of [t] that go with them. (One round [t] itself stays on it.) */
@@ -269,9 +271,14 @@ function joinNote(t: RawTopic, theirs: string): void {
 
 /** The free frames of page [fr] that have some of [trees] in them, the largest first, and whether something else is in them too. */
 function framesOver(fr: RawTopic, trees: readonly RawTopic[], sizes: Sizes): { frame: RawTopic; ids: string[]; stays: boolean }[] {
-  // (The rule is the one of the map, on how large it would draw them.)
-  const drawn = sizes(fr);
-  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => { const s = drawn.get(t.id); return s ? [{ id: t.id, own: s.own, at: s.at, place: positionOf(t) ?? s.at }] : []; });
+  // (The rule is the one of the map, on how large it would draw them. This screen draws pictures, boards and Gantts of
+  // its own file only: a tree with one, and what is no tree or note, is guessed.)
+  const drawn = sizes(fr), guessed = guessSizes(fr);
+  const own = (t: RawTopic): boolean => (floatKind(t) === 'node' || floatKind(t) === 'note') && ![...every(t)].some((x) => hasFileKey(x) || displayOf(x).open || ganttOf(x).open);
+  const things = detachedOf(fr).filter((t) => !isFreeFrame(t)).flatMap((t) => {
+    const s = (own(t) ? drawn.get(t.id) : undefined) ?? guessed.get(t.id);
+    return s ? [{ id: t.id, own: s.own, at: s.at, place: positionOf(t) ?? s.at }] : [];
+  });
   const held = heldBy(fr);
   const now = layFrames(freeFrames(fr).map((f) => ({ id: f.id, at: savedArea(f), holds: held.get(f.id) })), things, null);
   return freeFrames(fr).sort((a, b) => sizeOf(b) - sizeOf(a)).map((frame) => ({ frame, all: contentsOf(now, [frame.id]) })).map(({ frame, all }) => ({
