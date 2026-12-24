@@ -108,11 +108,12 @@ export class ScreenCommands {
     const panels = this.s.objects.panels();
     const skip = (t: RawTopic): boolean => panels?.measure(t) !== undefined;
     this.s.host.finishEditing?.(true);
-    this.s.host.change(() => {
+    const wrote = this.s.host.change(() => {
       const root = this.s.host.doc!.sheets[0].rootTopic;
       const changed = level === null ? unfoldAll(root, id, skip) : foldToLevel(root, id, level, skip);
       return changed ? id : null;
     }, false, true);
+    if (!wrote) this.s.render(); // (asking for the panels began a layout: the boards and Gantts wait for the rest of it)
   }
 
   /** Balance both sides of floating Node [id], or stop (one undo step; the selection stays). */

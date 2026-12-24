@@ -74,9 +74,9 @@ const rules: Rule[] = [
   { dir: 'core', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'note', 'board', 'sprint', 'planner', 'attach', 'obsidian'] },
   // The shared space: no Obsidian package at run time, nor the src/obsidian glue; not the view shell, the boards or Sprint views
   // or the map modules. It talks to the view through surfaces (type imports of the glue are fine).
-  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'cards', 'board/view.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
+  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'cards', 'board/branchview.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
   // Cards: drawing only; they never reach into the space, the view, the map modules or the Obsidian glue, nor the Board and Sprint tabs.
-  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
+  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/branchview.ts', 'sprint/view.ts'] },
   // Shared UI helpers: no space, no cards, no view.
   { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
   // The vault side of links, pictures and attachments (S4): talks to the app only through the platform (core/platform.ts).
@@ -143,6 +143,21 @@ for (const f of all) {
   assert.ok(!text.includes('formaDocOpen') || f === 'src/dockey.ts', `${f} names formaDocOpen: use dockey.ts openOf`);
 }
 
+// ---------------------------------------------------------------- the parts of saving a map file (store/filesaver.ts)
+
+// FileSaver has the queue and makes its parts; each part has one subject and sees the rest only through SaverParts
+// (store/saverparts.ts). Only SavedFile writes the bytes of an open map (and the conflict copies beside it).
+const SAVER_PARTS = ['src/store/savedfile.ts', 'src/store/docsaver.ts', 'src/store/filetitle.ts', 'src/store/incoming.ts'];
+for (const f of [...SAVER_PARTS, 'src/store/filesaver.ts']) assert.ok(all.includes(f), `${f} exists (the rule would check nothing)`);
+for (const f of SAVER_PARTS) for (const d of deps(f)) {
+  const to = `${target(f, d.spec)}.ts`;
+  assert.ok(to !== 'src/store/filesaver.ts', `${f} imports ${d.spec}: a part of FileSaver sees it through SaverParts (src/store/saverparts.ts)`);
+  if (SAVER_PARTS.includes(to)) assert.ok(d.typeOnly && to === 'src/store/savedfile.ts', `${f} imports ${d.spec}: a part of FileSaver reaches another through SaverParts (src/store/saverparts.ts)`);
+}
+for (const f of ['src/store/mapstore.ts', 'src/store/registry.ts', 'src/store/filesaver.ts', ...SAVER_PARTS.slice(1)]) {
+  assert.ok(!/\.writeBytes\??\.?\(/.test(comments(readFileSync(f, 'utf8'))), `${f} writes a file itself: an open map is written by store/savedfile.ts`);
+}
+
 // ---------------------------------------------------------------- one place that counts days (planner A1)
 
 // Days are counted in src/core/days.ts only: four copies once did, some in UTC and some in local time.
@@ -202,7 +217,7 @@ const CALC = computeCalc();
   for (const f of CALC.filter((x) => x.startsWith('src/board/'))) for (const to of runtimeDeps(f)) assert.ok(!inDir(to, 'src/sprint'), `${f} imports ${to}: board calculations do not know Sprint`);
   // The anchor: files that must stay calculation files. Regenerating the list cannot drop them (a page use in one of
   // them is a real violation, not a list change): move that part to a screen file instead.
-  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts', 'src/store/mapstore.ts', 'src/store/registry.ts', 'src/store/merge.ts', 'src/store/saves.ts', 'src/store/fold.ts', 'src/store/mdfile.ts', 'src/store/mapdocs.ts', 'src/joined.ts', 'src/doorkey.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
+  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts', 'src/store/mapstore.ts', 'src/store/filesaver.ts', 'src/store/registry.ts', 'src/store/merge.ts', 'src/store/saves.ts', 'src/store/fold.ts', 'src/store/mdfile.ts', 'src/store/mapdocs.ts', 'src/joined.ts', 'src/doorkey.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
   // A board file that is not a calculation file may use Sprint only if it is a screen: a new one that imports Sprint
   // is a calculation file (and so under its rules) or is named here.
   for (const f of under('board')) {

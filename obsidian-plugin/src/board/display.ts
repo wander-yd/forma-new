@@ -4,7 +4,9 @@
 // Forma that does not know the field keeps it when it saves (xmind.ts keeps unknown fields). Not formaBoard:
 // that name is the whole-file Board's sheet settings.
 
+import { canBeBoard } from './model';
 import type { RawTopic } from '../xmind';
+import { ganttOf, setGantt } from '../ganttkey';
 
 export const KANBAN_KEY = 'formaKanban';
 
@@ -45,6 +47,8 @@ export interface Display {
 }
 
 /** The narrowest a board is drawn (its lane column and three card columns), and the largest size either way. */
+/** How wide a board is on a desktop until it is resized. */
+export const BOARD_WIDTH = 774;
 export const BOARD_MIN_WIDTH = 420, BOARD_MAX_WIDTH = 3000, BOARD_MIN_HEIGHT = 120, BOARD_MAX_HEIGHT = 4000;
 export const clampBoardWidth = (n: number): number => Math.min(BOARD_MAX_WIDTH, Math.max(BOARD_MIN_WIDTH, Math.round(n)));
 export const clampBoardHeight = (n: number): number => Math.min(BOARD_MAX_HEIGHT, Math.max(BOARD_MIN_HEIGHT, Math.round(n)));
@@ -65,7 +69,11 @@ const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is 
 
 /** The display choices on [t]; the defaults for none, and for damaged data. */
 export function displayOf(t: RawTopic): Display {
-  const v = t[KANBAN_KEY];
+  return readDisplay(t[KANBAN_KEY]);
+}
+
+/** The display choices that field [v] says (a board's own field, or a view box's, branchview.ts). */
+export function readDisplay(v: unknown): Display {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return { ...DEFAULT_DISPLAY, folded: [] };
   const r = v as Record<string, unknown>;
   return {
@@ -87,9 +95,17 @@ export function displayOf(t: RawTopic): Display {
 
 /** Writes [change] over the display choices of [t]. Returns whether the file's data changed. */
 export function setDisplay(t: RawTopic, change: Partial<Display>): boolean {
-  const next = { ...displayOf(t), ...change };
   const old = t[KANBAN_KEY];
   const known = old !== null && typeof old === 'object' && !Array.isArray(old) ? (old as Record<string, unknown>) : {};
+  const out = writeDisplay(known, { ...displayOf(t), ...change });
+  const before = JSON.stringify(old ?? null);
+  if (Object.keys(out).length === 0) delete t[KANBAN_KEY];
+  else t[KANBAN_KEY] = out;
+  return JSON.stringify(t[KANBAN_KEY] ?? null) !== before;
+}
+
+/** Field [known] with the choices [next] in it: only what differs from the default is written. */
+export function writeDisplay(known: Record<string, unknown>, next: Display): Record<string, unknown> {
   // Keep fields a newer Forma wrote; replace only the ones this build owns.
   const out: Record<string, unknown> = { ...known };
   for (const k of ['open', 'grouping', 'style', 'hideReference', 'folded', 'hidden', 'compact', 'showDone', 'doneOpen', 'width', 'height', 'subtasks', 'split']) delete out[k];
@@ -106,10 +122,7 @@ export function setDisplay(t: RawTopic, change: Partial<Display>): boolean {
   if (next.height !== null) out.height = clampBoardHeight(next.height);
   if (next.subtasks === 'cards') out.subtasks = 'cards';
   if (next.split) out.split = true;
-  const before = JSON.stringify(old ?? null);
-  if (Object.keys(out).length === 0) delete t[KANBAN_KEY];
-  else t[KANBAN_KEY] = out;
-  return JSON.stringify(t[KANBAN_KEY] ?? null) !== before;
+  return out;
 }
 
 /** Does the card show [field]? Compact cards never show the subtask list or the note preview. */
@@ -142,21 +155,31 @@ export function splitDone<T>(d: Display, parentId: string, children: T[], isDone
 }
 
 /**
- * Opens [t] as a board. A Node that has no board settings yet is a new board: its Lanes start as All and its lane
- * style as Top bar. A saved board keeps its style (no style field reads as Left column, as before).
+ * Opens [t] as a board; a Gantt there closes (gantt/open.ts). A Node that has no board settings yet is a new board: its
+ * Lanes start as All and its lane style as Top bar. A saved board keeps its style (no style field reads as Left column, as
+ * before).
  */
 export function openBoard(t: RawTopic): boolean {
-  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' });
+  const closed = setGantt(t, { open: false });
+  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' }) || closed;
 }
 
 /**
  * Closes the board on [t]. Auto is the unwritten default, so the choice is kept as an explicit `grouping: 'auto'`:
- * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All.
+ * without it a closed Auto board would have no settings left and open again as a new board, with Lanes All. A Gantt that
+ * two devices left open under it closes too: the Node is branches again.
  */
 export function closeBoard(t: RawTopic): boolean {
-  const changed = setDisplay(t, { open: false });
+  const gantt = setGantt(t, { open: false });
+  const changed = setDisplay(t, { open: false }) || gantt;
   if (displayOf(t).grouping !== 'auto') return changed;
   const field = t[KANBAN_KEY];
   t[KANBAN_KEY] = { ...(field !== null && typeof field === 'object' && !Array.isArray(field) ? field : {}), grouping: 'auto' };
   return true;
 }
+
+/**
+ * Is Node [t] of the map [root] shown in place as something that holds its whole branch (a board or a Gantt)? As the file
+ * says; while it is Reference material it is drawn as branches, whatever the file keeps.
+ */
+export const isInPlaceView = (root: RawTopic, t: RawTopic): boolean => (displayOf(t).open || ganttOf(t).open) && canBeBoard(root, t);

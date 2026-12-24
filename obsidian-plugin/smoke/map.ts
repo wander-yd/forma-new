@@ -775,6 +775,11 @@ const map = {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
   },
+  /** The edge of Node [title]'s box: 'full' selected, 'pale' selected as a card in a box beside its branch, 'none' neither. */
+  edge(title: string): string {
+    const r = document.querySelector(`g[data-id="${idOf(title)}"] rect`)!;
+    return r.getAttribute('stroke') !== '#2f80ed' ? 'none' : r.hasAttribute('stroke-opacity') ? 'pale' : 'full';
+  },
   /**
    * Where Node [title] is on screen by the layout and the view (as [rect] reads it from its element), whether or not it is
    * drawn: only what is near the screen has an element (docs/design/draw-visible.md).
@@ -1518,13 +1523,6 @@ const map = {
   /** Shows only the branch of Node [id] (null: all), as the branch tabs do. */
   showBranch(id: string | null): void { (sc.setFocus as (id: string | null) => void).call(sc, id); },
   /** Does a Sprint box say it draws Node [id] as a card (what the keys, menus and editing go by)? */
-  /** Node [frame] draws the branch of Node [source] as a board beside it, as a view box will (docs/design/add-view.md; V2 has no menu for it). */
-  viewBoard(frame: string, source: string): void {
-    const boards = kinds.localBoards as { viewOf: (t: { id: string }) => string | null };
-    const was = boards.viewOf;
-    boards.viewOf = (t) => (t.id === frame ? source : was(t));
-    (sc.render as () => void)();
-  },
   sprintShows: (id: string): boolean => (kinds.sprintBoxes as { shows(id: string): boolean }).shows(id),
   /** The Nodes of the Sprint boxes drawn, in the order of their Sprints. */
   sprintBoxIds: (): string[] => (kinds.sprintBoxes as { ids: string[] }).ids,

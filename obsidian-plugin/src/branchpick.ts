@@ -9,6 +9,7 @@ import { moveTopics, parentOf } from './edit';
 import { topLevel } from './selection';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
+import { isViewFrame } from './viewkey';
 
 export interface BranchItem {
   id: string;
@@ -26,7 +27,7 @@ export const RECENT_MAX = 8;
 const firstLine = (t: RawTopic): string => plainTitle(t.title ?? '').split('\n')[0].trim() || '(untitled)';
 
 /**
- * Every topic of the map and of the floating maps, in map order, with its path. Floating notes are not branches.
+ * Every topic of the map and of the floating maps, in map order, with its path. Floating notes and view boxes are not branches.
  * [exclude]: topics being moved; they and everything under them are left out (nothing goes inside itself).
  */
 export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
@@ -41,7 +42,7 @@ export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
   };
   // A page's title is the file's name, not a branch: what stands on the page is listed, with no title in front of its path.
   if (isPage(root)) { for (const c of attached(root)) walk(c, ''); } else walk(root, '');
-  for (const f of detachedOf(root)) if (!isNoteBox(f, true)) walk(f, '');
+  for (const f of detachedOf(root)) if (!isNoteBox(f, true) && !isViewFrame(f)) walk(f, '');
   return out;
 }
 

@@ -21,8 +21,8 @@ export interface DragMarks {
   add: string;
   /** Cards keep the order they are dropped in; false: the board sorts them itself, so a drop marks no slot. */
   ordered?: boolean;
-  /** Scroll the pane while the pointer is near its edge. */
-  edgeScroll: boolean;
+  /** What scrolls while the pointer, now at client point ([x], [y]), is near its left or right edge; left out: nothing does. */
+  scroller?(x: number, y: number): HTMLElement | null;
   /**
    * The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. [at] is
    * the element right under the pointer, inside [hit].
@@ -117,6 +117,9 @@ export class BoardDrag {
   /** True while a card is being carried, not for a press that has not moved yet. */
   get dragging(): boolean { return !!this.ghost; }
 
+  /** True from the press that may carry a card (after the hold, for a finger) until it lets go. */
+  get holding(): boolean { return !!this.press; }
+
   cancel(): void {
     const p = this.press;
     this.press = undefined;
@@ -150,7 +153,7 @@ export class BoardDrag {
       ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? p.card.querySelector('img')?.alt ?? p.card.querySelector<HTMLElement>('[title]')?.title ?? '';
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
-      if (this.marks.edgeScroll) this.frame = window.requestAnimationFrame(() => this.scroll());
+      if (this.marks.scroller) this.frame = window.requestAnimationFrame(() => this.scroll());
       this.marks.started?.();
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
@@ -235,14 +238,15 @@ export class BoardDrag {
 
   private scroll(): void {
     if (!this.ghost) return;
-    const r = this.pane.getBoundingClientRect();
-    const step = (x: number, a: number, b: number) => x < a + 35 ? -10 : x > b - 35 ? 10 : 0;
-    const dx = step(this.x, r.left, r.right), dy = step(this.y, r.top, r.bottom);
-    if (dx || dy) {
-      this.pane.scrollBy(dx, dy);
+    const pane = this.marks.scroller?.(this.x, this.y);
+    const r = pane?.getBoundingClientRect();
+    const dx = !r ? 0 : this.x < r.left + 35 ? -10 : this.x > r.right - 35 ? 10 : 0;
+    const was = pane?.scrollLeft;
+    if (pane && dx) pane.scrollBy(dx, 0);
+    if (pane && pane.scrollLeft !== was) {
       // The cards slide under a still pointer: what it rests on is asked again.
       this.rest(this.under(this.x, this.y));
-      if (!this.armed) this.target(this.x, this.y);
+      if (!this.armed) this.taken(this.x, this.y, !this.target(this.x, this.y));
     }
     this.frame = window.requestAnimationFrame(() => this.scroll());
   }

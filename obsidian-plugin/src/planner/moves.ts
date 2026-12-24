@@ -1,0 +1,50 @@
+// What a task's time becomes when its card is let go on a column of the time levels (docs/design/planner-levels.md §3,
+// rule 6, step B3), and when one whose time is over is brought to the page of now (rule 5). Only calculates: the caller
+// writes the times.
+
+import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
+import { type When, levelOf, oneDay, periodAt, sameWhen, spanOf, whenOf } from '../when';
+import { addDays, daysBetween } from '../core/days';
+import { takesWhen } from '../whenmarks';
+
+/** Exact days from a start to a later end: they keep how long they are, whatever moves them. */
+const lasts = (when: When | null): when is { start: string; end: string } => when !== null && !('in' in when) && when.start !== when.end;
+
+/**
+ * The time [when] in column [column] (a period; [any]: it is the page's "Any time in …"). No time, some time in a period or
+ * one day becomes the time of the column. Days with an end move as a whole and stay as long: to the same place in the
+ * column's week, month or quarter, so a Tuesday stays a Tuesday. "Any time in …" would lose their deadline: null, not taken.
+ */
+export function movedTo(when: When | null, column: string, any: boolean): When | null {
+  const level = levelOf(column)!;
+  if (!lasts(when)) return level === 'day' ? oneDay(column) : { in: column };
+  if (any) return null;
+  const { start, end } = spanOf(column);
+  let first = addDays(start, daysBetween(spanOf(periodAt(level, when.start)).start, when.start));
+  while (first > end) first = addDays(first, -7); // (the fifth week of a month, in one of four)
+  return { start: first, end: addDays(first, daysBetween(when.start, when.end)) };
+}
+
+/** The time of something not done in time, brought to the page [page], which holds [today]: any time in it; days with an end start today. */
+export function broughtTo(when: When, page: string, today: string): When {
+  return movedTo(when, page, true) ?? movedTo(when, today, false)!;
+}
+
+/**
+ * The times of the Nodes [ids] of the tree under [root] once they are let go on [column]; [standsIn] says the column a
+ * Node stands in now, and one that is there already stays as it is. Null when nothing would change, or when one of them
+ * cannot go there (it takes no time; see movedTo): then none goes, as on a board.
+ */
+export function movesTo(root: RawTopic, ids: readonly string[], column: string, any: boolean, standsIn: (id: string) => string | undefined): Map<string, When> | null {
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  const out = new Map<string, When>();
+  for (const id of ids) {
+    const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
+    if (!takesWhen(root, t, index)) return null;
+    if (standsIn(id) === column) continue;
+    const was = whenOf(t), now = movedTo(was, column, any);
+    if (!now) return null;
+    if (!sameWhen(was, now)) out.set(id, now);
+  }
+  return out.size > 0 ? out : null;
+}

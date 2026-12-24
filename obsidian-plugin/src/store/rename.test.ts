@@ -8,7 +8,8 @@ import { newForma, readMap, writeMap } from '../forma';
 import { namesOf } from './filename';
 import { oldRootTitle, rootTitle } from './rootname';
 import { MapStores } from './registry';
-import type { FileSaver, MapStore } from './mapstore';
+import type { FileSaver } from './filesaver';
+import type { MapStore } from './mapstore';
 import { followCapture } from '../prefs';
 
 class MemFiles implements Files {

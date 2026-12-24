@@ -10,6 +10,7 @@ import type { Box, BranchPanels } from '../../layout';
 import type { RawTopic, XmindDoc } from '../../xmind';
 import { NOTE } from '../../layout';
 import { KANBAN_KEY } from '../../board/display';
+import { GANTT_KEY } from '../../ganttkey';
 import { SPRINT_BOX_KEY } from '../../sprintboxkey';
 import { DAYWHEEL_BOX_KEY } from '../../daywheelboxkey';
 import { NOTE_FLAG } from '../../note/model';
@@ -348,6 +349,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   // K1: the kinds are the classes that implement SpaceObject, each registered by the real field that makes a Node that kind.
   const fields: Record<string, { file: string; constant: string; value: string }> = {
     LocalBoards: { file: 'src/mapview/localboards.ts', constant: 'KANBAN_KEY', value: KANBAN_KEY },
+    Gantts: { file: 'src/mapview/gantts.ts', constant: 'GANTT_KEY', value: GANTT_KEY },
     SprintBoxes: { file: 'src/mapview/sprintboxes.ts', constant: 'SPRINT_BOX_KEY', value: SPRINT_BOX_KEY },
     DaywheelBoxes: { file: 'src/mapview/daywheelbox.ts', constant: 'DAYWHEEL_BOX_KEY', value: DAYWHEEL_BOX_KEY },
     NoteBoxes: { file: 'src/space/objects/notes.ts', constant: 'NOTE_FLAG', value: NOTE_FLAG },
@@ -361,7 +363,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     assert.match(code(k.file), new RegExp(`readonly field = ${f.constant};`), `${k.name} is registered by ${f.constant}`);
     assert.match(code(k.file), /readonly placement = '(?:in-place|floating)';/, `${k.name} says where it sits (K2)`);
   }
-  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 5, 'one field per kind');
+  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 6, 'one field per kind');
 
   // The map screen (src/mapscreen.ts; src/view.ts is only Obsidian's shell around it, S5) registers every kind once, in
   // one registry (src/screen/objects.ts), and asks the registry, not a kind, what every kind is asked.
@@ -376,14 +378,14 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     const field = maker.match(new RegExp(`readonly (\\w+) = new ${k.name}\\(`))?.[1];
     assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the screen's SpaceObjects`);
   }
-  assert.ok(!/\b(?:localBoards|sprintBoxes|daywheelBoxes|freeFiles)\.(?:panels|placed|hasKeys|typedAt|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view + parts),
+  assert.ok(!/\b(?:localBoards|gantts|sprintBoxes|daywheelBoxes|freeFiles)\.(?:panels|placed|hasKeys|typedAt|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view + parts),
     'src/mapscreen.ts or src/screen/ asks a kind what the registry answers for all of them');
-  assert.ok(!/\b(?:localBoards|sprintBoxes|daywheelBoxes|freeFiles)\.(?:panels|placed|hasKeys|typedAt|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
+  assert.ok(!/\b(?:localBoards|gantts|sprintBoxes|daywheelBoxes|freeFiles)\.(?:panels|placed|hasKeys|typedAt|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|Gantts|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
   // N7: the right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
   const menus = code('src/screen/menus.ts');
   const menuStart = menus.indexOf('  onMap(e: MouseEvent)'), menuEnd = menus.indexOf('\n  }\n', menuStart);
   assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/screen/menus.ts');
-  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(menus.slice(menuStart, menuEnd)),
+  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|ganttRowMenu|pictureMenu)\(/.test(menus.slice(menuStart, menuEnd)),
     'src/screen/menus.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
   // S5: a kind's own commands are the kind's (objects.run): the screen's command switch names none of them, and the
   // phone's ⋮ menu builds no kind's list (objects.moreMenu).
@@ -392,14 +394,14 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.ok(runStart >= 0 && runEnd > runStart, 'the command switch is found in src/screen/commands.ts');
   const run = commands.slice(runStart, runEnd);
   assert.ok(run.includes('this.s.objects.run(c)'), 'the screen offers every command to the space objects first');
-  for (const own of ['toggle-kanban', 'split-lines', 'sprint-show', 'sprint-end', 'daywheel-new', 'file']) {
+  for (const own of ['toggle-kanban', 'toggle-gantt', 'split-lines', 'sprint-show', 'sprint-end', 'daywheel-new', 'file']) {
     assert.ok(!run.includes(`case '${own}'`), `src/screen/commands.ts runs the space object command '${own}' itself: the kind runs it (SpaceObject.run)`);
   }
   assert.ok(!/\b(?:pictureMoreMenu|pictureMenu)\(/.test(view + parts), 'src/mapscreen.ts or src/screen/ builds a free picture\'s menu: FreeFiles builds it (moreMenu, menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).
-  const KIND = /\b(?:isSprintBox|isDaywheelBox|daywheelBoxes|DaywheelBoxes|DAYWHEEL_BOX_KEY|formaDaywheel|inBoard|inSprintBox|drawPanel|localBoards|sprintBoxes|LocalBoards|SprintBoxes|KANBAN_KEY|SPRINT_BOX_KEY|formaKanban|formaSprintBox)\b|data-local-board|data-sprint-box|data-daywheel-box|\.dropCell\(/;
+  const KIND = /\b(?:isSprintBox|isDaywheelBox|daywheelBoxes|DaywheelBoxes|DAYWHEEL_BOX_KEY|formaDaywheel|inBoard|inSprintBox|drawPanel|localBoards|sprintBoxes|LocalBoards|SprintBoxes|gantts|Gantts|GANTT_KEY|formaGantt|KANBAN_KEY|SPRINT_BOX_KEY|formaKanban|formaSprintBox)\b|data-local-board|data-local-gantt|data-sprint-box|data-daywheel-box|\.dropCell\(/;
   for (const p of ['src/space/render.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
     assert.ok(!KIND.test(code(p)), `${p} names a kind of space object (${code(p).match(KIND)?.[0]}): ask src/space/objects/registry.ts`);
   }

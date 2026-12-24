@@ -32,7 +32,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -121,7 +121,7 @@ export class ScreenBars {
         changed: () => this.update(),
         context: () => {
           const doc = this.s.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id)) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id), (id) => this.s.gantts.readsOnly(id)) : [];
         },
         newNote: () => {
           const size = this.s.viewSize();

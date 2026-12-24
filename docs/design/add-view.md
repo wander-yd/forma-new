@@ -1,6 +1,6 @@
 # Add view：同一份任务，旁边多一个样子
 
-**状态：2026-12-23 设计已定；V1、V2 已做好（看不到变化），V3 – V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
+**状态：2026-12-23 设计已定；V1、V2 已合并（看不到变化），V3（Add view → Kanban）已做好，等合并卡；V4、V5 还没做。** 第 7 节的问题 Andrew 已经选了，第 9 节的五步他也说了 go（2026-12-23）：在重构第 9 步合并以后开始，不用每步再问。
 图是示意图，不是最后的样子。图的源文件在 [add-view/source](add-view/source/gen.cjs)。
 
 ## 1. 一句话
@@ -67,7 +67,7 @@
 | 分支被剪切再贴上 | 剪切保留 Node 的 id，框继续有效；**复制**得到新的 id，框仍然看原来那个 | 不用另外做，加测试 |
 | 分支搬去自己的文件（变成门） | 任务到了另一个文件 | 框继续看这个门，读得到门后面的任务，和看板现在一样 |
 | 分支变成一个笔记 | 没有 Node 了，只有文字 | 框写 “No tasks here”；变回分支就回来 |
-| 复制、贴上这个框 | 多一份任务，还是多一个样子？ | 多一个样子，看同一个分支。贴到**另一个文件**时没有那个分支：第一版只贴出一条到原来分支的链接 |
+| 复制、贴上这个框 | 多一份任务，还是多一个样子？ | V3：框不复制也不剪切（和 Sprint 框一样），要多一个就再 Add view 一次。分支被复制，框不跟着多一份 |
 | 框很多，每次改动都重画 | 慢 | 和 Sprint 框一样，读到的没变就不重画（`keyOf`）；远看时画灰色的外形。测 2,000 个 Node、5 个框 |
 | 两台设备同时改 | 合并文件时冲突 | 框只存“看哪个 Node”和 Display，任务只有一份，所以合并规则不变 |
 | 还没更新的设备 | 不认识这个框 | 旧版本保留不认识的字段，框显示成一个空的浮动 Node。发版说明里提醒两边都更新 |
@@ -84,14 +84,15 @@
 
 - 一个浮动 topic，挂在主图的根上：`formaView: { of: "<Node id>", as: "kanban" | "gantt" | "daywheel", width?, height?, display?: {…} }`。`display` 用 `formaKanban` 现有的那几个名字，只写和默认不同的。
 - 以后跨文件：多一个可选的 `file`。现在读到有 `file` 的就写 “This view is in another Forma space”，不猜。
-- 框的 `title` 写成 “Thesis · Kanban view”，只为了旧版本看得懂；新版本不读它。
+- 框的 `title` 就是分支的名字，分支改名时跟着改（`settleViews`，在同一步 undo 里）：旧版本看得懂，分支被删掉以后框也说得出是谁。框头的 “· Kanban view” 是画的，不存。
 - 一个共用的判断 `isViewBox(t)`（Sprint 框、Daywheel 框、view 框都算），放在只计算的模块里。**V1 已做好**：`obsidian-plugin/src/viewbox.ts`，新的一种框在它的 `KINDS` 里加一项，任务计算就会跳过它；还要在 `floatKind`（`floating.ts`）里给它名字。屏幕上“这个 id 现在画成框了吗”问画出来的对象（`SpaceObjects.staysOut`），新的框要实现 `staysOut`。
-- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
-- V3 从这里接着做：
-  - `LocalBoards.viewOf` 现在对每个 Node 都答“不是 view 框”；V3 让它读 `formaView`。分支不见了、或变成 Reference，`openFrames` 就不画这个框，V3 在这里写那句话。
-  - Display 现在从 frame 的 `formaKanban` 读（`LocalBoards.board`、`show`、`keysOf`、`build`）；改放 `formaView.display` 只动这几处。
-  - 一张卡片画在几个地方时，按最后点的那一份（`pressedIn`）：打字、快捷键、拖动都在那里。点导图上的 Node，就是导图的。从 view 框里拖出来已经不做任何事。
-  - 还没做，V3 才看得到：另一份只画浅色的边（现在几份都画成选中）；右键的 Make lane / Show as card 还是看原地看板的 Display（`viewmenu.ts` `canSetLane`）；把分支里已有的 Node 从导图拖进框里（现在不接）；框变高时左上角不动（照 Sprint 框）。
+- 看板拆成两样：**source**（看哪个 Node）和 **frame**（框的 id、Display、大小）。原地的看板两样是同一个 Node，view 框是两个。Gantt 从第一天就这样写（G1 已做好：`obsidian-plugin/src/gantt/open.ts` 的 `openGantts`，V4 在那里多给一对）。**V2 已做好**：`obsidian-plugin/src/board/frame.ts`（哪些看板开着、每个的 source 和 frame、一张卡片现在画在哪几个看板里），`mapview/localboards.ts` 里 `frame` 是框的 id，`source` 是任务的 id。
+- **V3 已做好**：
+  - 字段、放在哪里、看不到时写哪句话、改名：`src/board/branchview.ts`（只计算）；字段名和“是不是 view 框”：`src/viewkey.ts`。
+  - 画框头：`src/board/boardname.ts`；没有东西看的框（“Thesis was deleted”、No tasks here、别的文件、不认识的样子）和菜单里的 Add view：`src/board/viewboxes.ts`。
+  - 选中一个 Node，点的那一份是选中，别处画浅色的边（`pressedIn`；导图问画出来的对象 `pickedInside`）。
+- V4、V5 从这里接着做：新的样子加进 `branchview.ts` 的 `ViewLook` 和 `LOOK_WORDS`（Gantt 还要在 `openGantts` 里多给一对 source 和 frame），`menuitems.ts` 的 `addViewItem` 就多一行；不认识的 `as` 现在写 “Update Forma to see this view”，框和字段都留着。
+- 和原来写的不一样的地方，都选了保守的做法，在 [decisions.md](../decisions.md)（2026-12-24，V3）。
 - Add view、改 Display、删框，都是一步 undo。
 
 ## 9. 分步计划（已同意，五步都做）

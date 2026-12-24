@@ -9,6 +9,7 @@ import { fk, fkButton } from '../cards/dom';
 import { drawPhoneRow } from '../cards/phonecard';
 import type { TimeMark } from '../whenmarks';
 import { type Display } from './display';
+import { drawBoardName } from './boardname';
 import { isLeafTask, rolledStatus } from './model';
 import { objectBoard } from './projection';
 import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
@@ -29,6 +30,8 @@ export interface PhoneBoardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Something the person opened or folded changed: draw the board again. */
   redraw(): void;
+  /** A board beside its branch: goes to the branch on the map (its name pressed). */
+  home(): void;
   /** Where a picture card's file is loaded from (F3b). */
   pictures?(t: RawTopic): Pictures;
   /** The time label of the Node [id], when it has a time (planner A2). */
@@ -47,7 +50,7 @@ export function buildPhoneBoard(doc: Document, frame: string, scope: RawTopic, s
   root.style.width = PHONE_BOARD_WIDTH + 'px';
   const sections = phoneSections(data, state);
   const head = fk(root, 'phead');
-  fk(head, 'name', plainTitle(scope.title ?? '') || 'Untitled');
+  drawBoardName(head, scope, frame, () => hooks.home());
   const total = sections.reduce((n, s) => n + s.total, 0), done = sections.reduce((n, s) => n + s.done, 0);
   const tally = fk(head, 'ptally', `${done} of ${total} done`);
   tally.dataset.tally = `${done}/${total}`;
