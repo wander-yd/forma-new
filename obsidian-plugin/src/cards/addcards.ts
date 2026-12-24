@@ -1,9 +1,11 @@
 // The "Add cards" column of a Sprint box (docs/design/sprint-module.md, M2) and of the time levels (planner/levelscreen.ts):
 // the cards that can be added, found with a filter bar (P1 / P2 / P3, area, not done) and, in a Sprint box, a find line, each
-// with a +. Plain DOM: it reads the sheet and reports what the person picked; the box owns the filter and what adding does.
+// with a +. A Sprint box lists them in groups by priority, each with its own Add. Plain DOM: it reads the sheet and reports
+// what the person picked; the box owns the filter, the groups and what adding does.
 import type { RawSheet } from '../xmind';
 import { type Priority, PRIORITIES } from '../board/priority';
 import { type CandidateFilter, type SprintCard, areaChoices, toggledPriority, usableFilter } from '../sprint/cards';
+import { priorityBadge } from './badges';
 import { button, part } from './dom';
 
 /** The column's width and the gap between it and the columns of the box: what Add cards adds to the box's width. */
@@ -12,13 +14,25 @@ export const ADD_EXTRA = ADD_COLUMN.width + ADD_COLUMN.gap;
 /** The most the list is as tall as before it scrolls. */
 const LIST_HEIGHT = 480;
 
+/** A group of the list as drawn: its name, how many cards it holds, and what its Add takes. */
+export interface AddGroup {
+  priority: Priority;
+  name: string;
+  cards: SprintCard[];
+  add: string[];
+  /** Its cards show; a folded group is one line and offers no Add (nothing is added unseen). */
+  open: boolean;
+  /** A click on its name folds or opens it; left out: it cannot be folded. */
+  toggle?(): void;
+}
+
 export interface AddCardsEffects {
   /** The cards to list with [filter]. */
   cards(filter: CandidateFilter): SprintCard[];
   /** Draws [cards] in [list], each with a + that gives its id to [add]. */
   list(list: HTMLElement, cards: SprintCard[], add: (ids: string[]) => void): void;
-  /** Offer Add all, for every card listed. */
-  all: boolean;
+  /** The cards in groups, each under its name with its own Add; left out: one plain list. */
+  groups?(cards: SprintCard[]): AddGroup[];
   /** Draws the find line in [parent]; left out: there is none. */
   find?(parent: HTMLElement): void;
   /** The filter changed (the box keeps it for this session and draws again). */
@@ -60,9 +74,28 @@ export function drawAddCards(parent: HTMLElement, sheet: RawSheet, filter: Candi
   const found = fx.cards(f);
   const line = part(side, 'fs-found');
   part(line, 'fs-count', found.length === 1 ? '1 card' : `${found.length} cards`).dataset.count = String(found.length);
-  if (fx.all && found.length > 0) button(line, `Add all ${found.length}`, () => fx.add(found.map((c) => c.topic.id))).className = 'fs-all';
   const list = part(side, 'fs-list fsb-list');
   list.style.maxHeight = LIST_HEIGHT + 'px';
-  fx.list(list, found, fx.add);
+  if (!fx.groups) fx.list(list, found, fx.add);
+  else for (const g of fx.groups(found)) drawGroup(list, g, fx);
   return { side, list };
+}
+
+function drawGroup(list: HTMLElement, g: AddGroup, fx: AddCardsEffects): void {
+  const head = part(list, 'fsb-group');
+  head.dataset.group = String(g.priority);
+  const title = g.toggle ? button(head, '', g.toggle) : part(head, '');
+  title.className = 'fsb-grouptitle';
+  if (g.toggle) title.setAttribute('aria-expanded', String(g.open));
+  if (g.priority) priorityBadge(title, g.priority);
+  part(title, 'fsb-groupname', g.name);
+  part(title, 'fsb-groupcount', String(g.cards.length));
+  if (g.toggle) part(title, 'fsb-grouparrow', g.open ? '▾' : '▸');
+  if (!g.open) return;
+  if (g.add.length > 0) {
+    const all = button(head, `Add ${g.add.length}`, () => fx.add(g.add));
+    all.className = 'fsb-groupadd';
+    all.setAttribute('aria-label', `Add ${g.add.length} from ${g.name}`);
+  }
+  fx.list(list, g.cards, fx.add);
 }

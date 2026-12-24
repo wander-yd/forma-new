@@ -1,6 +1,6 @@
 # P1、P2、P3 当作时间：这个 Sprint、下一个、以后再说
 
-**状态（2026-12-24）：用法都已决定（第 7 节），只有文档，没有写代码。** Andrew 2026-12-24 已同意第 8 节四步按顺序全部做，不用每步再等 go；PP3 合并前仍然给合并卡。
+**状态（2026-12-24）：用法都已决定（第 7 节）。PP1（Add cards 分组）已做好，PP2 到 PP4 还没写。** Andrew 2026-12-24 已同意第 8 节四步按顺序全部做，不用每步再等 go；PP3 合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[sprint-view.md](sprint-view.md)（图钉的 10 个决定）、[sprint-module.md](sprint-module.md)（Sprint 框）、[planner-levels.md](planner-levels.md)（When）、[typing-tags-priority.md](typing-tags-priority.md)（按 1 2 3、打 `!1`）。读的代码：`main` 2be16de。图在 [priority-as-time/](priority-as-time/)，是真的 Sprint 框，再把这份设计要加的画上去（`source/gen.mjs`）。
 
