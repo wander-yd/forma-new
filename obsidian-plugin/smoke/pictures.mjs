@@ -220,6 +220,13 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     same(await ctx.m(() => map.editing()), 'Trip\n![[pic.png|400x200]]<!--crop:0.25,0,0.25,0-->', 'the part drawn 100 wider: the whole size doubles, the crop stays');
     const after = await box();
     same([Math.round(after.w), Math.round(after.h)], [200, 200], '…and the part is drawn 200 x 200');
+    // The buttons over it go by the part, not by the whole picture, which is twice as wide.
+    const mid = await ctx.m(() => { const r = document.querySelector('.fn-pic-bar').getBoundingClientRect(); return r.left + r.width / 2; });
+    ok(Math.abs(mid - (after.l + 100)) < 2, `the row of buttons is centred on the part (${mid} on ${after.l + 100})`);
+    await ctx.page.click('.fn-pic-bar button[data-pic="full"]');
+    await ctx.page.waitForTimeout(300);
+    const full = await ctx.m(() => { const e = document.querySelector('[data-picture-view] .fn-pview-crop'); return e && [e.offsetWidth, e.offsetHeight]; });
+    ok(!!full && Math.abs(full[0] - full[1]) < 2, `Full screen shows the part only, a square (${full})`);
     await ctx.page.close();
   });
 
@@ -398,5 +405,124 @@ export async function pictureChecks({ part, open, ok, same, makePng }) {
     const wn = await nat.m(([i]) => map.note(i), [id3]);
     ok(wn.fits && wn.box.w >= 700, `…its box is at least as wide as the picture (${wn.box.w})`);
     await nat.page.close();
+  });
+
+  // The row of buttons on a selected picture (design picture-tools.md, P1).
+  const pick = async (ctx) => {
+    await edit(ctx);
+    const r = await rects(ctx.m);
+    await ctx.page.mouse.click((r.pics[0].l + r.pics[0].r) / 2, (r.pics[0].t + r.pics[0].b) / 2);
+    await ctx.page.waitForTimeout(300);
+  };
+  const bar = (m) => m(() => {
+    const b = document.querySelector('.fn-pic-bar');
+    if (!b || b.hidden) return null;
+    const r = b.getBoundingClientRect(), img = document.querySelector('.fn-editor img').getBoundingClientRect();
+    return { ids: [...b.querySelectorAll('.fn-pic-row button')].map((x) => x.dataset.pic), more: [...b.querySelectorAll('.fn-pic-more:not([hidden]) button')].map((x) => x.dataset.pic), h: Math.round(r.height), above: r.bottom <= img.top, below: r.top >= img.bottom, x: r.left + r.width / 2 };
+  });
+  const press = async (ctx, id) => { await ctx.page.click(`.fn-pic-bar button[data-pic="${id}"]`); await ctx.page.waitForTimeout(300); };
+
+  await part('pictures desktop buttons show', async () => {
+    const ctx = await begin(PIC);
+    const { page, m } = ctx;
+    same(await bar(m), null, 'no buttons before a picture is selected');
+    await pick(ctx);
+    const b = await bar(m);
+    same(b?.ids, ['full', 'copy', 'reset', 'out', 'more'], 'a selected picture has its row of buttons');
+    ok(b?.above, 'the row is above the picture');
+    await m(() => map.look(500, 270, 2));
+    await page.waitForTimeout(450);
+    same((await bar(m))?.h, b.h, 'the buttons keep their size when the space is zoomed');
+    // At the top of the space there is no room above: the row goes under the picture.
+    const top = await m(() => document.querySelector('.fn-editor img').getBoundingClientRect().top);
+    await m(([dy]) => { const v = map.viewport(); map.look(-v.tx / v.scale, (-v.ty + dy) / v.scale, v.scale); }, [top - 10]);
+    await page.waitForTimeout(450);
+    ok((await bar(m))?.below, 'with no room above, the row is under the picture');
+    // Out of the way while the picture is resized.
+    const h = await m(() => { const e = document.querySelector('.fn-editor .fn-resize-corner').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2 }; });
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 60, h.y, { steps: 4 });
+    same(await bar(m), null, 'hidden while the picture is resized');
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    ok(await bar(m) !== null, 'back after the resize');
+    await press(ctx, 'more');
+    same((await bar(m))?.more, ['link', 'open', 'delete'], 'more: Show link, Open in Obsidian, Delete');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    same([(await bar(m))?.more, await m(() => map.noteEditor() !== null)], [[], true], 'Escape closes the list first, the note stays open');
+    await press(ctx, 'more');
+    await press(ctx, 'link');
+    same([await bar(m), await m(() => document.querySelector('.fn-editor .fn-source') !== null)], [null, true], 'Show link opens the link line, and the row goes');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    await press(ctx, 'more');
+    await press(ctx, 'delete');
+    same([await m(() => map.editing()), await bar(m)], ['Trip', null], 'Delete takes the picture out of the note');
+    await page.close();
+  });
+
+  await part('pictures desktop buttons act', async () => {
+    const ctx = await begin('Trip\n![[pic.png|400x200]]');
+    const { page, m, id } = ctx;
+    await pick(ctx);
+    await press(ctx, 'reset');
+    same(await m(() => map.editing()), 'Trip\n![[pic.png|200x100]]', 'Reset size: the file’s own size');
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+    same(await m(() => map.editing()), 'Trip\n![[pic.png|400x200]]', 'one undo takes it back');
+    await press(ctx, 'copy');
+    same((await m(() => map.copiedImage()))?.type, 'image/png', 'Copy puts the picture on the clipboard');
+    await press(ctx, 'full');
+    same(await m(() => document.querySelector('[data-picture-view] img') !== null), true, 'Full screen shows the picture');
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(300);
+    same(await m(([i]) => map.noteIds().includes(i), [id]), true, 'Delete under the full-screen picture deletes nothing');
+    await m(([i]) => map.selectIds([i]), [id]);
+    await m(() => map.appKey('X'));
+    await page.waitForTimeout(300);
+    same(await m(([i]) => map.noteIds().includes(i), [id]), true, '…nor does Ctrl+X, which Obsidian’s keymap hands to the map');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    same(await m(() => document.querySelector('[data-picture-view]') === null), true, 'Escape closes it');
+    await page.close();
+  });
+
+  await part('pictures desktop take out', async () => {
+    const free = (m) => m(() => map.freePictures().map((p) => ({ id: p.id, title: p.title, x: p.position.x })));
+    const ctx = await begin('Trip\n![[pic.png|200x100]]');
+    const { page, m, id } = ctx;
+    const box = (await m(([i]) => map.note(i), [id])).box;
+    await pick(ctx);
+    await press(ctx, 'out');
+    let now = await free(m);
+    same([now.map((p) => p.title), await m(([i]) => map.noteTextOf(i), [id])], [['![[pic.png|200x100]]'], 'Trip'], 'Take out: the picture is free, the note keeps its words');
+    ok(now[0].x >= box.x + box.w, `the picture is to the right of the note box (${now[0].x} >= ${box.x + box.w})`);
+    same(await m(([i]) => map.note(i).box.x, [id]), box.x, 'the note box keeps its left edge');
+    await m(() => map.undo());
+    await page.waitForTimeout(450);
+    same([await free(m), await m(([i]) => map.noteTextOf(i), [id])], [[], 'Trip\n![[pic.png|200x100]]'], 'one undo puts it back');
+    await page.close();
+    // A box that is only the picture goes, and the picture stays where it is.
+    const only = await begin('![[pic.png|200x100]]');
+    const at = await only.m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-pic img`).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, [only.id]);
+    await only.page.mouse.click(at.x + at.w / 2, at.y + at.h / 2);
+    await only.page.waitForTimeout(450);
+    await press(only, 'out');
+    same([await only.m(([i]) => map.noteIds().includes(i), [only.id]), (await free(only.m)).map((p) => p.id)], [false, [only.id]], 'a note box that is only the picture becomes that picture');
+    const after = await only.m(() => { const r = document.querySelector('svg image').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top) }; });
+    same(after, { x: Math.round(at.x), y: Math.round(at.y) }, 'the picture does not move');
+    await only.page.close();
+    // A box that carries more than the picture (a tag) keeps it: the box stays, empty.
+    const tagged = await begin('![[pic.png|200x100]]');
+    await tagged.m(() => map.tagNodes(['![[pic.png|200x100]]'], 'waiting'));
+    await tagged.page.waitForTimeout(450);
+    const on = await tagged.m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-pic img`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [tagged.id]);
+    await tagged.page.mouse.click(on.x, on.y);
+    await tagged.page.waitForTimeout(450);
+    await press(tagged, 'out');
+    same([await tagged.m(([i]) => map.noteIds().includes(i), [tagged.id]), (await free(tagged.m)).map((p) => p.title)], [true, ['![[pic.png|200x100]]']], 'a tagged box stays when its picture is taken out');
+    await tagged.page.close();
   });
 }

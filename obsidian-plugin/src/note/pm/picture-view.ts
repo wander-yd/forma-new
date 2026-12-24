@@ -31,6 +31,8 @@ export interface SourceHost {
   opened(view: EmbedView | null): void;
   /** The field's line came, went or changed its height: what holds the editor takes its new size. */
   resized(): void;
+  /** A drag that resizes an attachment began ([on]) or ended: what lies over it waits. */
+  held?(on: boolean): void;
   /** The field closed with [value] typed for the attachment at [pos]. [next]: the caret goes on after it (Enter). */
   typed(pos: number, value: string, next: boolean): void;
   /** The focus went from the field to somewhere outside the editor. */
@@ -250,6 +252,7 @@ export class EmbedView implements NodeView {
     let last = { w: start.w, h: start.h };
     // Nothing joins this drag in the undo history: close what came before.
     view.dispatch(closeHistory(view.state.tr));
+    this.source?.held?.(true);
 
     const apply = (size: { w: number; h: number } | null, history: boolean): void => {
       const pos = this.getPos();
@@ -279,6 +282,7 @@ export class EmbedView implements NodeView {
       },
       end: ({ commit, moved }) => {
         this.cancel = null;
+        this.source?.held?.(false);
         if (!moved) return;
         // Back to how it was, then the result once: one undo step.
         apply(null, false);

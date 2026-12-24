@@ -10,6 +10,7 @@ import { parseEmbedLine } from '../syntax/embed';
 import { readInline } from '../markdown';
 import { isTitleFile } from '../titletext';
 import { resizeRect } from '../../attach/resize';
+import { type Size, storedSize } from '../../attach/imagesize';
 
 /**
  * The caret just after the attachment that ends at [end], to type on a line of its own. A blank line that is already
@@ -80,6 +81,21 @@ export function writeSource(state: EditorState, pos: number, value: string, titl
   // Words: the caret at their end. Taken away: where it was.
   const at = line ? pos + line.nodeSize - 1 : Math.min(pos, tr.doc.content.size);
   return tr.setSelection(line ? TextSelection.create(tr.doc, at) : TextSelection.near(tr.doc.resolve(at), -1)).scrollIntoView();
+}
+
+/**
+ * The picture at [pos] back at the size a new one is stored at: its file's own shape ([natural]), at most 300 wide. A
+ * file that says no size of its own (some SVG) loses the size in its line. Null when there is no picture there or
+ * nothing changes. The picture stays selected.
+ */
+export function resetPictureSize(state: EditorState, pos: number, natural: Size | null): Transaction | null {
+  const node = pos >= 0 && pos < state.doc.content.size ? state.doc.nodeAt(pos) : null;
+  if (!node || node.type !== nodes.embed) return null;
+  const size = storedSize(natural);
+  const width = size?.w ?? null, height = size?.h ?? null;
+  if (node.attrs.width === width && node.attrs.height === height) return null;
+  const tr = state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, width, height });
+  return tr.setSelection(NodeSelection.create(tr.doc, pos));
 }
 
 /** The smallest a picture can be dragged to, in px of the note. */

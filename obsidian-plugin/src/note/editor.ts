@@ -37,6 +37,7 @@ import { withOwnText } from './tohtml';
 import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { SelectionBar } from './select-bar';
+import { type PictureHost, PictureTools } from './picture-tools';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
 import { type Embed, writeEmbedLine } from './syntax/embed';
 import { fileKind } from '../attach/embed';
@@ -87,6 +88,11 @@ export interface NoteEditorHost {
    * free picture then.
    */
   pictureDrag?(drag: { pos: number; line: string } | null): void;
+  /**
+   * A selected picture gets a row of buttons over it (a note box on a desktop: picture-tools.ts), and these do what the
+   * editor cannot. Not given: no buttons.
+   */
+  pictureTools?: PictureHost;
   /**
    * The phone's note page (P3): a finger's long press lifts a picture or opens a table cell's menu, and the link box
    * is a full-screen list that fills [linkScreen] instead of a small box at the caret.
@@ -242,6 +248,8 @@ export class NoteEditor {
   readonly titleMode: boolean;
   /** The editor's own keys (a title's differ: see titleKeys). */
   private readonly keymap: Record<string, Command>;
+  /** The buttons over a selected picture, when the host takes them. */
+  private readonly pictureTools: PictureTools | null;
   /** The words "#tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
   /** The list that "[[" opens, when the host takes it. */
@@ -280,12 +288,14 @@ export class NoteEditor {
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
         this.tokens?.after(tr); // after the map was laid out again: the list hangs at the caret as it is now
         this.linking?.after(tr);
+        if (tr.docChanged || tr.selectionSet) this.pictureTools?.update(); // after the layout too: the picture is where it is now
       },
       handleKeyDown: (_, e) => this.key(e),
       handleDOMEvents: {
         // A picture picked up with the mouse: told to the map, which may take it out of the note (ProseMirror still moves it inside).
-        dragstart: (view, e) => { this.startPictureDrag(view, e as DragEvent); return false; },
-        dragend: () => { this.host.pictureDrag?.(null); return false; },
+        dragstart: (view, e) => { this.pictureTools?.hold(true); this.startPictureDrag(view, e as DragEvent); return false; },
+        dragend: () => { this.pictureTools?.hold(false); this.host.pictureDrag?.(null); return false; },
+        drop: () => { this.pictureTools?.hold(false); return false; },
       },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
@@ -329,6 +339,9 @@ export class NoteEditor {
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.linking = host.suggest && host.links ? new NoteLinks(this.view, { ...host.suggest, source: () => this.host.links }) : null;
+    this.pictureTools = host.pictureTools ? new PictureTools(this.view, host.pictureTools, (pos) => embedViewAt(this.view, pos)?.showSource()) : null;
+    // (A drag whose end was never told, its picture having been drawn anew, does not hide the buttons for good.)
+    if (this.pictureTools) this.view.dom.addEventListener('pointerdown', () => this.pictureTools?.hold(false), true);
     this.tableBar = new TableBar(this.view);
     this.selectionBar = new SelectionBar(this.view, !host.touch, undefined, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
@@ -352,7 +365,8 @@ export class NoteEditor {
     return {
       button: !!(this.host.touch || this.host.linkButton),
       opened: (view) => { this.source = view; },
-      resized: () => { if (!this.closed) this.host.resized?.(); },
+      resized: () => { if (!this.closed) { this.host.resized?.(); this.pictureTools?.update(); } },
+      held: (on) => { if (!this.closed) this.pictureTools?.hold(on); },
       typed: (pos, value, next) => {
         if (this.closed) return;
         const tr = writeSource(this.view.state, pos, value, this.titleMode, next);
@@ -596,7 +610,7 @@ export class NoteEditor {
       this.lastKey = e;
       e.preventDefault();
       // Esc closes what is open over the text first (the table's menu, the colours of the bar beside the words).
-      if (!this.tableBar.close() && !this.selectionBar.closePalette()) this.host.escape();
+      if (!this.tableBar.close() && !this.selectionBar.closePalette() && !this.pictureTools?.closeMenu()) this.host.escape();
       return true;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -632,15 +646,28 @@ export class NoteEditor {
     let found: { pos: number; node: Node } | null = null;
     view.state.doc.forEach((node, pos) => { if (node.type === nodes.embed && view.nodeDOM(pos) === el) found = { pos, node }; });
     if (!found) { host.pictureDrag(null); return; }
-    const { pos, node } = found as { pos: number; node: Node };
-    const img = firstPictureBox(el as HTMLElement);
+    const { pos } = found as { pos: number; node: Node };
+    host.pictureDrag({ pos, line: this.embedLine(pos)! });
+  }
+
+  /** The line of the attachment at [pos], with the size it is drawn at where its own line says none; null when there is none. */
+  embedLine(pos: number): string | null {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node || node.type !== nodes.embed) return null;
+    const dom = this.view.nodeDOM(pos) as HTMLElement | null;
+    const img = dom ? firstPictureBox(dom) : null;
     const crop = node.attrs.crop as Embed['crop'] | null;
     // A size the line does not have is the one drawn; for a cropped picture that is the part, and the line says the whole.
     const drawn = img ? { width: Math.round(img.offsetWidth), height: Math.round(img.offsetHeight) } : { width: 0, height: 0 };
     const whole = crop ? markedEmbed({ target: '', ...drawn }, crop) : drawn;
     const width = (node.attrs.width as number | null) ?? (drawn.width > 0 ? whole.width! : 0);
     const height = (node.attrs.height as number | null) ?? (drawn.height > 0 ? whole.height! : 0);
-    host.pictureDrag({ pos, line: writeEmbedLine({ target: node.attrs.target as string, ...(node.attrs.alias ? { alias: node.attrs.alias as string } : {}), ...(width > 0 ? { width } : {}), ...(width > 0 && height > 0 ? { height } : {}), ...(crop ? { crop } : {}) }) });
+    return writeEmbedLine({ target: node.attrs.target as string, ...(node.attrs.alias ? { alias: node.attrs.alias as string } : {}), ...(width > 0 ? { width } : {}), ...(width > 0 && height > 0 ? { height } : {}), ...(crop ? { crop } : {}) });
+  }
+
+  /** Puts the buttons of a selected picture in the pane [host] (the map's), each time the note is placed. */
+  placePictureTools(host: HTMLElement, inset = 0, icon?: (el: HTMLElement, name: string) => void): void {
+    this.pictureTools?.place(host, inset, icon);
   }
 
   /** Takes the attachment line at [pos] out of the note (what a picture dragged out of it leaves). False when there is none there. */
@@ -775,6 +802,7 @@ export class NoteEditor {
     this.closeLinkBox();
     this.tableBar.dom.remove();
     this.selectionBar.destroy();
+    this.pictureTools?.destroy();
     this.view.destroy();
     this.dom.remove();
   }
