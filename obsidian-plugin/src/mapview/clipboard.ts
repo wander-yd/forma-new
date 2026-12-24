@@ -4,7 +4,7 @@
 import { PLACE_GAP, placeClear, putUnder } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
-import { isFrameOf, isFreeFrame, savedArea } from '../frame';
+import { isFreeFrame, savedArea } from '../frame';
 import { docOf, wordsHere } from '../dockey';
 import { fileWith } from '../store/fold';
 import { childPicture, freeFile } from '../attach/free';
@@ -94,7 +94,7 @@ export class PasteTool {
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
     // A page's title takes nothing either (it is no Node, docs/design/page-space.md): the paste lands on the page.
-    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel)) || isFrameOf(top, sel)) ? null : sel;
+    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel)) || isFreeFrame(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     let read = await h.view.clipboard.read(copied);

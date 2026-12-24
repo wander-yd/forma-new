@@ -5,7 +5,8 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
 import { TREE_KEY, type TreeMark } from './pagetree';
-import { MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
+import { type RawTopic, MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
+import { FRAME_KEY } from './framekey';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
 export const FORMA_VERSION = 1;
@@ -46,7 +47,20 @@ export function formaInfo(doc: XmindDoc): FormaInfo | null {
 export function readMap(bytes: Uint8Array): XmindDoc {
   const doc = readXmind(bytes);
   formaInfo(doc);
+  for (const sheet of doc.sheets) plainInTrees(sheet.rootTopic);
   return doc;
+}
+
+/**
+ * A free frame stands on the space only. An older Forma, which draws one as a plain Node, can let it into a tree: there it is
+ * a plain Node from then on, with its words, and the field goes (so nothing else has to ask where a Node is).
+ */
+function plainInTrees(root: RawTopic): void {
+  const visit = (t: RawTopic, free: boolean): void => {
+    if (!free) delete t[FRAME_KEY];
+    for (const [list, kids] of Object.entries(t.children ?? {})) if (Array.isArray(kids)) for (const k of kids as RawTopic[]) visit(k, t === root && list === 'detached');
+  };
+  visit(root, true);
 }
 
 /** Bytes to save for `doc`; a .forma file always carries its forma.json. */

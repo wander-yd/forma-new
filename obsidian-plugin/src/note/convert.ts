@@ -2,6 +2,7 @@
 // "Back to note", and pasting into a selected note.
 
 import { RawSheet, RawTopic, attached, findTopic, inSummary } from '../xmind';
+import { isFreeFrame } from '../framekey';
 import { docOf, holdsDoc, wordsHere } from '../dockey';
 import { parentOf, siblingsOf } from '../edit';
 import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
@@ -67,7 +68,7 @@ function partsOf(root: RawTopic, t: RawTopic): RawTopic[] {
  */
 export function canTurnIntoNote(root: RawTopic, id: string): boolean {
   const t = findTopic(root, id);
-  if (!t || t === root || inSummary(root, id)) return false;
+  if (!t || t === root || inSummary(root, id) || isFreeFrame(t)) return false; // (selected with others, a frame is no part of the note)
   if (attached(t).length > 0 || partsOf(root, t).length > 1 || srcOf(t)?.from !== undefined) return true;
   const at = parentOf(root, id);
   return !!at && at.list === 'detached' && at.parent === root && !isNoteBox(t, true);

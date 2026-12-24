@@ -5,7 +5,7 @@ import { belowPage } from '../placement';
 import { pickBranch } from '../mapview/branchpicker';
 import { type BranchItem, branchList, moveToBranch } from '../branchpick';
 import { hasFileKey } from '../filekey';
-import { isFrameOf } from '../frame';
+import { isFreeFrame } from '../framekey';
 import { type MapCapture, capture, uncapture } from '../capture';
 import { openTagBox } from '../mapview/tagbox';
 import { tagRows } from '../tagpick';
@@ -117,7 +117,7 @@ export class ScreenFiling {
     this.s.host.finishEditing?.(true);
     const root = this.s.host.doc.sheets[0].rootTopic;
     // One selection for both the list and the move, taken after any edit has finished.
-    const ids = this.s.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && (hasFileKey(t) || isFrameOf(root, x))); });
+    const ids = this.s.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && (hasFileKey(t) || isFreeFrame(t))); });
     if (ids.length === 0) { this.s.shell.platform.notice('Select a node or note to move'); return; }
     const items = branchList(root, ids);
     void pickBranch(this.s.dialogs, this.s.shell.file()?.path ?? '', items, (item) => {

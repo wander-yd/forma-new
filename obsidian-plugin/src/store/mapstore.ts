@@ -17,8 +17,11 @@ import type { Saver } from './saver';
 export interface StoreView {
   /** Another view is about to edit: hand in the text being typed first, as its own undo step (FS2). */
   settle(): void;
-  /** The document changed outside this view (another view's edit or undo, quick capture, a newer file): draw it again. */
-  changed(): void;
+  /**
+   * The document changed outside this view (another view's edit or undo, quick capture, a newer file): draw it again.
+   * [before]: the map before an edit made in no view: this one also writes what the drawing shows the edit made grow (a free frame).
+   */
+  changed(before?: Sheets): void;
   /** Text is being typed in this view (a newer file waits until it is handed in, FS11). */
   readonly typing: boolean;
 }
@@ -145,9 +148,10 @@ export class MapStore {
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
-  changed(from: StoreView | null): void {
+  changed(from: StoreView | null, before?: Sheets): void {
     this.revision++;
-    for (const v of [...this.views]) if (v !== from) v.changed();
+    // (The first view is enough to write what grew: the others draw it.)
+    [...this.views].filter((v) => v !== from).forEach((v, i) => v.changed(i === 0 ? before : undefined));
     // The map as it is now (after the edit's settling): one more walk, and no text of it before the frame (I7c).
     this.saver.save(this.doc, this.live.keep(this.snapshot()));
   }
@@ -180,7 +184,7 @@ export class MapStore {
     if (!edit(this.doc) || this.snapshot() === before) return false;
     settleSpans(this.doc.sheets[0].rootTopic, reading(before)[0].rootTopic); // as every edit of a view (viewhost.ts)
     this.record(before, OUTSIDE);
-    this.changed(null);
+    this.changed(null, before);
     return true;
   }
 

@@ -8,10 +8,12 @@ import { entersMultiSelect } from '../selection';
 import { boundariesOf } from '../spans';
 import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
-import { FRAME_KEY, savedArea } from '../frame';
-import { copyTopics, cut, paste, pasteFloating } from '../paste';
+import { FRAME_KEY, isFreeFrame, savedArea } from '../frame';
+import { noteText } from '../note/model';
+import { copyTopics, paste, pasteFloating, turnIntoNote } from '../paste';
 import { placeClear } from '../placement';
 import { ViewHost } from '../viewhost';
+import type { MapStore } from '../store/mapstore';
 import { Boundaries } from './boundaries';
 import { FreeFrames } from './freeframes';
 import { Gestures, type GesturesSurface } from './gestures';
@@ -125,6 +127,7 @@ function make(mobile = false) {
     /** A finger held on [from], then slid to [to]. */
     lift(from: Pt, to: Pt): void { t += 1000; gestures.down(event(from)); for (const f of holds.splice(0)) f(); gestures.move(event({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 })); gestures.move(event(to)); gestures.up(event(to)); },
     escape: () => gestures.escape(),
+    store: () => (host as unknown as { store: MapStore }).store,
     /** Board [id] shifted on screen by [dy], as when it got another height and kept its corner. */
     pin(id: string, dy: number): void { const b = boxes.find((x) => x.id === id)!; pins.hold(boxes, id, b.x, b.y + dy); draw(); },
     /** The file opened again: nothing is shifted. */
@@ -508,12 +511,20 @@ function make(mobile = false) {
   assert.deepEqual([v.inside(copy).split(' ').length, v.inside(other), v.inside(f)], [2, '', 'n1 n2']);
 }
 
-// A frame that an older Forma let into a tree is a plain Node there: cut and pasted under another Node it is one still.
+// Edited in no view (a Sprint box of another file, quick capture): what grew is saved with it, in the same undo step.
 {
-  const v = make(), sheet = v.host.doc!.sheets[0];
-  v.host.change(() => { (findTopic(v.root(), 'a')!.children!.attached as RawTopic[]).push({ ...node('was'), formaFrame: { width: 200, height: 90 } }); return 'was'; });
-  const clip = cut(sheet, ['was']);
-  assert.deepEqual(paste(sheet, ['t'], clip).map((id) => findTopic(v.root(), id)!.title), ['was']);
+  const v = make(), f = v.make('t'), a = v.saved(f), was = v.text();
+  v.store().edit((doc) => { (findTopic(doc.sheets[0].rootTopic, 't')!.children!.attached as RawTopic[]).push(...['t3', 't4', 't5', 't6'].map((id) => node(id))); return true; });
+  assert.ok(v.saved(f).h > a.h && v.free.area(f)!.h === v.saved(f).h);
+  v.host.undo();
+  assert.equal(v.text(), was);
+}
+
+// Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.
+{
+  const v = make(), f = v.make('t'), sheet = v.host.doc!.sheets[0];
+  v.host.change(() => turnIntoNote(sheet, [f, 't'])[0]);
+  assert.ok(isFreeFrame(findTopic(v.root(), f)) && findTopic(v.root(), f)!.title === '' && noteText(findTopic(v.root(), 't')!).includes('t1'));
 }
 
 console.log('free frames on the map ok');

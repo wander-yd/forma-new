@@ -279,7 +279,7 @@ export class ViewHost implements StoreView {
   settle(): void { this.finishEditing?.(true); }
 
   /** StoreView: the document changed in another view (or quick capture): a Node deleted there is no longer selected here. */
-  changed(): void {
+  changed(before?: Sheets): void {
     if (!this.doc) return;
     const root = this.doc.sheets[0].rootTopic;
     const index = this.selectedIds.length > MANY_IDS ? indexTopics(root) : undefined;
@@ -289,6 +289,7 @@ export class ViewHost implements StoreView {
     // As for an edit made here: what listens (the paste options chip) lets go of what it held.
     this.bus.emit('change');
     this.effects.render();
+    if (before) this.settleDrawn(before);
   }
 
   insertInEditor(id: string, text: string): boolean {
