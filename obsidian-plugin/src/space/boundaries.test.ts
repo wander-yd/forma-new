@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { type Box, layoutTree } from '../layout';
 import { entersMultiSelect } from '../selection';
-import { addBoundaries, boundariesOf, dropInBoundaries } from '../spans';
+import { addBoundaries, boundariesOf, dropInBoundaries, movingSpans, settleSpans, spansOf } from '../spans';
 import { type FramesLaid, frameSpecs, framesIn } from '../treeframes';
 import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { ViewHost } from '../viewhost';
@@ -264,6 +264,68 @@ for (const mobile of [false, true]) {
   const [key] = addBoundaries(root, ['a', 'b'], () => 'f');
   dropInBoundaries(root, root, new Set(['x', 'y', 'z']), new Set([key]), (id) => id.startsWith('h'));
   assert.deepEqual([root.children!.attached!.map((t) => t.id).join(' '), boundariesOf(root)[0].ids.join(' ')], ['h1 x a b y z h2 c', 'x a b y z']);
+}
+
+// Another boundary round the last one in sight and the hidden one: in the one it was let go in, whichever is first in the
+// file. (Then it is between two Nodes of the other: in that one and in a summary round all of them too.)
+for (const order of [['a b', 'b h1'], ['b h1', 'a b']]) {
+  const root = node('r', node('a'), node('b'), node('h1'), node('c'), node('x'));
+  let n = 0;
+  const keys = order.map((ids) => addBoundaries(root, ids.split(' '), () => `f${n++}`)[0]);
+  root.summaries = [{ id: 's', range: '(0,2)', topicId: 't' }];
+  root.children!.summary = [node('t')];
+  const list = root.children!.attached!;
+  const settled = movingSpans(root);
+  list.splice(3, 0, list.pop()!); // (let go under b: past the hidden one)
+  settled(new Set(['x']));
+  dropInBoundaries(root, root, new Set(['x']), new Set([keys[order.indexOf('a b')]]), (id) => id === 'h1');
+  settleSpans(root);
+  const round = Object.fromEntries(boundariesOf(root).map((b) => [b.key, b.ids.join(' ')]));
+  assert.deepEqual([list.map((t) => t.id).join(' '), round[keys[order.indexOf('a b')]], round[keys[order.indexOf('b h1')]]], ['a b x h1 c', 'a b x', 'b x h1']);
+  assert.deepEqual(spansOf(root).find((x) => x.kind === 'summary')!.ids, ['a', 'b', 'x', 'h1']);
+}
+
+// Boundaries from XMind have places, no ids: one beside it keeps its Nodes when the order changes here only; and when
+// nothing changes, nothing is written.
+for (const last of ['x', 'none']) {
+  const root = node('r', node('a'), node('b'), node('h1'), node('h2'), node('x'));
+  root.boundaries = [{ id: 'i', range: '(0,1)' }, { id: 'j', range: '(2,3)' }];
+  const was = JSON.stringify(root);
+  const [i] = boundariesOf(root);
+  dropInBoundaries(root, root, new Set([last]), new Set([i.key]), (id) => id.startsWith('h'));
+  if (last === 'none') assert.equal(JSON.stringify(root), was);
+  else assert.deepEqual([root.children!.attached!.map((t) => t.id).join(' '), ...boundariesOf(root).map((b) => b.ids.join(' '))], ['a b x h1 h2', 'a b x', 'h1 h2']);
+}
+
+// Any Nodes let go anywhere, with any boundaries round any and any hidden: what was let go in a boundary is in it, and no
+// other Node ever changes boundaries by it.
+{
+  let seed = 1;
+  const below = (n: number): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  for (let run = 0; run < 4000; run++) {
+    const ids = Array.from({ length: 3 + below(6) }, (_, i) => `n${i}`), hid = new Set(ids.filter(() => below(3) === 0));
+    const sight = ids.filter((id) => !hid.has(id));
+    if (sight.length < 2) continue;
+    const root = node('r', ...ids.map((id) => node(id)));
+    root.boundaries = Array.from({ length: 1 + below(3) }, (_, i) => { const from = below(ids.length); return { id: `f${i}`, range: `(${from},${Math.min(ids.length - 1, from + below(4))})` }; });
+    const before = structuredClone(root), was = boundariesOf(root), told = JSON.stringify([root, [...hid]]);
+    const first = below(sight.length), moved = new Set(sight.slice(first, first + 1 + below(2)));
+    const list = root.children!.attached!, rest = list.filter((t) => !moved.has(t.id)), at = below(rest.length + 1);
+    const settled = movingSpans(root);
+    list.splice(0, list.length, ...rest.slice(0, at), ...list.filter((t) => moved.has(t.id)), ...rest.slice(at));
+    settled(moved);
+    const seen = (t: RawTopic): boolean => !hid.has(t.id);
+    const beside = [rest.slice(0, at).reverse().find(seen), rest.slice(at).find(seen)].map((t) => t?.id);
+    const over = boundariesOf(root).filter((b) => below(2) === 0 && b.ids.some((id) => beside.includes(id)))[0];
+    dropInBoundaries(root, root, moved, new Set(over ? [over.key] : []), (id) => hid.has(id));
+    settleSpans(root, before);
+    const say = `run ${run}: ${told}, ${[...moved].join(' ')} to ${at}, in ${over?.key}`;
+    for (const b of boundariesOf(root)) {
+      const others = (x: string[]): string[] => x.filter((id) => !moved.has(id)).sort(), had = others(was.find((x) => x.key === b.key)!.ids);
+      if (had.length > 0) assert.deepEqual(others(b.ids), had, say);
+      if (b.key === over?.key) assert.ok([...moved].every((id) => b.ids.includes(id)), say);
+    }
+  }
 }
 
 // Carried on a phone, its Nodes are selected for a while: that is no multi-select, not after a drop nor when given up.

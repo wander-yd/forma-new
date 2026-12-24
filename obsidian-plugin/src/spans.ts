@@ -348,39 +348,48 @@ export function boundTo(root: RawTopic, key: string, end: 'from' | 'to', id: str
  * (their keys) and of no other: they are in those and out of the others, as far as they stand at an end. (One put
  * between two Nodes of a boundary is in it; a boundary all of whose Nodes were moved goes with them.) Let go just
  * outside a boundary that begins or ends with [hidden] Nodes, they stand between those and the ones in sight: they are
- * put past them, which looks the same. Let go inside one with only hidden Nodes between: they are put next to it.
+ * put past them, which looks the same. Let go inside one with only hidden Nodes between: they are put next to it. (That
+ * comes last, so it holds. Another boundary or a summary that is round both the Node they are next to and the hidden
+ * ones has them between its Nodes then, and so in it too: a stretch has no holes.)
  */
 export function dropInBoundaries(root: RawTopic, t: RawTopic, moved: ReadonlySet<string>, inside: ReadonlySet<string>, hidden: (id: string) => boolean = () => false): void {
-  for (const b of boundariesOf(root)) {
-    if ((b.own ? b.parent : b.t) !== t) continue;
-    const list = attached(t), mine = (x: RawTopic): boolean => b.ids.includes(x.id) && !moved.has(x.id);
-    const first = list.findIndex(mine), last = list.length - 1 - [...list].reverse().findIndex(mine);
-    if (inside.has(b.key)) {
-      if (first < 0) continue;
-      let to = last + 1, from = first - 1;
-      while (to < list.length && !moved.has(list[to].id) && hidden(list[to].id)) to++;
-      while (from >= 0 && !moved.has(list[from].id) && hidden(list[from].id)) from--;
-      let n = 0, m = 0;
-      while (to + n < list.length && moved.has(list[to + n].id)) n++;
-      while (from - m >= 0 && moved.has(list[from - m].id)) m++;
-      // (The ones after it first: the places before it stay as counted.)
-      if (n > 0) list.splice(last + 1, 0, ...list.splice(to, n));
-      if (m > 0) { const before = list.splice(from - m + 1, m); list.splice(first - m, 0, ...before); }
-      continue;
+  const here = boundariesOf(root).filter((b) => (b.own ? b.parent : b.t) === t);
+  const list = attached(t);
+  // Those that stay of [b]: the first and the last place, [-1, -2] with none.
+  const stretch = (b: Boundary): Stretch => {
+    const at = list.flatMap((x, i) => (b.ids.includes(x.id) && !moved.has(x.id) ? [i] : []));
+    return at.length > 0 ? [at[0], at[at.length - 1]] : [-1, -2];
+  };
+  // The Nodes from place [from] on become [next], the same ones in another order (in place: it is the list of the file).
+  const reorder = (from: number, next: readonly RawTopic[]): void => {
+    if (next.every((x, i) => x === list[from + i])) return;
+    keepSpans(t);
+    list.splice(from, next.length, ...next);
+  };
+  for (const b of here) {
+    if (inside.has(b.key)) continue;
+    const [first, last] = stretch(b), all = list.slice(first, last + 1);
+    const out = all.filter((x) => moved.has(x.id)), stay = all.filter((x) => !moved.has(x.id));
+    if (first < 0 || out.length === 0) continue;
+    if (all.slice(all.indexOf(out[out.length - 1]) + 1).every((x) => hidden(x.id))) reorder(first, [...stay, ...out]);
+    else if (all.slice(0, all.indexOf(out[0])).every((x) => hidden(x.id))) reorder(first, [...out, ...stay]);
+  }
+  for (const b of here) {
+    if (!inside.has(b.key) || stretch(b)[0] < 0) continue;
+    // After it, then before it: past the hidden ones to those let go there.
+    for (const step of [1, -1]) {
+      const edge = stretch(b)[step > 0 ? 1 : 0] + step;
+      const run = (at: number, is: (x: RawTopic) => boolean): number => { while (list[at] && is(list[at])) at += step; return at; };
+      const to = run(edge, (x) => !moved.has(x.id) && hidden(x.id)), end = run(to, (x) => moved.has(x.id));
+      const between = (p: number, q: number): RawTopic[] => (step > 0 ? list.slice(p, q) : list.slice(q + 1, p + 1));
+      const passed = between(edge, to), dropped = between(to, end);
+      if (step > 0) reorder(edge, [...dropped, ...passed]); else reorder(end + 1, [...passed, ...dropped]);
     }
-    const out = first < 0 ? [] : list.slice(first, last + 1).filter((x) => moved.has(x.id));
-    if (out.length === 0) continue;
-    const at = list.indexOf(out[0]), end = list.indexOf(out[out.length - 1]);
-    const after = list.slice(end + 1, last + 1).every((x) => hidden(x.id));
-    if (!after && !list.slice(first, at).every((x) => hidden(x.id))) continue;
-    // (In place: it is the list of the file.)
-    const stay = list.slice(first, last + 1).filter((x) => !moved.has(x.id));
-    list.splice(first, last + 1 - first, ...(after ? [...stay, ...out] : [...out, ...stay]));
   }
   const kids = kidIds(t);
   for (const b of boundariesOf(root)) {
-    if ((b.own ? b.parent : b.t) !== t) continue;
-    const still = b.ids.filter((id) => !moved.has(id) && kids.includes(id));
+    // (Its Nodes as they were before the order changed: read now, a hidden one just passed would count as between them.)
+    const still = here.find((x) => x.key === b.key)?.ids.filter((id) => !moved.has(id) && kids.includes(id)) ?? [];
     if (still.length === 0) continue;
     const at: Stretch = [kids.indexOf(still[0]), kids.indexOf(still[still.length - 1])];
     if (inside.has(b.key)) {
