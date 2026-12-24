@@ -83,9 +83,9 @@ class MemFiles implements Files {
 
   // A free frame that an older Forma let into a tree is a plain Node there; one on the space stays, also beside it.
   const framed = readMap(newForma()), frame = (id: string): RawTopic => ({ id, title: id, formaFrame: { width: 200, height: 90 } });
-  framed.sheets[0].rootTopic.children = { attached: [{ ...frame('in'), children: { attached: [frame('deep')] } }], detached: [frame('free'), { id: 't', title: 't', children: { attached: [frame('under')] } }] };
+  framed.sheets[0].rootTopic.children = { attached: [{ ...frame('in'), children: { attached: [frame('deep')] } }], detached: [frame('free'), { id: 't', title: 't', children: { attached: [frame('under')] } }, { ...frame('over'), children: { attached: [{ id: 'kid', title: 'kid' }] } }] };
   const again = readMap(writeMap(framed, 'forma')).sheets[0].rootTopic;
-  assert.deepEqual(['in', 'deep', 'free', 'under'].map((id) => [findTopic(again, id)!.title, 'formaFrame' in findTopic(again, id)!]), [['in', false], ['deep', false], ['free', true], ['under', false]]);
+  assert.deepEqual(['in', 'deep', 'free', 'under', 'over'].map((id) => [findTopic(again, id)!.title, 'formaFrame' in findTopic(again, id)!]), [['in', false], ['deep', false], ['free', true], ['under', false], ['over', false]]);
 
   console.log('forma format ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -6,7 +6,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
 import { TREE_KEY, type TreeMark } from './pagetree';
 import { type RawTopic, MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
-import { FRAME_KEY } from './framekey';
+import { FRAME_KEY, isFreeFrame } from './framekey';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
 export const FORMA_VERSION = 1;
@@ -53,11 +53,12 @@ export function readMap(bytes: Uint8Array): XmindDoc {
 
 /**
  * A free frame stands on the space only. An older Forma, which draws one as a plain Node, can let it into a tree: there it is
- * a plain Node from then on, with its words, and the field goes (so nothing else has to ask where a Node is).
+ * a plain Node from then on, with its words, and the field goes (so nothing else has to ask where a Node is). So it is with
+ * one that got Nodes under it, or it would be a frame again, its words out of sight, once they are gone.
  */
 function plainInTrees(root: RawTopic): void {
   const visit = (t: RawTopic, free: boolean): void => {
-    if (!free) delete t[FRAME_KEY];
+    if (FRAME_KEY in t && (!free || !isFreeFrame(t))) delete t[FRAME_KEY];
     for (const [list, kids] of Object.entries(t.children ?? {})) if (Array.isArray(kids)) for (const k of kids as RawTopic[]) visit(k, t === root && list === 'detached');
   };
   visit(root, true);

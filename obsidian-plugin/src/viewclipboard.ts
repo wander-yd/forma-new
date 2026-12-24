@@ -300,6 +300,7 @@ export class ViewClipboard {
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = this.fromHere(cut(doc.sheets[0], ids, drawn), files);
       if (clip.topics.length === 0) return null;
+      h.cutOut(ids);
       const words = clipWords(clip);
       image = this.pictureOf(words);
       text = clipboard.put(clip, image !== null);

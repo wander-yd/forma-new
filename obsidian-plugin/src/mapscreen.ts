@@ -281,6 +281,7 @@ export class MapScreen {
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     // (With free frames everything as it is seen: what is copied with one keeps its place in it.)
     drawnPlaces: () => { const page = this.pageTurn.drawnPlaces(); if (this.freeFrames.ids().length === 0) return page; const seen = this.freeFrames.seen(); return (t) => seen(t) ?? page(t); },
+    unpin: (id) => { this.pins.drop(id); },
     settled: (edited) => this.freeFrames.settle(edited),
     withContents: (ids) => this.freeFrames.withContents(ids),
     placeCopies: (made, ids) => { const sheet = this.host.doc!.sheets[0]; placeClear(sheet, [made], () => this.mapLayout(sheet.rootTopic), undefined, { apart: this.freeFrames.others(ids) }); },

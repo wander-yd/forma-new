@@ -170,6 +170,8 @@ export interface ViewEffects {
   plainNote: MeasureNote;
   /** The title of Node [id] was typed (it was [was]): saved and drawn already. */
   titled?(id: string, was: string): void;
+  /** The place of [id] is in the file, or it is gone: a shift on screen that held its corner goes (space/pins.ts). */
+  unpin?(id: string): void;
   /** Where a floating Node is seen when that is not its stored place (layout.ts drawnPlace): a page's moved tree. Ask before the edit; the answer is worked out once. */
   drawnPlaces?(): (t: RawTopic) => { x: number; y: number } | null;
   notice(message: string): void;
@@ -352,6 +354,9 @@ export class ViewHost implements StoreView {
 
   /** [ids] and what is in the free frames among them (space/freeframes.ts). */
   withContents(ids: string[]): string[] { return this.effects.withContents?.(ids) ?? ids; }
+
+  /** [ids] were cut out of the map: a shift on screen that held the corner of one goes, or it would be there again where it is pasted (it was copied from where it was seen). */
+  cutOut(ids: readonly string[]): void { for (const id of ids) this.effects.unpin?.(id); }
 
   /** Where floating Nodes are seen, for a copy of them; asked before the edit that copies. */
   drawnPlaces(): (t: RawTopic) => { x: number; y: number } | null { return this.effects.drawnPlaces?.() ?? (() => null); }

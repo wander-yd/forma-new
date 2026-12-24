@@ -90,11 +90,12 @@ export function* walk(t: RawTopic): Generator<RawTopic> {
   }
 }
 
-/** [clip] for its words only: a free frame is no text, what is in it is. A copy of nothing but frames is their names. */
+/** [clip] for its words only: a free frame is no text, what is in it is. A copy of nothing but frames, or with no word in them, is their names (a copy always has text: it is known again by it). */
 export function clipWords(clip: Clip): Clip {
   const topics = clip.topics.filter((t) => !isFreeFrame(t));
   if (topics.length === clip.topics.length) return clip;
-  return { ...clip, topics: topics.length > 0 ? topics : clip.topics.map((t) => ({ ...t, title: t.title || 'Boundary' })) };
+  const said = topics.some((t) => [...walk(t)].some((x) => noteText(x).trim() !== ''));
+  return { ...clip, topics: said ? topics : clip.topics.filter(isFreeFrame).map((t) => ({ ...t, title: t.title || 'Boundary' })) };
 }
 
 /** The selected topics to copy, in document order, without those inside another selected topic. */

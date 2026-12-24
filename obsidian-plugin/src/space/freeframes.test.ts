@@ -10,7 +10,7 @@ import { type Area, type FramesLaid, type Pt, frameSpecs, framesIn, handlesOf } 
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { FRAME_KEY, isFreeFrame, savedArea } from '../frame';
 import { noteText } from '../note/model';
-import { copyTopics, paste, pasteFloating, turnIntoNote } from '../paste';
+import { TopicClipboard, copyTopics, paste, pasteFloating, turnIntoNote } from '../paste';
 import { placeClear } from '../placement';
 import { ViewHost } from '../viewhost';
 import type { MapStore } from '../store/mapstore';
@@ -59,7 +59,7 @@ function make(mobile = false) {
   };
   const host: ViewHost = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
-    settled: (edited) => free.settle(edited), withContents: (ids) => free.withContents(ids),
+    settled: (edited) => free.settle(edited), unpin: (id) => { pins.drop(id); }, withContents: (ids) => free.withContents(ids),
     placeCopies: (made, ids) => placeClear(host.doc!.sheets[0], [made], () => lay(host.doc!.sheets[0].rootTopic), undefined, { apart: free.others(ids) }),
   });
   const free = new FreeFrames({
@@ -553,6 +553,32 @@ function make(mobile = false) {
   v.host.selected = null;
   v.slide(v.on(f).line, { x: v.on(f).line.x + 40, y: v.on(f).line.y + 60 });
   assert.deepEqual([typed, v.box('kb').x - x, v.box('kb').y - y, v.saved(f).y - a.y], [true, 40, 60, 60]);
+}
+
+// Cut, a shifted board has its shift no more: pasted (the same Node) it is where the copy says.
+{
+  const v = make(), kb = board('kb', 1000, 300, 'c1');
+  v.host.change(() => { detachedOf(v.root()).push(structuredClone(kb)); return 'kb'; });
+  const y = v.box('kb').y;
+  v.pin('kb', 60);
+  v.host.selected = 'kb';
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: () => Promise.resolve() } }, configurable: true });
+  v.host.bus.emit('command', { do: 'cut' });
+  assert.equal(findTopic(v.root(), 'kb'), null);
+  v.host.change(() => { detachedOf(v.root()).push(kb); return 'kb'; });
+  assert.equal(v.box('kb').y, y);
+}
+
+// A copy of a frame round things with no words still has text to be known by: its name.
+{
+  const v = make(), f = v.make('n1');
+  v.host.change(() => { findTopic(v.root(), 'n1')!.title = ''; findTopic(v.root(), f)!.title = 'Trip'; return f; });
+  const words = (): string => new TopicClipboard().put(copyTopics(v.host.doc!.sheets[0], [f, 'n1']));
+  assert.equal(words(), 'Trip');
+  v.host.change(() => { findTopic(v.root(), f)!.title = ''; return f; });
+  assert.equal(words(), 'Boundary');
+  v.host.change(() => { findTopic(v.root(), 'n1')!.title = 'said'; return f; });
+  assert.equal(words(), 'said');
 }
 
 // Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.
