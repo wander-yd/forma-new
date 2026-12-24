@@ -161,6 +161,9 @@ export class MapDocs implements MdUser {
     return !!e?.gone && e.md.text === null;
   }
 
+  /** The ids of the topics whose file is known not to be there. */
+  lost(): string[] { return [...this.entries].flatMap(([id, e]) => (e.gone && e.md.text === null ? [id] : [])); }
+
   /** Topic [id] shows no file any more, and its words are saved in the map (Bring back into this map): what was known of the file goes. */
   forget(id: string): void {
     const e = this.entries.get(id);

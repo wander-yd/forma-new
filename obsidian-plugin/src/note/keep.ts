@@ -16,7 +16,8 @@ import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
-import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
+import { NUMBERS_KEY, ORDERED, SRC_KEY, srcOf } from './source';
+import { itemMarker } from './markers';
 import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, renameInSpans, settleSpans, spanIds, spansOf, spansToKeep, spansWithout } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
@@ -329,6 +330,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     // A "[/]" line carries its card's WIP itself: it is not kept a second time, so "[ ]" typed over it is not started.
     if (task.status === 'wip' && takesBox(x) && n >= 0 && saysWip(textLines[n])) delete task.status;
     let more = moreOf(x, stays, silent !== undefined || parts.length > 1, silent !== undefined && !silent.has(x.id));
+    // Numbers that no line under it says: in an .md a board writes boxes, and the numbered ones may have gone elsewhere.
+    if (silent !== undefined && !stays && x[NUMBERS_KEY] === true && !attached(x).some((c) => isNumbered(textLines[at.get(c.id) ?? -1]))) more = { ...more, [NUMBERS_KEY]: true };
     if (top && !stays && more && isPoint(more.position)) {
       rec.at = more.position;
       delete more.position;
@@ -378,6 +381,12 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
   if (!noteBox) kept.shown = rolledStatus(keep);
   if (isPoint(keep.position) && lines.some((r) => r.at)) kept.at = { x: keep.position.x, y: keep.position.y };
   return kept;
+}
+
+/** Is [line] of a text a numbered list item ("1. ", "a) ")? */
+function isNumbered(line: string | undefined): boolean {
+  const m = itemMarker((line ?? '').trim());
+  return m !== null && ORDERED.has(m.style);
 }
 
 /** The task fields a note box has itself: its Sprint pin and how often it was carried to the next Sprint. */

@@ -71,6 +71,7 @@ async function world(edit?: (root: RawTopic) => void, disk = new Disk()): Promis
     naming: async () => w.naming,
     showing: async () => w.spaces,
     gone: (t) => !!store.saver.docGone?.(t),
+    lost: () => store.saver.docsLost?.() ?? [],
     foundMoved: (a, b) => stores.foundMoved(a, b),
     check: () => store.check(),
     forget: (id) => store.saver.forgetDoc?.(id),
@@ -224,7 +225,7 @@ void (async () => {
     const gone = (): boolean => p.store.saver.docGone!(p.t());
     assert.deepEqual([openOf(p.t()), noteText(p.t()), gone()], [null, 'Trip to Japan', true]);
     p.disk.writes.length = 0;
-    p.flow.missing(['n']);
+    p.flow.missing();
     await p.flow.idle();
     await p.flow.bringBack('n');
     assert.match(p.notices[p.notices.length - 1], /cannot find/);
@@ -243,7 +244,7 @@ void (async () => {
     p.disk.put('Old/Japan.md', text);
     const q = await world(undefined, p.disk);
     assert.ok(q.store.saver.docGone!(q.t()));
-    q.flow.missing(['n']);
+    q.flow.missing();
     await q.flow.idle();
     await q.stores.settled();
     assert.deepEqual([docOf(q.t())?.file, noteText(q.t()), docOf(q.saved())?.file], ['Old/Japan.md', text.trimEnd(), 'Old/Japan.md']);
@@ -394,10 +395,36 @@ void (async () => {
     assert.ok(!p.disk.text(PLAN).includes('One') && p.disk.text(PLAN).includes('Do'));
     const q = await world(undefined, p.disk);
     assert.deepEqual([q.flow.fileOf('x1'), q.flow.fileOf('y')], ['Plans/Do.md', PLAN]);
+    // The outer one comes back first: the inner one stays a file.
+    const r = await world(undefined, Object.assign(new Disk(), { data: new Map(p.disk.data) }));
+    await r.flow.bringBack('p');
+    await r.stores.settled();
+    assert.match(last(r), /brought back; Plan\.md is in the trash/);
+    assert.deepEqual([docOf(r.t('p')), docOf(r.t('x'))?.file, r.t('y').title, r.disk.trashed, r.disk.text('Plans/Do.md')], [null, 'Plans/Do.md', `See [[#^${A}|A]]`, [PLAN], p.disk.text('Plans/Do.md')]);
     await q.flow.bringBack('x');
     await q.stores.settled();
     assert.equal(q.disk.text(PLAN), text.replace('- Do', '- [/] Do'));
     assert.deepEqual(q.disk.trashed, ['Plans/Do.md']);
+  }
+
+  // Its file is missing: nothing is put under it, also not by Enter on a floating one; a card's moved file is found.
+  {
+    const p = await world((r) => { plan({ formaKanban: { open: true, grouping: 'all' } })(r); (r.children!.detached as RawTopic[]).push({ id: 'f', title: 'Loose', position: { x: 1, y: 1 }, children: { attached: [{ id: 'f1', title: 'One' }] } }); });
+    await p.flow.toFile('f');
+    await p.flow.toFile('x1');
+    await p.flow.toFile('x2');
+    await p.stores.settled();
+    const two = p.disk.text('Plans/Two.md');
+    p.disk.data.delete('Plans/Loose.md');
+    p.disk.data.delete('Plans/Two.md');
+    p.disk.put('Old/Two.md', two);
+    const q = await world(undefined, p.disk);
+    assert.deepEqual([q.flow.takesNodes('f'), q.flow.takesSibling('f'), q.flow.takesSibling('x1')], [false, false, true]);
+    q.flow.missing();
+    await q.flow.idle();
+    await q.stores.settled();
+    assert.equal(docOf(q.t('x2'))?.file, 'Old/Two.md');
+    assert.ok(openOf(q.t('x2')));
   }
 
   // Changed while the file was being made: nothing of the map goes, and the file is taken away again.

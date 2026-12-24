@@ -60,6 +60,21 @@ function wordsUnder(t: RawTopic, change: (text: string, was: RawTopic, title: bo
   under(t).forEach(visit);
 }
 
+/** [change] for every text of the copied [topics] that is not in a file one of them shows itself (its title is not). */
+export function wordsOfCopies(topics: RawTopic[], change: (text: string) => string): void {
+  const visit = (x: RawTopic): void => {
+    const view = docOf(x)?.view;
+    if (view === 'note') return;
+    const title = x.title ?? '', next = title === '' ? '' : change(title);
+    if (next !== title) x.title = next;
+    if (view !== undefined) return;
+    const was = noteOf(x), note = was === '' ? '' : change(was);
+    if (note !== was) setNote(x, note);
+    under(x).forEach(visit);
+  };
+  topics.forEach(visit);
+}
+
 /** The lines of [t]'s .md that have an id, as a text (see moveLinks [along]). */
 function linesUnder(t: RawTopic): string {
   const out: string[] = [];

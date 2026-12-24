@@ -95,6 +95,7 @@ export class ScreenOtherFiles {
       return index.showing(path, this.s.shell.file()?.path ?? '');
     },
     gone: (t) => this.s.store?.saver.docGone?.(t) ?? false,
+    lost: () => this.s.store?.saver.docsLost?.() ?? [],
     foundMoved: (from, to) => this.s.stores.foundMoved(from, to),
     check: () => this.s.store?.check(),
     forget: (id) => this.s.store?.saver.forgetDoc?.(id),

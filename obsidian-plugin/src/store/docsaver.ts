@@ -194,6 +194,8 @@ export class DocSaver {
   }
 
   docGone(t: RawTopic): boolean { return !!this.docs?.docGone(t); }
+  /** The ids of the topics whose file is not there. */
+  docsLost(): string[] { return this.docs?.lost() ?? []; }
 
   forget(id: string): void { this.docs?.forget(id); }
 

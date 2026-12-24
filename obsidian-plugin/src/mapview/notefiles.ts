@@ -12,12 +12,13 @@ import { namesIn } from '../note/filelinks';
 import { isNoteAt, noteText } from '../note/model';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { type Saves, savedOf } from '../store/doorfiles';
-import { docText, docTopics, fileWith, hasProperties, newDocText } from '../store/fold';
-import { canMakeDoc, makeDoc, takeDoc } from '../store/makedoc';
+import { docTopics, fileWith, hasProperties, newDocText } from '../store/fold';
+import { canMakeDoc, fileText, makeDoc, takeDoc } from '../store/makedoc';
 import { revOf, showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
 import { conflictOriginal, syncOriginal } from '../store/saves';
 import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
+import { parentOf } from '../edit';
 
 /** What is asked before a file that something else needs goes: which file, and what needs it. */
 export interface KeepQuestion { file: string; why: string[] }
@@ -44,6 +45,8 @@ export interface NoteFilesFlowDeps {
   showing(path: string): Promise<string[]>;
   /** Is it known that the file of [t] is not there? */
   gone(t: RawTopic): boolean;
+  /** The ids of the topics whose file is known not to be there. */
+  lost(): string[];
   /** Every map that shows the .md [from] shows [to] from now on: it is the same file, moved. */
   foundMoved(from: string, to: string): void;
   /** Looks at the files of the map again. */
@@ -108,8 +111,11 @@ export class NoteFilesFlow {
     return ref === null || (ref.view !== 'note' && openOf(t) !== null);
   }
 
-  /** Can a Node be put beside [id] (Enter)? Not beside a note box that shows a file, which Enter would make a Node of. */
-  takesSibling(id: string): boolean { return docOf(this.topic(id))?.view !== 'note'; }
+  /** Can a Node be put beside [id] (Enter)? Not beside a note box that shows a file, which Enter would make a Node of; a floating Node gets it under it. */
+  takesSibling(id: string): boolean {
+    const doc = this.d.doc();
+    return docOf(this.topic(id))?.view !== 'note' && (!doc || parentOf(doc.sheets[0].rootTopic, id)?.list !== 'detached' || this.takesNodes(id));
+  }
 
   /** The boxes whose long text is shown whole (this tab only, till another map is opened). */
   private readonly whole = new Set<string>();
@@ -186,7 +192,7 @@ export class NoteFilesFlow {
     const file = docOf(t)?.file;
     if (!t || !file || this.d.doc() !== doc) return;
     if (!openOf(t)) { this.d.notice(`Forma: cannot find ${nameOf(file)}; its words are not here`); return; }
-    const text = docText(t);
+    const text = fileText(doc.sheets[0], id);
     const disk = await this.d.files.read(file);
     if (disk === null ? await this.d.files.there(file) : !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet, or cannot be read now; try again in a moment`); return; }
     // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
@@ -205,7 +211,7 @@ export class NoteFilesFlow {
     try {
       ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
         const at = findTopic(doc.sheets[0].rootTopic, id);
-        if (!at || docOf(at)?.file !== file || !openOf(at) || docText(at) !== text) return null;
+        if (!at || docOf(at)?.file !== file || !openOf(at) || fileText(doc.sheets[0], id) !== text) return null;
         letGoOfDoc(at); // (docsettle.ts writes its links for this map)
         return id;
       });
@@ -281,10 +287,12 @@ export class NoteFilesFlow {
   }
 
   /**
-   * The map was drawn with boxes whose files are not there ([ids]): each is looked for once by what it held last (moved
-   * while Obsidian was closed); found for certain, the box goes on with it.
+   * The map was drawn: each file that is not there is looked for once by what it held last (moved while Obsidian was
+   * closed); found for certain, what showed it goes on with it. Cards and Gantt rows too, which are no boxes.
    */
-  missing(ids: string[]): void {
+  missing(): void {
+    const ids = this.d.lost();
+    if (ids.length === 0) return;
     const due = ids.flatMap((id) => {
       const ref = docOf(this.topic(id));
       const key = ref ? `${id}\n${ref.file}` : '';

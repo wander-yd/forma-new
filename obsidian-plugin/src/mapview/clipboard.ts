@@ -141,7 +141,7 @@ export class PasteTool {
         h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own && !docOf(box) ? stripOwnFile(words, own) : words) ? id : null));
         return;
       }
-      h.view.change(() => paste(doc.sheets[0], [id], clip)[0] ?? null);
+      h.view.change(() => paste(doc.sheets[0], [id], h.view.clipboard.forNodes(clip, id))[0] ?? null);
       return;
     }
     const at = pastePoint(h);
@@ -160,7 +160,7 @@ export class PasteTool {
     try {
       h.view.change(() => {
         const sheet = h.view.doc!.sheets[0];
-        const made = pasteFloating(sheet, clip, at);
+        const made = pasteFloating(sheet, h.view.clipboard.forNodes(clip, null), at);
         // Several notes (paste as separate notes): one under the other.
         if (made.length > 1) {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));

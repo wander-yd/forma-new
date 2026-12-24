@@ -374,6 +374,7 @@ export class FileSaver implements Saver {
   closeDocs(): void { this.docs.close(); }
   asFile(sheets: RawSheet[]): RawSheet[] { return this.docs.asFile(sheets); }
   docGone(t: RawTopic): boolean { return this.docs.docGone(t); }
+  docsLost(): string[] { return this.docs.docsLost(); }
   forgetDoc(id: string): void { this.docs.forget(id); }
   /** Is there an .md whose text the map does not show yet? */
   get partial(): boolean { return this.docs.partial; }

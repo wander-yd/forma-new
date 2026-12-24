@@ -29,12 +29,13 @@ export interface Clash {
   /**
    * What clashed: a field name, 'place' (moved on both sides), 'deleted' (deleted on one side, changed on the other),
    * 'moved' (changed on one side, taken to a door's file or turned into an .md on the other: the change is left out,
-   * see [file]), 'unfiled' (shown from the .md [file] on [side], made into Nodes on the other: the Nodes are kept).
+   * see [file]), 'unfiled' (shown from the .md [file] on [side], made into Nodes on the other: the Nodes are kept),
+   * 'shown' (the same .md [file] shown as a note box on one and as Nodes on the other: what [side] changed is left out).
    */
   what: string;
   /** For 'moved': the vault path of the file that holds the Node, or its words, now. */
   file?: string;
-  /** For 'moved': the side whose change was left out. For 'unfiled': the side that shows the file. */
+  /** For 'moved' and 'shown': the side whose change was left out. For 'unfiled': the side that shows the file. */
   side?: Side;
 }
 
@@ -49,6 +50,9 @@ export interface Merged {
    */
   keep: Side[];
 }
+
+/** Clashes of one named side ([side]): the later one does not win these. */
+export const ofOneSide = (c: Clash): boolean => c.what === 'moved' || c.what === 'unfiled' || c.what === 'shown';
 
 /** JSON with keys sorted, so two equal values compare equal whatever order their keys were written in. */
 export function canon(v: unknown): string {
@@ -328,6 +332,12 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         const way = docIn({ ...m!, fields: { [DOC_KEY]: doc } })?.view, from = (way === 'note') === (wayM === 'note') ? m! : t!;
         words = [...WORDS, KEEP_KEY, KANBAN_KEY, TASK_KEY];
         for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
+        // What the other side did to them since has no place in that: it is kept in a copy. (Its own way of showing it changes them too.)
+        const lost = from === m! ? t! : m!, side: Side = lost === m! ? 'mine' : 'theirs';
+        if (words.some((k) => canon(lost.fields[k]) !== canon(b?.fields[k]))) {
+          left.sides.add(side);
+          clashes.push({ id, title: String((docIn(lost)!.view === 'note' ? from : lost).fields.title ?? ''), what: 'shown', file: docIn(lost)!.file, side });
+        }
       }
       for (const k of keys) {
         if (words.includes(k)) continue;
@@ -659,6 +669,6 @@ function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, lat
   }
   // Kept in a copy: the side that lost a clash, and each side whose change to a Node now in a door's file was left out.
   const keep = new Set<Side>(left.sides);
-  if (clashes.some((c) => c.what !== 'moved' && c.what !== 'unfiled')) keep.add(later === 'mine' ? 'theirs' : 'mine');
+  if (clashes.some((c) => !ofOneSide(c))) keep.add(later === 'mine' ? 'theirs' : 'mine');
   return { doc: { sheets, entries }, clashes, keep: [...keep] };
 }

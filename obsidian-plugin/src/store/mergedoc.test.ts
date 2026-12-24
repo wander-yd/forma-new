@@ -89,6 +89,14 @@ for (const later of ['mine', 'theirs'] as Side[]) for (const filer of ['mine', '
   const asBoard = edit(floats.sheet, (s) => { expandDoc(s, at(s, 'b'), floats.text, 3); at(s, 'b').formaKanban = undefined; showAs(s, at(s, 'b'), 'branch'); setStatus(at(s, 'c1'), 'wip', '2026-01-01'); foldSheets([s]); });
   r = merge(floats.sheet, asNote, asBoard);
   assert.deepEqual([docOf(at(r.s, 'b'))!.view, at(r.s, 'b').formaNote], ['note', true]);
+  // A lane's note, a card's time and the board's name have no place in the .md: the version that has them is kept in a copy.
+  const more = edit(floats.sheet, (s) => { expandDoc(s, at(s, 'b'), floats.text, 3); setNote(at(s, 'l1'), 'about the lane'); at(s, 'c1').formaDate = { on: '2026-12-24' }; at(s, 'b').title = 'Board'; foldSheets([s]); });
+  r = merge(floats.sheet, asNote, more);
+  assert.deepEqual([docOf(at(r.s, 'b'))!.view, r.keep, r.clashes.map((c) => [c.what, c.side, c.file, c.title])], ['note', [other], [['shown', other, 'b.md', 'Board']]]);
+  assert.match(clashNote(r.clashes, { [other]: 'copy.forma' }, later), /b\.md is shown another way on the two, so what was changed on "Board" .* that version is in copy\.forma/);
+  // Nothing changed there: no copy.
+  r = merge(floats.sheet, asNote, edit(floats.sheet, (s) => { at(s, 'o').title = 'O'; }));
+  assert.deepEqual([docOf(at(r.s, 'b'))!.view, at(r.s, 'o').title, r.keep, r.clashes], ['note', 'O', [], []]);
 }
 
 // Both turned it into a file, or one turned the lane above it into one: every word is in a file.

@@ -126,7 +126,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   if (one && !noText(one)) {
     if (!freeFile(one) && docOf(t)?.view !== 'note') {
       // Shorter words than the menu's: the bar has little room.
-      out.push(button('sibling', 'add', ADD_SIBLING, 'Sibling'), ...(wordsHere(t) ? [button('child', 'add', ADD_CHILD, 'Child')] : []));
+      out.push(...(wordsHere(t) || !box?.floating ? [button('sibling', 'add', ADD_SIBLING, 'Sibling')] : []), ...(wordsHere(t) ? [button('child', 'add', ADD_CHILD, 'Child')] : []));
     }
     if (!box?.doc || box.doc.state === 'open') out.push(button('edit', 'add', EDIT));
   }
@@ -173,8 +173,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const add: MenuEntry[] = [];
   if (one && !box.panel) {
     if (!box.doc || box.doc.state === 'open') add.push(keyed(EDIT));
-    // (Under a Node whose .md is not here nothing can be put: it would not be in the file.)
-    if (!box.noteLines) add.push(...(wordsHere(t) ? [keyed(ADD_CHILD)] : []), keyed(ADD_SIBLING));
+    // (Under a Node whose .md is not here nothing can be put: it would not be in the file. A floating Node's sibling goes under it.)
+    if (!box.noteLines) add.push(...(wordsHere(t) ? [keyed(ADD_CHILD)] : []), ...(wordsHere(t) || !box.floating ? [keyed(ADD_SIBLING)] : []));
   }
   const clip: MenuEntry[] = [];
   if (!isRoot) clip.push(keyed(CUT));

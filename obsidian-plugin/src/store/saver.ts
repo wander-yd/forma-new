@@ -36,6 +36,8 @@ export interface Saver {
   asFile?(sheets: RawSheet[]): RawSheet[];
   /** Is it known that the .md that [t] shows is not there (EM3)? */
   docGone?(t: RawTopic): boolean;
+  /** The ids of the topics whose .md is known not to be there. */
+  docsLost?(): string[];
   /** Topic [id] shows no .md any more: its words are in the map and saved (EM3). */
   forgetDoc?(id: string): void;
 }

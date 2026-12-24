@@ -1,7 +1,7 @@
 // A Node or a board becomes an .md that it shows, and comes back; the same file shown another way (EM4). Run with `npm test`.
 import assert from 'node:assert/strict';
 import { clone } from '../core/ids';
-import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { docOf, openOf } from '../dockey';
 import { noteOf, noteText, setNote, setNoteText } from '../note/model';
 import { setStatus, statusOf, taskOf } from '../board/model';
@@ -124,6 +124,55 @@ const all = (t: RawTopic): unknown => {
   const back = at(s, a.id); // (under the words now above it: a line right before a list names it, as in any note box)
   assert.deepEqual([back.id, back.markers, statusOf(back)], [a.id, [{ markerId: 'flag' }], 'wip']);
   assert.equal(showAs(s, n(), 'branch'), false);
+}
+
+// A note that Markdown would read as Nodes stays in the map, also when the Node could hold it in the file later on.
+{
+  const box: RawTopic = { id: 'n', title: 'Plan' };
+  setNoteText(box, 'Plan\n- a\n- g\nwords below g');
+  let s: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { detached: [box] } } };
+  turnIntoMap(s, 'n');
+  const top = (): RawTopic => detachedOf(s.rootTopic)[0], g = (): RawTopic => attached(top()).find((t) => t.title === 'g')!;
+  const words = noteOf(g());
+  assert.notEqual(words, '');
+  g().children = { attached: [node('Child')] };
+  const { text, silent } = make(s, top().id);
+  for (let i = 0; i < 3; i++) {
+    const disk = clone(s), [d] = foldSheets([disk]);
+    assert.equal(d.text, text);
+    assert.deepEqual(d.silent, silent, 'told as long as it is not in the file');
+    s = again(s);
+    assert.equal(noteOf(g()), words);
+  }
+  // Words for it typed in the file as well: both, once each, in the file from the next save on.
+  const disk = clone(s), [d] = foldSheets([disk]);
+  if (silent.length > 0) {
+    expandDoc(disk, at(disk, d.id), d.text.replace('- g\n', '- g\n  typed there\n'), ++rev);
+    s = again(again(disk));
+    for (const w of ['typed there', words]) assert.equal(noteOf(g()).split(w).length, 2, noteOf(g()));
+  }
+}
+
+// Numbers that a parent shows are kept when the lines of the file cannot say them: a board writes boxes; the numbered one went.
+{
+  const box: RawTopic = { id: 'n', title: 'Plan' };
+  setNoteText(box, '# Plan\n## Steps\n1. one\n2. two\n## Other\n- x');
+  let s: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { detached: [box] } } };
+  turnIntoMap(s, 'n');
+  const top = (): RawTopic => detachedOf(s.rootTopic)[0], steps = (): RawTopic => attached(top()).find((t) => t.title === 'Steps')!;
+  assert.equal(steps().formaNumbers, true);
+  const branch = clone(s);
+  openBoard(top());
+  assert.match(make(s, top().id).text, /## Steps\n- \[ \] one\n- \[ \] two/);
+  s = again(s);
+  assert.equal(steps().formaNumbers, true, 'shown again as Nodes it still has them');
+  s = branch;
+  const [one, two] = attached(steps());
+  attached(attached(top())[1]).push(one, two);
+  steps().children!.attached = [node('three')];
+  make(s, top().id);
+  s = again(s);
+  assert.equal(steps().formaNumbers, true);
 }
 
 // Random trees, as branches and as boards: everything comes back, now and after a save.

@@ -3,7 +3,7 @@
 
 import { nameOf } from './mapcopy';
 import type { NotWritten } from './mapdocs';
-import type { Clash, Side } from './merge';
+import { ofOneSide, type Clash, type Side } from './merge';
 
 /** The .md [f] could not be written: its text is kept in the map file [map]. */
 export const notWritten = (f: NotWritten, map: string): string => (f.why === 'missing'
@@ -31,7 +31,7 @@ const someTitles = (named: string[]): string =>
  */
 export function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
   let out = '';
-  const both = clashes.filter((c) => c.what !== 'moved' && c.what !== 'unfiled');
+  const both = clashes.filter((c) => !ofOneSide(c));
   const loser = copies[later === 'mine' ? 'theirs' : 'mine'];
   if (both.length && loser) {
     const named = [...new Set(both.map((c) => c.title).filter((t) => t))];
@@ -49,6 +49,9 @@ export function clashNote(clashes: Clash[], copies: Copies, later: Side): string
     out += ` ${what} (moved out of this map), so the change ${side === 'mine' ? 'made here' : 'from the other version'} is not merged in; that version is in ${nameOf(copy)}.`;
   }
   for (const c of clashes) {
+    if (c.what === 'shown' && copies[c.side!]) {
+      out += ` ${nameOf(c.file!)} is shown another way on the two, so what was changed on ${c.title ? `"${c.title}"` : 'it'} ${c.side === 'mine' ? 'here' : 'in the other version'} is not merged in; that version is in ${nameOf(copies[c.side!]!)}.`;
+    }
     if (c.what !== 'unfiled') continue;
     const copy = copies[c.side!];
     out += ` ${nameOf(c.file!)} is not shown any more: its words are Nodes of the map now, on one of the devices.${copy ? ` The version with the file is in ${nameOf(copy)}.` : ''}`;

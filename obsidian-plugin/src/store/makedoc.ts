@@ -19,7 +19,7 @@ import { splitLineId } from '../note/syntax/lineid';
 import { markNumbered } from '../note/numbers';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, type Style, srcOf } from '../note/source';
-import { docTopics, expandDoc, foldDoc, newDocText, readsAsNodes, relinkDocs, under, wordsOf } from './fold';
+import { docText, docTopics, expandDoc, foldDoc, newDocText, readsAsNodes, relinkDocs, under, wordsOf } from './fold';
 import { canon } from './merge';
 
 /** What a Node or board [t] that shows an .md is shown as: its file has nothing to say of that. */
@@ -46,6 +46,13 @@ function hideInner(sheet: RawSheet, t: RawTopic): Map<string, { text: string; re
     inside.set(x.id, { text: foldDoc(sheet, x).text, rev });
   }
   return inside;
+}
+
+/** The whole text of the .md that Node [id] of [sheet] shows, as the map has it now; the words of files inside it are not its own ([sheet] is not changed). */
+export function fileText(sheet: RawSheet, id: string): string {
+  const copy = clone(sheet), t = findTopic(copy.rootTopic, id)!;
+  hideInner(copy, t);
+  return docText(t);
 }
 
 /** And back, from the outside in. */

@@ -44,6 +44,10 @@ export interface DocOpen {
   /** Only when Forma would write the words another way: the words as they are in the file, and as Forma writes them. */
   raw?: string;
   plain?: string;
+  /** The Nodes whose note is not in the text but kept in the .forma: it stays there, also once the text could hold it. */
+  silent?: string[];
+  /** With [raw]: the notes that the file does hold, but in a way that Forma would not write (by Node id). */
+  odd?: Record<string, string>;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
