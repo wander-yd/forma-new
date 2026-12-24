@@ -48,6 +48,7 @@ function make(mobile = false) {
     const root = host.doc!.sheets[0].rootTopic, specs = frameSpecs(root, (s) => s.length * 7, bounds.naming, focus);
     boxes = lay(without(root));
     pins.apply(boxes, host.doc!.sheets); // (as the map's draw does)
+    for (const b of boxes) { const n = (findTopic(root, b.id)?.children?.attached as RawTopic[] | undefined ?? []).filter((k) => hidden.includes(k.id)).length; if (n > 0) b.hiddenHere = n; }
     const tree = framesIn(specs, boxes, true);
     laid = { frames: [...free.lay(without(root), { boxes, reach: tree.reach }, bounds.naming), ...tree.frames], reach: tree.reach };
     const ids = new Set(boxes.map((b) => b.id));
@@ -590,6 +591,17 @@ function make(mobile = false) {
   assert.equal(words(), 'Boundary');
   v.host.change(() => { findTopic(v.root(), 'n1')!.title = 'said'; return f; });
   assert.equal(words(), 'said');
+}
+
+// Made, or its corner pulled, while Hide Done hides most of a tree: it is saved round all of the tree, so the tree is in it when the file is opened again.
+{
+  const v = make(), more = Array.from({ length: 14 }, (_, i) => `d${i}`);
+  v.host.change(() => { const t = findTopic(v.root(), 't')!; t.position = { x: 100, y: 2000 }; (t.children!.attached as RawTopic[]).push(...more.map((id) => node(id))); return 't'; });
+  v.hide(...more);
+  const f = v.make('t');
+  assert.equal(v.inside(f), 't');
+  v.reopen();
+  assert.deepEqual([v.inside(f), v.free.area(f)], ['t', v.saved(f)]);
 }
 
 // Back to note with a frame selected too (a phone's picked set): the frame is no part of the note.

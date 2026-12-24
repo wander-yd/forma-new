@@ -9,7 +9,7 @@
 import { type Box, centreFor, hangsFrom } from '../layout';
 import { type Area, type Pt, type TreeFrame, FRAME, fitted } from '../treeframes';
 import {
-  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
+  type Corner, type FramesNow, type Thing, addFrame, contentsOf, encloses, frameRound, grown, isFreeFrame, layFrames, pulledCorner, sameArea, saveArea, savedArea,
 } from '../frame';
 import { positionOf } from '../floating';
 import { homeSide } from '../sides';
@@ -177,8 +177,32 @@ export class FreeFrames {
       saveAll(root, this.now!, grew);
       this.relay(framesAt(root).filter((f) => this.is(f.id)));
     }
+    this.coverHidden(root, edited);
     this.placeAsSeen(root, edited);
     return [...first.drawn].some(([id, at]) => !sameArea(at, this.now!.drawn.get(id) ?? at));
+  }
+
+  /** Did the edit change [id], or a frame it is in? */
+  private touched(id: string | undefined, edited: (id: string) => boolean): boolean {
+    return id !== undefined && (edited(id) || this.touched(this.now!.things.get(id)?.home, edited));
+  }
+
+  /**
+   * Hide Done or a filter hides Nodes of a tree: a frame saved with an edit of it, or of the tree, goes round those too, or
+   * most of the tree could be out of it when the file is opened with everything in sight.
+   */
+  private coverHidden(root: RawTopic, edited: (id: string) => boolean): void {
+    const now = this.now!;
+    if (!this.boxes.some((b) => (b.hiddenHere ?? 0) > 0) || ![...now.things.keys()].some((id) => this.touched(id, edited))) return;
+    const all = new Map(thingsIn(this.view.everything(root)).map((t) => [t.id, t.at]));
+    // (The smallest first: one that grows can make the one it is in grow.)
+    for (const f of framesAt(root).filter((x) => now.at.has(x.id)).sort((a, b) => a.at.w * a.at.h - b.at.w * b.at.h)) {
+      const mine = [...now.things.values()].filter((t) => t.home === f.id);
+      const at = mine.some((t) => this.touched(t.id, edited)) ? grown(f.at, mine.map((t) => all.get(t.id) ?? t.at)) : f.at;
+      if (!sameArea(at, f.at)) saveArea(findTopic(root, f.id)!, at);
+      all.set(f.id, at);
+    }
+    this.relay(framesAt(root).filter((f) => this.is(f.id)));
   }
 
   /**
@@ -187,9 +211,8 @@ export class FreeFrames {
    */
   private placeAsSeen(root: RawTopic, edited: (id: string) => boolean): void {
     const now = this.now!, seen = this.seen();
-    const asked = (id: string | undefined): boolean => id !== undefined && (edited(id) || asked(now.things.get(id)?.home));
     for (const t of detachedOf(root)) {
-      if (isFreeFrame(t) || now.things.get(t.id)?.home === undefined || !asked(t.id)) continue;
+      if (isFreeFrame(t) || now.things.get(t.id)?.home === undefined || !this.touched(t.id, edited)) continue;
       const p = seen(t);
       if (p && this.view.unpin(t.id)) t.position = { x: hundredth(p.x), y: hundredth(p.y) };
     }
