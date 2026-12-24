@@ -5,7 +5,7 @@ import { isNoteBox, noteText, textToNote } from '../note';
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { freePicture, newPicture } from './free';
-import { canTakeOut, dropPictures, goesInNote, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
+import { canTakeOut, canTakeOutAs, dropPictures, goesInNote, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
 
 const note = (text: string, id = 'n'): RawTopic => { const t = textToNote(text); t.id = id; t.position = { x: 0, y: 0 }; return t; };
 const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central', children: { attached: [], detached: kids } });
@@ -130,6 +130,10 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
     assert.equal(isNoteBox(t, true), true);
   }
   assert.equal(canTakeOut(note('![[a.png|10x10]]')), true);
+  // The button on a picture asks with the text as it is being typed, not the text the file has.
+  assert.equal(canTakeOutAs(note('old words'), '![[a.png|10x10]]'), true);
+  assert.equal(canTakeOutAs(note('![[a.png|10x10]]'), 'words\n![[a.png|10x10]]'), false);
+  assert.equal(canTakeOutAs({ ...note('x'), formaBoard: {} }, '![[a.png|10x10]]'), false, 'a box with more on it stays');
   // Put into note box refuses what is no free picture: a marked Node whose title was changed, or one with children.
   const marked: RawTopic = { id: 'm', title: 'Hello world', formaFile: {}, position: { x: 0, y: 0 } };
   assert.equal(freeToNote(marked, { x: 1, y: 1 }, true), false);

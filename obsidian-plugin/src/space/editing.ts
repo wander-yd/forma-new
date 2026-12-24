@@ -25,6 +25,8 @@ import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { pageHint } from '../page';
 import { childPicture } from '../attach/free';
+import { canTakeOutAs } from '../attach/intonote';
+import { baseName } from '../attach/embed';
 import { hasFiles } from '../note/titlehtml';
 import type { PendingNote, ViewHost } from '../viewhost';
 import { font } from './font';
@@ -61,10 +63,15 @@ export interface EditPreview {
   priority?: Priority;
 }
 
-/** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
+/** A picture that leaves a note: the note's text without it and the line that goes onto the space. */
+export interface TakenPicture { id: string; text: string; line: string; tags?: string[] }
+
+/** Between a note box and the picture taken out to its right (map units). */
+const TAKEN_GAP = 20;
+
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'embedLine' | 'tokens' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -120,6 +127,15 @@ export interface EditingSurface {
   notice?(message: string): void;
   /** The pictures notes show. */
   readonly pictures: PicturesOf;
+  /** A picture full screen, over the whole view (ui/pictureview.ts). */
+  showPicture(src: string, alt: string): void;
+  /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
+  takeOutNote(id: string): void;
+  /**
+   * The picture line [out] taken out of note [out].id lands as a free picture with its corner at [at]; [out].text is the
+   * note without it, and [out].tags the ones picked while typing. One undo step.
+   */
+  placePicture(out: TakenPicture, at: { x: number; y: number }): void;
   /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
   /** The line ids of the file's note boxes other than [id]. */
@@ -182,7 +198,7 @@ export class Editing {
    * writing, so that the caller writes the note's text and the free picture as one undo step. Returns the note's id,
    * its text without the picture, and the picture's line; null when nothing was being dragged.
    */
-  takePictureOut(): { id: string; text: string; line: string } | null {
+  takePictureOut(): TakenPicture | null {
     const d = this.pictureDragged, ed = this.richEditor, id = this.editingPreview?.id;
     this.pictureDragged = null;
     // A note just made and not typed in yet has no undo step of its own: it stays as it is.
@@ -190,6 +206,30 @@ export class Editing {
     const text = ed.text;
     this.view.host.finishEditing?.(false);
     return { id, text, line: d.line };
+  }
+
+  /**
+   * The Take out button of the picture at [pos] of note box [id]: the picture goes onto the space to the right of the
+   * box. A box that is only this picture goes, and the picture stays where it is (Take out of note box).
+   */
+  private takeOutOfNote(id: string, pos: number): void {
+    const ed = this.richEditor, host = this.view.host;
+    const b = this.view.boxes().find((x) => x.id === id);
+    const root = host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
+    const line = ed?.embedLine(pos);
+    if (!ed || !b || !t || !line || this.editingPreview?.id !== id) return;
+    if (canTakeOutAs(t, ed.text)) {
+      host.finishEditing?.(true);
+      this.view.takeOutNote(id);
+      return;
+    }
+    const tags = ed.tokens?.picks.tags.slice();
+    // A note just made: what it holds is written first, so there is a note to take the picture out of.
+    if (this.pendingNote?.id === id) this.typed(id, ed.text, '', true, { x: b.x, y: b.y });
+    if (!ed.removeEmbed(pos)) return;
+    const text = ed.text;
+    host.finishEditing?.(false);
+    this.view.placePicture({ id, text, line, ...(tags?.length ? { tags } : {}) }, { x: b.x + b.w + TAKEN_GAP, y: b.y + NOTE.padY });
   }
 
   /** The map moved or was drawn again: the open editor stays over its Node. */
@@ -856,6 +896,18 @@ export class Editing {
       notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
+      // The buttons over a selected picture: a note box's, on a desktop (design picture-tools.md).
+      ...(asTitle || mobile ? {} : { pictureTools: {
+        fullScreen: (target: string) => {
+          const url = (home === null ? this.view.pictures : this.view.pictures.of(home)).url(target);
+          if (!url) return;
+          finish(true); // the viewer has the keys: nothing is typed under it
+          this.view.showPicture(url, baseName(target));
+        },
+        copy: (target: string) => host.send({ do: 'copy-picture', target, ...(home === null ? {} : { from: home }) }),
+        takeOut: (pos: number) => this.takeOutOfNote(box.id, pos),
+        open: (target: string) => this.view.openLink(target, true, this.editingPreview?.id),
+      } }),
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
     }, home === null ? this.view.pictures : this.view.pictures.of(home));
@@ -909,6 +961,8 @@ export class Editing {
         width: `${Math.max(0, b.w - 2 * padX - (b.num?.w ?? 0) - (look ? whenRoom(b) : 0) - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look ? endRoom(b) : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
+      // Last: the buttons of a selected picture go where the picture now is.
+      editor.placePictureTools(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
     };
     container.appendChild(wrap);
     this.placeEditor = place;

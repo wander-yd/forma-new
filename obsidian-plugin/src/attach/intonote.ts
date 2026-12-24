@@ -87,7 +87,12 @@ const PLAIN_KEYS = new Set(['id', 'title', 'position', 'notes', NOTE_FLAG, 'cust
 
 /** Can note box [t] be taken out of its box: it is only one picture, and nothing else is on it? */
 export function canTakeOut(t: RawTopic): boolean {
-  return isNoteBox(t, true) && onlyPicture(noteText(t)) !== null && Object.keys(t).every((k) => PLAIN_KEYS.has(k));
+  return canTakeOutAs(t, noteText(t));
+}
+
+/** The same, with [text] as the box's text: what is typed in it now. */
+export function canTakeOutAs(t: RawTopic, text: string): boolean {
+  return isNoteBox(t, true) && onlyPicture(text) !== null && Object.keys(t).every((k) => PLAIN_KEYS.has(k));
 }
 
 /**
