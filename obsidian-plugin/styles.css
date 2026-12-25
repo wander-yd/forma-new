@@ -652,7 +652,7 @@ body {
 .fsb .fk-modes { display: flex; padding: 3px; background: var(--fb-soft); border-radius: 8px; }
 .fsb .fk-modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; font: 500 12px/1.2 var(--forma-font-interface); }
 .fsb .fk-modes button[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-base); box-shadow: 0 1px 4px #0002; }
-.fsb-display::after { content: ' ▾'; margin-left: 4px; }
+.fsb-display::after { content: '▾'; margin-left: 4px; }
 /* Compact cards: a one-line title, no task list (the Display choice). */
 .fs-compact .fs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsb-compact .fs-card { padding-top: 5px; padding-bottom: 5px; }
