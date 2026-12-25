@@ -238,6 +238,12 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 晚上打电话给妈妈'), { 晚上打电话给妈妈: ['x'] });
   // What is found by its words does not leave the rest to be paired by place with a line that has nothing of it.
   assert.deepEqual(labels('- Start\n- Report\n- Read papers\n- End', 'Report', '- Start\n- Alpha\n- Read papers today\n- Beta\n- End'), {});
+  // Nor does a card moved past one that is reworded where it stands keep that one from its own (third review).
+  assert.deepEqual(labels('- Read the old papers\n- X\n- Draft\n- Z', 'Draft', '- X\n- Outline\n- Z\n- Read the old papers again'), { Outline: ['x'] });
+  // A card with nothing kept has no words to compete with: beside it, half of a line is not enough.
+  assert.deepEqual(labels('- Call Ann\n- Call Ann tomorrow morning\n- End', 'Call Ann', '- Call Ann tomorrow evening\n- End'), {});
+  // Two words are too little somewhere else (two characters are one word in Chinese).
+  assert.deepEqual(labels('- 报告\n- Alpha\n- Beta', '报告', '- Alpha\n- Beta\n- 写报告'), {});
   // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
   const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
   byTitle(sheet, 'Read papers today').labels = ['mine'];

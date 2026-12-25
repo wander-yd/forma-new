@@ -490,7 +490,8 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1 && !blank(now[lineAt.get(h)!].topic.title)) take(i, lineAt.get(h)!);
   const moved = byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : []);
   for (const [i, j] of moved) take(i, j);
-  inPlace((rs, ls) => rs.forEach((r, k) => { if (moved.every(([i, j]) => (i < r) === (j < ls[k]))) take(r, ls[k]); }));
+  const near = moved.filter(([i, j]) => before(lined, i, 0) === before(lined, j, 1)); // one from elsewhere says nothing about its neighbours
+  inPlace((rs, ls) => rs.forEach((r, k) => { if (near.every(([i, j]) => (i < r) === (j < ls[k]))) take(r, ls[k]); }));
   const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
   const leftNow = now.filter((_, j) => !usedNow.has(j));
   const recCount = count(leftRecs.map((r) => r.h)), nowCount = count(leftNow.map((x) => x.h));
@@ -515,10 +516,12 @@ function byWords(recs: KeptLine[], now: { topic: RawTopic; h: string }[], usedRe
   taken: ReadonlySet<string>, lined: [number, number][]): [number, number][] {
   const lines = now.flatMap((x, j) => (usedNow.has(j) || taken.has(x.h) ? [] : [{ j, words: wordsIn(firstLine(x.topic.title)), gap: before(lined, j, 1) }]));
   const found: [number, number][] = [], asked = new Map<number, number>();
+  // Where a card is whose record has no title: the stretches between two lined up lines.
+  const unnamed = new Set(recs.flatMap((r, i) => (usedRec.has(i) || r.title !== undefined ? [] : [before(lined, i, 0)])));
   recs.forEach((r, i) => {
     if (usedRec.has(i) || r.title === undefined) return;
     const was = wordsIn(firstLine(r.title)), gap = before(lined, i, 0);
-    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap));
+    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap, unnamed.has(gap)));
     for (const l of fits) asked.set(l.j, (asked.get(l.j) ?? 0) + 1);
     if (fits.length === 1) found.push([i, fits[0].j]);
   });

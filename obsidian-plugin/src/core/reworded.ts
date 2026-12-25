@@ -19,11 +19,12 @@ const shared = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => [...a
 
 /**
  * The same asked where the words are all there is to go by. [near]: between the same two lines as it was, most of them are
- * the same, or all of the shorter one where that is half of the longer one ("Report" is not "Report draft v2"). Somewhere
- * else, the line still says all it said, two words at least, and has not much more.
+ * the same, or all of the shorter one where that is half of the longer one ("Report" is not "Report draft v2") and no other
+ * card could be the line ([rival]: one there whose words are not known). Somewhere else, the line still says all it said,
+ * three words at least (a Chinese character is one), and has not much more.
  */
-export function sameWords(was: ReadonlySet<string>, now: ReadonlySet<string>, near: boolean): boolean {
+export function sameWords(was: ReadonlySet<string>, now: ReadonlySet<string>, near: boolean, rival = false): boolean {
   const both = shared(was, now), [min, max] = [Math.min(was.size, now.size), Math.max(was.size, now.size)];
-  if (!near) return both === was.size && both >= 2 && both * 2 > now.size;
-  return both > 0 && (both * 2 > max || (both === min && both * 2 === max));
+  if (!near) return both === was.size && both >= 3 && both * 2 > now.size;
+  return both > 0 && (both * 2 > max || (!rival && both === min && both * 2 === max));
 }
