@@ -1442,6 +1442,8 @@ body {
 .fg-button rect { fill: transparent; stroke: var(--forma-background-modifier-border); }
 .fg-button:hover rect { fill: var(--forma-background-modifier-hover); }
 .fg-button[aria-pressed=true] rect { fill: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); stroke: var(--forma-interactive-accent); }
+.fg-gantt .fg-button text { fill: var(--forma-text-muted); font-weight: 500; }
+.fg-gantt .fg-button[aria-pressed=true] text { fill: var(--forma-text-normal); }
 .fg-rowback { fill: transparent; }
 .fg-row:hover .fg-rowback { fill: var(--forma-background-modifier-hover); }
 .fg-row[data-selected=true] .fg-rowback { fill: color-mix(in srgb, var(--forma-interactive-accent) 16%, transparent); }
@@ -1474,3 +1476,20 @@ body {
 .forma-keysheet-keys kbd { font-family: inherit; font-size: .85em; padding: 1px 6px; border: 1px solid var(--forma-background-modifier-border, #ccc); border-radius: 4px; white-space: nowrap; }
 .forma-keysheet-note { font-size: .8em; color: var(--forma-text-muted, #777); }
 .modal-content.forma-keysheet { min-width: min(520px, 100%); }
+
+/* The head of a Daywheel box, as the other boxes' (UI review 2, T2): its kind at the left (a box beside a branch says it over
+   the Daywheel already), one button look and one pressed colour. The Daywheel tab is not a box: it keeps its own look. */
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar { gap: 3px; padding-left: 8px; padding-right: 6px; }
+.fdw:not(.fdw-phone):not(.has-name) .fdw-view.has-levels > .pl-bar::before { content: "Daywheel"; margin-right: 3px; font-weight: 650; color: var(--forma-text-normal); }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .fpl-step { padding: 2px; }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .fpl-nav { margin-right: 0; gap: 3px; }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tools { margin: 0; }
+.fdw .fdw-view.has-levels > .pl-bar .fpl-nav button, .fdw .fdw-view.has-levels > .pl-bar > .clickable-icon, .fdw .fdw-view.has-levels > .pl-bar .pl-tool { border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; background: none; box-shadow: none; color: var(--forma-text-muted); }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .fpl-nav button, .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar > .clickable-icon, .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool { box-sizing: border-box; height: 28px; min-width: 28px; }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar > .clickable-icon { width: auto; padding: 0 6px; }
+/* The colour the hours are painted with, by its name (on a phone the dot alone, as before). */
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour { width: auto; padding: 0 8px; gap: 6px; }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour::after { content: "Colour"; font: 500 13px var(--forma-font-interface); }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour .pl-swatch { width: 12px; height: 12px; box-shadow: none; }
+.fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour .pl-swatch svg { width: 10px; height: 10px; }
+.fdw .fdw-view.has-levels > .pl-bar .fpl-nav button[aria-pressed=true], .fdw .fdw-view.has-levels > .pl-bar .pl-tool.is-active { color: var(--forma-text-normal); border-color: var(--forma-interactive-accent); background: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); }

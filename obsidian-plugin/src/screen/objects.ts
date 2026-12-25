@@ -170,7 +170,7 @@ export class ScreenObjects {
     sprints: () => this.sprintBoxes.forMenu(),
     menu: (items, at) => this.s.shell.menu(items, at),
     viewMenu: id => this.localBoards.viewMenu(id),
-    viewDots: (id, x, y) => this.panelMenu(id, x, y, this.localBoards.viewMenu(id)),
+    viewDots: (id, x, y) => this.panelMenu(id, x, y, this.localBoards.viewMenu(id) ?? this.daywheelBoxes.moreMenu(id)),
     kept: this.s.kept,
   });
 

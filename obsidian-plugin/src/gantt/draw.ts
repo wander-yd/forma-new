@@ -118,12 +118,12 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
     b.dataset.act = act;
     if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
     make(b, 'rect', '', { x: x + 0.5, y: y + 0.5, width: bw - 1, height: bh - 1, rx: 6 });
-    words(b, '', label, x + bw / 2, y + bh / 2, m.desktop ? 12 : 13, { 'text-anchor': 'middle' });
+    words(b, '', label, x + bw / 2, y + bh / 2, 13, { 'text-anchor': 'middle' });
     make(b, 'title', '').textContent = name;
   };
   let nameRoom: number;
   if (m.desktop) {
-    const bh = 26, y = (z.head - bh) / 2;
+    const bh = 28, y = (z.head - bh) / 2;
     let x = w - z.pad;
     const put = (act: GanttAct, label: string, name: string, bw: number, gap: number, pressed?: boolean): void => { x -= bw; button(act, label, name, x, y, bw, bh, pressed); x -= gap; };
     put('more', '⋯', 'More', 30, 10);
@@ -139,7 +139,7 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
     button('today', 'Today', 'Today', w - z.pad - 76, y, 76, bh - 4);
     nameRoom = w - 2 * z.pad;
   }
-  const nameMid = m.desktop ? z.head / 2 : (z.head - 44) / 2 + 2, kind = m.view ? '· Gantt view' : 'Gantt', kindW = text.of(kind, 12) + 10;
+  const nameMid = m.desktop ? z.head / 2 : (z.head - 44) / 2 + 2, kind = m.view ? '· Gantt view' : 'Gantt', kindW = text.of(kind, 13) + 10;
   const name = text.cut(m.name, nameRoom - kindW, 16, 600), nameW = text.of(name, 16, 600);
   let named: Element = el;
   if (m.view) {
@@ -150,7 +150,7 @@ export function drawGantt(m: GanttModel, text: TextWidths, doc: Document): Gantt
     make(named, 'title', '').textContent = 'Go to it on the map';
   }
   words(named, 'fg-name', name, z.pad, nameMid, 16, { 'font-weight': 600 });
-  words(el, 'fg-kind', kind, z.pad + nameW + 10, nameMid + 1, 12);
+  words(el, 'fg-kind', kind, z.pad + nameW + 10, nameMid + 1, 13);
 
   // ---- the rows: a name under its parent's, the arrow of one that has rows under it
   const step = m.desktop ? 14 : 10, arrow = m.desktop ? 18 : 24;
