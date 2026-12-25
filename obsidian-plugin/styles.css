@@ -650,7 +650,6 @@ body {
 .fsb .fk-modes { display: flex; padding: 3px; background: var(--fb-soft); border-radius: 8px; }
 .fsb .fk-modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; font: 500 12px/1.2 var(--forma-font-interface); }
 .fsb .fk-modes button[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-base); box-shadow: 0 1px 4px #0002; }
-.fsb-display[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
 .fsb-display::after { content: ' ▾'; margin-left: 4px; }
 /* Compact cards: a one-line title, no task list (the Display choice). */
 .fs-compact .fs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -721,7 +720,6 @@ body {
 .fsb-next { color: var(--forma-text-muted); font-size: 12px; border: 1px solid var(--fb-line); border-radius: 999px; padding: 0 8px; }
 .fsb-body { display: flex; align-items: flex-start; }
 .fsb-main { flex: 1 1 0; min-width: 0; }
-.fsb-add[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
 .fsb-side { flex: none; background: var(--fb-soft); border-radius: 11px; padding: 12px; display: flex; flex-direction: column; gap: 10px; cursor: default; }
 .fsb-side .fs-card { background: var(--fb-base); }
 .fsb .fs-chip { border-radius: 999px; height: 28px; padding: 0 12px; }
@@ -762,12 +760,14 @@ body {
 .fsb-laneprogress { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
 .fsb button.fsb-more { flex: none; min-width: 30px; padding: 0 8px; font-weight: 600; letter-spacing: 1px; }
 .fsb .fs-titleline > button { flex: none; align-self: center; }
+/* One look and one pressed colour for the buttons in the head of a box (UI review 2, T2): Kanban and Sprint boxes. */
+.fk-board button.forma-boxbtn, .fsb button.forma-boxbtn { height: 28px; border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; }
+.fk-board button.forma-boxbtn[aria-expanded=true], .fsb button.forma-boxbtn[aria-pressed=true] { color: var(--forma-text-normal); border-color: var(--forma-interactive-accent); background: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); }
 /* Finding a card (docs/design/search.md, "Inside a Sprint box"): the magnifier in the title row, the line with the words, and the text box
    that floats over that line (src/ui/findfield.ts), outside the box. */
 .fsb .fsb-find { position: relative; width: 30px; padding: 0; }
-.fsb .fsb-find::before { content: ""; position: absolute; left: 8px; top: 7px; width: 7px; height: 7px; border: 2px solid currentColor; border-radius: 50%; }
-.fsb .fsb-find::after { content: ""; position: absolute; left: 17px; top: 17px; width: 6px; height: 2px; background: currentColor; transform: rotate(45deg); }
-.fsb .fsb-find[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
+.fsb .fsb-find::before { content: ""; position: absolute; left: 8px; top: 6px; width: 7px; height: 7px; border: 2px solid currentColor; border-radius: 50%; }
+.fsb .fsb-find::after { content: ""; position: absolute; left: 17px; top: 16px; width: 6px; height: 2px; background: currentColor; transform: rotate(45deg); }
 .fsb-findline { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: default; }
 .fsb-side .fsb-findline { margin-top: 0; }
 .fsb .fsb-findwords { flex: 1 1 0; min-width: 0; height: 34px; padding: 0 10px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: pre; justify-content: flex-start; color: var(--forma-text-normal); background: var(--fb-base); cursor: text; }
@@ -777,7 +777,7 @@ body {
 .fsb-findinput input { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 0 10px; font: 500 13px var(--forma-font-interface); color: var(--forma-text-normal); background: var(--forma-background-primary); border: 1px solid var(--forma-interactive-accent); border-radius: 8px; }
 .fsb-none { padding: 12px 4px 4px; color: var(--forma-text-muted); }
 @media (pointer: coarse) { /* a finger: 44 px; 16 px letters, or a phone zooms the page to the text box */
-  .fsb .fsb-find { width: 44px; height: 44px; }
+  .fsb .fsb-find, .fsb button.forma-boxbtn.fsb-find { width: 44px; height: 44px; }
   .fsb .fsb-find::before { left: 15px; top: 14px; }
   .fsb .fsb-find::after { left: 24px; top: 24px; }
   .fsb .fsb-findwords { height: 44px; font-size: 16px; }
@@ -1206,7 +1206,6 @@ body {
 .fk-display { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 4px; border-bottom: 1px solid var(--fk-line); }
 .fk-choice { display: flex; align-items: center; gap: 10px; }
 .fk-choicename { flex: none; width: 96px; font-size: 12px; color: var(--forma-text-muted); }
-.fk-displaybutton[aria-expanded=true] { color: var(--forma-text-normal); background: var(--fk-soft); }
 .fk-board button.fk-displaybutton::after { content: ' ▾'; margin-left: 4px; }
 .fk-board button.fk-morebutton { min-width: 30px; font-weight: 600; letter-spacing: 1px; }
 

@@ -1682,7 +1682,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (record) {
       const count = part(title, 'fs-tally', `${record.done.length} of ${record.total} done`);
       count.dataset.tally = `${record.done.length}/${record.total}`;
-      button(title, 'Copy', () => { const t = recordText(sheet, sprint.id); if (t) this.fx.copy(t); }).className = 'fs-copy';
+      button(title, 'Copy', () => { const t = recordText(sheet, sprint.id); if (t) this.fx.copy(t); }).className = 'fs-copy forma-boxbtn';
       if (sprint.goal && !folded) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       part(head, 'fs-late', `Ended ${sprint.ended}.`);
       if (main) this.drawRecord(main, record);
@@ -1692,16 +1692,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       count.dataset.tally = `${tally.done}/${tally.total}`;
       this.findButton(title, id);
       // Only the Sprint that runs can end: the one made ahead waits for its turn.
-      if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.askEnd(sprint.id)).className = 'fs-end';
+      if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.askEnd(sprint.id)).className = 'fs-end forma-boxbtn';
       else part(title, 'fsb-next', 'Next');
       const add = button(title, 'Add cards', () => this.toggleAdd(id));
-      add.className = 'fsb-add';
+      add.className = 'fsb-add forma-boxbtn';
       add.setAttribute('aria-pressed', String(adds));
       add.title = 'Cards that can be added to this Sprint';
       // The rows are drawn (Lanes By area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
       const byRows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
       const display = button(title, 'Display', () => this.toggleDisplay(id));
-      display.className = 'fsb-display';
+      display.className = 'fsb-display forma-boxbtn';
       display.setAttribute('aria-pressed', String(this.displayOpen.has(id)));
       display.title = 'What the box shows';
       const more: HTMLButtonElement = button(title, '⋯', () => {
@@ -1713,7 +1713,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.render();
         this.fx.openMenu(this.fx.boxMenu(target), r.left, r.bottom + 2);
       });
-      more.className = 'fsb-more';
+      more.className = 'fsb-more forma-boxbtn';
       more.title = MORE_HEAD.title;
       more.setAttribute('aria-label', MORE_HEAD.title);
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
@@ -1838,7 +1838,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The magnifier in the title row: it opens the find line under it, with the keys in it. */
   private findButton(title: HTMLElement, id: string): void {
     const b = button(title, '', () => this.openFind(id, false));
-    b.className = 'fsb-find';
+    b.className = 'fsb-find forma-boxbtn';
     b.title = 'Find a card in this Sprint';
     b.setAttribute('aria-label', b.title);
     b.setAttribute('aria-pressed', String(this.finds.has(id)));
@@ -1862,7 +1862,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const next = press()?.next;
       if (next) this.host.setSprintBoxDisplay(id, { foldedCards: next });
     });
-    b.className = 'fsb-foldall';
+    b.className = 'fsb-foldall forma-boxbtn';
     b.title = (now.collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
   }
 

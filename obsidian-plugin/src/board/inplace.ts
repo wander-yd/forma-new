@@ -68,7 +68,7 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
       for (const id of foldable) state.expanded.set(id, !collapse);
       act(false);
     });
-    all.className = 'fk-foldall';
+    all.className = 'fk-foldall forma-boxbtn';
     all.title = (collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
     all.setAttribute('aria-label', all.textContent!);
   }
@@ -78,12 +78,12 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
     state.displayOpen = !state.displayOpen;
     act(false);
   });
-  displayButton.className = 'fk-displaybutton';
+  displayButton.className = 'fk-displaybutton forma-boxbtn';
   displayButton.setAttribute('aria-expanded', String(state.displayOpen));
   displayButton.title = 'What the board shows';
   displayButton.setAttribute('aria-label', 'Display');
   const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2); });
-  more.className = 'fk-morebutton';
+  more.className = 'fk-morebutton forma-boxbtn';
   more.title = MORE_HEAD.title;
   more.setAttribute('aria-label', MORE_HEAD.title);
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click
