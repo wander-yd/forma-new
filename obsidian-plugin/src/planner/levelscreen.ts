@@ -11,6 +11,7 @@
 // A page has two looks (step B3w), with a switch in its head: columns, or a wheel (levelwheel.ts) with the same columns as
 // one list beside it. The list leaves out the empty ones: the wheel has a place for each.
 
+import { MORE_HEAD } from '../menuitems';
 import type { RawSheet } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { Status } from '../board/model';
@@ -37,6 +38,8 @@ export interface LevelHooks {
   keep(level: Level): void;
   /** Another level is drawn, or Add cards was opened or closed: what shows the box's switches outside it is out of date. */
   changed?(): void;
+  /** A box's ⋯ was pressed on a level above the day (a day has the Daywheel's own), its corner at [x], [y] (px in the page). */
+  more?(x: number, y: number): void;
   /** How the levels above the day are drawn, and another choice of it (the caller keeps it, and draws again). */
   look(): DaywheelLook;
   setLook(look: DaywheelLook): void;
@@ -242,6 +245,12 @@ export class LevelScreen {
     today.className = 'fpl-today';
     today.classList.toggle('is-today', at === periodAt(this.level, this.day));
     arrow(1);
+    if (this.level !== 'day' && this.hooks.more) {
+      const more = this.press(nav, '⋯', () => { const r = more.getBoundingClientRect(); this.hooks.more!(r.left, r.bottom + 2); });
+      more.className = 'fpl-more-box';
+      more.title = MORE_HEAD.title;
+      more.setAttribute('aria-label', MORE_HEAD.title);
+    }
   }
 
   /** A button that gives the keys back after a click (a later Enter would press it again). */

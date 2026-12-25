@@ -86,7 +86,7 @@ export interface DaywheelBoxEffects {
   menu(items: MenuItem[], at: MenuPoint): void;
   /** The menu of view box [id] itself (Open in map, Remove view); null when it is none. */
   viewMenu(id: string): MenuEntry[] | null;
-  /** Its ⋯ button was pressed, at a point of the page. */
+  /** The ⋯ in the head of box [id] was pressed, at a point of the page: its own menu. */
   viewDots(id: string, x: number, y: number): void;
   /** This device's store: the level each box was left on. */
   kept: KeyValue;
@@ -326,6 +326,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const first = this.boxes.get(id)?.view ? 'month' : 'day';
     return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id, first), {
       list: !this.fx.desktop,
+      // (A box beside a branch has its ⋯ beside the branch's name, over the Daywheel.)
+      more: this.fx.desktop && !this.boxes.get(id)?.view ? (x, y) => this.fx.viewDots(id, x, y) : undefined,
       read: () => this.read(id),
       day: (day) => {
         const typed = doc.activeElement;
