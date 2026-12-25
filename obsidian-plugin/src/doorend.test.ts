@@ -194,6 +194,25 @@ void (async () => {
     assert.ok(w.told.some((m) => m.includes('RB.forma') || m.includes('RB')), w.told.join(' | '));
   }
 
+  // A ticked P2 Node behind a door (PP3): pinned and marked P1 in its own file; one not ticked stays as it is.
+  {
+    const w = await world();
+    const root = raRoot();
+    node(root, 'drz').markers = [{ markerId: 'priority-2' }];
+    node(root, 'f2').markers = [{ markerId: 'priority-2' }];
+    w.v.map.set('RA.forma', bytes(root));
+    const rb = rbRoot();
+    rb.children!.attached!.push({ id: 'rb2', title: 'RB two', markers: [{ markerId: 'priority-2' }] } as RawTopic);
+    w.v.map.set('RB.forma', bytes(rb));
+    assert.equal(await ended(w, { ...INPUT, bring: ['drz'] } as typeof INPUT), true);
+    const fresh = sprintsOf(w.host.doc!.sheets[0])[1].id;
+    assert.equal(sprintOf(node(w.ra(), 'drz')), fresh, 'ticked: in the new Sprint');
+    assert.deepEqual(node(w.ra(), 'drz').markers, [{ markerId: 'priority-1' }], 'and P1, saved in RA');
+    assert.equal(sprintOf(node(w.rb(), 'rb2')), null, 'not ticked: no pin');
+    assert.deepEqual(node(w.rb(), 'rb2').markers, [{ markerId: 'priority-2' }], 'and still P2');
+    assert.equal(sprintOf(node(w.ra(), 'f2')), null, 'under a card of the Sprint: that card holds it');
+  }
+
   // Not the Sprint that runs: refused, nothing changed.
   {
     const w = await world();

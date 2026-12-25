@@ -113,6 +113,8 @@ export interface NoteEditorHost {
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
+  /** More plugins for the document (quick capture's day words, pm/whenmark.ts). */
+  plugins?: Plugin[];
   /**
    * A Node's title, not a note (design node-title-editing.md, A2): lines of words (typing makes no list or heading), and
    * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line. Returning false makes
@@ -270,7 +272,7 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
     });
     this.view = new EditorView(this.dom, {
       state,
@@ -563,6 +565,11 @@ export class NoteEditor {
   get text(): string {
     if (this.view.state.doc.eq(this.initial)) return this.md.source ?? '';
     return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(this.view.state.doc, this.md);
+  }
+
+  /** The text as it would be without [from, to) of the document (the editor itself is not changed). */
+  textWithout(from: number, to: number): string {
+    return textOf(this.view.state.tr.delete(from, to).doc, this.md);
   }
 
   /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */

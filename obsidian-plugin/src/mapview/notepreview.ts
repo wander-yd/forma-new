@@ -16,6 +16,7 @@ import { cardOnError, fillVideos } from '../attach/draw';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { NoteEditor } from '../note/editor';
+import type { PictureHost } from '../note/picture-tools';
 import type { LinkSource } from '../note/linkindex';
 
 /** A Node with a note, as the window needs it. */
@@ -56,6 +57,8 @@ export interface PreviewHost {
   icon?(el: HTMLElement, name: string): void;
   /** Typing began in the window ([editor] and [end], which finishes it keeping the text or not) or ended (both null): the keys of the map go to the editor. */
   lend(id: string, editor: NoteEditor | null, end: ((save: boolean) => void) | null): void;
+  /** What the buttons over a selected picture of Node [id]'s note do; undefined: no buttons. */
+  pictureTools?(id: string): PictureHost;
   /** What was typed in the note of Node [id] (it opened with [initial]): written as one undo step; [save] false drops it. */
   typed(id: string, text: string, initial: string, save: boolean): void;
 }
@@ -233,6 +236,7 @@ export class NotePreview {
     const old = s.el.querySelector<HTMLElement>(':scope > .fn-note');
     if (!n || !old) return;
     const id = s.id, el = s.el, doc = el.ownerDocument;
+    const tools = this.host.pictureTools?.(id);
     this.win.clearTimeout(this.closeTimer);
     this.closeTimer = 0;
     const editor = new NoteEditor(doc, n.note, {
@@ -248,10 +252,18 @@ export class NotePreview {
       escape: () => this.stopEdit(true), // the window keeps what was typed
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       notice: (m) => this.host.notice?.(m),
+      // The buttons over a selected picture, as in a note box; full screen ends the typing first (the viewer has the keys).
+      ...(tools ? { pictureTools: {
+        ...tools,
+        fullScreen: (...args: Parameters<PictureHost['fullScreen']>) => { this.stopEdit(true); tools.fullScreen(...args); },
+        cropping: (picture: HTMLElement | null) => this.cropRoom(picture),
+      } } : {}),
     }, this.host.pictures(id));
     this.editing = { id, editor, initial: n.note };
+    this.host.contentEl.classList.add('fn-preview-typing'); // the buttons over a picture go over the window (css.ts)
     old.replaceWith(editor.dom);
     el.classList.add('fn-editing');
+    el.addEventListener('scroll', () => this.refit()); // the buttons over a picture go with it
     this.refit();
     this.host.lend(id, editor, (save) => this.stopEdit(save));
     editor.focus(at);
@@ -270,6 +282,26 @@ export class NotePreview {
     const inset = this.host.topInset();
     e.editor.tableBar.place(host, at.x, at.y + 38, inset);
     e.editor.selectionBar.place(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
+    e.editor.placePictureTools(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
+  }
+
+  /**
+   * Crop mode in the window: the crop frame lies over the pane, so the whole [picture] has to be inside the window. The
+   * window grows as far as the pane allows and a picture still too tall for it is drawn smaller. Null: as it was.
+   */
+  private cropRoom(picture: HTMLElement | null): void {
+    const s = this.shown;
+    if (!s || !this.editing) return;
+    const el = s.el, pane = this.host.contentEl.clientHeight;
+    el.classList.toggle('fn-preview-cropping', picture !== null);
+    el.style.removeProperty('--fn-crop-max');
+    el.style.maxHeight = `${Math.max(80, picture ? pane - 2 * PREVIEW.margin : Math.min(PREVIEW.maxH, pane - 2 * PREVIEW.margin))}px`;
+    if (!picture) { this.refit(); return; }
+    const r = picture.getBoundingClientRect(), room = pane - CROP_AROUND;
+    if (r.height > room && room > 0) el.style.setProperty('--fn-crop-max', `${Math.floor((room * r.width) / r.height)}px`);
+    this.refit();
+    const p = picture.getBoundingClientRect(), w = el.getBoundingClientRect();
+    if (p.top < w.top || p.bottom > w.bottom) { el.scrollTop += p.top - w.top - 8; this.refit(); }
   }
 
   /** Ends the typing: [save] keeps the text (one undo step); the window closes. */
@@ -277,6 +309,7 @@ export class NotePreview {
     const e = this.editing;
     if (!e) return;
     this.editing = null;
+    this.host.contentEl.classList.remove('fn-preview-typing');
     e.editor.settle();
     const text = e.editor.text;
     const doc = this.host.contentEl.ownerDocument;
@@ -296,5 +329,7 @@ export class NotePreview {
 
 /** How long a click on the window's text waits for a second click before it types (ms). */
 const CLICK_WAIT = 300;
+/** px of the pane's height kept for what stands around a picture being cropped in the window: its title, margins, the buttons. */
+const CROP_AROUND = 140;
 
 const keyOf = (n: PreviewNode): string => `${n.title}\u0000${n.note}`;

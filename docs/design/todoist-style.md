@@ -1,6 +1,6 @@
 # 像 Todoist 那样打字，像 Todoist 那样看任务
 
-**状态（2026-12-24）：设计已定，还没有写代码。第 9 节的两个用法问题 Andrew 都选好了；TD1 到 TD6 要等他说 go。**
+**状态（2026-12-25）：设计已定，TD1 做好了（`src/whenwords.ts`、`src/note/pm/whenmark.ts`），TD2 做好了（`src/planner/typedhour.ts`：打的几点放进 Daywheel）。第 9 节的两个用法问题 Andrew 都选好了；他 2026-12-24 同意了 TD1 到 TD6 全部，按顺序做，不用每步 go；合并卡照第 10 节。**
 
 > 仓库里的这份是正本。相关：[typing-tags-priority.md](typing-tags-priority.md)（打 `#` 和 `!1`）、[planner-levels.md](planner-levels.md)（When、五层时间、任务放进小时）、[priority-as-time.md](priority-as-time.md)（PP4：速记里打 `!1`）、[search.md](search.md)（筛选条）、`google-calendar.md`（另一条线在写，约会怎样显示由它决定）。读的代码：`main` 9c8c989。图在 [todoist-style/](todoist-style/)：速记那两张是真的窗口加上这次要做的；Tasks 的图是示意图。
 
@@ -183,7 +183,7 @@
 
 第 3 到第 6 节其余的是我定的，都能改。
 
-## 10. 步骤（每一步等 go）
+## 10. 步骤（Andrew 2026-12-24 全部同意，按顺序做）
 
 | 步 | 做什么 | 模型 | 合并卡 |
 |---|---|---|---|
@@ -194,6 +194,8 @@
 | TD5 | Upcoming，电脑上拖到另一天，Add task 先填好日子 | Sonnet 5.6 high | 不用 |
 | TD6 | 时间的筛选条，存下来的 Filters | Sonnet 5.6 high | 要：多一个要同步的文件 |
 
+- TD1 只存日子。几点的字（“下午 3 点”、3pm）认得出，但还留在标题里，等 TD2 放进 Daywheel 时才拿走；只有几点、没有日子的，TD1 什么都不设。“今晚”“明晚”设了日子，字也留着。截止的说法（by Friday、周五前）同样设日子、留字；since、from、从、last、after 后面的日子不认。
+- TD2 做了：几点的字和日子一起从标题里拿走，放进那一天 Daywheel 的那个小时（`planner/typedhour.ts`，写法和把任务拖进小时一样）。只有几点的：要自己说得清楚（下午、晚上、am/pm、at 9:00、15:30），今天过了就是明天。截止（3 点前、by 3pm）、时段（3 点到 5 点）不放进小时，字留着。通知：Put here、Undo、Open。TD3 可以直接用：`readWhen` 的 `hour`、`putTypedHour`。
 - 先等 PP4（速记里的 `!1`）做完，它和 TD1 改同一个窗口。TD1 → TD2 → TD3 是打字，TD4 → TD5 → TD6 是看；两条互不挡。
 - TD1 先写测试（第 3、5 节的表）。手机要在真的 Gboard 和中文输入法上试，模拟的键盘试不出来。
 - 做的时候词表加：Tasks、Today、Upcoming、Overdue、Filter。

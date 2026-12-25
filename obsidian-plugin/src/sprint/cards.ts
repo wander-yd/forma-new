@@ -5,7 +5,7 @@
 
 import { WEEKDAYS, monthShort, weekday } from '../core/days';
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
-import { isNoteAt, keptTitles, noteOf, noteText } from '../note';
+import { isNoteAt, isNoteBox, keptTitles, noteOf, noteText } from '../note';
 import { plainOneLine } from '../note/words';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
@@ -455,15 +455,86 @@ export function candidateGroups(sheet: RawSheet, id: string, cards: readonly Spr
   return order.flatMap((priority) => {
     const mine = cards.filter((c) => c.priority === priority);
     if (mine.length === 0) return [];
-    const outside = new Set(mine.filter((c) => {
-      const when = whenOf(c.topic);
-      if (!when) return false;
-      const days = daysOf(when);
-      return days.end < sprint.start || days.start > sprint.end;
-    }).map((c) => c.topic.id));
+    const outside = new Set(mine.filter((c) => outsideSprint(c.topic, sprint)).map((c) => c.topic.id));
     const inside = mine.filter((c) => !outside.has(c.topic.id));
     return [{ priority, name: names[priority], cards: [...inside, ...mine.filter((c) => outside.has(c.topic.id))], add: inside.map((c) => c.topic.id), outside }];
   });
+}
+
+/** Has Node [t] a time with no day in [sprint]? The time is the more exact of the two, so it wins over the priority. */
+function outsideSprint(t: RawTopic, sprint: Sprint): boolean {
+  const when = whenOf(t);
+  if (!when) return false;
+  const days = daysOf(when);
+  return days.end < sprint.start || days.start > sprint.end;
+}
+
+// ------------------------------------------------------------------ the line on the box (PP2)
+
+/** The priority that means "in Sprint [id]": 1 for the one that runs, 2 for the next; null for any other. */
+export function lineFor(open: readonly Sprint[], id: string): { sprint: Sprint; priority: 1 | 2 } | null {
+  const i = open.findIndex((s) => s.id === id);
+  return i === 0 || i === 1 ? { sprint: open[i], priority: i === 0 ? 1 : 2 } : null;
+}
+
+/** A Node the line names. */
+export interface WaitingNode { id: string; title: string }
+
+export const waitingNode = (t: RawTopic): WaitingNode => ({ id: t.id, title: titleOf(t).title });
+
+/**
+ * Is Node [t] one the line of [sprint]'s box names: marked [priority], not pinned to a Sprint of [open], not a note box,
+ * not Done, its time not wholly outside the Sprint? [floats]: it stands on the central Node. What a Node above decides
+ * (it is pinned to this Sprint, or is named itself) is for the walk to say: waitingFor here, sprint/reads.ts for a redraw.
+ */
+export function waits(t: RawTopic, sprint: Sprint, priority: 1 | 2, open: readonly Sprint[], floats: boolean): boolean {
+  if (priorityOf(t) !== priority) return false;
+  const pin = sprintOf(t);
+  if (pin !== null && open.some((s) => s.id === pin)) return false;
+  return !isNoteBox(t, floats) && rolledStatus(t) !== 'done' && !outsideSprint(t, sprint);
+}
+
+/**
+ * The line of Sprint [id]'s box: the Nodes its priority marks for it that are not in it, outermost only, in map order.
+ * Each is one Add cards offers too. Null: no line (nothing waits, or neither the Sprint that runs nor the next).
+ */
+export function waitingFor(sheet: RawSheet, id: string): { priority: 1 | 2; nodes: WaitingNode[] } | null {
+  const open = openSprints(sheet);
+  const line = lineFor(open, id);
+  if (!line) return null;
+  const floating = new Set(detachedOf(sheet.rootTopic));
+  const named = new Set<RawTopic>();
+  const nodes: WaitingNode[] = [];
+  for (const { topic, above } of visits(sheet.rootTopic)) {
+    if (above.some((a) => named.has(a) || sprintOf(a) === id)) continue;
+    if (!waits(topic, line.sprint, line.priority, open, floating.has(topic))) continue;
+    named.add(topic);
+    nodes.push(waitingNode(topic));
+  }
+  return nodes.length ? { priority: line.priority, nodes } : null;
+}
+
+// ------------------------------------------------------------------ the P2 Nodes at End Sprint (PP3)
+
+/**
+ * The P2 Nodes End Sprint offers for [next], the Sprint that starts (made ahead, or about to be made): as the line of a
+ * box names Nodes (waits), outermost only, in map order. Not one under a Node pinned to an open Sprint: that Node's card
+ * holds it, and the window asks about that card (or it is in [next] already).
+ */
+export function p2For(sheet: RawSheet, next: Sprint): SprintCard[] {
+  const root = sheet.rootTopic, areas = areasOf(root);
+  const open = openSprints(sheet);
+  const pinned = new Set(open.map((s) => s.id));
+  const floating = new Set(detachedOf(root));
+  const named = new Set<RawTopic>();
+  const out: SprintCard[] = [];
+  for (const v of visits(root)) {
+    if (v.above.some((a) => named.has(a) || pinned.has(sprintOf(a) ?? ''))) continue;
+    if (!waits(v.topic, next, 2, open, floating.has(v.topic))) continue;
+    named.add(v.topic);
+    out.push(cardOf(root, v, false, areas));
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ the header

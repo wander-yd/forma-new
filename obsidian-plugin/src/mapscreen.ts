@@ -68,6 +68,7 @@ import { ScreenMenus } from './screen/menus';
 import { ScreenKeys, typingIn } from './screen/keys';
 import { ScreenCommands } from './screen/commands';
 import { ScreenBars } from './screen/bars';
+import { ScreenPictures } from './screen/pictures';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
@@ -209,6 +210,9 @@ export class MapScreen {
     get gantts() { return screen.kinds.gantts; },
     get daywheelBoxes() { return screen.kinds.daywheelBoxes; },
     get freeFiles() { return screen.kinds.freeFiles; },
+    get viewer() { return screen.kinds.viewer; },
+    get titlePictures() { return screen.titlePictures; },
+    get screenPictures() { return screen.screenPictures; },
     get notePictures() { return screen.kinds.notePictures; },
     get preview() { return screen.preview; },
     get stores() { return screen.stores; },
@@ -266,6 +270,7 @@ export class MapScreen {
   readonly commands = new ScreenCommands(this.parts);
   readonly bars = new ScreenBars(this.parts);
   readonly outline = new ScreenOutline(this.parts);
+  readonly screenPictures = new ScreenPictures(this.parts);
 
   private readonly host = new ViewHost({
     filePath: () => this.shell.file()?.path ?? null,
@@ -499,7 +504,11 @@ export class MapScreen {
     openNotePage: (id) => this.notePages.open(id),
     editNodeNote: (id) => this.preview.edit(id),
     openDoor: (id) => { void this.otherFiles.doors.open(id); },
-    picture: { is: (id) => this.kinds.freeFiles.has(id), open: (id) => this.kinds.freeFiles.open(id) },
+    picture: {
+      is: (id) => this.kinds.freeFiles.has(id),
+      open: (id) => this.kinds.freeFiles.open(id),
+      tappedAgain: (id) => this.screenPictures.tappedAgain(id),
+    },
     editing: this.editing,
     selectBox: () => this.selectBox,
     lift: this.nodeDrag,
@@ -557,6 +566,8 @@ export class MapScreen {
     const far = new FarCanvas({ parent: el, under: this.svg, viewport: this.viewport, viewSize: () => this.viewSize() });
     this.farCanvas = far;
     this.register(() => { far.destroy(); if (this.farCanvas === far) this.farCanvas = null; });
+
+    this.register(this.screenPictures.row.watch());
 
     // The pointers on the map (space/gestures.ts).
     this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
@@ -879,6 +890,7 @@ export class MapScreen {
     this.filing.closeWhen();
     this.preview.destroy();
     this.kinds.viewer.close();
+    this.screenPictures.reset();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
     this.letGo();
     this.gestures.reset();
@@ -1030,6 +1042,7 @@ export class MapScreen {
     this.drawing.refill(); // what comes near the screen is drawn from the last layout
     this.editing.place(); // the title editor stays over its topic
     this.players.follow(); // a playing video stays over its card
+    this.screenPictures.row.update(); // the buttons stay over their picture
     this.host.bus.emit('moved'); // the paste chip follows its note
     this.bars.update(); // the menu follows the selected topic
     this.bars.scrollbars?.moved(); // a page's scroll bars show where the view is

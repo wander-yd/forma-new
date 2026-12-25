@@ -113,8 +113,8 @@ export interface GesturesSurface {
   editNodeNote?(id: string): void;
   /** Opens the file a door leads to (mapview/doors.ts), in this tab; absent where there are no doors. */
   openDoor?(id: string): void;
-  /** A free picture (space/objects/): is Node [id] one, and open it full screen. */
-  readonly picture?: { is(id: string): boolean; open(id: string): void };
+  /** A free picture (space/objects/): is Node [id] one, and open it full screen. [tappedAgain]: a finger tapped the picture picked in the title of the selected Node [id]; true when that opened it. */
+  readonly picture?: { is(id: string): boolean; open(id: string): void; tappedAgain?(id: string): boolean };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
   readonly editing: Pick<Editing, 'preview' | 'start' | 'newNoteAt'>;
   /** The rectangle of a selection box being dragged (mapview/selectbox.ts), once the view is open. */
@@ -710,6 +710,8 @@ export class Gestures {
       v.editing.start(box);
       return;
     }
+    // A phone: a tap on the picture picked already in the title of the selected Node opens it full screen.
+    if (host.doc && box && v.mobile() && !host.multiMode && v.picture?.tappedAgain?.(box.id)) { this.lastTap = null; return; }
     this.lastTap = box ? { id: box.id, t: now } : null;
     if (!box && host.doc) {
       // Xmind: a double click on empty space makes a floating note (a phone's double tap too).

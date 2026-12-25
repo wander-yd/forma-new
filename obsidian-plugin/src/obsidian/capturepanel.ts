@@ -1,15 +1,21 @@
 // The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
-// it, an @ list of branches above it (whole path, recent first), a # list of tags at the caret (the note editor's own),
-// the picked branch and tags as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
-// files). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
+// it, an @ list of branches above it (whole path, recent first), a # list of tags and the !1 to !3 priority row at the
+// caret (the note editor's own), the picked branch, tags and priority as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
+// files). A day or hour typed in words ("tomorrow", "周五", "下午 3 点") is marked and shows as a chip (note/pm/whenmark.ts). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
 // becomes, and the @ rules, are src/capture.ts. Design: phone-notes.md section 6.
 
 import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { BranchItem, rankBranches } from '../branchpick';
-import { branchQuery, captureTopic } from '../capture';
+import { type Timed, branchQuery, captureTopic } from '../capture';
+import { dayOf } from '../core/days';
+import { whenLabel } from '../when';
+import { WhenWords } from '../note/pm/whenmark';
+import { docFromText } from '../note/pm/convert';
+import type { Clock, Words } from '../whenwords';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
+import type { Priority } from '../board/priority';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
@@ -27,8 +33,12 @@ export interface CaptureOptions {
   items: BranchItem[];
   /** Ids of branches used lately, first in the @ list. */
   recent: string[];
-  /** Puts the text under the branch (null = Inbox) with the tags; true when it was saved. */
-  onSave: (text: string, branch: BranchItem | null, tags: string[]) => Promise<boolean>;
+  /** Puts the text under the branch (null = Inbox) with the tags, priority (0: none) and the day (and hour) typed in words, which the text is then without; true when it was saved. */
+  onSave: (text: string, branch: BranchItem | null, tags: string[], priority: Priority, time?: Timed) => Promise<boolean>;
+  /** The day "today" in the text is (the Daywheel's); the calendar's when left out. */
+  today?(): string;
+  /** The Daywheel's clock, for an hour typed with no day; the calendar's when left out. */
+  clock?(): Clock;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
   /** The places "[[" lists to link to. */
@@ -52,7 +62,7 @@ const BAR = ['at', 'hash', 'bold', 'bullet', 'todo', 'camera', 'photos', 'files'
 const SIGNS = [['@', 'Pick a branch'], ['#', 'Add a tag']] as const;
 
 /** Text typed but not saved when a panel closed, by [CaptureOptions.key]. */
-const drafts = new Map<string, { text: string; branchId: string | null; tags: string[] }>();
+const drafts = new Map<string, { text: string; branchId: string | null; tags: string[]; priority: Priority; plain: Words[] }>();
 
 export class CapturePanel extends Modal {
   private branch: BranchItem | null = null;
@@ -63,12 +73,19 @@ export class CapturePanel extends Modal {
   private closed = false;
   /** Tags picked in an editor that is gone (a saved draft's). Those of this editor are its own (tokens.picks). */
   private tags: string[] = [];
+  /** The same for the priority: a saved draft's. One picked in this editor goes before it. */
+  private priority: Priority = 0;
   /** When the @ or # list was last hidden by Escape: the same key must not also close the panel. */
   private hidAt = 0;
   private chip!: HTMLElement;
   private list!: HTMLElement;
   private rows: BranchItem[] = [];
   private busy = false;
+  /** The day words of this editor's first line. */
+  private words: WhenWords | null = null;
+  /** The day chip and the repeat line as they are drawn, to draw them only when they change. */
+  private said = '';
+  private repeatLine!: HTMLElement;
   private items: BranchItem[];
   /** The branch the saved draft had, while it is not in the list yet (branches behind doors come a moment after the panel opens). */
   private draftBranch: string | null = null;
@@ -95,21 +112,28 @@ export class CapturePanel extends Modal {
     this.list.setAttribute('role', 'listbox');
     const hint = el.appendChild(document.createElement('div'));
     hint.className = 'forma-capture-hint';
-    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag.';
+    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag, !1 to !3 a priority.';
     ensureNoteStyles(el.ownerDocument);
     this.holder = el.appendChild(document.createElement('div'));
     this.holder.className = 'forma-capture-editor';
+    this.repeatLine = el.appendChild(document.createElement('div'));
+    this.repeatLine.className = 'forma-capture-hint forma-capture-repeat';
+    this.repeatLine.textContent = 'Repeating is not in Forma yet';
     this.barHolder = el.appendChild(document.createElement('div'));
     this.barHolder.className = 'forma-capture-bar';
     const draft = this.opts.key !== undefined ? drafts.get(this.opts.key) : undefined;
     if (this.opts.key !== undefined) drafts.delete(this.opts.key);
     this.draftBranch = draft?.branchId ?? null;
     this.tags = draft?.tags ?? [];
+    this.priority = draft?.priority ?? 0;
     this.branch = this.items.find((i) => i.id === draft?.branchId) ?? null;
     if (this.branch) this.draftBranch = null;
     // Keys go to the @ list and to Ctrl+Enter before the editor sees them.
     this.holder.addEventListener('keydown', (e) => this.key(e), true);
-    this.mount([draft?.text ?? '', this.opts.initial ?? ''].filter((t) => t !== '').join('\n'));
+    // A text that came with the panel (shared, a link's) is not read for a day: only what is typed. It stands after the draft.
+    const kept = draft?.text ?? '';
+    const shared = this.opts.initial ? (kept === '' ? 0 : docFromText(kept).doc.content.size) : undefined;
+    this.mount([kept, this.opts.initial ?? ''].filter((t) => t !== '').join('\n'), draft?.plain ?? [], shared);
     const buttons = el.appendChild(document.createElement('div'));
     buttons.className = 'forma-capture-buttons';
     const button = (label: string, cta: boolean, next: boolean): void => {
@@ -138,24 +162,27 @@ export class CapturePanel extends Modal {
     this.closed = true;
     this.editor?.settle();
     const text = this.editor?.text ?? '';
-    const tags = this.picked();
-    if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags });
+    const tags = this.picked(), priority = this.pickedPriority();
+    if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0 || priority !== 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags, priority, plain: this.editor && this.words ? this.words.plain(this.editor.view.state) : [] });
     this.unmount();
     this.contentEl.empty?.();
   }
 
-  /** The editor (and its format buttons) with [text] in it, the cursor at its end. */
-  private mount(text: string): void {
+  /** The editor (and its format buttons) with [text] in it, the cursor at its end. [plain], [shared]: what of it is not read for a day. */
+  private mount(text: string, plain: Words[] = [], shared?: number): void {
     const doc = this.contentEl.ownerDocument;
+    const words = new WhenWords(() => this.today(), () => this.clock(), () => this.drawWhen(), plain, shared);
+    this.words = words;
     const editor = new NoteEditor(doc, text, {
       changed: () => undefined,
-      moved: () => { this.bar?.update(); this.suggest(); },
+      moved: () => { this.bar?.update(); this.suggest(); this.drawWhen(); },
       openLink: () => undefined,
       left: () => undefined, // typing ends with Save or a close, not when the focus wanders (a button, a list)
       escape: () => undefined, // Escape is the panel's own (key), before the editor sees it
       pastePictures: this.opts.pastePictures,
       notice: this.opts.notice,
       tokens: this.tagTokens(),
+      plugins: [words.plugin],
       links: this.opts.links,
       suggest: { parent: this.contentEl, above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false },
     }, this.opts.pictures);
@@ -181,6 +208,7 @@ export class CapturePanel extends Modal {
   }
 
   private unmount(): void {
+    this.words = null;
     this.bar?.destroy();
     this.bar = null;
     this.editor?.destroy();
@@ -202,13 +230,13 @@ export class CapturePanel extends Modal {
     }).catch((e) => this.opts.notice?.(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
   }
 
-  /** What "#word" typed in the box does: the tags to offer; what is picked leaves the text and shows as a chip. */
+  /** What "#word" and "!1" typed in the box do: the tags to offer, the priority; what is picked leaves the text and shows as a chip. */
   private tagTokens(): NoteTokenSurface {
     const none = { id: '', title: '' }; // no Node yet: nothing is ticked, the tags to offer all come from [otherTags]
     return {
       parent: this.contentEl,
       // "#" alone opens the list too: the box's first line is a title, hardly ever a heading.
-      can: { tag: true, priority: false, bare: true },
+      can: { tag: true, priority: true, bare: true },
       rows: (query, others) => tagRows(none, [], others, query),
       others: () => this.opts.otherTags?.() ?? Promise.resolve([]),
       has: (name) => this.tags.some((t) => tagKey(t) === tagKey(name)),
@@ -217,9 +245,54 @@ export class CapturePanel extends Modal {
     };
   }
 
+  private today(): string {
+    return this.opts.today?.() ?? dayOf();
+  }
+
+  private clock(): Clock {
+    const d = new Date();
+    return this.opts.clock?.() ?? { now: d.getHours() + d.getMinutes() / 60, start: 0 };
+  }
+
+  /** What the day chip says: "Fri 25 Dec, 15:30". */
+  private timeLabel(time: NonNullable<ReturnType<CapturePanel['timed']>>): string {
+    const two = (n: number): string => String(n).padStart(2, '0');
+    return `${whenLabel(time.when, this.today())}${time.hour ? `, ${two(time.hour.hour)}:${two(time.hour.minute)}` : ''}`;
+  }
+
+  /** The day the first line says, as it is now. */
+  private timed() {
+    return this.editor && this.words ? this.words.read(this.editor.view.state) : null;
+  }
+
+  /** The day chip and the repeat line, when what they say changed. */
+  private drawWhen(): void {
+    if (this.daySaid() !== this.said) this.drawChip();
+  }
+
+  private daySaid(): string {
+    const time = this.timed();
+    const repeating = !!this.editor && !!this.words?.repeating(this.editor.view.state);
+    return `${time ? this.timeLabel(time) : ''}|${repeating}`;
+  }
+
   /** The tags this capture will have. */
   private picked(): string[] {
     return [...this.tags, ...(this.editor?.tokens?.picks.tags ?? [])];
+  }
+
+  /** The priority this capture will have (0: none). */
+  private pickedPriority(): Priority {
+    return this.editor?.tokens?.picks.priority ?? this.priority;
+  }
+
+  /** The priority's chip was pressed: it goes. */
+  private unrank(): void {
+    this.priority = 0;
+    const tokens = this.editor?.tokens;
+    if (tokens) { tokens.picks.priority = undefined; tokens.forget(); }
+    this.drawChip();
+    this.editor?.focus();
   }
 
   /** A tag's chip was pressed: it goes. */
@@ -328,6 +401,8 @@ export class CapturePanel extends Modal {
 
   private drawChip(): void {
     this.chip.replaceChildren();
+    this.said = this.daySaid();
+    if (this.repeatLine) this.repeatLine.style.display = this.said.endsWith('|true') ? '' : 'none';
     const b = this.branch;
     const label = this.chip.appendChild(document.createElement('span'));
     label.textContent = b ? b.path : 'Inbox';
@@ -350,21 +425,48 @@ export class CapturePanel extends Modal {
       x.dataset.fill = tagColour(name);
       x.textContent = `${name} ×`;
     }
+    const priority = this.pickedPriority();
+    if (priority !== 0) {
+      const x = close(`Remove priority ${priority}`, () => this.unrank());
+      x.className = 'fm-tag forma-capture-priority';
+      x.dataset.priority = String(priority);
+      x.textContent = `P${priority} ×`;
+    }
+    const time = this.timed();
+    if (time) {
+      const label = this.timeLabel(time);
+      const x = close(`Remove date ${label}`, () => {
+        if (this.editor) this.words?.dismiss(this.editor.view);
+        this.drawChip();
+        this.editor?.focus();
+      });
+      x.className = 'fm-tag forma-capture-when';
+      x.textContent = `${label} ×`;
+    }
   }
 
   /** Saves; [next] keeps the panel open (and the branch) for another one. */
   private async save(next: boolean): Promise<void> {
     this.editor?.settle();
     let text = this.editor?.text ?? '';
-    let tags = this.picked();
-    // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).
-    if (tags.length > 0 && !captureTopic(text)) { text = tags.map((name) => `#${name}`).join(' '); tags = []; }
+    let tags = this.picked(), priority = this.pickedPriority();
+    // Read once more (a phone's keyboard may still have been building the last word): what is saved is what is read now.
+    const read = this.timed();
+    const time = read ? { when: read.when, typed: text, ...(read.hour ? { hour: read.hour } : {}) } : undefined;
+    if (read?.cut && this.editor) text = this.editor.textWithout(read.cut.from, read.cut.to);
+    // Only tags or a priority and no words: they stay as the words, so nothing typed is lost (as in a note box).
+    if ((tags.length > 0 || priority !== 0) && !captureTopic(text)) {
+      text = [...(priority !== 0 ? [`!${priority}`] : []), ...tags.map((name) => `#${name}`)].join(' ');
+      tags = [];
+      priority = 0;
+    }
     if (this.busy || text.trim() === '') return;
     this.busy = true;
     try {
-      const ok = await this.onSave(text, this.branch, tags);
+      const ok = await this.onSave(text, this.branch, tags, priority, time);
       if (!ok) return;
       this.tags = [];
+      this.priority = 0;
       if (next) {
         this.hideList();
         this.unmount();

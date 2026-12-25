@@ -382,6 +382,21 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     }
   });
 
+  await scenario('P1 not in the Sprint: the line adds them', async ({ page, m, box, col }) => {
+    await m(() => { map.makeSprint([]); map.setPriority(['A1', 'B'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
+    await settle(page);
+    await bring(page, m, box(), { x: 300, y: 60 });
+    const line = box().locator('.fsb-wait');
+    same(await line.locator('.fsb-waittext').textContent(), '2 P1 not in this Sprint: A1, B', 'the line names them');
+    await line.getByRole('button', { name: 'Add 2 P1 to this Sprint' }).click();
+    await settle(page);
+    same(await col('backlog').locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a1', 'b'], 'they are cards in Backlog');
+    same(await line.count(), 0, 'nothing waits: no line');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await col('backlog').locator('[data-scard]').count(), await line.count()], [0, 1], 'one Ctrl+Z takes both back');
+  });
+
   await scenario('Add cards: Someday is folded', async ({ page, m, box }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
     await m(() => { map.makeSprint([]); map.setPriority(['A1'], 3); map.setPriority(['B'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
@@ -418,6 +433,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await side.locator('[data-cand="a1"] .fs-plus').click();
     await settle(page);
     same(await box().locator('[data-scard="a1"]').count(), 1, 'a Someday card can still be added by its +');
+    same(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'and the words are still being typed: the + does not close Find a card');
   });
 
   await scenario('Add cards: the next Sprint and a resized box', async ({ page, m, box }) => {
@@ -476,7 +492,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
 
   for (const zoom of [1, 1.5]) await scenario(`End Sprint from the box at ${zoom}x`, async ({ page, m, box }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
-    await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
+    await m(([z]) => { map.makeSprint(['A1', 'B']); map.setPriority(['A2'], 2); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
     await settle(page);
     const ids = await m(() => map.sprintIds());
     const old = page.locator(`.fsb[data-sprint="${ids[0]}"]`);
@@ -486,12 +502,21 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const dialog = page.locator('.forma-endsprint');
     ok(await dialog.isVisible(), 'the box\'s End Sprint opens the End Sprint window');
     same(await dialog.locator('.fe-title').textContent(), 'End Sprint 1', 'for its Sprint');
+    // The P2 Nodes under the cards, none ticked; they have nowhere to go without the new Sprint.
+    same(await dialog.locator('.fe-p2 .fe-cardtitle').allTextContents(), ['A2'], 'the P2 Node not in the Sprint is offered');
+    same(await dialog.locator('.fe-p2 input').isChecked(), false, 'not ticked');
+    await dialog.locator('.fe-start input').click();
+    same(await dialog.locator('.fe-p2').isVisible(), false, 'no new Sprint: no list');
+    await dialog.locator('.fe-start input').click();
+    await dialog.locator('.fe-p2row .fe-cardtitle').click();
+    same(await dialog.locator('.fe-p2 input').isChecked(), true, 'a click on the row ticks it');
     await page.locator('.fe-end').click();
     await settle(page);
     same(await dialog.count(), 0, 'it ends');
     const idsAfter = await m(() => map.sprintIds());
     const fresh = page.locator(`.fsb[data-sprint="${idsAfter[1]}"]`);
     same(await box().count(), 2, 'the ended Sprint\'s box stays and the new Sprint has a box too');
+    same([await fresh.locator('[data-scard="a2"]').count(), (await m(() => map.priorities())).A2], [1, '1'], 'the ticked P2 Node is a card of the new Sprint, and P1');
     // The ended Sprint's box is a record card now: folded, in the same place; the new box sits right of it, at its height.
     const folded = await old.boundingBox();
     ok(near(folded.x, old0.x) && near(folded.y, old0.y), 'the record card keeps the corner of the box it was');
@@ -532,6 +557,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     await settle(page);
     same(await box().count(), 1, 'one undo of the ending: the new Sprint and its box are gone');
+    same((await m(() => map.priorities())).A2, '2', 'and the ticked Node is P2 again');
     same(await box().locator('.fs-end').count(), 1, 'the Sprint runs again');
     const back = await box().boundingBox();
     ok(near(back.x, old0.x) && near(back.y, old0.y) && near(back.width, old0.width), 'its box is as it was');
@@ -1838,6 +1864,35 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
 
   // ---- the tasks of a card on a phone: rows under it with their own tick; a tap on one never opens the card
+  await part('phone sprint box line of P1 not in it', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    const box = () => page.locator('.fsb');
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.makeSprint(['B']); map.setPriority(['A1'], 1); map.select([]); map.command('show-sprint'); });
+      await settle(page);
+      const head = box().locator('.fsp-waithead');
+      same(await head.locator('.fsp-waittext').textContent(), '1 P1 not in this Sprint', 'the line');
+      ok((await head.boundingBox()).height >= 44, 'a 44 px touch area');
+      same(await box().locator('.fsb-waitadd').count(), 0, 'no Add on a phone');
+      // A row is hit where it is drawn (WebKit too: an iPhone).
+      ok(await box().locator('.fsp-title').first().evaluate((el) => { const r = el.getBoundingClientRect(); return el.closest('.fsp-card').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), 'a row is hit where it is drawn');
+      await tap(head);
+      const name = box().locator('.fsp-waitname');
+      same(await name.locator('.fsp-waittitle').allTextContents(), ['A1'], 'a tap opens the names');
+      ok((await name.boundingBox()).height >= 44, 'a name is a 44 px touch area');
+      await tap(name);
+      same(await m(() => map.selected()), ['A1'], 'a tap on a name goes to its Node');
+      same((await m(() => map.sprints())).length, 1, 'and nothing else changed');
+      same(await m(async () => JSON.parse(await map.saved())[0].rootTopic.children.attached[0].children.attached[0].formaTask?.sprint ?? null), null, 'it is not pinned');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
   await part('phone sprint box find a card', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);

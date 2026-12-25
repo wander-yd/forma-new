@@ -38,6 +38,7 @@ import { hoverKeyChecks } from './hoverkeys.mjs';
 import { lineLinkChecks } from './line-links.mjs';
 import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
+import { pictureRowChecks } from './picture-row.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { touchSizeChecks } from './touch-size.mjs';
@@ -798,6 +799,38 @@ await part('quick capture (phone)', async () => {
   await click('.forma-capture-buttons button.mod-cta');
   same(await m(() => map.labels('Call Ann')), ['Waiting'], 'capture: the Node has the tag');
 
+  // !1 to !3 set the priority: a tap picks on a phone, the word leaves the text, the chip can be tapped off.
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Pay rent !1');
+  same(await rowNames(), ['p1'], 'capture: !1 offers Priority 1');
+  await click('.forma-inline-row');
+  same([(await panel()).priority, (await panel()).text], ['P1 ×', 'Pay rent'], 'capture: a tap picks the priority, the word leaves the text');
+  await click('.forma-capture-priority');
+  same((await panel()).priority, '', 'capture: a tap on the priority chip takes it off');
+  await page.keyboard.type(' !2');
+  await click('.forma-inline-row');
+  // A draft keeps it: close and open again.
+  await m(() => map.closeCapture());
+  await m(() => map.openCapture());
+  await settle();
+  same((await panel()).priority, 'P2 ×', 'capture: the draft keeps the priority');
+  await click('.forma-capture-buttons button.mod-cta');
+  same(await m(() => map.priorities()), { 'Pay rent': '2' }, 'capture: the Node has the priority');
+
+  // Desktop keys: Enter picks, Save and next starts the next one with none.
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Book flight ！３');
+  await page.keyboard.press('Enter');
+  same((await panel()).priority, 'P3 ×', 'capture: full-width !3 picked by Enter');
+  await click('.forma-capture-buttons button:not(.mod-cta)');
+  same((await panel()).priority, '', 'capture: the next capture starts with none');
+  await page.keyboard.type('!1');
+  await page.keyboard.press('Enter');
+  await click('.forma-capture-buttons button.mod-cta');
+  same((await m(() => map.tree())).includes('!1'), true, 'capture: a priority with no words is saved as the words');
+
   // An @ right after a line break (Shift+Enter) picks a branch too; a tag with only an empty to-do is still saved.
   await m(() => map.openCapture());
   await settle();
@@ -824,6 +857,128 @@ await part('quick capture (phone)', async () => {
   same((await panel()).chip, 'Central › A', 'capture: Enter picks the first row');
   await click('.forma-capture-chip button');
   same((await panel()).chip, 'Inbox', 'capture: × goes back to Inbox');
+  await page.close();
+});
+
+// The same on a desktop: a real mouse picks the priority and saves.
+await part('quick capture priority (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(300);
+  const click = async (sel) => { await page.locator(sel).first().click(); await settle(); };
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Renew passport !1');
+  await click('.forma-inline-row');
+  same((await m(() => map.capturePanel())).priority, 'P1 ×', 'capture: a click picks the priority');
+  await click('.forma-capture-buttons button.mod-cta');
+  same(await m(() => map.priorities()), { 'Renew passport': '1' }, 'capture: the Node has the priority');
+  await page.close();
+});
+
+// A day typed in words (TD1, todoist-style.md): marked as it is typed, shown as a chip; a tap makes it words again. A
+// Chinese input method, here CDP's, is left alone until its word is in.
+await part('quick capture day words (phone)', async () => {
+  const { page, m } = await open(true);
+  const cdp = await page.context().newCDPSession(page);
+  const settle = () => page.waitForTimeout(150);
+  const panel = () => m(() => map.capturePanel());
+  const openPanel = async (initial = '') => { await m((t) => map.openCapture([], false, t), initial); await settle(); };
+  const save = async () => { await page.locator('.forma-capture-buttons button.mod-cta').tap(); await settle(); };
+  const seen = async () => { const p = await panel(); return [p.marked, p.when, p.text]; };
+  await openPanel();
+  // Pinyin being composed, then the word: the text is what was chosen, once.
+  for (const t of ['m', 'ming', 'mingtian']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+  await cdp.send('Input.insertText', { text: '明天' });
+  await page.keyboard.type('开会');
+  await settle();
+  same(await seen(), ['明天', 'Fri 25 Dec ×', '明天开会'], 'day words: typed with an input method, marked, with a chip');
+  await save();
+  same(await m(() => [map.dated('开会'), map.tree().includes('Inbox(开会)')]), [{ start: '2026-12-25' }, true], 'day words: the Node has the day, the words left the title');
+  // A tap on the marked word: plain words again, also after a close and a reopen (the draft).
+  await openPanel();
+  await page.keyboard.type('tomorrow never dies');
+  await settle();
+  await page.locator('.forma-when-word').tap();
+  await settle();
+  same(await seen(), ['', '', 'tomorrow never dies'], 'day words: a tap on the word makes it words again');
+  await m(() => map.closeCapture());
+  await openPanel();
+  same((await panel()).when, '', 'day words: and it stays so in the draft');
+  await save();
+  same(await m(() => map.dated('tomorrow never dies')), null, 'day words: saved as words, no day');
+  // The chip's × does the same; a repeat is only said.
+  await openPanel();
+  await page.keyboard.type('Water plants on Friday');
+  await settle();
+  same((await panel()).marked, 'on Friday', 'day words: "on" goes with the day');
+  await page.locator('.forma-capture-when').tap();
+  await settle();
+  same([(await panel()).marked, (await panel()).when], ['', ''], 'day words: × on the chip too');
+  await page.keyboard.type(' every Monday');
+  await settle();
+  same([(await panel()).repeat, (await panel()).when], [true, ''], 'day words: repeating is said, and no day is made of it');
+  await save();
+  // Text that came with the panel is not read; what is typed after it is.
+  await openPanel('Report due tomorrow');
+  same((await panel()).when, '', 'day words: a shared text is not read');
+  await page.keyboard.type(' 周五');
+  await settle();
+  same((await panel()).marked, '周五', 'day words: what is typed after it is');
+  await page.keyboard.press('Control+Enter');
+  await settle();
+  same(await m(() => map.dated('Report due tomorrow')), { start: '2026-12-25' }, 'day words: the typed day counts');
+  // TD2: a typed hour goes into that hour of the Daywheel; the Node has the day. The notice's Undo takes both back.
+  await openPanel();
+  await page.keyboard.type('明天下午3点开会呀');
+  await settle();
+  same(await seen(), ['明天下午3点', 'Fri 25 Dec, 15:00 ×', '明天下午3点开会呀'], 'typed hour: day and hour marked in one, with a chip');
+  await save();
+  const hours = () => m(() => (map.dayFile('2026-12-25')?.hours ?? []).map((h) => [h.hour, h.label]));
+  same([await m(() => map.dated('开会呀')), await hours()], [{ start: '2026-12-25' }, [[15, '开会呀']]], 'typed hour: the Node has the day, the Daywheel 15:00 has its name');
+  ok((await m(() => map.notices())).some((n) => n.includes('Inbox, Fri 25 Dec, 15:00 – 16:00')), `typed hour: the notice says the hour (${await m(() => map.notices())})`);
+  // The hour has words now: not written over, until Put here.
+  await openPanel();
+  await page.keyboard.type('call Ann tomorrow 3:30pm');
+  await settle();
+  same((await panel()).when, 'Fri 25 Dec, 15:30 ×', 'typed hour: the chip keeps the minutes');
+  await save();
+  same([await m(() => map.dated('call Ann')), await hours()], [{ start: '2026-12-25' }, [[15, '开会呀']]], 'typed hour: an hour with words is left as it is');
+  ok(await m(() => map.noticeButton('Put here')), 'typed hour: …and Put here is offered');
+  await settle();
+  same(await hours(), [[15, 'call Ann']], 'typed hour: Put here puts it there');
+  await m(() => map.noticeButton('Undo'));
+  await settle();
+  same([await hours(), await m(() => map.tree().includes('call Ann'))], [[[15, '开会呀']], false], 'typed hour: Undo takes the Node out and gives the hour its words back');
+  // An hour alone: today, since 15:00 is still to come (it is 10:00 here).
+  await openPanel();
+  await page.keyboard.type('下午3点 喝茶');
+  await settle();
+  same((await panel()).when, 'Thu 24 Dec, 15:00 ×', 'typed hour: an hour alone is today');
+  await save();
+  same(await m(() => [map.dated('喝茶'), map.dayFile('2026-12-24').hours.map((h) => [h.hour, h.label])]), [{ start: '2026-12-24' }, [[15, '喝茶']]], 'typed hour: …and saved so');
+  // A paste is not read, also after undo and redo. (A real paste event, with its clipboard data.)
+  await openPanel();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Ship it tomorrow');
+    document.querySelector('.forma-capture-editor .fn-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: a paste is not read');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+z');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: nor after undo and redo');
+  // A shared text put after a draft is not read either, also when the draft's line is then deleted.
+  await m(() => map.closeCapture());
+  await openPanel('call tomorrow');
+  await page.locator('.forma-capture-editor .fn-editor > *').first().click({ position: { x: 1, y: 5 } });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['call tomorrow', ''], 'day words: nor a text shared onto a draft');
   await page.close();
 });
 
@@ -3279,6 +3434,7 @@ await hoverKeyChecks({ part, open, ok, same });
 await lineLinkChecks({ part, open, ok, same });
 await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
+await pictureRowChecks({ part, open, ok, same, makePng });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await touchSizeChecks({ part, open, ok, same });

@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { noteOf } from './note';
+import { priorityOf } from './board/priority';
+import { setReference } from './board/model';
+import { whenOf } from './when';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
 import { MapStores } from './store/registry';
@@ -113,7 +116,7 @@ function life(): RawTopic {
   assert.equal(uncapture(root, e), true);
   assert.ok(findTopic(root, d.branchId), 'Inbox stays while it holds something');
   assert.equal(e.made, null);
-  assert.equal(uncapture(root, { id: 'gone', branchId: 'x', made: null, snapshot: '' }), false);
+  assert.equal(uncapture(root, { id: 'gone', branchId: 'x', title: '', dated: false, made: null, snapshot: '' }), false);
 }
 
 // ---- typing @ in the text: the word being typed after @, and taking it out once a branch is picked; # tags ----
@@ -320,4 +323,31 @@ export const captureDoorDone = doorFileTests();
   assert.equal(uncapture(root, c), true, 'the Node with its tags is taken back');
   const d = capture(root, 'Plain', null)!;
   assert.equal(findTopic(root, d.id)!.labels, undefined, 'no tags: no field');
+}
+
+// ---- a priority picked with !1 goes on the captured Node ----
+{
+  const root: RawTopic = { id: 'r', title: 'Life', children: { attached: [] } };
+  const c = capture(root, 'Buy milk', null, undefined, ['Home'], 2)!;
+  assert.equal(priorityOf(findTopic(root, c.id)!), 2);
+  assert.equal(uncapture(root, c), true, 'the Node with its priority is taken back');
+  const d = capture(root, 'Plain', null)!;
+  assert.equal(findTopic(root, d.id)!.markers, undefined, 'no priority: no field');
+}
+
+// ---- a day typed in words (TD1): the Node gets the time; under a Reference Node it keeps the words instead ----
+{
+  const time = { when: { start: '2026-12-25', end: '2026-12-25' }, typed: 'tomorrow call Ann\nabout tax' };
+  const root = life();
+  const c = capture(root, 'call Ann\nabout tax', 'w', undefined, [], 0, time)!;
+  assert.deepEqual(whenOf(findTopic(root, c.id)!), time.when);
+  assert.equal(findTopic(root, c.id)!.title, 'call Ann');
+  assert.equal(noteOf(findTopic(root, c.id)!), 'about tax');
+  assert.ok(uncapture(root, c), 'Undo takes it out, time and all');
+
+  const ref = life();
+  setReference(findTopic(ref, 'w')!, true);
+  const r = capture(ref, 'call Ann\nabout tax', 'w', undefined, [], 0, time)!;
+  assert.equal(whenOf(findTopic(ref, r.id)!), null);
+  assert.equal(findTopic(ref, r.id)!.title, 'tomorrow call Ann', 'nothing typed is lost');
 }

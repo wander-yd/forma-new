@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** The keys of the map: the ones taken before the app's keymap, the ones the map hears itself, and the quick keys on hover. */
 export class ScreenKeys {
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFrames' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFrames' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'screenPictures' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
 
   /** The mouse's place in the window while it is over the map (null: not over it, or a finger). */
   mouseAt: { x: number; y: number } | null = null;
@@ -79,12 +79,17 @@ export class ScreenKeys {
     // A picture full screen takes them all (ui/pictureview.ts): the app's keymap runs before the viewer hears a key, and
     // Ctrl+X must not cut what is selected under it. Over the "Keys" window they are the page's (Ctrl+C copies its words):
     // a key read there and tried must not change the map behind it.
-    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-pview') ? false
+    // So does a picture being cropped (the crop frame has the keys; Done writes it), and a phone's crop screen.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.screenPictures.row.cropping || this.s.contentEl.querySelector('.fn-pview, .fn-pcrop') ? false
       : this.s.contentEl.ownerDocument.querySelector('.forma-keysheet') ? true : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   press(e: KeyboardEvent): void {
+    // A picture being cropped on the map has every key (the frame hears them itself while it has the focus).
+    if (this.s.screenPictures.row.cropping) { e.preventDefault(); this.s.screenPictures.row.key(e); return; }
+    // Escape closes the ⋯ list over a picture first.
+    if (e.key === 'Escape' && this.s.screenPictures.row.closeMenu()) { e.preventDefault(); return; }
     // A key (Esc too) closes the note window; Esc then does what it did before. A modifier alone changes nothing.
     const copying = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && this.s.preview.selecting();
     if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !copying) this.s.preview.close('key');
