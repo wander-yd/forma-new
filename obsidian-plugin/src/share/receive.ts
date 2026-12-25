@@ -32,6 +32,8 @@ export interface SharedSpace {
   version: number;
   sent: string;
   copy: CleanCopy;
+  /** The names of the pictures and files that were sent. */
+  names: string[];
   /** The bytes of a picture or file of the copy; null when it was not sent. Throws 'newer' or 'gone' when the owner changed something since. */
   file(name: string): Promise<Uint8Array | null>;
 }
@@ -66,7 +68,7 @@ export async function readShared(wire: Wire, id: string, key: Uint8Array): Promi
     try {
       const copy = jsonOf(inflateSync(await readFile(wire, keys, version, head.copy))) as CleanCopy;
       if (copy?.rules !== 1) throw new ShareError('old-forma', 'copy');
-      return { version, sent: head.sent, copy, file: async (name) => (Object.prototype.hasOwnProperty.call(head.files, name) ? readFile(wire, keys, version, head.files[name]) : null) };
+      return { version, sent: head.sent, copy, names: Object.keys(head.files), file: async (name) => (Object.prototype.hasOwnProperty.call(head.files, name) ? readFile(wire, keys, version, head.files[name]) : null) };
     } catch (e) {
       // (A new version came between the two questions: read that one.)
       if (!(e instanceof ShareError) || e.why !== 'newer' || tries >= 3) throw e;

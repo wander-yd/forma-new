@@ -1,0 +1,204 @@
+// The friend's page (web/share/, docs/design/share-link.md §9.4) as Cloudflare is to serve it: the built files with their
+// headers, and the share server's own code (share-server/) behind /api/, in this process. A space is copied
+// (share/copy.ts), sent (share/send.ts) and then opened with its link by real mouse and touch: it shows, nothing can be
+// changed or loaded from elsewhere, a newer version waits for Show, a stopped link takes it off the page.
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { PAGE_HEADERS, buildPage } from '../web/share/build.mjs';
+
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' };
+
+/** The page and a server with nothing shared on it yet. */
+async function host(out, makePng) {
+  await buildPage(join(out, 'public'));
+  await build({
+    stdin: { contents: "export * from './send'; export * from './copy'; export * from './seal'; export { FakeServer } from '../../share-server/fakestate';", resolveDir: 'src/share', loader: 'ts' },
+    bundle: true, platform: 'node', format: 'esm', outfile: join(out, 'sender.mjs'), logLevel: 'warning',
+  });
+  const s = await import(pathToFileURL(join(out, 'sender.mjs')).href);
+  const main = s.newMainKey(), fake = new s.FakeServer(await s.ownerMark(await s.ownerToken(main)));
+  const asked = [];
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    asked.push(`${req.method} ${path}`);
+    if (path.startsWith('/api/')) {
+      const r = await fake.ask(req.method, req.url.slice(1));
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      res.end(r.bytes);
+      return;
+    }
+    // (Every other address gets a file of the page, /s/<id> its index.html: wrangler.jsonc.)
+    const name = /^\/(share\.js|share\.css|web\.css|styles\.css)$/.exec(path)?.[1] ?? 'index.html';
+    res.writeHead(200, { ...PAGE_HEADERS, 'Content-Type': TYPES[name.slice(name.lastIndexOf('.') + 1)] });
+    res.end(readFileSync(join(out, 'public', name)));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  server.unref(); // (the test run ends without closing it)
+  const address = `http://localhost:${server.address().port}`;
+  const owner = new s.Sharing({ wire: (method, path, body, token) => fake.ask(method, path, body, token), main, version: '1.0.0', wait: (ms) => new Promise((done) => { setTimeout(done, ms); }) });
+
+  const picture = [...makePng(160, 100, [200, 30, 30])];
+  /** A space with a picture, a note box, a web link and a door, as the owner's file has it; [word] is what an update changes. */
+  const sheet = (word) => ({
+    id: 's', title: '', rootTopic: {
+      id: 'r', title: 'Japan trip', children: {
+        attached: [
+          { id: 'a', title: 'Tokyo', children: { attached: [{ id: 'a1', title: word }] } },
+          { id: 'b', title: '[guide](https://example.com/guide)' },
+          { id: 'd', title: 'Budget', formaDoor: { file: 'private/Money.forma', id: 'x' } },
+        ],
+        detached: [
+          { id: 'n', title: 'To pack', position: { x: -60, y: 220 }, notes: { plain: { content: '- [ ] rain jacket\n- power plug' } }, formaNote: true },
+          { id: 'p', title: '![[photos/temple.png|160x100]]', position: { x: 260, y: 200 }, formaFile: {} },
+        ],
+      },
+    },
+  });
+  const outgoing = (word) => {
+    const copy = s.makeCopy({ sheet: sheet(word), file: 'trips/Japan trip.forma', look: (link) => ({ path: link, size: picture.length, natural: { w: 160, h: 100 } }) });
+    return { copy: copy.copy, files: copy.pictures.map((f) => ({ name: f.name, read: async () => new Uint8Array(picture) })) };
+  };
+  const about = { file: 'trips/Japan trip.forma', space: 'r', title: 'Japan trip' };
+  /** Shares it anew; [update] sends it again with another word, [stop] stops it. */
+  const share = async (word) => {
+    const { share: made } = await owner.send(null, about, outgoing(word));
+    return {
+      id: made.id, link: s.linkOf(address, made.id, await s.linkKey(main, made.id)),
+      update: (w) => owner.send(made.id, about, outgoing(w)),
+      stop: () => owner.stop(made.id),
+    };
+  };
+  return { address, asked, share };
+}
+
+export async function friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out }) {
+  let hosted;
+  const open = async (link, mobile, clock) => {
+    const page = limitPage(await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } }));
+    const trouble = [], elsewhere = [];
+    page.on('pageerror', (e) => trouble.push(e.message));
+    page.on('console', (c) => { if (c.type() === 'error' && !/Failed to load resource/.test(c.text())) trouble.push(c.text()); }); // (a 404 of the server is an answer)
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith(hosted.address) && !u.startsWith('blob:') && !u.startsWith('data:')) elsewhere.push(u); });
+    if (clock) await page.clock.install();
+    await page.goto(link);
+    return { page, done: async () => { same([trouble, elsewhere], [[], []], 'no errors on the page, and nothing is asked of anyone else'); await page.close(); } };
+  };
+  const words = (page, text) => page.locator('.fs-stage svg text', { hasText: text }).first();
+  const message = (page) => page.locator('.fs-heading').textContent({ timeout: 4000 });
+  const comeBack = (page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const picture = (page) => page.evaluate(async () => {
+    const at = document.querySelector('.fs-stage svg image, .fs-stage img');
+    const url = at?.getAttribute('href') ?? at?.getAttribute('src') ?? '';
+    if (!url.startsWith('blob:')) return url;
+    const img = new Image(); img.src = url; await img.decode();
+    return `${img.naturalWidth}x${img.naturalHeight}`;
+  });
+
+  /** Recentre and Search can be pressed, and the path row is right under the head (no format bar to leave room for). */
+  const bars = (page) => page.evaluate(() => [
+    ...['[data-fn-recentre]', '[data-fn-search]'].map((q) => { const b = document.querySelector(q), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }),
+    document.querySelector('.fn-ftabs').getBoundingClientRect().top - document.querySelector('.fs-stage').getBoundingClientRect().top,
+  ]);
+
+  await part('friend page: a link shows the space, look only', async () => {
+    hosted ??= await host(out, makePng);
+    const shared = await hosted.share('Ueno park');
+    const { page, done } = await open(shared.link, false);
+    await words(page, 'Ueno park').waitFor({ timeout: 4000 });
+    same([await page.locator('.fs-title').textContent(), /^\d{1,2} [A-Z][a-z]{2} \d{4}$/.test(await page.locator('.fs-date').textContent()), await page.title()], ['Japan trip', true, 'Japan trip'], 'the head says the title and the date');
+    same(await picture(page), '160x100', 'the picture is drawn');
+    same(await bars(page), [true, true, 0], 'the buttons can be pressed, the path row is under the head');
+    ok(await words(page, 'Budget').isVisible() && await words(page, 'rain jacket').or(page.locator('.fs-stage', { hasText: 'rain jacket' })).first().isVisible(), 'the door and the note box show');
+    await words(page, 'Tokyo').dblclick();
+    await page.keyboard.type('zz');
+    await page.keyboard.press('Delete');
+    await words(page, 'Tokyo').click({ button: 'right' });
+    const offered = await page.locator('.fw-menu-title').allTextContents();
+    ok(offered.includes('Copy as outline') && !offered.some((t) => /^(Cut|Paste|Delete|Edit|Add)/.test(t)), `the menu only looks: ${JSON.stringify(offered)}`);
+    await page.keyboard.press('Escape');
+    ok(await words(page, 'Tokyo').isVisible() && await page.locator('.fs-stage textarea:visible, .fs-stage [contenteditable="true"]').count() === 0, 'nothing was changed');
+    await words(page, 'Budget').dblclick();
+    same(await page.evaluate(() => [location.pathname.startsWith('/s/'), Object.keys(localStorage).filter((k) => /japan|tokyo/i.test(k + localStorage.getItem(k)))]), [true, []], 'it stays on the link, and keeps nothing of the space');
+    // A web link opens in a page of its own, which gets no way back to this one and not its address.
+    await page.context().route('https://example.com/**', (r) => r.fulfill({ body: 'guide' }));
+    const [other] = await Promise.all([page.context().waitForEvent('page'), words(page, 'guide').locator('a, tspan[data-href]').or(page.locator('.fs-stage [data-href="https://example.com/guide"]')).first().click()]);
+    await other.waitForLoadState();
+    same(await other.evaluate(() => [window.opener, document.referrer]), [null, ''], 'the other page knows nothing of this one');
+    await other.close();
+    await done();
+  });
+
+  await part('friend page: a newer version waits, a stopped link takes it off', async () => {
+    hosted ??= await host(out, makePng);
+    const shared = await hosted.share('Ueno park');
+    const { page, done } = await open(shared.link, false, true);
+    await words(page, 'Ueno park').waitFor({ timeout: 4000 });
+    await shared.update('Asakusa early');
+    await page.clock.runFor(61_000); // (it looks by itself once a minute)
+    await page.locator('.fs-newer').waitFor({ timeout: 4000 });
+    ok(await words(page, 'Ueno park').isVisible(), 'the old version stays until asked');
+    await page.locator('.fs-newer button').click();
+    await words(page, 'Asakusa early').waitFor({ timeout: 4000 });
+    same([await page.locator('.fs-newer').count(), await picture(page)], [0, '160x100'], 'the newer version is shown, with its picture');
+    await words(page, 'Tokyo').click({ button: 'right' });
+    await shared.stop();
+    await comeBack(page);
+    same(await message(page), 'This link has stopped', 'a stopped link says so');
+    same([await page.locator('.fs-stage svg, .fs-stage img, .fw-menu').count(), await page.locator('.fs-head').isVisible(), await page.title()], [0, false, 'Forma'], 'and nothing of the space stays');
+    await page.reload();
+    same(await message(page), 'This link has stopped', 'also when it is opened again');
+    await done();
+  });
+
+  await part('friend page: links that do not work', async () => {
+    hosted ??= await host(out, makePng);
+    const shared = await hosted.share('Ueno park');
+    const [plain, key] = shared.link.split('#');
+    for (const [link, want] of [
+      [plain, 'This link is not complete'],
+      [`${plain}#${key.startsWith('A') ? 'B' : 'A'}${key.slice(1)}`, 'This link does not open'],
+      [`${hosted.address}/`, 'Nothing to see here'],
+      [`${hosted.address}/s/AAAAAAAAAAAAAAAAAAAAAA#${key}`, 'This link has stopped'],
+    ]) {
+      const { page, done } = await open(link, false);
+      same(await message(page), want, link.slice(hosted.address.length, hosted.address.length + 12));
+      await done();
+    }
+  });
+
+  await part('friend page on a phone', async () => {
+    hosted ??= await host(out, makePng);
+    const shared = await hosted.share('Ueno park');
+    const { page, done } = await open(shared.link, true);
+    await words(page, 'Tokyo').waitFor({ timeout: 4000 });
+    same(await picture(page), '160x100', 'the picture is drawn');
+    ok((await page.locator('.fs-title').boundingBox()).y < 40, 'the title is at the top');
+    same(await bars(page), [true, true, 0], 'the buttons can be pressed, the path row is under the head');
+    // A tap on a note box opens its page; the page's own button and the phone's Back close it, and the link stays.
+    const note = page.locator('.fs-stage').getByText('power plug').first(), sheet = page.locator('.fn-page');
+    for (const close of ['button', 'back']) {
+      const n = await note.boundingBox({ timeout: 4000 });
+      // As in Obsidian on a phone: a first tap picks the note box, a second one opens it. (A finger lands on the box's own hit area.)
+      const tap = () => page.touchscreen.tap(n.x + n.width / 2, n.y + n.height / 2);
+      await tap();
+      await page.waitForTimeout(450);
+      await tap();
+      await sheet.waitFor({ timeout: 4000 });
+      ok(await sheet.getByText('rain jacket').isVisible(), 'the note page shows the note');
+      if (close === 'back') await page.goBack(); else await sheet.locator('.fn-page-back, .fn-page-x').locator('visible=true').first().tap();
+      await sheet.waitFor({ state: 'hidden', timeout: 4000 });
+      ok((await page.evaluate(() => location.href)) === shared.link, `still on the link after ${close}`);
+    }
+    await shared.update('Asakusa early');
+    await comeBack(page);
+    const show = page.locator('.fs-newer button');
+    const box = await show.boundingBox({ timeout: 4000 });
+    ok(box.height >= 44 && box.y + box.height <= 917, 'Show is large enough to tap, and on the screen');
+    await show.tap();
+    await words(page, 'Asakusa early').waitFor({ timeout: 4000 });
+    await done();
+  });
+}

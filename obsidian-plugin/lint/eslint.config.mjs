@@ -24,7 +24,7 @@ const allRules = new Set(recommended.flatMap((c) => Object.keys(c.rules ?? {})))
 const off = Object.fromEntries([...allRules].filter((r) => !ON.includes(r)).map((r) => [r, 'off']));
 
 export default defineConfig([
-	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs', 'web/build.mjs', 'share-server/*.mjs']),
+	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs', 'web/build.mjs', 'web/share/build.mjs', 'share-server/*.mjs']),
 	...recommended,
 	{
 		languageOptions: {
