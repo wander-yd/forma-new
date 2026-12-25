@@ -99,6 +99,13 @@ assert.deepEqual(said(page({ 'Life.forma': life }, none, ['Life.forma\nDone'])).
   ]);
 }
 
+// A copy of a file has the same ids: a card goes by the Sprint of its own file.
+{
+  const at = (start: string, end: string): RawSheet => sheet([node('Card', { sprint: 'sp' })], [{ id: 'sp', name: 'S', start, end }]);
+  const both = page({ 'Work.forma': at('2027-01-04', '2027-01-17'), 'Z/Work.forma': at('2026-12-21', '2026-12-27') });
+  assert.deepEqual(both.filter((s) => s.rows.length > 0).map((s) => [s.key, s.rows.map((r) => r.file)]), [['2026-W52', ['Z/Work.forma']], ['2027-W01', ['Work.forma']]]);
+}
+
 // A day of this page is the day of the Daywheel: what stands on it there stands on it here (days that go on: on their first).
 {
   let seed = 7;

@@ -260,11 +260,15 @@ export class CapturePanel extends Modal {
     return this.opts.clock?.() ?? { now: d.getHours() + d.getMinutes() / 60, start: 0 };
   }
 
-  /** The time of the capture and its hour: what the first line says, on the day filled in when it names none; else that day. */
-  private time(): { when: When; hour: { hour: number; minute: number } | null } | null {
-    const read = this.timed();
-    if (!read) return this.filled ? { when: this.filled, hour: null } : null;
-    return { when: read.alone && this.filled && 'start' in this.filled ? this.filled : read.when, hour: read.hour };
+  /**
+   * The time of the capture, its hour, and the words that leave the text: what the first line says, else what is filled in.
+   * An hour alone is on the day filled in; with a week or longer filled in it has no day, so it stays words.
+   */
+  private time(): { when: When; hour: { hour: number; minute: number } | null; cut: Words | null } | null {
+    const read = this.timed(), filled = this.filled;
+    if (!read) return filled ? { when: filled, hour: null, cut: null } : null;
+    if (!read.alone || !filled) return read;
+    return 'start' in filled ? { when: filled, hour: read.hour, cut: read.cut } : { when: filled, hour: null, cut: null };
   }
 
   /** The day the first line says, as it is now. */
@@ -460,9 +464,9 @@ export class CapturePanel extends Modal {
     let text = this.editor?.text ?? '';
     let tags = this.picked(), priority = this.pickedPriority();
     // Read once more (a phone's keyboard may still have been building the last word): what is saved is what is read now.
-    const read = this.timed(), now = this.time();
+    const now = this.time();
     const time = now ? { when: now.when, typed: text, ...(now.hour ? { hour: now.hour } : {}) } : undefined;
-    if (read?.cut && this.editor) text = this.editor.textWithout(read.cut.from, read.cut.to);
+    if (now?.cut && this.editor) text = this.editor.textWithout(now.cut.from, now.cut.to);
     // Only tags or a priority and no words: they stay as the words, so nothing typed is lost (as in a note box).
     if ((tags.length > 0 || priority !== 0) && !captureTopic(text)) {
       text = [...(priority !== 0 ? [`!${priority}`] : []), ...tags.map((name) => `#${name}`)].join(' ');

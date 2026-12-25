@@ -131,6 +131,15 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     same(await asked(), 'capture 2026-12-26', 'Add task on Saturday fills Saturday in');
     await section(page, '2026-W53').locator('.ftd-secadd').click();
     same(await asked(), 'capture 2026-W53', 'and + on a week fills the week in');
+    // The keyboard stays on its button when the list is drawn anew.
+    await section(page, '2026-12-27').locator('.ftd-add').focus();
+    await m(([f]) => map.editFile(f, 'ethics', { title: 'Send the form', formaDate: { in: '2026-W53' } }), [LIFE]);
+    await page.waitForTimeout(500);
+    await settle(page, m);
+    same(await page.evaluate(() => [document.activeElement.closest('[data-period]')?.dataset.period, document.activeElement.textContent]), ['2026-12-27', 'Add task'], 'the same Add task has the keyboard');
+    await m(([f]) => map.editFile(f, 'ethics', { title: 'Send the ethics form', formaDate: { in: '2026-W53' } }), [LIFE]);
+    await page.waitForTimeout(500);
+    await settle(page, m);
 
     // A row dragged to another day: written in its file, one Undo.
     await drag(page, row(page, 'milk').locator('.ftd-title'), section(page, '2026-12-26').locator('.ftd-add'), false);
@@ -233,6 +242,13 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     same((await panel()).when, '', 'a second press takes the day off');
     await save();
     same(await date('Run 3pm'), null, 'saved with no time');
+    // A week filled in has no day for an hour: the week stays, and the words too.
+    await m(() => map.openCapture([], false, '', '2026-W53'));
+    await page.waitForTimeout(150);
+    await page.keyboard.type('Swim 3pm');
+    same((await panel()).when, 'Dec W5 ×', 'an hour alone leaves the week filled in');
+    await save();
+    same(await date('Swim 3pm'), { in: '2026-W53' }, 'and stays words');
   });
 
   await part('tasks tab: Today on a desktop', async () => {

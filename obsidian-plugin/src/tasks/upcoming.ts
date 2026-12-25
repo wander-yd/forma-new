@@ -39,7 +39,9 @@ function sprintWeek(s: Span, when: When | null, today: string): string | null {
  */
 export function upcomingPage(files: readonly TaskFile[], today: string, hoursOn: (day: string) => TaskHours, ticked: { has(key: string): boolean }, also?: string): UpcomingSection[] {
   const open = openSprintIds(files);
-  const sprints = new Map<string, Span>(files.flatMap((f) => f.tasks.sprints.map((s) => [s.id, s] as const)));
+  // A Sprint's days are those the card's own file says (a copy of a file has the same ids); else of the file that has it.
+  const any = new Map<string, Span>(files.flatMap((f) => f.tasks.sprints.map((s) => [s.id, s] as const)));
+  const own = new Map(files.map((f) => [f.path, new Map<string, Span>(f.tasks.sprints.map((s) => [s.id, s]))]));
   const sections = new Map<string, Placed[]>();
   for (let i = 0; i < FILLED_DAYS; i++) sections.set(addDays(today, i), []);
   if (also && also >= today) sections.set(also, []);
@@ -54,7 +56,7 @@ export function upcomingPage(files: readonly TaskFile[], today: string, hoursOn:
     const t = found.task, when = t.when;
     // What is over is Today's (Overdue).
     if (when && daysOf(when).end < today) continue;
-    const sprint = t.card && t.pin !== null ? sprints.get(t.pin) : undefined;
+    const sprint = t.card && t.pin !== null ? own.get(found.path)!.get(t.pin) ?? any.get(t.pin) : undefined;
     const key = (sprint && sprintWeek(sprint, when, today))
       ?? (!when ? null : 'in' in when ? when.in : when.start > today ? when.start : today);
     if (!key) continue;

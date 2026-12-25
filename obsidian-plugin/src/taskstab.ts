@@ -345,7 +345,10 @@ export class TasksTab {
 
   private strip(): void {
     const top = this.body.querySelector<HTMLElement>('.ftd-top');
-    if (top) drawStrip(top, this.at, this.day, this.done);
+    if (!top) return;
+    const back = this.focusKept();
+    drawStrip(top, this.at, this.day, this.done);
+    back();
   }
 
   private draw(): void {
@@ -387,17 +390,30 @@ export class TasksTab {
     const key = JSON.stringify(look);
     if (key === this.drawn) { this.reveal(); return; }
     this.drawn = key;
-    const doc = this.body.ownerDocument, top = this.body.scrollTop;
-    const at = this.body.contains(doc.activeElement) ? doc.activeElement! : null;
-    const focused = at?.closest<HTMLElement>(ROW)?.dataset.row, part = at?.className;
+    const top = this.body.scrollTop, back = this.focusKept();
     this.body.replaceChildren();
     this.body.classList.toggle('is-upcoming', this.on === 'upcoming');
     if ('sections' in look) drawUpcoming(this.body, look, this.at, this.d.colours, this.done);
     else drawTasks(this.body, look, this.d.colours, this.done);
     this.body.scrollTop = top;
     this.reveal();
-    // The keyboard keeps its place in the list.
-    if (at) ((part && [...this.body.querySelectorAll<HTMLElement>(`.${part.split(' ')[0]}`)].find((el) => el.closest<HTMLElement>(ROW)?.dataset.row === focused)) || this.d.root).focus({ preventScroll: true });
+    back();
+  }
+
+  /** The keyboard keeps its place: what returns puts it on the same control of the list as drawn anew. */
+  private focusKept(): () => void {
+    const at = this.body.ownerDocument.activeElement;
+    if (!at || !this.body.contains(at)) return () => {};
+    // A control of a row goes with its row; another is told by its words and its section or day.
+    const spot = (el: Element): string => {
+      const row = el.closest<HTMLElement>(ROW)?.dataset.row;
+      return [el.className.split(' ')[0], ...(row === undefined ? [el.getAttribute('aria-label') ?? el.textContent ?? '', el.closest<HTMLElement>('[data-period]')?.dataset.period ?? ''] : [row])].join('\n');
+    };
+    const was = spot(at);
+    return () => {
+      if (at.isConnected) return;
+      ([...this.body.querySelectorAll<HTMLElement>('button, [tabindex]')].find((el) => spot(el) === was) ?? this.d.root).focus({ preventScroll: true });
+    };
   }
 
   /** The rows of the page shown. */

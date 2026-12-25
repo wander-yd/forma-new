@@ -777,7 +777,7 @@ const map = {
       recent,
       key: 'smoke-map',
       initial,
-      ...(day ? { when: { start: day, end: day } } : {}),
+      ...(day ? { when: day.includes('W') ? { in: day } : { start: day, end: day } } : {}),
       today: () => '2026-12-24', // a Thursday
       clock: () => ({ now: 10, start: 0 }),
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
