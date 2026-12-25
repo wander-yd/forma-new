@@ -19,6 +19,7 @@ import { CaptureHost, quickCapture } from './src/obsidian/capture';
 import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
+import type { When } from './src/when';
 import { Daywheels, PLANNER_VIEW, PlannerView, TASKS_VIEW, TasksView } from './src/obsidian/daywheel';
 import { SharedDays } from './src/planner/shareddays';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
@@ -282,7 +283,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     setMasterMap(() => this.captureMap);
     setLinkTitles(() => this.linkTitles);
     // After the vault index is ready: a link that starts Obsidian must not think the master map is missing.
-    const capture = (text = ''): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text));
+    const capture = (text = '', when?: When): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text, when));
     // The tab there is one of: the one that is open, else a new one.
     const openTab = async (type: string): Promise<void> => {
       const existing = this.app.workspace.getLeavesOfType(type)[0];
@@ -365,7 +366,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
-    this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, () => this.plannerSplit, () => capture()));
+    this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, () => this.plannerSplit, (when) => capture('', when)));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addRibbonIcon('list-checks', 'Open Tasks', () => void openTasks());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));

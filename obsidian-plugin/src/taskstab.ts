@@ -1,4 +1,4 @@
-// The Tasks tab (docs/design/todoist-style.md §4, step TD4: Today): the tasks of every Forma file in one list. It is only
+// The Tasks tab (docs/design/todoist-style.md §4, TD4: Today, TD5: Upcoming): the tasks of every Forma file in one list. It is only
 // another look at the Nodes: a file is read once per version (note/linkindex.ts), and a tick, a time, a priority or a tag
 // goes to the file its Node lives in, through that file's one document, as one undo step there, with Undo on a notice
 // (doorwrite.ts each). No Obsidian: what it needs of the app is given (obsidian/daywheel.ts).
@@ -14,9 +14,9 @@ import { takesWhen } from './whenmarks';
 import { PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_PICK, openInMapItem } from './menuitems';
 import { PRIORITIES } from './board/priority';
 import { STATUSES, STATUS_TITLES, type Status, rolledStatus, setStatusOver, today as dateNow } from './board/model';
-import { type When, sameWhen, whenLabel, whenOf } from './when';
+import { type When, levelOf, oneDay, sameWhen, whenLabel, whenOf } from './when';
 import { missed } from './planner/levels';
-import { broughtTo } from './planner/moves';
+import { broughtTo, movedTo } from './planner/moves';
 import type { SharedDays } from './planner/shareddays';
 import type { Dialogs, MenuItem, MenuPoint } from './core/platform';
 import { holdToLift } from './board/drag';
@@ -29,7 +29,10 @@ import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { type FileTasks, tasksIn } from './tasks/read';
 import { type TaskRow, type TodayPage, hoursOf, todayPage } from './tasks/today';
-import { ROW, TICK, drawTasks } from './tasks/draw';
+import { type Page, type TasksDone, type TasksLook, type UpcomingLook, ROW, TICK, drawPages, drawStrip, drawTasks, drawUpcoming, markPages, weekStart } from './tasks/draw';
+import { type UpcomingSection, upcomingPage } from './tasks/upcoming';
+import { dragRow } from './tasks/drag';
+import type { KeyValue } from './space/viewmemory';
 
 export interface TasksTabDeps {
   /** What the tab is drawn in: it scrolls inside it, and the When sheet stands in it. */
@@ -54,8 +57,10 @@ export interface TasksTabDeps {
   open(path: string, id: string): void;
   /** A link in a title, written in file [from]. */
   link(href: string, from: string): void;
-  /** Quick capture. */
-  capture(): void;
+  /** Quick capture, with time [when] filled in. */
+  capture(when?: When): void;
+  /** What this device keeps: the page last looked at. */
+  kept: KeyValue;
   colours: readonly string[];
 }
 
@@ -70,6 +75,8 @@ const REST = 400;
 const RETRY = [1000, 5000, 20000];
 /** A press that never ended here (let go outside the window) holds the list no longer than this (ms). */
 const PRESS = 2000;
+/** Where the page last looked at is kept (this device only). */
+const PAGE_KEY = 'forma-tasks-page';
 
 export class TasksTab {
   private readonly files = new Map<string, Known>();
@@ -91,6 +98,23 @@ export class TasksTab {
   private readonly asked = new Map<string, Status>();
   private page: TodayPage = { overdue: [], today: [], week: [] };
   private day = '';
+  /** The page shown. */
+  private on: Page;
+  /** Upcoming's sections, while it is shown. */
+  private coming: UpcomingSection[] = [];
+  /** The day whose week Upcoming's strip has, and a day gone to (drawn even when empty). */
+  private at = '';
+  private also: string | undefined;
+  /** Upcoming is to be scrolled to this day once it is drawn. */
+  private goTo: string | null = null;
+  /** The days whose files were asked for, for their hours. */
+  private readonly asks = new Set<string>();
+  private readonly pages: HTMLElement;
+  private readonly done: TasksDone;
+  /** A row follows the mouse: the list stays as it is. */
+  private drag: (() => void) | null = null;
+  /** The press ended a drag: the click that follows opens nothing. */
+  private dragged = false;
   /** What is on the screen: the same is not drawn again. */
   private drawn = '';
   /** A finger or the mouse is down on the list: a row must not go from under it. */
@@ -119,10 +143,16 @@ export class TasksTab {
     d.root.classList.add('ftd-tab');
     d.root.classList.toggle('ftd-phone', d.phone);
     d.root.tabIndex = -1;
+    this.on = d.kept.get(PAGE_KEY) === 'upcoming' ? 'upcoming' : 'today';
+    this.done = { move: () => this.moveToToday(), add: (when) => d.capture(when), go: (day) => this.go(day) };
+    this.pages = d.root.appendChild(doc.createElement('nav'));
+    this.pages.className = 'ftd-pages';
+    this.pages.setAttribute('aria-label', 'Pages');
+    drawPages(this.pages, (page) => this.show(page));
     this.body = d.root.appendChild(doc.createElement('div'));
     this.body.className = 'ftd-body';
     if (d.phone) {
-      const plus = button(d.root, '+', () => d.capture());
+      const plus = button(d.root, '+', () => d.capture(this.on === 'today' ? oneDay(this.d.now().today) : undefined));
       plus.className = 'ftd-plus';
       plus.setAttribute('aria-label', 'Add task');
     }
@@ -133,6 +163,9 @@ export class TasksTab {
     };
     on(this.body, 'pointerdown', (e) => this.press(e));
     on(this.body, 'click', (e) => this.click(e));
+    on(this.body, 'scroll', () => this.follow());
+    // (A link in a title would be dragged by the browser.)
+    on(this.body, 'dragstart', (e) => e.preventDefault());
     on(this.body, 'contextmenu', (e) => {
       const r = this.rowAt(e.target);
       if (!r) return;
@@ -156,6 +189,7 @@ export class TasksTab {
     // The phone's bottom bar may lie over the end of the list and the +.
     const room = this.d.phone ? bottomBarRoom(this.d.root) : null;
     this.d.root.style.setProperty('--ftd-room', `${room ?? 0}px`);
+    this.asks.clear();
     void this.readDay();
     return this.refresh();
   }
@@ -247,12 +281,75 @@ export class TasksTab {
 
   close(): void {
     this.closed = true;
+    this.drag?.();
     this.stopHold?.();
     this.sheet.close();
     for (const f of this.off.splice(0)) f();
   }
 
-  // ------------------------------------------------------------ the page
+  // ------------------------------------------------------------ the pages
+
+  private show(page: Page): void {
+    if (page === this.on) {
+      if (page === 'upcoming') this.go(this.d.now().today);
+      else this.body.scrollTop = 0;
+      return;
+    }
+    this.on = page;
+    this.d.kept.set(PAGE_KEY, page);
+    this.at = this.day;
+    this.also = undefined;
+    this.goTo = null;
+    this.drawn = '';
+    this.body.scrollTop = 0;
+    this.draw();
+    this.body.scrollTop = 0;
+  }
+
+  /** Upcoming goes to day [day]: it is drawn even when nothing is on it, and stands under the strip. */
+  private go(day: string): void {
+    const to = day < this.day ? this.day : day;
+    this.at = to;
+    this.also = to;
+    this.goTo = to;
+    this.draw();
+  }
+
+  private reveal(): void {
+    const to = this.goTo;
+    if (to === null) return;
+    const section = this.body.querySelector<HTMLElement>(`.ftd-section[data-period="${to}"]`);
+    if (!section) return;
+    this.goTo = null;
+    const top = this.body.querySelector<HTMLElement>('.ftd-top')?.offsetHeight ?? 0;
+    this.body.scrollTop = to === this.day ? 0 : this.body.scrollTop + section.getBoundingClientRect().top - this.body.getBoundingClientRect().top - top;
+    this.strip();
+  }
+
+  /** The strip's week follows the list as it scrolls. */
+  private follow(): void {
+    const top = this.body.querySelector<HTMLElement>('.ftd-top');
+    if (this.on !== 'upcoming' || !top) return;
+    const line = top.getBoundingClientRect().bottom + 2;
+    let day = this.day;
+    for (const section of this.body.querySelectorAll<HTMLElement>('.ftd-section')) {
+      if (section.getBoundingClientRect().top > line) break;
+      const key = section.dataset.period!;
+      // (A larger period says no week.)
+      if (levelOf(key) === 'day') day = key;
+    }
+    if (weekStart(day) === weekStart(this.at)) return;
+    this.at = day;
+    this.strip();
+  }
+
+  private strip(): void {
+    const top = this.body.querySelector<HTMLElement>('.ftd-top');
+    if (!top) return;
+    const back = this.focusKept();
+    drawStrip(top, this.at, this.day, this.done);
+    back();
+  }
 
   private draw(): void {
     if (this.closed) return;
@@ -266,30 +363,63 @@ export class TasksTab {
     if (today !== this.day) {
       this.day = today;
       this.ticked.clear();
+      this.asks.clear();
+      this.at = today;
+      this.also = undefined;
       void this.readDay();
     }
     const known = [...this.files].sort(([a], [b]) => (a < b ? -1 : 1));
-    this.page = todayPage(known.flatMap(([path, k]) => (k.tasks ? [{ path, tasks: k.tasks }] : [])), today, hoursOf(this.d.days.joined(today).hours, start), this.ticked);
-    for (const r of this.rows()) {
+    const files = known.flatMap(([path, k]) => (k.tasks ? [{ path, tasks: k.tasks }] : []));
+    const hoursOn = (day: string): ReturnType<typeof hoursOf> => hoursOf(this.d.days.joined(day).hours, start);
+    this.page = todayPage(files, today, hoursOn(today), this.ticked);
+    this.coming = this.on === 'upcoming' ? upcomingPage(files, today, hoursOn, this.ticked, this.also) : [];
+    for (const r of [...this.page.overdue, ...this.page.today, ...this.page.week, ...this.coming.flatMap((s) => s.rows)]) {
       // One ticked here that is open again (Undo, or changed in its map) is a row like any other.
       if (r.status !== 'done' && !this.asked.has(r.key)) this.ticked.delete(r.key);
       r.status = this.asked.get(r.key) ?? r.status;
     }
-    const look = { page: this.page, today, reading: this.reading, lost: known.filter(([, k]) => k.tasks === null).map(([path]) => path) };
+    markPages(this.pages, this.on, [...this.page.overdue, ...this.page.today].filter((r) => r.status !== 'done').length);
+    // The hours of the other days that have rows: asked once, and drawn when they are read (days.watch).
+    for (const s of this.coming) {
+      if (s.level !== 'day' || s.rows.length === 0 || this.asks.has(s.key)) continue;
+      this.asks.add(s.key);
+      void this.d.days.read(s.key).catch(() => {});
+    }
+    const reading = this.reading, lost = known.filter(([, k]) => k.tasks === null).map(([path]) => path);
+    const look: TasksLook | UpcomingLook = this.on === 'today' ? { page: this.page, today, reading, lost } : { sections: this.coming, today, reading, lost };
     const key = JSON.stringify(look);
-    if (key === this.drawn) return;
+    if (key === this.drawn) { this.reveal(); return; }
     this.drawn = key;
-    const doc = this.body.ownerDocument, top = this.body.scrollTop;
-    const at = this.body.contains(doc.activeElement) ? doc.activeElement! : null;
-    const focused = at?.closest<HTMLElement>(ROW)?.dataset.row, part = at?.className;
+    const top = this.body.scrollTop, back = this.focusKept();
     this.body.replaceChildren();
-    drawTasks(this.body, look, this.d.colours, { move: () => this.moveToToday(), add: () => this.d.capture() });
+    this.body.classList.toggle('is-upcoming', this.on === 'upcoming');
+    if ('sections' in look) drawUpcoming(this.body, look, this.at, this.d.colours, this.done);
+    else drawTasks(this.body, look, this.d.colours, this.done);
     this.body.scrollTop = top;
-    // The keyboard keeps its place in the list.
-    if (at) ((part && [...this.body.querySelectorAll<HTMLElement>(`.${part.split(' ')[0]}`)].find((el) => el.closest<HTMLElement>(ROW)?.dataset.row === focused)) || this.d.root).focus({ preventScroll: true });
+    this.reveal();
+    back();
   }
 
-  private rows(): TaskRow[] { return [...this.page.overdue, ...this.page.today, ...this.page.week]; }
+  /** The keyboard keeps its place: what returns puts it on the same control of the list as drawn anew. */
+  private focusKept(): () => void {
+    const at = this.body.ownerDocument.activeElement;
+    if (!at || !this.body.contains(at)) return () => {};
+    // A control of a row goes with its row; another is told by its words and its section or day.
+    const spot = (el: Element): string => {
+      const row = el.closest<HTMLElement>(ROW)?.dataset.row;
+      return [el.className.split(' ')[0], ...(row === undefined ? [el.getAttribute('aria-label') ?? el.textContent ?? '', el.closest<HTMLElement>('[data-period]')?.dataset.period ?? ''] : [row])].join('\n');
+    };
+    const was = spot(at);
+    return () => {
+      if (at.isConnected) return;
+      ([...this.body.querySelectorAll<HTMLElement>('button, [tabindex]')].find((el) => spot(el) === was) ?? this.d.root).focus({ preventScroll: true });
+    };
+  }
+
+  /** The rows of the page shown. */
+  private rows(): TaskRow[] {
+    return this.on === 'upcoming' ? this.coming.flatMap((s) => s.rows) : [...this.page.overdue, ...this.page.today, ...this.page.week];
+  }
 
   private rowAt(target: EventTarget | null): TaskRow | null {
     const key = (target as Element | null)?.closest<HTMLElement>(ROW)?.dataset.row;
@@ -299,6 +429,7 @@ export class TasksTab {
   // ------------------------------------------------------------ presses
 
   private letGo(): void {
+    if (this.drag) return;
     this.pressed = false;
     if (this.waiting) this.draw();
   }
@@ -306,6 +437,7 @@ export class TasksTab {
   private press(e: PointerEvent): void {
     this.pressed = true;
     this.heldMenu = false;
+    this.dragged = false;
     this.touched = e.pointerType === 'touch';
     // (Anywhere: the finger may lift outside the list. The click comes right after the lift and must find its row.)
     const doc = this.body.ownerDocument, ends = ['pointerup', 'pointercancel'] as const;
@@ -316,6 +448,31 @@ export class TasksTab {
     this.stopHold = null;
     const r = this.d.phone && this.touched ? this.rowAt(e.target) : null;
     if (r) this.stopHold = holdToLift(e, this.body.ownerDocument, () => { this.stopHold = null; this.heldMenu = true; this.menu(r, { x: e.clientX, y: e.clientY }); });
+    this.lift(e);
+  }
+
+  /** With the mouse a row of Upcoming can be dragged to another day. */
+  private lift(e: PointerEvent): void {
+    this.drag?.();
+    const target = e.target as Element, row = target.closest<HTMLElement>(ROW);
+    if (this.on !== 'upcoming' || e.pointerType !== 'mouse' || e.button !== 0 || !row || target.closest(TICK)) return;
+    const r = this.rowAt(target);
+    if (!r || !r.task.takes.when) return;
+    const from = row.closest<HTMLElement>('.ftd-section')?.dataset.period;
+    const to = (period: string): When | null => {
+      if (period === from) return null;
+      const when = movedTo(r.task.when, period, levelOf(period) !== 'day');
+      return when && !sameWhen(when, r.task.when) ? when : null;
+    };
+    this.drag = dragRow(e, {
+      root: this.d.root, body: this.body, row,
+      over: () => this.body.querySelector<HTMLElement>('.ftd-top'),
+      can: (period) => to(period) !== null,
+      lift: () => { this.dragged = true; },
+      drop: (period) => { const when = to(period); if (when) this.setTime(r, when); },
+      // (The list held still while the row was carried: the press is over.)
+      end: () => { this.drag = null; this.after(0, () => this.letGo()); },
+    });
   }
 
   private click(e: MouseEvent): void {
@@ -324,6 +481,7 @@ export class TasksTab {
     this.link = null;
     const r = this.rowAt(e.target);
     if (!r) return;
+    if (this.dragged) { this.dragged = false; return; }
     if (this.heldMenu) { this.heldMenu = false; return; }
     if ((e.target as Element).closest(TICK)) { this.tick(r); return; }
     const href = link?.(e) ?? null;
