@@ -264,7 +264,10 @@ export class Toolbar {
       const mw = this.blankMenu.offsetWidth;
       this.blankMenu.style.transform = 'none';
       this.blankMenu.style.left = `${keepIn(blank.x - mw / 2, mw, W, 8)}px`;
-      this.blankMenu.style.top = `${Math.max(56, blank.y - 12 - this.blankMenu.offsetHeight)}px`;
+      // Above the finger; below it when there is no room, so the bar never lies over the tapped spot (a second tap
+      // there is a double tap, a new note).
+      const above = blank.y - 12 - this.blankMenu.offsetHeight;
+      this.blankMenu.style.top = `${above >= 56 ? above : Math.max(56, blank.y + 24)}px`;
     }
     // Desktop Xmind has no selection toolbar (right-click instead). Nor for a Node that is off the screen (a tap on a card of
     // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.

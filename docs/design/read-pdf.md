@@ -14,7 +14,7 @@ PDF 刚放进来是一张小卡片，和现在一样。右键 → **Show pages**
 
 | 做什么 | 电脑 | 手机（直向） |
 |---|---|---|
-| 放进来 | 拖进来或 Ctrl+V，和现在一样 | 点一下空白处 → **Add files…**（新的，和 Add note… 在一起）。现在手机只能从 note 页或 Quick capture 的 📎 加，放不到空白处 |
+| 放进来 | 拖进来或 Ctrl+V，和现在一样 | 点一下空白处 → **Add files…**（新的，和 Add Markdown file… 在一起）。现在手机只能从 note 页或 Quick capture 的 📎 加，放不到空白处 |
 | 刚放进来 | 小卡片：名字和大小。双击在 Obsidian 里打开 | 一样，再点一下打开 |
 | 看到页 | 右键 → **Show pages** | ⋮ → **Show pages** |
 | 没选中时 | 那一页，右下角小字 `3 / 12` | 一样 |
