@@ -26,6 +26,9 @@ import type { Links } from '../space/links';
 import type { NodeDrag } from '../space/nodedrag';
 import type { SpaceObjects } from '../space/objects/registry';
 import type { FreeFiles } from '../space/objects/files';
+import type { TitlePictures } from '../space/titlepictures';
+import type { PictureViewer } from '../ui/pictureview';
+import type { ScreenPictures } from './pictures';
 import type { CornerPins } from '../space/pins';
 import type { MapRender } from '../space/render';
 import type { KeyValue } from '../space/viewmemory';
@@ -142,6 +145,10 @@ export interface ScreenParts {
   readonly daywheelBoxes: DaywheelBoxes;
   readonly freeFiles: FreeFiles;
   readonly notePictures: NotePictures;
+  /** The pictures written in Node titles: picked, resized and cropped. */
+  readonly titlePictures: TitlePictures;
+  /** A picture shown full screen. */
+  readonly viewer: PictureViewer;
   /** The window with a Node's note, open while the mouse rests on it. */
   readonly preview: NotePreview;
 
@@ -168,4 +175,5 @@ export interface ScreenParts {
   readonly outline: ScreenOutline;
   readonly pageTurn: ScreenPageTurn;
   readonly places: ScreenPlaces;
+  readonly screenPictures: ScreenPictures;
 }

@@ -176,6 +176,9 @@ ${fillCss()}
 .fn-pic-bar button[data-pic="done"] { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
 .fn-cropframe { position: absolute; z-index: 14; box-sizing: border-box; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .fn-cropframe-clip { position: absolute; inset: 0; overflow: hidden; }
+/* Crop mode on the map (ui/picturerow.ts): the whole picture under the frame; the picture's own handles wait. */
+.fn-mapcrop { position: absolute; z-index: 13; max-width: none; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.fn-mapcropping [data-forma="file-handle"], .fn-mapcropping [data-forma="title-picture-handle"] { display: none; }
 .fn-cropframe-keep { position: absolute; box-sizing: border-box; outline: 1px dashed #111111; outline-offset: -1px; box-shadow: 0 0 0 1px #ffffff inset, 0 0 0 9999px rgba(127, 127, 127, 0.7); box-shadow: 0 0 0 1px #ffffff inset, 0 0 0 9999px color-mix(in srgb, var(--forma-background-primary, #ffffff) 72%, transparent); }
 .fn-crophandle { position: absolute; box-sizing: border-box; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
 .fn-crophandle::after { content: ""; position: absolute; box-sizing: border-box; background: #111111; border: 1px solid #ffffff; }
@@ -460,6 +463,9 @@ ${fillCss()}
 .fn-preview.fn-editing { border-color: var(--forma-interactive-accent, #7b6cd9); }
 .fn-preview .fn-editor-wrap { position: static; z-index: auto; transform: none; width: auto; }
 .fn-preview .fn-note.fn-editor { cursor: text; }
+/* The buttons and the crop frame of a picture typed in the window lie over the map's pane: over the window too. */
+.fn-preview-typing > .fn-pic-bar, .fn-preview-typing > .fn-cropframe { z-index: 26; }
+.fn-preview.fn-preview-cropping .fn-note .fn-pic > .fn-img { max-width: min(100%, var(--fn-crop-max, 100%)); }
 .fn-page-linked > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--forma-text-muted, #5f6068); }
 `;
 

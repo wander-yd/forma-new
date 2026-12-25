@@ -6,10 +6,11 @@ import { plainTitle } from '../note/words';
 import { NotePreview } from '../mapview/notepreview';
 import { onMark } from '../space/notemark';
 import { findTopic } from '../xmind';
+import { baseName } from '../attach/embed';
 import type { ScreenParts } from './parts';
 
 /** The note window over the map [s]. */
-export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'shell' | 'viewport' | 'widthDrag'>): NotePreview {
+export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'screenPictures' | 'shell' | 'viewer' | 'viewport' | 'widthDrag'>): NotePreview {
   /** The page icon of a card the mouse was last on (anchors the window). */
   let iconOver: HTMLElement | null = null;
   const fileOf = (id: string): string | null => s.noteFiles.fileOf(id);
@@ -47,7 +48,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
     // of who links here is open, or a note page covers the map.
     busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menus.isOpen
-      || s.backlinks.isOpen || s.notePages.page.isOpen,
+      || s.backlinks.isOpen || s.notePages.page.isOpen || s.screenPictures.row.cropping,
     openLink: (href, id) => s.links.open(href, false, id, true),
     built: (note, id) => s.links.mark(note, id),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
@@ -58,6 +59,17 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     notice: (m) => s.shell.platform.notice(m),
     topInset: () => s.bars.topCover,
     icon: (el, name) => s.shell.platform.icon(el, name),
+    pictureTools: (id) => {
+      const from = fileOf(id);
+      return {
+        fullScreen: (target, crop) => {
+          const url = (from === null ? s.pictures : s.pictures.of(from)).url(target);
+          if (url) s.viewer.open(url, baseName(target), crop);
+        },
+        copy: (target, crop) => s.host.send({ do: 'copy-picture', target, ...(crop ? { crop } : {}), ...(from === null ? {} : { from }) }),
+        open: (target) => s.links.open(target, true, id, true), // (from the file the note is in)
+      };
+    },
     lend: (id, editor, end) => {
       s.editing.pageTyping(editor && end ? { id, editor, end } : null);
       s.bars.update();
