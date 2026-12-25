@@ -630,6 +630,26 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** Lines between things as XMind wrote them (docs/design/connectors.md): from the thing titled [from] to [to], with words and a style if given. */
+  connect(lines: { from: string; to: string; words?: string; style?: Record<string, string> }[]): void {
+    host.change(() => {
+      const sheet = host.doc!.sheets[0], had = (sheet.relationships ?? []) as unknown[];
+      sheet.relationships = [...had, ...lines.map((l, i) => ({
+        id: `line${had.length + i}`, end1Id: idOf(l.from), end2Id: idOf(l.to),
+        ...(l.words === undefined ? {} : { title: l.words }), ...(l.style ? { style: { properties: l.style } } : {}),
+      }))];
+      return 'line';
+    });
+  },
+  /** The lines between things on the page: their ends on screen, dashed or not, words, how many arrows, pale (one end is being dragged). */
+  connectors: (where = 'svg'): { key: string; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
+    [...document.querySelectorAll<SVGGElement>(`${where} g[data-connector]`)].map((g) => {
+      const line = g.querySelector('path')!, spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
+      return {
+        key: g.dataset.connector!, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
+        arrows: (g.querySelectorAll('path')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
+      };
+    }),
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
   /** The first boundary's name put in the file as another app may have written it. */

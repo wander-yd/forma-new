@@ -92,6 +92,8 @@ export interface HideResult {
   forced: ReadonlySet<string>;
   /** The Nodes of summaries (and what is under them) out of sight with all they are about. They are not counted in [hidden]. */
   away: ReadonlySet<string>;
+  /** The Nodes in folded branches that would be hidden if those were open (worked out when it is asked; a fold hides them already). */
+  behindFolds(): ReadonlySet<string>;
   /**
    * How many main branches go right, counted among the central Node's children in [tree], for [n] counted among those
    * of [shown] (a right-number set by hand, or the boards' own): a branch that stays keeps its side when others hide.
@@ -174,7 +176,7 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
   const untouched = (t: RawTopic, floating: boolean): boolean => drawnApart(root, t, floating, input);
   const hidden = new Set<string>(), grey = new Set<string>(), marks = new Map<string, number>(), forced = new Set<string>();
   const same = (n: number | null): number | null => n;
-  if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, away: new Set(), right: same };
+  if (!hidesNodes(options)) return { tree: shown, hidden, grey, marks, forced, away: new Set(), behindFolds: () => new Set(), right: same };
   const fields = fieldsOf(root, input.hung);
   const keep = new Set(input.keep), open = input.open ?? new Set<string>();
   const filter: SearchFilter = options.filter;
@@ -280,8 +282,21 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
     if (!r.topic) continue;
     if (r.ids.every((id) => hidden.has(id) || away.has(id))) under(r.topic, away); else if (r.ids.some((id) => forced.has(id))) under(r.topic, forced);
   }
+  let behind: Set<string> | null = null;
+  const behindFolds = (): ReadonlySet<string> => {
+    if (behind) return behind;
+    const out = behind = new Set<string>();
+    const goes = (t: RawTopic): void => { out.add(t.id); attached(t).forEach(goes); };
+    const look = (t: RawTopic, folded: boolean): void => {
+      if (untouched(t, floats.has(t)) || hidden.has(t.id)) return;
+      for (const c of attached(t)) { if (folded && !shownUnder(c, false)) goes(c); else look(c, folded || isFolded(c)); }
+    };
+    [shown, ...detachedOf(shown)].forEach((t) => look(t, isFolded(t)));
+    for (const r of roundsOf(root)) if (r.topic && r.ids.every((id) => out.has(id))) under(r.topic, out);
+    return out;
+  };
   const kept = rootKept as number[] | null;
   const right = (n: number | null): number | null => (n === null || kept === null ? n : keptBefore(kept, n));
-  if (!floatChanged) return { tree: top, hidden, grey, marks, forced, away, right };
-  return { tree: { ...top, children: { ...top.children, detached: fl } }, hidden, grey, marks, forced, away, right };
+  if (!floatChanged) return { tree: top, hidden, grey, marks, forced, away, behindFolds, right };
+  return { tree: { ...top, children: { ...top.children, detached: fl } }, hidden, grey, marks, forced, away, behindFolds, right };
 }
