@@ -149,6 +149,36 @@ export async function pictureRowChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // Found by the review: the window is 360 px high at most, the crop frame lies over the pane, so a tall picture's
+  // lower handles were outside the window, over the map.
+  await part('picture buttons in a Node note window: a tall picture (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m((png) => { map.vaultPut('Attachments/tall.png', png); }, [...makePng(300, 900, [70, 90, 200])]);
+    await m(() => map.setNoteOf('A1', 'words\n![[tall.png|300x900]]'));
+    await settle();
+    const a1 = await at('A1', 'left');
+    await page.mouse.move(a1.x, a1.y, { steps: 3 });
+    await page.waitForTimeout(800);
+    const picture = await rect(m, '.fn-preview img');
+    await page.mouse.click(picture.x, picture.top + 40);
+    await settle();
+    if ((await barIds(m)) === null) {
+      const now = await rect(m, '.fn-preview img');
+      await page.mouse.click(now.x, now.top + 40);
+      await settle();
+    }
+    await page.click('.fn-pic-bar button[data-pic="crop"]');
+    await settle();
+    const frame = await rect(m, '.fn-cropframe'), win = await rect(m, '.fn-preview');
+    ok(frame.top >= win.top - 1 && frame.top + frame.h <= win.top + win.h + 1 && win.top + win.h <= 800, `the whole frame is inside the window (${JSON.stringify([frame, win])})`);
+    ok(Math.abs(frame.w / frame.h - 1 / 3) < 0.01, 'the picture keeps its shape');
+    await page.click('.fn-pic-bar button[data-pic="cancel"]');
+    await settle();
+    ok((await rect(m, '.fn-preview')).h <= 361, 'the window is its own size again');
+    await page.close();
+  });
+
   await part('picture buttons on a phone', async () => {
     const c = await begin(true);
     const { page, m, free, freeRect, mid, titlePic, title, settle } = c;

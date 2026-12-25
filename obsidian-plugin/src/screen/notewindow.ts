@@ -67,7 +67,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
           if (url) s.viewer.open(url, baseName(target), crop);
         },
         copy: (target, crop) => s.host.send({ do: 'copy-picture', target, ...(crop ? { crop } : {}), ...(from === null ? {} : { from }) }),
-        open: (target) => s.links.open(target, true, id),
+        open: (target) => s.links.open(target, true, id, true), // (from the file the note is in)
       };
     },
     lend: (id, editor, end) => {

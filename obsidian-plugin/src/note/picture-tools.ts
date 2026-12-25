@@ -34,6 +34,8 @@ export interface PictureHost {
   takeOut?(pos: number): void;
   /** Opens the file in Obsidian. */
   open(target: string): void;
+  /** Crop mode begins with the whole picture drawn as [picture], or ends (null): a window around the note makes room. */
+  cropping?(picture: HTMLElement | null): void;
 }
 
 /** What crop mode needs from the editor around it (editor.ts). */
@@ -218,6 +220,7 @@ export class PictureTools {
     frame.set(whole, from);
     this.bar.closeMore();
     this.surface.layout(this.view.state.tr.setNodeMarkup(pos, undefined, this.cropped(node, whole, NO_CROP)).doc);
+    this.actions.cropping?.(firstPictureBox(view.dom));
     this.placeCrop();
     frame.focus();
   }
@@ -240,6 +243,7 @@ export class PictureTools {
     m.off();
     m.frame.destroy();
     m.view.showWhole(null);
+    this.actions.cropping?.(null);
     this.bar.hide();
   }
 

@@ -253,7 +253,11 @@ export class NotePreview {
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       notice: (m) => this.host.notice?.(m),
       // The buttons over a selected picture, as in a note box; full screen ends the typing first (the viewer has the keys).
-      ...(tools ? { pictureTools: { ...tools, fullScreen: (...args: Parameters<PictureHost['fullScreen']>) => { this.stopEdit(true); tools.fullScreen(...args); } } } : {}),
+      ...(tools ? { pictureTools: {
+        ...tools,
+        fullScreen: (...args: Parameters<PictureHost['fullScreen']>) => { this.stopEdit(true); tools.fullScreen(...args); },
+        cropping: (picture: HTMLElement | null) => this.cropRoom(picture),
+      } } : {}),
     }, this.host.pictures(id));
     this.editing = { id, editor, initial: n.note };
     this.host.contentEl.classList.add('fn-preview-typing'); // the buttons over a picture go over the window (css.ts)
@@ -281,6 +285,25 @@ export class NotePreview {
     e.editor.placePictureTools(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
   }
 
+  /**
+   * Crop mode in the window: the crop frame lies over the pane, so the whole [picture] has to be inside the window. The
+   * window grows as far as the pane allows and a picture still too tall for it is drawn smaller. Null: as it was.
+   */
+  private cropRoom(picture: HTMLElement | null): void {
+    const s = this.shown;
+    if (!s || !this.editing) return;
+    const el = s.el, pane = this.host.contentEl.clientHeight;
+    el.classList.toggle('fn-preview-cropping', picture !== null);
+    el.style.removeProperty('--fn-crop-max');
+    el.style.maxHeight = `${Math.max(80, picture ? pane - 2 * PREVIEW.margin : Math.min(PREVIEW.maxH, pane - 2 * PREVIEW.margin))}px`;
+    if (!picture) { this.refit(); return; }
+    const r = picture.getBoundingClientRect(), room = pane - CROP_AROUND;
+    if (r.height > room && room > 0) el.style.setProperty('--fn-crop-max', `${Math.floor((room * r.width) / r.height)}px`);
+    this.refit();
+    const p = picture.getBoundingClientRect(), w = el.getBoundingClientRect();
+    if (p.top < w.top || p.bottom > w.bottom) { el.scrollTop += p.top - w.top - 8; this.refit(); }
+  }
+
   /** Ends the typing: [save] keeps the text (one undo step); the window closes. */
   private stopEdit(save: boolean): void {
     const e = this.editing;
@@ -306,5 +329,7 @@ export class NotePreview {
 
 /** How long a click on the window's text waits for a second click before it types (ms). */
 const CLICK_WAIT = 300;
+/** px of the pane's height kept for what stands around a picture being cropped in the window: its title, margins, the buttons. */
+const CROP_AROUND = 140;
 
 const keyOf = (n: PreviewNode): string => `${n.title}\u0000${n.note}`;

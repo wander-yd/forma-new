@@ -223,9 +223,10 @@ for (const [w, h, c] of [[237, 151, { l: 0.235, t: 0.095, r: 0.2, b: 0.09 }], [2
   assert.deepEqual(recrop(cut, CROP, NO_CROP), whole, 'uncut again it is where it was');
   assert.deepEqual(recrop(cut, CROP, CROP), cut);
   // Uncut, a picture that was enlarged while cut could be wider than any picture may be: it is kept to that.
-  const big = recrop({ x: 0, y: 0, w: 1500, h: 750 }, { l: 0.5, t: 0, r: 0, b: 0 }, NO_CROP);
+  const big = recrop({ x: 0, y: 0, w: 2000, h: 1000 }, { l: 0.5, t: 0, r: 0, b: 0 }, NO_CROP);
   assert.equal(big.w, MAX_PICTURE_WIDTH);
   assert.equal(big.h, Math.round(MAX_PICTURE_WIDTH / 4));
+  assert.equal(big.x, -MAX_PICTURE_WIDTH / 2, 'what comes back at the left is scaled with it, as in restoreCrop');
   assert.ok(sameCrop(CROP, { ...CROP }) && !sameCrop(CROP, NO_CROP));
 }
 

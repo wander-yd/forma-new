@@ -110,7 +110,7 @@ export function dragCrop(whole: Size, c: Crop, handle: CropHandle, dx: number, d
 export function recrop(r: Rect, from: Crop, to: Crop): Rect {
   const whole = wholeSize(r, from);
   const s = Math.min(1, MAX_PICTURE_WIDTH / (whole.w * (1 - to.l - to.r)));
-  const x = r.x + (to.l - from.l) * whole.w, y = r.y + (to.t - from.t) * whole.h;
+  const x = r.x + (to.l - from.l) * whole.w * s, y = r.y + (to.t - from.t) * whole.h * s;
   return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.max(1, Math.round(whole.w * (1 - to.l - to.r) * s)), h: Math.max(1, Math.round(whole.h * (1 - to.t - to.b) * s)) };
 }
 

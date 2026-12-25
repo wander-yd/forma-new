@@ -465,6 +465,7 @@ ${fillCss()}
 .fn-preview .fn-note.fn-editor { cursor: text; }
 /* The buttons and the crop frame of a picture typed in the window lie over the map's pane: over the window too. */
 .fn-preview-typing > .fn-pic-bar, .fn-preview-typing > .fn-cropframe { z-index: 26; }
+.fn-preview.fn-preview-cropping .fn-note .fn-pic > .fn-img { max-width: min(100%, var(--fn-crop-max, 100%)); }
 .fn-page-linked > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--forma-text-muted, #5f6068); }
 `;
 
