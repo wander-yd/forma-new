@@ -43,6 +43,8 @@ export interface SprintCard {
    * keeps (id, title, task fields), not a Node of the tree, and this is that record. Ending a Sprint writes back to it.
    */
   folded?: KeptLine;
+  /** The id of the note such a card is folded into. */
+  host?: string;
   /** Its tasks, in map order (Reference and hidden ones left out). Only the cards of a Sprint list them: a card to add has none. */
   subs: SprintSub[];
   /** Set on a card drawn inside a lane (SL1): the title of the lane card it is a task of. */
@@ -102,6 +104,7 @@ function foldedCards(root: RawTopic, v: Visit, take: (line: KeptLine) => boolean
     const stand: RawTopic = { id: line.id, title: now?.get(line.id) ?? line.title ?? '', ...(line.task ? { [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) } : {}), ...(when === undefined ? {} : { [DATE_KEY]: when }) };
     const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order }, false, areas);
     card.folded = line;
+    card.host = v.topic.id;
     out.push(card);
   }
   return out;

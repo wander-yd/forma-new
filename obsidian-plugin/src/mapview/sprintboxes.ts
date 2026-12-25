@@ -41,7 +41,7 @@ import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { type FindTerm, type FoundCard, findCards, findColumns, findRows, findTerms } from '../sprint/find';
 import { type FindField, openFindField } from '../ui/findfield';
-import { takesStatus } from '../viewmenu';
+import { takesStatus } from '../takes';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import { drawPhoneWaiting, drawWaitingLine } from '../cards/waitline';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';

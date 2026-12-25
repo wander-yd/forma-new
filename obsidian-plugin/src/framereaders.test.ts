@@ -40,7 +40,7 @@ import { boundariesOf } from './spans';
 import { mergeMaps } from './store/merge';
 import { allTags } from './tags';
 import { isViewBox } from './viewbox';
-import { takesPriority, takesStatus, takesTags } from './viewmenu';
+import { takesPriority, takesStatus, takesTags } from './takes';
 import { takesWhen, timeMarks } from './whenmarks';
 
 const DAY = '2026-12-24';

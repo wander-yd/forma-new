@@ -4,7 +4,7 @@
 
 import { type RawSheet, type RawTopic, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { type Status, isLeafDoor, isLeafTask, setManual, setStatusFollowingTasks } from './board/model';
-import { takesPriority, takesStatus, takesTags } from './viewmenu';
+import { takesPriority, takesStatus, takesTags } from './takes';
 import { type Priority, setPriority } from './board/priority';
 import { addTag, removeTag } from './tags';
 import { type Sprint, canPin, openSprints, setSprint } from './sprint/model';

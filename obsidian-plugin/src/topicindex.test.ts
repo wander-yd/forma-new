@@ -6,7 +6,7 @@ import { RawTopic, findTopic, indexTopics } from './xmind';
 import { parentOf, siblingsOf, pinBranchColours, deleteTopic, deleteTopics, floatTopic, floatTopics, moveTopics, contains } from './edit';
 import { isNoteAt } from './note/model';
 import { underReference } from './board/model';
-import { takesPriority, takesStatus } from './viewmenu';
+import { takesPriority, takesStatus } from './takes';
 import { topLevel } from './selection';
 
 /** root > 4 branches > 4 children > 4 grandchildren, a few floating Nodes (one a note box) and one reference branch. */

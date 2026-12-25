@@ -29,12 +29,15 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { masterMapPath, setMasterMap } from '../src/sprint/master';
 import { DaywheelTabLevels } from '../src/daywheeltab';
+import { TasksTab } from '../src/taskstab';
 import { BRANCH_COLOURS } from '../src/core/colours';
 import { fillMenu } from '../src/obsidian/platform';
 import { plainDialogs as plainDialogs_ } from '../src/ui/dialogs';
 import { Daywheels } from '../src/obsidian/daywheel';
 import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
-import { EMPTY_TEMPLATE } from '../src/planner/model';
+import { EMPTY_TEMPLATE, emptyDay, type Hour } from '../src/planner/model';
+import { serializeDay } from '../src/planner/store';
+import { dayOf } from '../src/core/days';
 import { SharedDays } from '../src/planner/shareddays';
 import { captureSaved } from '../src/obsidian/capture';
 import { type MapCapture, type Timed, titleNow } from '../src/capture';
@@ -71,6 +74,9 @@ function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[
 
 /** The Daywheel tab with its levels (map.openLevelsTab). */
 let tab: DaywheelTabLevels | null = null;
+/** The Tasks tab (map.openTasksTab). */
+let tasks: TasksTab | null = null;
+let heldFiles: Set<string> | null = null;
 let tabUndo: (() => void) | null = null;
 const tabAsked: string[] = [];
 
@@ -435,6 +441,10 @@ const map = {
     b?.click();
     return !!b;
   },
+  /** The time Node [id] has in the saved file [path]. */
+  whenInFile: (path: string, id: string): unknown => findTopic(readMap(vault.files.get(path)!).sheets[0].rootTopic, id)?.formaDate ?? null,
+  /** The first sheet of the saved file [path], as text. */
+  sheetText: (path: string): string => JSON.stringify(readMap(vault.files.get(path)!).sheets[0]),
   /** The task fields (formaTask) of Node [id] in the Forma file [path] as saved. */
   taskInFile: (path: string, id: string): Record<string, unknown> | null => { const b = vault.files.get(path); const t = b ? findTopic(readMap(b).sheets[0].rootTopic, id) : null; return t ? (t.formaTask as Record<string, unknown> | undefined) ?? {} : null; },
   /** The markers (priority) of Node [id] in the Forma file [path] as saved. */
@@ -1630,10 +1640,53 @@ const map = {
     await opened;
     tab = levels;
   },
+  /** The Tasks tab (src/taskstab.ts) over the whole window; [phone]: as on a phone. It tells what it asked the app for in tabAsked, and its Undo is levelsTabUndo's. */
+  async openTasksTab(phone: boolean): Promise<void> {
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'smoke-tasks-tab view-content';
+    Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '50', boxSizing: 'border-box' });
+    const index = sharedVaultIndex(vault as never, new ObsidianFiles(vault as never), obsidianVault(leaf.app as never), restAWhile);
+    tasks = new TasksTab({
+      root: el,
+      phone,
+      index,
+      stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
+      days: sharedDays,
+      now: () => ({ today: dayOf(), start: 0 }),
+      tags: () => index.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
+      notice: (message) => { notices.push(message); },
+      undoNotice: (message, undo) => { notices.push(message); tabUndo = undo; },
+      menu: (items, at) => { const m = new Menu(); fillMenu(m as never, items); m.showAtPosition(at); },
+      dialogs: plainDialogs_(document),
+      open: (path, id) => { tabAsked.push(`open ${path} ${id}`); },
+      link: (href, from) => { tabAsked.push(`link ${href} in ${from}`); },
+      capture: () => { tabAsked.push('capture'); },
+      colours: BRANCH_COLOURS,
+    });
+    for (const name of ['modify', 'create', 'delete', 'rename']) vault.on(name, () => tasks!.changed());
+    await tasks.shown();
+  },
+  /** What the Tasks tab wrote is on disk, and what changed is read. */
+  tasksIdle: async (): Promise<void> => { await tasks!.idle(); await stores.settled(); await tasks!.refresh(); },
+  /** File [path] cannot be read, as while another program holds it, until it is let go ([held] false). */
+  holdFile(path: string, held = true): void {
+    if (!heldFiles) {
+      heldFiles = new Set();
+      const read = vault.readBinary.bind(vault);
+      vault.readBinary = async (f) => { if (heldFiles!.has(f.path)) throw new Error('EBUSY'); return read(f); };
+    }
+    if (held) heldFiles.add(path); else heldFiles.delete(path);
+  },
+  /** The Tasks tab's look at the clock. */
+  tasksLook(): void { tasks!.look(); },
+  /** The Tasks tab goes out of sight. */
+  tasksLeft(): void { tasks!.left(); },
+  /** The day file of [day] with these hours, before anything shows it. */
+  putDay(day: string, hours: Hour[]): void { dayFiles.set(`planner/${day}.json`, serializeDay({ ...emptyDay(day), hours })); },
   /** What the tab wrote is on disk. */
   levelsTabIdle: async (): Promise<void> => { await tab!.idle(); await stores.settled(); },
   /** Undo on the notice of the tab's last change. */
-  async levelsTabUndo(): Promise<void> { tabUndo!(); await map.levelsTabIdle(); },
+  async levelsTabUndo(): Promise<void> { tabUndo!(); await (tasks ? map.tasksIdle() : map.levelsTabIdle()); },
   levelsTabAsked: (): string[] => tabAsked,
   setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */

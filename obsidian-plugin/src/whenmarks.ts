@@ -5,7 +5,7 @@
 import { type RawTopic, type TopicIndex, attached, detachedOf } from './xmind';
 import { type Span, type When, daysOf, holds, whenLabel, whenOf } from './when';
 import { isReference } from './board/model';
-import { takesStatus } from './viewmenu';
+import { takesStatus } from './takes';
 import { isNoteBox } from './note/model';
 import { isViewBox } from './viewbox';
 import { hasFileKey } from './filekey';

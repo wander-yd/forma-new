@@ -194,10 +194,10 @@ const tree = (): RawTopic => ({
   };
   const store = new Map<string, { bytes: Uint8Array; mtime: number }>();
   for (let i = 0; i < 6; i++) store.set(`F${i}.forma`, { bytes: make(`id${i}`, `File ${i}`), mtime: 1 });
-  let reads = 0, rests = 0;
+  let reads = 0, rests = 0, held = false;
   const shared = new FormaIndex({
     files: () => [...store].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })),
-    read: async (path) => { reads++; return store.get(path)!.bytes; },
+    read: async (path) => { reads++; if (held) throw new Error('locked'); return store.get(path)!.bytes; },
     rest: () => { rests++; return new Promise((done) => { setTimeout(done, 0); }); },
   });
   void (async () => {
@@ -238,6 +238,26 @@ const tree = (): RawTopic => ({
     const afterFirst = reads;
     assert.ok((await shared.all()).find((f) => f.path === 'F5.forma')!.places.some((p) => p.id === 'id5b'));
     assert.equal(reads, afterFirst, 'one read served both');
+    // The tasks (the Tasks tab): known at once for what was read for them, read once more per file for the rest, and kept beside the entries.
+    assert.deepEqual(shared.tasksNow().map((f) => f.tasks), Array.from({ length: 6 }, () => undefined), 'nobody asked for them yet');
+    const got: string[] = [];
+    await shared.readTasks(['F0.forma', 'gone.forma', 'F1.forma', 'F2.forma'], (path, tasks) => { got.push(`${path} ${tasks?.top.id}`); return got.length < 2; });
+    assert.deepEqual(got, ['F0.forma r-id0', 'F1.forma r-id1c'], 'a file that is gone is passed over, and the reader can stop');
+    assert.equal(reads, afterFirst + 2);
+    assert.deepEqual(shared.tasksNow().map((f) => f.tasks !== undefined), [true, true, false, false, false, false]);
+    store.set('F0.forma', { bytes: new Uint8Array([1, 2, 3]), mtime: 9 });
+    assert.equal(shared.tasksNow()[0].tasks, undefined, 'a newer version is not read yet');
+    await Promise.all([shared.readTasks(['F0.forma', 'F3.forma'], () => true), shared.searchEntries(), shared.all()]);
+    assert.equal(shared.tasksNow()[0].tasks, null, 'one that cannot be read');
+    const all = reads;
+    await shared.searchEntries(); await shared.readTasks(['F0.forma', 'F1.forma', 'F3.forma'], () => true);
+    assert.equal(reads, all, 'neither the entries nor the tasks are lost, whichever read ends last');
+    // A file that another program holds for a moment is read again the next time, though it did not change.
+    store.set('F4.forma', { bytes: make('id4', 'File 4'), mtime: 3 });
+    held = true;
+    const seen: boolean[] = [];
+    for (let i = 0; i < 2; i++) { await shared.readTasks(['F4.forma'], (_path, tasks) => { seen.push(tasks !== null); return true; }); held = false; assert.equal(shared.tasksNow()[4].tasks === undefined, i === 0); }
+    assert.deepEqual(seen, [false, true]);
   })().then(() => console.log('shared index ok'), (e) => { console.error(e); process.exit(1); });
 }
 
