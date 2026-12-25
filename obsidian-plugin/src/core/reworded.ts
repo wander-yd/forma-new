@@ -6,8 +6,17 @@ export const said = (line: string): string => { const w = line.trim().replace(/^
 /** The words of [line]; of Chinese, each character, also right after a number or a Latin word. */
 const tokens = (line: string): string[] => said(line).toLowerCase().match(/\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])+/gu) ?? [];
 
-/** Does [now] say most of what [was] said, or all of it and more, or less? Then it is the same card reworded, else another one. */
-export function reworded(was: string, now: string): boolean {
-  const [a, b] = [new Set(tokens(was)), new Set(tokens(now))], both = [...a].filter((w) => b.has(w)).length;
-  return both > 0 && (both === Math.min(a.size, b.size) || both * 2 > Math.max(a.size, b.size));
+/** What [line] says, as reworded asks it: made once for a line that is asked about many times. */
+export const wordsIn = (line: string): ReadonlySet<string> => new Set(tokens(line));
+
+/**
+ * Does [now] say most of what [was] said, or all of it and more, or less? Then it is the same card reworded, else another
+ * one. [most]: only the first counts; asked of a line that is somewhere else now, where one shared word is too little.
+ */
+export function sameWords(a: ReadonlySet<string>, b: ReadonlySet<string>, most = false): boolean {
+  let both = 0;
+  for (const w of a) if (b.has(w)) both++;
+  return both > 0 && ((!most && both === Math.min(a.size, b.size)) || both * 2 > Math.max(a.size, b.size));
 }
+
+export const reworded = (was: string, now: string): boolean => sameWords(wordsIn(was), wordsIn(now));
