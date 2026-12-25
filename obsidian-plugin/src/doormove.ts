@@ -8,7 +8,7 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
-import { bracketsOn, endsIn, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
+import { bracketsOn, endsIn, hasDoor, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
@@ -115,7 +115,8 @@ export function branchesOf(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!t) return null;
   const inside = endsOut(t);
-  const rels = linesWithin(sheet, inside);
+  // (One that waits for a door goes along with that door, or with the other end when both are among the branches.)
+  const rels = [...linesWithin(sheet, inside), ...linesWaiting(sheet, inside, attached(t))];
   const frames = framesOn(t).map((s) => ({ ...(typeof s.entry.id === 'string' ? { id: s.entry.id } : {}), title: typeof s.entry.title === 'string' ? s.entry.title : '', ids: s.ids }));
   return clone({ topics: attached(t), relationships: rels, ...(frames.length > 0 ? { frames } : {}) });
 }
@@ -137,9 +138,12 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
     if (rest.length > 0) t.boundaries = rest; else delete t.boundaries;
   }
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = linesWithin(sheet, inside);
-  if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
+  const within = linesWithin(sheet, inside), waiting = linesWaiting(sheet, inside, topics);
+  const relationships = [...within, ...waiting];
   if (t.children?.attached) t.children.attached = [];
+  // (Which door a line waits for is not known: with another one left here it waits in both files. Bring back makes it one.)
+  const go = hasDoor(sheet.rootTopic) ? within : relationships;
+  if (go.length > 0) sheet.relationships = all.filter((r) => !go.includes(r));
   return { ...taken, topics, relationships };
 }
 
@@ -156,8 +160,9 @@ function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
   } else {
     t.children.attached = [...(t.children.attached ?? []), ...b.topics];
   }
-  const have = new Set(linesOf(sheet).map((l) => l.id)), come = b.relationships.filter((l) => !have.has(l.id));
-  if (come.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...come];
+  // (One that waited in both files is one line again, as the file it comes from has it: it can have been changed there.)
+  const come = new Map(b.relationships.map((l) => [l.id, l])), have = new Set(linesOf(sheet).map((l) => l.id));
+  if (come.size > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []).map((l) => come.get(l?.id) ?? l), ...b.relationships.filter((l) => !have.has(l.id))];
 }
 
 /** Far from a page's edges, so that nothing is pushed away from them while it is measured. */
@@ -309,7 +314,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
   const come = endsIn(belowCentre(fr), new Set(bracketsOn(fr))); // (its Boundaries come: moveSpans)
-  const rels = [...linesWithin(file, come), ...linesWaiting(file, come)]; // (one that waits for a door in that file goes on waiting here)
+  const rels = [...linesWithin(file, come), ...linesWaiting(file, come, [fr])]; // (one that waits for a door in that file goes on waiting here)
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];

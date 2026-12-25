@@ -40,13 +40,15 @@ export function endsIn(topics: readonly RawTopic[], out = new Set<string>()): Se
 /** The lines of [sheet] that lie inside the set [inside] with both ends. */
 export const linesWithin = (sheet: RawSheet, inside: ReadonlySet<string>): Json[] => linesOf(sheet).filter((l) => inside.has(l.end1Id as string) && inside.has(l.end2Id as string));
 
-/** The lines of [sheet] with an end in [inside] whose other end is not in the map: it can be behind a door. */
-export function linesWaiting(sheet: RawSheet, inside: ReadonlySet<string>): Json[] {
-  const some = linesOf(sheet).filter((l) => ends(l).some((id) => inside.has(id)));
-  if (some.length === 0) return [];
+/**
+ * The lines of [sheet] that wait for a door and can go with the things [inside]: each end is one of those or not in the
+ * map (also both: two doors), and [topics], what holds those things, has a door it can be behind.
+ */
+export function linesWaiting(sheet: RawSheet, inside: ReadonlySet<string>, topics: readonly RawTopic[]): Json[] {
+  if (linesOf(sheet).length === 0) return [];
   const now = endsIn([sheet.rootTopic]);
-  const waits = some.filter((l) => ends(l).some((id) => !now.has(id)) && ends(l).every((id) => inside.has(id) || !now.has(id)));
-  return waits.length > 0 && hasDoor(sheet.rootTopic) ? waits : [];
+  const waits = linesOf(sheet).filter((l) => ends(l).some((id) => !now.has(id)) && ends(l).every((id) => inside.has(id) || !now.has(id)));
+  return waits.length > 0 && hasDoor(topics) ? waits : [];
 }
 
 /** Keeps the lines of [sheet] that [stays] says; the list is left alone when that is all of them. */
@@ -86,7 +88,7 @@ function wentOut(before: RawTopic, root: RawTopic): Set<string> {
 }
 
 /** Is there a door in [v], also one that is folded away in a note (it comes back with its branch)? */
-const hasDoor = (v: unknown): boolean => (Array.isArray(v) ? v.some(hasDoor) : isObject(v) && (doorOf(v as RawTopic) !== null || Object.entries(v).some(([k, x]) => k !== DOOR_KEY && hasDoor(x))));
+export const hasDoor = (v: unknown): boolean => (Array.isArray(v) ? v.some(hasDoor) : isObject(v) && (doorOf(v as RawTopic) !== null || Object.entries(v).some(([k, x]) => k !== DOOR_KEY && hasDoor(x))));
 
 /** Every `id` anywhere in [sheet] but in its lines: also of what is folded away in a note, and of things this build does not know. */
 function everyIdIn(sheet: RawSheet): Set<string> {

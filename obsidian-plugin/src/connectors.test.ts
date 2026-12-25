@@ -16,8 +16,8 @@ import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
 import { turnIntoMap, turnIntoNote } from './note';
 import { keptOf } from './note/keep';
 import { turnBack, turnIntoPage } from './centre';
-import { branchesOf, bringIn, fileWith, takeBranches } from './doormove';
-import { clearDoor, setDoor } from './door';
+import { branchesOf, bringIn, canMoveOut, fileWith, moveRefusal, takeBranches } from './doormove';
+import { clearDoor, doorOf, setDoor } from './door';
 import { newFormaPage, readMap } from './forma';
 
 type Json = Record<string, unknown>;
@@ -234,6 +234,41 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   m.edit((s) => { assert.ok(bringIn(s, 'x', clone(x))); });
   assert.deepEqual(m.lines(), ['l']);
   assert.ok(findTopic(m.root(), 'x1') && findTopic(m.root(), 'y'));
+}
+
+// Branches with their doors go to files and back in any order, from the map and from the files: when all of them are back,
+// so is every line, once.
+{
+  let seed = 0;
+  const next = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  for (let run = 1; run <= 150; run++) {
+    seed = run;
+    const all = ['a', 'b', 'c', 'x', 'x1', 'y', 'n', 'p', 'q', 'f', 'd', 'd1', 'e'];
+    const s = sheetOf(...Array.from({ length: 8 }, (_, i) => line(`l${i}`, all[next(all.length)], all[next(all.length)])).filter((l) => l.end1Id !== l.end2Id));
+    s.rootTopic.children!.attached = [node('r', ...attached(s.rootTopic), node('d', node('d1', node('e'))))];
+    const lines = linesIn(s), files = new Map([['', open(s)]]), steps: string[] = [];
+    const back = (at: string, id: string): void => {
+      const key = doorOf(findTopic(files.get(at)!.root(), id)!)!.file, page = files.get(key)!;
+      files.get(at)!.edit((m) => { assert.ok(bringIn(m, id, clone(page.sheet()))); });
+      files.delete(key);
+      steps.push(`${id} back into ${at || 'the map'}`);
+    };
+    const doors = (at: string): string[] => topicsIn(files.get(at)!.root()).filter((t) => doorOf(t)).map((t) => t.id);
+    for (let i = 0; i < 12; i++) {
+      const at = [...files.keys()][next(files.size)], from = files.get(at)!;
+      if (next(3) === 0) { const d = doors(at); if (d.length > 0) back(at, d[next(d.length)]); continue; }
+      const can = topicsIn(from.root()).map((t) => t.id).filter((id) => canMoveOut(from.root(), id) && moveRefusal(from.root(), id) === null), id = can[next(can.length || 1)];
+      if (!id) continue;
+      const page = fileWith(readMap(newFormaPage()), id, clone(branchesOf(from.sheet(), id)!)).sheets[0], key = `${id}-${i}.forma`;
+      from.edit((m) => { takeBranches(m, id); setDoor(findTopic(m.rootTopic, id)!, { file: key, id: page.rootTopic.id }); });
+      files.set(key, open(page));
+      steps.push(`${id} out of ${at || 'the map'}`);
+    }
+    for (let d = doors(''); d.length > 0; d = doors('')) back('', d[next(d.length)]);
+    const m = files.get('')!, there = endsIn([m.root()]), say = `run ${run}: ${steps.join(', ')}`;
+    assert.deepEqual(m.lines(), lines, say);
+    for (const l of m.sheet().relationships as Json[]) assert.ok(there.has(String(l.end1Id)) && there.has(String(l.end2Id)), `${say}: ${String(l.id)} has both ends`);
+  }
 }
 
 // Its other end was folded into a note and opened again meanwhile: the line is there once Bring back brings the last end.
