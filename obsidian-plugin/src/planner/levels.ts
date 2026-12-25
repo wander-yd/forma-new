@@ -6,11 +6,11 @@
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic, indexTopics } from '../xmind';
 import { keptOf } from '../note/keep';
 import { type TimeMark, takesWhen, timeMarks } from '../whenmarks';
-import { type When, DATE_KEY, LEVELS, childrenOf, columnOf, daysLabel, daysOf, holds, isOver, levelOf, oneDay, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
+import { type Span, type When, DATE_KEY, LEVELS, childrenOf, columnOf, daysLabel, daysOf, holds, isOver, levelOf, oneDay, parentOf, pathLabel, periodAt, periodLabel, spanOf, whenLabel, whenOf } from '../when';
 import { type CandidateFilter, type SprintCard, cardsOf, cardsToAdd, pinnedCards } from '../sprint/cards';
 import { openSprints, pinMap } from '../sprint/model';
 import { isLeafTask } from '../board/model';
-import { takesStatus } from '../viewmenu';
+import { takesStatus } from '../takes';
 import { monthShort } from '../core/days';
 
 /** A card where it stands on a page. */
@@ -37,6 +37,23 @@ export interface LevelColumn {
   current: boolean;
   cards: LevelCard[];
 }
+
+// ------------------------------------------------------------------ the rules of a day, shared with the Tasks tab (src/tasks/today.ts)
+
+/** The list of day [day] that time [when] stands in: the day's own (a time that is it, or days that go over it), "any day" of its week, or none. */
+export function dayList(when: When, day: string): 'own' | 'week' | null {
+  if ('in' in when) return when.in === periodAt('week', day) ? 'week' : null;
+  return when.start <= day && day <= when.end ? 'own' : null;
+}
+
+/** Was time [when] over before page [page], which holds [today], began? */
+export const missed = (when: When, page: string, today: string): boolean => isOver(when, today) && daysOf(when).end < spanOf(page).start;
+
+/** Does a Sprint of the days [s] run in [week]? */
+export const runsIn = (s: Span, week: string): boolean => s.start <= spanOf(week).end && s.end >= spanOf(week).start;
+
+/** Can a Sprint's card with time [when] be done any day of [week]: it has no time, or one so large that it does not say which week ("August"). */
+export const anyDayIn = (when: When | null, week: string): boolean => !when || ('in' in when && holds(daysOf(when), spanOf(week)));
 
 /** How a card is found again when the tree is walked once for a page. */
 interface Entry { at: LevelCard; when: When | null; order: number }
@@ -183,25 +200,26 @@ export function levelPage(sheet: RawSheet, page: string, today: string, only: Re
 }
 
 /**
- * The cards of the Sprints that run in [week] and have no day yet (owner choice 2): no time at all, or one so large that
- * it does not say which week ("August"). One planned for another time is not of this week, pinned or not. [here]: what is
- * on the page already.
+ * The cards of the Sprints that run in [week] and have no day yet (owner choice 2, anyDayIn). One planned for another time
+ * is not of this week, pinned or not. [here]: what is on the page already.
  */
 function sprintAnyDay(r: Reading, week: string, here: ReadonlySet<string>): Entry[] {
-  const days = spanOf(week);
   const out: Entry[] = [];
   const seen = new Set(here);
   for (const s of r.sprints) {
-    if (s.start > days.end || s.end < days.start) continue;
+    if (!runsIn(s, week)) continue;
     for (const card of s.cards) {
       const when = r.whenOf(card);
-      if (seen.has(card.topic.id) || (when && !('in' in when && holds(daysOf(when), days)))) continue;
+      if (seen.has(card.topic.id) || !anyDayIn(when, week)) continue;
       seen.add(card.topic.id);
-      out.push(r.entry(card, when, when && whenLabel(when, days.start), 1e6 + out.length));
+      out.push(r.entry(card, when, when && whenLabel(when, spanOf(week).start), 1e6 + out.length));
     }
   }
   return out;
 }
+
+/** What a card on a day says of its time: when days that go on end; nothing for the day alone. */
+export const dayText = (when: When): string | null => ('in' in when || when.start === when.end ? null : `to ${lastDay(when.end)}`);
 
 /** The tasks of one day, beside its wheel. */
 export interface DayTasks {
@@ -218,12 +236,12 @@ export function dayTasks(sheet: RawSheet, day: string, today: string, only: Read
   const here = new Set<string>();
   r.timed.forEach((card, i) => {
     const when = r.whenOf(card);
-    if (!when) return;
-    if ('in' in when) {
-      if (when.in !== week) return;
+    const list = when && dayList(when, day);
+    if (!list) return;
+    if (list === 'week') {
       any.push(r.entry(card, when, null, i));
       here.add(card.topic.id);
-    } else if (when.start <= day && day <= when.end) own.push(r.entry(card, when, when.start === when.end ? null : `to ${lastDay(when.end)}`, i));
+    } else own.push(r.entry(card, when, dayText(when), i));
   });
   any.push(...sprintAnyDay(r, week, here));
   return { own: inOrder(own), week: inOrder(any.filter((e) => e.at.card.status !== 'done')) };
@@ -250,7 +268,7 @@ export function leftOver(sheet: RawSheet, page: string, today: string, only: Rea
   const level = levelOf(page)!;
   r.timed.forEach((card, i) => {
     const when = r.whenOf(card);
-    if (!when || card.folded || card.status === 'done' || !isOver(when, today) || daysOf(when).end >= here.start) return;
+    if (!when || card.folded || card.status === 'done' || !missed(when, page, today)) return;
     list.push(r.entry(card, when, whenLabel(when, today), i));
     // The period it was planned in, as large as the page's; one planned for longer (a quarter, on the page of a week) says that.
     from.add('in' in when && LEVELS.indexOf(levelOf(when.in)!) < LEVELS.indexOf(level) ? when.in : periodAt(level, daysOf(when).end));

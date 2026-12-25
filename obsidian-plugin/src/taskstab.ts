@@ -1,0 +1,446 @@
+// The Tasks tab (docs/design/todoist-style.md §4, step TD4: Today): the tasks of every Forma file in one list. It is only
+// another look at the Nodes: a file is read once per version (note/linkindex.ts), and a tick, a time, a priority or a tag
+// goes to the file its Node lives in, through that file's one document, as one undo step there, with Undo on a notice
+// (doorwrite.ts each). No Obsidian: what it needs of the app is given (obsidian/daywheel.ts).
+
+import { type RawSheet, type RawTopic, findTopic } from './xmind';
+import type { FormaIndex } from './note/linkindex';
+import { DoorWrites } from './doorwrite';
+import type { MapStore } from './store/mapstore';
+import { isConflictCopy } from './store/saves';
+import { priorityOn, statusOn, tagOn, timesOn } from './cardedits';
+import { takesPriority, takesStatus, takesTags } from './takes';
+import { takesWhen } from './whenmarks';
+import { PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_PICK, openInMapItem } from './menuitems';
+import { PRIORITIES } from './board/priority';
+import { STATUSES, STATUS_TITLES, type Status, rolledStatus, setStatusOver, today as dateNow } from './board/model';
+import { type When, sameWhen, whenLabel, whenOf } from './when';
+import { missed } from './planner/levels';
+import { broughtTo } from './planner/moves';
+import type { SharedDays } from './planner/shareddays';
+import type { Dialogs, MenuItem, MenuPoint } from './core/platform';
+import { holdToLift } from './board/drag';
+import { linkPress } from './cards/title';
+import { button } from './cards/dom';
+import { ensureNoteStyles } from './note/css';
+import { bottomBarRoom } from './mapview/notepage';
+import { WhenSheet, askWhen } from './mapview/whensheet';
+import { openTagBox } from './mapview/tagbox';
+import { tagRows } from './tagpick';
+import { type FileTasks, tasksIn } from './tasks/read';
+import { type TaskRow, type TodayPage, hoursOf, todayPage } from './tasks/today';
+import { ROW, TICK, drawTasks } from './tasks/draw';
+
+export interface TasksTabDeps {
+  /** What the tab is drawn in: it scrolls inside it, and the When sheet stands in it. */
+  root: HTMLElement;
+  /** A phone or tablet: a round + to add, and a finger held on a row opens its menu. */
+  phone: boolean;
+  /** The one index of the vault's Forma files. */
+  index: Pick<FormaIndex, 'tasksNow' | 'readTasks'>;
+  /** The one document of each map file, shared with the tabs that show it. */
+  stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
+  /** The days every Daywheel shows: the hours that have a task. */
+  days: Pick<SharedDays, 'joined' | 'read' | 'watch'>;
+  /** The Daywheel's today, and the hour its day begins at (6 with ☀ / ☾, else 0). */
+  now(): { today: string; start: number };
+  /** The tags of all files (the tag box offers them). */
+  tags(): Promise<string[]>;
+  notice(message: string): void;
+  undoNotice(message: string, undo: () => void): void;
+  menu(items: MenuItem[], at: MenuPoint): void;
+  dialogs: Dialogs;
+  /** Opens map file [path] at Node [id]. */
+  open(path: string, id: string): void;
+  /** A link in a title, written in file [from]. */
+  link(href: string, from: string): void;
+  /** Quick capture. */
+  capture(): void;
+  colours: readonly string[];
+}
+
+/** What is known of a file: its tasks (null: it cannot be read) at [version]; [past]: what we wrote to it is newer than that version. */
+interface Known { tasks: FileTasks | null; version: string | null; past?: string | null }
+
+/** How often the list is drawn while files are read (ms). */
+const DRAW_EVERY = 200;
+/** A map that is typed in is saved again and again: read once it rests so long (ms). */
+const REST = 400;
+/** A file that could not be read (another program holds it for a moment) is read again after these times (ms); until then its tasks stay as they were. */
+const RETRY = [1000, 5000, 20000];
+/** A press that never ended here (let go outside the window) holds the list no longer than this (ms). */
+const PRESS = 2000;
+
+export class TasksTab {
+  private readonly files = new Map<string, Known>();
+  /** Goes up with each write to a file: a read that began before it is of an older file. */
+  private readonly written = new Map<string, number>();
+  private readonly writes: DoorWrites;
+  private readonly sheet: WhenSheet;
+  private readonly body: HTMLElement;
+  /** How often each file could not be read, one time after another. */
+  private readonly failed = new Map<string, number>();
+  /** Files that were never read so far. */
+  private reading = 0;
+  private running: Promise<void> | null = null;
+  private again = false;
+  private soon = false;
+  /** Ticked since the page was opened, with the status each had: they stay, struck through, where they were. */
+  private readonly ticked = new Map<string, Status>();
+  /** A status asked for that is not written yet: shown at once. */
+  private readonly asked = new Map<string, Status>();
+  private page: TodayPage = { overdue: [], today: [], week: [] };
+  private day = '';
+  /** What is on the screen: the same is not drawn again. */
+  private drawn = '';
+  /** A finger or the mouse is down on the list: a row must not go from under it. */
+  private pressed = false;
+  private waiting = false;
+  /** The finger was held and opened the menu: the click that follows opens nothing. */
+  private heldMenu = false;
+  private touched = false;
+  private stopHold: (() => void) | null = null;
+  private link: ((click: MouseEvent) => string | null) | null = null;
+  private readonly off: (() => void)[] = [];
+  private closed = false;
+
+  constructor(private readonly d: TasksTabDeps) {
+    const doc = d.root.ownerDocument;
+    this.writes = new DoorWrites({
+      stores: d.stores,
+      host: null,
+      notice: (message) => d.notice(message),
+      undoNotice: (message, undo) => d.undoNotice(message, undo),
+      wrote: (path, sheet) => this.wrote(path, sheet),
+      day: () => dateNow(),
+      restartUndo: () => {},
+    });
+    ensureNoteStyles(doc); // (a formatted title; no map may be open)
+    d.root.classList.add('ftd-tab');
+    d.root.classList.toggle('ftd-phone', d.phone);
+    d.root.tabIndex = -1;
+    this.body = d.root.appendChild(doc.createElement('div'));
+    this.body.className = 'ftd-body';
+    if (d.phone) {
+      const plus = button(d.root, '+', () => d.capture());
+      plus.className = 'ftd-plus';
+      plus.setAttribute('aria-label', 'Add task');
+    }
+    this.sheet = new WhenSheet(d.root);
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, name: K, f: (e: HTMLElementEventMap[K]) => void, capture = false): void => {
+      el.addEventListener(name, f as EventListener, capture);
+      this.off.push(() => el.removeEventListener(name, f as EventListener, capture));
+    };
+    on(this.body, 'pointerdown', (e) => this.press(e));
+    on(this.body, 'click', (e) => this.click(e));
+    on(this.body, 'contextmenu', (e) => {
+      const r = this.rowAt(e.target);
+      if (!r) return;
+      e.preventDefault();
+      // (On a phone the hold opened it already.)
+      if (d.phone && this.touched) return;
+      const box = (e.target as Element).getBoundingClientRect();
+      this.menu(r, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: box.left, y: box.bottom });
+    });
+    on(this.body, 'keydown', (e) => {
+      const r = e.key === 'Enter' && (e.target as Element).matches('.ftd-title') ? this.rowAt(e.target) : null;
+      if (r) { e.preventDefault(); this.open(r); }
+    });
+    this.off.push(d.days.watch(() => this.draw()));
+  }
+
+  private after(ms: number, f: () => void): void { (this.body.ownerDocument.defaultView ?? window).setTimeout(f, ms); }
+
+  /** The tab is open or came back: a day file may have synced in too. */
+  shown(): Promise<void> {
+    // The phone's bottom bar may lie over the end of the list and the +.
+    const room = this.d.phone ? bottomBarRoom(this.d.root) : null;
+    this.d.root.style.setProperty('--ftd-room', `${room ?? 0}px`);
+    void this.readDay();
+    return this.refresh();
+  }
+
+  /** (watch tells of it; a day that cannot be read has no hours) */
+  private readDay(): Promise<void> { return this.d.days.read(this.d.now().today).catch(() => {}); }
+
+  /** A file of the vault changed while the tab is in sight. */
+  changed(): void {
+    if (this.soon) return;
+    this.soon = true;
+    this.after(REST, () => { this.soon = false; void this.refresh(); });
+  }
+
+  /** What is known is drawn, and what changed is read. */
+  refresh(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.again = true;
+    this.running ??= this.run().finally(() => { this.running = null; });
+    return this.running;
+  }
+
+  private async run(): Promise<void> {
+    while (this.again && !this.closed) {
+      this.again = false;
+      await this.pass().catch((e: unknown) => { this.d.notice(`Forma: could not read the tasks: ${(e as Error).message}`); });
+    }
+  }
+
+  private async pass(): Promise<void> {
+    const there = this.d.index.tasksNow().filter((f) => !isConflictCopy(f.path)); // (a copy goes into its map again)
+    const paths = new Set(there.map((f) => f.path));
+    for (const path of [...this.files.keys()]) if (!paths.has(path)) this.files.delete(path);
+    const todo: string[] = [];
+    for (const { path, version, tasks } of there) {
+      const known = this.files.get(path);
+      if (tasks === undefined) todo.push(path);
+      // (What we wrote to it is newer than what the vault says it has.)
+      else if (known?.past === undefined || known.past !== version) this.files.set(path, { tasks, version });
+    }
+    this.reading = todo.filter((p) => !this.files.has(p)).length;
+    this.draw();
+    const versions = new Map(there.map((f) => [f.path, f.version]));
+    const writes = new Map(this.written);
+    let last = Date.now();
+    await this.d.index.readTasks(todo, (path, tasks) => {
+      if (this.closed) return false;
+      if (this.written.get(path) === writes.get(path)) {
+        const wait = tasks ? undefined : RETRY[this.failed.get(path) ?? 0];
+        if (tasks) this.failed.delete(path);
+        else if (wait !== undefined) {
+          this.failed.set(path, (this.failed.get(path) ?? 0) + 1);
+          this.after(wait, () => void this.refresh());
+        }
+        const known = this.files.get(path);
+        if (!known) this.reading--;
+        if (wait === undefined || !known?.tasks) this.files.set(path, { tasks, version: versions.get(path)! });
+      }
+      if (Date.now() - last >= DRAW_EVERY) { this.draw(); last = Date.now(); }
+      return !this.again; // (something changed meanwhile: what was read is kept, and the rest is asked for anew)
+    });
+    if (!this.again) this.reading = 0;
+    this.draw();
+  }
+
+  /** File [path] was written from here: its Nodes as they are now. */
+  private wrote(path: string, sheet: RawSheet): void {
+    const known = this.files.get(path);
+    this.files.set(path, { tasks: tasksIn(sheet), version: null, past: known ? known.past ?? known.version : undefined });
+    this.written.set(path, (this.written.get(path) ?? 0) + 1);
+    this.draw();
+  }
+
+  /** Midnight (06:00 with ☀ / ☾) may have passed: asked now and then. */
+  look(): void { if (this.d.now().today !== this.day) this.draw(); }
+
+  /** The tab is out of sight: what was ticked goes from the page. */
+  left(): void {
+    if (this.ticked.size === 0) return;
+    this.ticked.clear();
+    this.draw();
+  }
+
+  /** Waits for what was asked so far (tests). */
+  async idle(): Promise<void> {
+    await this.writes.idle();
+    while (this.running) await this.running;
+  }
+
+  close(): void {
+    this.closed = true;
+    this.stopHold?.();
+    this.sheet.close();
+    for (const f of this.off.splice(0)) f();
+  }
+
+  // ------------------------------------------------------------ the page
+
+  private draw(): void {
+    if (this.closed) return;
+    if (this.pressed) {
+      if (!this.waiting) this.after(PRESS, () => { if (this.waiting) this.letGo(); });
+      this.waiting = true;
+      return;
+    }
+    this.waiting = false;
+    const { today, start } = this.d.now();
+    if (today !== this.day) {
+      this.day = today;
+      this.ticked.clear();
+      void this.readDay();
+    }
+    const known = [...this.files].sort(([a], [b]) => (a < b ? -1 : 1));
+    this.page = todayPage(known.flatMap(([path, k]) => (k.tasks ? [{ path, tasks: k.tasks }] : [])), today, hoursOf(this.d.days.joined(today).hours, start), this.ticked);
+    for (const r of this.rows()) {
+      // One ticked here that is open again (Undo, or changed in its map) is a row like any other.
+      if (r.status !== 'done' && !this.asked.has(r.key)) this.ticked.delete(r.key);
+      r.status = this.asked.get(r.key) ?? r.status;
+    }
+    const look = { page: this.page, today, reading: this.reading, lost: known.filter(([, k]) => k.tasks === null).map(([path]) => path) };
+    const key = JSON.stringify(look);
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const doc = this.body.ownerDocument, top = this.body.scrollTop;
+    const at = this.body.contains(doc.activeElement) ? doc.activeElement! : null;
+    const focused = at?.closest<HTMLElement>(ROW)?.dataset.row, part = at?.className;
+    this.body.replaceChildren();
+    drawTasks(this.body, look, this.d.colours, { move: () => this.moveToToday(), add: () => this.d.capture() });
+    this.body.scrollTop = top;
+    // The keyboard keeps its place in the list.
+    if (at) ((part && [...this.body.querySelectorAll<HTMLElement>(`.${part.split(' ')[0]}`)].find((el) => el.closest<HTMLElement>(ROW)?.dataset.row === focused)) || this.d.root).focus({ preventScroll: true });
+  }
+
+  private rows(): TaskRow[] { return [...this.page.overdue, ...this.page.today, ...this.page.week]; }
+
+  private rowAt(target: EventTarget | null): TaskRow | null {
+    const key = (target as Element | null)?.closest<HTMLElement>(ROW)?.dataset.row;
+    return key === undefined ? null : this.rows().find((r) => r.key === key) ?? null;
+  }
+
+  // ------------------------------------------------------------ presses
+
+  private letGo(): void {
+    this.pressed = false;
+    if (this.waiting) this.draw();
+  }
+
+  private press(e: PointerEvent): void {
+    this.pressed = true;
+    this.heldMenu = false;
+    this.touched = e.pointerType === 'touch';
+    // (Anywhere: the finger may lift outside the list. The click comes right after the lift and must find its row.)
+    const doc = this.body.ownerDocument, ends = ['pointerup', 'pointercancel'] as const;
+    const up = (): void => { for (const name of ends) doc.removeEventListener(name, up, true); this.after(0, () => this.letGo()); };
+    for (const name of ends) doc.addEventListener(name, up, true);
+    this.link = linkPress(e);
+    this.stopHold?.();
+    this.stopHold = null;
+    const r = this.d.phone && this.touched ? this.rowAt(e.target) : null;
+    if (r) this.stopHold = holdToLift(e, this.body.ownerDocument, () => { this.stopHold = null; this.heldMenu = true; this.menu(r, { x: e.clientX, y: e.clientY }); });
+  }
+
+  private click(e: MouseEvent): void {
+    // (A click made by the keyboard has no press before it.)
+    const link = e.detail === 0 ? null : this.link;
+    this.link = null;
+    const r = this.rowAt(e.target);
+    if (!r) return;
+    if (this.heldMenu) { this.heldMenu = false; return; }
+    if ((e.target as Element).closest(TICK)) { this.tick(r); return; }
+    const href = link?.(e) ?? null;
+    if (href !== null) { e.preventDefault(); this.d.link(href, r.file); return; }
+    // (On a computer only the title goes to the Node; a finger may hit the whole row.)
+    if (this.d.phone || (e.target as Element).closest('.ftd-title')) this.open(r);
+  }
+
+  private open(r: TaskRow): void { this.d.open(r.file, r.task.note ?? r.task.id); }
+
+  private menu(r: TaskRow, at: MenuPoint): void {
+    const { task: t } = r, open = openInMapItem(t.id);
+    const items: MenuItem[] = [
+      ...(t.takes.when ? [{ title: WHEN_PICK.title, icon: WHEN_PICK.icon, onClick: () => this.pick(r) }] : []),
+      ...(t.takes.priority ? [{
+        ...PRIORITY_HEAD,
+        items: [...PRIORITIES, 0 as const].map((p) => ({ title: p ? `Priority ${p}` : 'No priority', checked: t.priority === p, onClick: () => this.write(r, takesPriority, (sheet) => priorityOn(sheet.rootTopic, [t.id], p), p ? `P${p}` : 'No priority') })),
+      }] : []),
+      ...(t.takes.status ? [{ ...STATUS_HEAD, items: STATUSES.map((s) => ({ title: STATUS_TITLES[s], checked: r.status === s, onClick: () => this.setStatus(r, s) })) }] : []),
+      ...(t.takes.tags ? [{ title: TAGS.title, icon: TAGS.icon, onClick: () => { void this.tagBox(r); } }] : []),
+    ];
+    if (items.length > 0) items.push({ separator: true });
+    items.push({ title: open.title, icon: open.icon, onClick: () => this.open(r) });
+    this.d.menu(items, at);
+    this.letGo(); // (the menu may keep the end of the press to itself)
+  }
+
+  private pick(r: TaskRow): void {
+    const current = r.task.when;
+    askWhen({ sheet: this.d.phone ? this.sheet : null, dialogs: this.d.dialogs, root: this.d.root }, `When · ${r.task.title}`, {
+      current, timed: current !== null, today: this.day,
+      pick: (when) => { if (!sameWhen(when, current)) this.setTime(r, when); },
+    });
+  }
+
+  private async tagBox(r: TaskRow): Promise<void> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(r.file); } catch (e) { this.d.notice(`Forma: could not read ${r.file}: ${(e as Error).message}`); return; }
+    if (this.closed) { this.d.stores.release(store); return; }
+    let others: string[] = [], again = (): void => {};
+    openTagBox(this.d.root.ownerDocument, {
+      rows: (query) => {
+        const root = store.doc.sheets[0].rootTopic, t = findTopic(root, r.task.id);
+        return t ? tagRows(root, [t], others, query) : [];
+      },
+      toggle: (name, on) => { void this.write(r, takesTags, (sheet) => tagOn(sheet.rootTopic, [r.task.id], name, on), on ? `#${name}` : `without #${name}`).then(() => again()); },
+      loaded: (refresh) => {
+        again = refresh;
+        void this.d.tags().then((names) => { others = names; refresh(); }, () => {});
+      },
+      onClose: () => { again = () => {}; this.d.stores.release(store); this.d.root.focus({ preventScroll: true }); },
+    });
+  }
+
+  // ------------------------------------------------------------ what is written
+
+  /** [edit] on the file of [r], whose Node [takes] it (else it changed meanwhile, and that is told); [what]: what became of it, for the notice. */
+  private write(r: TaskRow, takes: (root: RawTopic, t: RawTopic | null) => boolean, edit: (sheet: RawSheet) => boolean, what: string): Promise<boolean> {
+    return this.each([r.file], (sheet) => edit(sheet) || (takes(sheet.rootTopic, findTopic(sheet.rootTopic, r.task.id)) && 'same'), () => `"${r.task.title}" → ${what}`);
+  }
+
+  private each(files: string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<boolean> {
+    return this.writes.each(files, edit, what).then((done) => { if (done.length < files.length) this.changed(); return done.length > 0; }, (e: unknown) => { this.d.notice(`Forma: could not save: ${(e as Error).message}`); return false; });
+  }
+
+  /** A tick, or one taken back: a Node ticked here gets the status it had. */
+  private tick(r: TaskRow): void { this.setStatus(r, r.status === 'done' ? this.ticked.get(r.key) ?? 'backlog' : 'done'); }
+
+  private setStatus(r: TaskRow, to: Status): void {
+    const { auto, task: { id, title, roll } } = r;
+    // Backlog on a door is none by hand (board/model.ts): it goes by the tasks in its file again.
+    const status = to === 'backlog' && auto && roll?.door && roll.kids.length === 0 ? auto : to;
+    if (r.status === status) {
+      if (status !== to) this.d.notice(`Forma: "${title}" goes by the tasks in its file.`);
+      return;
+    }
+    if (status === 'done') this.ticked.set(r.key, r.status);
+    this.asked.set(r.key, status);
+    // (The press that asked for it may still be down: drawn when it is over.)
+    this.draw();
+    const edit = ({ rootTopic: root }: RawSheet): boolean => {
+      const t = auto ? findTopic(root, id) : null;
+      return auto && t && takesStatus(root, t) ? setStatusOver(t, status, auto, dateNow()) : statusOn(root, [id], status, dateNow());
+    };
+    void this.write(r, takesStatus, edit, STATUS_TITLES[status]).then(() => {
+      if (this.asked.get(r.key) === status) this.asked.delete(r.key);
+      this.draw();
+    });
+  }
+
+  private setTime(r: TaskRow, when: When | null): void {
+    void this.write(r, takesWhen, (sheet) => timesOn(sheet.rootTopic, new Map([[r.task.id, when]])), when ? whenLabel(when, this.day) : 'No time');
+  }
+
+  /** What is late goes to today, in all its files at once; days with an end stay as long. Looked at again as it is written: one done or moved meanwhile stays. */
+  private moveToToday(): void {
+    const today = this.day, open = this.page.overdue.filter((r) => r.status !== 'done');
+    // (Whether a door is done is not known before every file is read.)
+    const whole = this.reading === 0 && [...this.files.values()].every((k) => k.tasks !== null);
+    const late = whole ? open : open.filter((r) => !r.task.roll);
+    if (late.length < open.length) this.d.notice(`Forma: not every file is read, so what stands for another file was not moved: ${open.filter((r) => r.task.roll).map((r) => `"${r.task.title}"`).join(', ')}.`);
+    if (late.length === 0) return;
+    const byFile = new Map<string, TaskRow[]>();
+    for (const r of late) byFile.set(r.file, [...(byFile.get(r.file) ?? []), r]);
+    let moved: TaskRow[] = [];
+    const edit = (sheet: RawSheet, path: string): boolean => {
+      const root = sheet.rootTopic, times = new Map<string, When>();
+      for (const r of byFile.get(path)!) {
+        const t = findTopic(root, r.task.id), when = t && whenOf(t);
+        // (Whether one with a door in it is done, only the list knows.)
+        if (t && when && missed(when, today, today) && (r.task.roll || rolledStatus(t) !== 'done')) times.set(r.task.id, broughtTo(when, today, today));
+      }
+      if (!timesOn(root, times)) return false;
+      moved = [...moved, ...byFile.get(path)!.filter((r) => times.has(r.task.id))];
+      return true;
+    };
+    void this.each([...byFile.keys()], edit, () => `${moved.length === 1 ? `"${moved[0].task.title}"` : `${moved.length} Nodes`} → ${whenLabel({ start: today, end: today }, today)}`);
+  }
+}
+

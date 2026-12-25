@@ -161,17 +161,13 @@ function kidsOf(t: RawTopic, hung?: HungOf): readonly RawTopic[] {
 
 /** What a Node with child tasks shows when no status is set by hand: all children Done is Done (see rolledStatus). */
 export function autoStatus(t: RawTopic, hung?: HungOf): Status {
-  let done = 0, wip = 0, total = 0;
-  for (const c of kidsOf(t, hung)) {
-    if (!isTaskChild(c)) continue;
-    total++;
-    const s = rolledStatus(c, hung);
-    if (s === 'done') done++;
-    else if (s === 'wip') wip++;
-  }
-  if (total > 0 && done === total) return 'done';
-  if (wip > 0 || done > 0) return 'wip';
-  return 'backlog';
+  return autoOf(kidsOf(t, hung).filter(isTaskChild).map((c) => rolledStatus(c, hung)));
+}
+
+/** What the statuses [of] the child tasks make of the Node above them (see rolledStatus). */
+export function autoOf(of: readonly Status[]): Status {
+  if (of.length > 0 && of.every((s) => s === 'done')) return 'done';
+  return of.some((s) => s !== 'backlog') ? 'wip' : 'backlog';
 }
 
 /**
@@ -370,4 +366,10 @@ export function isLeafDoor(t: RawTopic): boolean {
 export function setDoorStatus(t: RawTopic, status: Status | null, day: string): boolean {
   const hand = setManual(t, status);
   return setStatus(t, status ?? 'backlog', day) || hand;
+}
+
+/** Gives [status] to a door, or a Node with one among its tasks, whose tasks make [auto] with the files behind doors: by hand only when it differs. */
+export function setStatusOver(t: RawTopic, status: Status, auto: Status, day: string): boolean {
+  const hand = status === auto ? null : status;
+  return isLeafDoor(t) ? setDoorStatus(t, hand, day) : setManual(t, hand);
 }
