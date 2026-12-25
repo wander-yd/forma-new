@@ -2,6 +2,7 @@
 // the screen what Obsidian has (the vault, links, notices, icons, menus, the keymap scope, the active tab and theme
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
+import type { Priority } from './board/priority';
 import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, requestUrl, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
@@ -243,7 +244,7 @@ export class XmindView extends FileView {
   noteSizeReport(): string { return this.screen.reports.noteSizes(); }
   speedReport(): string { return this.screen.reports.speed(); }
   branchItems(): BranchItem[] | null { return this.screen.filing.branchItems(); }
-  captureHere(text: string, branchId: string | null, tags: string[] = []): { capture: MapCapture; path: string } | null { return this.screen.filing.captureHere(text, branchId, tags); }
+  captureHere(text: string, branchId: string | null, tags: string[] = [], priority: Priority = 0): { capture: MapCapture; path: string } | null { return this.screen.filing.captureHere(text, branchId, tags, priority); }
   uncaptureHere(c: MapCapture): boolean { return this.screen.filing.uncaptureHere(c); }
   showTopic(id: string): boolean { return this.screen.places.show(id); }
 }

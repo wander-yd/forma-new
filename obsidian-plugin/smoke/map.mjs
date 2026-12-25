@@ -798,6 +798,38 @@ await part('quick capture (phone)', async () => {
   await click('.forma-capture-buttons button.mod-cta');
   same(await m(() => map.labels('Call Ann')), ['Waiting'], 'capture: the Node has the tag');
 
+  // !1 to !3 set the priority: a tap picks on a phone, the word leaves the text, the chip can be tapped off.
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Pay rent !1');
+  same(await rowNames(), ['p1'], 'capture: !1 offers Priority 1');
+  await click('.forma-inline-row');
+  same([(await panel()).priority, (await panel()).text], ['P1 ×', 'Pay rent'], 'capture: a tap picks the priority, the word leaves the text');
+  await click('.forma-capture-priority');
+  same((await panel()).priority, '', 'capture: a tap on the priority chip takes it off');
+  await page.keyboard.type(' !2');
+  await click('.forma-inline-row');
+  // A draft keeps it: close and open again.
+  await m(() => map.closeCapture());
+  await m(() => map.openCapture());
+  await settle();
+  same((await panel()).priority, 'P2 ×', 'capture: the draft keeps the priority');
+  await click('.forma-capture-buttons button.mod-cta');
+  same(await m(() => map.priorities()), { 'Pay rent': '2' }, 'capture: the Node has the priority');
+
+  // Desktop keys: Enter picks, Save and next starts the next one with none.
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Book flight ！３');
+  await page.keyboard.press('Enter');
+  same((await panel()).priority, 'P3 ×', 'capture: full-width !3 picked by Enter');
+  await click('.forma-capture-buttons button:not(.mod-cta)');
+  same((await panel()).priority, '', 'capture: the next capture starts with none');
+  await page.keyboard.type('!1');
+  await page.keyboard.press('Enter');
+  await click('.forma-capture-buttons button.mod-cta');
+  same((await m(() => map.tree())).includes('!1'), true, 'capture: a priority with no words is saved as the words');
+
   // An @ right after a line break (Shift+Enter) picks a branch too; a tag with only an empty to-do is still saved.
   await m(() => map.openCapture());
   await settle();
@@ -824,6 +856,21 @@ await part('quick capture (phone)', async () => {
   same((await panel()).chip, 'Central › A', 'capture: Enter picks the first row');
   await click('.forma-capture-chip button');
   same((await panel()).chip, 'Inbox', 'capture: × goes back to Inbox');
+  await page.close();
+});
+
+// The same on a desktop: a real mouse picks the priority and saves.
+await part('quick capture priority (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(300);
+  const click = async (sel) => { await page.locator(sel).first().click(); await settle(); };
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Renew passport !1');
+  await click('.forma-inline-row');
+  same((await m(() => map.capturePanel())).priority, 'P1 ×', 'capture: a click picks the priority');
+  await click('.forma-capture-buttons button.mod-cta');
+  same(await m(() => map.priorities()), { 'Renew passport': '1' }, 'capture: the Node has the priority');
   await page.close();
 });
 

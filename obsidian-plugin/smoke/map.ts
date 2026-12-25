@@ -747,7 +747,7 @@ const map = {
   openCapture(recent: string[] = [], withFiles = false): void {
     const xv = view as unknown as {
       branchItems(): never[];
-      captureHere(t: string, b: string | null, tags: string[]): { capture: unknown; path: string } | null;
+      captureHere(t: string, b: string | null, tags: string[], priority: number): { capture: unknown; path: string } | null;
       uncaptureHere(c: unknown): boolean;
     };
     // Files chosen in the panel are saved into the fake vault as the plugin saves them (attachment folder).
@@ -763,8 +763,8 @@ const map = {
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       otherTags: async () => ['Waiting', 'Home'],
       links: captureLinks((sc as unknown as { vaultPlatform: VaultPlatform }).vaultPlatform, (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index, 'Map.forma'),
-      onSave: async (t, b, tags) => {
-        const r = xv.captureHere(t, b?.id ?? null, tags);
+      onSave: async (t, b, tags, priority) => {
+        const r = xv.captureHere(t, b?.id ?? null, tags, priority);
         if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }
         return r !== null;
       },
@@ -775,14 +775,15 @@ const map = {
   /** The capture notice's Undo. */
   undoCapture(): boolean { return lastCapture ? lastCapture() : false; },
   /** The capture panel as it shows: the chip's text, the @ list rows (title + path), the tag chips, and whether it is open. */
-  capturePanel(): { open: boolean; chip: string; tags: string[]; rows: string[]; text: string; bar: string[]; pictures: number } {
+  capturePanel(): { open: boolean; chip: string; tags: string[]; priority: string; rows: string[]; text: string; bar: string[]; pictures: number } {
     const el = document.querySelector('.forma-capture') as HTMLElement | null;
-    if (!el || !el.isConnected) return { open: false, chip: '', tags: [], rows: [], text: '', bar: [], pictures: 0 };
+    if (!el || !el.isConnected) return { open: false, chip: '', tags: [], priority: '', rows: [], text: '', bar: [], pictures: 0 };
     const list = el.querySelector('.forma-capture-list') as HTMLElement;
     return {
       open: true,
       chip: (el.querySelector('.forma-capture-chip-label')?.textContent ?? ''),
       tags: [...el.querySelectorAll('.forma-capture-tag')].map((c) => (c as HTMLElement).dataset.tag ?? ''),
+      priority: el.querySelector('.forma-capture-priority')?.textContent ?? '',
       rows: list.style.display === 'none' ? [] : [...list.querySelectorAll('.forma-capture-row')].map((r) => r.textContent ?? ''),
       text: el.querySelector('.forma-capture-editor .fn-editor')?.textContent ?? '',
       bar: [...el.querySelectorAll('.forma-capture-bar button')].map((b) => b.textContent ?? ''),
