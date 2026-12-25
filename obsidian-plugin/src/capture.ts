@@ -85,13 +85,20 @@ export function inboxOf(root: RawTopic, at?: { x: number; y: number }): string {
   return inbox.id;
 }
 
-/** The day typed in words (TD1): the time, and the text with the words still in it, for a branch that takes no time. */
-export interface Timed { when: When; typed: string }
+/**
+ * The day typed in words (TD1): the time, and the text with the words still in it, for a branch that takes no time.
+ * [hour]: the hour typed with it, for the Daywheel (TD2, src/planner/typedhour.ts).
+ */
+export interface Timed { when: When; typed: string; hour?: { hour: number; minute: number } }
 
 /** One capture into a map: the new topic, the branch it went to, the Inbox it made (if it did), the topic as saved. */
 export interface MapCapture {
   id: string;
   branchId: string;
+  /** The Node's title as saved. */
+  title: string;
+  /** It was given the day typed in words. */
+  dated: boolean;
   /** Inbox's id when this capture made it, else null. */
   made: string | null;
   /** The topic as captured (JSON), so Undo can tell whether it was changed since. */
@@ -118,13 +125,14 @@ export function capture(root: RawTopic, text: string, branchId: string | null, a
     if (attached(hub).length + detachedOf(root).length > had) made = target.id;
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
+  // A Node that can have no time (under a Reference one) keeps the words, so nothing typed is lost.
+  const dated = !!time && !underReference(root, t.id);
   if (time) {
-    // A Node that can have no time (under a Reference one) keeps the words, so nothing typed is lost.
-    if (underReference(root, t.id)) t.title = captureTopic(time.typed)!.title;
+    if (!dated) t.title = captureTopic(time.typed)!.title;
     else setWhen(t, time.when);
   }
   unfoldTo(root, target.id);
-  return { id: t.id, branchId: target.id, made, snapshot: asCaptured(t) };
+  return { id: t.id, branchId: target.id, title: t.title ?? '', dated, made, snapshot: asCaptured(t) };
 }
 
 /** What a captured topic says, as text. (One that went into an .md is read back from there: which line it stands on is not part of it.) */

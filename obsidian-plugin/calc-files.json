@@ -147,6 +147,7 @@
     "src/planner/square.ts",
     "src/planner/store.ts",
     "src/planner/svg.ts",
+    "src/planner/typedhour.ts",
     "src/prefs.ts",
     "src/screen/commands.ts",
     "src/screen/fitting.ts",

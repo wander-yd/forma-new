@@ -175,6 +175,12 @@ export function setTask(day: Day, hour: number, node: HourLink, title: string): 
   return editHours(now?.done ? setHourDone(day, hour, false) : day, hour, hour, (h) => ({ ...h, label: title.trim(), node: { file: node.file, id: node.id } }));
 }
 
+/** [hour] says what [was] said again: its words, its task and its tick. Its colour stays as it is now. */
+export function restoreHour(day: Day, hour: number, was: Hour | undefined): Day {
+  const next = editHours(day, hour, hour, (h) => ({ hour, category: h.category, label: was?.label ?? '', ...(was?.node ? { node: was.node } : {}) }));
+  return was?.done ? setHourDone(next, hour, true) : next;
+}
+
 /** The hours of [after] that were ticked just now and had their task before (a tick, not an hour moved here). */
 export function tickedTasks(before: Day, after: Day): { hour: number; node: HourLink }[] {
   return after.hours.flatMap((h) => {

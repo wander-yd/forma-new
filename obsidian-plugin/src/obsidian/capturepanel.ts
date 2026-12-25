@@ -1,7 +1,7 @@
 // The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
 // it, an @ list of branches above it (whole path, recent first), a # list of tags and the !1 to !3 priority row at the
 // caret (the note editor's own), the picked branch, tags and priority as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
-// files). A day typed in words ("tomorrow", "周五") is marked and shows as a chip (note/pm/whenmark.ts). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
+// files). A day or hour typed in words ("tomorrow", "周五", "下午 3 点") is marked and shows as a chip (note/pm/whenmark.ts). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
 // becomes, and the @ rules, are src/capture.ts. Design: phone-notes.md section 6.
 
 import { Modal } from 'obsidian';
@@ -12,7 +12,7 @@ import { dayOf } from '../core/days';
 import { whenLabel } from '../when';
 import { WhenWords } from '../note/pm/whenmark';
 import { docFromText } from '../note/pm/convert';
-import type { Words } from '../whenwords';
+import type { Clock, Words } from '../whenwords';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
 import type { Priority } from '../board/priority';
@@ -33,10 +33,12 @@ export interface CaptureOptions {
   items: BranchItem[];
   /** Ids of branches used lately, first in the @ list. */
   recent: string[];
-  /** Puts the text under the branch (null = Inbox) with the tags, priority (0: none) and the day typed in words, which the text is then without; true when it was saved. */
+  /** Puts the text under the branch (null = Inbox) with the tags, priority (0: none) and the day (and hour) typed in words, which the text is then without; true when it was saved. */
   onSave: (text: string, branch: BranchItem | null, tags: string[], priority: Priority, time?: Timed) => Promise<boolean>;
   /** The day "today" in the text is (the Daywheel's); the calendar's when left out. */
   today?(): string;
+  /** The Daywheel's clock, for an hour typed with no day; the calendar's when left out. */
+  clock?(): Clock;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
   /** The places "[[" lists to link to. */
@@ -169,7 +171,7 @@ export class CapturePanel extends Modal {
   /** The editor (and its format buttons) with [text] in it, the cursor at its end. [plain], [shared]: what of it is not read for a day. */
   private mount(text: string, plain: Words[] = [], shared?: number): void {
     const doc = this.contentEl.ownerDocument;
-    const words = new WhenWords(() => this.today(), () => this.drawWhen(), plain, shared);
+    const words = new WhenWords(() => this.today(), () => this.clock(), () => this.drawWhen(), plain, shared);
     this.words = words;
     const editor = new NoteEditor(doc, text, {
       changed: () => undefined,
@@ -247,6 +249,17 @@ export class CapturePanel extends Modal {
     return this.opts.today?.() ?? dayOf();
   }
 
+  private clock(): Clock {
+    const d = new Date();
+    return this.opts.clock?.() ?? { now: d.getHours() + d.getMinutes() / 60, start: 0 };
+  }
+
+  /** What the day chip says: "Fri 25 Dec, 15:30". */
+  private timeLabel(time: NonNullable<ReturnType<CapturePanel['timed']>>): string {
+    const two = (n: number): string => String(n).padStart(2, '0');
+    return `${whenLabel(time.when, this.today())}${time.hour ? `, ${two(time.hour.hour)}:${two(time.hour.minute)}` : ''}`;
+  }
+
   /** The day the first line says, as it is now. */
   private timed() {
     return this.editor && this.words ? this.words.read(this.editor.view.state) : null;
@@ -260,7 +273,7 @@ export class CapturePanel extends Modal {
   private daySaid(): string {
     const time = this.timed();
     const repeating = !!this.editor && !!this.words?.repeating(this.editor.view.state);
-    return `${time ? whenLabel(time.when, this.today()) : ''}|${repeating}`;
+    return `${time ? this.timeLabel(time) : ''}|${repeating}`;
   }
 
   /** The tags this capture will have. */
@@ -421,7 +434,7 @@ export class CapturePanel extends Modal {
     }
     const time = this.timed();
     if (time) {
-      const label = whenLabel(time.when, this.today());
+      const label = this.timeLabel(time);
       const x = close(`Remove date ${label}`, () => {
         if (this.editor) this.words?.dismiss(this.editor.view);
         this.drawChip();
@@ -439,7 +452,7 @@ export class CapturePanel extends Modal {
     let tags = this.picked(), priority = this.pickedPriority();
     // Read once more (a phone's keyboard may still have been building the last word): what is saved is what is read now.
     const read = this.timed();
-    const time = read ? { when: read.when, typed: text } : undefined;
+    const time = read ? { when: read.when, typed: text, ...(read.hour ? { hour: read.hour } : {}) } : undefined;
     if (read?.cut && this.editor) text = this.editor.textWithout(read.cut.from, read.cut.to);
     // Only tags or a priority and no words: they stay as the words, so nothing typed is lost (as in a note box).
     if ((tags.length > 0 || priority !== 0) && !captureTopic(text)) {

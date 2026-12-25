@@ -80,7 +80,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
   /** Every Daywheel that is open (tabs, and boxes in a Forma space), with the one shared copy of the days they show. */
-  private readonly daywheels = new Daywheels(this, new SharedDays(new ObsidianFiles(this.app.vault)));
+  /** The one copy of the days: the Daywheels and quick capture's typed hour. */
+  readonly days = new SharedDays(new ObsidianFiles(this.app.vault));
+  private readonly daywheels = new Daywheels(this, this.days);
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },

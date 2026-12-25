@@ -116,7 +116,7 @@ function life(): RawTopic {
   assert.equal(uncapture(root, e), true);
   assert.ok(findTopic(root, d.branchId), 'Inbox stays while it holds something');
   assert.equal(e.made, null);
-  assert.equal(uncapture(root, { id: 'gone', branchId: 'x', made: null, snapshot: '' }), false);
+  assert.equal(uncapture(root, { id: 'gone', branchId: 'x', title: '', dated: false, made: null, snapshot: '' }), false);
 }
 
 // ---- typing @ in the text: the word being typed after @, and taking it out once a branch is picked; # tags ----
