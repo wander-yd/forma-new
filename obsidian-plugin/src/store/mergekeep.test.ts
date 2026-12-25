@@ -11,7 +11,7 @@ import { waitingCount } from '../note/keep';
 import { setNote } from '../note/model';
 import { deleteTopics, moveTopic } from '../edit';
 import { setWhen, whenOf } from '../when';
-import { docTopics, expandDoc, foldSheets, under } from './fold';
+import { docHolders, docTopics, expandDoc, foldSheets, under } from './fold';
 import { makeDoc, showAs, takeDoc } from './makedoc';
 import { type Merged, type Side, mergeMaps } from './merge';
 import { mergeKept } from './mergekeep';
@@ -297,4 +297,15 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
   const s = open({ sheet: r.doc.sheets[0], files: base.files });
   assert.deepEqual([whenOf(at(s, 'x')), whenOf(at(s, 'y')), DOC_KEY in at(s, 'x')], [{ in: '2026-12' }, { in: '2026-12' }, false]);
 }
+// A sheet that one side deleted, where the other only changed words in an .md it shows: it stays deleted. With a tag on a card it is back.
+for (const tagged of [false, true]) {
+  const start: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [node('top', 'Top', [node('y', 'Card Y'), node('z', 'Card Z')])] } } };
+  const base = save(edited(start, file('top')), {}), other: RawSheet = { id: 'one', rootTopic: { id: 'r1', title: 'One' } };
+  const disk = (d: Disk): XmindDoc => ({ entries: {}, sheets: [clone(other), clone(d.sheet)] });
+  const mine = save(edited(open(base), (s) => { at(s, 'y').title = 'Reworded'; if (tagged) at(s, 'z').labels = ['t']; }), base.files);
+  const written = new Map(docHolders([(tagged ? mine : base).sheet]).map(({ id, holder }) => [id, holder.formaKeep]));
+  const r = mergeMaps(disk(base), disk(mine), { entries: {}, sheets: [clone(other)] }, 'mine', written);
+  assert.deepEqual(r.doc.sheets.map((s) => s.id), tagged ? ['one', base.sheet.id] : ['one']);
+}
+
 console.log('merging what is kept for the cards of an .md ok');

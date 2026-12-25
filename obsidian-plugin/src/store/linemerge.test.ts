@@ -72,6 +72,18 @@ both(L('- x', '- Two', '', '- b', ''), L('- x', '', '- z', '- b', ''), L('- x', 
 both(L('1. Apples', '2. Bread', '3. Cheese', ''), L('1. Bread', '2. Cheese', ''), L('1. Apples', '2. Bread', '3. Cheese', '    - blue', ''), L('1. Bread', '2. Cheese', '    - blue', ''), null);
 both(L('- Apples', '- Bread', ''), L('- Bread rolls', ''), L('- Apples', '- Bread', '    - brown', ''), L('- Bread rolls', '    - brown', ''), null);
 both(L('## One', '- a', '## Two', '- b', ''), L('## One', '- a', '## Later', '- b', ''), L('## One', '- a', '## Two', '- new', '- b', ''), L('## One', '- a', '## Later', '- new', '- b', ''), null);
+// Which line it is counts, not its words: a subtask "Test" of the card that went is not the one of the card above.
+both(L('- X', '    - Test', '- Y', '    - Test', '- Z', ''), L('- X', '    - Test', '- Z', ''), L('- X', '    - Test', '- Y', '    - Test', '    - New', '- Z', ''), L('- X', '    - Test', '    - New', '- Z', ''), 'theirs', 'mine');
+both(L('# A', '- Test', '# B', '- Test', ''), L('# A', '- Test', ''), L('# A', '- Test', '# B', '- Test', '- New', ''), L('# A', '- Test', '- New', ''), 'theirs', 'mine');
+// A line nobody typed: a card moved away on one device, and a subtask moved under it on the other.
+for (const [x, y] of [[0, 1], [1, 0]]) {
+  const v = [L('- B', '    - b1', '- C', '    - A', '        - a1', ''), L('- A', '    - a1', '    - b1', '- B', '- C', '')];
+  for (const later of ['mine', 'theirs'] as const) assert.notEqual(mergeLines(L('- A', '    - a1', '- B', '    - b1', '- C', ''), v[x], v[y], later).lost, null);
+}
+// Another card in its place that shares a word or a character with it is not the same one reworded; one with a word more or less is.
+for (const [was, now, one] of [['Call the bank', 'Water the plants', false], ['买牛奶', '买鸡蛋', false], ['Buy milk', 'Buy eggs', false], ['Call the bank', 'Call the bank today', true], ['买牛奶', '买酸奶', true], ['Write the report draft', 'Write the report', true]] as const) {
+  both(L('- a', `- ${was}`, '- b', ''), L('- a', `- ${now}`, '- b', ''), L('- a', `- ${was}`, '    - New', '- b', ''), L('- a', `- ${now}`, '    - New', '- b', ''), one ? null : 'theirs', one ? undefined : 'mine');
+}
 // A subtask put under a card, and a card put below that one: each is where it was put.
 both(L('- P', ''), L('- P', '    - c', ''), L('- P', '- Q', ''), L('- P', '    - c', '- Q', ''), null);
 both(L('## One', '- a', ''), L('## One', '- a', '- b', ''), L('## One', '- a', '## Two', '- q', ''), L('## One', '- a', '- b', '## Two', '- q', ''), null);
@@ -113,29 +125,31 @@ both(L('- a', '- b', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', '')
   }
 }
 
-// Random cards in cards: with nothing said, whatever one side put in is under the same card as on that side.
+// Random cards in cards, some with the same words, added, moved, deleted and reworded: with nothing said, whatever one side
+// put in is in the same cards as on that side, and what both had is in the same ones as on one of them.
 {
   let seed = 11;
   const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
   type Card = { name: string; kids: Card[] };
   const all = (cs: Card[]): Card[] => cs.flatMap((c) => [c, ...all(c.kids)]);
   const text = (cs: Card[], d = 0): string[] => cs.flatMap((c) => [`${'    '.repeat(d)}- ${c.name}`, ...text(c.kids, d + 1)]);
-  const parents = (lines: string[]): Map<string, string> => {
-    const out = new Map<string, string>(), up: string[] = [];
-    for (const l of lines) { const d = /^ */.exec(l)![0].length / 4, name = l.trim().slice(2).split(' ')[0]; up.length = Math.min(up.length, d); out.set(name, up[d - 1] ?? up[up.length - 1] ?? ''); up[d] = name; }
-    return out;
+  // Each card with all it is in, by its first word.
+  const paths = (lines: string[]): string[] => {
+    const up: string[] = [];
+    return lines.filter((l) => l !== '').map((l) => { const d = /^ */.exec(l)![0].length / 4; up.length = Math.min(up.length, d); while (up.length < d) up.push('?'); up.push(l.trim().slice(2).split(' ')[0]); return up.join('/'); });
   };
   let quiet = 0;
-  for (let round = 0; round < 3000; round++) {
+  for (let round = 0; round < 4000; round++) {
     let n = 0;
-    const make = (d: number): Card[] => Array.from({ length: 1 + rnd(3) }, () => ({ name: `k${++n}`, kids: d < 2 && rnd(2) ? make(d + 1) : [] }));
+    const make = (d: number): Card[] => Array.from({ length: 1 + rnd(3) }, () => { const same = d > 0 && rnd(2) === 0; return { name: same ? `test${rnd(2)}` : `k${++n}`, kids: d < 2 && rnd(2) ? make(d + 1) : [] }; });
     const base = make(0);
     const edit = (tag: string): Card[] => {
       const cs = JSON.parse(JSON.stringify(base)) as Card[];
       for (let k = 1 + rnd(2); k > 0; k--) {
-        const lists = [cs, ...all(cs).map((c) => c.kids)], at = lists[rnd(lists.length)], what = rnd(4);
+        const lists = [cs, ...all(cs).map((c) => c.kids)], at = lists[rnd(lists.length)], what = rnd(5);
         if (what <= 1) at.splice(rnd(at.length + 1), 0, { name: `${tag}${++n}`, kids: [] });
         else if (what === 2 && at.length > 0) at.splice(rnd(at.length), 1);
+        else if (what === 3 && at.length > 0) { const [c] = at.splice(rnd(at.length), 1), to = [cs, ...all(cs).map((x) => x.kids)]; const into = to[rnd(to.length)]; into.splice(rnd(into.length + 1), 0, c); }
         else if (at.length > 0) { const c = at[rnd(at.length)]; if (!c.name.includes(' ')) c.name += ` ${tag}`; }
       }
       return cs;
@@ -143,10 +157,14 @@ both(L('- a', '- b', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', '')
     const [b, m, t] = [base, edit('m'), edit('t')].map((cs) => text(cs)), r = mergeLines(b.join('\n'), m.join('\n'), t.join('\n'), rnd(2) ? 'mine' : 'theirs');
     if (r.lost !== null) continue;
     quiet++;
-    const [B, M, T, O] = [b, m, t, r.text.split('\n')].map(parents);
-    for (const S of [M, T]) for (const [name, up] of S) if (!B.has(name)) assert.equal(O.get(name), up, `round ${round}: ${name}\n${b.join('\n')}\n--- mine\n${m.join('\n')}\n--- theirs\n${t.join('\n')}\n--- merged\n${r.text}`);
+    const [B, M, T, O] = [b, m, t, r.text.split('\n')].map(paths), say = `round ${round}\n${b.join('\n')}\n--- mine\n${m.join('\n')}\n--- theirs\n${t.join('\n')}\n--- merged\n${r.text}`;
+    // (A card is in others that were moved on one side and got it on the other: only the card right above is compared.)
+    const up = (p: string): string => p.split('/').slice(-2).join('/');
+    const known = new Set([...M, ...T].map(up)), was = new Set(B.map(up));
+    for (const p of O) assert.ok(known.has(up(p)), `${p}: ${say}`);
+    for (const p of [...M, ...T]) if (/(?:^|\/)[mt]\d+$/.test(p) && !was.has(up(p))) assert.ok(O.some((x) => up(x) === up(p)), `${p}: ${say}`);
   }
-  assert.ok(quiet > 1000, `${quiet} rounds with nothing said`);
+  assert.ok(quiet > 1500, `${quiet} rounds with nothing said`);
 }
 
 // A very long file.

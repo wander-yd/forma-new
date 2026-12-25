@@ -11,7 +11,8 @@
 // side made Nodes of them, the Nodes stay and the box lets go of the file, which stays in the vault: nothing is lost.
 
 import { doorOf } from '../doorkey';
-import { DOC_KEY, docOf } from '../dockey';
+import { DOC_KEY, docOf, setDoc } from '../dockey';
+import { docHolders } from './fold';
 import { NOTE_FLAG, isNoteBox } from '../note/model';
 import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { TASK_KEY, setReference } from '../board/model';
@@ -20,7 +21,7 @@ import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, joinTwins, matchSummaries, settleSpans, withoutLeft, withoutRounds } from '../spans';
-import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, retold, withShown } from './mergekeep';
+import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, retold, seenFor, withShown } from './mergekeep';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickDoc, pickField, unseen } from './threeway';
 
 export { type Side, canon } from './threeway';
@@ -334,7 +335,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       const out: Record<string, unknown> = {};
       let words: readonly string[] = []; // the fields that are chosen together
       const one = filedOnOne(b, m!, t!, rootId);
-      const doc = one?.unfiled ? undefined : pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
+      let doc = one?.unfiled ? undefined : pickDoc(b?.fields[DOC_KEY], m!.fields[DOC_KEY], t!.fields[DOC_KEY], later, () => note(id, DOC_KEY));
       if (one) {
         // Its words are the ones of the side whose file, or no file, it takes.
         const [withFile, plain, side] = one.filed === 'mine' ? [m!, t!, 'theirs' as const] : [t!, m!, 'mine' as const];
@@ -376,6 +377,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });
           const { task, shown } = mergeShown(said(b!), said(m!), said(t!), later, () => note(id, TASK_KEY));
           out[KEEP_KEY] = withShown(kept, shown);
+          if (isObject(doc)) doc = { ...doc, seen: seenFor(kept, { kept: keeps[1], seen: docIn(m!)!.seen }, { kept: keeps[2], seen: docIn(t!)!.seen }, later) };
           if (task !== undefined) out[TASK_KEY] = task;
           words = [...words, KEEP_KEY, TASK_KEY];
         }
@@ -627,6 +629,18 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
   return r;
 }
 
+/** [sheet] with what the .forma would have for the .md files it shows ([written]), whatever text it was that a side saw last. */
+function plainDocs(sheet: RawSheet, written?: Written): RawSheet {
+  const holders = docHolders([sheet]);
+  if (holders.length === 0) return sheet;
+  const out = JSON.parse(JSON.stringify(sheet)) as RawSheet;
+  for (const { id, holder } of docHolders([out])) {
+    if (written?.has(id)) holder[KEEP_KEY] = written.get(id) as RawTopic[typeof KEEP_KEY];
+    setDoc(holder, { seen: undefined });
+  }
+  return out;
+}
+
 /** mergeMaps on versions whose frames and summaries all name their Nodes. */
 function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side, written?: Written): Merged {
   const clashes: Clash[] = [];
@@ -653,7 +667,7 @@ function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, lat
     const m = mine.sheets.find((x) => x.id === s.id), t = theirs.sheets.find((x) => x.id === s.id);
     const b = base.sheets.find((x) => x.id === s.id);
     if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes, left, written));
-    else if (!b || canon(b) !== canon(m ?? t)) sheets.push((m ?? t)!); // new on one side, or deleted on one and changed on the other
+    else if (!b || canon(plainDocs(b)) !== canon(m ? plainDocs(m, written) : plainDocs(t!))) sheets.push((m ?? t)!); // new on one side, or deleted on one and changed on the other
   }
   // The other files in the zip (pictures Xmind kept inside, metadata): by name, three ways. forma.json is the saver's.
   const entries: Record<string, Uint8Array> = {};

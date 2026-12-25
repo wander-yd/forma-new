@@ -15,7 +15,7 @@ import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, 
 import { mergeLines } from './linemerge';
 import type { MdFile, MdFiles, MdUser } from './mdfile';
 import { canon } from './merge';
-import { mergeKept, withShown } from './mergekeep';
+import { linksIn, mergeKept, seenFor, withShown } from './mergekeep';
 
 /** What the map knows of one file it shows. */
 interface Entry {
@@ -246,12 +246,13 @@ export class MapDocs implements MdUser {
   private keepAhead(sheets: RawSheet[], docs: FoldedDoc[], all: boolean): void {
     if (![...this.entries.values()].some((e) => e.ahead)) return;
     const texts = new Map(docs.map((d) => [d.id, d.text]));
+    const links = sheets.map((s) => linksIn(s));
     // (From the outside in: what is kept for a file in a file goes with that of the outer one.)
     for (const { id, holder: t } of docHolders(sheets)) {
       const ahead = this.entryFor(id, docOf(t)!.file)?.ahead, start = ahead?.start;
       if (!ahead || !start || (!all && !ahead.sure) || texts.get(id) !== start.text) continue;
       const now = t[KEEP_KEY] as Record<string, unknown> | undefined;
-      let kept = ahead.kept as unknown as Record<string, unknown> | undefined;
+      let kept = ahead.kept as unknown as Record<string, unknown> | undefined, { seen } = ahead;
       if (canon(now) !== canon(start.kept)) {
         // What it says of a card that cannot be told is left as it is here.
         let clear = true;
@@ -259,13 +260,24 @@ export class MapDocs implements MdUser {
         const both = mergeKept(id, start.kept, now ?? { v: 1 }, kept ?? { v: 1 }, 'mine', { mine: false, theirs: true, same: false }, { clash: no, leftOut: no, where: () => undefined, named: () => true });
         if (!both || !clear) continue;
         kept = both;
+        seen = seenFor(both, { kept: now, seen: docOf(t)!.seen }, { kept: ahead.kept, seen }, 'theirs')!;
       }
       // (The status it shows is that of the cards here: steady.)
       const shown = now?.shown;
       if (kept === undefined && shown === undefined) delete t[KEEP_KEY];
       else t[KEEP_KEY] = withShown(clone(kept ?? { v: 1 }), shown);
-      setDoc(t, { seen: ahead.seen });
+      setDoc(t, { seen });
     }
+    // A connection that was kept for the lines here (its card was in this file) and is not in what came: it is kept here all the same.
+    sheets.forEach((s, i) => {
+      const there = new Set(linksIn(s).flatMap((l) => l.list.map((x) => x.id)));
+      const lost = links[i].flatMap(({ on, list }) => list.filter((x) => !there.has(x.id)).map((x) => ({ on, x })));
+      for (const { on, x } of lost) {
+        const t = docHolders([s]).find((h) => h.id === on)?.holder, kept = t && ((t[KEEP_KEY] as Record<string, unknown> | undefined) ?? { v: 1 });
+        if (t && kept) t[KEEP_KEY] = { ...kept, links: [...((kept.links as unknown[] | undefined) ?? []), x] };
+        else s.relationships = [...((s.relationships as unknown[] | undefined) ?? []), x];
+      }
+    });
   }
 
   /**

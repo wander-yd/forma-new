@@ -575,6 +575,41 @@ async function run(): Promise<void> {
     assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), [], w.told.join());
     if (back) assert.deepEqual(titled(w.store, 'Books').labels, ['food']);
   }
+  // The two .md files first, then the .forma of the phone, while what was done here is not saved yet: two boards ([second]: the
+  // other one's text), what each device did, and the map here and on the phone after it all.
+  const toAndBack = async (board: string, second: string, had: (s: MapStore) => void, phoneDid: (s: MapStore) => void, thisDid: (s: MapStore) => void, order: string[]): Promise<[MapStore, MapStore, World]> => {
+    const w = await world((d) => {
+      d.set('Board.md', board);
+      d.set('Second.md', second);
+      d.set('Life.forma', map((r) => { detachedOf(r).push({ id: 'second', title: 'Second', position: { x: 0, y: 900 }, formaKanban: { open: true }, formaDoc: { file: 'Second.md', view: 'board' } } as unknown as RawTopic); }));
+    });
+    w.store.edit(() => { had(w.store); return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    phone.store.edit(() => { phoneDid(phone.store); return true; });
+    await phone.stores.settled();
+    w.store.edit(() => { thisDid(w.store); return true; });
+    const bring = async (from: Disk, to: World, p: string, as = p): Promise<void> => { to.disk.data.set(as, from.data.get(p)!); to.disk.times.set(as, clock + 1); to.stores.changedOutside(as); await to.stores.settled(); };
+    for (const p of order) await bring(phone.disk, w, p, p === 'Life.forma' && w.disk.writes.length > 0 && order[0] !== p ? 'Life.sync-conflict-20261224-131300-ABCDEFG.forma' : p);
+    for (const p of ['Life.forma', 'Board.md', 'Second.md']) await bring(w.disk, phone, p);
+    return [(await reopened(w)).store, phone.store, w];
+  };
+  {
+    const take = (s: MapStore, t: RawTopic): RawTopic => { for (const x of every(root(s))) if (x.children?.attached?.includes(t)) x.children.attached = x.children.attached.filter((y) => y !== t); return t; };
+    // A card the phone dragged to another file, and tied to a Node here: the connection is in the file.
+    const ties = (s: MapStore): unknown => ((s.doc.sheets[0].relationships ?? []) as { id: string }[]).map((r) => r.id);
+    let [here, there, w] = await toAndBack('## One\n- [ ] Book\n- [ ] Pen\n', '## Two\n- [ ] Ink\n- [ ] Cup\n', (s) => { titled(s, 'Pen').labels = ['i']; },
+      (s) => { titled(s, 'Two').children!.attached!.push(take(s, titled(s, 'Book'))); },
+      (s) => { s.doc.sheets[0].relationships = [{ id: 'tie', end1Id: titled(s, 'Book').id, end2Id: 'a' }]; titled(s, 'Cup').title = 'Mug'; }, ['Second.md', 'Board.md', 'Life.forma']);
+    for (const s of [here, there]) assert.deepEqual(ties(s), ['tie'], w.told.join());
+    // Two cards with the same words: the phone, which has its own text yet when the merged map comes, does not take what is kept for the merged one as its own.
+    [here, there, w] = await toAndBack('## Writing\n- [ ] Test\n- [ ] Call\n- [ ] Plan\n\n## Lab\n- [ ] Call\n- [ ] Book\n', '## Two\n- [ ] Ink\n', (s) => { titled(s, 'Writing').children!.attached![1].labels = ['writing']; },
+      (s) => { titled(s, 'Plan').labels = ['p']; take(s, titled(s, 'Test')); },
+      (s) => { const [w1, l] = [titled(s, 'Writing'), titled(s, 'Lab')], c = attached(w1)[1]; attached(l)[0].title = 'Ask Bob'; take(s, c); l.children!.attached!.push(c); }, ['Board.md', 'Second.md', 'Life.forma']);
+    for (const s of [here, there]) assert.deepEqual([titled(s, 'Call').labels, titled(s, 'Ask Bob').labels, titled(s, 'Plan').labels], [['writing'], undefined, ['p']], w.told.join());
+  }
   // Both added a subtask or a card with the same words, each with its tag: none is dropped or given to the other without a word.
   for (const phoneCard of [true, false]) {
     const w = await mdFirst((s) => { const b = titled(s, 'Book'), x = { id: 'pc', title: 'Call', labels: ['phone'] }; const l = every(root(s)).find((y) => attached(y).includes(b))!; if (phoneCard) attached(l).splice(attached(l).indexOf(b) + 1, 0, x); else b.children = { attached: [x] }; },

@@ -11,7 +11,7 @@ import { KEEP_KEY, keptRecords } from '../note/keep';
 import { NOTE_FLAG } from '../note/model';
 import type { RawSheet, RawTopic } from '../xmind';
 import { plain as plainSpan } from '../spans';
-import { isLineId } from './fold';
+import { isLineId, seenOf } from './fold';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
 
 type Json = Record<string, unknown>;
@@ -197,6 +197,7 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
   const frames = (x: Json): Map<unknown, unknown> => new Map((Array.isArray(x.boundaries) ? x.boundaries.filter(isObject) : []).map((e) => [e.id, plainSpan(e)]));
   const [fb, fm, ft] = [mb, mm, mt].map(frames);
   if (!skip.has('boundaries')) for (const [x, was] of fb) if (fm.has(x) !== ft.has(x) && canon(fm.get(x) ?? ft.get(x)) !== canon(was)) { clash('boundaries')(); break; }
+  if (shapes[1] === 'tree' && shapes[2] === 'tree' && isObject(all[DOC_KEY])) all[DOC_KEY] = { ...all[DOC_KEY], seen: seenFor(all[KEEP_KEY], { kept: mm[KEEP_KEY], seen: doc(m)!.seen }, { kept: mt[KEEP_KEY], seen: doc(t)!.seen }, later) };
   if (Object.keys(all).length > 0) out.more = all;
   for (const k of new Set([...Object.keys(m), ...Object.keys(t)])) {
     if (done.has(k)) continue;
@@ -209,7 +210,7 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
 // ------------------------------------------------------------------ connections
 
 /** Every connection of [sheet], also those kept for the lines of an .md because an end is one: the lists they are in, each with the Node that has it ('' for the map). */
-function linksIn(sheet: RawSheet | undefined): { on: string; list: Json[] }[] {
+export function linksIn(sheet: RawSheet | undefined): { on: string; list: Json[] }[] {
   if (!sheet) return [];
   const out: { on: string; list: unknown }[] = [{ on: '', list: sheet.relationships }];
   const kept = (t: RawTopic): void => {
@@ -352,6 +353,17 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
   const there = once(T);
   for (const [w, id] of once(M)) { const x = there.get(w); if (x !== undefined && x !== id && (B.at.has(x) || B.at.has(id))) return null; }
   return out;
+}
+
+/**
+ * The text that [kept] is for (dockey.ts `seen`): that of the side it is as it was there, else one of its own. What both
+ * sides changed is written before the merged text is there, and a device that still has its own must not take it for that one's.
+ */
+export function seenFor(kept: unknown, mine: { kept: unknown; seen: string | undefined }, theirs: { kept: unknown; seen: string | undefined }, later: Side): string | undefined {
+  if (mine.seen === theirs.seen) return mine.seen;
+  const plain = (v: unknown): string => canon(isObject(v) ? { ...v, shown: undefined } : v), now = plain(kept);
+  for (const s of later === 'mine' ? [mine, theirs] : [theirs, mine]) if (plain(s.kept) === now) return s.seen;
+  return `merged-${seenOf(now)}`;
 }
 
 type Doc = ReturnType<typeof docOf>;
