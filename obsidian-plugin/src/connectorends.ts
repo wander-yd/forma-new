@@ -126,32 +126,45 @@ function lookOf(l: Record<string, unknown>): Pick<Connector, 'arrows' | 'colour'
   return { arrows: [arrow(p['arrow-begin-class'], false), arrow(p['arrow-end-class'], true)], colour: typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null };
 }
 
-/** The lines of [sheet] to draw, in the order of the file; dashed ones that go between the same two things are one. */
-export function connectorsIn(sheet: RawSheet, s: InSight): Connector[] {
-  const lines = linesOf(sheet);
-  if (lines.length === 0) return [];
-  const find = finder(s), out: Connector[] = [], pairs = new Map<string, Connector[]>(), keys = new Set<string>();
+/**
+ * [lines] as they are drawn: dashed ones between the same two things are one, with how many they are; the others between the same
+ * two run beside each other. A line with both its ends in one thing is left out.
+ */
+export function joined(lines: readonly Connector[]): Connector[] {
+  const out: Connector[] = [], pairs = new Map<string, Connector[]>();
   for (const l of lines) {
-    if (typeof l.end1Id !== 'string' || typeof l.end2Id !== 'string') continue;
-    const from = find(l.end1Id), to = from && find(l.end2Id);
-    if (!from || !to || from.id === to.id) continue;
-    const dashed = from.inside || to.inside, pair = JSON.stringify([from.id, to.id].sort()), beside = pairs.get(pair) ?? [];
-    const look = lookOf(l), one = dashed ? beside.find((c) => c.dashed) : undefined;
+    if (l.from.id === l.to.id) continue;
+    const pair = JSON.stringify([l.from.id, l.to.id].sort()), beside = pairs.get(pair) ?? [];
+    const one = l.dashed ? beside.find((c) => c.dashed) : undefined;
     if (one) {
-      const same = one.from.id === from.id;
-      one.count++;
-      one.arrows = [one.arrows[0] || look.arrows[same ? 0 : 1], one.arrows[1] || look.arrows[same ? 1 : 0]];
-      if (one.colour !== look.colour) one.colour = null;
+      const same = one.from.id === l.from.id;
+      one.count += l.count;
+      one.arrows = [one.arrows[0] || l.arrows[same ? 0 : 1], one.arrows[1] || l.arrows[same ? 1 : 0]];
+      if (one.colour !== l.colour) one.colour = null;
       continue;
     }
-    // (Two lines of one id, in a damaged file, are two.)
-    let key = lineKey(l);
-    while (keys.has(key)) key += "'";
-    keys.add(key);
-    const c: Connector = { key, from, to, dashed, words: typeof l.title === 'string' ? l.title.replace(/\s+/g, ' ').trim() : '', count: 1, ...look, lane: 0 };
+    const c = { ...l };
     out.push(c);
     pairs.set(pair, [...beside, c]);
   }
   for (const beside of pairs.values()) beside.forEach((c, i) => { c.lane = i - (beside.length - 1) / 2; });
   return out;
+}
+
+/** The lines of [sheet] to draw, in the order of the file. */
+export function connectorsIn(sheet: RawSheet, s: InSight): Connector[] {
+  const lines = linesOf(sheet);
+  if (lines.length === 0) return [];
+  const find = finder(s), out: Connector[] = [], keys = new Set<string>();
+  for (const l of lines) {
+    if (typeof l.end1Id !== 'string' || typeof l.end2Id !== 'string') continue;
+    const from = find(l.end1Id), to = from && find(l.end2Id);
+    if (!from || !to) continue;
+    // (Two lines of one id, in a damaged file, are two.)
+    let key = lineKey(l);
+    while (keys.has(key)) key += "'";
+    keys.add(key);
+    out.push({ key, from, to, dashed: from.inside || to.inside, words: typeof l.title === 'string' ? l.title.replace(/\s+/g, ' ').trim() : '', count: 1, ...lookOf(l), lane: 0 });
+  }
+  return joined(out);
 }

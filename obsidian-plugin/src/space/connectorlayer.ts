@@ -2,7 +2,7 @@
 // drawing (space/render.ts) which are near the screen and how each looks, and by a drag of Nodes (space/nodedrag.ts) for
 // the lines that follow the hand. Only calculates; the element is space/connectordraw.ts.
 
-import { type Connector, type End, type InSight, connectorsIn } from '../connectorends';
+import { type Connector, type End, type InSight, connectorsIn, joined } from '../connectorends';
 import { Field, type Way, areaOf, wayOf, wordsArea } from '../connectorpath';
 import { type Box, hangsFrom } from '../layout';
 import { type Area, FRAME, type Pt, fitted } from '../treeframes';
@@ -182,21 +182,31 @@ export class ConnectorLayer {
     const lifted = new Set(tops), move = (a: Area): Area => ({ x: a.x + by.x, y: a.y + by.y, w: a.w, h: a.h });
     // (What is seen in the preview is in the way where it is now.)
     const field = new Field(tops.flatMap((id) => { const b = this.boxes.get(id); return b ? [move(b)] : []; }), this.edge, this.around.field);
-    const there = (e: End): End => {
+    const there = (e: End): End | null => {
       if (!goes(e, moved)) return e;
       let end = e;
       if (!lifted.has(e.box?.id ?? e.frame!.key) && !e.frame?.ids.some((id) => lifted.has(id))) {
         let up = this.boxes.get(e.box?.id ?? e.frame!.pieces[0].ids[0]);
-        while (up && !lifted.has(up.id)) { const id = hangsFrom(up); up = id ? this.boxes.get(id) : undefined; }
-        if (up) end = { id: up.id, areas: [up], inside: true };
+        while (up && !lifted.has(up.id)) {
+          // (The Node of a summary goes with the Nodes it is about.)
+          const id: string | null = up.sum?.ids.find((x) => lifted.has(x)) ?? hangsFrom(up);
+          up = id ? this.boxes.get(id) : undefined;
+        }
+        if (!up) return null;
+        end = { id: up.id, areas: [up], inside: true };
       }
       return { ...end, areas: end.areas.map(move) };
     };
-    return mine.flatMap((l) => {
-      const c = l.connector, from = there(c.from), to = there(c.to);
-      if (from.id === to.id) return [];
-      const wide = small ? 0 : l.wide, whole = goes(c.from, moved) && goes(c.to, moved) && from.id === c.from.id && to.id === c.to.id;
-      return [{ key: c.key, way: whole ? shifted(l.way, by) : wayOf({ from, to, lane: c.lane }, wide, field), words: small ? '' : l.words, wide, arrows: c.arrows, dashed: from.inside || to.inside, colour: c.colour, faded: false }];
+    const were = new Map(mine.map((l) => [l.connector.key, l]));
+    return joined(mine.flatMap((l) => {
+      const from = there(l.connector.from), to = there(l.connector.to);
+      return from && to ? [{ ...l.connector, from, to, dashed: from.inside || to.inside }] : [];
+    })).map((c) => {
+      const l = were.get(c.key)!, was = l.connector, words = small ? '' : c.count === was.count ? l.words : `${c.count}`, wide = words === '' ? 0 : c.count === was.count ? l.wide : Math.ceil(this.widthOf(words));
+      const whole = goes(was.from, moved) && goes(was.to, moved) && c.from.id === was.from.id && c.to.id === was.to.id;
+      const way = whole ? shifted(l.way, by) : wayOf(c, wide, field);
+      if (wide > 0) field.add(wordsArea(way.words, wide));
+      return { key: c.key, way, words, wide, arrows: c.arrows, dashed: c.dashed, colour: c.colour, faded: false };
     });
   }
 }

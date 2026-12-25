@@ -8,7 +8,7 @@ export async function connectorChecks({ part, open, ok, same }) {
   const middle = (l) => ({ x: (l.from.x + l.to.x) / 2, y: (l.from.y + l.to.y) / 2 });
   const setup = async (mobile) => {
     const o = await open(mobile);
-    const settle = () => o.page.waitForTimeout(mobile ? 350 : 250);
+    const settle = () => o.page.waitForTimeout(mobile ? 450 : 250);
     const lines = () => o.m(() => map.connectors());
     return { ...o, settle, lines, rect: (t) => o.m((x) => map.rect(x), t) };
   };

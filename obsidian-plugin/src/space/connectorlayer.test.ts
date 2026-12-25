@@ -69,3 +69,22 @@ const plain = (l: readonly LaidConnector[]): unknown => JSON.parse(JSON.stringif
   const [, beside] = layer.carried(all, new Set(all), { x: -300, y: 610 }, false);
   assert.ok(!over(beside.way, things[1], { x: -300, y: 610 }), `round M where it is carried: ${JSON.stringify(beside.way)}`);
 }
+
+// A branch is dragged: the lines from Nodes in it, which the preview does not show, are one dashed line from its top that says how many
+// they are, as when it is folded; a line of the summary of dragged Nodes goes to one of them, and never to nothing.
+{
+  const box = (id: string, x: number, y: number, more: Partial<Box> = {}): Box => ({ id, x, y, w: 60, h: 30, depth: 1, side: 1, parentId: null, floating: false, foldable: false, ...more }) as unknown as Box;
+  const node = (id: string, kids: RawTopic[] = []): RawTopic => ({ id, title: id, children: { attached: kids } }) as RawTopic;
+  const root = node('root', [node('A', [node('A1'), node('A2')]), node('N'), node('S')]);
+  const boxes = new Map([box('root', 0, 0, { depth: 0 }), box('A', 100, 0, { parentId: 'root' }), box('A1', 200, -20, { parentId: 'A' }), box('A2', 200, 20, { parentId: 'A' }), box('S', 320, 0, { sum: { key: 'k', of: 'A', ids: ['A1', 'A2'] } }), box('N', 100, 400, { parentId: 'root' })].map((b) => [b.id, b]));
+  const layer = new ConnectorLayer(widthOf);
+  layer.lay(sheetOf([{ id: 'one', from: 'A1', to: 'N', title: 'buy first' }, { id: 'two', from: 'A2', to: 'N', title: 'later' }, { id: 'sum', from: 'S', to: 'N', title: '' }]), { root, shown: root, boxes, frames: [], hidden: () => false });
+  assert.equal(layer.laid.length, 3);
+  const by = { x: 200, y: 50 };
+  const whole = layer.carried(['A'], new Set(['A', 'A1', 'A2', 'S']), by, false);
+  assert.deepEqual(whole.map((l) => [l.key, l.words, l.dashed]), [['one', '3', true]]);
+  const two = layer.carried(['A1', 'A2'], new Set(['A1', 'A2', 'S']), by, false), sum = two.filter((l) => l.dashed);
+  assert.deepEqual(two.map((l) => l.words).filter(Boolean).sort(), ['buy first', 'later']);
+  assert.equal(sum.length, 1);
+  assert.ok(sum[0].way.a.x < 470 && sum[0].way.a.x > 390, `from a Node that is carried: ${JSON.stringify(sum[0].way.a)}`);
+}
