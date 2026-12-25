@@ -34,7 +34,7 @@ interface Entry {
   gone: boolean;
   /** What the .forma keeps is for a text that is not here (yet). */
   ahead?: Ahead;
-  /** The texts it had before (dockey.ts `seen`): a .forma for one of them is older than the text, not ahead of it. */
+  /** The texts it had since the map was opened (dockey.ts `seen`), the last one last. */
   past?: Set<string>;
   /** The text that came from the file as a whole last (dockey.ts `seen`): it has all that was typed here till then. */
   came?: string;
@@ -129,9 +129,6 @@ export class MapDocs implements MdUser {
   constructor(private readonly mds: MdFiles, private readonly host: { sheets(): RawSheet[]; ask(): void; moved(): void }) {}
 
   mdChanged(): void { this.host.ask(); }
-
-  /** Resolves once it is known which texts this device has shown before (adopt asks). */
-  remember(): Promise<void> { return this.mds.remember(); }
 
   mdMoved(from: MdFile, to: MdFile, old: string): void {
     let any = false;
@@ -240,22 +237,22 @@ export class MapDocs implements MdUser {
   /** [t] is about to show [text]: is what it keeps for one that is to come? [may]: it is not older than this one, as far as the times of the files say. */
   private expect(e: Entry, t: RawTopic, text: string, may: boolean): void {
     const { seen, view } = docOf(t)!;
-    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) && !e.past?.has(seen) && !this.mds.had(seen) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
+    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
+    if (!may && seen !== undefined) (e.past ??= new Set()).add(seen); // (that one was before)
     this.note(e, text);
-    if (!may && seen !== undefined) e.past!.add(seen);
   }
 
   private note(e: Entry, text: string | null): void {
     if (text === null) return;
-    const seen = seenOf(text);
-    (e.past ??= new Set()).add(seen);
-    this.mds.shows(seen);
+    const seen = seenOf(text), past = (e.past ??= new Set());
+    past.delete(seen); // (one that is back is the last one again)
+    past.add(seen);
   }
 
-  /** Every text the files of the map have had here (dockey.ts `seen`), those that came from the file, and the lines nothing was kept for when they were read. */
-  known(): { had: Set<string>; came: Set<string>; read: Set<string> } {
+  /** The texts each file of the map has had here (dockey.ts `seen`), the last one last, those that came from the file, and the lines nothing was kept for when they were read. */
+  known(): { had: string[][]; came: Set<string>; read: Set<string> } {
     const all = [...this.entries.values()];
-    return { had: new Set(all.flatMap((e) => [...(e.past ?? [])])), came: new Set(all.flatMap((e) => e.came ?? [])), read: new Set(all.flatMap((e) => [...(e.read ?? [])])) };
+    return { had: all.map((e) => [...(e.past ?? [])]), came: new Set(all.flatMap((e) => e.came ?? [])), read: new Set(all.flatMap((e) => [...(e.read ?? [])])) };
   }
 
   /** The texts are in [sheets]: how those that keep something for another text start. */

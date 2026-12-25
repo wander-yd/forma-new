@@ -314,9 +314,9 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
   const start: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [node('top', 'Top', [node('x', 'Card X', [node('x1', 'Step')]), node('y', 'Card Y')])] } } };
   const base = save(edited(edited(start, file('x')), file('top')), {}), both = save(edited(open(base), title('x1', 'Step 1')), base.files);
   const mine = save(edited(open(both), (s) => { letGoOfDoc(at(s, 'x')); }), both.files), theirs = save(edited(open(both), tag('y')), both.files);
-  for (const had of [new Set([seenOf(both.files['x.md'])]), new Set<string>()]) {
+  for (const had of [[[seenOf(both.files['x.md'])]], []]) {
     const r = mergeMaps(doc(base), doc(mine), doc(theirs), 'mine', { had, came: new Set(), read: new Set() });
-    assert.deepEqual(r.clashes.map((c) => c.what), had.size > 0 ? [] : ['unfiled']);
+    assert.deepEqual(r.clashes.map((c) => c.what), had.length > 0 ? [] : ['unfiled']);
   }
 }
 // A sheet that one side deleted, where only words in an .md it shows are others here: changed outside Forma, it stays deleted (the file
@@ -326,7 +326,7 @@ for (const [came, tagged] of [[true, false], [false, false], [true, true]]) {
   const base = save(edited(edited(start, file('in')), file('top')), {}), other: RawSheet = { id: 'one', rootTopic: { id: 'r1', title: 'One' } };
   const disk = (d: Disk): XmindDoc => ({ entries: {}, sheets: [clone(other), clone(d.sheet)] });
   const mine = save(edited(open(base), (s) => { at(s, 'y').title = 'Reworded'; at(s, 'in1').title = 'Reworded too'; if (tagged) at(s, 'z').labels = ['t']; }), base.files);
-  const r = mergeMaps(disk(base), disk(mine), { entries: {}, sheets: [clone(other)] }, 'mine', { had: new Set(), came: new Set(came ? Object.values(mine.files).map(seenOf) : []), read: new Set() });
+  const r = mergeMaps(disk(base), disk(mine), { entries: {}, sheets: [clone(other)] }, 'mine', { had: [], came: new Set(came ? Object.values(mine.files).map(seenOf) : []), read: new Set() });
   assert.deepEqual(r.doc.sheets.map((s) => s.id), tagged || !came ? ['one', base.sheet.id] : ['one']);
 }
 

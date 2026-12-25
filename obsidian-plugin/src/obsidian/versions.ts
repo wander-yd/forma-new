@@ -7,38 +7,29 @@
 import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
-/** The database [name], made by [make] the first time; null when there is none to be had. */
-const opened = (name: string, make: (db: IDBDatabase) => void): Promise<IDBDatabase | null> => new Promise((ok) => {
-  try {
-    const open = indexedDB.open(name, 1);
-    open.onupgradeneeded = () => make(open.result);
-    open.onsuccess = () => ok(open.result);
-    open.onerror = () => ok(null);
-    open.onblocked = () => ok(null);
-  } catch {
-    ok(null);
-  }
-});
 const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = () => fail(t.error); t.onabort = () => fail(t.error); });
-
-/** A text of an .md this device has shown, and when last. */
-interface TextMark { seen: string; at: number }
-/** How many of them are kept (about 30 bytes each); older ones go when Forma starts. */
-const MAX_TEXTS = 5000;
 
 export class DeviceVersions implements Versions {
   private readonly db: Promise<IDBDatabase | null>;
   private readonly memory = new MemoryVersions();
-  private readonly vault: string;
   /** The time given to the last version kept (two in the same millisecond still have an order). */
   private last = 0;
 
   /** [vault]: the vault's own id, so two vaults on one device keep apart. */
   constructor(vault: string) {
-    this.vault = vault;
-    this.db = opened(`forma-versions-${vault}`, (db) => {
-      db.createObjectStore('meta', { keyPath: 'id' });
-      db.createObjectStore('bytes');
+    this.db = new Promise<IDBDatabase | null>((ok) => {
+      try {
+        const open = indexedDB.open(`forma-versions-${vault}`, 1);
+        open.onupgradeneeded = () => {
+          open.result.createObjectStore('meta', { keyPath: 'id' });
+          open.result.createObjectStore('bytes');
+        };
+        open.onsuccess = () => ok(open.result);
+        open.onerror = () => ok(null);
+        open.onblocked = () => ok(null);
+      } catch {
+        ok(null);
+      }
     });
   }
 
@@ -73,29 +64,6 @@ export class DeviceVersions implements Versions {
       const moved = movedPath(v.path, from, to);
       if (moved !== null) meta.put({ ...v, path: moved } satisfies VersionInfo);
     }
-    await finished(t);
-  }
-
-  /** A database of its own: the one of the versions cannot get another store while an older Forma has it open. */
-  private marks: Promise<IDBDatabase | null> | null = null;
-  private marksDb(): Promise<IDBDatabase | null> {
-    return (this.marks ??= opened(`forma-texts-${this.vault}`, (db) => { db.createObjectStore('texts', { keyPath: 'seen' }); }));
-  }
-
-  async texts(): Promise<string[]> {
-    const db = await this.marksDb();
-    if (!db) return this.memory.texts();
-    const all = (await done(db.transaction('texts').objectStore('texts').getAll())) as TextMark[];
-    const old = all.sort((a, b) => b.at - a.at).splice(MAX_TEXTS);
-    if (old.length > 0) { const t = db.transaction('texts', 'readwrite'); for (const x of old) t.objectStore('texts').delete(x.seen); }
-    return all.map((x) => x.seen);
-  }
-
-  async keepText(seen: string): Promise<void> {
-    const db = await this.marksDb();
-    if (!db) return this.memory.keepText(seen);
-    const t = db.transaction('texts', 'readwrite');
-    t.objectStore('texts').put({ seen, at: Date.now() } satisfies TextMark);
     await finished(t);
   }
 }

@@ -83,8 +83,11 @@ interface Flat {
 }
 type Tree = Map<string, Flat>;
 export interface Written {
-  /** The texts of .md files this device has had (dockey.ts `seen`): words changed outside Forma are in the .md alone, so the base may name an older one than both sides had long ago. */
-  had: ReadonlySet<string>;
+  /**
+   * The texts each .md file has had on this device (dockey.ts `seen`), the last one last: words changed outside Forma are in the .md alone,
+   * so the base may name an older one than both sides had long ago.
+   */
+  had: readonly (readonly string[])[];
   /** Those of them that came from the file, with nothing in them typed here that the file had not. */
   came: ReadonlySet<string>;
   /** The lines nothing was kept for when this device read them. */
@@ -275,7 +278,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   // (A line's id is there once, in its record, unless something else names it.)
   const whole: Partial<Record<Side, string>> = {};
   const named = (side: Side, id: string): boolean => { const all = (whole[side] ??= canon([side === 'mine' ? mine : theirs, links[side]])), one = JSON.stringify(id); return all.indexOf(one) !== all.lastIndexOf(one); };
-  const had = (seen: string): boolean => !!written?.had.has(seen), came = (seen: string): boolean => !!written?.came.has(seen);
+  const had = (seen: string, base: string | undefined): boolean => !!written?.had.some((all) => all.includes(seen) && all.indexOf(seen) > all.indexOf(base ?? '')), came = (seen: string): boolean => !!written?.came.has(seen);
   /** What is said about the lines of the .md [file] that Node [id] shows. */
   const lines = (id: string, title: string, file: string): KeepClashes => ({
     clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card && !ofOneSide(c))) clashes.push({ id: card, title: name || title, what }); },

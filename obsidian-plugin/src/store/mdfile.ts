@@ -8,7 +8,7 @@
 import type { Files } from '../core/files';
 import type { Side } from './merge';
 import { mergeLines } from './linemerge';
-import { type Versions, conflictPath, movedPath } from './saves';
+import { conflictPath, movedPath } from './saves';
 
 /** A map that shows the file. */
 export interface MdUser {
@@ -22,8 +22,6 @@ export interface MdOptions {
   now?: () => Date;
   /** Waits (ms) before a write that did not land is tried again. Left out: at once, and not again after the last of RETRY. */
   wait?: (ms: number) => Promise<void>;
-  /** What this device remembers of the texts it has shown, also after Forma was closed. */
-  versions?: Pick<Versions, 'texts' | 'keepText'>;
 }
 
 /** What a map wants the file to hold. */
@@ -272,29 +270,7 @@ export class MdFiles {
   /** Where files went that were renamed while a map showed them: an undo step may still have the old name. */
   private readonly went = new Map<string, string>();
 
-  /** The texts shown on this device (dockey.ts `seen`), now or before Forma was started. */
-  private readonly texts = new Set<string>();
-  /** Those shown since Forma was started: each is written down once. */
-  private readonly fresh = new Set<string>();
-  private remembered: Promise<void> | null = null;
-
   constructor(private readonly files: Files, private readonly options: MdOptions = {}) {}
-
-  /** Resolves once what this device remembers of the texts it has shown is known. */
-  remember(): Promise<void> {
-    return (this.remembered ??= (this.options.versions?.texts?.() ?? Promise.resolve([])).then((all) => { for (const x of all) this.texts.add(x); }, () => {}));
-  }
-
-  /** Was the text [seen] shown on this device, as far as it is known? */
-  had(seen: string): boolean { return this.texts.has(seen); }
-
-  /** The text [seen] is shown now. */
-  shows(seen: string): void {
-    if (this.fresh.has(seen)) return;
-    this.fresh.add(seen);
-    this.texts.add(seen);
-    void this.options.versions?.keepText?.(seen).catch(() => {});
-  }
 
   /** The file at [path], for [user]; every call is matched by one close (asking again gives the same one). */
   open(path: string, user: MdUser): MdFile {

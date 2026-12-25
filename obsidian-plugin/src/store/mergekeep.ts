@@ -32,8 +32,8 @@ export interface KeepClashes {
   where(side: Side | 'base', id: string): Place | undefined;
   /** Does a connection, a Boundary or a Summary on that side name the line [id]? */
   named(side: Side, id: string): boolean;
-  /** Has this device had the text [seen] (dockey.ts)? */
-  had?(seen: string): boolean;
+  /** Has this device had the text [seen] (dockey.ts) after the one of the [base]? */
+  had?(seen: string, base: string | undefined): boolean;
   /** Did the text [seen] come from the file as it is, with nothing typed here that the file had not? */
   came?(seen: string): boolean;
   /** Was nothing kept for the line [id] when this device read it? */
@@ -173,7 +173,7 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   const doc = (r: Json | undefined): ReturnType<typeof docOf> => docOf(more(r) as unknown as RawTopic);
   // Its own file was brought back into the one it is in on one side: what the other typed in that file since is not there.
   /** Is the text that side has of it one this device had too? Then no words were typed in it there. */
-  const old = (side: Side, r: Json): boolean => side === 'theirs' && !!say.had?.(doc(r)?.seen ?? '');
+  const old = (side: Side, r: Json): boolean => side === 'theirs' && !!say.had?.(doc(r)?.seen ?? '', doc(b)?.seen);
   for (const [side, r, o] of [['mine', m, t], ['theirs', t, m]] as const) if (doc(b) && doc(r) && !doc(o) && doc(r)!.seen !== doc(b)!.seen && !old(side, r)) say.leftOut('unfiled', id, title, side, doc(r)!.file);
   if (one === was) return t;
   if (two === was) return m;
@@ -210,7 +210,7 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   } else if (shapes[1] === 'tree') {
     skip.add(KEEP_KEY);
     done.add('task');
-    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t), (seen) => !!say.had?.(seen), (seen) => !!say.came?.(seen)), say) : null;
+    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t), (seen, was) => !!say.had?.(seen, was), (seen) => !!say.came?.(seen)), say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
     // (WIP is in the line of the card where that can say it, and not in its record: it is what its cards say, not a person.)
     const onLine = (r: Json | undefined): boolean => { const k = more(r)[KEEP_KEY]; return isObject(k) && k.shown === 'wip' && !(isObject(r?.task) && r.task.status !== undefined); };
@@ -426,10 +426,11 @@ type Doc = ReturnType<typeof docOf>;
 export type Words = Record<Side | 'same', boolean> & { /** Mine is the text the .md had when it came, with nothing typed here since. */ came?: boolean };
 /**
  * (`seen` is the text a side had when it last wrote its records. The base may have an older one than both sides have had for
- * long, since words alone are not written to the .forma: where this device [had] the text of the other, that one has not changed it.)
+ * long, since words alone are not written to the .forma: where this device [had] the text of the other after that one, the other has not changed it. A text put back as it was before the
+ * base, by an undo, is a change.)
  */
-export function retold(base: Doc, mine: Doc, theirs: Doc, had: (seen: string) => boolean, came: (seen: string) => boolean = () => false): Words {
-  const old = theirs?.seen !== undefined && !theirs.draft && theirs.seen !== mine?.seen && had(theirs.seen);
+export function retold(base: Doc, mine: Doc, theirs: Doc, had: (seen: string, base: string | undefined) => boolean, came: (seen: string) => boolean = () => false): Words {
+  const old = theirs?.seen !== undefined && !theirs.draft && theirs.seen !== mine?.seen && had(theirs.seen, base?.seen);
   if (old) return { mine: true, theirs: false, same: false };
   const other = (d: Doc): boolean => d?.seen !== base?.seen || !!d?.draft;
   return { mine: other(mine), theirs: other(theirs), same: other(mine) && mine?.seen === theirs?.seen && !mine?.draft && !theirs?.draft, came: !mine?.draft && came(mine?.seen ?? '') };

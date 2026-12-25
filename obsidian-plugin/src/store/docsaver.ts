@@ -150,7 +150,6 @@ export class DocSaver {
       this.s.whenTypingEnds();
       return;
     }
-    await docs.remember();
     const formaAt = await this.file.changedAt();
     if (store.typing || this.file.closed) { if (!this.file.closed) this.s.whenTypingEnds(); return; }
     const queued = this.s.queued;
@@ -221,7 +220,7 @@ export class DocSaver {
    */
   folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string>; written: Written } {
     const out = copyDoc(doc);
-    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { had: new Set(), came: new Set(), read: new Set() } };
+    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { had: [], came: new Set(), read: new Set() } };
     const docs = this.docs.fold(out.sheets);
     return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written: this.docs.known() };
   }
