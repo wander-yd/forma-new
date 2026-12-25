@@ -44,12 +44,14 @@ const map = (): Uint8Array => {
   doc.sheets[0].rootTopic = { id: 'root', title: 'Life', children: { detached: [{ id: 'board', title: 'Board', position: { x: 0, y: 300 }, formaKanban: { open: true }, formaDoc: { file: 'Board.md', view: 'board' } }] } };
   return writeMap(doc, 'forma');
 };
+/** What time it is. */
+const clock = { now: new Date(2026, 11, 25, 13, 12) };
 async function world(text = START): Promise<{ disk: Disk; told: string[]; open(): Promise<MapStores>; stores: MapStores }> {
-  const disk = new Disk(), told: string[] = [], versions = new MemoryVersions();
+  const disk = new Disk(), told: string[] = [], versions = new MemoryVersions(() => clock.now.getTime());
   disk.put('Life.forma', map());
   disk.put('Board.md', text);
   const open = async (): Promise<MapStores> => {
-    const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => new Date(2026, 11, 25, 13, 12), versions });
+    const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => clock.now, versions });
     await stores.open('Life.forma');
     await stores.settled();
     return stores;
@@ -151,8 +153,13 @@ async function run(): Promise<void> {
     await stores.settled();
     assert.deepEqual(told, [`${COPY} (Syncthing's conflict copy of Board.md) is merged in; it can be deleted.`]);
     disk.put('Board.md', START);
+    clock.now = new Date(2027, 2, 1);
+    disk.put('Board.md', `${START}- [ ] Later\n`);
     await open();
-    assert.deepEqual([disk.text('Board.md'), told.length], [START, 1], 'what was deleted since does not come back');
+    disk.put('Board.md', START);
+    await open();
+    assert.deepEqual([disk.text('Board.md'), told.length], [START, 1], 'what was deleted since does not come back, months later either');
+    clock.now = new Date(2026, 11, 25, 13, 12);
   }
 
   // Which text both started from: the newest that came to this device and whose new words both have.
@@ -197,6 +204,39 @@ async function run(): Promise<void> {
     assert.deepEqual([r.sure, r.lost, r.stays], [false, { file: [], copy: ['state: a', '- [ ] Call Bob'] }, []], 'and what the copy had else is named');
     // (What this device saw last says which of the two was changed.)
     assert.match(mergeCopy(seen(file.replace('b\n', 'c\n')), file, copy).text, /Call Bob\n/);
+  }
+  // Added and written here, then deleted here: the other device still has it, so it is back, and that is said, also where the start is sure.
+  {
+    const O = `${START}- [ ] Both\n`, own = `${O}- [ ] X\n`, r = mergeCopy([...seen(START, O), { text: own, outside: false }, { text: O, outside: false }], `${own}- [ ] theirs\n`, `${O}- [ ] mine\n`);
+    assert.deepEqual([r.sure, r.stays], [true, ['X']]);
+  }
+  // A line that is part of another word is not in there.
+  {
+    const base = '- [ ] a\n- [ ] art\n- [ ] both\n', r = mergeCopy(seen('- [ ] a\n- [ ] art\n', base), '- [ ] a\n- [ ] Start thesis\n- [ ] both\n', `${base}- [ ] more\n`);
+    assert.deepEqual([r.text, r.lost.copy], ['- [ ] a\n- [ ] Start thesis\n- [ ] both\n- [ ] more\n', ['- [ ] art']]);
+    const more = mergeCopy(seen('- [ ] a\n- [ ] art\n', base), base.replace('art', 'art show'), `${base}- [ ] more\n`);
+    assert.deepEqual(more.lost.copy, [], 'one that says it and more is that line');
+  }
+  // The properties of a note stay one block at the very top, merged by their names.
+  {
+    const props = (...l: string[]): string => ['---', ...l, '---', ''].join('\n'), body = 'A\nB\n';
+    assert.equal(mergeCopy(seen('A\n', body), `${props('tags: x')}${body}`, `new\n${body}`).text, `${props('tags: x')}new\n${body}`);
+    assert.equal(mergeCopy(seen('A\n', body), `${props('b: 2')}${body}`, `${props('a: 1')}${body}`).text, `${props('b: 2', 'a: 1')}${body}`);
+    const both = `${props('a: 1', 'tags:', '  - x', 'old: y')}${body}`, known = seen(both.replace('B\n', ''), both);
+    const r = mergeCopy(known, both.replace('a: 1', 'a: 2'), both.replace('  - x', '  - x\n  - z').replace('old: y\n', ''));
+    assert.deepEqual([r.text, r.clash], [`${props('a: 2', 'tags:', '  - x', '  - z')}${body}`, false]);
+    const c = mergeCopy(known, both.replace('a: 1', 'a: 2'), both.replace('a: 1', 'a: 3'));
+    assert.deepEqual([c.text, c.clash, c.lost.copy], [both.replace('a: 1', 'a: 2'), true, ['a: 3']]);
+    assert.equal(mergeCopy([], `${props('a: 1')}${body}`, `${props('b: 2')}${body}`).text, `${props('a: 1', 'b: 2')}${body}`);
+  }
+  // Lines without a letter are lines too: a copy with only such ones is not an emptied one.
+  {
+    assert.equal(mergeCopy([], '- [ ] a\n', '- [ ] a\n- [ ] 🎉\n').text, '- [ ] a\n- [ ] 🎉\n');
+    const r = mergeCopy([], '- [ ] a\n', '- [ ] 🎉\n???\n');
+    assert.ok(r.text.includes('🎉') && r.text.includes('???') && r.text.includes('- [ ] a'), r.text);
+    const base = '- [ ] 🎉\n- [ ] a\n- [ ] both\n';
+    assert.deepEqual(mergeCopy(seen('- [ ] 🎉\n- [ ] a\n', base), base.replace('- [ ] 🎉\n', ''), `${base}- [ ] c\n`).lost.copy, ['- [ ] 🎉']);
+    assert.equal(mergeCopy([], '- [ ] a\n', ' \n').text, '- [ ] a\n', 'an emptied one changes nothing');
   }
   // A long text that was written anew on one device takes no time.
   {

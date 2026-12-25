@@ -5,7 +5,7 @@
 // it, and it stays. Whatever words the merged text lacks of either one are named. A pure calculation.
 
 import { align } from '../core/align';
-import { reworded, said } from '../core/reworded';
+import { reworded, said as wordsOf } from '../core/reworded';
 import { mergeLines } from './linemerge';
 
 /** A text this device has seen of the file; [outside]: read there, not written by Forma here. */
@@ -19,12 +19,15 @@ export interface CopyMerged {
   lost: { file: string[]; copy: string[] };
   /** The text both started from is known. */
   sure: boolean;
-  /** If not: the lines that only one of the two still has and that were there before. They may have been deleted on the other, and stay. */
+  /** The lines that only one of the two still has, that were there before, and of which it is not sure that they were deleted on the other: they stay. */
   stays: string[];
 }
 
 /** How many lines off a line is still looked for as the same one reworded. */
 const NEAR = 20;
+
+/** What a line says (core/reworded.ts), also one without a letter ("🎉", "???"); '' for an empty one, a rule, a fence, or a box with nothing. */
+export const said = (line: string): string => wordsOf(line) || line.trim().replace(/^(?:[-*+]|\d+[.)])(?:\s+(?:\[.\](?:\s+|$))?|$)/, '').replace(/^[-*_=#>|:`~$\s]+$/, '');
 
 const words = (text: string): string[] => text.split('\n').map(said).filter((w) => w !== '');
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trimEnd()).filter((l) => said(l) !== '');
@@ -98,6 +101,38 @@ function propsEnd(list: readonly string[]): number {
   return end < 0 ? 0 : end + 1;
 }
 
+/** A text with its properties apart: the value of each by its name, with the lines under it. */
+interface Parts { head: Map<string, string[]> | null; fence: string; body: string }
+
+function props(text: string): Parts {
+  const list = text.split('\n'), end = propsEnd(list), head = new Map<string, string[]>();
+  let last: string[] = [];
+  for (const l of list.slice(1, Math.max(1, end - 1))) {
+    const key = /^[^\s:#-][^:]*(?=:)/.exec(l)?.[0];
+    if (key !== undefined && !head.has(key)) head.set(key, (last = [l]));
+    else if (head.size === 0) head.set('', (last = [...(head.get('') ?? []), l])); // (a remark above the first)
+    else last.push(l);
+  }
+  return end === 0 ? { head: null, fence: '---', body: text } : { head, fence: list[0], body: list.slice(end).join('\n') };
+}
+
+/** The properties of both as one block (Obsidian knows them only at the very top): each by its name, from [start] where it is sure, else as [shared] does. */
+function mergeProps(file: Parts, copy: Parts, start: Parts | null, seen: Parts | null): { text: string; clash: boolean } {
+  if (!file.head && !copy.head) return { text: '', clash: false };
+  const out: string[] = [];
+  let clash = false;
+  for (const k of new Set([...(file.head?.keys() ?? []), ...(copy.head?.keys() ?? [])])) {
+    const [f, c, s] = [file, copy, start ?? seen].map((p) => p?.head?.get(k)), [F, C, S] = [f, c, s].map((v) => v?.map((l) => l.trimEnd()).join('\n'));
+    if (F === C) out.push(...f!);
+    else if (start === null && (F === undefined || C === undefined)) out.push(...(f ?? c)!);
+    else if (F === S) out.push(...(c ?? []));
+    else if (C === S) out.push(...(f ?? []));
+    else { clash ||= start !== null && F !== undefined && C !== undefined; out.push(...(f ?? c)!); }
+  }
+  const { fence } = file.head ? file : copy;
+  return { text: out.length > 0 ? `${[fence, ...out, fence].join('\n')}\n` : '', clash };
+}
+
 /**
  * A text to merge from when it is not sure which one it was: what of [copy] is in [file] too, at another place, with another box
  * or reworded there. So all that only one of them has stays. Of a line both have, a tick stays; else the one that is not as this
@@ -106,18 +141,16 @@ function propsEnd(list: readonly string[]): number {
 function shared(file: string, copy: string, seen: string | null): string {
   const f = file.split('\n'), c = copy.split('\n');
   const { pairs } = align(c, f), of = new Map(pairs), used = new Set(pairs.map(([, j]) => j));
-  const pair = (keyC: (l: string, i: number) => string | null, keyF: (l: string, j: number) => string | null): void => {
-    const at = placesBy(f, (l, j) => (used.has(j) || said(l) === '' ? null : keyF(l, j)));
+  const pair = (key: (l: string) => string): void => {
+    const at = placesBy(f, (l, j) => (used.has(j) || said(l) === '' ? null : key(l)));
     c.forEach((line, i) => {
       if (of.has(i) || said(line) === '') return;
-      const key = keyC(line, i), j = key === null ? undefined : take(at, key);
+      const j = take(at, key(line));
       if (j !== undefined) { of.set(i, j); used.add(j); }
     });
   };
-  const prop = (list: string[]): ((l: string, i: number) => string | null) => { const end = propsEnd(list); return (l, i) => (i < end ? /^[^\s:#-][^:]*(?=:)/.exec(l)?.[0] ?? null : null); };
-  pair(prop(c), prop(f));
-  pair((l) => l, (l) => l);
-  pair(said, said);
+  pair((l) => l);
+  pair(said);
   // (Reworded only between the same two lines and about as far down: elsewhere it may be another one that is alike.)
   let [i, j] = [0, 0];
   for (const [a, b] of [...pairs, [c.length, f.length]]) {
@@ -139,6 +172,14 @@ function shared(file: string, copy: string, seen: string | null): string {
   }).join('\n');
 }
 
+/** Does the line [now] say all that [was] said (whole words), and maybe more? */
+function holds(now: string, was: string): boolean {
+  const letter = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c) && !/\p{Script=Han}/u.test(c);
+  const cut = (a: string | undefined, b: string | undefined): boolean => !(letter(a) && letter(b));
+  for (let i = now.indexOf(was); i >= 0; i = now.indexOf(was, i + 1)) if (cut(now[i - 1], was[0]) && cut(was[was.length - 1], now[i + was.length])) return true;
+  return false;
+}
+
 /** The lines of [side] whose words the merged [text] has not; with [exact] also those that are there with another box or further in. */
 function missing(side: string, text: string, exact: boolean): string[] {
   const key = exact ? (l: string): string => l : said, left = new Map<string, number>();
@@ -147,7 +188,7 @@ function missing(side: string, text: string, exact: boolean): string[] {
   if (exact || out.length === 0) return out;
   // (A line that says all this one said and more, and is new to this side, is this one reworded.)
   const had = new Set(words(side)), more = [...left].filter(([w, n]) => n > 0 && !had.has(w)).map(([w]) => w);
-  return out.filter((l) => { const i = more.findIndex((w) => w.includes(said(l))); if (i >= 0) more.splice(i, 1); return i < 0; });
+  return out.filter((l) => { const i = more.findIndex((w) => holds(w, said(l))); if (i >= 0) more.splice(i, 1); return i < 0; });
 }
 
 /** The words of the lines the file once had: what came to this device, and what it took out itself. (Not all it wrote: a line may be new.) */
@@ -164,14 +205,17 @@ function hadOnce(kept: readonly SeenText[], file: string, copy: string): Set<str
 /** Merges [copy], a conflict copy, into the text [file] (which was changed last: Syncthing renames the older one). [kept]: see startOf. */
 export function mergeCopy(kept: readonly SeenText[], file: string, copy: string): CopyMerged {
   // (An emptied text says nothing about which lines were meant to go.)
-  if (file === copy || words(copy).length === 0) return { text: file, clash: false, lost: { file: [], copy: [] }, sure: true, stays: [] };
+  if (file === copy || copy.trim() === '') return { text: file, clash: false, lost: { file: [], copy: [] }, sure: true, stays: [] };
   const start = startOf(kept, file, copy);
   const seen = kept.filter((k) => k.outside && k.text !== file && k.text !== copy).pop()?.text ?? null;
-  const r = mergeLines(start === null ? shared(file, copy, seen) : withBoth(start, file, copy), file, copy, 'mine');
+  const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t)));
+  const head = mergeProps(f!, c!, s, k), body = mergeLines(s === null ? shared(f!.body, c!.body, k?.body ?? null) : withBoth(s.body, f!.body, c!.body), f!.body, c!.body, 'mine');
+  const r = { text: head.text + body.text, clash: head.clash || body.lost !== null };
   // (A tick that was taken for the later state is no loss.)
   const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said));
   const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !(unticked(l) && ticks.has(said(l))));
   const [inFile, inCopy, there] = [file, copy, r.text].map((t) => new Set(words(t)));
-  const stays = start === null ? [...hadOnce(kept, file, copy)].filter((w) => inFile.has(w) !== inCopy.has(w) && there.has(w)) : [];
-  return { text: r.text, clash: r.lost !== null, lost: { file: missing(file, r.text, false), copy: gone }, sure: start !== null, stays };
+  const known = new Set(words(start ?? ''));
+  const stays = [...hadOnce(kept, file, copy)].filter((w) => inFile.has(w) !== inCopy.has(w) && there.has(w) && !known.has(w));
+  return { text: r.text, clash: r.clash, lost: { file: missing(file, r.text, false), copy: gone }, sure: start !== null, stays };
 }

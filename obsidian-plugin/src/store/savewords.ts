@@ -2,8 +2,7 @@
 // not be written. Words only: when they are said is decided by store/incoming.ts and store/docsaver.ts.
 
 import { nameOf } from './mapcopy';
-import { said } from '../core/reworded';
-import type { CopyMerged } from './mdcopy';
+import { type CopyMerged, said } from './mdcopy';
 import type { NotWritten } from './mapdocs';
 import { ofOneSide, type Clash, type Side } from './merge';
 

@@ -31,6 +31,9 @@ export interface VersionInfo {
   outside: boolean;
 }
 
+/** The id of a note that a conflict copy was merged in starts so: the copy could not be taken away, so it is kept for good (it holds nothing). */
+export const MERGED = 'merged:';
+
 /**
  * The versions to drop after one of the map at [path] was kept: of that map, all but the newest KEEP_RECENT, the newest
  * from outside, the newest of each hour of the last two days and the newest of each day; of every map, those older than
@@ -55,8 +58,8 @@ export function versionsToDrop(all: VersionInfo[], path: string, now: number): S
     const bucket = now - v.at < 2 * DAY ? `h${Math.floor(v.at / HOUR)}` : `d${Math.floor(v.at / DAY)}`;
     if (!buckets.has(bucket)) { buckets.add(bucket); keep.add(v.id); }
   }
-  for (const v of mine) if (!keep.has(v.id)) drop.add(v.id);
-  for (const v of all) if (now - v.at > KEEP_DAYS * DAY) drop.add(v.id);
+  for (const v of mine) if (!keep.has(v.id) && !v.id.startsWith(MERGED)) drop.add(v.id);
+  for (const v of all) if (now - v.at > KEEP_DAYS * DAY && !v.id.startsWith(MERGED)) drop.add(v.id);
   let total = all.filter((v) => !drop.has(v.id)).reduce((n, v) => n + v.size, 0);
   for (const v of all.filter((x) => !drop.has(x.id) && !guarded.has(x.id)).sort((a, b) => a.at - b.at)) {
     if (total <= KEEP_BYTES) break;

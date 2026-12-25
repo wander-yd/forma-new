@@ -11,7 +11,7 @@ import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
 import { nameOf } from './mapcopy';
 import { type SeenText, mergeCopy } from './mdcopy';
-import { type Versions, conflictPath, movedPath, syncOriginal } from './saves';
+import { MERGED, type Versions, conflictPath, movedPath, syncOriginal } from './saves';
 import { copyNote } from './savewords';
 
 /** A map that shows the file. */
@@ -167,7 +167,7 @@ export class MdFile {
       return !(await this.files.exists(copy).catch(() => true)); // gone: another device merged it, or the person took it away
     }
     // One that was merged in and could not be taken away is not merged again: a line deleted since would come back.
-    const { versions } = this.options, id = `merged:${copy}:${seenOf(theirs)}`;
+    const { versions } = this.options, id = `${MERGED}${copy}:${seenOf(theirs)}`;
     if (versions && (await versions.get(id).catch(() => null))) { await this.away(copy); return true; }
     for (let round = 0; round < ROUNDS; round++) {
       const disk = await this.look();
@@ -190,7 +190,7 @@ export class MdFile {
       }
       this.met.push(seenOf(theirs));
       const gone = await this.away(copy);
-      if (!gone) await versions?.put(id, copy, new TextEncoder().encode(theirs)).catch(() => {});
+      if (!gone) await versions?.put(id, copy, new Uint8Array(0)).catch(() => {});
       this.options.tell?.(this.path, copyNote(nameOf(copy), nameOf(this.path), r, kept, gone));
       return true;
     }
