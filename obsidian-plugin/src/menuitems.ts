@@ -34,6 +34,8 @@ export const COPY_OUTLINE = item('Copy as outline', 'list-ordered', { do: 'copy-
 export const MOVE_TO = item('Move to…', 'folder-input', { do: 'move-to' });
 export const TAGS = item('Tags…', 'tag', { do: 'tags' });
 export const RECENTRE = item('Recentre', 'locate-fixed', { do: 'recentre' });
+/** A selected box, whole, in view (the top bar). */
+export const FIT = item('Fit', 'maximize', { do: 'fit-selection' });
 /** On a page, which has no centre: Recentre goes to its title at the top left (docs/design/page-space.md). */
 export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recentre' });
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */

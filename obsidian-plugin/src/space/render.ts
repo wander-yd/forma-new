@@ -65,6 +65,8 @@ import type { HideResult } from './hide';
 import { type FramesLaid, type FrameSpecs, type TreeFrame, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type FrameLook, FREE_COLOUR, drawFrame, frameKey } from './framedraw';
 import type { Boundaries } from './boundaries';
+import { ConnectorLayer, type LaidConnector } from './connectorlayer';
+import { type ConnectorLook, connectorKey, drawConnector } from './connectordraw';
 import type { FreeFrames, Laid as LaidOut } from './freeframes';
 import { hiddenRect, hiddenShown, hiddenText } from './hidemark';
 import { arrange } from './arrange';
@@ -218,6 +220,8 @@ interface Kept {
   groups: Map<string, SVGGElement>;
   /** The boundaries on the page, by their key; under the lines. */
   frames: Map<string, SVGGElement>;
+  /** The connectors on the page, by their key; over the lines, under the groups. */
+  connectors: Map<string, SVGGElement>;
   /** A move while a pointer was down left far things on the page: they go when it is let go (refill(true)). */
   untrimmed?: boolean;
   /** The far look drawn now (V4c; null: none, every Node is SVG) and the boxes it paints on the canvas (they have no element). */
@@ -255,6 +259,10 @@ export class MapRender {
   private away: ReadonlySet<string> | undefined;
   /** The boundaries round them (src/treeframes.ts), from the same layout. */
   frames: FramesLaid = { frames: [], reach: new Map() };
+  /** The lines between two things (src/connectors.ts), from the same layout. */
+  readonly connectors: ConnectorLayer;
+  /** What the last draw's layout hid (Hide Done, a filter). */
+  private hid: HideResult | null = null;
   /** The boundaries the last draw's layout left room for. */
   private specs: FrameSpecs = new Map();
   private kept: Kept | null = null;
@@ -284,7 +292,9 @@ export class MapRender {
   /** How many times a draw laid the map out (tests, smoke): a draw for a click does not. */
   layouts = 0;
 
-  constructor(private readonly s: RenderSurface) {}
+  constructor(private readonly s: RenderSurface) {
+    this.connectors = new ConnectorLayer(s.measuring.boundaryName);
+  }
 
   /** The boxes painted on the canvas of the far look now (V4c): they have no element. */
   get painted(): ReadonlySet<string> { return this.kept?.canvas ?? new Set(); }
@@ -334,11 +344,12 @@ export class MapRender {
     return frameSpecs(root, this.s.measuring.boundaryName, b?.naming ?? null, b?.lookedAt() ?? null);
   }
 
-  private layWith(root: RawTopic, specs: FrameSpecs, measureNote: MeasureNote, hide: boolean, whole = false): Box[] {
+  private layWith(root: RawTopic, specs: FrameSpecs, measureNote: MeasureNote, hide: boolean, whole = false, tell?: (hid: HideResult | null) => void): Box[] {
     const shown = (whole ? null : this.s.shown?.(root)) ?? root;
     // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts). [hide]
     // false: everything the file has (where to put something new so that it does not land on a hidden Node).
     const hid = hide ? this.s.hide?.(shown, root) ?? null : null;
+    tell?.(hid);
     let panels = this.s.objects.panels();
     // How many main branches go right is counted among all of them: the ones that stay keep their side.
     // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
@@ -406,6 +417,7 @@ export class MapRender {
     }
     if (!again) this.frames = this.layFrames(root);
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
+    if (!again) this.layConnectors(root, byId);
     const seen = s.objects.visibleSelection(root, host.selectedIds, byId);
     // (What a folded frame hides is not selected: a key would act on something out of sight.)
     const inSight = this.away?.size ? seen.filter((id) => !this.away!.has(id)) : seen;
@@ -493,6 +505,12 @@ export class MapRender {
       want.push(path);
       lines.set(b.id, path);
     }
+    const connectors = new Map<string, SVGGElement>();
+    for (const l of this.connectors.near(range)) {
+      const g = this.keptConnector(this.connectors.look(l, faded, tooSmall(look)), had?.connectors.get(l.connector.key));
+      want.push(g);
+      connectors.set(l.connector.key, g);
+    }
     const boxIds = new Set(todo.boxes);
     for (const b of this.boxes) {
       if (!boxIds.has(b.id)) continue;
@@ -503,7 +521,7 @@ export class MapRender {
     // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
     // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
     arrange<Element>(world, want);
-    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, frames, look, canvas, farSrc };
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, frames, connectors, look, canvas, farSrc };
     // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes
     // back. Of the formatted titles (there may be thousands) only those on the page are.
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle || (b.rich && drawnGroups.has(b.id))) && b.id !== ed?.id).map((b) => b.id)));
@@ -568,6 +586,70 @@ export class MapRender {
     const g = drawFrame(this.s.page, look);
     this.keys.set(g, key);
     return g;
+  }
+
+  /** Where the lines between things go now, with the boxes and boundaries where they are drawn. */
+  private layConnectors(root: RawTopic, boxes: ReadonlyMap<string, Box>, layer = this.connectors): void {
+    const hid = this.hid;
+    layer.lay(this.s.host.doc!.sheets[0], {
+      root, shown: this.s.shown?.(root) ?? root, boxes, frames: this.frames.frames,
+      hidden: (id) => !!hid && (hid.hidden.has(id) || hid.away.has(id) || hid.behindFolds().has(id)),
+    });
+  }
+
+  /** The element of a connector: [old] when it was drawn from the same things, else a new one. */
+  private keptConnector(look: ConnectorLook, old: SVGGElement | undefined): SVGGElement {
+    const key = connectorKey(look);
+    if (old && this.keys.get(old) === key) return old;
+    const g = drawConnector(this.s.page, look);
+    this.keys.set(g, key);
+    return g;
+  }
+
+  /** The connectors that follow Nodes [tops], being dragged and [by] away from where they are drawn now. */
+  carriedConnectors(tops: readonly string[], by: { x: number; y: number }): SVGGElement[] {
+    const k = this.kept;
+    return k ? this.connectors.carried(tops, k.faded, by, tooSmall(k.look)).map((l) => drawConnector(this.s.page, l)) : [];
+  }
+
+  /**
+   * The view moved: the connectors that come into [range] are put over the lines and under the groups, those out of [keep]
+   * go ([keep] null: none do). Their words come and go with the zoom.
+   */
+  private refillConnectors(k: Kept, range: CullRect, keep: CullRect | null): void {
+    if (this.connectors.laid.length === 0) return;
+    if (keep) {
+      const stay = new Set(this.connectors.near(keep).map((l) => l.connector.key));
+      for (const [key, g] of k.connectors) if (!stay.has(key)) { g.remove(); k.connectors.delete(key); }
+    }
+    const wanted = new Set<LaidConnector>(this.connectors.near(range)), world = this.s.world();
+    // What follows the last connector: the first group, or what lies on top when there is none.
+    let next: Element | null = this.boxes.map((b) => k.groups.get(b.id)).find((g) => g !== undefined) ?? this.onTop(k);
+    for (let i = this.connectors.laid.length - 1; i >= 0; i--) {
+      const l = this.connectors.laid[i], old = k.connectors.get(l.connector.key);
+      if (!old && !wanted.has(l)) continue;
+      const g = this.keptConnector(this.connectors.look(l, k.faded, tooSmall(k.look)), old);
+      if (g !== old) {
+        old?.remove();
+        world.insertBefore(g, next);
+        k.connectors.set(l.connector.key, g);
+      }
+      next = g;
+    }
+  }
+
+  /** Is [c] an element the last draw or fill-in made? */
+  private ours(c: Element, k: Kept): boolean {
+    const { id, frame, connector } = (c as SVGElement).dataset ?? {};
+    return (frame !== undefined && k.frames.get(frame) === c) || (connector !== undefined && k.connectors.get(connector) === c) || (!!id && (k.groups.get(id) === c || k.lines.get(id) === c));
+  }
+
+  /** The first of what was put on top of the map since the last draw (a drag preview, the flash of a link), or null. */
+  private onTop(k: Kept): Element | null {
+    const kids = this.s.world().children;
+    let next: Element | null = null;
+    for (let i = kids.length - 1; i >= 0 && !this.ours(kids[i], k); i--) next = kids[i];
+    return next;
   }
 
   /** The view moved: the boundaries that come into [range] are put under the lines, those out of [keep] go ([keep] null: none do). */
@@ -654,6 +736,7 @@ export class MapRender {
     for (const id of off.boxes) { k.groups.get(id)?.remove(); k.groups.delete(id); }
     const add = additions(without(plan(this.boxes, range, always, FOLD_DISTANCE), k.canvas), drawn);
     if (add.boxes.length || add.lines.length) this.insert(add, k);
+    this.refillConnectors(k, range, held ? null : drawRange(view, KEEP_MARGIN));
     this.refillFrames(k, range, held ? null : drawRange(view, KEEP_MARGIN));
     k.range = range;
     this.paintFar();
@@ -678,14 +761,11 @@ export class MapRender {
     if (!k) return [];
     const out: string[] = [];
     const index = new Map(this.boxes.map((b, i) => [b.id, i]));
-    const ours = Array.from(s.world().children).filter((c) => {
-      const id = (c as SVGElement).dataset?.id, frame = (c as SVGElement).dataset?.frame;
-      return (frame !== undefined && k.frames.get(frame) === c) || !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
-    });
+    const ours = Array.from(s.world().children).filter((c) => this.ours(c, k));
     const sorted = (m: Map<string, Element>): Element[] => [...m.keys()].filter((id) => index.has(id)).sort((a, b) => index.get(a)! - index.get(b)!).map((id) => m.get(id)!);
-    const framed = this.frames.frames.filter((f) => k.frames.has(f.key));
-    const want = [...framed.map((f): Element => k.frames.get(f.key)!), ...sorted(k.lines), ...sorted(k.groups)];
-    const name = (e: Element): string => `${e.tagName.toLowerCase?.() ?? e.tagName} ${(e as SVGElement).dataset?.id ?? (e as SVGElement).dataset?.frame}`;
+    const framed = this.frames.frames.filter((f) => k.frames.has(f.key)), joined = this.connectors.laid.filter((l) => k.connectors.has(l.connector.key));
+    const want = [...framed.map((f): Element => k.frames.get(f.key)!), ...sorted(k.lines), ...joined.map((l): Element => k.connectors.get(l.connector.key)!), ...sorted(k.groups)];
+    const name = (e: Element): string => { const d = (e as SVGElement).dataset; return `${e.tagName.toLowerCase?.() ?? e.tagName} ${d?.id ?? d?.frame ?? d?.connector}`; };
     if (ours.length !== want.length || ours.some((e, i) => e !== want[i])) {
       out.push(`${when}: the page holds [${ours.map(name).join(', ')}], a full draw puts [${want.map(name).join(', ')}]`);
     }
@@ -699,10 +779,12 @@ export class MapRender {
     const missing = [...planned.boxes.filter((id) => !k.groups.has(id)).map((id) => `box ${id}`), ...planned.lines.filter((id) => !k.lines.has(id)).map((id) => `line ${id}`)];
     const frames = new Set(this.framesFor(when === 'draw' ? k.range : near).map((f) => f.key));
     for (const key of frames) if (!k.frames.has(key)) missing.push(`boundary ${key}`);
+    const connectors = new Set(this.connectors.near(when === 'draw' ? k.range : near).map((l) => l.connector.key));
+    for (const key of connectors) if (!k.connectors.has(key)) missing.push(`connector ${key}`);
     if (missing.length) out.push(`${when}: a full draw would also draw ${missing.join(', ')}`);
     if (when === 'draw') {
       const boxes = new Set(planned.boxes), lines = new Set(planned.lines);
-      const extra = [...[...k.groups.keys()].filter((id) => !boxes.has(id)).map((id) => `box ${id}`), ...[...k.lines.keys()].filter((id) => !lines.has(id)).map((id) => `line ${id}`), ...[...k.frames.keys()].filter((key) => !frames.has(key)).map((key) => `boundary ${key}`)];
+      const extra = [...[...k.groups.keys()].filter((id) => !boxes.has(id)).map((id) => `box ${id}`), ...[...k.lines.keys()].filter((id) => !lines.has(id)).map((id) => `line ${id}`), ...[...k.frames.keys()].filter((key) => !frames.has(key)).map((key) => `boundary ${key}`), ...[...k.connectors.keys()].filter((key) => !connectors.has(key)).map((key) => `connector ${key}`)];
       if (extra.length) out.push(`${when}: a full draw would not draw ${extra.join(', ')}`);
     }
     if (s.held()) return out;
@@ -721,6 +803,16 @@ export class MapRender {
     for (const f of framed) {
       const a = canon(k.frames.get(f.key)!), fresh = canon(drawFrame(s.page, this.frameLook(f, k.ctx.colourOf, k.faded)));
       if (a !== fresh) out.push(`${when}: boundary ${f.key} differs from a fresh one: ${firstDifference(a, fresh)}`);
+    }
+    if (when === 'draw') {
+      // The lines keep their way while nothing near them changes: the same as working them all out.
+      const fresh = new ConnectorLayer(s.measuring.boundaryName), ways = (l: ConnectorLayer): string => JSON.stringify(l.laid.map((x) => [x.connector.key, x.way, x.wide]), (_k, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e3 + 1e-4) / 1e3 + 0 : v));
+      this.layConnectors(s.host.doc!.sheets[0].rootTopic, byId, fresh);
+      if (ways(fresh) !== ways(this.connectors)) out.push(`${when}: connectors differ from ones worked out anew: ${firstDifference(ways(this.connectors), ways(fresh))}`);
+    }
+    for (const l of joined) {
+      const a = canon(k.connectors.get(l.connector.key)!), fresh = canon(drawConnector(s.page, this.connectors.look(l, k.faded, tooSmall(k.look))));
+      if (a !== fresh) out.push(`${when}: connector ${l.connector.key} differs from a fresh one: ${firstDifference(a, fresh)}`);
     }
     for (const [id, el] of k.lines) {
       const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
@@ -773,14 +865,9 @@ export class MapRender {
    * preview, the flash of a link).
    */
   private insert(add: CullPlan, k: Kept): void {
-    const s = this.s, world = s.world(), kids = world.children;
+    const s = this.s, world = s.world();
     s.objects.willDraw(add.boxes);
-    const ours = (c: Element): boolean => {
-      const id = (c as SVGElement).dataset?.id;
-      return !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
-    };
-    let next: Element | null = null;
-    for (let i = kids.length - 1; i >= 0 && !ours(kids[i]); i--) next = kids[i];
+    let next = this.onTop(k);
     const newGroups = new Set(add.boxes), newLines = new Set(add.lines);
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const b = this.boxes[i];
@@ -791,6 +878,8 @@ export class MapRender {
       next = g;
       s.added(g);
     }
+    // The connectors stand between the groups and the lines.
+    next = this.connectors.laid.map((l) => k.connectors.get(l.connector.key)).find((g) => g !== undefined) ?? next;
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const b = this.boxes[i];
       if (!newLines.has(b.id)) { next = k.lines.get(b.id) ?? next; continue; }
@@ -832,7 +921,7 @@ export class MapRender {
       // Notes not measured yet are measured together, in one layout of the page.
       s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).filter((t) => !docOf(t) || openOf(t)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t), from: docOf(t)?.file })));
       this.specs = this.specsOf(root);
-      this.boxes = this.layWith(root, this.specs, measureNote, true);
+      this.boxes = this.layWith(root, this.specs, measureNote, true, false, (hid) => { this.hid = hid; });
       this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
       // What a folded free frame holds is left out of what is drawn; nothing else moves for it. (Not in a look at one branch.)
@@ -1479,6 +1568,9 @@ function lineShape(b: Box, p: Box): string {
 function at0(b: Box): string {
   return `translate(${b.x},${b.y})`;
 }
+
+/** Are the words of connectors too small to read with [look]? They are a little smaller than those of an ordinary Node. */
+const tooSmall = (look: FarLook | null): boolean => !!look?.[2];
 
 /** How thick the line to [b] is: the lines to the main branches are thicker. */
 function lineWidth(b: Box): string {

@@ -458,6 +458,7 @@ export class MapScreen {
     boundaries: this.boundaries,
     freeFrames: this.freeFrames,
     reach: () => this.drawing.frames.reach,
+    connectors: (ids, by) => this.drawing.carriedConnectors(ids, by),
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;

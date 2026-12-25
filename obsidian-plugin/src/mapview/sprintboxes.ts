@@ -44,7 +44,7 @@ import { type FindField, openFindField } from '../ui/findfield';
 import { takesStatus } from '../takes';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import { drawPhoneWaiting, drawWaitingLine } from '../cards/waitline';
-import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import type { BoxSwitch, ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
 import type { Typing } from '../space/render';
@@ -522,7 +522,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** Show Sprint and End Sprint, from a menu, the phone's Sprint button or a box. */
   run(c: Command): boolean {
-    if (c.do === 'sprint-show') this.show(c.id, c.here);
+    if (c.do === 'box-switch') {
+      const flip = c.key === 'display' ? () => this.toggleDisplay(c.id) : c.key === 'add-cards' ? () => this.toggleAdd(c.id) : null;
+      if (!flip || !this.has(c.id)) return false;
+      flip();
+      this.fx.revealSoon(); // (what it opens is at the top or the left of the box, which may be off screen)
+    }
+    else if (c.do === 'sprint-show') this.show(c.id, c.here);
     else if (c.do === 'sprint-end') this.askEnd(c.id);
     else if (c.do === 'board-open' && this.behindDoor(c.id)) this.openIn(c.id);
     else return this.runBehind(c);
@@ -764,6 +770,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The subtask or card under the mouse (the quick keys act on it). */
   nodeAt(x: number, y: number): string | null {
     return this.subAt(x, y) ?? this.cardAt(x, y)?.card ?? null;
+  }
+
+  /** Add cards and Display, as in the box's head: an ended Sprint's record takes no cards and has nothing to choose. */
+  switches(id: string): BoxSwitch[] {
+    const box = this.fx.desktop ? this.boxes.get(id) : undefined;
+    if (!box || box.sprint.ended) return [];
+    return [
+      { key: 'add-cards', label: 'Add cards', icon: 'plus', on: this.adds(box) },
+      { key: 'display', label: 'Display', icon: 'list-checks', on: this.displayOpen.has(id) },
+    ];
   }
 
   /** One box per Sprint: a box is never cut, copied, duplicated or pasted into, nor moved by a Node's menu. */

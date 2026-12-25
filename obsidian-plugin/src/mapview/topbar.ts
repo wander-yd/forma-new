@@ -43,8 +43,8 @@ export interface TopBarDeps {
   context(): ContextItem[];
   /** New note: an empty note box in the middle of the view, typed in at once. */
   newNote(): void;
-  /** More: the whole right-click menu of the selection, with its top-left corner at [x], [y]. */
-  more(x: number, y: number): void;
+  /** More: what of the selection's right-click menu the buttons [shown] do not have, its top-left corner at [x], [y]. */
+  more(x: number, y: number, shown: readonly ContextItem[]): void;
 }
 
 /** Remembered on this device: "off" while the bar is folded. */
@@ -614,7 +614,7 @@ export class TopBar {
   /** The context buttons, made again only when the set of buttons changes (a press reads the newest [items], so lists are never stale). */
   private drawContext(items: ContextItem[]): void {
     this.ctxItems = items;
-    const key = items.map((i) => i.id).join(',');
+    const key = items.map((i) => `${i.id} ${i.label} ${i.on ?? ''}`).join(',');
     if (key === this.ctxKey) return;
     this.ctxKey = key;
     this.closeMenu();
@@ -647,6 +647,11 @@ export class TopBar {
     b.title = item.label;
     b.setAttribute('aria-label', item.label);
     b.dataset.top = `ctx-${item.id}`;
+    if (item.words) b.classList.add('fn-words');
+    if (item.on !== undefined) {
+      b.classList.toggle('fn-on', item.on);
+      b.setAttribute('aria-pressed', String(item.on));
+    }
     this.host.platform.icon(b, item.icon);
     const text = this.doc.createElement('span');
     text.textContent = item.label;
@@ -669,7 +674,7 @@ export class TopBar {
     if (item.entries) { this.toggleMenu(btn, () => this.openEntries(this.ctxItems.find((i) => i.id === id)?.entries ?? [])); return; }
     this.closeMenu();
     if (id === 'new-note') this.deps.newNote();
-    else if (id === 'more') { const r = btn.getBoundingClientRect(); this.deps.more(r.left, r.bottom + 2); }
+    else if (id === 'more') { const r = btn.getBoundingClientRect(); this.deps.more(r.left, r.bottom + 2, this.ctxItems); }
     else if (item.cmd) this.host.view.send(item.cmd);
     this.update();
   }

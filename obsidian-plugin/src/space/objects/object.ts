@@ -23,6 +23,9 @@ export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
  */
 export type Placement = 'in-place' | 'floating';
 
+/** One of a box's own switches, as the top bar shows it while the box is selected: [key] is what its command names. */
+export interface BoxSwitch { key: string; label: string; icon: string; on?: boolean; words?: boolean }
+
 /**
  * One kind of space object. Only [kind], [field], [placement], [draws] and [draw] are needed; the rest is asked only
  * of the kinds that have it.
@@ -177,6 +180,12 @@ export interface SpaceObject<Drop extends object = object> {
   run?(c: Command): boolean;
   /** The phone's ⋮ menu for the selected Node [id] when this kind has its own list for it ([multi]: the multi-select mode); null: the map's. */
   moreMenu?(id: string, multi: boolean): MenuEntry[] | null;
+
+  /**
+   * The switches in the head of box [id] that the top bar shows too (Display, a Gantt's scale): empty when [id] is no box
+   * of this kind. A press comes back to [run] as 'box-switch'.
+   */
+  switches?(id: string): BoxSwitch[];
 
   // K3: Nodes dragged onto the object. While the drag runs, [dropAt] says what the Nodes would land in at window point
   // (x, y) (null: over the object, but nothing takes them there; undefined: not over the object) and marks it; [endDrop]

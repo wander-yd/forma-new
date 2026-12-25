@@ -42,6 +42,7 @@ export class ScreenCommands {
         if (at) this.s.editing.newNoteAt(this.s.viewport.toScreen(at));
         break;
       }
+      case 'fit-selection': this.s.fitting.selection(); break;
       case 'keys': this.s.menus.keys(); break;
       case 'turn': if (c.to === 'page') this.s.pageTurn.turnIntoPage(); else this.s.pageTurn.turnBack(); break;
       case 'backlinks': this.s.backlinks.show(c.id); break;

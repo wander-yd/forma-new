@@ -4,10 +4,11 @@ import { type RawTopic, findTopic } from '../xmind';
 import { type Box, NOTE } from '../layout';
 import { toggle } from '../selection';
 import type { MenuEntry } from '../viewhost';
+import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { BOUNDARY, COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
-import { blankMenu, boundaryMenu, cardMenu, frameMenu, moreMenu, topicMenu } from '../mapview/menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, frameMenu, moreMenu, topicMenu } from '../mapview/menus';
 import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
 import { pictureBoxOf } from '../attach/draw';
 import { cropFromData } from '../attach/crop';
@@ -106,24 +107,34 @@ export class ScreenMenus {
     openKeySheet(this.s.contentEl.ownerDocument, this.s.shell.ownKeys?.());
   }
 
-  /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
-  ofSelection(x: number, y: number): void {
+  /** The top bar's More: the right-click menu of the selection without what the bar [shown] has, its corner at [x], [y]. */
+  ofSelection(x: number, y: number, shown: readonly ContextItem[]): void {
     const doc = this.s.host.doc;
     if (!doc) return;
+    const show = (entries: MenuEntry[]): void => this.show(barMore(entries, shown), { x, y });
     // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
     const all = this.s.host.selectedIds;
+    // Only boxes selected (free frames among them go with them): the box's own menu, when it is one box.
+    if (all.some((i) => this.s.objects.staysOut(i)) && all.every((i) => this.s.objects.staysOut(i) || this.s.freeFrames.is(i))) {
+      const box = all.length === 1 ? this.s.boxes.find((b) => b.id === all[0]) : undefined;
+      const own = !box ? [] : this.s.objects.moreMenu(box.id, false)
+        ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, all, box, this.s.sprintBoxes.forMenu(), true);
+      show(this.around(own, all));
+      return;
+    }
     this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
+    if (this.s.host.selectedIds.length !== all.length) this.s.render(); // (the box is not picked any more: show that)
     // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
     // (Nothing but free frames: their own menu.)
-    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? this.s.host.selectedIds[0] : null), all), { x, y }); return; }
+    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { show(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? this.s.host.selectedIds[0] : null), all)); return; }
     if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
     const entries = this.around(this.s.objects.moreMenu(id, false)
       ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.s.daywheelBoxes.canView), all);
-    this.show(entries, { x, y });
+    show(entries);
   }
 
   /** The phone's ⋮ menu, under the button that opened it. */

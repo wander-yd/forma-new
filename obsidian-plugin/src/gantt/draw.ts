@@ -48,7 +48,7 @@ export function ganttSize(m: Pick<GanttModel, 'desktop' | 'rows'>): { w: number;
 
 /** A button of the title bar. */
 export type GanttAct = Scale | 'today' | 'earlier' | 'later' | 'more' | 'home';
-const SCALE_WORDS: Record<Scale, string> = { weeks: 'Weeks', months: 'Months', quarters: 'Quarters' };
+export const SCALE_WORDS: Record<Scale, string> = { weeks: 'Weeks', months: 'Months', quarters: 'Quarters' };
 
 export interface GanttDrawing {
   /** The Gantt, from its own corner (0, 0). */
