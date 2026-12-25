@@ -298,13 +298,30 @@ function everyIdIn(sheet: RawSheet): Set<string> {
   return out;
 }
 
-/** What is on the map is behind no door any more, also when it came back another way than with Bring back (cut in the door's file, pasted here). */
-function trimEnds(sheet: RawSheet): void {
+/**
+ * What is on the map is behind no door any more, also when it came back another way than with Bring back (cut in the door's
+ * file, pasted here). Nor is what came back in a note box or another door since [before]: that one holds it now.
+ */
+function trimEnds(sheet: RawSheet, before: RawSheet): void {
   const doors: RawTopic[] = [];
   const walk = (t: RawTopic): void => { if (Array.isArray(t[ENDS_KEY])) doors.push(t); under(t).forEach(walk); };
   walk(sheet.rootTopic);
   if (doors.length === 0) return;
-  const here = endsIn([sheet.rootTopic]);
+  const here = endsIn([sheet.rootTopic]), listed = new Set(doors.flatMap((t) => t[ENDS_KEY] as unknown[]));
+  const holders = (s: RawSheet): Map<string, string[]> => {
+    const out = new Map<string, string[]>();
+    const all = (t: RawTopic): void => { for (const id of new Set(putAwayIn(t))) if (listed.has(id)) out.set(id, [...(out.get(id) ?? []), t.id]); under(t).forEach(all); };
+    all(s.rootTopic);
+    return out;
+  };
+  const twice = [...holders(sheet)].filter(([, at]) => at.length > 1);
+  if (twice.length > 0) {
+    const was = holders(before);
+    for (const [id, at] of twice) {
+      const old = at.filter((x) => was.get(id)?.includes(x));
+      if (old.length < at.length) for (const t of doors) if (old.includes(t.id)) t[ENDS_KEY] = (t[ENDS_KEY] as unknown[]).filter((x) => x !== id);
+    }
+  }
   for (const t of doors) {
     const list = t[ENDS_KEY] as unknown[], left = list.filter((id) => !here.has(id as string));
     if (left.length === 0) delete t[ENDS_KEY]; else if (left.length < list.length) t[ENDS_KEY] = left;
@@ -340,7 +357,7 @@ function takeUp(sheet: RawSheet, before: readonly RawSheet[]): void {
  * when nothing of the map has that id and there is no door it could be behind.
  */
 export function settleLines(sheet: RawSheet, before: RawSheet): void {
-  trimEnds(sheet);
+  trimEnds(sheet, before);
   if (linesOf(sheet).length === 0) return;
   const now = placesOf(sheet);
   if (linesOf(sheet).every((l) => ends(l).every((id) => now(id) !== null))) return;

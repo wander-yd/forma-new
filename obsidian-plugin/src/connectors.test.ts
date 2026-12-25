@@ -952,4 +952,18 @@ for (const how of ['larger note', 'md as a note', 'md as nodes'] as const) {
   assert.deepEqual(m.lines(), []);
 }
 
+// A door or a note box cut in the door's file and pasted in this map holds what is put away in it, not the outer door any more.
+for (const how of ['door', 'note'] as const) {
+  const m = open(sheetOf(line('l', 'x1', 'n')));
+  if (how === 'door') moveOut(m, 'x'); else m.edit((s) => { turnIntoNote(s, 'x'); });
+  const q = open(moveOut(m, 'q'));
+  assert.deepEqual(between(m.sheet()), ['l q-n']);
+  let clip = copyTopics(q.sheet(), []);
+  q.edit((s) => { clip = cut(s, ['x']); });
+  m.edit((s) => { paste(s, ['c'], clip); });
+  assert.deepEqual([between(m.sheet()), findTopic(m.root(), 'q')!.formaEnds], [['l x-n'], ['y']], how);
+  m.edit((s) => { deleteTopics(s.rootTopic, ['x']); });
+  assert.deepEqual(between(m.sheet()), [], how);
+}
+
 console.log('connectors: ok');
