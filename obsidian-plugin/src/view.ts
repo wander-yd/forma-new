@@ -23,7 +23,7 @@ import { localStore } from './obsidian/localstore';
 import { RecentPlaces } from './search/recent';
 import type { SearchEntry } from './search/entries';
 import type { BranchItem } from './branchpick';
-import type { MapCapture } from './capture';
+import type { MapCapture, Timed } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
 import { viewsOf } from './core/leaves';
 import type { Daywheels } from './obsidian/daywheel';
@@ -244,7 +244,7 @@ export class XmindView extends FileView {
   noteSizeReport(): string { return this.screen.reports.noteSizes(); }
   speedReport(): string { return this.screen.reports.speed(); }
   branchItems(): BranchItem[] | null { return this.screen.filing.branchItems(); }
-  captureHere(text: string, branchId: string | null, tags: string[] = [], priority: Priority = 0): { capture: MapCapture; path: string } | null { return this.screen.filing.captureHere(text, branchId, tags, priority); }
+  captureHere(text: string, branchId: string | null, tags: string[] = [], priority: Priority = 0, time?: Timed): { capture: MapCapture; path: string } | null { return this.screen.filing.captureHere(text, branchId, tags, priority, time); }
   uncaptureHere(c: MapCapture): boolean { return this.screen.filing.uncaptureHere(c); }
   showTopic(id: string): boolean { return this.screen.places.show(id); }
 }

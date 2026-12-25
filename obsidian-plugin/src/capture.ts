@@ -8,6 +8,8 @@ import { hubOf } from './centre';
 import { floatKind } from './floating';
 import { belowPage } from './placement';
 import { newId } from './edit';
+import { type When, setWhen } from './when';
+import { underReference } from './board/model';
 import { setTags } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { mayStart } from './tokens';
@@ -83,6 +85,9 @@ export function inboxOf(root: RawTopic, at?: { x: number; y: number }): string {
   return inbox.id;
 }
 
+/** The day typed in words (TD1): the time, and the text with the words still in it, for a branch that takes no time. */
+export interface Timed { when: When; typed: string }
+
 /** One capture into a map: the new topic, the branch it went to, the Inbox it made (if it did), the topic as saved. */
 export interface MapCapture {
   id: string;
@@ -96,9 +101,10 @@ export interface MapCapture {
 /**
  * Puts [text] under branch [branchId] (Inbox when null or no longer there; on a page never the title) as its last child; the
  * branches above it unfold. Null when nothing was typed. [at]: where a new Inbox goes on a page (map units, its middle).
- * [tags]: the ones picked with # while it was typed; [priority]: the one picked with !1 to !3 (0: none).
+ * [tags]: the ones picked with # while it was typed; [priority]: the one picked with !1 to !3 (0: none). [time]: the
+ * day typed in words, which [text] is without.
  */
-export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }, tags: string[] = [], priority: Priority = 0): MapCapture | null {
+export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }, tags: string[] = [], priority: Priority = 0, time?: Timed): MapCapture | null {
   const t = captureTopic(text);
   if (!t) return null;
   setTags(t, tags);
@@ -112,6 +118,11 @@ export function capture(root: RawTopic, text: string, branchId: string | null, a
     if (attached(hub).length + detachedOf(root).length > had) made = target.id;
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
+  if (time) {
+    // A Node that can have no time (under a Reference one) keeps the words, so nothing typed is lost.
+    if (underReference(root, t.id)) t.title = captureTopic(time.typed)!.title;
+    else setWhen(t, time.when);
+  }
   unfoldTo(root, target.id);
   return { id: t.id, branchId: target.id, made, snapshot: asCaptured(t) };
 }
@@ -217,7 +228,7 @@ export interface Captured {
  * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
  * FS4), and waits for the save. Null when nothing was typed. [mustFind]: a branch that is gone is an error, not the Inbox.
  */
-export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = [], priority: Priority = 0): Promise<Captured | null> {
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = [], priority: Priority = 0, time?: Timed): Promise<Captured | null> {
   let r: MapCapture | null = null;
   const store = await stores.openWhole(path);
   try {
@@ -227,7 +238,7 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
     const failed = store.saver.failures;
     store.edit((doc) => {
       const root = doc.sheets[0].rootTopic;
-      r = capture(root, text, branchId, undefined, tags, priority);
+      r = capture(root, text, branchId, undefined, tags, priority, time);
       // Into an .md that the map shows: written for there.
       const t = r && fileWith(root, r.branchId) !== null ? findTopic(root, r.id) : null;
       if (r && t) { namesMap(t, path); r.snapshot = asCaptured(t); }

@@ -1,0 +1,136 @@
+// The day typed in words in the first line of the quick capture text (src/whenwords.ts, todoist-style.md TD1): the words
+// get a ground (a decoration, the text is not changed), and a tap on them makes them plain words again. Only what was
+// typed by hand is read: what was pasted or dropped, and what was tapped back, is kept as plain stretches that move with
+// the text.
+
+import type { Node } from 'prosemirror-model';
+import { type EditorState, Plugin, PluginKey, type Transaction } from 'prosemirror-state';
+import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import { marks, nodes } from './schema';
+import { type ReadWhen, type Words, cutOf, readWhen, repeats } from '../../whenwords';
+
+export interface TitleWhen {
+  when: ReadWhen['when'];
+  /** Where the words are in the document. */
+  words: Words;
+  /** What leaves the text when it is saved; null when the words stay ("今晚" says the evening too). */
+  cut: Words | null;
+}
+
+/** The line that becomes the title: the first block with words, when it is a line of words (no picture, table or code). */
+function titleLine(doc: Node): { text: string; from: number } | null {
+  let pos = 0;
+  for (let i = 0; i < doc.childCount; i++) {
+    const block = doc.child(i);
+    if (block.type !== nodes.paragraph && block.type !== nodes.heading && block.type !== nodes.item) return null;
+    let text = block.textBetween(0, block.content.size, undefined, '\n');
+    if (text.trim() === '') { pos += block.nodeSize; continue; }
+    // Words in `code` or in a link are not read.
+    block.forEach((child, at) => {
+      if (child.isText && child.marks.some((m) => m.type === marks.code || m.type === marks.link)) text = text.slice(0, at) + '\u0001'.repeat(child.nodeSize) + text.slice(at + child.nodeSize);
+    });
+    return { text: text.split('\n')[0], from: pos + 1 };
+  }
+  return null;
+}
+
+/** The words of [doc] between [from] and [to], block by block (a stretch never takes in the end of a line). */
+function textIn(doc: Node, from: number, to: number): Words[] {
+  const out: Words[] = [];
+  doc.nodesBetween(from, to, (block, pos) => {
+    if (!block.isTextblock) return true;
+    const part = { from: Math.max(from, pos + 1), to: Math.min(to, pos + 1 + block.content.size) };
+    if (part.to > part.from) out.push(part);
+    return false;
+  });
+  return out;
+}
+
+/** The stretches [tr] put in. */
+function inserted(tr: Transaction): Words[] {
+  const out: Words[] = [];
+  tr.mapping.maps.forEach((map, i) => map.forEach((_a, _b, from, to) => {
+    const rest = tr.mapping.slice(i + 1);
+    const at = { from: rest.map(from, 1), to: rest.map(to, -1) };
+    if (at.to > at.from) out.push(...textIn(tr.doc, at.from, at.to));
+  }));
+  return out;
+}
+
+const key = new PluginKey<Words[]>('formaWhen');
+
+/**
+ * The words of a day in the title line. [today] tells the day; [changed]: they were tapped back to plain words.
+ * [plain]: the stretches not to read from the start (a draft's), or 'all' of the text that is there (a shared one).
+ */
+export class WhenWords {
+  readonly plugin: Plugin<Words[]>;
+
+  constructor(private readonly today: () => string, changed: () => void, plain: Words[] | 'all' = []) {
+    let view: EditorView | null = null;
+    // While an input method or a phone keyboard is building a word, the ground is left as it was: drawing it anew
+    // around that word can end the composing.
+    let drawn = DecorationSet.empty;
+    this.plugin = new Plugin<Words[]>({
+      key,
+      state: {
+        init: (_, state) => (plain === 'all' ? textIn(state.doc, 0, state.doc.content.size) : plain),
+        apply: (tr, old) => {
+          let next = tr.docChanged ? old.map((p) => ({ from: tr.mapping.map(p.from, 1), to: tr.mapping.map(p.to, -1) })).filter((p) => p.to > p.from) : old;
+          if (tr.docChanged && (tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste' || tr.getMeta('uiEvent') === 'drop')) next = [...next, ...inserted(tr)];
+          const back = tr.getMeta(key) as Words | undefined;
+          return back ? [...next, back] : next;
+        },
+      },
+      view: (v) => {
+        view = v;
+        // A composing that ends with no change of the text still draws the ground.
+        const done = (): void => { v.dom.ownerDocument.defaultView?.setTimeout(() => { if (!v.isDestroyed) v.dispatch(v.state.tr); }, 30); };
+        v.dom.addEventListener('compositionend', done);
+        return { destroy: () => { v.dom.removeEventListener('compositionend', done); view = null; } };
+      },
+      props: {
+        decorations: (state) => {
+          if (view?.composing) return drawn;
+          const found = this.read(state);
+          drawn = found ? DecorationSet.create(state.doc, [Decoration.inline(found.words.from, found.words.to, { class: 'forma-when-word' })]) : DecorationSet.empty;
+          return drawn;
+        },
+        handleClick: (v, _pos, event) => {
+          if (!(event.target as Element | null)?.closest?.('.forma-when-word')) return false;
+          this.dismiss(v);
+          changed();
+          return false; // the caret still goes where the tap was
+        },
+      },
+    });
+  }
+
+  /** The day the title line of [state] says, or null. */
+  read(state: EditorState): TitleWhen | null {
+    const line = titleLine(state.doc);
+    if (!line) return null;
+    const plain = this.plain(state).map((p) => ({ from: p.from - line.from, to: p.to - line.from }));
+    const found = readWhen(line.text, this.today(), plain);
+    if (!found) return null;
+    const inDoc = (w: Words): Words => ({ from: w.from + line.from, to: w.to + line.from });
+    return { when: found.when, words: inDoc(found.words), cut: found.evening ? null : inDoc(cutOf(line.text, found.words)) };
+  }
+
+  /** Does the title line ask for something again and again ("每周五")? */
+  repeating(state: EditorState): boolean {
+    const line = titleLine(state.doc);
+    return !!line && repeats(line.text);
+  }
+
+  /** The words are only words from now on. */
+  dismiss(view: EditorView): void {
+    const found = this.read(view.state);
+    if (found) view.dispatch(view.state.tr.setMeta(key, found.words));
+  }
+
+  /** The stretches that are not read, to keep with a draft. */
+  plain(state: EditorState): Words[] {
+    return key.getState(state) ?? [];
+  }
+}
