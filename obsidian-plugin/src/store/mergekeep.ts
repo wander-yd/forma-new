@@ -34,8 +34,12 @@ export interface KeepClashes {
   named(side: Side, id: string): boolean;
   /** Has this device had the text [seen] (dockey.ts)? */
   had?(seen: string): boolean;
+  /** Did the text [seen] come from the file as it is, with nothing typed here that the file had not? */
+  came?(seen: string): boolean;
   /** Was nothing kept for the line [id] when this device read it? */
   read?(id: string): boolean;
+  /** Is the line [id] here to stay on this side, though the other has none and nothing is kept for it? */
+  stays?(id: string): boolean;
 }
 
 /** All that Node [id], [t], which shows an .md, keeps records of, also for the files in its file: where the line of each is. */
@@ -191,7 +195,7 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   } else if (shapes[1] === 'tree') {
     skip.add(KEEP_KEY);
     done.add('task');
-    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t), (seen) => !!say.had?.(seen)), say) : null;
+    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t), (seen) => !!say.had?.(seen), (seen) => !!say.came?.(seen)), say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
     // (WIP is in the line of the card where that can say it, and not in its record: it is what its cards say, not a person.)
     const onLine = (r: Json | undefined): boolean => { const k = more(r)[KEEP_KEY]; return isObject(k) && k.shown === 'wip' && !(isObject(r?.task) && r.task.status !== undefined); };
@@ -402,16 +406,16 @@ export function seenFor(kept: unknown, mine: { kept: unknown; seen: string | und
 
 type Doc = ReturnType<typeof docOf>;
 /** Is the text of the .md another one than in the [base], on each side, and the [same] one on both? */
-export type Words = Record<Side | 'same', boolean>;
+export type Words = Record<Side | 'same', boolean> & { /** Mine is the text the .md had when it came, with nothing typed here since. */ came?: boolean };
 /**
  * (`seen` is the text a side had when it last wrote its records. The base may have an older one than both sides have had for
  * long, since words alone are not written to the .forma: where this device [had] the text of the other, that one has not changed it.)
  */
-export function retold(base: Doc, mine: Doc, theirs: Doc, had: (seen: string) => boolean): Words {
+export function retold(base: Doc, mine: Doc, theirs: Doc, had: (seen: string) => boolean, came: (seen: string) => boolean = () => false): Words {
   const old = theirs?.seen !== undefined && !theirs.draft && theirs.seen !== mine?.seen && had(theirs.seen);
   if (old) return { mine: true, theirs: false, same: false };
   const other = (d: Doc): boolean => d?.seen !== base?.seen || !!d?.draft;
-  return { mine: other(mine), theirs: other(theirs), same: other(mine) && mine?.seen === theirs?.seen && !mine?.draft && !theirs?.draft };
+  return { mine: other(mine), theirs: other(theirs), same: other(mine) && mine?.seen === theirs?.seen && !mine?.draft && !theirs?.draft, came: !mine?.draft && came(mine?.seen ?? '') };
 }
 
 /** Does a record hold anything besides where its line is and the colour its branch was given (core/colours.ts)? */
@@ -450,17 +454,18 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
     // On one side only: new there, or its line went on the other.
     const one = (m ?? t)!, side: Side = m ? 'mine' : 'theirs', other: Side = m ? 'theirs' : 'mine';
     const there = say.where(other, id);
-    if (known.has(id) && there?.on === '') {
+    if (known.has(id) && there?.on === '' && say.where('base', id)?.on !== '') {
       // Dragged onto the map there, and its line came back with the text: it is on the map, and that its words are here too is said.
       say.clash(id, titleOf(one.r, b?.r), 'place');
       continue;
     }
-    if (b && !known.has(id)) {
+    if (b && !known.has(id) && !(m && say.stays?.(id))) {
       if (canon(given(b.r)) === canon(given(one.r))) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
         // was kept for it waits, so that it has it again. One that is somewhere else has it there.
-        // (One that was waiting on both had no line that could be changed.)
-        if (there || !words[side] || words.same || !holds(one.r) || (one.list === 'orphans' && b.list === 'orphans')) continue;
+        // (One that was waiting on both had no line that could be changed, and one that waits here because its line went with the text
+        // that came from the other side was deleted there.)
+        if (there || !words[side] || (m && words.came && one.list === 'orphans') || words.same || !holds(one.r) || (one.list === 'orphans' && b.list === 'orphans')) continue;
         merged.set(id, one.r);
         ids.orphans.add(id);
         continue;

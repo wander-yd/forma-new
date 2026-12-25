@@ -315,7 +315,7 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
   const base = save(edited(edited(start, file('x')), file('top')), {}), both = save(edited(open(base), title('x1', 'Step 1')), base.files);
   const mine = save(edited(open(both), (s) => { letGoOfDoc(at(s, 'x')); }), both.files), theirs = save(edited(open(both), tag('y')), both.files);
   for (const had of [new Set([seenOf(both.files['x.md'])]), new Set<string>()]) {
-    const r = mergeMaps(doc(base), doc(mine), doc(theirs), 'mine', { kept: new Map(), had, read: new Set() });
+    const r = mergeMaps(doc(base), doc(mine), doc(theirs), 'mine', { kept: new Map(), had, came: new Set(), read: new Set() });
     assert.deepEqual(r.clashes.map((c) => c.what), had.size > 0 ? [] : ['unfiled']);
   }
 }
@@ -325,7 +325,7 @@ for (const tagged of [false, true]) {
   const base = save(edited(edited(start, file('in')), file('top')), {}), other: RawSheet = { id: 'one', rootTopic: { id: 'r1', title: 'One' } };
   const disk = (d: Disk): XmindDoc => ({ entries: {}, sheets: [clone(other), clone(d.sheet)] });
   const mine = save(edited(open(base), (s) => { at(s, 'y').title = 'Reworded'; at(s, 'in1').title = 'Reworded too'; if (tagged) at(s, 'z').labels = ['t']; }), base.files);
-  const written = { kept: new Map(docHolders([(tagged ? mine : base).sheet]).map(({ id, holder }) => [id, holder.formaKeep])), had: new Set<string>(), read: new Set<string>() };
+  const written = { kept: new Map(docHolders([(tagged ? mine : base).sheet]).map(({ id, holder }) => [id, holder.formaKeep])), had: new Set<string>(), came: new Set<string>(), read: new Set<string>() };
   const r = mergeMaps(disk(base), disk(mine), { entries: {}, sheets: [clone(other)] }, 'mine', written);
   assert.deepEqual(r.doc.sheets.map((s) => s.id), tagged ? ['one', base.sheet.id] : ['one']);
 }

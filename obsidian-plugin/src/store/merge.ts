@@ -90,6 +90,8 @@ export interface Written {
   kept: ReadonlyMap<string, unknown>;
   /** The texts of .md files this device has had (dockey.ts `seen`): for the same reason the base may name an older one than both sides had long ago. */
   had: ReadonlySet<string>;
+  /** Those of them that came from the file, with nothing in them typed here that the file had not. */
+  came: ReadonlySet<string>;
   /** The lines nothing was kept for when this device read them. */
   read: ReadonlySet<string>;
 }
@@ -277,7 +279,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   // (A line's id is there once, in its record, unless something else names it.)
   const whole: Partial<Record<Side, string>> = {};
   const named = (side: Side, id: string): boolean => { const all = (whole[side] ??= canon([side === 'mine' ? mine : theirs, links[side]])), one = JSON.stringify(id); return all.indexOf(one) !== all.lastIndexOf(one); };
-  const had = (seen: string): boolean => !!written?.had.has(seen);
+  const had = (seen: string): boolean => !!written?.had.has(seen), came = (seen: string): boolean => !!written?.came.has(seen);
   /** What is said about the lines of the .md [file] that Node [id] shows. */
   const lines = (id: string, title: string, file: string): KeepClashes => ({
     clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card && !ofOneSide(c))) clashes.push({ id: card, title: name || title, what }); },
@@ -285,6 +287,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     where,
     named,
     had,
+    came,
     read: (card) => !written || written.read.has(card),
   });
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
@@ -390,7 +393,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       // Both show it as Nodes: what is kept for its lines is merged card by card, and its status follows from them (mergekeep.ts).
       const keeps = [b, m, t].map((f) => f?.fields[KEEP_KEY]);
       if (wayM && wayT && wayM !== 'note' && wayT !== 'note' && docIn(b) && docIn(b)!.view !== 'note') {
-        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!), had), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file))
+        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!), had, came), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file))
           ?? pick(keeps[0], keeps[1], keeps[2], later, () => note(id, KEEP_KEY));
         if (isObject(kept)) {
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });

@@ -114,6 +114,10 @@ export interface Versions {
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
   /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
   move?(from: string, to: string): Promise<void>;
+  /** The texts of .md files this device has shown (dockey.ts `seen`; only these marks, never the words): the last ones. */
+  texts?(): Promise<string[]>;
+  /** The text [seen] was shown here. */
+  keepText?(seen: string): Promise<void>;
 }
 
 /** Where a version kept for the map at [path] is after a move from [from] to [to] (a file, or a folder holding it); null when it did not move. */
@@ -145,6 +149,10 @@ export class MemoryVersions implements Versions {
       if (moved !== null) v.path = moved;
     }
   }
+
+  private readonly shown = new Set<string>();
+  async texts(): Promise<string[]> { return [...this.shown]; }
+  async keepText(seen: string): Promise<void> { this.shown.add(seen); }
 
   /** The path a version is kept under (for tests). */
   pathOf(id: string): string | undefined { return this.kept.get(id)?.path; }

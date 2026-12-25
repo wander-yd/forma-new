@@ -36,6 +36,8 @@ interface Entry {
   ahead?: Ahead;
   /** The texts it had before (dockey.ts `seen`): a .forma for one of them is older than the text, not ahead of it. */
   past?: Set<string>;
+  /** The text that came from the file as a whole last (dockey.ts `seen`): it has all that was typed here till then. */
+  came?: string;
   /** The lines nothing was kept for when they were read here: who they are is known from their words alone. */
   read?: Set<string>;
 }
@@ -127,6 +129,9 @@ export class MapDocs implements MdUser {
   constructor(private readonly mds: MdFiles, private readonly host: { sheets(): RawSheet[]; ask(): void; moved(): void }) {}
 
   mdChanged(): void { this.host.ask(); }
+
+  /** Resolves once it is known which texts this device has shown before (adopt asks). */
+  remember(): Promise<void> { return this.mds.remember(); }
 
   mdMoved(from: MdFile, to: MdFile, old: string): void {
     let any = false;
@@ -235,17 +240,22 @@ export class MapDocs implements MdUser {
   /** [t] is about to show [text]: is what it keeps for one that is to come? [may]: it is not older than this one, as far as the times of the files say. */
   private expect(e: Entry, t: RawTopic, text: string, may: boolean): void {
     const { seen, view } = docOf(t)!;
-    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) && !e.past?.has(seen) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
+    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) && !e.past?.has(seen) && !this.mds.had(seen) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
     this.note(e, text);
     if (!may && seen !== undefined) e.past!.add(seen);
   }
 
-  private note(e: Entry, text: string | null): void { if (text !== null) (e.past ??= new Set()).add(seenOf(text)); }
+  private note(e: Entry, text: string | null): void {
+    if (text === null) return;
+    const seen = seenOf(text);
+    (e.past ??= new Set()).add(seen);
+    this.mds.shows(seen);
+  }
 
-  /** Every text the files of the map have had here (dockey.ts `seen`), and the lines nothing was kept for when they were read. */
-  known(): { had: Set<string>; read: Set<string> } {
+  /** Every text the files of the map have had here (dockey.ts `seen`), those that came from the file, and the lines nothing was kept for when they were read. */
+  known(): { had: Set<string>; came: Set<string>; read: Set<string> } {
     const all = [...this.entries.values()];
-    return { had: new Set(all.flatMap((e) => [...(e.past ?? [])])), read: new Set(all.flatMap((e) => [...(e.read ?? [])])) };
+    return { had: new Set(all.flatMap((e) => [...(e.past ?? [])])), came: new Set(all.flatMap((e) => e.came ?? [])), read: new Set(all.flatMap((e) => [...(e.read ?? [])])) };
   }
 
   /** The texts are in [sheets]: how those that keep something for another text start. */
@@ -260,7 +270,7 @@ export class MapDocs implements MdUser {
   /** The folded [sheets] with what is kept for a text that is not here as it came, and what was changed here since in it. */
   private keepAhead(sheets: RawSheet[]): void {
     if (![...this.entries.values()].some((e) => e.ahead)) return;
-    const links = sheets.map((s) => linksIn(s));
+    const links = sheets.map((s) => linksIn(s)), tied = new Set(links.flatMap((s) => s.flatMap(({ list }) => list.flatMap((x) => [x.end1Id, x.end2Id]))));
     // (From the outside in: what is kept for a file in a file goes with that of the outer one.)
     for (const { id, holder: t } of docHolders(sheets)) {
       const e = this.entryFor(id, docOf(t)!.file), ahead = e?.ahead, start = ahead?.start;
@@ -271,7 +281,9 @@ export class MapDocs implements MdUser {
         // What it says of a card that cannot be told is left as it is here.
         let clear = true;
         const no = (): void => { clear = false; };
-        const both = mergeKept(id, start.kept, now ?? { v: 1 }, kept ?? { v: 1 }, 'mine', { mine: false, theirs: true, same: false }, { clash: no, leftOut: no, where: () => undefined, named: () => true, read: (card) => !!e.read?.has(card) });
+        // (The text is the same as at the start but for what was done here: a card that is gone from it was taken out here. A line that
+        // came with no record, and has a connection now, keeps the id that names.)
+        const both = mergeKept(id, start.kept, now ?? { v: 1 }, kept ?? { v: 1 }, 'mine', { mine: false, theirs: false, same: false }, { clash: no, leftOut: no, where: () => undefined, named: () => true, read: (card) => !!e.read?.has(card), stays: (card) => tied.has(card) });
         if (!both || !clear) continue;
         kept = both;
         seen = seenFor(both, { kept: now, seen: docOf(t)!.seen }, { kept: ahead.kept, seen }, 'theirs')!;
@@ -436,6 +448,7 @@ export class MapDocs implements MdUser {
         e.base = there;
         this.note(e, there);
         const { ahead } = e;
+        if (r.text === there && r.text !== mine) e.came = seenOf(there);
         if (r.text !== mine) {
           e.ahead = undefined;
           const its = ahead?.start !== undefined && r.text === there;

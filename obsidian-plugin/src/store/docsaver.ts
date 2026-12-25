@@ -151,6 +151,7 @@ export class DocSaver {
       this.s.whenTypingEnds();
       return;
     }
+    await docs.remember();
     const formaAt = (await this.file.files.modified?.(this.file.path).catch(() => null)) ?? 0;
     if (store.typing || this.file.closed) { if (!this.file.closed) this.s.whenTypingEnds(); return; }
     const queued = this.s.queued;
@@ -221,7 +222,7 @@ export class DocSaver {
    */
   folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string>; written: Written } {
     const out = copyDoc(doc);
-    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { kept: new Map(), had: new Set(), read: new Set() } };
+    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { kept: new Map(), had: new Set(), came: new Set(), read: new Set() } };
     const docs = this.docs.fold(out.sheets), disk = this.file.doc();
     const kept = new Map(disk ? docHolders(this.docs.steady(out.sheets, docs, disk.sheets)).map(({ id, holder }) => [id, holder[KEEP_KEY]]) : []);
     return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written: { kept, ...this.docs.known() } };

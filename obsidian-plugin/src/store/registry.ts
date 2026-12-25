@@ -43,7 +43,7 @@ export class MapStores {
 
   /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
   constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell' | 'md'> & Pick<MdOptions, 'wait'> = {}) {
-    this.md = new MdFiles(files, { now: options.now, wait: options.wait });
+    this.md = new MdFiles(files, { now: options.now, wait: options.wait, versions: options.versions });
   }
 
   /**
