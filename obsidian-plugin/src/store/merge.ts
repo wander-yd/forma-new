@@ -240,8 +240,8 @@ function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay:
       }
       const door = doorIn(f, id);
       if (!door || !B.has(id) || doorIn(B.get(id), id)) continue;
-      // (Also what was dragged under it first: the door lists all that went.)
-      for (const x of [...subtree(B, id), ...awayIn(f)]) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
+      // (Also what was dragged under it first: the door lists all that went. Not what was put away before: the other side can have it back.)
+      for (const x of [...subtree(B, id), ...awayIn(f).filter((y) => B.has(y))]) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
     }
   }
   return { moved: out, stay };

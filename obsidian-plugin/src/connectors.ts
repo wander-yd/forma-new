@@ -22,6 +22,7 @@ import type { RawSheet, RawTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, ENDS_KEY, doorOf } from './doorkey';
 import { KEEP_KEY } from './note/keepkey';
+import { docOf } from './dockey';
 
 type Json = Record<string, unknown>;
 
@@ -61,10 +62,10 @@ export function putAwayIn(t: RawTopic): string[] {
     if (!isObject(v)) return;
     if (typeof v.id === 'string') out(v.id);
     if (doorOf(v as RawTopic) && Array.isArray(v[ENDS_KEY])) for (const id of v[ENDS_KEY] as unknown[]) if (typeof id === 'string') out(id);
-    // (Not what waits for a line of the text to come back: nobody sees that it is there.)
     for (const [k, x] of Object.entries(v)) if (k !== DOOR_KEY && k !== 'orphans' && k !== 'links') from(x);
   };
-  if (isObject(kept)) from(kept.lines);
+  // (Also what waits for its line to come back, which Restore brings. Not of an .md: that one keeps its lines itself.)
+  if (isObject(kept)) { from(kept.lines); if (!docOf(t)) from(kept.orphans); }
   return all;
 }
 
@@ -298,6 +299,19 @@ function everyIdIn(sheet: RawSheet): Set<string> {
   return out;
 }
 
+/** What is on the map is behind no door any more, also when it came back another way than with Bring back (cut in the door's file, pasted here). */
+function trimEnds(sheet: RawSheet): void {
+  const doors: RawTopic[] = [];
+  const walk = (t: RawTopic): void => { if (Array.isArray(t[ENDS_KEY])) doors.push(t); under(t).forEach(walk); };
+  walk(sheet.rootTopic);
+  if (doors.length === 0) return;
+  const here = endsIn([sheet.rootTopic]);
+  for (const t of doors) {
+    const list = t[ENDS_KEY] as unknown[], left = list.filter((id) => !here.has(id as string));
+    if (left.length === 0) delete t[ENDS_KEY]; else if (left.length < list.length) t[ENDS_KEY] = left;
+  }
+}
+
 /**
  * An end that is nowhere any more, and was put away in a note box or behind a door in one of [before]: the line was drawn
  * to that one, and ends at it from now on (its line is gone from the text, its Node from the file that came back). Not a
@@ -327,6 +341,7 @@ function takeUp(sheet: RawSheet, before: readonly RawSheet[]): void {
  * when nothing of the map has that id and there is no door it could be behind.
  */
 export function settleLines(sheet: RawSheet, before: RawSheet): void {
+  trimEnds(sheet);
   if (linesOf(sheet).length === 0) return;
   const now = placesOf(sheet);
   if (linesOf(sheet).every((l) => ends(l).every((id) => now(id) !== null))) return;

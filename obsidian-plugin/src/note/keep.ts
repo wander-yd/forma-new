@@ -167,9 +167,14 @@ export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh:
     everyChild(x).forEach(rename);
   };
   for (const m of held) everyChild(m).forEach(rename);
-  // (The lines to what is behind a door stay with the original door: a copy says nothing of them.)
-  const spans = (x: RawTopic): void => { copySpans(x, to, fresh); delete x[ENDS_KEY]; everyChild(x).forEach(spans); };
-  held.forEach(spans);
+  // (The lines to what is behind a door stay with the original door: a copy says nothing of them. A line that is copied too goes to the copy.)
+  const spans = (x: RawTopic, at = x.id): void => {
+    copySpans(x, to, fresh);
+    if (Array.isArray(x[ENDS_KEY])) for (const id of x[ENDS_KEY] as string[]) if (!to.has(id)) to.set(id, at);
+    delete x[ENDS_KEY];
+    everyChild(x).forEach((c) => spans(c));
+  };
+  for (const r of records) for (const m of [r.more, r.round, isObject(r.fold) ? r.fold.more : undefined]) if (isObject(m)) spans(m as unknown as RawTopic, to.get(r.id as string));
   const map = (v: unknown): unknown => (typeof v === 'string' && to.has(v) ? to.get(v) : v);
   for (const r of records) {
     r.id = map(r.id);
