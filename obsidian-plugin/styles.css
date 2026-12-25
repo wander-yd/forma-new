@@ -1487,6 +1487,11 @@ body {
 .fdw .fdw-view.has-levels > .pl-bar .fpl-nav button, .fdw .fdw-view.has-levels > .pl-bar > .clickable-icon, .fdw .fdw-view.has-levels > .pl-bar .pl-tool { border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; background: none; box-shadow: none; color: var(--forma-text-muted); }
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .fpl-nav button, .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar > .clickable-icon, .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool { box-sizing: border-box; height: 28px; min-width: 28px; }
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar > .clickable-icon { width: auto; padding: 0 6px; }
+.fdw .fdw-view.has-levels > .pl-bar .fpl-nav button:hover:not(:disabled):not([aria-pressed=true]), .fdw .fdw-view.has-levels > .pl-bar > .clickable-icon:hover:not(:disabled):not(.is-active), .fdw .fdw-view.has-levels > .pl-bar .pl-tool:hover:not(.is-active) { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
+/* Columns | Wheel stays one joined control. */
+.fdw .fdw-view.has-levels > .pl-bar .fpl-looks button:first-child { border-radius: 6px 0 0 6px; }
+.fdw .fdw-view.has-levels > .pl-bar .fpl-looks button:last-child { border-radius: 0 6px 6px 0; }
+.fdw .fdw-view.has-levels > .pl-bar .fpl-looks button[aria-pressed=true] { position: relative; z-index: 1; }
 /* The colour the hours are painted with, by its name (on a phone the dot alone, as before). */
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour { width: auto; padding: 0 8px; gap: 6px; }
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour::after { content: "Colour"; font: 500 13px var(--forma-font-interface); }
