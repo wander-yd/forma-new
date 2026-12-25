@@ -123,7 +123,7 @@ function lookOf(l: Record<string, unknown>): Pick<Connector, 'arrows' | 'colour'
   const p = ((l.style as { properties?: unknown } | null | undefined)?.properties ?? {}) as Record<string, unknown>;
   const arrow = (v: unknown, none: boolean): boolean => (typeof v === 'string' && v.startsWith('org.xmind.arrowShape.') ? v !== 'org.xmind.arrowShape.none' : none);
   const c = p['line-color'];
-  return { arrows: [arrow(p['arrow-begin-class'], false), arrow(p['arrow-end-class'], true)], colour: typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null };
+  return { arrows: [arrow(p['arrow-begin-class'], false), arrow(p['arrow-end-class'], true)], colour: typeof c === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : null };
 }
 
 /**

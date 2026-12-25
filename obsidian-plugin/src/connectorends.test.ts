@@ -2,6 +2,7 @@
 // away in something in sight goes there, dashed; one that is hidden takes its line along; dashed ones between the same
 // two things are one. The map is laid out as the app does. Run with `npm test`.
 import assert from 'node:assert/strict';
+import type { Box } from './layout';
 import { type Connector, connectorsIn } from './connectorends';
 import { layoutTree } from './layout';
 import { frameSpecs, framesIn, type TreeFrame } from './treeframes';
@@ -133,6 +134,14 @@ const say = (list: Connector[]): string[] => list.map((c) => `${c.from.id} ${c.d
     line('3', 'c', 'n', { style: null }), line('4', 'x', 'n', { style: { properties: null }, title: 7 }),
   );
   assert.deepEqual(drawn(s).map((c) => [c.arrows, c.colour, c.dashed]), [[[false, true], '#77933C', false], [[true, false], null, false], [[false, true], null, false], [[false, true], null, false]]);
+}
+
+// A colour in any of the ways it can be written.
+for (const c of ['#E32', '#E32C2D', '#E32C2DFF']) {
+  const root = { id: 'root', title: '', children: { detached: [{ id: 'p', title: 'p' }, { id: 'q', title: 'q' }] } } as RawTopic;
+  const boxes = new Map(['p', 'q'].map((id, i) => [id, { id, x: i * 200, y: 0, w: 50, h: 30, depth: 0, side: 1, parentId: null, floating: true, foldable: false } as unknown as Box]));
+  const sheet = { relationships: [{ id: 'l', end1Id: 'p', end2Id: 'q', style: { properties: { 'line-color': c } } }] } as unknown as RawSheet;
+  assert.equal(connectorsIn(sheet, { root, shown: root, boxes, frames: [], hidden: () => false })[0].colour, c);
 }
 
 // Sides with a line of the tree or a fold count on them.
