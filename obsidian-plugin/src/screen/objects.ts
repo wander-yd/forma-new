@@ -157,6 +157,7 @@ export class ScreenObjects {
     here: () => this.s.gestures.floatingPoint,
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     revealTyped: () => this.s.revealSoon('keyboard'),
+    barChanged: () => this.s.bars.update(),
     // The cards of the time levels are the Sprint boxes' (the joined read of the files behind doors, and the way back to them).
     colours: BRANCH_COLOURS,
     read: () => { const sheet = this.sprintBoxes.readNow(); return sheet ? { sheet, version: this.s.host.revision, notes: this.sprintBoxes.doorNotes } : null; },

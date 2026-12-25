@@ -88,6 +88,10 @@ export type Command =
   | { do: 'balance'; id: string; on: boolean }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
+  /** The selected boxes brought into view, as Shift+2 does (a box's Fit button on the top bar). */
+  | { do: 'fit-selection' }
+  /** One of a box's own switches, pressed on the top bar (space/objects/object.ts BoxSwitch). */
+  | { do: 'box-switch'; id: string; key: string }
   /** The "Keys" window: every key and mouse action of a space (src/keysheet.ts). */
   | { do: 'keys' }
   /** Turn the mind map into a page, or the page made from one back into a mind map (src/centre.ts, the right-click menu and the commands). */

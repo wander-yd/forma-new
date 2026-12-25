@@ -4,7 +4,7 @@
 
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
-import type { ObjectKey, SpaceObject } from './object';
+import type { BoxSwitch, ObjectKey, SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
 import type { Ghost } from '../ghost';
 
@@ -258,6 +258,11 @@ export class SpaceObjects {
   /** A command that is one kind's own: the first kind that takes it runs it (true); false when none does (the map's). */
   run(c: Command): boolean {
     return this.kinds.some((k) => k.run?.(c) ?? false);
+  }
+
+  /** The switches of box [id], from every kind that has some (a view box may be a Gantt's and a board's). */
+  switches(id: string): BoxSwitch[] {
+    return this.kinds.flatMap((k) => k.switches?.(id) ?? []);
   }
 
   /** The phone's ⋮ menu for Node [id]: the first kind's own list, or null (the map's menu). */

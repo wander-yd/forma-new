@@ -22,7 +22,7 @@ import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, se
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
-import type { ObjectKey } from '../space/objects/object';
+import type { BoxSwitch, ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
 import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
@@ -515,8 +515,22 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return this.cardAt(x, y) ?? this.laneAt(x, y);
   }
 
+  /** Display, for a board drawn now on a desktop (a phone's list has no choices). */
+  switches(id: string): BoxSwitch[] {
+    if (!this.fx.desktop || !this.active.has(id) || !this.laidOut.has(id)) return [];
+    return [{ key: 'display', label: 'Display', icon: 'list-checks', on: this.preferences.get(id)?.displayOpen ?? false }];
+  }
+
   /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), Split by line, and Add view. */
   run(c: Command): boolean {
+    if (c.do === 'box-switch') {
+      const p = c.key === 'display' && this.active.has(c.id) ? this.preferences.get(c.id) : undefined;
+      if (!p) return false;
+      p.displayOpen = !p.displayOpen;
+      this.fx.redraw();
+      this.fx.revealSoon(); // (the choices are at the top of the board, which may be off screen)
+      return true;
+    }
     if (c.do === 'toggle-kanban') { if (!this.views.has(c.id)) this.act(c.id, true); }
     else if (c.do === 'add-view') this.views.add(c.id, c.as);
     else if (c.do === 'split-lines') this.splitLines(c.id, c.on);

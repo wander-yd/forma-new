@@ -35,6 +35,8 @@ export interface LevelHooks {
   day(day: string | null): void;
   /** Another level is shown now: kept on this device. */
   keep(level: Level): void;
+  /** Another level is drawn, or Add cards was opened or closed: what shows the box's switches outside it is out of date. */
+  changed?(): void;
   /** How the levels above the day are drawn, and another choice of it (the caller keeps it, and draws again). */
   look(): DaywheelLook;
   setLook(look: DaywheelLook): void;
@@ -160,6 +162,16 @@ export class LevelScreen {
     if (day === this.at) this.redo();
   }
 
+  /** Is the column of Nodes with no time open? */
+  get addOpen(): boolean { return this.adding; }
+
+  /** Opens or closes it. */
+  toggleAdd(): void {
+    this.adding = !this.adding;
+    this.drawHead();
+    this.redo();
+  }
+
   /** Another period is shown. */
   private go(to: string): void {
     const was = this.level;
@@ -174,6 +186,7 @@ export class LevelScreen {
     this.drawHead();
     this.refresh();
     this.settle();
+    if (this.level !== was) this.hooks.changed?.();
   }
 
   private minute(): void {
@@ -213,7 +226,7 @@ export class LevelScreen {
       for (const [look, name] of LOOKS) this.press(looks, look === 'columns' && this.hooks.list ? 'List' : name, () => this.hooks.setLook(look)).setAttribute('aria-pressed', String(look === this.look));
     }
     if (this.level !== 'day' && !this.hooks.list) {
-      const add = this.press(nav, '+ Add cards', () => { this.adding = !this.adding; this.drawHead(); this.redo(); });
+      const add = this.press(nav, '+ Add cards', () => { this.toggleAdd(); this.hooks.changed?.(); });
       add.className = 'fpl-add';
       add.title = 'The Nodes that have no time yet';
       add.setAttribute('aria-pressed', String(this.adding));
