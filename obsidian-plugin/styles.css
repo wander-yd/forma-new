@@ -742,7 +742,7 @@ body {
 .fsb-waittext { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsb button.fsb-waitadd { flex: none; height: 28px; padding: 0 6px; border: 0; color: var(--forma-text-accent); }
 @media (pointer: coarse) { .fsb button.fsb-waitadd { min-width: 44px; height: 44px; } }
-.fsb button.fsp-waithead { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 9px; color: inherit; font-size: 14px; }
+.fsp-waithead { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .fsp-waitname { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; color: var(--forma-text-normal); font-size: 14px; cursor: pointer; }
 .fsp-waitname .fb-priority { margin-left: 0; }
 .fsp-waittitle { min-width: 0; overflow-wrap: anywhere; }

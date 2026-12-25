@@ -1073,7 +1073,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    */
   tapAt(target: EventTarget | null): (() => void) | null {
     if (this.fx.desktop || !(target instanceof Element) || !boxOf(target) || target.closest('button')) return null;
-    // A name on the line: to its Node on the map (in its own file when it lives behind a door).
+    // The line of Nodes not in the Sprint opens its names; a name goes to its Node (in its own file behind a door).
+    if (target.closest('.fsp-waithead')) {
+      const box = boxOf(target)!;
+      return () => { if (!this.waitOpen.delete(box)) this.waitOpen.add(box); this.fx.redraw(); };
+    }
     const waiting = target.closest<HTMLElement>('.fsp-waitname')?.dataset.wait;
     if (waiting) return () => { if (this.behindDoor(waiting)) this.openIn(waiting); else this.fx.openMap(waiting); };
     const id = target.closest<HTMLElement>('.fsp-card')?.dataset.scard;
@@ -1757,10 +1761,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (this.finds.has(id)) this.findLine(head, id, false);
       this.foldAllButton(head, sheet, box);
       const waiting = waitingFor(sheet, sprint.id);
-      if (waiting) drawPhoneWaiting(el, waiting, this.waitOpen.has(id), () => {
-        if (!this.waitOpen.delete(id)) this.waitOpen.add(id);
-        this.fx.redraw();
-      });
+      if (waiting) drawPhoneWaiting(el, waiting, this.waitOpen.has(id));
       const list = part(el, 'fsp-list');
       const terms = this.terms(this.finds, id), searching = terms.length > 0;
       // While words are typed, what was found in Done shows too.

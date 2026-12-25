@@ -1,6 +1,8 @@
 // The line on a Sprint box that names the Nodes its priority marks for it but that are not in it
 // (docs/design/priority-as-time.md, PP2; which ones: sprint/cards.ts waitingFor). A desktop's line has Add; a phone's is
-// only to look at: a tap opens the names, a name goes to its Node (the box answers that tap: tapAt). Plain DOM.
+// only to look at: a tap opens the names, a name goes to its Node. Neither is a <button>: the box answers those taps itself
+// (tapAt), as it does a card's, so a finger can still move the map from them, and no click has to follow the press (the
+// map stops a press on a box's button, after which WebKit under test sends no click). Plain DOM.
 import type { WaitingNode } from '../sprint/cards';
 import { priorityBadge } from './badges';
 import { button, part } from './dom';
@@ -23,11 +25,11 @@ export function drawWaitingLine(parent: HTMLElement, line: WaitingLine, add: (id
 }
 
 /** The phone's: one 44 px line that opens into the names. No Add: planning is for a desktop. */
-export function drawPhoneWaiting(parent: HTMLElement, line: WaitingLine, open: boolean, toggle: () => void): void {
+export function drawPhoneWaiting(parent: HTMLElement, line: WaitingLine, open: boolean): void {
   const el = part(parent, 'fsp-wait');
   el.dataset.priority = String(line.priority);
-  const head = button(el, '', toggle);
-  head.className = 'fsp-waithead';
+  const head = part(el, 'fsp-waithead');
+  head.setAttribute('role', 'button');
   head.setAttribute('aria-expanded', String(open));
   part(head, 'fsp-waittext', said(line));
   part(head, 'fsp-waitarrow', open ? '▾' : '▸');
