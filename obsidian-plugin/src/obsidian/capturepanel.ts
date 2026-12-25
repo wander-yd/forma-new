@@ -9,6 +9,7 @@ import type { App } from 'obsidian';
 import { BranchItem, rankBranches } from '../branchpick';
 import { type Timed, branchQuery, captureTopic } from '../capture';
 import { dayOf } from '../core/days';
+import type { When } from '../when';
 import { timeLabel } from '../whentake';
 import { WhenWords } from '../note/pm/whenmark';
 import { docFromText } from '../note/pm/convert';
@@ -45,6 +46,8 @@ export interface CaptureOptions {
   links?: LinkSource;
   /** Text to start with (a capture link's text). */
   initial?: string;
+  /** A time filled in (Add task on a day of the Tasks tab): a day typed in the text goes before it; its chip takes it off. */
+  when?: When;
   /** Unsaved text is kept under this key when the panel closes (Escape, Back, a tap outside) and comes back next time. */
   key?: string;
   /** Where a picture in the text is loaded from. */
@@ -85,6 +88,8 @@ export class CapturePanel extends Modal {
   private words: WhenWords | null = null;
   /** The day chip and the repeat line as they are drawn, to draw them only when they change. */
   private said = '';
+  /** The time filled in, until it is taken off. */
+  private filled: When | undefined;
   private repeatLine!: HTMLElement;
   private items: BranchItem[];
   /** The branch the saved draft had, while it is not in the list yet (branches behind doors come a moment after the panel opens). */
@@ -97,6 +102,7 @@ export class CapturePanel extends Modal {
     this.items = opts.items;
     this.recent = opts.recent;
     this.onSave = opts.onSave;
+    this.filled = opts.when;
   }
 
   onOpen(): void {
@@ -254,9 +260,11 @@ export class CapturePanel extends Modal {
     return this.opts.clock?.() ?? { now: d.getHours() + d.getMinutes() / 60, start: 0 };
   }
 
-  /** What the day chip says: "Fri 25 Dec, 15:30". */
-  private timeLabel(time: NonNullable<ReturnType<CapturePanel['timed']>>): string {
-    return timeLabel(time, this.today());
+  /** The time of the capture and its hour: what the first line says, on the day filled in when it names none; else that day. */
+  private time(): { when: When; hour: { hour: number; minute: number } | null } | null {
+    const read = this.timed();
+    if (!read) return this.filled ? { when: this.filled, hour: null } : null;
+    return { when: read.alone && this.filled && 'start' in this.filled ? this.filled : read.when, hour: read.hour };
   }
 
   /** The day the first line says, as it is now. */
@@ -270,9 +278,9 @@ export class CapturePanel extends Modal {
   }
 
   private daySaid(): string {
-    const time = this.timed();
+    const time = this.time();
     const repeating = !!this.editor && !!this.words?.repeating(this.editor.view.state);
-    return `${time ? this.timeLabel(time) : ''}|${repeating}`;
+    return `${time ? timeLabel(time, this.today()) : ''}|${repeating}`;
   }
 
   /** The tags this capture will have. */
@@ -431,11 +439,13 @@ export class CapturePanel extends Modal {
       x.dataset.priority = String(priority);
       x.textContent = `P${priority} ×`;
     }
-    const time = this.timed();
+    const time = this.time();
     if (time) {
-      const label = this.timeLabel(time);
+      const label = timeLabel(time, this.today());
       const x = close(`Remove date ${label}`, () => {
-        if (this.editor) this.words?.dismiss(this.editor.view);
+        // Words typed go back to words first; the day filled in comes back under them, and a second press takes that off.
+        if (this.editor && this.timed()) this.words?.dismiss(this.editor.view);
+        else this.filled = undefined;
         this.drawChip();
         this.editor?.focus();
       });
@@ -450,8 +460,8 @@ export class CapturePanel extends Modal {
     let text = this.editor?.text ?? '';
     let tags = this.picked(), priority = this.pickedPriority();
     // Read once more (a phone's keyboard may still have been building the last word): what is saved is what is read now.
-    const read = this.timed();
-    const time = read ? { when: read.when, typed: text, ...(read.hour ? { hour: read.hour } : {}) } : undefined;
+    const read = this.timed(), now = this.time();
+    const time = now ? { when: now.when, typed: text, ...(now.hour ? { hour: now.hour } : {}) } : undefined;
     if (read?.cut && this.editor) text = this.editor.textWithout(read.cut.from, read.cut.to);
     // Only tags or a priority and no words: they stay as the words, so nothing typed is lost (as in a note box).
     if ((tags.length > 0 || priority !== 0) && !captureTopic(text)) {

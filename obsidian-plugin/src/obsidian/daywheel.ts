@@ -26,6 +26,7 @@ import { fillMenu } from './platform';
 import { ObsidianFiles } from './files';
 import { obsidianLinks, obsidianVault } from './vault';
 import { localStore } from './localstore';
+import type { When } from '../when';
 import { openAt, typedHours } from './capture';
 import type { ScreenShell } from '../screen/shell';
 
@@ -160,7 +161,7 @@ export class TasksView extends ItemView {
   private tab: TasksTab | null = null;
 
   /** [split]: the Daywheel's (with ☀ / ☾ its day begins at 06:00); [capture]: opens quick capture. */
-  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores, private readonly days: SharedDays, private readonly split: () => Split, private readonly capture: () => void) {
+  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores, private readonly days: SharedDays, private readonly split: () => Split, private readonly capture: (when?: When) => void) {
     super(leaf);
   }
 
@@ -183,6 +184,7 @@ export class TasksView extends ItemView {
         return index.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
       },
       capture: this.capture,
+      kept: localStore(app),
     });
   }
 

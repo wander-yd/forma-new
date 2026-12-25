@@ -47,6 +47,194 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     ['Any day this week 1', 'Gym | Life › Health | Dec W4'],
   ];
 
+  // ------------------------------------------------------------ Upcoming (TD5)
+
+  /** More to come: a hard day, days that go on, a week and a month. */
+  const later = async (page, m) => {
+    await plan(page, m);
+    await m(([life]) => {
+      map.editFile(life, 'health', { children: { attached: [
+        { id: 'dentist', title: 'Call the dentist', formaDate: { start: '2026-12-24' } },
+        { id: 'gym', title: 'Gym', formaDate: { in: '2026-W52' } },
+        { id: 'trip', title: 'Ski trip', formaDate: { start: '2026-12-18', end: '2026-12-20' } },
+        { id: 'pack', title: 'Pack', formaDate: { start: '2026-12-25' } },
+        { id: 'camp', title: 'Camp', formaDate: { start: '2026-12-29', end: '2026-12-30' } },
+        { id: 'ethics', title: 'Send the ethics form', formaDate: { in: '2026-W53' } },
+        { id: 'feb', title: 'Renew lease', formaDate: { in: '2027-02' } },
+      ] } });
+      map.putDay('2026-12-25', [{ hour: 10, category: null, label: 'Pack', node: { file: life, id: 'pack' } }]);
+    }, [LIFE]);
+  };
+  /** Upcoming's sections that have rows: "key: name sub", then its rows "title | side". */
+  const coming = (page) => page.locator(`${TAB} .ftd-section`).evaluateAll((all) => all.filter((s) => s.querySelector('.ftd-row')).map((s) => [
+    `${s.dataset.period}: ${[...s.querySelectorAll('.ftd-secname, .ftd-secsub')].map((x) => x.textContent).join(' · ')}`,
+    ...[...s.querySelectorAll('.ftd-row')].map((r) => `${r.querySelector('.ftd-title').textContent} | ${[...r.querySelectorAll('.ftd-side > *')].map((x) => x.textContent).join(' ')}`),
+  ]));
+  const COMING = [
+    ['2026-W52: Any day in Dec W4 · 21 – 27 Dec', 'Gym | '],
+    ['2026-12-24: Thu 24 · Today', '交报告 | P1 15 – 16', 'Buy milk | ', 'Call the dentist | '],
+    ['2026-12-25: Fri 25 · Tomorrow', 'Pack | 10 – 11'],
+    ['2026-W53: Any day in Dec W5 · 28 Dec – 3 Jan', 'Send the ethics form | '],
+    ['2026-12-29: Tue 29', 'Camp | to 30 Dec'],
+    ['2027: Any time in 2027', 'Next year | '],
+    ['2027-02: Any time in February 2027', 'Renew lease | '],
+  ];
+  const section = (page, key) => page.locator(`${TAB} .ftd-section[data-period="${key}"]`);
+  const wday = (page, i) => page.locator(`${TAB} .ftd-wday`).nth(i);
+  /** How far under the strip section [key] begins (px). */
+  const under = async (page, key) => Math.round((await section(page, key).boundingBox()).y - await page.locator(`${TAB} .ftd-top`).evaluate((el) => el.getBoundingClientRect().bottom));
+  const week = (page) => page.locator(`${TAB} .ftd-wnum`).allTextContents();
+  const centre = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const drag = async (page, from, to, lift = true) => {
+    await from.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const a = await centre(from), b = await centre(to);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 12, a.y + 12);
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    if (lift) await page.mouse.up();
+  };
+
+  await part('tasks tab: Upcoming on a desktop', async () => {
+    const { page, m } = await open(false);
+    await later(page, m);
+    await m(() => map.openTasksTab(false));
+    await settle(page, m);
+    await page.locator(`${TAB} .ftd-page[data-page=upcoming]`).click();
+    await settle(page, m);
+    same(await coming(page), COMING, 'every task from today on, under its day or its period; nothing late');
+    same([await page.locator(`${TAB} .ftd-name`).textContent(), await page.locator(`${TAB} .ftd-month`).textContent(), await week(page), await page.locator(`${TAB} .ftd-wday:disabled`).count(), await page.locator(`${TAB} .ftd-page[data-on]`).textContent()],
+      ['Upcoming', 'December', ['21', '22', '23', '24', '25', '26', '27'], 3, 'Upcoming'], 'the strip of this week; the days gone by are grey');
+    same([await section(page, '2026-12-26').locator('.ftd-add').count(), await section(page, '2027-01-06').count(), await section(page, '2027-01-07').count()], [1, 1, 0], 'two weeks of days are drawn, empty or not');
+    await page.screenshot({ path: '/tmp/upcoming-desktop.png' });
+
+    // The strip goes to a day, and a week on and back.
+    await wday(page, 6).click();
+    await settle(page, m);
+    same(await under(page, '2026-12-27'), 0, 'a day of the strip stands under it');
+    await page.locator(`${TAB} [aria-label="Next week"]`).click();
+    await settle(page, m);
+    same([await under(page, '2026-12-28'), await week(page)], [0, ['28', '29', '30', '31', '1', '2', '3']], 'a week on');
+    await page.locator(`${TAB} .ftd-now`).click();
+    await settle(page, m);
+    same([await page.locator(`${TAB} .ftd-body`).evaluate((el) => el.scrollTop), (await week(page))[0]], [0, '21'], 'Today: back to the top');
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(0, 1400);
+    await page.waitForTimeout(300);
+    ok((await week(page))[0] !== '21', `the strip follows the list as it scrolls (${await week(page)})`);
+    await page.locator(`${TAB} .ftd-now`).click();
+    await settle(page, m);
+
+    // Add task on a day, and on any day of a week.
+    const asked = () => m(() => map.levelsTabAsked().at(-1));
+    await section(page, '2026-12-26').locator('.ftd-add').click();
+    same(await asked(), 'capture 2026-12-26', 'Add task on Saturday fills Saturday in');
+    await section(page, '2026-W53').locator('.ftd-secadd').click();
+    same(await asked(), 'capture 2026-W53', 'and + on a week fills the week in');
+
+    // A row dragged to another day: written in its file, one Undo.
+    await drag(page, row(page, 'milk').locator('.ftd-title'), section(page, '2026-12-26').locator('.ftd-add'), false);
+    same([await section(page, '2026-12-26').getAttribute('class'), await row(page, 'milk').evaluate((el) => el.classList.contains('is-dragged'))], ['ftd-section is-day is-target', true], 'the day under the mouse is marked');
+    await page.screenshot({ path: '/tmp/upcoming-drag.png' });
+    await page.mouse.up();
+    await settle(page, m);
+    same([await dates(m, LIFE, ['milk']), (await coming(page)).find((s) => s[0].startsWith('2026-12-26'))?.[1], (await m(() => map.notices())).at(-1), (await m(() => map.levelsTabAsked())).length],
+      [[{ start: '2026-12-26' }], 'Buy milk | ', 'Forma: "Buy milk" → Sat 26 Dec (in Life)', 2], 'dropped: the new day, told, and the title under the mouse opens nothing');
+    await m(() => map.levelsTabUndo());
+    await settle(page, m);
+    same(await coming(page), COMING, 'Undo takes it back');
+    // Onto a day of the strip: days that go on keep their length.
+    await drag(page, row(page, 'camp'), wday(page, 6));
+    await settle(page, m);
+    same(await dates(m, LIFE, ['camp']), [{ start: '2026-12-27', end: '2026-12-28' }], 'let go on a day of the strip');
+    // Onto "any day" of a week: a day becomes the week; days with an end are not taken.
+    await drag(page, row(page, 'pack'), section(page, '2026-W53'));
+    await settle(page, m);
+    same(await dates(m, LIFE, ['pack']), [{ in: '2026-W53' }], 'any day of a week');
+    await drag(page, row(page, 'camp'), section(page, '2026-W53'), false);
+    same(await page.locator(`${TAB} .is-target`).count(), 0, 'days with an end would lose it there: no place to drop');
+    await page.mouse.up();
+    // Escape takes the drag back.
+    await drag(page, row(page, 'dentist'), section(page, '2026-12-26'), false);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await settle(page, m);
+    same([await dates(m, LIFE, ['camp', 'dentist']), await page.locator(`${TAB} .is-target, ${TAB} .is-dragged`).count()], [[{ start: '2026-12-27', end: '2026-12-28' }, { start: '2026-12-24' }], 0], 'nothing moved, no mark left');
+    // A tick, and the page is remembered.
+    await row(page, 'dentist').locator('.ftd-tick').click();
+    await settle(page, m);
+    same([await status(m, LIFE, 'dentist'), await row(page, 'dentist').getAttribute('data-status')], ['done', 'done'], 'ticked here too');
+    await m(() => map.openTasksTab(false));
+    await settle(page, m);
+    same(await page.locator(`${TAB} .ftd-name`).textContent(), 'Upcoming', 'the tab opens on the page last looked at');
+    await page.locator(`${TAB} .ftd-page[data-page=today]`).click();
+    same([await page.locator(`${TAB} .ftd-name`).textContent(), await page.locator(`${TAB} .ftd-page[data-page=today] .ftd-count`).textContent()], ['Today', '6'], 'and back to Today, which says how much there is');
+  });
+
+  await part('tasks tab: Upcoming on a phone', async () => {
+    const { page, m } = await open(true);
+    await later(page, m);
+    await m(() => map.openTasksTab(true));
+    await settle(page, m);
+    await page.locator(`${TAB} .ftd-page[data-page=upcoming]`).tap();
+    await settle(page, m);
+    same(await coming(page), COMING, 'the same list');
+    const sizes = await page.locator(`${TAB} :is(.ftd-page, .ftd-wday:enabled, .ftd-weeknav button:enabled, .ftd-secadd, .ftd-add, .ftd-tick, .ftd-plus)`).evaluateAll((all) => all.slice(0, 40).map((el) => { const b = el.getBoundingClientRect(); return [el.className, Math.round(b.width), Math.round(b.height)]; }));
+    ok(sizes.every(([, w, h]) => w >= 44 && h >= 44), `a finger can hit every button (${JSON.stringify(sizes.filter(([, w, h]) => w < 44 || h < 44))})`);
+    same(await page.locator(`${TAB} .ftd-body`).evaluate((el) => el.scrollWidth - el.clientWidth), 0, 'nothing sticks out at the side');
+    await page.screenshot({ path: '/tmp/upcoming-phone.png' });
+    await wday(page, 6).tap();
+    await settle(page, m);
+    same(await under(page, '2026-12-27'), 0, 'a tap on a day of the strip goes there');
+    await section(page, '2026-12-27').locator('.ftd-add').tap();
+    await page.locator(`${TAB} .ftd-plus`).tap();
+    same(await m(() => map.levelsTabAsked()), ['capture 2026-12-27', 'capture'], 'Add task has the day; + on Upcoming has none');
+    // A finger that drags scrolls; nothing is moved.
+    await page.locator(`${TAB} .ftd-now`).tap();
+    await settle(page, m);
+    const cdp = await page.context().newCDPSession(page);
+    const b = await row(page, 'dentist').boundingBox();
+    const at = { x: b.x + 100, y: b.y + 10, id: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...at, y: at.y - 25 * i }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(400);
+    same([await page.locator(`${TAB} .ftd-body`).evaluate((el) => el.scrollTop > 0), await page.locator(`${TAB} .is-dragged`).count(), await dates(m, LIFE, ['dentist'])], [true, 0, [{ start: '2026-12-24' }]], 'a finger scrolls');
+  });
+
+  await part('quick capture with a day filled in', async () => {
+    const { page, m } = await open(false);
+    const panel = () => m(() => map.capturePanel());
+    const fill = async () => { await m(() => map.openCapture([], false, '', '2026-12-26')); await page.waitForTimeout(150); };
+    const save = async () => { await page.keyboard.press('Control+Enter'); await page.waitForTimeout(200); };
+    const date = (title) => m((t) => map.whenOfTitle(t), title);
+    await fill();
+    same((await panel()).when, 'Sat 26 Dec ×', 'the day is a chip from the start');
+    await page.keyboard.type('Buy bread');
+    await save();
+    same(await date('Buy bread'), { start: '2026-12-26' }, 'saved with it');
+    await fill();
+    await page.keyboard.type('Call Ann tomorrow');
+    same((await panel()).when, 'Fri 25 Dec ×', 'a day typed goes before it');
+    await save();
+    same(await date('Call Ann'), { start: '2026-12-25' }, 'and is what is saved');
+    await fill();
+    await page.keyboard.type('Run 3pm');
+    same((await panel()).when, 'Sat 26 Dec, 15:00 ×', 'an hour alone is on the day filled in');
+    await m(() => map.closeCapture());
+    await m(() => map.openCapture());
+    await page.waitForTimeout(150);
+    same((await panel()).when, 'Thu 24 Dec, 15:00 ×', 'the draft opened elsewhere has no day filled in');
+    await m(() => map.closeCapture());
+    await fill();
+    await page.locator('.forma-capture-when').click();
+    same((await panel()).when, 'Sat 26 Dec ×', 'the words typed are words again; the day filled in is left');
+    await page.locator('.forma-capture-when').click();
+    same((await panel()).when, '', 'a second press takes the day off');
+    await save();
+    same(await date('Run 3pm'), null, 'saved with no time');
+  });
+
   await part('tasks tab: Today on a desktop', async () => {
     const { page, m } = await open(false);
     await plan(page, m);
@@ -101,7 +289,7 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     await row(page, 'dentist').click({ position: await rightEnd(page, 'dentist') });
     same(await asked(), [`open ${LIFE} dentist`], 'the title goes to the Node in its map');
     await page.locator(`${TAB} .ftd-add`).click();
-    same((await asked()).at(-1), 'capture', 'Add task opens quick capture');
+    same((await asked()).at(-1), 'capture 2026-12-24', 'Add task opens quick capture with today filled in');
   });
 
   await part('tasks tab: the menu, Move to today, a file changed (desktop)', async () => {
@@ -201,7 +389,7 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     same([await status(m, LIFE, 'milk'), await row(page, 'milk').getAttribute('data-status')], ['done', 'done'], 'a tap on the box ticks it');
     await row(page, 'dentist').tap({ position: await rightEnd(page, 'dentist') });
     await page.locator(`${TAB} .ftd-plus`).tap();
-    same(await m(() => map.levelsTabAsked()), [`open ${LIFE} dentist`, 'capture'], 'a tap anywhere else on a row goes to the Node; + is quick capture');
+    same(await m(() => map.levelsTabAsked()), [`open ${LIFE} dentist`, 'capture 2026-12-24'], 'a tap anywhere else on a row goes to the Node; + is quick capture, for today');
 
     // A finger held on a row: its menu, and the lift opens nothing. A finger that moves scrolls.
     const cdp = await page.context().newCDPSession(page);

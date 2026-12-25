@@ -689,6 +689,7 @@ const map = {
   tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },
   /** The tags of the topic titled [title] as saved (XMind's labels field). */
   labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
+  whenOfTitle(title: string): unknown { return findTopic(root(), idOf(title))?.formaDate ?? null; },
   /** The day of the Node titled [title] as the file has it, or null. */
   dated(title: string): unknown { return findTopic(root(), idOf(title))?.formaDate ?? null; },
   /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */
@@ -759,7 +760,7 @@ const map = {
    * Opens the quick capture panel for this open map, as the plugin does when the master map is open: saving goes
    * through the view (one undo step). [recent]: branch ids used lately.
    */
-  openCapture(recent: string[] = [], withFiles = false, initial = ''): void {
+  openCapture(recent: string[] = [], withFiles = false, initial = '', day?: string): void {
     const xv = view as unknown as {
       branchItems(): never[];
       captureHere(t: string, b: string | null, tags: string[], priority: number, time?: Timed): { capture: MapCapture; path: string } | null;
@@ -776,6 +777,7 @@ const map = {
       recent,
       key: 'smoke-map',
       initial,
+      ...(day ? { when: { start: day, end: day } } : {}),
       today: () => '2026-12-24', // a Thursday
       clock: () => ({ now: 10, start: 0 }),
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
@@ -1642,6 +1644,8 @@ const map = {
   },
   /** The Tasks tab (src/taskstab.ts) over the whole window; [phone]: as on a phone. It tells what it asked the app for in tabAsked, and its Undo is levelsTabUndo's. */
   async openTasksTab(phone: boolean): Promise<void> {
+    tasks?.close();
+    document.querySelector('.smoke-tasks-tab')?.remove();
     const el = document.body.appendChild(document.createElement('div'));
     el.className = 'smoke-tasks-tab view-content';
     Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '50', boxSizing: 'border-box' });
@@ -1660,7 +1664,8 @@ const map = {
       dialogs: plainDialogs_(document),
       open: (path, id) => { tabAsked.push(`open ${path} ${id}`); },
       link: (href, from) => { tabAsked.push(`link ${href} in ${from}`); },
-      capture: () => { tabAsked.push('capture'); },
+      capture: (when) => { tabAsked.push(when ? `capture ${'in' in when ? when.in : when.start}` : 'capture'); },
+      kept: localStore(leaf.app as never),
       colours: BRANCH_COLOURS,
     });
     for (const name of ['modify', 'create', 'delete', 'rename']) vault.on(name, () => tasks!.changed());
