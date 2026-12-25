@@ -153,7 +153,7 @@ console.log('share/copy: nothing that is not on the screen comes along ok');
   assert.deepEqual(lines[0].formaLine, { arrow: 'both', color: 2, bend: { x: 5, y: 6 } });
   assert.deepEqual(lines[0].style, { properties: { 'line-color': '#ff0000', 'arrow-end-class': 'org.xmind.arrowShape.triangle' } });
 
-  assert.deepEqual({ ...out.report }, { doors: 1, daywheels: 1, links: 4, lines: 1, endedSprints: 1, views: 3, missing: 2, otherSheets: 2, folded: 1, notes: ['Notes', 'Shopping'], hiddenReference: 1 });
+  assert.deepEqual({ ...out.report }, { doors: 1, daywheels: 1, links: 4, lines: 1, endedSprints: 1, views: 3, missing: 2, otherSheets: 2, folded: 2, notes: ['Notes', 'Shopping'], hiddenReference: 1 });
 }
 console.log('share/copy: each thing as the screen has it ok');
 
@@ -231,6 +231,19 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
   const root = node('r', 'R', { formaKanban: { open: true } }, node('k', 'K'), pic);
   const p = get(copyOf({ id: 's', rootTopic: root }), 'p');
   assert.deepEqual([p.formaAway, p.formaColour, p.formaTask, p.labels, p.notes], [1, 3, { status: 'done', rank: 'a' }, undefined, undefined]);
+}
+// (Found by the third review of S1.)
+{
+  const root = node('r', 'R', {}, node('a', 'A', { formaTask: { status: 'wip', rank: 'a'.repeat(400) } }));
+  const wheel = node('w', 'W', { ...at(0, 300), formaDaywheel: {}, boundaries: [{ id: 'bb', range: '(0,0)', title: 'SECRET' }, { id: 'own', range: 'master', title: 'SECRET' }] }, node('k', 'SECRET'));
+  const box = (id: string, sprint: string, title: string): RawTopic => node(id, title, { ...at(0, 600), formaSprintBox: { sprint } });
+  root.children!.detached = [wheel, box('b1', 'now', 'SECRET-stale'), box('b2', 'now', 'Second words'), box('b3', 'gone', 'Its Sprint is gone'), node('f', 'Frame', { ...at(900, 0), formaFrame: { width: 200, height: 100, folded: ['nb'] } }), node('nb', 'in the folded frame', at(900, 0))];
+  const c = copyOf({ id: 's', rootTopic: root, formaSprints: [{ id: 'now', name: 'Now', start: '2026-12-21', end: '2026-12-27' }], relationships: [{ id: 'l', end1Id: 'bb', end2Id: 'a', title: 'SECRET' }] });
+  assert.ok(!JSON.stringify(c.copy).includes('SECRET'), 'what is round a Node that stays here stays here');
+  assert.equal((get(c, 'a').formaTask as Json).rank, 'a'.repeat(400), 'a card keeps its place, however often cards were moved');
+  assert.deepEqual([get(c, 'b2').title, get(c, 'b3').title, get(c, 'b2').formaSprintBox], ['Second words', 'Its Sprint is gone', undefined], 'a second box of a Sprint is drawn as a Node: it goes as one');
+  assert.equal(isNoteBox(get(c, 'b2'), true), isNoteBox(detachedOf(root)[2], true));
+  assert.deepEqual([c.report.endedSprints, c.report.folded], [0, 1], 'and what is folded away is counted');
 }
 // Files: one card for the same file, also when a page of it is named; a number when two are called the same.
 {

@@ -28,14 +28,15 @@ function inCode(code: string): string {
   return out + code.slice(from);
 }
 
-const FENCE = /[ \t]*(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)(?:\n|$)/y;
+/** (As note/markdown.ts reads one: with four spaces in front it is no code block.) */
+const FENCE = / {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)(?:\n|$)/y;
 
 /** Where the code block ends that starts at line start [i] of [s] (the text's end when it is never closed); -1 when none starts there. */
 function fenceEnd(s: string, i: number): number {
   FENCE.lastIndex = i;
   const m = FENCE.exec(s);
   if (!m) return -1;
-  const mark = m[1] ?? m[2], close = new RegExp(`^[ \\t]*${mark[0]}{${mark.length},}[ \\t]*$`, 'gm');
+  const mark = m[1] ?? m[2], close = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}[ \\t]*$`, 'gm');
   close.lastIndex = i + m[0].length;
   return close.exec(s) ? close.lastIndex : s.length;
 }
@@ -78,6 +79,8 @@ function inRow(line: string): string {
 function strip(s: string, cell = false): string {
   const rows = cell ? new Set<number>() : rowsOf(s);
   let out = '';
+  // (A backslash in front of a comment goes with it, or it would change what follows: \<!-- x -->[a](b).)
+  const without = (): void => { if (/(?:^|[^\\])(?:\\\\)*\\$/.test(out)) out = out.slice(0, -1); };
   for (let i = 0; i < s.length;) {
     const start = !cell && (i === 0 || s[i - 1] === '\n'), fence = start ? fenceEnd(s, i) : -1;
     if (fence >= 0) { out += inCode(s.slice(i, fence)); i = fence; continue; }
@@ -98,7 +101,7 @@ function strip(s: string, cell = false): string {
     }
     if (s.startsWith('%%', i)) {
       const end = s.indexOf('%%', i + 2);
-      if (end >= 0) { i = end + 2; continue; }
+      if (end >= 0) { without(); i = end + 2; continue; }
       out += '%%'; // (with no second one it is typed words: 100%% sure)
       i += 2;
       continue;
@@ -108,6 +111,7 @@ function strip(s: string, cell = false): string {
       if (mine > 0) { out += s.slice(i, i + mine); i += mine; continue; }
       // (<!--> and <!---> are whole comments: the end may share the dashes.)
       const end = s.indexOf(CLOSE, i + 2);
+      without();
       if (end >= 0) { i = end + CLOSE.length; continue; }
       // Never closed: at the start of a line it hides all that follows, among words the rest of its line.
       const line = s.slice(s.lastIndexOf('\n', i - 1) + 1, i), next = s.indexOf('\n', i);

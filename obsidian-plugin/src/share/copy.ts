@@ -97,7 +97,7 @@ export interface Report {
   /** Pictures and files the vault does not have (their names go), and .md files that are not here. */
   missing: number;
   otherSheets: number;
-  /** Goes along: folded branches, .md files shown here, Reference that a board hides. */
+  /** Goes along: folded branches and boundaries, .md files shown here, Reference that a board hides. */
   folded: number;
   notes: string[];
   hiddenReference: number;
@@ -165,7 +165,7 @@ export const FIELDS: Record<string, 'goes' | 'part' | 'stays'> = {
 };
 
 const TASK = (sprints: ReadonlySet<string>): Decided<TaskInfo> => ({
-  status: oneOf(...STATUSES), kind: oneOf('reference'), manual: oneOf(...STATUSES), rank: like(/^[0-9a-z]{1,64}$/i), hidden: yes, lane: either,
+  status: oneOf(...STATUSES), kind: oneOf('reference'), manual: oneOf(...STATUSES), rank: like(/^[0-9a-z]+$/i), hidden: yes, lane: either,
   sprint: (v) => (sprints.has(v as string) ? v : undefined), done: null, carried: null, week: null,
 });
 
@@ -297,6 +297,8 @@ class Copier {
   private readonly sprints: Sprint[];
   private readonly sprintIds: ReadonlySet<string>;
   private readonly boxes: ReadonlySet<RawTopic>;
+  /** Those and the boxes of ended Sprints. A second box of a Sprint, or one whose Sprint is gone, is drawn as a Node. */
+  private readonly drawnBoxes: ReadonlySet<RawTopic>;
   /** The Nodes of the copy, by id. */
   private readonly ids = new Set<string>();
   /** What a connector of the copy can end at: a Node, a boundary, a bracket. */
@@ -309,7 +311,8 @@ class Copier {
     this.root = sheet.rootTopic;
     this.files = new Files(source.look);
     for (const b of roundsOf(this.root)) this.rounds.set(b.t, [...(this.rounds.get(b.t) ?? []), b]);
-    const open = sprintBoxes(sheet).filter((b) => !b.sprint.ended);
+    const boxes = sprintBoxes(sheet), open = boxes.filter((b) => !b.sprint.ended);
+    this.drawnBoxes = new Set(boxes.map((b) => b.topic));
     this.sprints = open.map((b) => b.sprint);
     this.sprintIds = new Set(this.sprints.map((s) => s.id));
     this.boxes = new Set(open.map((b) => b.topic));
@@ -348,7 +351,9 @@ class Copier {
   private kindOf(t: RawTopic): FloatKind | null {
     this.floats ??= new Set(detachedOf(this.root));
     if (t === this.root) return null;
-    return this.floats.has(t) ? floatKind(t) : childPicture(t) ? 'picture' : isNoteBox(t, false) ? 'note' : 'node';
+    const kind = this.floats.has(t) ? floatKind(t) : null;
+    if (kind !== null && (kind !== 'sprint' || this.drawnBoxes.has(t))) return kind;
+    return kind === null && childPicture(t) ? 'picture' : isNoteBox(t, kind !== null) ? 'note' : 'node';
   }
 
   /** Is [t] drawn as a box that shows nothing of what is under it? */
@@ -359,12 +364,15 @@ class Copier {
 
   /** Does floating thing [t] go along? Not the box of an ended Sprint (its cards are a record, partly of other files), nor a view of what is not here. */
   private goes(t: RawTopic): boolean {
-    const kind = floatKind(t);
+    const kind = this.kindOf(t);
     if (kind === 'sprint') return this.boxes.has(t);
     if (kind !== 'view') return true;
     const why = viewProblem(this.root, t), of = this.find(viewSource(t));
     return (why === null || why === 'empty') && !(of && doorOf(of) && attached(of).length === 0);
   }
+
+  /** The boundaries and brackets round what is under [t]; none of a box that shows nothing of it. */
+  private roundsAt(t: RawTopic): Round[] { return this.isShut(t) ? [] : this.rounds.get(t) ?? []; }
 
   private index: Map<string, RawTopic> | undefined;
   private find(id: string | null): RawTopic | undefined {
@@ -380,9 +388,9 @@ class Copier {
   private gather(t: RawTopic, isRoot: boolean): void {
     this.ids.add(t.id);
     this.ends.add(t.id);
-    for (const b of this.rounds.get(t) ?? []) if (typeof b.entry.id === 'string') this.ends.add(b.entry.id);
+    for (const b of this.roundsAt(t)) if (typeof b.entry.id === 'string') this.ends.add(b.entry.id);
     const kids = this.under(t, isRoot);
-    if (isRoot) for (const f of detachedOf(t)) if (!kids.detached.includes(f)) this.report[floatKind(f) === 'sprint' ? 'endedSprints' : 'views']++;
+    if (isRoot) for (const f of detachedOf(t)) if (!kids.detached.includes(f)) this.report[this.kindOf(f) === 'sprint' ? 'endedSprints' : 'views']++;
     for (const list of Object.values(kids)) for (const c of list) this.gather(c, false);
   }
 
@@ -441,6 +449,7 @@ class Copier {
 
   private frame(t: RawTopic, out: RawTopic): void {
     const folded = foldedOf(t), tint = tintOf(t);
+    if (folded?.some(this.has)) this.report.folded++;
     out.title = cleanWords(t.title ?? '');
     out[FRAME_KEY] = { ...taken<BoxSize>(t[FRAME_KEY], SIZE), ...(tint === null ? {} : { color: tint }), ...(folded ? { folded: folded.filter(this.has) } : {}) };
   }
@@ -539,7 +548,7 @@ class Copier {
       out.children = children;
       if (t.branch === 'folded') { out.branch = 'folded'; this.report.folded++; }
     }
-    const all = attached(t).map((c) => c.id), of = (summary: boolean): Json[] => (this.rounds.get(t) ?? []).filter((b) => (b.topic !== null) === summary).map((b) => {
+    const all = attached(t).map((c) => c.id), of = (summary: boolean): Json[] => this.roundsAt(t).filter((b) => (b.topic !== null) === summary).map((b) => {
       const id = typeof b.entry.id === 'string' ? { id: b.entry.id } : {};
       if (b.own) return { ...id, range: 'master', ...named(b.entry) };
       return { ...id, range: `(${all.indexOf(b.ids[0])},${all.indexOf(b.ids[b.ids.length - 1])})`, [IDS_KEY]: b.ids, ...(b.topic ? { topicId: b.topic.id } : named(b.entry)) };

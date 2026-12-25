@@ -39,21 +39,30 @@ function wikiWords(target: string): string {
 const LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/(?=[^\s/?#<>]*@)|\/\/(?=[^\s/?#<>@]*:[^\s/?#<>]*@))[^\s/?#<>]*@/gi, LOGIN_INSIDE = /(%3A%2F%2F)(?:(?!%2F|%3F|%23)[^\s/?#&<>])*?(?:%40|@)/gi;
 const noLogin = (text: string): string => text.replace(LOGIN, '$1').replace(LOGIN_INSIDE, '$1');
 
-/** Web address [href] as it may go out: without a name and password written in it. Null for any other address. */
-export function webAddress(href: string): string | null {
-  const s = safeHref(href)?.trim();
-  if (!s || !WEB.test(s)) return null;
-  try {
-    const url = new URL(s);
-    if (url.username === '' && url.password === '') return noLogin(s);
-    url.username = url.password = '';
-    return noLogin(url.href);
-  } catch { return noLogin(s); } // (no address a browser can open)
+/** An address of any app; those of the web are told apart by what is before the ://. In another address it may be written %3A%2F%2F. */
+const ADDRESS = /([a-z0-9+.-]*)(?::\/\/|%3A%2F%2F)|\bfile:(?:[/\\]|[a-z]:)|\bobsidian:[a-z-]+\?/gi;
+
+/** Where the first address of this vault, this computer or another app starts in [line]; -1 when there is none. */
+function privateAt(line: string): number {
+  for (const m of line.matchAll(ADDRESS)) if (m[1] === undefined || (/[a-z]/i.test(m[1]) && !/https?$/i.test(m[1]))) return m.index;
+  return -1;
 }
 
-/** An address of this vault or of this computer, typed as words. Its folders may have spaces, so it goes on to the end of its line. */
-const PRIVATE = /\b(?:file:(?:[/\\]|[a-z]:)|obsidian:(?:\/\/|[a-z-]+\?)|app:\/\/)[^\n]*/gi;
-const noAddress = (text: string): string => noLogin(text.replace(PRIVATE, NO_WORDS));
+/** [text] without such addresses. Their folders may have spaces, so one goes on to the end of its line. */
+const noAddress = (text: string): string => noLogin(text.split('\n').map((line) => { const i = privateAt(line); return i < 0 ? line : line.slice(0, i) + NO_WORDS; }).join('\n'));
+
+/** Web address [href] as it may go out: without a name and password, or an address of this device, written in it. Null for any other address. */
+export function webAddress(href: string): string | null {
+  const typed = safeHref(href)?.trim();
+  if (!typed || !WEB.test(typed)) return null;
+  const s = noAddress(typed);
+  try {
+    const url = new URL(s);
+    if (url.username === '' && url.password === '') return s;
+    url.username = url.password = '';
+    return noAddress(url.href);
+  } catch { return s; } // (no address a browser can open)
+}
 
 /** Plain words (not `code`): a picture or note written among them is its name, an address of this device is no address any more. */
 const plainWords = (text: string): string => noAddress(replaceEmbeds(text, (e) => e.alias ?? wikiWords(e.target)));
@@ -67,8 +76,47 @@ function asked(embeds: Embeds, e: Embed): Embed | string {
   return typeof to === 'string' ? plainWords(to) : to.alias === undefined ? to : { ...to, alias: plainWords(to.alias) };
 }
 
+const textOf = (runs: readonly Run[]): string => runs.map((r) => r.text).join('');
+
+/** [runs] without the addresses of this device typed in them, each to the end of its line: a folder's name may read as _italic_ or as a link. */
+function withoutAddress(runs: readonly Run[]): Run[] {
+  const out: Run[] = [];
+  let at = 0;
+  const lines = textOf(runs).split('\n').map((line) => { const from = at, i = privateAt(line); at += line.length + 1; return i < 0 ? null : { from: from + i, to: from + line.length }; });
+  const cuts = lines.filter((c) => c !== null);
+  if (cuts.length === 0) return [...runs];
+  at = 0;
+  for (const r of runs) {
+    let text = '';
+    for (let k = 0; k < r.text.length; k++) {
+      const cut = cuts.find((c) => at + k >= c.from && at + k < c.to);
+      if (!cut) text += r.text[k];
+      else if (at + k === cut.from) text += NO_WORDS;
+    }
+    at += r.text.length;
+    if (text !== '') out.push({ ...r, text });
+  }
+  return out;
+}
+
+/** [runs] with the web addresses typed as such as they may go out. After one with an address of this device in it the rest of the line goes too. */
+function typedAddresses(runs: readonly Run[]): Run[] {
+  const out: Run[] = [];
+  let cut = false;
+  for (const r of runs) {
+    const end = cut ? r.text.indexOf('\n') : 0;
+    if (end < 0) continue;
+    cut = false;
+    const web = r.href === r.text ? webAddress(r.text) : null;
+    if (web !== null) cut = privateAt(r.text) >= 0;
+    out.push(web !== null ? { ...r, text: web, href: web } : { ...r, text: r.text.slice(end) });
+  }
+  return out;
+}
+
 /** The runs of one line as the copy has them: the same words with the same look, and only web addresses to go to. */
-function cleanRuns(runs: readonly Run[]): Run[] {
+function cleanRuns(all: readonly Run[]): Run[] {
+  const runs = withoutAddress(typedAddresses(all));
   const out: Run[] = [];
   for (let i = 0; i < runs.length;) {
     const { href } = runs[i];
@@ -116,13 +164,16 @@ function cleanLine(line: string, embeds: Embeds): string {
     return words === line ? line : writeRuns([{ text: words }]);
   }
   const mark = standIn(line), kept: Embed[] = [], runs: Run[] = [];
+  let cut = false;
   runsAround(line, found).forEach((words, i) => {
-    if (i > 0) {
+    if (i > 0 && !cut) {
       const e = asked(embeds, found[i - 1].embed);
       if (typeof e === 'string') runs.push({ text: e });
       else { kept.push(e); runs.push({ text: mark }); }
     }
+    if (cut) return;
     runs.push(...cleanRuns(words));
+    cut = privateAt(textOf(words)) >= 0; // (what follows on the line is still of the address)
   });
   const parts = writeRuns(runs).split(mark);
   const out = parts.map((p, i) => (i === 0 ? p : `${writeEmbedLine(kept[i - 1])}${p}`)).join('');

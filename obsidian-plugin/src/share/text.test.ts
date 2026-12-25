@@ -70,7 +70,9 @@ for (const [from, to] of [
   ['```\n%%x%%\n<!--\n```\nrest of note', '```\n%%x%%\n<!--\n```\nrest of note'],
   ['use `<!--` to open and `-->` to close', 'use `<!--` to open and `-->` to close'],
   ['`a <!-- SECRET --> b`', '`a  b`'],
+  ['\t```\n%%SECRET%%', '\t```\n'], ['    ```\n<!-- SECRET', '    ```\n'], // (four spaces: Forma reads words, no code block)
   ['%<!-- x -->%SECRET%%', ''],
+  ['\\<!-- x -->[b](c) \\\\%%x%%d', '[b](c) \\\\d'],
   // In a table a comment stays in its cell: a bar is never in one, and Forma shows what is left open as words.
   ['| a%% | b |\n|---|---|\n| c | %%d |', '| a%% | b |\n|---|---|\n| c | %%d |'],
   ['a%% | b\n---|---\nc | %%d', 'a%% | b\n---|---\nc | %%d'],
@@ -82,7 +84,14 @@ for (const [from, to] of [
 for (const [from, to] of [
   ['see file:///home/me/SECRET (old)/tax.pdf', 'see link'], ['file:///C:/My SECRET/x.pdf', 'link'], ['see file:C:\\SECRET docs\\a b.txt', 'see link'],
   ['obsidian:open?file=SECRET one&vault=SECRET two', 'link'], ['`cat file:///a b/SECRET`', '`cat link`'], ['Profile: x, file: y, Obsidian: 好', 'Profile: x, file: y, Obsidian: 好'],
+  // Its folders may read as something else: bold, a link, a picture. And any app but the web may have an address of this device.
+  ['file:///home/me/_private_/SECRET x', 'link'], ['see file:///C:/a/**SECRET** b/c', 'see link'], ['file:///home/a b [[X/SECRET]] z', 'link'], ['see fi**le:///SECRET**/a', 'see link'],
+  ['vscode://file/SECRET', 'link'], ['看onenote:///C:\\Users\\SECRET', '看link'], ['1smb://host/SECRET', 'link'],
 ] as const) for (const out of [title(from), note(from)]) assert.equal(out, to, from);
+assert.equal(title('see file:///a ![[Pics/cat.png]] b'), 'see link');
+assert.equal(webAddress('https://h.com/?u=file:///home/SECRET'), 'https://h.com/?u=link');
+assert.equal(webAddress('https://h.com/?u=file%3A%2F%2F%2Fhome%2FSECRET'), 'https://h.com/?u=link');
+assert.equal(webAddress('https://h.com/?u=https%3A%2F%2Fe.com%2Fa'), 'https://h.com/?u=https%3A%2F%2Fe.com%2Fa');
 
 // ---- a name and password in an address, however it is written
 for (const s of ['`https://me:SECRET@example.com`', '```\ngit clone https://me:SECRET@example.com/a.git\n```', '[[https://me:SECRET@h.com/a]]', '![[https://me:SECRET@h.com/a]]', '<https://me:SECRET@h.com>', 'postgres://me:SECRET@h/db', 'http://h/a?next=https://u:SECRET@z.com', '[x](http://h/a?next=https%3A%2F%2Fu%3ASECRET%40z.com%2Fb)', '![[plan.pdf|https://me:SECRET@h.com]]', '![[plan.pdf|file:///home/me/SECRET x]]', '![[note|file:///SECRET]]',
@@ -128,7 +137,7 @@ for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i*
 // ---- random texts: no link but to the web, no comment, no secret word, whatever stands next to what
 {
   const bits = ['[[Zq/Zq|a]]', '![[Zq/Zq.png|300]]', '![[Zq/Zq]]', '[b](Zq/Zq.md)', '[b](https://e.com/x "Zq")', '<!--Zq-->', '<!--', '-->', '%%Zq%%', '%%', '**', '*', '`', '``', '==', '~~', '|', '\\', '!', '[', ']', '(', ')',
-    '[[', ']]', '![[', ' ', ' ', 'word', '\n', '\n- ', '\n# ', '\n> ', '\n| a | b |\n| --- | --- |\n| ', '\n```\n', 'https://e.com', 'obsidian://Zq', '<mark class="Zq">', '</mark>', '<br>', ' ^zqzqzq', '\t', 'file:///x/y Zw', 'https://u:Zw@h.com', '![[a.pdf|https://u:Zw@h.com]]', '%%Zw', '\n%%\nZq/Zq\n%%\n'];
+    '[[', ']]', '![[', ' ', ' ', 'word', '\n', '\n- ', '\n# ', '\n> ', '\n| a | b |\n| --- | --- |\n| ', '\n```\n', 'https://e.com', 'obsidian://Zq', '<mark class="Zq">', '</mark>', '<br>', ' ^zqzqzq', '\t', 'file:///x/y Zw', 'file:///_Yq/_ **Yq/** [[Yq/a]] `Yq/`', 'https://u:Zw@h.com', '![[a.pdf|https://u:Zw@h.com]]', '%%Zw', '\n%%\nZq/Zq\n%%\n'];
   let seed = 7;
   const next = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
   // A folder ("Zq/") only shows where it was typed as words (a link that is not closed): then it was on the screen.
@@ -138,6 +147,7 @@ for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i*
     const text = Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join('');
     for (const [how, out] of [['title', title(text)], ['note', note(text)]] as const) {
       if (!shown(text).includes('Zq/')) assert.ok(!out.includes('Zq/'), `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+      assert.ok(!out.includes('Yq/'), `a folder, ${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       assert.ok(!/u:Zw@/.test(out), `a login, ${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       for (const b of readMarkdown(out).blocks) {
         for (const r of 'content' in b ? b.content : b.type === 'table' ? b.rows.flat(2) : []) assert.ok(r.href === undefined || webAddress(r.href) === r.href, `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
