@@ -194,7 +194,7 @@
 | TD5 | Upcoming，电脑上拖到另一天，Add task 先填好日子 | Sonnet 5.6 high | 不用 |
 | TD6 | 时间的筛选条，存下来的 Filters | Sonnet 5.6 high | 要：多一个要同步的文件 |
 
-- TD1 只存日子。几点的字（“下午 3 点”、3pm）认得出，但还留在标题里，等 TD2 放进 Daywheel 时才拿走；只有几点、没有日子的，TD1 什么都不设。“今晚”“明晚”设了日子，字也留着。
+- TD1 只存日子。几点的字（“下午 3 点”、3pm）认得出，但还留在标题里，等 TD2 放进 Daywheel 时才拿走；只有几点、没有日子的，TD1 什么都不设。“今晚”“明晚”设了日子，字也留着。截止的说法（by Friday、周五前）同样设日子、留字；since、from、从、last、after 后面的日子不认。
 - 先等 PP4（速记里的 `!1`）做完，它和 TD1 改同一个窗口。TD1 → TD2 → TD3 是打字，TD4 → TD5 → TD6 是看；两条互不挡。
 - TD1 先写测试（第 3、5 节的表）。手机要在真的 Gboard 和中文输入法上试，模拟的键盘试不出来。
 - 做的时候词表加：Tasks、Today、Upcoming、Overdue、Filter。
