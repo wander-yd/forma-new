@@ -1096,6 +1096,13 @@ body {
 .fe-seg button + button { border-left: 1px solid var(--forma-background-modifier-border); }
 .fe-seg button[aria-pressed=true] { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
 .fe-seg button:disabled { opacity: .45; }
+.fe-p2 { display: flex; flex-direction: column; gap: 10px; }
+.fe-p2[hidden] { display: none; }
+.fe-p2 .fe-list { max-height: 24vh; }
+.fe-p2row { justify-content: flex-start; min-height: 36px; cursor: pointer; }
+.fe-p2row input { flex: none; margin: 0; }
+.fe-becomes { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.fe-becomes .fb-priority { margin-left: 0; }
 .fe-notelabel { font-weight: 700; }
 .fe-note { width: 100%; resize: vertical; }
 .fe-message { min-height: 1em; color: var(--forma-text-error); font-size: 13px; }

@@ -1,10 +1,11 @@
 // The End Sprint window (S3): what was done, then for each card that is not done where it goes (the next Sprint, Backlog, or
-// stay in this Sprint as a record), an optional note, and "Start Sprint N" when none is made ahead. The window only asks;
+// stay in this Sprint as a record), the P2 Nodes with a tick each (none ticked), an optional note, and "Start Sprint N" when none is made ahead. The window only asks;
 // [onSubmit] ends the Sprint (src/sprint/end.ts) and says whether it worked.
 
 import type { Dialogs } from '../core/platform';
 import type { EndInput, EndPlan, Destination } from './end';
 import { rangeText } from './cards';
+import { priorityBadge } from '../cards/badges';
 import { STATUS_TITLES } from '../board/model';
 
 export interface EndSprintDialogOptions {
@@ -41,7 +42,11 @@ function build(el: HTMLElement, close: () => void, opts: EndSprintDialogOptions)
   // "Next Sprint" needs a Sprint to go to: the one made ahead, or the one "Start" makes.
   const canNext = (): boolean => hasNext || startNext;
   const effective = (id: string): Destination => (choices[id] === 'next' && !canNext() ? 'backlog' : choices[id]);
+  // The P2 Nodes to tick: shown only while there is a Sprint for them to go to.
+  const ticks: { id: string; box: HTMLInputElement }[] = [];
+  let p2: HTMLElement | null = null;
   const paint = (): void => {
+    if (p2) p2.hidden = !canNext();
     for (const { id, seg } of rows) {
       const now = effective(id);
       seg.querySelectorAll('button').forEach((b) => {
@@ -78,6 +83,27 @@ function build(el: HTMLElement, close: () => void, opts: EndSprintDialogOptions)
     }
   }
 
+  if (plan.p2.length) {
+    const into = plan.next?.name ?? plan.following.name;
+    p2 = add(el, 'div', 'fe-p2');
+    add(p2, 'div', 'fe-ask', `P2, planned for the next Sprint: ${plan.p2.length}. Bring into ${into}?`);
+    const list = add(p2, 'div', 'fe-list');
+    for (const c of plan.p2) {
+      const row = add(list, 'label', 'fe-row fe-p2row');
+      row.dataset.p2 = c.topic.id;
+      const box = row.appendChild(doc.createElement('input'));
+      box.type = 'checkbox';
+      ticks.push({ id: c.topic.id, box });
+      const label = add(row, 'div', 'fe-card');
+      add(label, 'span', 'fe-cardtitle', c.title);
+      if (c.path) add(label, 'span', 'fe-meta', c.path);
+      const becomes = add(row, 'span', 'fe-becomes');
+      priorityBadge(becomes, 2);
+      add(becomes, 'span', '', '→');
+      priorityBadge(becomes, 1);
+    }
+  }
+
   add(el, 'div', 'fe-notelabel', 'Note (optional)');
   const note = add(el, 'textarea', 'fe-note') as HTMLTextAreaElement;
   note.rows = 2;
@@ -102,7 +128,8 @@ function build(el: HTMLElement, close: () => void, opts: EndSprintDialogOptions)
   end.addEventListener('click', () => {
     const final: Record<string, Destination> = {};
     for (const { id } of rows) final[id] = effective(id);
-    const error = opts.onSubmit({ choices: final, note: note.value, startNext: !hasNext && startNext });
+    const bring = canNext() ? ticks.filter((t) => t.box.checked).map((t) => t.id) : [];
+    const error = opts.onSubmit({ choices: final, note: note.value, startNext: !hasNext && startNext, bring });
     if (error) message.textContent = error;
     else close();
   });
