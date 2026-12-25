@@ -545,6 +545,43 @@ async function run(): Promise<void> {
     for (const p of ['Life.forma', 'Board.md']) { phone.disk.data.set(p, w.disk.data.get(p)!); phone.disk.times.set(p, clock + 2); phone.stores.changedOutside(p); await phone.stores.settled(); }
     assert.deepEqual(all(phone.store), want, `${say}: back on the phone`);
   }
+  // A board that was deleted, or whose cards were brought back into the map, on the phone, while a card in it was only reworded in
+  // the .md before (the .forma is not written for that), and something else changed here: that is no change of the board.
+  for (const back of [false, true]) {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    const forma = w.disk.data.get('Life.forma');
+    retitle(w.store, 'Book', 'Books');
+    await w.stores.settled();
+    assert.equal(w.disk.data.get('Life.forma'), forma, 'the .forma is not written for a word');
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other);
+    phone.store.edit(() => {
+      const t = at(phone.store, 'board');
+      if (back) for (const k of ['formaDoc', 'formaDocOpen']) delete t[k];
+      else for (const x of every(root(phone.store))) for (const l of Object.values(x.children ?? {}) as RawTopic[][]) if (l.includes(t)) l.splice(l.indexOf(t), 1);
+      return true;
+    });
+    await phone.stores.settled();
+    retitle(w.store, 'B', 'B2');
+    w.disk.data.set('Life.forma', phone.disk.data.get('Life.forma')!);
+    w.disk.times.set('Life.forma', clock + 1);
+    w.stores.changedOutside('Life.forma');
+    await w.stores.settled();
+    assert.equal(every(root(w.store)).some((t) => t.id === 'board'), back);
+    assert.ok(!w.told.join().includes('Both changed'), w.told.join());
+    assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), [], w.told.join());
+    if (back) assert.deepEqual(titled(w.store, 'Books').labels, ['food']);
+  }
+  // Both added a subtask or a card with the same words, each with its tag: none is dropped or given to the other without a word.
+  for (const phoneCard of [true, false]) {
+    const w = await mdFirst((s) => { const b = titled(s, 'Book'), x = { id: 'pc', title: 'Call', labels: ['phone'] }; const l = every(root(s)).find((y) => attached(y).includes(b))!; if (phoneCard) attached(l).splice(attached(l).indexOf(b) + 1, 0, x); else b.children = { attached: [x] }; },
+      (s) => { titled(s, 'Book').children = { attached: [{ id: 'dc', title: 'Call', labels: ['desk'] }] }; });
+    const all = JSON.stringify(root(w.store)), copies = [...w.disk.data].filter(([p]) => p.includes('conflict')).map(([p, b]) => (p.endsWith('.forma') ? JSON.stringify(readMap(b).sheets) : '')).join();
+    assert.ok(w.told.join().includes('Both changed') && ['phone', 'desk'].every((x) => all.includes(x) || copies.includes(x)), `${phoneCard}: ${w.told.join()}`);
+  }
   // A .forma says which text it was written with, also when only that changed for the file and another Node for the map (the merge asks it).
   {
     const w = await world();

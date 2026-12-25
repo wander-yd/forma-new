@@ -121,8 +121,11 @@ function applied(base: string[], from: number, to: number, side: Hunk[]): string
   return add(out, base.slice(i, to));
 }
 
-/** Are all of [part] in [whole], in the same order? */
-const within = (part: string[], whole: string[]): boolean => align(part, whole).pairs.length === part.length;
+/** Are all of [part] in [whole], in the same order, with none that would belong to another line of it there? */
+function within(part: string[], whole: string[]): boolean {
+  const at = new Map(align(part, whole).pairs);
+  return at.size === part.length && tops(part).every((line) => !whole.slice(0, at.get(part.indexOf(line))).some((l) => l.trim() !== '' && belongs(line, l)));
+}
 
 const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -208,7 +211,7 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
     if (!mineFirst && ms.length === 0 && from === to && m < M.length && M[m].from === from && M[m].to === to) {
       const mineToo = M[m].lines;
       if (within(mineToo, y)) m++;
-      else if (within(y, mineToo) && !adopts(mineToo, y)) continue; // mine, next, has them all
+      else if (within(y, mineToo)) continue; // mine, next, has them all
     }
     if (ts.length === 0) { clash ||= strayed(b, mineLines, ms[0], out, T); add(out, x); }
     else if (ms.length === 0) { clash ||= strayed(b, theirLines, ts[0], out, M); add(out, y); }
@@ -236,6 +239,6 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
  */
 function before(mine: Hunk, theirs: Hunk): boolean {
   if (mine.from !== theirs.from) return mine.from < theirs.from;
-  if (mine.from === mine.to && theirs.from === theirs.to) return adopts(theirs.lines, mine.lines) && !adopts(mine.lines, theirs.lines) && !within(theirs.lines, mine.lines);
+  if (mine.from === mine.to && theirs.from === theirs.to) return adopts(theirs.lines, mine.lines) && !adopts(mine.lines, theirs.lines) && !within(theirs.lines, mine.lines) && !within(mine.lines, theirs.lines);
   return mine.from === mine.to;
 }

@@ -218,10 +218,12 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     else assert.deepEqual([rolledStatus(at(r.s, 'z')), whenOf(at(r.s, 'z')), at(r.s, 'z').labels, waitingCount(at(r.s, 'top'))], ['wip', { in: '2026-12' }, ['food'], 0], say);
     s = clean('deleted with a time, and a time', remove('z'), time('y'), dated);
     assert.deepEqual([findTopic(s.rootTopic, 'z'), waitingCount(at(s, 'top'))], [null, 0], say);
-    // Two new cards with the same words at the same spot: each has its own time.
+    // Two new cards with the same words: the .md may have one line for them, or two in either order, so it is said, with a copy.
     const call = (id: string, who: string, when: string): Edit => all((m) => { at(m, 'top').children!.attached!.splice(2, 0, node(id, 'Call', [node(`${id}1`, who)])); }, time(id, when));
-    s = clean('two calls', call('n', 'Anna', '2027'), call('m', 'Bob', '2028'));
-    assert.deepEqual(attached(at(s, 'top')).filter((t) => t.title === 'Call').map((t) => [t.id, attached(t)[0].title, whenOf(t)]).sort(), [['m', 'Bob', { in: '2028' }], ['n', 'Anna', { in: '2027' }]], say);
+    r = merge(call('n', 'Anna', '2027'), call('m', 'Bob', '2028'));
+    assert.deepEqual([r.keep, r.clashes.map((c) => c.what)], [[oneWins ? other : other === 'mine' ? 'theirs' : 'mine'], ['formaKeep']], say);
+    const plainCall = (id: string): Edit => all((m) => { at(m, 'top').children!.attached!.splice(2, 0, node(id, 'Call')); });
+    clean('two calls with nothing', plainCall('n'), plainCall('m'));
     // Set back to Not started while the file was not there: a person said that, whatever the cards of the other say.
     const done = save(edited(open(base), all(...['x1', 'y', 'z', 'w'].map((id) => status(id, 'done')))), base.files);
     const reset = clone(done), going = save(edited(open(done), status('y', 'wip')), done.files);

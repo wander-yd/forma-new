@@ -75,6 +75,10 @@ both(L('## One', '- a', '## Two', '- b', ''), L('## One', '- a', '## Later', '- 
 // A subtask put under a card, and a card put below that one: each is where it was put.
 both(L('- P', ''), L('- P', '    - c', ''), L('- P', '- Q', ''), L('- P', '    - c', '- Q', ''), null);
 both(L('## One', '- a', ''), L('## One', '- a', '- b', ''), L('## One', '- a', '## Two', '- q', ''), L('## One', '- a', '- b', '## Two', '- q', ''), null);
+// The same subtask from both sides is there once, also with another card put in below it on one; under two cards it is there twice.
+both(L('- P', ''), L('- P', '    - c', ''), L('- P', '    - c', '- Q', ''), L('- P', '    - c', '- Q', ''), null);
+both(L('## One', '- a', ''), L('## One', '- a', '- b', ''), L('## One', '- a', '- b', '## Two', ''), L('## One', '- a', '- b', '## Two', ''), null);
+both(L('- P', ''), L('- P', '    - c', ''), L('- P', '- Q', '    - c', ''), L('- P', '    - c', '- Q', '    - c', ''), 'theirs', 'mine');
 // Both of that on both sides: there is no order in which each is where it was put, and that is said.
 assert.notEqual(mergeLines(L('- P', ''), L('- P', '    - c', '- d', ''), L('- P', '    - e', '- f', ''), 'mine').lost, null);
 

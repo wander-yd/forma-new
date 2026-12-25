@@ -76,10 +76,18 @@ interface Flat {
   kids: Record<string, string[]>;
   /** Anything in `children` that is not a list of Nodes. */
   other: Record<string, unknown>;
+  /** What the file has for the lines of its .md, where only their words changed since (Written). */
+  written?: unknown;
 }
 type Tree = Map<string, Flat>;
+/**
+ * What the .forma would have for the lines of the .md that a Node shows, by its id: a word changed in the .md alone is
+ * not written to the .forma (mapdocs.ts steady), and is no change of the Node.
+ */
+export type Written = ReadonlyMap<string, unknown>;
+const keepOf = (f: Flat): unknown => ('written' in f ? f.written : f.fields[KEEP_KEY]);
 
-function flatten(root: RawTopic): Tree {
+function flatten(root: RawTopic, written?: Written): Tree {
   const out: Tree = new Map();
   const walk = (t: RawTopic, parent: string | null, list: string): void => {
     const fields: Record<string, unknown> = {};
@@ -92,7 +100,7 @@ function flatten(root: RawTopic): Tree {
         for (const c of v as RawTopic[]) walk(c, t.id, k);
       } else other[k] = v;
     }
-    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other });
+    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other, ...(written?.has(t.id) ? { written: written.get(t.id) } : {}) });
   };
   walk(root, null, '');
   return out;
@@ -138,7 +146,7 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields, s.kids.attached ?? []));
+  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]), [KEEP_KEY]: keepOf(f) } : f.fields, s.kids.attached ?? []));
   // (The Node of a summary with nothing left to sum up stands among the children, as Reference: spans.ts did that, no person.)
   const stood = stoodUp(b, s);
   const was: Flat = stood ? { ...b, fields: { ...b.fields } } : b;
@@ -234,9 +242,9 @@ function placesIn(tree: Tree): Map<string, Place> {
 /** What a merge left out because it is in a door's file now: the ids, and the sides whose changes there were left out. */
 interface Left { ids: Set<string>; sides: Set<Side> }
 
-function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left, links: Record<Side, unknown>): RawTopic {
+function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left, links: Record<Side, unknown>, written?: Written): RawTopic {
   const B = base ? flatten(base) : new Map<string, Flat>();
-  const M = flatten(mine), T = flatten(theirs);
+  const M = flatten(mine, written), T = flatten(theirs);
   wordsBack(B, M, T);
   wordsBack(B, T, M);
   const L = later === 'mine' ? M : T;
@@ -334,7 +342,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         // (One that the other side made a note box meanwhile has a note's title there, not its own.)
         words = !one.tree || (!one.unfiled && canon(plain.fields[NOTE_FLAG]) !== canon(b?.fields[NOTE_FLAG])) ? WORDS : TREE_WORDS;
         const lists = one.tree ? [...TREE_LISTS, ...(one.unfiled ? [KEEP_KEY] : [])] : [];
-        const changedIn = (f: Flat, keys: readonly string[]): boolean => keys.some((k) => canon(f.fields[k]) !== canon(b?.fields[k]));
+        const changedIn = (f: Flat, keys: readonly string[]): boolean => keys.some((k) => canon(k === KEEP_KEY ? keepOf(f) : f.fields[k]) !== canon(b?.fields[k]));
         words = [...words, ...lists];
         for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
         const was = b?.fields[DOC_KEY], now = withFile.fields[DOC_KEY];
@@ -354,7 +362,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
         // What the other side did to them since has no place in that: it is kept in a copy. (Its own way of showing it changes them too.)
         const lost = from === m! ? t! : m!, side: Side = lost === m! ? 'mine' : 'theirs';
-        if (words.some((k) => canon(lost.fields[k]) !== canon(b?.fields[k]))) {
+        if (words.some((k) => canon(k === KEEP_KEY ? keepOf(lost) : lost.fields[k]) !== canon(b?.fields[k]))) {
           left.sides.add(side);
           clashes.push({ id, title: String((docIn(lost)!.view === 'note' ? from : lost).fields.title ?? ''), what: 'shown', file: docIn(lost)!.file, side });
         }
@@ -493,7 +501,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   return root;
 }
 
-function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clashes: Clash[], left: Left): RawSheet {
+function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clashes: Clash[], left: Left, written?: Written): RawSheet {
   const out: Record<string, unknown> = {};
   const keys = new Set([...Object.keys(later === 'mine' ? mine : theirs), ...Object.keys(later === 'mine' ? theirs : mine)]);
   for (const k of keys) {
@@ -508,7 +516,7 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
         continue;
       }
       const sameRoot = base && base.rootTopic.id === mine.rootTopic.id;
-      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes, left, { mine: mine.relationships, theirs: theirs.relationships });
+      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes, left, { mine: mine.relationships, theirs: theirs.relationships }, written);
       continue;
     }
     const b = base?.[k], m = mine[k], t = theirs[k];
@@ -583,13 +591,13 @@ const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined): boolea
 /**
  * Merges [mine] and [theirs], both changed since [base] (null: no shared version is known). [later] is the side
  * changed last: it wins where both changed the same thing. Without a base, nothing is taken as deleted: the later
- * map, plus what only the other one has (counted as a clash, so the other map is kept in a copy).
+ * map, plus what only the other one has (counted as a clash, so the other map is kept in a copy). [written]: of [mine].
  */
-export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
+export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side, written?: Written): Merged {
   // Frames and summaries are compared by the ids of their Nodes (a file from XMind has only numbers, spans.ts).
   const byIds = (d: XmindDoc): XmindDoc => ({ ...d, sheets: d.sheets.map(comparable) });
   const B = base && byIds(base), M = byIds(mine), T = byIds(theirs);
-  const r = mergeNamed(B, M, T, later);
+  const r = mergeNamed(B, M, T, later, written);
   // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
   r.doc.sheets = r.doc.sheets.map((s) => {
     if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
@@ -620,7 +628,7 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
 }
 
 /** mergeMaps on versions whose frames and summaries all name their Nodes. */
-function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
+function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side, written?: Written): Merged {
   const clashes: Clash[] = [];
   if (!base) {
     // Nothing is known to be deleted: the later map, plus every Node only the other map has, under the same parent
@@ -644,7 +652,7 @@ function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, lat
     if (sheets.some((x) => x.id === s.id)) continue;
     const m = mine.sheets.find((x) => x.id === s.id), t = theirs.sheets.find((x) => x.id === s.id);
     const b = base.sheets.find((x) => x.id === s.id);
-    if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes, left));
+    if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes, left, written));
     else if (!b || canon(b) !== canon(m ?? t)) sheets.push((m ?? t)!); // new on one side, or deleted on one and changed on the other
   }
   // The other files in the zip (pictures Xmind kept inside, metadata): by name, three ways. forma.json is the saver's.

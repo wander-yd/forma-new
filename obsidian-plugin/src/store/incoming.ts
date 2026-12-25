@@ -52,8 +52,8 @@ export class Incoming {
     const base = await this.file.baseOf(next, store.doc, this.file.outside);
     this.file.outside = disk;
     this.file.keep(next, disk, true);
-    const { doc: mine, texts } = this.s.docs.folded(store.doc);
-    const r = mergeMaps(base, mine, next, later);
+    const { doc: mine, texts, written } = this.s.docs.folded(store.doc);
+    const r = mergeMaps(base, mine, next, later, written);
     // Where both changed the same thing, the side that lost keeps its whole map in a copy (and so does a side whose change
     // to a Node now in a door's file was left out).
     const copy = await this.file.keepCopies(r.keep, mine, disk);
@@ -91,8 +91,8 @@ export class Incoming {
     const fromHere = !own || savesOf(other).includes(own);
     const later = fromHere || draft.at >= ((await this.file.files.modified?.(this.file.path)) ?? 0) ? 'theirs' : 'mine';
     const base = await this.file.baseOf(other, store.doc, null);
-    const { doc: mine, texts } = this.s.docs.folded(store.doc);
-    const r = mergeMaps(base, mine, other, later);
+    const { doc: mine, texts, written } = this.s.docs.folded(store.doc);
+    const r = mergeMaps(base, mine, other, later, written);
     const lost = await this.file.keepCopies(r.keep, mine, draft.bytes);
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
@@ -145,8 +145,8 @@ export class Incoming {
     const mainAt = Math.max((await this.file.files.modified?.(this.file.path)) ?? 0, this.file.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.file.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
-    const { doc: mine, texts } = this.s.docs.folded(store.doc);
-    const r = mergeMaps(base, mine, other, later);
+    const { doc: mine, texts, written } = this.s.docs.folded(store.doc);
+    const r = mergeMaps(base, mine, other, later, written);
     // Where both changed the same thing: Syncthing's copy stays (FS13); when it won, the map's own version goes into a
     // copy of Forma's, so the side that lost is always kept.
     const lost = await this.file.keepCopies(r.keep, mine, path);

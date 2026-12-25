@@ -366,24 +366,12 @@ export function retold(base: Doc, mine: Doc, theirs: Doc): Words {
 /** Does a record hold anything besides where its line is and the colour its branch was given (core/colours.ts)? */
 const holds = (r: Json): boolean => ['task', 'fold', 'nt', 'round'].some((k) => r[k] !== undefined) || (isObject(r.more) && Object.keys(r.more).some((k) => k !== 'formaColour'));
 
-/**
- * [order] with the records that are new at one spot as linemerge.ts puts their lines: theirs first. (Two with the same
- * words are told apart by their order only: each would get the time of the other.)
- */
-function sameSpot(order: string[], b: string[], m: string[], t: string[]): string[] {
-  const old = new Set(b), inM = new Set(m), inT = new Set(t), out: string[] = [];
-  const fresh = (id: string): boolean => !old.has(id) && inM.has(id) !== inT.has(id);
-  const spots = (side: string[]): Map<string, string> => { const at = new Map<string, string>(); let next = ''; for (const id of [...side].reverse()) { if (old.has(id)) next = id; else at.set(id, next); } return at; };
-  const [sm, st] = [spots(m), spots(t)], spot = (id: string): string => (sm.get(id) ?? st.get(id))!;
-  for (let i = 0; i < order.length;) {
-    let j = i;
-    while (j < order.length && fresh(order[j]) && spot(order[j]) === spot(order[i])) j++;
-    if (j === i) { out.push(order[i++]); continue; }
-    const run = order.slice(i, j);
-    out.push(...run.filter((id) => inT.has(id)), ...run.filter((id) => inM.has(id)));
-    i = j;
-  }
-  return out;
+/** Did both sides put in a card with the same words, and gave one of them something? The text may have one line for the two, or two in either order. */
+function sameWords(B: Read, M: Read, T: Read): boolean {
+  const fresh = (S: Read, O: Read): Json[] => S.ids.lines.filter((id) => !B.at.has(id) && !O.at.has(id)).map((id) => S.at.get(id)!.r);
+  const mine = new Map<unknown, boolean>();
+  for (const r of fresh(M, T)) mine.set(r.h, holds(r) || mine.get(r.h) === true);
+  return fresh(T, M).some((r) => r.h !== '' && mine.has(r.h) && (mine.get(r.h) === true || holds(r)));
 }
 
 /**
@@ -397,7 +385,7 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
 
   // (Only one of them changed it: nothing to tell apart.)
   const known = [mine, theirs].some((x) => canon(x) === canon(base)) ? new Set<string>() : sameLines(on, B, M, T, words, say);
-  if (!known) return null;
+  if (!known || sameWords(B, M, T)) return null;
   const merged = new Map<string, Json>();
   const ids: Record<List, Set<string>> = { lines: new Set(), orphans: new Set() };
   for (const id of new Set([...M.at.keys(), ...T.at.keys()])) {
@@ -447,7 +435,7 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
     const keep = ids[list], here = (s: Read): string[] => s.ids[list].filter((id) => keep.has(id));
     let last = -1;
     const [b, m, t] = [here(B), here(M), here(T)];
-    return sameSpot(mergeOrder(b, m, t, later, keep), b, m, t).map((id) => {
+    return mergeOrder(b, m, t, later, keep).map((id) => {
       const r = merged.get(id)!;
       if (list === 'orphans') return { ...r, n: -1 };
       const [b, m, t] = [B, M, T].map((s) => (s.at.get(id)?.list === list ? s.at.get(id) : undefined));
