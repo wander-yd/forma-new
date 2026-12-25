@@ -99,6 +99,7 @@
 | XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
 | XMind（Pitch Mode）、SimpleMind、iThoughts（放映）、Advanced Canvas 插件 | 一段一段放映：次序、按键、一项一项、遥控笔 | pitch-mode |
 | OneNote（笔迹）、Excalidraw 和它的 Obsidian 插件（手写笔）、tldraw（笔模式）、Miro（只用手写笔画）、XMind（Draw to Map） | 笔迹跟着图片走、手指和笔怎么分、手掌、延迟 | drawing |
+| Google Calendar（私人地址、登录规则）、Full Calendar Remastered、Day Planner、ICS（Obsidian 插件） | 怎样读约会、多久更新、秘密放哪里、手机登录 | [../design/google-calendar.md](../design/google-calendar.md) |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
