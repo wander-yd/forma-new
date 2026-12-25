@@ -11,7 +11,7 @@ import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
-import { endsIn } from './connectors';
+import { endsIn, linesGone, putLinesBack } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
 import { turnIntoMap, turnIntoNote } from './note';
 import { keptOf } from './note/keep';
@@ -262,6 +262,21 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
     back.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
     assert.deepEqual(back.lines(), ['l']);
   }
+}
+
+// A line that waits for a door goes with its other end, and is back (waiting) with it: by the Undo of a change behind a
+// door, and in a merge where the other device changed that Node.
+{
+  const m = open(sheetOf(line('l', 'y', 'c'), line('m', 'x', 'c')));
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  const base = docWith(clone(m.sheet())), renamed = clone(base);
+  findTopic(renamed.sheets[0].rootTopic, 'y')!.title = 'changed';
+  m.edit((s) => { deleteTopics(s.rootTopic, ['y']); s.relationships = []; });
+  const went = linesGone(base.sheets[0], m.sheet()), again = clone(base.sheets[0]);
+  again.relationships = [];
+  putLinesBack(again, went);
+  assert.deepEqual(linesIn(again), ['l', 'm']);
+  for (const later of ['mine', 'theirs'] as const) assert.deepEqual(linesIn(mergeMaps(base, docWith(clone(m.sheet())), renamed, later).doc.sheets[0]), ['l'], 'not m, which was taken away by itself');
 }
 
 // ... until its other end is deleted, or the door is one no more.

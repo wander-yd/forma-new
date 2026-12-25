@@ -118,18 +118,23 @@ export function settleLines(sheet: RawSheet, before: RawSheet): void {
   keepLines(sheet, (l) => !ends(l).some(gone));
 }
 
+/** A line that went, and those of its ends that were in the map until then (the other one can be behind a door). */
+export interface GoneLine { line: Json; ends: string[] }
+
 /** The lines [before] has and [after] has not: what went with an edit. */
-export function linesGone(before: RawSheet, after: RawSheet): Json[] {
-  const have = new Set(linesOf(after).map((l) => l.id));
-  return clone(linesOf(before).filter((l) => !have.has(l.id)));
+export function linesGone(before: RawSheet, after: RawSheet): GoneLine[] {
+  const have = new Set(linesOf(after).map((l) => l.id)), went = linesOf(before).filter((l) => !have.has(l.id));
+  if (went.length === 0) return [];
+  const was = endsIn([before.rootTopic]);
+  return went.map((l) => ({ line: clone(l), ends: ends(l).filter((id) => was.has(id)) }));
 }
 
-/** Puts [lines] into [sheet] again, those whose two ends are there and that it does not have. */
-export function putLinesBack(sheet: RawSheet, lines: readonly Json[]): void {
+/** Puts [lines] into [sheet] again: those it does not have, whose ends that were there are there again. */
+export function putLinesBack(sheet: RawSheet, lines: readonly GoneLine[]): void {
   if (lines.length === 0) return;
   const have = new Set(linesOf(sheet).map((l) => l.id)), now = endsIn([sheet.rootTopic]);
-  const come = lines.filter((l) => !have.has(l.id) && ends(l).length === 2 && ends(l).every((id) => now.has(id)));
-  if (come.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...clone(come)];
+  const come = lines.filter((g) => !have.has(g.line.id) && g.ends.length > 0 && g.ends.every((id) => now.has(id)));
+  if (come.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...come.map((g) => clone(g.line))];
 }
 
 /**
@@ -141,9 +146,9 @@ export function linesAgain(sheet: RawSheet, base: RawSheet, mine: RawSheet, thei
   const was = new Set(linesOf(base).map((l) => l.id));
   if (was.size === 0) return;
   for (const [has, lost] of [[mine, theirs], [theirs, mine]]) {
-    const went = linesGone(has, lost).filter((l) => was.has(l.id));
+    const went = linesGone(has, lost).filter((g) => was.has(g.line.id));
     if (went.length === 0) continue;
     const there = endsIn([lost.rootTopic]);
-    putLinesBack(sheet, went.filter((l) => ends(l).some((id) => !there.has(id))));
+    putLinesBack(sheet, went.filter((g) => g.ends.some((id) => !there.has(id))));
   }
 }

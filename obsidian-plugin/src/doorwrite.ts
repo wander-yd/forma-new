@@ -12,7 +12,7 @@ import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
 import { type Joined, keepDoorStatus } from './joined';
 import { comparable } from './spans';
-import { linesGone, putLinesBack } from './connectors';
+import { type GoneLine, linesGone, putLinesBack } from './connectors';
 import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
@@ -52,7 +52,7 @@ export interface DoorWriteDeps {
 export type EndAcross = { error: 'notcurrent' | 'next' | 'files' } | { run: Promise<boolean> };
 
 /** A change made in another file: what to take back there. */
-interface Written { path: string; changes: NodeChange[]; /** The lines that went with their ends. */ lines: Record<string, unknown>[] }
+interface Written { path: string; changes: NodeChange[]; /** The lines that went with their ends. */ lines: GoneLine[] }
 
 /** Takes the change [w] of a file back in [doc]: all of it, or nothing (false). */
 function takeBack(doc: XmindDoc, w: Pick<Written, 'changes' | 'lines'>): boolean {
