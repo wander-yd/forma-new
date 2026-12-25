@@ -1139,7 +1139,7 @@ const map = {
   },
   /**
    * Clicks the open menu's item at [path] (a submenu's title, then the item), then the menu hides. A first title that is
-   * not on the menu itself is looked for under More and Branch, where what has a key and what folds are (where each item
+   * not on the menu itself is looked for under More, Branch and Turn into, where what has a key, what folds and the other forms are (where each item
    * sits is checked on its own, smoke/map.mjs).
    */
   pick(path: string[]): void {
@@ -1149,7 +1149,7 @@ const map = {
     let item: MenuItem | undefined;
     for (const t of path) {
       const named = (i: MenuItem | null): i is MenuItem => !!i && i.title === t;
-      if (!item && !items.find(named)) items = m.items.flatMap((i) => (i && (i.title === 'More' || i.title === 'Branch') ? i.submenu?.items ?? [] : []));
+      if (!item && !items.find(named)) items = m.items.flatMap((i) => (i && ['More', 'Branch', 'Turn into'].includes(i.title ?? '') ? i.submenu?.items ?? [] : []));
       item = items.find(named);
       if (!item) throw new Error(`no menu item "${t}" in ${JSON.stringify(menuData(m))}`);
       if (item.submenu) items = item.submenu.items;

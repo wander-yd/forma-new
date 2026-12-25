@@ -425,56 +425,63 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
 }
 
 /**
- * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
- * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
+ * The phone's ⋮ menu for the active topic [t], grouped as the desktop's is (UI review 2, M2): marks (no key sets them on a
+ * phone, so they stay outside), folding, moving and other forms; the rest is under More. [box]: where it is drawn. A phone
+ * draws a board as a list (Kanban on a phone), so a note box offers Turn into Kanban, and a board Turn into Mind Map (the
+ * same commands as on a desktop).
  */
 export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null, selectedIds: string[] = [t.id], daywheel = false): MenuEntry[] {
   if (t.id === root.id && isPage(root)) return pageTitleMenu();
-  const m: MenuEntry[] = [...showNote(root, t)];
+  const isRoot = t.id === root.id;
+  const one = !multiMode;
   const door = doorOf(t) !== null;
-  // A door (map-levels.md, LV2): what it is for comes first.
-  if (door) m.unshift(openDoorItem(t.id));
   const file = docOf(t) !== null;
-  if (file && !multiMode) m.unshift(...fileFirst(t, box));
-  if (picture) m.push(picture);
-  if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) || docOf(t)?.view === 'note' ? [] : [MOVE_TO]));
-  m.push(...boundaryItems(root, selectedIds));
-  const st = statusMenu(root, [t.id]);
-  if (st) m.push(st);
-  const pr = priorityMenu(root, [t.id]);
-  if (pr) m.push(pr);
+  const note = docOf(t)?.view === 'note';
+  // First, what is about this very thing: a door's file (map-levels.md, LV2), the .md it shows, its note, a picture in it.
+  const first: (MenuEntry | false | null)[] = [
+    ...(file && one ? fileFirst(t, box) : []),
+    door && openDoorItem(t.id),
+    ...showNote(root, t),
+    picture,
+  ];
   // A phone picks a time on a sheet (planner-levels.md §5).
-  if (takesWhen(root, t)) m.push(WHEN_PICK);
-  const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
-  if (ref) m.push(ref);
-  const numbers = box?.panel ? null : numbersItem(root, [t.id]);
-  if (numbers) m.push(numbers);
-  const tags = tagsItem(root, [t.id]);
-  if (tags) m.push(tags);
-  if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
-  if (!multiMode && !box?.panel) m.push(...branchItems(root, t, focused));
-  m.push(multiSelectItem(multiMode));
-  if (docOf(t)?.view === 'note') { if (!multiMode) m.push(...fileForms(root, t)); }
-  else if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push(kanbanItem(t.id));
-  else if (box?.panel && !box.noteLines) m.push(...inPlaceForms(root, t, box));
-  else if (!multiMode && canTurnIntoGantt(root, t)) m.push(ganttItem(t.id));
-  const views = !multiMode && box ? viewItems(root, t.id, daywheel) : [];
-  if (views.length > 0) m.push({ ...ADD_VIEW_HEAD, sub: views });
-  if (!file) m.push(...noteTakeOut(root, t.id), ...noteConversions(root, t.id));
-  else if (!multiMode && docOf(t)!.view !== 'note') m.push(...fileForms(root, t));
-  if (!multiMode && canMakeDoc(root, t.id)) m.push(makeFileItem(t.id));
-  if (!multiMode && file && openOf(t)) m.push(fileBackItem(t.id));
-  m.push(...noteExtras(!multiMode && takesLink(root, t, box)));
-  if (goesInNote(t, detachedOf(root).includes(t))) m.push(intoNoteItem(t.id));
-  // Xmind offers "reset width" only when the topic has one.
-  if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
-  if (linked) m.push(linked);
-  if (!multiMode && !box?.panel && !box?.noteLines) {
-    if (door) m.push(bringBackItem(t.id), findFileItem(t.id), removeDoorItem(t.id));
+  const marks = [statusMenu(root, [t.id]), priorityMenu(root, [t.id]), takesWhen(root, t) && WHEN_PICK, tagsItem(root, [t.id])];
+  const folding = [hasChildren(t) && !box?.panel && foldItem(t), ...(one && !box?.panel ? branchItems(root, t, focused) : [])];
+  const into: MenuEntry[] = [];
+  if (note) { if (one) into.push(...fileForms(root, t)); }
+  else if (box?.noteLines && canTurnIntoBoard(root, t.id)) into.push(kanbanItem(t.id));
+  else if (box?.panel && !box.noteLines) into.push(...inPlaceForms(root, t, box));
+  else if (one && canTurnIntoGantt(root, t)) into.push(ganttItem(t.id));
+  if (!file) into.push(...noteConversions(root, t.id));
+  else if (one && !note) into.push(...fileForms(root, t));
+  if (one && canMakeDoc(root, t.id)) into.push(makeFileItem(t.id));
+  const views = one && box ? viewItems(root, t.id, daywheel) : [];
+  const change = [
+    !isRoot && !hasFileKey(t) && !note && MOVE_TO,
+    one && file && openOf(t) && fileBackItem(t.id),
+    into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into },
+    views.length > 0 && { ...ADD_VIEW_HEAD, sub: views },
+  ];
+  const doors: MenuEntry[] = [];
+  if (one && !box?.panel && !box?.noteLines) {
+    if (door) doors.push(bringBackItem(t.id), findFileItem(t.id), removeDoorItem(t.id));
     else {
-      if (canMoveOut(root, t.id)) m.push(moveOutItem(t.id));
-      if (canBeDoor(root, t.id)) m.push(makeDoorItem(t.id));
+      if (canMoveOut(root, t.id)) doors.push(moveOutItem(t.id));
+      if (canBeDoor(root, t.id)) doors.push(makeDoorItem(t.id));
     }
   }
-  return m;
+  const rest = joined(
+    [!isRoot && DUPLICATE],
+    boundaryItems(root, selectedIds),
+    [!isRoot && referenceItem(root, [t.id]), !box?.panel && numbersItem(root, [t.id])],
+    [...noteExtras(one && takesLink(root, t, box)), linked],
+    [
+      ...(!file ? noteTakeOut(root, t.id) : []),
+      goesInNote(t, detachedOf(root).includes(t)) && intoNoteItem(t.id),
+      // Xmind offers "reset width" only when the topic has one.
+      t.customWidth !== undefined && { title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } },
+    ],
+    doors,
+  );
+  return joined(first, marks, folding, change, [multiSelectItem(multiMode), rest.length > 0 && { ...MORE_HEAD, sub: rest }]);
 }
