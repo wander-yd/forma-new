@@ -72,8 +72,8 @@ export function copyNote(copy: string, file: string, r: CopyMerged, kept: Copies
   const first = `${copy} (Syncthing's conflict copy of ${file}) is merged in${gone ? ' and moved to the trash' : '; it can be deleted'}.`;
   const lost = [...new Set([...r.lost.copy, ...r.lost.file].map(said))];
   const texts = [kept.theirs, kept.mine].filter((p) => p !== undefined).map(nameOf);
-  if (lost.length === 0 && !r.clash) return `${first}${r.start === 'none' ? ' What was deleted on one of the devices may be back.' : ''}`;
   const what = r.clash ? ' Both devices changed the same lines, and the later version is there.' : '';
-  const not = lost.length > 0 ? ` Not in it, as one of the devices deleted or changed it: ${someTitles(lost)}.` : '';
-  return `${first}${what}${not}${texts.length > 0 ? ` The other text is kept in ${texts.join(' and ')}.` : ''}`;
+  const not = lost.length > 0 ? ` Not in it, since the other device changed or deleted it: ${someTitles(lost)}.` : '';
+  const stays = r.stays.length > 0 ? ` Only one of the two still had ${someTitles(r.stays)}: that stays, so delete it again if it was deleted.` : '';
+  return `${first}${what}${not}${texts.length > 0 ? ` The other text is kept in ${texts.join(' and ')}.` : ''}${stays}`;
 }

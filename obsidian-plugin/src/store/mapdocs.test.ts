@@ -1757,21 +1757,28 @@ async function twoDevices(from: number, to: number): Promise<void> {
     assert.ok(![...w.disk.data.keys()].some((p) => p.includes('sync-conflict') && p.endsWith('.md')), `a copy of the .md is left, ${say}`);
     // (Its words are in the file or in a copy, or this device took them out afterwards.)
     for (const x of typed) assert.ok(w.disk.text(board).includes(x) || copies.includes(x) || [...log, ...w.told].some((l) => l.startsWith(`c: ${x} `) || l.includes(`"${x}"`)), `${x} is in no file, ${say}`);
+    // (Deleted on one device or dragged onto the map, with the line back in the .md since it is not known there that it went: that is said.)
+    const back = (x: string): boolean => [...w.told, ...phone.told].some((l) => { const said = /Only one of the two still had (.*): that stays/.exec(l)?.[1]; return said !== undefined && (said.includes(`"${x}"`) || / more$/.test(said)); });
+    // (The same where that is not said: this device cannot know that the other one ever had the line.)
+    const stays = (x: string): boolean => log.some((l) => l.startsWith('both wrote')) && (back(x) || log.some((l) => l.endsWith(`: ${x} onto the map`) || l.endsWith(`: ${x} deleted`)));
     const check = (s: MapStore, say: string): void => {
       const now = every(root(s)), kept = JSON.stringify(at(s, 'board').formaKeep ?? {});
       for (const [tag, id] of tagged) {
         // (Deleted here in the file, which has another name there: that text never knew of it, so the line is back.)
         if (gone.has(id) && (copies !== '' || board !== 'Board.md' || !now.some((t) => names.get(id)!.has(t.title!)))) continue;
+        // (Deleted on one device while both wrote the .md: where it is not known that the line went it stays, but its tags went with the card.)
+        if (gone.has(id) && log.some((l) => l.startsWith('both wrote'))) continue;
         const on = now.filter((t) => ((t.labels as string[] | undefined) ?? []).includes(tag));
         // (One that waits though its card is there is a fault too, when nothing is said; but for a card reworded outside Forma while others
         // were moved: nothing tells which one it is, note/keep.ts match. Nor where both devices wrote the .md: one of the two texts goes, review 2026-12-24, 2.)
         if (on.length === 0) assert.ok(copies.includes(tag) || (kept.includes(tag) && (outer || copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))), `${tag} is lost, ${say}`);
-        else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
+        // (Or on a line that stood in its place when the .forma came before the .md, and that then stayed: that line is named.)
+        else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!) || on.length === 1 && stays(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
       }
       const map = JSON.stringify([s.doc.sheets[0].relationships ?? [], kept, copies]);
       for (const id of ties) if (gone.size === 0) assert.ok(map.includes(id), `${id} is lost, ${say}`);
       const titles = now.map((t) => t.title!).filter((x) => /\d$/.test(x));
-      if (copies === '') assert.deepEqual(titles.filter((x, i) => titles.indexOf(x) !== i), [], `twice, ${say}`);
+      if (copies === '') assert.deepEqual(titles.filter((x, i) => titles.indexOf(x) !== i && !stays(x)), [], `twice, ${say}`);
       if (copies === '') assert.equal((at(s, 'board').formaTask as { manual?: string } | undefined)?.manual, undefined, `a status by hand, ${say}`);
     };
     check(w.store, say);
@@ -1806,5 +1813,5 @@ async function twoDevices(from: number, to: number): Promise<void> {
 }
 const [first, last] = [Number(process.env.FROM ?? 1), Number(process.env.N ?? 200)];
 /** Rounds that found something once. */
-const again = async (): Promise<void> => { for (const x of [271, 1715]) await twoDevices(x, x); };
+const again = async (): Promise<void> => { for (const x of [271, 1715, 14727, 20659]) await twoDevices(x, x); };
 void (process.env.FROM ? Promise.resolve() : run().then(again)).then(() => twoDevices(first, last)).then(() => console.log('maps that show .md files ok'), (e) => { console.error(e); process.exit(1); });

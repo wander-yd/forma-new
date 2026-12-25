@@ -10,7 +10,7 @@ import type { Side } from './merge';
 import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
 import { nameOf } from './mapcopy';
-import { mergeCopy } from './mdcopy';
+import { type SeenText, mergeCopy } from './mdcopy';
 import { type Versions, conflictPath, movedPath, syncOriginal } from './saves';
 import { copyNote } from './savewords';
 
@@ -87,13 +87,12 @@ export class MdFile {
   private tail: Promise<unknown> = Promise.resolve();
   /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
-  /** The text a conflict copy was merged into last: it was made here, so the maps save which card each line is (as for a card reworded here). */
-  mixed: string | null = null;
+  /** The conflict copies merged in here (the fingerprint of each text, fold.ts seenOf): no map need wait for that text any more. */
+  readonly met: string[] = [];
   /** The conflict copies beside the file were looked for, and none waits to be merged in. */
   private searched = false;
-  /** How often in a row one could not be merged in; and those that are, and could not be taken away. */
+  /** How often in a row one could not be merged in. */
   private stuck = 0;
-  private readonly taken = new Set<string>();
   /** The last text kept as a version of the file, and the work of keeping them. */
   private last: string | null = null;
   private keeping: Promise<unknown> = Promise.resolve();
@@ -142,15 +141,15 @@ export class MdFile {
   /**
    * Syncthing left the text of another device at [copy], beside the file (two devices had written it): what it has is
    * merged into the file, and it goes to the trash. Where both changed the same line, or words of either one are not in the
-   * merged text, that is said, and that whole text is kept under a name of Forma's own, which no device merges again (in the
-   * trash, where it is sure that those words were taken out on purpose). Nothing is taken away before it is kept.
+   * merged text, that is said, and that whole text is kept under a name of Forma's own, which no device merges again.
+   * Nothing is taken away before it is kept.
    */
   takeIn(copy: string): Promise<void> {
     return this.queue(async () => {
-      if (this.users.size === 0 || this.taken.has(copy) || this.options.shown?.(copy)) return;
+      if (this.users.size === 0 || this.options.shown?.(copy)) return;
       const before = this.text;
       const done = await this.mergeIn(copy);
-      if (this.text !== before) this.tell(null);
+      if (this.text !== before || done) this.tell(null);
       if (done) { this.stuck = 0; return; }
       // The file is not there for a moment (Syncthing renames it before the other one comes), or it is locked: later.
       this.searched = false;
@@ -167,15 +166,17 @@ export class MdFile {
     } catch {
       return !(await this.files.exists(copy).catch(() => true)); // gone: another device merged it, or the person took it away
     }
+    // One that was merged in and could not be taken away is not merged again: a line deleted since would come back.
+    const { versions } = this.options, id = `merged:${copy}:${seenOf(theirs)}`;
+    if (versions && (await versions.get(id).catch(() => null))) { await this.away(copy); return true; }
     for (let round = 0; round < ROUNDS; round++) {
       const disk = await this.look();
       if (typeof disk !== 'string') return false;
       const r = mergeCopy(await this.kept(), bare(disk), theirs);
-      const sure = !r.clash && r.start === 'sure';
       const kept: { mine?: string; theirs?: string } = {};
       try {
         if (r.lost.file.length > 0) kept.mine = await this.copyAt(disk);
-        if (r.clash || (!sure && r.lost.copy.length > 0)) kept.theirs = await this.copyAt(theirs);
+        if (r.clash || r.lost.copy.length > 0) kept.theirs = await this.copyAt(theirs);
       } catch {
         return false; // no copy, no write: both texts stay where they are
       }
@@ -183,33 +184,38 @@ export class MdFile {
         const put = await this.put(r.text, disk);
         if (put === 'failed') return false;
         if (put === 'changed') continue; // merged with what is there now
-        this.text = this.mixed = r.text;
+        this.text = r.text;
         this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
-        this.keep();
+        this.keep(false);
       }
-      const trash = async (p: string): Promise<boolean> => (this.files.trash ? this.files.trash(p).then(() => true, () => false) : false);
-      const gone = await trash(copy);
-      if (sure && kept.mine !== undefined && (await trash(kept.mine))) delete kept.mine;
-      if (!gone) this.taken.add(copy);
+      this.met.push(seenOf(theirs));
+      const gone = await this.away(copy);
+      if (!gone) await versions?.put(id, copy, new TextEncoder().encode(theirs)).catch(() => {});
       this.options.tell?.(this.path, copyNote(nameOf(copy), nameOf(this.path), r, kept, gone));
       return true;
     }
     return false;
   }
 
-  /** The texts this device has seen of the file, oldest first. */
-  private async kept(): Promise<string[]> {
-    await this.keeping;
-    const all = (await this.options.versions?.of(this.path).catch(() => [])) ?? [];
-    return all.map((b) => new TextDecoder().decode(b)); // (which takes the mark at the start away)
+  /** Moves [copy] to the trash: whether it is gone (not every way of deleting says when it did not work). */
+  private async away(copy: string): Promise<boolean> {
+    await this.files.trash?.(copy).catch(() => {});
+    return !(await this.files.exists(copy).catch(() => true));
   }
 
-  /** The text of now is kept as a version of the file on this device. */
-  private keep(): void {
+  /** The texts this device has seen of the file, oldest first. */
+  private async kept(): Promise<SeenText[]> {
+    await this.keeping;
+    const all = (await this.options.versions?.of(this.path).catch(() => [])) ?? [];
+    return all.map(({ bytes, outside }) => ({ text: new TextDecoder().decode(bytes), outside })); // (which takes the mark at the start away)
+  }
+
+  /** The text of now is kept as a version of the file on this device; [outside]: it was read there (one written here before stays as it was kept). */
+  private keep(outside: boolean): void {
     const { path, text, options: { versions } } = this;
     if (!versions || typeof text !== 'string' || text === this.last) return;
     this.last = text;
-    this.keeping = this.keeping.then(() => versions.put(`md:${path}:${seenOf(bare(text))}`, path, new TextEncoder().encode(text))).catch(() => {}); // (one that is not kept only makes a merge cruder)
+    this.keeping = this.keeping.then(() => versions.put(`md:${path}:${seenOf(bare(text))}`, path, new TextEncoder().encode(text), outside)).catch(() => {}); // (one that is not kept only makes a merge cruder)
   }
 
   /** Another program has the file for a moment: it is read after a while, since nothing else says when it can be. */
@@ -302,7 +308,7 @@ export class MdFile {
       this.text = null;
       this.searched = false; // (a copy may be what is left of it for a moment)
     }
-    this.keep();
+    this.keep(true);
     if (this.text !== null) this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? 0;
     return this.text;
   }
@@ -328,7 +334,7 @@ export class MdFile {
       const now = await this.put(r.text, disk);
       if (now === 'landed') {
         this.text = r.text;
-        this.keep();
+        this.keep(false);
         this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
         return { ok: true, copies };
       }

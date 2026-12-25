@@ -55,13 +55,13 @@ export class DeviceVersions implements Versions {
     await finished(t);
   }
 
-  async of(path: string): Promise<Uint8Array[]> {
+  async of(path: string): Promise<{ bytes: Uint8Array; outside: boolean }[]> {
     const db = await this.db;
     if (!db) return this.memory.of(path);
     const t = db.transaction(['meta', 'bytes']);
     const mine = ((await done(t.objectStore('meta').getAll())) as VersionInfo[]).filter((v) => v.path === path).sort((a, b) => a.at - b.at);
     const bytes = await Promise.all(mine.map((v) => done(t.objectStore('bytes').get(v.id)) as Promise<Uint8Array | undefined>));
-    return bytes.filter((b) => b !== undefined);
+    return mine.flatMap(({ outside }, i) => { const b = bytes[i]; return b ? [{ bytes: b, outside }] : []; });
   }
 
   async move(from: string, to: string): Promise<void> {

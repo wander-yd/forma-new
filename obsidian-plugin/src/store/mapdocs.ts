@@ -11,7 +11,7 @@ import { KEEP_KEY, type Kept, type KeptLine, keptOf, keptRecords } from '../note
 import { NOTE_FLAG, setNoteText } from '../note/model';
 import { today } from '../board/model';
 import { DOC_KEY, type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
-import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, idsUnder, relinkDocs, seenOf } from './fold';
+import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, idsUnder, relinkDocs, seenOf, textSeen } from './fold';
 import { mergeLines } from './linemerge';
 import type { MdFile, MdFiles, MdUser } from './mdfile';
 import { canon } from './merge';
@@ -34,6 +34,8 @@ interface Entry {
   gone: boolean;
   /** What the .forma keeps is for a text that is not here (yet). */
   ahead?: Ahead;
+  /** How many conflict copies had been merged into the file when the map last looked at it (MdFile.met). */
+  met: number;
   /** The texts it had since the map was opened (dockey.ts `seen`), the last one last. */
   past?: Set<string>;
   /** The text that came from the file as a whole last (dockey.ts `seen`): it has all that was typed here till then. */
@@ -155,6 +157,13 @@ export class MapDocs implements MdUser {
     this.entries.clear();
   }
 
+  /** Was a conflict copy merged into the file since this was asked last? */
+  private metCopy(e: Entry): boolean {
+    const is = e.met !== e.md.met.length;
+    e.met = e.md.met.length;
+    return is;
+  }
+
   private entryOf(t: RawTopic): Entry {
     let e = this.entries.get(t.id);
     // An undo step from before a rename has the old name: the file is the same one.
@@ -166,7 +175,10 @@ export class MapDocs implements MdUser {
       if (![...this.entries.values()].some((x) => x.md === md)) this.mds.close(md, this);
       e = undefined;
     }
-    if (!e) this.entries.set(t.id, (e = { md: this.mds.open(now, this), rev: 0, base: null, known: false, at: 0, told: false, gone: false }));
+    if (!e) {
+      const md = this.mds.open(now, this);
+      this.entries.set(t.id, (e = { md, rev: 0, base: null, known: false, at: 0, told: false, gone: false, met: md.met.length }));
+    }
     return e;
   }
 
@@ -237,7 +249,7 @@ export class MapDocs implements MdUser {
   /** [t] is about to show [text]: is what it keeps for one that is to come? [may]: it is not older than this one, as far as the times of the files say. */
   private expect(e: Entry, t: RawTopic, text: string, may: boolean): void {
     const { seen, view } = docOf(t)!;
-    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
+    e.ahead = may && view !== 'note' && seen !== undefined && seen !== seenOf(text) && !e.md.met.includes(textSeen(seen)) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined } : undefined;
     if (!may && seen !== undefined) (e.past ??= new Set()).add(seen); // (that one was before)
     this.note(e, text);
   }
@@ -424,7 +436,7 @@ export class MapDocs implements MdUser {
         if (docOf(t)!.seen !== seenOf(there)) e.came = seenOf(there); // (the .forma does not have these words)
         this.show(sheet, t, there, texts);
         out.changed = true;
-        if (there === e.md.mixed) out.dirty = true;
+        if (this.metCopy(e)) { e.ahead = undefined; out.dirty = true; }
         continue;
       }
       const strange = !e.known && !this.meet(e, openOf(t)!.rev); // came with its text (from another map, or put back by an undo)
@@ -440,6 +452,7 @@ export class MapDocs implements MdUser {
         continue;
       }
       if (mine === there) e.told = false;
+      let now = mine; // what the map shows
       if (there !== e.base) {
         const later = !strange && Math.max(editedAt, e.at) >= e.md.at ? 'mine' : 'theirs';
         const r = mergeLines(e.base, mine, there, later);
@@ -448,18 +461,30 @@ export class MapDocs implements MdUser {
         this.note(e, there);
         const { ahead } = e;
         if (r.text === there && r.text !== mine) e.came = seenOf(there);
+        now = r.text;
         if (r.text !== mine) {
           e.ahead = undefined;
           const its = ahead?.start !== undefined && r.text === there;
           this.show(sheet, t, r.text, texts, its ? () => this.itsKept(t, there, ahead!, folded) : undefined);
           out.changed = true;
           // (The .forma may have what was kept for the text here till now: steady tells whether it is to be written.)
-          if (its || there === e.md.mixed) out.dirty = true;
+          if (its) out.dirty = true;
         }
         if (r.text !== there) out.dirty = true;
       } else if (mine !== there) {
         if (again) out.dirty = true;
         else this.owing = true;
+      }
+      // A conflict copy was merged into the file here: which card each line is now, the .forma alone can say, and the text it may have been
+      // kept for came with that copy.
+      if (this.metCopy(e)) {
+        const { ahead } = e;
+        if (ahead) {
+          e.ahead = undefined;
+          this.show(sheet, t, now, texts, ahead.start === undefined ? undefined : () => this.itsKept(t, now, ahead, folded));
+          out.changed = true;
+        }
+        out.dirty = true;
       }
     }
     if (out.changed) { relinkDocs(sheets); this.begin(sheets); }
@@ -558,11 +583,13 @@ export class MapDocs implements MdUser {
       const p = was.get(id), text = texts.get(id);
       const ref = docOf(t)!, old = p ? docOf(p)! : null;
       if (!p || !old || text === undefined || old.file !== ref.file || old.view !== ref.view || old.draft) continue;
+      // (The .forma was for a text that came as a conflict copy, or for one with both devices' words: neither comes any more, and it must not be waited for.)
+      const e = this.entries.get(id);
+      if (e && !e.ahead && e.md.met.length > 0 && old.seen !== undefined && (old.seen !== textSeen(old.seen) || e.md.met.includes(old.seen))) continue;
       if (ref.view !== 'note' && canon(t[KEEP_KEY]) !== canon(p[KEEP_KEY])) {
         const probe: RawTopic = { ...clone(p), id };
         const sheet = { id: '', rootTopic: { id: '', children: { attached: [probe] } } } as RawSheet;
-        const md = this.entries.get(id)?.md;
-        expandDoc(sheet, probe, text, 0, md && dayOf(md));
+        expandDoc(sheet, probe, text, 0, e && dayOf(e.md));
         // One that is gone, or moved, would be given to a line that comes later.
         if (!keptFits(probe, p)) continue;
         foldDoc(sheet, probe);
@@ -635,11 +662,11 @@ export class MapDocs implements MdUser {
   /** Does the map show any file (or hold the place of one)? */
   any(): boolean { return this.copies.length > 0 || docTopics(this.host.sheets()).length > 0; }
 
-  /** Is there something for adopt() to do: a file with a text the map does not show yet, or ([again]) one that lacks the map's? */
+  /** Is there something for adopt() to do: a file with a text the map does not show yet, or ([again]) one that lacks the map's, or a conflict copy was merged in? */
   due(again: boolean): boolean {
     return (again && this.owing) || this.copies.some((c) => again || !c.tried) || this.shown(this.host.sheets()).some((t) => {
       const e = this.entryOf(t);
-      return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base : e.md.text !== null || !e.gone);
+      return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base || e.met !== e.md.met.length : e.md.text !== null || !e.gone);
     });
   }
 

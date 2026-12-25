@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import type { Files } from '../core/files';
 import { newForma, readMap, writeMap } from '../forma';
-import { mergeCopy, startOf } from './mdcopy';
+import { type SeenText, mergeCopy, startOf } from './mdcopy';
 import { MapStores } from './registry';
 import { MemoryVersions } from './saves';
 
@@ -99,7 +99,7 @@ async function run(): Promise<void> {
     await stores.settled();
     assert.equal(disk.text('Board.md'), START.replace('Outline', 'Outline for Bob'));
     assert.deepEqual([disk.names(), disk.text(OURS)], [[OURS, 'Board.md'], START.replace('Outline', 'Outline for Ann')]);
-    assert.match(told.join(), /Both devices changed the same lines, and the later version is there\. Not in it, .*"Outline for Ann"\. The other text is kept in Board \(conflict 2026-12-25 1312\)\.md\./);
+    assert.match(told.join(), /Not in it, .*"Outline for Ann"\. The other text is kept in Board \(conflict 2026-12-25 1312\)\.md\./);
     disk.put('Board.md', START);
     await open();
     assert.equal(disk.text('Board.md'), START, 'a line taken out afterwards does not come back');
@@ -128,41 +128,82 @@ async function run(): Promise<void> {
     assert.equal(a.disk.text('Board.md'), b.disk.text('Board.md'));
   }
 
-  // Which text both started from: the newest whose new words both have.
+  // Thirteen cards typed here one by one while the devices were apart: this device keeps too few texts to know where they started,
+  // and none of the cards is taken for one the other deleted.
   {
-    const [t0, t1, t2] = ['a\nb\n', 'a\nb\nnew card\n', 'a\nb\nnew card\nmine only\n'];
-    assert.deepEqual(startOf([t0, t1, t2], 'a\nb\nnew card\nx\n', `${t2}y\n`), { text: t1, sure: true }, 'a text only this device had is not one');
-    assert.deepEqual(startOf([t0, t1], 'a\nx\n', 'b\ny\n'), { text: t0, sure: false }, 'nothing speaks for one: the oldest');
-    assert.equal(startOf([t1], t1, t0), null, 'one of the two themselves is not');
-    // (Ticked here and not there: it may never have been seen there, so the tick is a change.)
-    assert.equal(mergeCopy(['- [ ] a\n- [ ] b\n', '- [x] a\n- [ ] b\n'], '- [ ] a\n- [ ] b\n- [ ] c\n', '- [x] a\n- [ ] b\n- [ ] d\n').text, '- [x] a\n- [ ] b\n- [ ] d\n- [ ] c\n');
-  }
-  // A text older than the one they started from: what came since is there once, and ticked where one of them ticked it.
-  assert.equal(mergeCopy(['- [ ] a\n', 'nobody\n'], '- [ ] a\n- [ ] b\n- [ ] x\n', '- [ ] a\n- [x] b\n- [ ] y\n').text, '- [ ] a\n- [x] b\n- [ ] y\n- [ ] x\n');
-  // Deleted on one device, where it is sure that this one had seen the line: it goes, and that is said, with no copy left behind.
-  {
-    const r = mergeCopy(['one\ntwo\n', 'one\ntwo\nthree\n'], 'one\nthree\nfour\n', 'one\ntwo\nthree\nfive\n');
-    assert.deepEqual(r, { text: 'one\nthree\nfive\nfour\n', clash: false, lost: { file: [], copy: ['two'] }, start: 'sure' });
-    const { disk, told, stores } = await world();
-    const seen = `${START}- [ ] Both know this\n`;
-    disk.put('Board.md', seen);
+    const { disk, stores } = await world();
+    let mine = START;
+    for (let i = 1; i <= 13; i++) { mine += `- [ ] Mine ${i}\n`; disk.put('Board.md', mine); stores.changedOutside('Board.md'); await stores.settled(); }
+    disk.put('Board.md', `${START}- [ ] Theirs\n`);
     stores.changedOutside('Board.md');
-    await stores.settled();
-    disk.put(COPY, seen.replace('- [ ] Eggs\n', ''));
-    disk.put('Board.md', `${seen}- [ ] Last\n`);
+    disk.put(COPY, mine);
     stores.changedOutside(COPY);
     await stores.settled();
-    assert.equal(disk.text('Board.md'), `${seen.replace('- [ ] Eggs\n', '')}- [ ] Last\n`);
-    assert.deepEqual([disk.names(), disk.trashed], [['Board.md'], [COPY, OURS]], 'the text with the line is in the trash');
-    assert.match(told.join(), /moved to the trash\. Not in it, as one of the devices deleted or changed it: "Eggs"\.$/);
+    for (let i = 1; i <= 13; i++) assert.ok(disk.text('Board.md')!.includes(`Mine ${i}\n`), `Mine ${i}`);
+    assert.deepEqual(disk.names(), ['Board.md']);
+  }
+  // The copy cannot be taken away: it is merged once, also after the map is opened again.
+  {
+    const { disk, told, stores, open } = await world();
+    disk.trash = async () => {};
+    disk.put(COPY, `${START}- [ ] Mine\n`);
+    stores.changedOutside(COPY);
+    await stores.settled();
+    assert.deepEqual(told, [`${COPY} (Syncthing's conflict copy of Board.md) is merged in; it can be deleted.`]);
+    disk.put('Board.md', START);
+    await open();
+    assert.deepEqual([disk.text('Board.md'), told.length], [START, 1], 'what was deleted since does not come back');
+  }
+
+  // Which text both started from: the newest that came to this device and whose new words both have.
+  const seen = (...texts: string[]): SeenText[] => texts.map((text) => ({ text, outside: true }));
+  {
+    const [t0, t1, t2] = ['a\nb\n', 'a\nb\nnew card\n', 'a\nb\nnew card\nmine only\n'];
+    assert.equal(startOf(seen(t0, t1, t2), 'a\nb\nnew card\nx\n', `${t2}y\n`), t1, 'a text only this device had is not one');
+    assert.equal(startOf(seen(t0, t1), 'a\nx\n', 'b\ny\n'), null, 'nothing speaks for one');
+    assert.equal(startOf(seen(t0, t1), t1, `${t1}x\n`), null, 'one of the two themselves is not');
+    // (Typed here, and the same words there by chance: the other device never had the first of them.)
+    const here = ['a\n', 'a\ncall the plumber\n', 'a\ncall the plumber\nmilk\n', 'a\ncall the plumber\nmilk\neggs\n'].map((text, i) => ({ text, outside: i === 0 }));
+    assert.equal(mergeCopy(here, 'a\nmilk\n', here[3].text).text, 'a\ncall the plumber\nmilk\neggs\n');
+    // (Ticked on one of them: it stays ticked.)
+    assert.equal(mergeCopy(seen('- [ ] a\n- [ ] b\n', '- [x] a\n- [ ] b\n'), '- [ ] a\n- [ ] b\n- [ ] c\n', '- [x] a\n- [ ] b\n- [ ] d\n').text, '- [x] a\n- [ ] b\n- [ ] d\n- [ ] c\n');
+  }
+  // A text older than the one they started from: what came since is there once, and ticked where one of them ticked it.
+  {
+    const start = seen('- [ ] q\n', '- [ ] q\n- [ ] a\n');
+    const r = mergeCopy(start, '- [ ] q\n- [ ] a\n- [ ] b\n- [ ] x\n', '- [ ] q\n- [ ] a\n- [x] b\n- [ ] y\n');
+    assert.deepEqual([r.sure, r.text], [true, '- [ ] q\n- [ ] a\n- [x] b\n- [ ] y\n- [ ] x\n']);
+  }
+  // Deleted on one device: where it is sure that this one had seen the line it goes, and the text with it is kept; else it stays. Both are said.
+  for (const sure of [true, false]) {
+    const { disk, told, stores } = await world();
+    const both = `${START}- [ ] Both know this\n`;
+    if (sure) { disk.put('Board.md', both); stores.changedOutside('Board.md'); await stores.settled(); }
+    const from = sure ? both : START;
+    disk.put(COPY, from.replace('- [ ] Eggs\n', ''));
+    disk.put('Board.md', `${from}- [ ] Last\n`);
+    stores.changedOutside(COPY);
+    await stores.settled();
+    assert.equal(disk.text('Board.md'), `${sure ? from.replace('- [ ] Eggs\n', '') : from}- [ ] Last\n`);
+    assert.deepEqual([disk.names(), disk.trashed], [sure ? [OURS, 'Board.md'] : ['Board.md'], [COPY]]);
+    assert.ok(told.join().endsWith(sure ? 'Not in it, since the other device changed or deleted it: "Eggs". The other text is kept in Board (conflict 2026-12-25 1312).md.'
+      : 'moved to the trash. Only one of the two still had "Eggs": that stays, so delete it again if it was deleted.'), told.join());
   }
   // No text from before is known: all that only one of them has stays, and of a line both have the file's version does.
   {
-    const r = mergeCopy([], '---\nstate: b\n---\n# T\n- [ ] a\n- [ ] Call Bob now\n- [ ] c\n', '---\nstate: a\n---\n# T\n- [x] a\n- [ ] Call Bob\n- [ ] d\n- [ ] c\n');
-    assert.equal(r.start, 'none');
-    assert.equal(r.text, '---\nstate: b\n---\n# T\n- [ ] a\n- [ ] Call Bob now\n- [ ] d\n- [ ] c\n');
-    assert.deepEqual(r.lost.file, []);
-    assert.ok(r.lost.copy.includes('- [x] a') && r.lost.copy.includes('state: a'), 'and what the copy had else is named');
+    const file = '---\nstate: b\n---\n# T\n- [ ] a\n- [ ] Call Bob now\n- [ ] c\n', copy = '---\nstate: a\n---\n# T\n- [x] a\n- [ ] Call Bob\n- [ ] d\n- [ ] c\n';
+    const r = mergeCopy([], file, copy);
+    assert.equal(r.text, '---\nstate: b\n---\n# T\n- [x] a\n- [ ] Call Bob now\n- [ ] d\n- [ ] c\n');
+    assert.deepEqual([r.sure, r.lost, r.stays], [false, { file: [], copy: ['state: a', '- [ ] Call Bob'] }, []], 'and what the copy had else is named');
+    // (What this device saw last says which of the two was changed.)
+    assert.match(mergeCopy(seen(file.replace('b\n', 'c\n')), file, copy).text, /Call Bob\n/);
+  }
+  // A long text that was written anew on one device takes no time.
+  {
+    const long = (who: string): string => Array.from({ length: 6000 }, (_, i) => `- [ ] ${who} card number ${i}${who}`).join('\n');
+    const start = performance.now();
+    mergeCopy([], long('x'), long('y'));
+    assert.ok(performance.now() - start < 3000, `${performance.now() - start} ms`);
   }
 
   // At random: whatever is known, no line goes without being named, and with the text both started from known for sure, what
@@ -181,12 +222,12 @@ async function run(): Promise<void> {
     const apart = rnd(2) === 0, x = edit(base, 'x', (i) => !apart || i % 3 === 0), y = edit(base, 'y', (i) => !apart || i % 3 === 1);
     const [A, B, O, X, Y] = [base, base.slice(0, 1 + rnd(3)), old, x, y].map((l) => `${l.join('\n')}\n`);
     const kept = [[], [O, A], [A], [B, O, A, X], [Y], [O, Y], [X, Y]][rnd(7)];
-    const r = mergeCopy(kept, X, Y), out = r.text.split('\n');
+    const r = mergeCopy(seen(...kept), X, Y), out = r.text.split('\n');
     const say = `round ${round}: ${JSON.stringify({ kept, X, Y, r }, null, 1)}`;
     const bare = (l: string): string => l.replace(/^- \[.\] /, '');
     for (const [side, lost] of [[x, r.lost.file], [y, r.lost.copy]] as const) for (const l of side) assert.ok(out.some((o) => bare(o) === bare(l)) || lost.includes(l), `${l} is gone without a word, ${say}`);
     // (With an older text to start from, a line that came since and that one of them took out is back.)
-    if (r.start !== 'sure' || !apart || r.clash || !x.includes(base[base.length - 1]) || !y.includes(base[base.length - 1])) continue;
+    if (!r.sure || !apart || r.clash || !x.includes(base[base.length - 1]) || !y.includes(base[base.length - 1])) continue;
     sure++;
     for (const [i, l] of base.entries()) {
       const by = i % 3 === 0 ? x : y;
