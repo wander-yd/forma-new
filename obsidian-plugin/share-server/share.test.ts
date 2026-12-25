@@ -1,0 +1,324 @@
+// Sending, reading and stopping a share (src/share/send.ts, receive.ts) against the share server's own code (server.ts)
+// with SQLite in memory. First what each does, then two devices at once on a network that loses questions and answers.
+// Run with `npm test`; the same server in the program that really runs Workers: test.mjs.
+
+import assert from 'node:assert/strict';
+import type { CleanCopy } from '../src/share/copy';
+import { lookAgain, readShared } from '../src/share/receive';
+import { fileId, linkKey, newMainKey, newShareId, ownerKeys, ownerMark, ownerToken } from '../src/share/seal';
+import { type Outgoing, Sharing, isOlder } from '../src/share/send';
+import { type Answer, type Held, LIST, PIECE, SEAL, ShareError, type Wire, headPath, heldPath, jsonBytes, jsonOf, piecePath, placeOf } from '../src/share/wire';
+import { FakeServer } from './fakestate';
+
+const fails = (work: Promise<unknown>, why: string, say: string): Promise<void> => assert.rejects(work, (e) => { if (!(e instanceof ShareError) || e.why !== why) console.error(say, e); return e instanceof ShareError && e.why === why; }, say);
+const copyOf = (word: string): CleanCopy => ({ rules: 1, title: `SECRET ${word}`, sheet: { id: 's', title: '', rootTopic: { id: 'r', title: `SECRET ${word}` } }, files: [] });
+const picture = (seed: number, size = 50): Uint8Array => { const b = new Uint8Array(size).map((_, i) => (i * 7 + seed * 31) & 255); b.set(new TextEncoder().encode('SECRET')); return b; };
+const out = (word: string, files: Record<string, Uint8Array | null> = {}): Outgoing => ({ copy: copyOf(word), files: Object.entries(files).map(([name, b]) => ({ name, read: async () => b })) });
+const ABOUT = { file: 'SECRET/Trip.forma', space: 'root-id', title: 'SECRET trip' };
+
+const main = newMainKey();
+const server = async (): Promise<FakeServer> => new FakeServer(await ownerMark(await ownerToken(main)));
+const wireTo = (s: FakeServer): Wire => (method, path, body, token) => s.ask(method, path, body, token);
+const device = (wire: Wire, key = main, version = '1.0.0'): Sharing => new Sharing({ wire, main: key, version, wait: async () => {} });
+const friend = async (s: FakeServer, id: string): Promise<Awaited<ReturnType<typeof readShared>>> => readShared(wireTo(s), id, await linkKey(main, id));
+const heldBy = async (s: FakeServer, id: string): Promise<Held> => jsonOf((await s.ask('GET', heldPath(id), undefined, await ownerToken(main))).bytes) as Held;
+
+async function basics(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), phone = device(wireTo(s));
+  const a = picture(1), b = picture(2), big = picture(3, PIECE * 2 + 5);
+  const steps: number[][] = [];
+  const first = await pc.send(null, ABOUT, out('one', { '1.png': a, '2.png': b, 'clip.mp4': big, 'bad.png': null }), (done, of) => steps.push([done, of]));
+  const { id } = first.share;
+  assert.deepEqual(first.left, ['bad.png'], 'a picture that may not go is told');
+  assert.ok(steps.every(([done, of], i) => done <= of && (i === 0 || done >= steps[i - 1][0])) && steps[steps.length - 1][0] === steps[steps.length - 1][1], 'the progress goes up to all of it');
+
+  // A friend sees all of it.
+  const seen = await friend(s, id);
+  assert.deepEqual([seen.version, seen.copy, seen.sent], [1, copyOf('one'), first.share.sent]);
+  for (const [name, bytes] of [['1.png', a], ['2.png', b], ['clip.mp4', big]] as const) assert.deepEqual(await seen.file(name), bytes, name);
+  assert.deepEqual([await seen.file('bad.png'), await seen.file('constructor')], [null, null], 'a file that did not go is none');
+  assert.equal(await lookAgain(wireTo(s), id, 1), 'same');
+
+  // The other device knows of it, and makes the same link.
+  assert.deepEqual(await phone.list(), [first.share]);
+  assert.equal(first.share.print, await phone.printOf(id, copyOf('one')), 'the same copy is known to be the same');
+  assert.notEqual(first.share.print, await phone.printOf(id, copyOf('two')));
+
+  // Sent again from there: only what changed goes up, and what is no longer in it is gone.
+  s.seen.length = 0;
+  const second = await phone.send(id, { ...ABOUT, file: 'SECRET/Moved.forma' }, out('two', { '1.png': a, 'clip.mp4': big }));
+  assert.equal(s.seen.filter((r) => r.method === 'PUT' && r.url.includes('/f/')).length, 1, 'the words only: the pictures are there');
+  assert.equal(await lookAgain(wireTo(s), id, 1), 'newer');
+  const now = await friend(s, id);
+  assert.deepEqual([now.version, now.copy.title, await now.file('1.png'), await now.file('2.png')], [2, 'SECRET two', a, null]);
+  await fails(seen.file('2.png'), 'newer', 'who still looks at the first version is told that there is a newer one');
+  assert.deepEqual((await pc.list()).map((x) => [x.file, x.version]), [['SECRET/Moved.forma', 2]]);
+  assert.equal(second.share.size, s.rows(id, 'pieces').reduce((n, r) => n + (r.sealed as Uint8Array).length, 0), 'the size is what is there');
+  assert.equal(s.at(id).alarm, null, 'nothing is left over to tidy up');
+
+  // A new version comes between two questions of a friend's page: it reads that one, whole.
+  let once = true;
+  const slow: Wire = async (m, p) => { if (once && p.includes('/f/')) { once = false; await pc.send(id, { ...ABOUT, file: 'SECRET/Moved.forma' }, out('two again', { '1.png': a })); } return s.ask(m, p); };
+  const between = await readShared(slow, id, await linkKey(main, id));
+  assert.deepEqual([once, between.version, between.copy.title], [false, 3, 'SECRET two again']);
+
+  // Two spaces do not mix; the same picture is another file in each.
+  const other = (await pc.send(null, { ...ABOUT, space: 'other' }, out('other', { '1.png': a }))).share;
+  assert.equal((await friend(s, id)).copy.title, 'SECRET two again');
+  assert.ok(!s.rows(other.id, 'files').some((f) => s.rows(id, 'files').some((g) => g.id === f.id)));
+
+  // Stopped: nothing is left of it, nobody can open it, and it does not come back.
+  await pc.stop(id);
+  await fails(friend(s, id), 'gone', 'the link is dead');
+  await fails(now.file('1.png'), 'gone', 'also for a page that is still open');
+  assert.equal(await lookAgain(wireTo(s), id, 3), 'gone');
+  assert.deepEqual([s.rows(id, 'pieces'), s.rows(id, 'files'), s.rows(id, 'head')], [[], [], []]);
+  assert.deepEqual((await phone.list()).map((x) => x.id), [other.id]);
+  await fails(phone.send(id, ABOUT, out('three')), 'gone', 'a stopped share is not sent again');
+  await pc.stop(id);
+  await s.at(id).space.alarm();
+  assert.deepEqual([s.at(id).alarm, s.at(id).db.prepare('SELECT * FROM sqlite_master').all()], [null, []], 'a day later not even a table is left');
+  assert.equal((await friend(s, other.id)).copy.title, 'SECRET other', 'the other one is as it was');
+}
+
+async function nothingLeaks(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s));
+  const { share } = await pc.send(null, ABOUT, out('one', { 'SECRET.png': picture(1), 'SECRET.mp4': picture(2, PIECE + 1) }));
+  await pc.send(share.id, ABOUT, out('two', { 'SECRET.png': picture(1) }));
+  const key = await linkKey(main, share.id), token = await ownerToken(main);
+  const forbidden = ['SECRET', 'root-id', 'Trip', '.png', Buffer.from(main).toString('base64url'), Buffer.from(key).toString('base64url')].flatMap((w) => [w, Buffer.from(w).toString('base64url').slice(0, -2)]);
+  const check = (bytes: Uint8Array, where: string): void => { const text = Buffer.from(bytes).toString('latin1'); for (const w of forbidden) assert.ok(!text.includes(w), `${where} holds ${w}`); };
+  for (const r of s.seen) { check(r.body, `${r.method} ${r.url}`); check(new TextEncoder().encode(r.url), 'an address'); }
+  for (const id of s.spaces.keys()) for (const table of ['head', 'files', 'pieces']) for (const row of s.rows(id, table)) for (const v of Object.values(row)) check(v instanceof Uint8Array ? v : new TextEncoder().encode(String(v)), table);
+  assert.ok(![...key].every((b, i) => main[i] === b));
+  assert.ok(s.seen.filter((r) => r.url === 'api/about').every((r) => r.token === null), 'the token only goes to what is a share server');
+  // (The server is told the mark of the token, never the token as something it keeps.)
+  assert.ok(s.env.OWNER !== token);
+}
+
+async function onlyTheOwner(): Promise<void> {
+  const s = await server(), { share } = await device(wireTo(s)).send(null, ABOUT, out('one', { '1.png': picture(1) }));
+  const file = (await fileId(await ownerKeys(main, share.id), picture(1))), stranger = await ownerToken(newMainKey()), token = await ownerToken(main);
+  const before = s.rows(share.id, 'pieces').length;
+  for (const t of [undefined, stranger, '', `${token}x`, token.slice(1)]) {
+    for (const [method, path] of [['PUT', headPath(share.id)], ['PUT', piecePath(share.id, file, 0)], ['DELETE', placeOf(share.id)], ['GET', heldPath(share.id)], ['GET', headPath(LIST)], ['PUT', headPath(LIST)], ['POST', headPath(share.id)]]) {
+      assert.equal((await s.ask(method, path, method === 'GET' || method === 'DELETE' ? undefined : new Uint8Array(40), t)).status, 401, `${method} ${path}`);
+    }
+  }
+  assert.equal(s.rows(share.id, 'pieces').length, before);
+  await fails(device(wireTo(s), newMainKey()).list(), 'denied', 'somebody else\'s Forma');
+  await fails(readShared(wireTo(s), share.id, await linkKey(newMainKey(), share.id)), 'broken', 'the id without its key');
+
+  // A server that was not told whose it is takes nothing from anyone.
+  const fresh = new FakeServer(undefined);
+  await fails(device(wireTo(fresh)).send(null, ABOUT, out('one')), 'not-set-up', 'no owner yet');
+  assert.equal(fresh.spaces.size, 0);
+
+  // What cannot be a share is turned away before a database is asked, and asking for one that is not there makes none.
+  const quiet = await server(), t = await ownerToken(main);
+  for (const path of ['', 'api', 'api/s', 'api/s/short/head', `api/s/${newShareId()}x/head`, 'api/list', 'api/list/held', `api/s/${newShareId()}/x`, `api/s/${newShareId()}/f/a/b`, `api/s/${newShareId()}/head/..`]) assert.equal((await quiet.ask('GET', path, undefined, t)).status, 404, path);
+  assert.equal((await quiet.ask('DELETE', placeOf(LIST), undefined, t)).status, 404, 'the list is not deleted by mistake');
+  assert.equal(quiet.spaces.size, 0);
+  const none = newShareId();
+  for (const path of [headPath(none), piecePath(none, file, 0)]) assert.equal((await quiet.ask('GET', path)).status, 404);
+  assert.deepEqual(jsonOf((await quiet.ask('GET', heldPath(none), undefined, t)).bytes), { version: 0, pieces: {} });
+  assert.equal((await quiet.ask('PUT', headPath(none), jsonBytes({ base: 0, head: 'A'.repeat(80), files: { [file]: 1 } }), t)).status, 409);
+  assert.deepEqual(quiet.at(none).db.prepare('SELECT * FROM sqlite_master').all(), [], 'and no question made a database');
+  for (const bad of [{}, null, { base: 0, head: 'A'.repeat(80) }, { base: -1, head: 'A'.repeat(80), files: {} }, { base: 0, head: '', files: {} }, { base: 0, head: 'A'.repeat(80), files: { x: 1 } }, { base: 0, head: 'A'.repeat(80), files: { [file]: 0 } }]) assert.equal((await quiet.ask('PUT', headPath(none), jsonBytes(bad), t)).status, 400, JSON.stringify(bad));
+  assert.equal((await quiet.ask('PUT', piecePath(none, file, 0), new Uint8Array(PIECE + SEAL + 1), t)).status, 413);
+
+  // No answer may stay in a cache, be found by a search engine or be read by another site.
+  for (const path of [headPath(share.id), piecePath(share.id, file, 0), headPath(none), 'api/about']) {
+    const { headers } = await s.ask('GET', path);
+    assert.deepEqual([headers.get('cache-control'), headers.get('x-robots-tag'), headers.get('access-control-allow-origin')], ['no-store', 'noindex, nofollow', null], path);
+  }
+}
+
+/** A server that gives other bytes than it was given is found out. */
+async function badServer(): Promise<void> {
+  const s = await server(), { share } = await device(wireTo(s)).send(null, ABOUT, out('one', { 'a.png': picture(1), 'b.png': picture(2), 'c.mp4': picture(3, PIECE + 9) }));
+  const keys = await ownerKeys(main, share.id), id = async (n: number, size?: number): Promise<string> => fileId(keys, picture(n, size));
+  const [a, b, c] = [await id(1), await id(2), await id(3, PIECE + 9)];
+  const lying = async (from: string, to: string, name: string): Promise<void> => {
+    const seen = await readShared((m, path) => s.ask(m, path === from ? to : path), share.id, await linkKey(main, share.id));
+    await fails(seen.file(name), 'broken', `${from} answered with ${to}`);
+  };
+  await lying(piecePath(share.id, a, 0), piecePath(share.id, b, 0), 'a.png');
+  await lying(piecePath(share.id, c, 1), piecePath(share.id, c, 0), 'c.mp4');
+}
+
+async function limitsAndTrouble(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s));
+  const { share } = await pc.send(null, ABOUT, out('one', { '1.png': picture(1) }));
+  // Too large: said before it goes, and friends still see what they saw.
+  const huge = new Uint8Array(100e6 + 1);
+  s.seen.length = 0;
+  await fails(pc.send(share.id, ABOUT, out('two', { 'huge.mp4': huge })), 'too-big', 'a file over the limit');
+  assert.ok(s.seen.every((r) => r.body.length < 1e6));
+  assert.equal((await friend(s, share.id)).copy.title, 'SECRET one');
+  const full: Wire = async (m, p, body, t): Promise<Answer> => (m === 'PUT' && p.includes('/f/') ? { status: 507, bytes: new Uint8Array(0) } : s.ask(m, p, body, t));
+  await fails(device(full).send(share.id, ABOUT, out('three')), 'full', 'no room on the server');
+  await fails(device(async (m, p, b, t) => (m === 'PUT' && p.includes('/f/') ? { status: 429, bytes: new Uint8Array(0) } : s.ask(m, p, b, t))).send(share.id, ABOUT, out('three')), 'quota', 'the requests of today are used up');
+  await fails(device(async () => { throw new Error('no network'); }).send(share.id, ABOUT, out('three')), 'offline', 'no network');
+  await fails(device(async () => ({ status: 200, bytes: new TextEncoder().encode('<html>') })).send(null, ABOUT, out('x')), 'not-set-up', 'another web site');
+  assert.equal((await friend(s, share.id)).copy.title, 'SECRET one');
+  // The database's own errors, as the server says them.
+  const boom = (words: string): FakeServer => { const f = new FakeServer(s.env.OWNER); f.env.SPACES = { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error(words); } }) }; return f; };
+  for (const [words, status] of [['database or disk is full: SQLITE_FULL', 507], ['Exceeded allowed rows written in Durable Objects free tier.', 429], ['anything else', 500]] as const) assert.equal((await boom(words).ask('GET', headPath(share.id))).status, status, words);
+
+  // Versions: a page older than this Forma would draw the copy wrong.
+  assert.deepEqual([isOlder('0.5.9', '0.5.10'), isOlder('0.5.10', '0.5.9'), isOlder('1.0', '1.0.0'), isOlder('0.9.9', '1.0.0')], [true, false, false, true]);
+  await fails(device(wireTo(s), main, '1.0.1').send(share.id, ABOUT, out('new')), 'old-page', 'the page has to be updated first');
+  await device(wireTo(s), main, '0.9.0').send(share.id, ABOUT, out('from an older Forma'));
+  assert.equal((await friend(s, share.id)).copy.title, 'SECRET from an older Forma');
+}
+
+/** Cut off in the middle: friends see the old one, the next try sends the rest only, and what nobody comes back for is tidied up. */
+async function cutOff(): Promise<void> {
+  const s = await server();
+  let puts = 0, allowed = 2;
+  const cut: Wire = async (m, p, body, t) => { if (m === 'PUT' && p.includes('/f/') && ++puts > allowed) throw new Error('cut'); return s.ask(m, p, body, t); };
+  const files = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`${n}.png`, picture(n)]));
+  await fails(device(cut).send(null, ABOUT, out('one', files)), 'offline', 'cut off');
+  const [{ id, version }] = await device(wireTo(s)).list();
+  assert.equal(version, 0, 'the list knows of it: nothing is on the server that no device can stop');
+  await fails(friend(s, id), 'gone', 'half a space is not shown');
+  const [some] = Object.keys((await heldBy(s, id)).pieces);
+  assert.equal((await s.ask('GET', piecePath(id, some, 0))).status, 404, 'nor a file of it');
+  allowed = Infinity; puts = 0;
+  await device(cut).send(id, ABOUT, out('one', files));
+  assert.equal(puts, 4, 'six in all, two were there');
+  assert.equal((await friend(s, id)).version, 1);
+
+  // Given up for good: the pieces go a day later, the version friends see stays.
+  allowed = 2; puts = 0;
+  await fails(device(cut).send(id, ABOUT, out('two', { '7.png': picture(7), '8.png': picture(8), '9.png': picture(9) })), 'offline', 'cut off again');
+  const space = s.at(id), late = (): void => { space.db.exec('UPDATE files SET at = at - 86400001 WHERE used = 0'); };
+  assert.equal(s.rows(id, 'files').length, 8);
+  assert.ok(space.alarm! > Date.now() + 86e6 && space.alarm! < Date.now() + 87e6);
+  await space.space.alarm();
+  assert.equal(s.rows(id, 'files').length, 8, 'not before a day');
+  late();
+  await space.space.alarm();
+  assert.equal(s.rows(id, 'files').length, 6);
+  assert.deepEqual([(await friend(s, id)).copy.title, await (await friend(s, id)).file('3.png')], ['SECRET one', picture(3)]);
+
+  // The server tidies up just while a sending counts on what was there: it is sent again.
+  allowed = 3; puts = 0;
+  await fails(device(cut).send(id, ABOUT, out('two', { '7.png': picture(7), '8.png': picture(8), '9.png': picture(9) })), 'offline', 'cut off a third time');
+  let tidied = false;
+  const tidy: Wire = async (m, p, body, t) => { if (m === 'PUT' && p === headPath(id) && !tidied) { tidied = true; late(); await space.space.alarm(); } return s.ask(m, p, body, t); };
+  await device(tidy).send(id, ABOUT, out('two', { '7.png': picture(7), '8.png': picture(8), '9.png': picture(9) }));
+  assert.ok(tidied);
+  assert.deepEqual(await (await friend(s, id)).file('7.png'), picture(7));
+
+  // A first sending given up: the whole database goes.
+  const t = await server();
+  puts = 0; allowed = 1;
+  await fails(device(async (m, p, b, k) => { if (m === 'PUT' && p.includes('/f/') && ++puts > allowed) throw new Error('cut'); return t.ask(m, p, b, k); }).send(null, ABOUT, out('one', files)), 'offline', 'cut off');
+  const [lost] = await device(wireTo(t)).list();
+  t.at(lost.id).db.exec('UPDATE files SET at = at - 86400001');
+  await t.at(lost.id).space.alarm();
+  assert.deepEqual(t.at(lost.id).db.prepare('SELECT * FROM sqlite_master').all(), []);
+  await device(wireTo(t)).send(lost.id, ABOUT, out('later', files));
+  assert.equal((await friend(t, lost.id)).copy.title, 'SECRET later', 'and it can still be sent another day');
+}
+
+/** The answer to the last request got lost: it was done once, and is not done twice. */
+async function lostAnswer(): Promise<void> {
+  const s = await server();
+  let lose = true;
+  const wire: Wire = async (m, p, body, t) => { const a = await s.ask(m, p, body, t); if (m === 'PUT' && p.startsWith('api/s/') && p.endsWith('/head') && lose) { lose = false; throw new Error('lost'); } return a; };
+  const { share } = await device(wire).send(null, ABOUT, out('one'));
+  assert.deepEqual([share.version, (await friend(s, share.id)).version], [1, 1]);
+}
+
+/** Two devices send, send again and stop what they please, on a bad network, while a friend looks. */
+async function random(seed: number): Promise<void> {
+  let x = seed * 2654435761 % 4294967296;
+  const rnd = (): number => { x = (x + 0x6d2b79f5) | 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (n: number): number => Math.floor(rnd() * n), s = await server(), trouble = rnd() * 0.25;
+  const pause = async (): Promise<void> => { for (let i = pick(6); i > 0; i--) await new Promise((done) => { setImmediate(done); }); };
+  const wire: Wire = async (m, p, body, t) => {
+    await pause();
+    const r = rnd();
+    if (r < trouble) throw new Error('never arrived');
+    if (r < trouble * 1.2) return { status: 503, bytes: new Uint8Array(0) };
+    const a = await s.ask(m, p, body, t);
+    await pause();
+    if (r < trouble * 2) throw new Error('answer lost');
+    return a;
+  };
+  // What each sending would show: its files follow from its number.
+  const filesOf = (n: number): Record<string, Uint8Array> => Object.fromEntries([1, 2, 3, 4].filter((k) => (n * k) % 3 !== 0).map((k) => [`${k}.png`, picture(k * 10 + (n * k) % 4)]));
+  let sends = 0;
+  const ids = new Set<string>(), stopped = new Set<string>(), sure = new Map<string, number>();
+  const whole = async (id: string): Promise<number | null> => {
+    try {
+      const seen = await friend(s, id), n = Number(seen.copy.title.split(' ')[1]);
+      const want = filesOf(n);
+      for (const k of [1, 2, 3, 4]) assert.deepEqual(await seen.file(`${k}.png`), want[`${k}.png`] ?? null, `seed ${seed}: version ${seen.version} of ${id} is whole`);
+      return seen.version;
+    } catch (e) { if (e instanceof ShareError && (e.why === 'gone' || e.why === 'newer')) return null; throw e; }
+  };
+  const busy = async (d: Sharing): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await pause();
+      const known = [...ids], id = known.length > 0 && rnd() < 0.75 ? known[pick(known.length)] : null;
+      try {
+        if (id !== null && rnd() < 0.2) { await d.stop(id); stopped.add(id); continue; }
+        const n = ++sends, { share } = await d.send(id, ABOUT, out(String(n), filesOf(n)));
+        ids.add(share.id);
+        sure.set(share.id, Math.max(sure.get(share.id) ?? 0, share.version));
+      } catch (e) {
+        if (!(e instanceof ShareError) || !['offline', 'server', 'gone', 'changed'].includes(e.why)) throw e;
+        try { for (const x of await d.list()) ids.add(x.id); } catch { /* the network */ }
+      }
+    }
+  };
+  let working = true;
+  const looks = (async () => {
+    const last = new Map<string, number>();
+    while (working) {
+      for (const id of [...ids]) {
+        const dead = stopped.has(id), v = await whole(id);
+        if (v === null) continue;
+        assert.ok(!dead, `seed ${seed}: ${id} was stopped and is seen`);
+        assert.ok(v >= (last.get(id) ?? 0), `seed ${seed}: versions only go up`);
+        last.set(id, v);
+      }
+      await pause();
+      await new Promise((done) => { setImmediate(done); });
+    }
+  })();
+  await Promise.all([busy(device(wire)), busy(device(wire))]).finally(() => { working = false; });
+  await looks;
+  // Now that it is quiet: what is on the server is what the list says, and nothing else.
+  const calm = device(wireTo(s)), listed = await calm.list();
+  for (const [id, one] of s.spaces) {
+    if (id === LIST) continue;
+    const live = one.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'files'").all().length > 0;
+    if (live) assert.ok(listed.some((l) => l.id === id), `seed ${seed}: ${id} is on the server and no device knows`);
+    if (live && await whole(id) !== null) {
+      assert.ok((await friend(s, id)).version >= (sure.get(id) ?? 0), `seed ${seed}: what was sent is there`);
+      await calm.send(id, ABOUT, out('99', filesOf(99)));
+      assert.equal(s.rows(id, 'files').length, Object.keys(filesOf(99)).length + 1, `seed ${seed}: nothing is left over`);
+    }
+  }
+  for (const id of stopped) { assert.equal(await whole(id), null); assert.ok(!(await heldBy(s, id)).version); }
+  for (const l of listed) { await calm.stop(l.id); assert.equal(await whole(l.id), null); }
+  assert.deepEqual(await calm.list(), []);
+}
+
+void (async () => {
+  await basics();
+  await nothingLeaks();
+  await onlyTheOwner();
+  await badServer();
+  await limitsAndTrouble();
+  await cutOff();
+  await lostAnswer();
+  const runs = Number(process.env.N ?? 25);
+  for (let seed = 1; seed <= runs; seed++) await random(seed);
+  console.log(`share: sending ok (${runs} random runs)`);
+})().catch((e: unknown) => { console.error(e); process.exit(1); });

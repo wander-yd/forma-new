@@ -1,0 +1,8 @@
+{
+  "name": "forma-share-server",
+  "private": true,
+  "description": "The program that runs Cloudflare Workers, to test the share server on this machine (test.mjs). Kept apart: it is 150 MB, and the plugin does not need it.",
+  "devDependencies": {
+    "workerd": "^1.20261223.1"
+  }
+}

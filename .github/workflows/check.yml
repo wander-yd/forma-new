@@ -1,6 +1,6 @@
 # On every push, in parallel jobs (docs/design/ci-speed-2.md). Few jobs on purpose: GitHub runs 20 at once, so a run that takes 17 makes the next
 # push wait for machines; this one takes at most 7 at once (section 12).
-#   static   type check, lint, unit tests, build, web build, cache check, and the check that the slices cover every part
+#   static   type check, lint, unit tests, build, web build, share server, cache check, and the check that the slices cover every part
 #   smoke    the map smoke test on a fixed number of machines, each running its slices side by side (smoke/ci-slices.mjs; sizes in
 #            maintenance/budgets.json "ci.smoke")
 #   timed    the Daywheel test, the timed (speed) parts and the web version's test: alone on a machine, because they time the page
@@ -50,6 +50,7 @@ jobs:
           exit $rc
       - run: npm run build
       - run: npm run build:web # the web version (web/) must bundle too: a break there fails the check
+      - run: npm run test:share-server # the share server in workerd, on this machine only (share-server/test.mjs)
       - run: node smoke/ci-cache-check.mjs
       - run: node smoke/plan.mjs --check # the slices together run every part exactly once
       - id: plan # how many map parts there are, for the gate

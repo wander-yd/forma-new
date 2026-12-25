@@ -1,0 +1,18 @@
+// How Cloudflare is to run the share server (docs/design/share-link.md §5, §9.3): on the free plan. Nothing here has been put on the
+// internet yet; step S5 does that, with the owner's account. OWNER (share/seal.ts ownerMark) is set as a secret there: without it
+// the server takes nothing. The friend's page (S4) becomes its static files.
+{
+  "name": "forma-share",
+  "main": "../build/share-server/worker.js",
+  "no_bundle": true,
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No records of who asked for what.
+  "observability": { "enabled": false },
+  // Southeast Asia, where it can; Cloudflare does not promise it.
+  "vars": { "LOCATION": "apac-se" },
+  "durable_objects": { "bindings": [{ "name": "SPACES", "class_name": "SharedSpace" }] },
+  // (SQLite: the only kind that the free plan has.)
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SharedSpace"] }]
+}
