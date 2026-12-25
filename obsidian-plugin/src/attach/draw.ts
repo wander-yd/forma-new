@@ -82,8 +82,9 @@ const FRAME_MAX_WIDTH = 960;
 const FRAME_MAX_BYTES = 100 * 1024 * 1024;
 /** How many videos are loaded at a time: one slow file must not keep the others dark. */
 const FRAME_READS = 3;
-/** How many times a video that gave a blank picture is asked to seek again. */
+/** How many times a video that gave a blank picture is asked to seek again, and the wait before the first (ms, more each time). */
 const FRAME_BLANK_TRIES = 5;
+const FRAME_BLANK_WAIT = 50;
 const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogv: 'video/ogg', mkv: 'video/x-matroska' };
 
 /**
@@ -126,11 +127,11 @@ function loadFrame(src: string): Promise<Frame | null> {
       try {
         canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
         // The browser may say it has sought before it has the picture, and then draws nothing: that would be kept as a black
-        // frame. A seek a hair further on brings the picture; after a few, it counts as slow (one more try, then dark).
-        if (isBlank(canvas)) {
-          if (++blanks > FRAME_BLANK_TRIES) { finish({ size, url: null, late: true }); return; }
+        // frame. After a short wait, a seek a hair further on brings the picture. A video that is still blank after a few
+        // tries is taken as it is (one that starts see-through, or a browser that only draws once it plays).
+        if (blanks < FRAME_BLANK_TRIES && isBlank(canvas)) {
           seeked = false;
-          video.currentTime += 0.001;
+          window.setTimeout(() => { video.currentTime += 0.001; }, FRAME_BLANK_WAIT * ++blanks);
           return;
         }
         finish({ size, url: canvas.toDataURL('image/jpeg', 0.8) });
