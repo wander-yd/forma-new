@@ -1,10 +1,11 @@
 // What the search reads and how it matches (src/search). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { findTopic, type RawTopic } from '../xmind';
+import { findTopic, type RawSheet, type RawTopic } from '../xmind';
 import { NOTE_FLAG, setNote, setNoteText } from '../note/model';
 import { placesIn } from '../note/linkindex';
-import { entriesIn } from './entries';
+import { entriesIn, entriesOf, lineEntries } from './entries';
+import { copyMarkdown } from './copy';
 import { search, searchAll, spansOf, termsOf, type SearchFilter } from './match';
 import type { SearchEntry } from './entries';
 import { setPriority } from '../board/priority';
@@ -285,3 +286,28 @@ const tree = (): RawTopic => ({
   assert.deepEqual(entriesIn(tree()).filter((e) => e.id === 'a1').map((e) => e.trail), ['Trip › Day 1']);
   console.log('ok - search trails on a page');
 }
+
+// A connector with words is found by its words only (C4): not by the names of its ends, and not with a filter.
+{
+  const sheet: RawSheet = {
+    id: 's',
+    rootTopic: { id: 'r', title: 'Trip', children: { attached: [
+      { id: 'blank', title: '' }, { id: 'h', title: 'Hotel', children: { attached: [{ id: 'h1', title: 'Room' }] } },
+    ] }, boundaries: [{ id: 'b', range: '(0,0)', title: 'Before' }] },
+    relationships: [
+      { id: 'l1', end1Id: 'blank', end2Id: 'h', title: 'book\nearly' },
+      { id: 'l2', end1Id: 'b', end2Id: 'h1', title: 'pack' },
+      { id: 'l3', end1Id: 'h', end2Id: 'gone', title: 'broken' },
+      { id: 'l4', end1Id: 'h', end2Id: 'h1' },
+    ],
+  };
+  assert.deepEqual(lineEntries(sheet).map((e) => [e.id, e.title, e.between, e.near]), [
+    ['l1', 'book early', 'Untitled → Hotel', 'blank'], ['l2', 'pack', 'Before → Room', 'blank'],
+  ]);
+  const all = entriesOf(sheet);
+  assert.deepEqual(search(all, 'early').map((h) => [h.kind, h.id, h.between]), [['line', 'l1', 'Untitled → Hotel']]);
+  assert.deepEqual(search(all, 'hotel').map((h) => h.id), ['h', 'h1']);
+  assert.deepEqual(search(all, '', 50, { priorities: [0] }).filter((h) => h.kind === 'line'), []);
+  assert.ok(copyMarkdown('Trip.forma', sheet.rootTopic, lineEntries(sheet)).includes('- [[Trip.forma#^blank|book early]] (Untitled → Hotel)'));
+}
+

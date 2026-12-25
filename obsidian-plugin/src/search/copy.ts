@@ -74,9 +74,9 @@ function linesOf(source: string, e: EntryAt): string[] {
   return out;
 }
 
-/** A connector as a line: its words (a link that shows it in the space), then what it is between. */
+/** A connector as a line: its words (a link to the Node it starts at, as a link knows no connector), then what it is between. */
 function connectorLine(source: string, e: SearchEntry): string {
-  return `- ${writeLink(`${source}#^${e.id}`, wordsOfLink(e.title) || 'Connector')} (${safe(e.between!.replace(/[\[\]]+/g, ' '))})`;
+  return `- ${writeLink(`${source}#^${e.near}`, wordsOfLink(e.title) || 'Connector')} (${safe(e.between!.replace(/[\[\]]+/g, ' '))})`;
 }
 
 /**

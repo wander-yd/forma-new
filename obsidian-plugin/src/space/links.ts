@@ -292,16 +292,17 @@ export class Links {
     return true;
   }
 
-  /** Puts Node [id] in sight: whatever hides it is opened or left. */
-  private bringOut(root: RawTopic, id: string): void {
-    const v = this.view;
-    if (v.revealLocal(root, id)) v.render();
-    v.openFrames?.(id); // (out of sight in a folded free frame: it opens)
-    if (!v.boxes().some((b) => b.id === id) && !v.frameAt?.(id)) {
+  /** Puts the Nodes [ids] in sight: whatever hides them is opened or left. One undo step unfolds them all. */
+  private bringOut(root: RawTopic, ...ids: string[]): void {
+    const v = this.view, under: string[] = [];
+    for (const id of ids) {
+      if (v.revealLocal(root, id)) v.render();
+      v.openFrames?.(id); // (out of sight in a folded free frame: it opens)
       // Hidden under a folded branch: the branches above it open (it keeps its own fold).
-      const above = parentOf(root, id)?.parent;
-      if (above) v.change(() => { unfoldTo(root, above.id); return id; });
+      const above = !v.boxes().some((b) => b.id === id) && !v.frameAt?.(id) ? parentOf(root, id)?.parent : undefined;
+      if (above) under.push(above.id);
     }
+    if (under.length > 0) v.change(() => { for (const id of under) unfoldTo(root, id); return ids[0]; });
   }
 
   private goConnector(root: RawTopic, key: string, ends: readonly string[]): boolean {
@@ -311,7 +312,7 @@ export class Links {
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };
     // (An end that is a Boundary or a summary's bracket: its first Node, or the summary's.)
     const nodes = ends.map((id) => { const round = findTopic(root, id) ? null : roundsOf(root).find((r) => r.entry.id === id); return round ? round.topic?.id ?? round.ids[0] : id; });
-    for (const id of nodes) if (findTopic(root, id)) this.bringOut(root, id);
+    this.bringOut(root, ...nodes.filter((id) => findTopic(root, id) !== null));
     v.render();
     const spot = v.showConnector?.(key) ?? null;
     // (Still shown as part of another line, or not at all: to the thing it starts at.)

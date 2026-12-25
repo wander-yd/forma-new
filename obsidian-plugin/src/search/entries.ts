@@ -2,9 +2,9 @@
 // line, the nodes above it), and every connector with words on it (docs/design/connectors.md, C4). Touches no page and no
 // Obsidian. Design 2026-12-15, docs/design/search.md.
 
-import { type RawSheet, RawTopic, detachedOf, summariesOf } from '../xmind';
+import { type RawSheet, RawTopic, detachedOf, indexTopics, summariesOf } from '../xmind';
 import { endsIn, namedLines } from '../connectors';
-import { isNoteBox, noteOf, noteText } from '../note/model';
+import { isNoteAt, isNoteBox, noteOf, noteText } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { pictureNames, plainNote, plainTitle } from '../note/words';
 import { tagsOf } from '../tags';
@@ -37,6 +37,8 @@ export interface SearchEntry {
   when?: When | null;
   /** Of a connector: the names of the two things it is between, "Flights → Hotel". Shown, not searched. */
   between?: string;
+  /** Of a connector: the Node at its start (the first one, of a Boundary), which the search copy links to. */
+  near?: string;
 }
 
 /** A search entry with where it sits in the tree, for the search copy (src/search/copy.ts). */
@@ -62,30 +64,35 @@ export function entriesIn(root: RawTopic): SearchEntry[] {
 const END_NAME = 30;
 
 /**
- * The connectors of [sheet] that have words and both ends ([entries]: what entriesIn gave for it, for the names of the
- * ends). The words are all that is searched: a Node's name would otherwise find every connector it has.
+ * The connectors of [sheet] that have words and both ends. The words are all that is searched: a Node's name would
+ * otherwise find every connector it has.
  */
-export function lineEntries(sheet: RawSheet, entries: readonly SearchEntry[]): SearchEntry[] {
+export function lineEntries(sheet: RawSheet): SearchEntry[] {
   const worded = [...namedLines(sheet)].filter(([, l]) => typeof l.title === 'string' && l.title.trim() !== '');
   if (worded.length === 0) return [];
-  const root = sheet.rootTopic, there = endsIn([root]), names = new Map<string, string>();
-  for (const e of entries) if (!names.has(e.id)) names.set(e.id, e.title);
-  for (const r of roundsOf(root)) {
-    const id = r.entry.id as string, name = r.topic ? names.get(r.topic.id) : typeof r.entry.title === 'string' ? r.entry.title.trim() : '';
-    names.set(id, name || (r.topic ? 'Summary' : 'Boundary'));
-  }
-  const nameOf = (id: string): string => { const n = names.get(id) || 'Untitled'; return n.length > END_NAME ? `${n.slice(0, END_NAME)}…` : n; };
+  const root = sheet.rootTopic, there = endsIn([root]), index = indexTopics(root), rounds = new Map(roundsOf(root).map((r) => [r.entry.id as string, r]));
+  const node = (id: string): string => {
+    const t = index.topics.get(id);
+    return !t ? '' : isNoteAt(root, id, index) ? linkTitle(t) : plainTitle(t.title ?? '');
+  };
+  // (A Boundary is called by its name, the bracket of a summary by the summary's Node.)
+  const nameOf = (id: string): string => {
+    const r = rounds.get(id);
+    const n = !r ? node(id) || 'Untitled' : r.topic ? node(r.topic.id) || 'Summary' : (typeof r.entry.title === 'string' && r.entry.title.trim()) || 'Boundary';
+    return n.length > END_NAME ? `${n.slice(0, END_NAME)}…` : n;
+  };
   // (A page's title is no end: the line waits in the file and is not drawn.)
   const end = (id: unknown): id is string => typeof id === 'string' && there.has(id) && !(id === root.id && isPage(root));
-  return worded.flatMap(([id, l]) => (end(l.end1Id) && end(l.end2Id)
-    ? [{ id, kind: 'line' as const, title: (l.title as string).replace(/\s+/g, ' ').trim(), trail: '', text: '', tags: [], priority: 0 as const, status: null, between: `${nameOf(l.end1Id)} → ${nameOf(l.end2Id)}` }]
-    : []));
+  return worded.flatMap(([id, l]) => {
+    if (!end(l.end1Id) || !end(l.end2Id)) return [];
+    const r = rounds.get(l.end1Id);
+    return [{ id, kind: 'line' as const, title: (l.title as string).replace(/\s+/g, ' ').trim(), trail: '', text: '', tags: [], priority: 0 as const, status: null, between: `${nameOf(l.end1Id)} → ${nameOf(l.end2Id)}`, near: r ? r.topic?.id ?? r.ids[0] : l.end1Id }];
+  });
 }
 
 /** Everything the search finds in [sheet]: its note boxes and Nodes, then its connectors. */
 export function entriesOf(sheet: RawSheet): SearchEntry[] {
-  const entries = entriesIn(sheet.rootTopic);
-  return [...entries, ...lineEntries(sheet, entries)];
+  return [...entriesIn(sheet.rootTopic), ...lineEntries(sheet)];
 }
 
 /** The same entries with their depth in the tree and whether the title is only tags. */

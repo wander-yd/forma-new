@@ -176,6 +176,8 @@ export function search(entries: SearchEntry[], query: string, limit = 50, filter
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
   const low = loweredOf(entries);
   entries.forEach((e, i) => {
+    // (A connector has no tag, priority, status or time: with a filter it is nothing that was asked for.)
+    if (filtered && e.kind === 'line') return;
     if (filtered && !fitsFilter({ keys: low[i].keys, priority: e.priority, status: e.status, when: e.when }, filter)) return;
     let score = 0;
     for (const w of terms) {
