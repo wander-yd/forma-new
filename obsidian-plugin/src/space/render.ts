@@ -65,6 +65,7 @@ import type { HideResult } from './hide';
 import { type FramesLaid, type FrameSpecs, type TreeFrame, frameSpecs, framesIn, handlesOf } from '../treeframes';
 import { type FrameLook, FREE_COLOUR, drawFrame, frameKey } from './framedraw';
 import type { Boundaries } from './boundaries';
+import type { Connectors } from './connectors';
 import { ConnectorLayer, type LaidConnector } from './connectorlayer';
 import { type ConnectorLook, connectorKey, drawConnector } from './connectordraw';
 import type { FreeFrames, Laid as LaidOut } from './freeframes';
@@ -193,6 +194,8 @@ export interface RenderSurface {
   added: (g: SVGGElement) => void;
   /** The boundaries: which is selected, whose name is being typed (space/boundaries.ts). Absent: drawn, but never selected. */
   boundaries?: Pick<Boundaries, 'chosen' | 'naming' | 'lookedAt'>;
+  /** The connectors, worked by hand (space/connectors.ts): which is selected, or has an end in the hand. Absent: drawn, but never selected. */
+  picked?: Pick<Connectors, 'chosen' | 'markOf'>;
   /** The free frames (space/freeframes.ts): where each is drawn. Absent: there are none. */
   freeFrames?: Pick<FreeFrames, 'any' | 'lay' | 'is' | 'behind' | 'hidden'>;
   /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
@@ -506,8 +509,8 @@ export class MapRender {
       lines.set(b.id, path);
     }
     const connectors = new Map<string, SVGGElement>();
-    for (const l of this.connectors.near(range)) {
-      const g = this.keptConnector(this.connectors.look(l, faded, tooSmall(look)), had?.connectors.get(l.connector.key));
+    for (const l of this.connectorsFor(range)) {
+      const g = this.keptConnector(this.connectorLook(l, faded, look), had?.connectors.get(l.connector.key));
       want.push(g);
       connectors.set(l.connector.key, g);
     }
@@ -597,6 +600,15 @@ export class MapRender {
     });
   }
 
+  /** The connectors that meet [range] (null: all), and the selected one wherever it is. */
+  private connectorsFor(range: CullRect | null): LaidConnector[] {
+    return this.connectors.laid.length === 0 ? [] : this.connectors.near(range, this.s.picked?.chosen() ?? null);
+  }
+
+  private connectorLook(l: LaidConnector, faded: ReadonlySet<string>, look: FarLook | null): ConnectorLook {
+    return this.connectors.look(l, faded, tooSmall(look), this.s.picked?.markOf(l.connector.key) ?? null);
+  }
+
   /** The element of a connector: [old] when it was drawn from the same things, else a new one. */
   private keptConnector(look: ConnectorLook, old: SVGGElement | undefined): SVGGElement {
     const key = connectorKey(look);
@@ -619,16 +631,16 @@ export class MapRender {
   private refillConnectors(k: Kept, range: CullRect, keep: CullRect | null): void {
     if (this.connectors.laid.length === 0) return;
     if (keep) {
-      const stay = new Set(this.connectors.near(keep).map((l) => l.connector.key));
+      const stay = new Set(this.connectorsFor(keep).map((l) => l.connector.key));
       for (const [key, g] of k.connectors) if (!stay.has(key)) { g.remove(); k.connectors.delete(key); }
     }
-    const wanted = new Set<LaidConnector>(this.connectors.near(range)), world = this.s.world();
+    const wanted = new Set<LaidConnector>(this.connectorsFor(range)), world = this.s.world();
     // What follows the last connector: the first group, or what lies on top when there is none.
     let next: Element | null = this.boxes.map((b) => k.groups.get(b.id)).find((g) => g !== undefined) ?? this.onTop(k);
     for (let i = this.connectors.laid.length - 1; i >= 0; i--) {
       const l = this.connectors.laid[i], old = k.connectors.get(l.connector.key);
       if (!old && !wanted.has(l)) continue;
-      const g = this.keptConnector(this.connectors.look(l, k.faded, tooSmall(k.look)), old);
+      const g = this.keptConnector(this.connectorLook(l, k.faded, k.look), old);
       if (g !== old) {
         old?.remove();
         world.insertBefore(g, next);
@@ -779,7 +791,7 @@ export class MapRender {
     const missing = [...planned.boxes.filter((id) => !k.groups.has(id)).map((id) => `box ${id}`), ...planned.lines.filter((id) => !k.lines.has(id)).map((id) => `line ${id}`)];
     const frames = new Set(this.framesFor(when === 'draw' ? k.range : near).map((f) => f.key));
     for (const key of frames) if (!k.frames.has(key)) missing.push(`boundary ${key}`);
-    const connectors = new Set(this.connectors.near(when === 'draw' ? k.range : near).map((l) => l.connector.key));
+    const connectors = new Set(this.connectorsFor(when === 'draw' ? k.range : near).map((l) => l.connector.key));
     for (const key of connectors) if (!k.connectors.has(key)) missing.push(`connector ${key}`);
     if (missing.length) out.push(`${when}: a full draw would also draw ${missing.join(', ')}`);
     if (when === 'draw') {
@@ -811,7 +823,7 @@ export class MapRender {
       if (ways(fresh) !== ways(this.connectors)) out.push(`${when}: connectors differ from ones worked out anew: ${firstDifference(ways(this.connectors), ways(fresh))}`);
     }
     for (const l of joined) {
-      const a = canon(k.connectors.get(l.connector.key)!), fresh = canon(drawConnector(s.page, this.connectors.look(l, k.faded, tooSmall(k.look))));
+      const a = canon(k.connectors.get(l.connector.key)!), fresh = canon(drawConnector(s.page, this.connectorLook(l, k.faded, k.look)));
       if (a !== fresh) out.push(`${when}: connector ${l.connector.key} differs from a fresh one: ${firstDifference(a, fresh)}`);
     }
     for (const [id, el] of k.lines) {

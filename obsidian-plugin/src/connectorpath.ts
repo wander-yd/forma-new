@@ -85,6 +85,19 @@ export function pointOn(w: Pick<Way, 'a' | 'c1' | 'c2' | 'b'>, t: number): Pt {
   return { x: a * w.a.x + b * w.c1.x + c * w.c2.x + d * w.b.x, y: a * w.a.y + b * w.c1.y + c * w.c2.y + d * w.b.y };
 }
 
+/** How far [p] is from the curve of [w]. */
+export function farFrom(w: Pick<Way, 'a' | 'c1' | 'c2' | 'b'>, p: Pt): number {
+  const n = Math.max(8, Math.min(96, Math.ceil(costOf(w, 8, null) / 12)));
+  let q = w.a, least = Infinity;
+  for (let i = 1; i <= n; i++) {
+    const r = pointOn(w, i / n), dx = r.x - q.x, dy = r.y - q.y, long = dx * dx + dy * dy;
+    const t = long === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.y - q.y) * dy) / long));
+    least = Math.min(least, Math.hypot(p.x - q.x - t * dx, p.y - q.y - t * dy));
+    q = r;
+  }
+  return least;
+}
+
 /** The middle of side [s] of [r], [gap] px out from it and [along] px down or to the right, as far as the side goes. */
 function mid(r: Area, s: Side, gap: number, along: number): Pt {
   const flat = s === 'top' || s === 'bottom', most = Math.max(0, (flat ? r.w : r.h) / 2 - 4), by = Math.max(-most, Math.min(most, along));

@@ -35,7 +35,7 @@ import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
-import { settleLines } from './connectors';
+import { dropLines, linesOf, settleLines } from './connectors';
 import { relinkAll } from './note/keep';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
@@ -79,6 +79,12 @@ export type Command =
   /** A free frame folded or opened; the selected ones in a colour (null: grey). */
   | { do: 'boundary-fold'; id: string; on: boolean }
   | { do: 'boundary-colour'; colour: number | null }
+  /**
+   * Connects the two things [ids] (left out: the two selected), or with one waits for a press on what to connect it to
+   * (space/connectors.ts); and what is done to the selected connector.
+   */
+  | { do: 'connect'; ids?: readonly string[] }
+  | { do: 'connector'; act: 'text' | 'other-end' | 'remove' }
   /** A summary of the selected Nodes: a bracket with a Node of its own (space/boundaries.ts). */
   | { do: 'summary' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
@@ -818,7 +824,10 @@ export class ViewHost implements StoreView {
   /** A note from beginNewNote that was never typed in goes out of the sheet; what was selected before it is selected again. */
   dropNewNote(pending: PendingNote): void {
     if (!this.doc) return;
-    removeNote(this.doc.sheets[0], pending.id);
+    const sheet = this.doc.sheets[0], none = pending.before[0].relationships === undefined;
+    removeNote(sheet, pending.id);
+    dropLines(sheet, new Set([pending.id])); // a line pulled to it goes too
+    if (none && linesOf(sheet).length === 0) delete sheet.relationships;
     this.selectedIds = pending.selectedIds;
   }
 

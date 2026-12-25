@@ -221,6 +221,8 @@ export class XmindView extends FileView {
   addNote(): void { this.screen.send({ do: 'add-note' }); }
   addBoundary(): void { this.screen.boundaries.make(); }
   addSummary(): void { this.screen.boundaries.makeSummary(); }
+  connectTo(): void { this.screen.connectors.start(); }
+  connectSelected(): void { this.screen.connectors.startPair(); }
   // (Sent as the menu's Pick… is, so cards behind doors in a Sprint box take it too.)
   openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }

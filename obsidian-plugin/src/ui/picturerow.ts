@@ -50,6 +50,8 @@ export interface PictureRowSurface {
 
 /** More room than a note box's bar leaves: the handles at a picture's corners reach a little over it. */
 const CLEAR = 4;
+/** Under the picture the dot a connector is pulled from comes first (space/connectors.ts), in map px. */
+const DOT_ROOM = 13;
 /** A pointer that moved this far is dragging something: the bar waits until it is up. */
 const DRAG = 4;
 
@@ -130,7 +132,7 @@ export class PictureRow {
     ], [
       { id: 'open', ...words(openInObsidianItem('')), run: on((now) => now.open()) },
       { id: 'delete', ...words(DELETE), run: on((now) => now.remove()) },
-    ], box, CLEAR);
+    ], box, CLEAR, (DOT_ROOM * box.h) / Math.max(1, p.rect.h));
   }
 
   /** A key in crop mode: Enter is Done, Escape undoes a drag or is Cancel. */
@@ -155,11 +157,11 @@ export class PictureRow {
     return !!node && !!(this.bar?.dom.contains(node) || this.mode?.frame.dom.contains(node));
   }
 
-  private show(items: BarItem[], more: BarItem[], box: Rect, clear: number): void {
+  private show(items: BarItem[], more: BarItem[], box: Rect, clear: number, under = clear): void {
     const doc = this.s.pane.ownerDocument;
     ensureNoteStyles(doc);
     this.bar ??= new PictureBar(doc);
-    this.bar.show(items, more, this.s.pane, { left: box.x, top: box.y - clear, right: box.x + box.w, bottom: box.y + box.h + clear }, this.s.inset(), this.s.icon);
+    this.bar.show(items, more, this.s.pane, { left: box.x, top: box.y - clear, right: box.x + box.w, bottom: box.y + box.h + under }, this.s.inset(), this.s.icon);
   }
 
   private startCrop(p: MapPicture): void {

@@ -36,7 +36,7 @@ const makeDoc = (withNote = false): XmindDoc => {
   };
 };
 
-function make(opts: { mobile?: boolean; note?: boolean } = {}) {
+function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) {
   const log: string[] = [];
   // The page's timers, run by hand.
   let nextTimer = 1;
@@ -59,7 +59,7 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   });
   host.open(makeDoc(opts.note));
   draw();
-  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null };
+  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null, line: null as string | null, picking: false, pulling: false, grab: null as 'dot' | 'to' | null };
   const surface: GesturesSurface = {
     host,
     viewport,
@@ -91,6 +91,21 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
     toggleFold: () => { log.push('fold'); },
     openLink: (href, newTab, from) => { log.push(`link ${href} ${newTab ? 'new tab' : 'here'} from ${from}`); },
     play: () => { log.push('play'); },
+    // A connector runs along y = 150, and nothing else is there.
+    connectors: opts.lines ? {
+      get selected() { return state.line === null ? null : ({} as never); },
+      at: (p) => (Math.abs(p.y - 150) < 6 ? 'line' : null),
+      select: (key) => { state.line = key; log.push(`line ${key}`); },
+      rename: () => { log.push('line words'); },
+      grabAt: () => state.grab,
+      get pulling() { return state.pulling; },
+      startPull: (g, p) => { state.pulling = true; log.push(`pull ${g} at ${p.x},${p.y}`); },
+      movePull: (p) => { log.push(`pulled ${p.x},${p.y}`); },
+      endPull: (commit) => { state.pulling = false; log.push(commit ? 'connected' : 'pull back'); },
+      get picking() { return state.picking; },
+      pickAt: (p) => { log.push(`picked ${p.x},${p.y}`); },
+      hoverPick: () => {},
+    } : undefined,
     notePage: { get isOpen() { return state.page !== null; }, get id() { return state.page; } },
     openNotePage: (id) => { log.push(`page ${id}`); },
     editing: {
@@ -861,3 +876,43 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
 }
 
 console.log('space gestures ok');
+
+// ---------------------------------------------------------------- the lines between two things (C3)
+
+{
+  const quiet = (v: ReturnType<typeof make>): string[] => v.log.splice(0).filter((l) => !/^(apply|render|capture)/.test(l));
+  const v = make({ lines: true });
+  // A click on one selects it, a second one types its words; a click on blank lets go of it and makes no note.
+  v.click(200, 450);
+  v.click(200, 450);
+  assert.deepEqual(quiet(v), ['line line', 'line line', 'line words']);
+  v.click(200, 520);
+  assert.deepEqual(quiet(v), ['line null']);
+  // A Node comes first; with Ctrl a click is not for a line.
+  const a = v.mid('a');
+  v.click(a.x, a.y);
+  assert.equal(v.host.selected, 'a');
+  assert.deepEqual(quiet(v), []);
+  v.click(200, 450, { ctrl: true });
+  assert.deepEqual(quiet(v), []);
+  // The dot in the hand: followed, let go, or put back with Escape and by a second finger's press.
+  v.state.grab = 'dot';
+  v.down(200, 200); v.move(240, 210); v.up(240, 210);
+  assert.deepEqual(quiet(v), ['pull dot at 200,200', 'pulled 240,210', 'connected']);
+  v.down(200, 200); v.move(240, 210);
+  assert.equal(v.gestures.escape(), true);
+  v.up(240, 210);
+  assert.deepEqual(quiet(v), ['pull dot at 200,200', 'pulled 240,210', 'pull back']);
+  v.down(200, 200, { shift: true }); v.up(200, 200, { shift: true });
+  assert.ok(!quiet(v).some((l) => l.startsWith('pull')), 'with Shift a press adds to the selection');
+  v.state.grab = null;
+  // Connect to… waits: a click is what it is connected to, a drag on a Node moves the view and carries nothing.
+  v.host.selected = 'a';
+  v.state.picking = true;
+  const b = v.mid('b'), was = v.viewport.tx;
+  v.click(b.x, b.y);
+  assert.deepEqual([quiet(v), v.host.selected], [[`picked ${b.x},${b.y}`], 'a']);
+  v.down(b.x, b.y); v.move(b.x + 40, b.y); v.move(b.x + 80, b.y); v.up(b.x + 80, b.y);
+  assert.deepEqual(quiet(v), []);
+  assert.ok(v.viewport.tx > was + 30, 'the view moved');
+}

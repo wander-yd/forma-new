@@ -29,11 +29,11 @@ export class BoundaryMenu {
       const b = button(i.title, () => i.cmd);
       if (i === CUT || i === COPY) this.ofFree.push(b);
     }
-    this.ofFree.push(button('⋮', (event) => ({ do: 'more', event })));
+    button('⋮', (event) => ({ do: 'more', event }));
   }
 
   update(): void {
-    const h = this.host, r = h.view.typing || h.pressing || h.view.multiMode || h.pageOpen ? null : this.at();
+    const h = this.host, r = h.view.typing || h.pressing || h.view.multiMode || h.pageOpen || h.connecting ? null : this.at();
     this.bar.style.display = r ? 'flex' : 'none';
     if (!r) return;
     for (const b of this.ofFree) b.style.display = this.free() ? '' : 'none';

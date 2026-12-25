@@ -130,7 +130,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await bring(page, m, box(), { x: 200, y: 80 });
     // ---- the box's own menu
     const head = await box().locator('.fs-range').boundingBox();
-    same(titles(await rightClick(page, m, head.x + 4, head.y + 6)), ['End Sprint…', 'Delete', 'Boundary'], 'right-click the box: End Sprint and Delete');
+    same(titles(await rightClick(page, m, head.x + 4, head.y + 6)), ['End Sprint…', 'Delete', 'Connect to…', 'Boundary'], 'right-click the box: End Sprint and Delete');
     same(await m(() => map.selected()), ['Sprint 1'], 'right-click selects the box');
     await m(() => map.closeMenu());
     await settle(page);
