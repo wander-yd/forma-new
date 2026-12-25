@@ -1,0 +1,114 @@
+// The words of a clean copy (src/share/text.ts): what is on the screen stays, what is only behind it does not come along.
+// Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
+import { inlineText, readInline, readMarkdown } from '../note/markdown';
+import type { Embed } from '../note/syntax/embed';
+import { cleanNote, cleanTitle, cleanWords, nameOf, webAddress } from './text';
+
+/** Pictures are numbered, files are named, anything else is words. */
+const embeds = (e: Embed): Embed | string => (/\.png$/i.test(e.target) ? { target: '1.png', width: e.width, height: e.height } : /\.pdf/i.test(e.target) ? { target: 'plan.pdf' } : e.alias ?? nameOf(e.target));
+const title = (s: string): string => cleanTitle(s, embeds);
+const note = (s: string): string => cleanNote(s, embeds);
+
+// ---- links: only the words, and web addresses
+for (const [from, to] of [
+  ['See [[Private/Diary|here]] now', 'See here now'],
+  ['[[Private/Diary]]', 'Diary'],
+  ['[[Private/Diary.md#Monday]]', 'Diary#Monday'],
+  ['[[#^01KCTESTID0000000000000000|Trip]]', 'Trip'],
+  ['[[Plans/Trip.forma#^01KCTESTID0000000000000000]]', 'Trip'],
+  ['[[#^01KCTESTID0000000000000000]]', 'link'],
+  ['[words](Private/Diary.md)', 'words'],
+  ['[Private/My%20diary.md](Private/My%20diary.md)', 'My diary'],
+  ['[words](obsidian://open?vault=Mine&file=Diary)', 'words'],
+  ['open obsidian://open?vault=Mine&file=Diary now', 'open link now'],
+  ['file:///C:/Users/me/diary.txt', 'link'],
+  ['[mail me](mailto:me@example.com)', 'mail me'],
+  ['https://example.com/a?b=1', 'https://example.com/a?b=1'],
+  ['[in](https://me:secret@example.com/a)', '[in](https://example.com/a)'],
+  ['[[Name]](https://example.com/a)', '[Name](https://example.com/a)'],
+  ['**bold** and ==[[A/B|marked]]==', '**bold** and ==marked=='],
+  ['`[[Private/Diary]]` stays code', '`[[Diary]]` stays code'],
+  ['a ![[Private/Plan]] b', 'a Plan b'],
+  ['a ![[Private/Plan|our plan]] b', 'a our plan b'],
+  ['<mark class="hl-red" title="secret">red</mark>', '<mark class="hl-red">red</mark>'],
+  ['before <!-- secret --> after', 'before  after'],
+  ['before %%secret%% after', 'before  after'],
+] as const) {
+  // (A note writes an address typed as such as [address](address), as its editor does.)
+  const same = (a: string, b: string, of: string): void => assert.equal(a.replace(/\[(https:[^\]]*)\]\(\1\)/g, '$1').replace(/\s+/g, ' '), b.replace(/\s+/g, ' '), of);
+  same(title(from), to, `a title: ${from}`);
+  same(note(from), to, `a note: ${from}`);
+  same(note(`- ${from}`), `- ${to}`, `an item: ${from}`);
+  same(note(`| a | b |\n| --- | --- |\n| ${from.replace(/\|/g, '\\|')} | x |`), `| a | b |\n| --- | --- |\n| ${to} | x |`, `a cell: ${from}`);
+}
+assert.equal(webAddress('javascript:alert(1)'), null);
+assert.equal(webAddress('Private/Diary'), null);
+
+// ---- comments, wherever they are; Forma's own marks stay
+assert.equal(note('a\n<!-- one\ntwo -->\nb'), 'a\n\nb');
+assert.equal(note('a\n<!-- never closed\nb'), 'a\n');
+assert.equal(note('a <!-- never closed\nb'), 'a\nb', 'among words: the rest of its line');
+assert.equal(note('```\n<!-- secret -->x\n```'), '```\nx\n```');
+assert.equal(note('a <!<!-- x -->-- secret --> b'), 'a  b', 'one that is made by taking another out');
+assert.equal(note('a\n%%\nsecret\n%%\nb'), 'a\n\nb');
+assert.equal(note('100%% sure'), '100%% sure');
+const coloured = '| <!--bg:yellow--><!--w:120-->a | b |\n| --- | --- |\n| <!--bg:secret-->1 | 2 |';
+assert.equal(note(coloured), '| <!--bg:yellow--><!--w:120-->a | b |\n| --- | --- |\n| 1 | 2 |');
+
+// ---- a table's hidden cells, the word after ```, a line's id
+assert.equal(note('| a | b |\n| --- | --- |\n| 1 | 2 | secret |'), '| a | b |\n| --- | --- |\n| 1 | 2 |');
+assert.equal(note('```js secret words\nx\n```'), '```\nx\n```');
+assert.equal(note('```js\n[[Private/Diary]] [[ -f /etc/x ]]\n```'), '```js\n[[Diary]] [[ -f /etc/x ]]\n```');
+assert.equal(note('- [x] done ^k3x9ab'), '- [x] done');
+assert.equal(title('done ^k3x9ab'), 'done');
+assert.equal(note('![](https://example.com/secret.png)').includes('secret'), false, 'an address behind no words is not seen');
+
+// ---- pictures and files
+assert.equal(note('![[Pics/cat.png|300x200]]<!--crop:0.1,0,0,0-->'), '![[1.png|300x200]]');
+assert.equal(note('![[Files/plan.pdf#page=2]]'), '![[plan.pdf]]');
+assert.equal(note('\t![[Private/Plan]]'), '\tPlan');
+assert.equal(note('words ![[Pics/cat.png|300]] words'), 'words cat.png words', 'a note draws a picture among words as words');
+assert.equal(title('a ![[Pics/cat.png|300x200]] **b** ![[Pics/dog.png]]'), 'a ![[1.png|300x200]] **b** ![[1.png]]');
+assert.equal(title('`![[Pics/cat.png]]`'), '`![[cat.png]]`');
+assert.equal(title('https://example.com/![[Pics/cat.png]]'), '[https://example.com/](https://example.com/)![[1.png]]');
+assert.equal(title('| ![[Pics/cat.png]] | [[Private/Diary\\|x]] |'), '| cat.png | x |');
+assert.equal(cleanWords('To ![[Pics/cat.png]] [[A/B]]'), 'To cat.png B');
+
+// ---- what has nothing to hide looks the same, with the same words, and comes out the same the second time
+for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES]) {
+  const shape = (s: string): unknown => readMarkdown(s).blocks.map((b) => [b.type, 'depth' in b ? b.depth : 0, b.type === 'item' ? [b.style, b.checked, b.wip] : 0,
+    'content' in b ? inlineText(b.content) : b.type === 'table' ? b.rows.map((r) => r.map(inlineText)) : b.type === 'code' ? b.text : 0]);
+  const plain = !/\[\[|!\[|obsidian:|mailto:|\]\(/.test(text), once = note(text);
+  if (plain) assert.deepEqual(shape(once), shape(text), `a note as it was: ${name}`);
+  assert.equal(note(once), note(note(once)), `clean stays clean: ${name}`);
+}
+for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i* ~~s~~ <u>u</u>', 'C:\\Users', 'a\\*b', '50% <b>x</b>', '中文 **粗** 字']) {
+  assert.equal(inlineText(readInline(title(s))), inlineText(readInline(s)), s);
+}
+
+// ---- random texts: no link but to the web, no comment, no secret word, whatever stands next to what
+{
+  const bits = ['[[Zq/Zq|a]]', '![[Zq/Zq.png|300]]', '![[Zq/Zq]]', '[b](Zq/Zq.md)', '[b](https://e.com/x "Zq")', '<!--Zq-->', '<!--', '-->', '%%Zq%%', '%%', '**', '*', '`', '``', '==', '~~', '|', '\\', '!', '[', ']', '(', ')',
+    '[[', ']]', '![[', ' ', ' ', 'word', '\n', '\n- ', '\n# ', '\n> ', '\n| a | b |\n| --- | --- |\n| ', '\n```\n', 'https://e.com', 'obsidian://Zq', '<mark class="Zq">', '</mark>', '<br>', ' ^zqzqzq', '\t'];
+  let seed = 7;
+  const next = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  // A folder ("Zq/") only shows where it was typed as words (a link that is not closed): then it was on the screen.
+  const shown = (s: string): string => s.split('\n').map((l) => inlineText(readInline(l))).join('\n') + readMarkdown(s).blocks.map((b) => ('content' in b ? inlineText(b.content) : b.type === 'code' ? b.text : b.type === 'table' ? b.rows.flat().map(inlineText).join('\n') : '')).join('\n');
+  const runs = Number(process.env.N ?? 3000);
+  for (let n = 0; n < runs; n++) {
+    const text = Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join('');
+    for (const [how, out] of [['title', title(text)], ['note', note(text)]] as const) {
+      if (!shown(text).includes('Zq/')) assert.ok(!out.includes('Zq/'), `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+      for (const b of readMarkdown(out).blocks) {
+        for (const r of 'content' in b ? b.content : b.type === 'table' ? b.rows.flat(2) : []) assert.ok(r.href === undefined || webAddress(r.href) === r.href, `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+        if (b.type === 'embed') assert.ok(b.target === '1.png', `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+      }
+      if (how === 'title') for (const line of out.split('\n')) for (const r of readInline(line)) assert.ok(r.href === undefined || webAddress(r.href) === r.href, `${how}, a line: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+    }
+  }
+}
+
+console.log('share/text: the words of a clean copy ok');
