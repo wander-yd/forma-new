@@ -235,7 +235,7 @@ Sprint 框：
 | U2 | 电脑上打字时不显示圆按钮；手机按钮都不小于 44，加 smoke 检查；手机空白菜单加 New note | A2、D1、B5 的手机部分 | 选 2 | Sonnet medium | `mapview/toolbar.ts`、`note/css.ts`、smoke |
 | U3 | 看全图、看选中的、缩放百分比 | B4 | 选 7 | Sonnet high | `space/viewport.ts`、`mapscreen.ts`、`mapview/topbar.ts` |
 | U4 | 地图命令进命令面板，调试命令排到最后 | B6 | 无 | Sonnet medium | `commands.ts`、`view.ts` |
-| U5 | 快捷键和手势面板（一张数据表，`?` 按钮、命令） | B3、A3、E8 | 无 | Sonnet high | 新文件 `ui/shortcuts.ts`、`mapview/topbar.ts` |
+| U5（快捷键部分已做，2026-12-24：`?` 键、空白处右键、命令；手机手势和顶栏按钮没做） | 快捷键和手势面板（一张数据表，`?` 按钮、命令） | B3、A3、E8 | 无 | Sonnet high | 新文件 `ui/shortcuts.ts`、`mapview/topbar.ts` |
 | U6 | 顶栏按选中的东西换按钮 | B1 | 选 5 | Sonnet high（开工前先按选 5 的图写半页设计，改 2026-12-15 的那条决定） | `mapview/topbar.ts`、`note/pm/topbar.ts` |
 
 **第二条线：文字和菜单**（`mapview/menus.ts`、`viewmenu.ts`、`note/actions.ts`、提示文字）

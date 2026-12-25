@@ -1293,6 +1293,8 @@ const map = {
   /** Is the full-screen picture view open, and which picture does it show? */
   pictureView: (): string | null => (document.querySelector('[data-picture-view] img') as HTMLImageElement | null)?.getAttribute('alt') ?? null,
   noteTextOf: (id: string): string => noteText(((root().children?.detached ?? []) as RawTopic[]).find((t) => t.id === id)!),
+  /** Writes [text] into floating note [id] (one undo step), as a change from elsewhere would. */
+  setNoteBody: (id: string, text: string): void => host.setNoteBody(id, text),
   /** The phone's note page (mapview/notepage.ts), or null when it is closed: the note it shows, its size, its text, its ‹ › buttons. */
   notePage() {
     const sheet = document.querySelector('[data-note-page]') as HTMLElement | null;

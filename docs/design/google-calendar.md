@@ -1,8 +1,8 @@
 # 月历，和 Google Calendar 的约会
 
-**状态（2026-12-24）：设计决定好了，还没写代码。** Andrew 选了**贴私人地址**（第 8 节）。写代码要等 Andrew 回 go（第 9 节）。
+**状态（2026-12-24）：设计决定好了，还没写代码。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。
 
-> 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（`todoist-style.md`，正在写）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
+> 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（[todoist-style.md](todoist-style.md)）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
 
 ![月历](google-calendar/month.png)
 
@@ -185,7 +185,7 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 
 ## 9. 分步
 
-每一步一个 PR，**都还没有 go**。C1、C2 不需要 Google，可以先用。
+每一步一个 PR，按顺序做。**五步都有 Andrew 的 go（2026-12-24）**，排在已经说好的工作后面。C1、C2 不需要 Google，可以先用。
 
 | 步 | 做什么 | 看得到吗 | 模型和 effort | 合并 |
 |---|---|---|---|---|
