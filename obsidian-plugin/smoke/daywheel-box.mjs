@@ -603,6 +603,8 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const edge = await box().boundingBox();
     ok(await page.locator('.fpl-nav button').evaluateAll((all, right) => all.every((x) => x.getBoundingClientRect().right <= right), edge.x + edge.width), 'in the narrowest box every button of its head is inside it');
+    await page.locator('.fpl-more-box').click();
+    same(((await m(() => map.menu())) ?? []).map((i) => i.title), ['Delete'], 'the ⋯ of its head has the box\'s menu');
     await page.getByLabel('Next month').click();
     await page.getByLabel('Next month').click();
     await settle(page);
