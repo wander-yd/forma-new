@@ -232,7 +232,7 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.deepEqual(labels('- Book\n- End', 'Book', '- Book flight to Tokyo\n- New one\n- End'), {});
   // Half of the words is enough between the same two lines, in Chinese too.
   assert.deepEqual(labels('- 买牛奶\n- End', '买牛奶', '- 新的\n- 买牛奶和面包\n- End'), { 买牛奶和面包: ['x'] });
-  // Somewhere else now, only a line that still says all it said, two words at least, and has not much more.
+  // Somewhere else now, only a line that still says all it said, three words at least, and has not much more.
   assert.deepEqual(labels('- Email Bob about budget\n- Alpha\n- Beta', 'Email Bob about budget', '- Alpha\n- Beta\n- Email Alice about budget'), {});
   assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 打电话给爸爸'), {});
   assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 晚上打电话给妈妈'), { 晚上打电话给妈妈: ['x'] });
@@ -242,8 +242,14 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.deepEqual(labels('- Read the old papers\n- X\n- Draft\n- Z', 'Draft', '- X\n- Outline\n- Z\n- Read the old papers again'), { Outline: ['x'] });
   // A card with nothing kept has no words to compete with: beside it, half of a line is not enough.
   assert.deepEqual(labels('- Call Ann\n- Call Ann tomorrow morning\n- End', 'Call Ann', '- Call Ann tomorrow evening\n- End'), {});
-  // Two words are too little somewhere else (two characters are one word in Chinese).
+  // Two words are too little somewhere else: it takes three (a Chinese character is one).
   assert.deepEqual(labels('- 报告\n- Alpha\n- Beta', '报告', '- Alpha\n- Beta\n- 写报告'), {});
+  // Where one was taken out beside a card with nothing kept, that card could be the line: nothing is followed by its words.
+  assert.deepEqual(labels('- Email Bob about budget\n- Email Alice about budget\n- End', 'Email Bob about budget', '- Email Alice about budget today\n- End'), {});
+  // Two links with the same words are two links.
+  assert.deepEqual(labels('- [Paper](https://arxiv.org/abs/2401.111)\n- End', '[Paper](https://arxiv.org/abs/2401.111)', '- [Paper](https://arxiv.org/abs/2405.999)\n- New one\n- End'), {});
+  // A card moved away and reworded does not make equal numbers of what is left where it was.
+  assert.deepEqual(labels('- Read the old papers\n- Call Ann\n- Keep\n- End', 'Call Ann', '- Buy milk\n- Keep\n- Read the old papers again\n- End'), {});
   // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
   const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
   byTitle(sheet, 'Read papers today').labels = ['mine'];

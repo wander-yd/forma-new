@@ -454,7 +454,7 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
  * 3. a record and a line that have the same words (core/reworded.ts sameWords), each the only such one for the other: also
  *    where lines were added, taken out or moved around it. A line with the title of a record that waits is left for that one;
  * 4. between two lines that matched in 1, records and lines left over in equal number pair up in order: a line that was
- *    reworded where it stands. Never across one found in 3: deleted before it and typed after it is not reworded;
+ *    reworded where it stands. Only those that did so before 3: what 3 takes away makes no new pairs;
  * 5. what is still left pairs up by title as in 2, also with [waiting], the records left over from earlier times: one that
  *    was gone and is typed again.
  * Returns the pairs and the records that found no line.
@@ -488,10 +488,10 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   const free = now.flatMap((x, j) => (usedNow.has(j) ? [] : [{ h: x.h, j }])), lines = count(free.map((x) => x.h)), lineAt = new Map(free.map((x) => [x.h, x.j]));
   const loose = recs.flatMap((r, i) => (usedRec.has(i) ? [] : [{ h: r.h, i }])), many = count(loose.map((r) => r.h));
   for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1 && !blank(now[lineAt.get(h)!].topic.title)) take(i, lineAt.get(h)!);
-  const moved = byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : []);
-  for (const [i, j] of moved) take(i, j);
-  const near = moved.filter(([i, j]) => before(lined, i, 0) === before(lined, j, 1)); // one from elsewhere says nothing about its neighbours
-  inPlace((rs, ls) => rs.forEach((r, k) => { if (near.every(([i, j]) => (i < r) === (j < ls[k]))) take(r, ls[k]); }));
+  const placed: [number, number][] = [];
+  inPlace((rs, ls) => rs.forEach((r, k) => placed.push([r, ls[k]])));
+  for (const [i, j] of byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : [])) take(i, j);
+  for (const [i, j] of placed) if (!usedRec.has(i) && !usedNow.has(j)) take(i, j);
   const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
   const leftNow = now.filter((_, j) => !usedNow.has(j));
   const recCount = count(leftRecs.map((r) => r.h)), nowCount = count(leftNow.map((x) => x.h));
@@ -516,12 +516,18 @@ function byWords(recs: KeptLine[], now: { topic: RawTopic; h: string }[], usedRe
   taken: ReadonlySet<string>, lined: [number, number][]): [number, number][] {
   const lines = now.flatMap((x, j) => (usedNow.has(j) || taken.has(x.h) ? [] : [{ j, words: wordsIn(firstLine(x.topic.title)), gap: before(lined, j, 1) }]));
   const found: [number, number][] = [], asked = new Map<number, number>();
-  // Where a card is whose record has no title: the stretches between two lined up lines.
+  // A rival is a card whose record has no title. In a stretch (between two lined up lines) that has fewer lines than it had
+  // cards, or for half of a line, it could be the line that is asked about.
   const unnamed = new Set(recs.flatMap((r, i) => (usedRec.has(i) || r.title !== undefined ? [] : [before(lined, i, 0)])));
+  const more = (gap: number): boolean => { // were cards taken out of it?
+    const size = (at: 0 | 1, end: number): number => (gap < lined.length ? lined[gap][at] : end) - (gap > 0 ? lined[gap - 1][at] + 1 : 0);
+    return size(0, recs.length) > size(1, now.length);
+  };
   recs.forEach((r, i) => {
     if (usedRec.has(i) || r.title === undefined) return;
     const was = wordsIn(firstLine(r.title)), gap = before(lined, i, 0);
-    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap, unnamed.has(gap)));
+    const rival = unnamed.has(gap), out = rival && more(gap);
+    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap, rival) && !(out && l.gap === gap));
     for (const l of fits) asked.set(l.j, (asked.get(l.j) ?? 0) + 1);
     if (fits.length === 1) found.push([i, fits[0].j]);
   });
