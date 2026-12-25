@@ -212,11 +212,11 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   const f = findTopic(page.rootTopic, 'f')!, big = clone(f), area = big.formaFrame as { width: number; height: number };
   Object.assign(big, { id: 'f2', formaFrame: { width: area.width + 4, height: area.height + 4 }, position: { x: (f.position as { x: number }).x - 2, y: (f.position as { y: number }).y - 2 } });
   page.rootTopic.children!.detached = [...detachedOf(page.rootTopic), big];
-  page.relationships = [...(page.relationships as Json[]), line('second', 'c', 'f2')];
+  page.relationships = [...(page.relationships as Json[]), line('second', 'c', 'f2'), line('between', 'f', 'f2')];
   m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
   const [b, ...more] = boundariesOf(m.root());
   assert.equal(more.length, 0);
-  assert.deepEqual((m.sheet().relationships as Json[]).map((l) => [l.id, l.end2Id === b.entry.id]).sort(), [['across', true], ['inside', true], ['second', true]]);
+  assert.deepEqual((m.sheet().relationships as Json[]).map((l) => [l.id, l.end2Id === b.entry.id]).sort(), [['across', true], ['inside', true], ['second', true]], 'the line between the two went: they are one');
 }
 
 // A door inside a file behind a door: the line waits in the file, then in this map, until both are back.
@@ -296,6 +296,26 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
     const back = open(clone(r.doc.sheets[0]));
     back.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
     assert.deepEqual(back.lines(), ['l']);
+  }
+}
+
+// Two devices, a line that waits for the door p in q: one moves q's branches out with it, the other changes the line. The
+// change is not lost: that version is kept in a copy.
+{
+  const s = sheetOf(line('l', 'x', 'c')), root = s.rootTopic;
+  root.children!.attached = [node('q', ...attached(findTopic(root, 'q')!), findTopic(root, 'p')!)];
+  const m = open(s);
+  m.edit((x) => { takeBranches(x, 'p'); setDoor(findTopic(x.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  assert.deepEqual(m.lines(), ['l']);
+  const base = docWith(clone(m.sheet())), changed = clone(base);
+  (changed.sheets[0].relationships as Json[])[0].title = 'why';
+  m.edit((x) => { takeBranches(x, 'q'); setDoor(findTopic(x.rootTopic, 'q')!, { file: 'Q.forma', id: 'r2' }); });
+  assert.deepEqual(m.lines(), []);
+  const moved = docWith(clone(m.sheet()));
+  for (const [mine, theirs, side] of [[moved, changed, 'theirs'], [changed, moved, 'mine']] as const) {
+    const got = mergeMaps(base, mine, theirs, 'theirs');
+    assert.deepEqual(linesIn(got.doc.sheets[0]), []);
+    assert.deepEqual(got.clashes.map((c) => [c.what, c.title, c.side]), [['moved', 'why', side]]);
   }
 }
 

@@ -20,7 +20,7 @@ import { KANBAN_KEY } from '../board/display';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
-import { bracketsOn, linesAgain } from '../connectors';
+import { bracketsOn, endsIn, linesAgain } from '../connectors';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -588,13 +588,16 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
     }
   }
   // A relationship between two Nodes in a door's file went there with them (doormove.ts takes the same ones): one that
-  // is here only because the other side changed it is left out, and that side is kept in a copy.
+  // is here only because the other side changed it is left out, and that side is kept in a copy. So is one that waited
+  // for a door in there: one end went, the other was not in the map of the side that changed it either.
   if (Array.isArray(out.relationships) && left.ids.size > 0) {
     type Rel = { id?: unknown; end1Id?: unknown; end2Id?: unknown; title?: unknown };
     const has = (s: RawSheet, id: unknown): boolean => Array.isArray(s.relationships) && (s.relationships as Rel[]).some((r) => r.id === id);
     out.relationships = (out.relationships as Rel[]).filter((r) => {
-      if (!left.ids.has(String(r.end1Id)) || !left.ids.has(String(r.end2Id))) return true;
       const inM = has(mine, r.id), inT = has(theirs, r.id);
+      const stay = [r.end1Id, r.end2Id].map(String).filter((id) => !left.ids.has(id));
+      if (stay.length === 2) return true;
+      if (stay.length === 1 && (inM === inT || endsIn([(inM ? mine : theirs).rootTopic]).has(stay[0]))) return true;
       if (inM !== inT) {
         const side: Side = inM ? 'mine' : 'theirs';
         left.sides.add(side);

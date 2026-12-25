@@ -66,10 +66,11 @@ export function dropLines(sheet: RawSheet, was: ReadonlySet<string>): void {
   keepLines(sheet, (l) => ends(l).every((id) => now.has(id) || !was.has(id)));
 }
 
-/** The lines of [sheet] that end at [from] end at [to] from now on. */
+/** The lines of [sheet] that end at [from] end at [to] from now on; one between the two would go from [to] to itself, and goes. */
 export function moveEnds(sheet: RawSheet, from: string, to: unknown): void {
   if (typeof to !== 'string' || !linesOf(sheet).some((l) => ends(l).includes(from))) return;
   const at = (id: unknown): unknown => (id === from ? to : id);
+  keepLines(sheet, (l) => !(ends(l).includes(from) && ends(l).includes(to)));
   sheet.relationships = (sheet.relationships as unknown[]).map((l) => (isObject(l) && ends(l).includes(from) ? { ...l, end1Id: at(l.end1Id), end2Id: at(l.end2Id) } : l));
 }
 
