@@ -16,12 +16,20 @@ import { playKind } from '../attach/card';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
 import { cardOnError, mediaPlayer, fillVideos, pictureBoxOf } from '../attach/draw';
-import { cropFromData } from '../attach/crop';
+import { type Crop, NO_CROP, cropFromData, isCropped } from '../attach/crop';
+import { pictureSize } from '../attach/size';
+import { storedSize } from '../attach/imagesize';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
-import { PAGE, PageMode, neighbours, pageLabel, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
+import { PAGE, PageMode, neighbours, pageLabel, pictureAt, setPicture, sheetHeight, snapAfterDrag, taskCount, unsizedWhole } from '../note/page';
+import { readMarkdown } from '../note/markdown';
+import { DEPTH_PX } from '../note/htree';
+import type { Embed } from '../note/syntax/embed';
 import { barRoom } from '../planner/keyboard';
 import { PictureViewer } from '../ui/pictureview';
+import { CropScreen } from '../ui/cropscreen';
+import { COPY, resetSizeItem } from '../menuitems';
+import type { IconFn } from '../core/platform';
 import { pickFiles } from '../ui/pick-files';
 import { NoteEditor } from '../note/editor';
 import { pickChips } from '../note/pickchips';
@@ -53,6 +61,14 @@ export interface NotePageHost {
   /** Tick box number [n] of note [id] turned over (one undo step). */
   toggleTask(id: string, n: number): void;
   openLink(href: string, id: string): void;
+  /** Note [id] is [text] now (a picture of it was cropped or sized): one undo step. */
+  write(id: string, text: string): void;
+  /** Puts the picture [target] names in note [id] on the clipboard, cut as [crop] says. */
+  copyPicture(id: string, target: string, crop?: Crop): void;
+  /** The width (px) the map draws a picture with no size in its line at, at most, in note box [id] (not indented). */
+  pictureRoom(id: string): number;
+  /** Draws the icon of Lucide name [name] into [el] (the buttons under a full-screen picture). */
+  icon?: IconFn;
   /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
   /** The line ids of the file's note boxes other than [id]. */
@@ -87,6 +103,9 @@ export interface NotePageHost {
   layoutChanged(): void;
 }
 
+/** The picture of the page that is full screen: its note, the block it is, and its file. */
+interface PictureAt { id: string; index: number; target: string; src: string; alt: string }
+
 /** What was picked from "#tag" typed in [editor] (none when nothing was). */
 function picksOf(editor: NoteEditor): Picked | undefined {
   const p = editor.tokens;
@@ -108,6 +127,10 @@ const PAGE_CSS = `
 .fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
 .fn-page-body .fn-tw { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 .fn-page-body .fn-img { max-width: 100%; height: auto; display: block; }
+/* A size in the line holds on the map (the box grows to it); the page is only as wide as the phone, so there the picture is
+   shown no wider than the page, its shape kept. The line is not touched. */
+.fn-page-body .fn-note .fn-pic.fn-sized { box-sizing: border-box; max-width: 100%; }
+.fn-page-body .fn-note .fn-pic.fn-sized :is(.fn-img, .fn-crop, .fn-missing, .fn-video) { max-width: 100%; }
 .fn-page-body .fn-box { position: relative; }
 .fn-page-body .fn-box::after { content: ''; position: absolute; left: -14px; right: -14px; top: -14px; bottom: -14px; }
 .fn-page-body .fn-a { cursor: pointer; }
@@ -168,6 +191,7 @@ export class NotePage {
   private shown = '';
   private mode: PageMode = 'half';
   private viewer: PictureViewer;
+  private cropper: CropScreen;
   private off: (() => void) | null = null;
   /** The handle is being pulled: a redraw must not put the sheet back to its size under the finger. */
   private pulling = false;
@@ -176,6 +200,7 @@ export class NotePage {
 
   constructor(private readonly host: NotePageHost) {
     this.viewer = new PictureViewer(host.contentEl);
+    this.cropper = new CropScreen(host.contentEl);
   }
 
   get isOpen(): boolean { return this.sheet !== null; }
@@ -232,7 +257,7 @@ export class NotePage {
     }
     const esc = (e: KeyboardEvent): void => {
       // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
-      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source')) return;
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || this.cropper.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source')) return;
       e.stopPropagation();
       e.preventDefault();
       // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,
@@ -275,7 +300,7 @@ export class NotePage {
     if (!this.sheet) return;
     this.stopTyping(true);
     if (!this.sheet) return; // the note was emptied and went away: that closed the page already
-    this.viewer.close();
+    this.closePicture();
     this.off?.();
     this.off = null;
     this.sheet.remove();
@@ -308,6 +333,7 @@ export class NotePage {
     if (!this.sheet || id === this.noteId) return;
     this.stopTyping(true);
     if (!this.sheet) return;
+    this.closePicture();
     this.noteId = id;
     this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.shown = '';
@@ -406,12 +432,91 @@ export class NotePage {
   private measureRoom(): void {
     const sheet = this.sheet;
     if (!sheet) return;
-    const nav = sheet.ownerDocument.querySelector<HTMLElement>('.mobile-navbar');
-    if (!nav) { sheet.style.removeProperty('--fn-room'); return; }
+    const room = this.navRoom();
+    if (room === null) sheet.style.removeProperty('--fn-room');
+    else sheet.style.setProperty('--fn-room', `${room}px`);
+  }
+
+  /** The px at the view's bottom to stay clear of; null when there is no bottom bar to measure. */
+  private navRoom(): number | null {
+    const nav = this.host.contentEl.ownerDocument.querySelector<HTMLElement>('.mobile-navbar');
+    if (!nav) return null;
     const cs = getComputedStyle(nav);
     const shown = cs.display !== 'none' && cs.visibility !== 'hidden' ? nav.getBoundingClientRect() : null;
-    const room = barRoom(this.host.contentEl.getBoundingClientRect().bottom, shown);
-    sheet.style.setProperty('--fn-room', `${room + 4}px`);
+    return barRoom(this.host.contentEl.getBoundingClientRect().bottom, shown) + 4;
+  }
+
+  // ------------------------------------------------------------------ a picture full screen (picture tools P4)
+
+  private closePicture(): void {
+    this.cropper.close();
+    this.viewer.close();
+  }
+
+  /** The picture [img] of the page full screen: with Crop, Copy and Reset size under it when it is a note box's line. */
+  private showPicture(id: string, img: HTMLImageElement): void {
+    const index = this.blockAt(img);
+    const text = this.host.text(id);
+    // (A Node's note has the picture only, as on a desktop: the buttons are a note box's.)
+    const pic = this.nodeNote || text === null ? null : pictureAt(text, index);
+    if (!pic) {
+      this.viewer.open(img.src, img.alt, cropFromData(pictureBoxOf(img).dataset.crop));
+      return;
+    }
+    this.viewPicture({ id, index, target: pic.target, src: img.src, alt: img.alt });
+  }
+
+  private viewPicture(at: PictureAt): void {
+    const text = this.host.text(at.id);
+    const pic = text === null ? null : pictureAt(text, at.index);
+    if (text === null || !pic || pic.target !== at.target) return; // the note changed: another picture is on that line now
+    this.viewer.open(at.src, at.alt, pic.crop, {
+      icon: this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined,
+      room: this.navRoom(),
+      items: [
+        { id: 'crop', label: 'Crop', icon: 'crop', run: (img) => this.cropPicture(at, text, pic, img) },
+        { id: 'copy', label: COPY.title, icon: COPY.icon ?? '', run: () => this.host.copyPicture(at.id, pic.target, pic.crop) },
+        { id: 'reset', label: resetSizeItem('').title, icon: resetSizeItem('').icon ?? '', run: (img) => this.resetPicture(at, text, pic, img) },
+      ],
+    });
+  }
+
+  /** The crop screen over the picture; Done writes it (one undo step) and shows what is left, Cancel shows it as it was. */
+  private cropPicture(at: PictureAt, text: string, pic: Embed, img: HTMLImageElement): void {
+    if (!img.complete || !img.naturalWidth) return; // not read yet: its shape is not known
+    const from = pic.crop ?? NO_CROP;
+    const natural = { w: img.naturalWidth, h: img.naturalHeight };
+    // A size the line does not have is the one the map draws.
+    const depth = readMarkdown(text).blocks[at.index];
+    const whole = pic.width !== undefined ? pictureSize({ width: pic.width, height: pic.height }, natural, 'text')
+      : unsizedWhole(natural, from, this.host.pictureRoom(at.id) - (depth?.type === 'embed' ? depth.depth * DEPTH_PX : 0));
+    this.viewer.close();
+    this.cropper.open({
+      src: at.src, alt: at.alt, whole, from,
+      icon: this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined,
+      room: this.navRoom(),
+      end: (crop) => {
+        const changed = crop && (crop.l !== from.l || crop.t !== from.t || crop.r !== from.r || crop.b !== from.b);
+        if (changed) this.writePicture(at, text, { width: whole.w, height: whole.h, crop: isCropped(crop) ? crop : undefined });
+        this.viewPicture(at);
+      },
+    });
+  }
+
+  /** The picture back at its own size (as much as a new picture gets); its crop stays. The page shows it. */
+  private resetPicture(at: PictureAt, text: string, pic: Embed, img: HTMLImageElement): void {
+    if (!img.complete) return;
+    // (A file with no size of its own, some SVGs, gets none in its line, as on a desktop.)
+    const size = storedSize(img.naturalWidth && img.naturalHeight ? { w: img.naturalWidth, h: img.naturalHeight } : null);
+    this.viewer.close();
+    this.writePicture(at, text, { width: size?.w, height: size?.h, crop: pic.crop });
+  }
+
+  /** Writes the picture's line, only if the note is still what it was when the picture was opened. */
+  private writePicture(at: PictureAt, was: string, to: { width?: number; height?: number; crop?: Crop }): void {
+    if (this.host.text(at.id) !== was) { this.host.notice('The note changed meanwhile, so the picture was left as it is.'); return; }
+    const next = setPicture(was, at.index, to);
+    if (next !== null && next !== was) this.host.write(at.id, next);
   }
 
   // ------------------------------------------------------------------ typing (P2)
@@ -651,7 +756,7 @@ export class NotePage {
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.play(card as HTMLElement); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
-      if (img) { this.viewer.open(img.src, img.alt, cropFromData(pictureBoxOf(img).dataset.crop)); return; }
+      if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.
       if (!began || t.closest('video, audio, .fn-media, .fn-video')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);

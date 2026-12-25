@@ -27,6 +27,7 @@ import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { FormaKeys } from './src/obsidian/keys';
+import { obsidianKeys } from './src/obsidian/keysettings';
 import type { SavedKeys } from './src/formakeys';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
@@ -325,6 +326,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       openOutline,
     });
     registerCommands((c) => this.addCommand(c), commands);
+    this.keys.others = () => obsidianKeys(this.app, this.manifest.id);
     this.keys.use(commands);
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (file instanceof TFolder) {

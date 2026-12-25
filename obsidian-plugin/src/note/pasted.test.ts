@@ -5,7 +5,7 @@
 // back out of the Markdown writer and reads the same (every sample is round-tripped).
 
 import assert from 'node:assert/strict';
-import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
+import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE, ONENOTE_TODOS, ONENOTE_TODO_ICON, ONENOTE_TICKED, ONENOTE_TICKED_ICON } from './pasted.samples';
 import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
@@ -292,4 +292,42 @@ console.log('ok - pasted HTML');
   // Only the two that stand side by side.
   const two = ONENOTE_SIDE_BY_SIDE.slice(0, ONENOTE_SIDE_BY_SIDE.indexOf('<div style="direction:ltr;margin-top:1.4in')).replace(/<h1[^>]*>(\w+)<\/h1>\s*<ol[^>]*>[\s\S]*?<\/ol>/g, '<p>$1</p>') + '</div></div>';
   assert.equal(pastedMarkdown(two, ''), 'Alpha\n\n\nBeta');
+}
+
+// 16. OneNote's To Do tag (a small picture at the start of a line) pastes as a task box; other tag icons are dropped.
+{
+  const onenote = (body: string): string => `<div style="direction:ltr;border-width:100%">${body}</div>`;
+  const out = '1. Plain item\n2. [ ] Check the form\n\ta. [ ] first paper\n\tb. [ ] second paper';
+  assert.equal(md(ONENOTE_TODOS), out);
+  assert.equal(pastedMarkdown(ONENOTE_TODOS, 'Plain item\nCheck the form\nfirst paper\nsecond paper'), out);
+  // A tagged line that is not in a list.
+  assert.equal(md(onenote(`<p style="margin:0in">${ONENOTE_TODO_ICON}&nbsp;<span>buy milk</span></p><p>after</p>`)), '- [ ] buy milk\nafter');
+  // A bulleted one.
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TODO_ICON}&nbsp;eggs</li></ul>`)), '- [ ] eggs');
+  // A table has no task lines: the box stays as a character in its cell.
+  assert.equal(md(onenote(`<table><tr><th>A</th></tr><tr><td><p>${ONENOTE_TODO_ICON}&nbsp;cell</p></td></tr></table>`)), '| A |\n| --- |\n| \u2610 cell |');
+  // A tag with no words after it makes no line of its own, and does not move to the next line.
+  assert.equal(md(onenote(`<p>${ONENOTE_TODO_ICON}&nbsp;</p><p>next</p>`)), 'next');
+  // Another app's picture that happens to be called "To Do" is not a tag.
+  assert.equal(md('<ul><li><img src="https://example.com/a.png" alt="To Do">x</li></ul>'), '- x');
+  // Other tags are still dropped.
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TODO_ICON.replace('alt="To Do"', 'alt="Important"')}&nbsp;star</li></ul>`)), '- star');
+  // A table without header cells stays a table when a cell is tagged.
+  assert.equal(md(onenote(`<table><tr><td>A</td><td>B</td></tr><tr><td>${ONENOTE_TODO_ICON}&nbsp;cell</td><td>x</td></tr></table>`)), '| A | B |\n| --- | --- |\n| \u2610 cell | x |');
+}
+
+// 17. A ticked To Do stays ticked: only the picture says so. Lines outside a list stay at one level.
+{
+  const onenote = (body: string): string => `<div style="direction:ltr;border-width:100%">${body}</div>`;
+  assert.equal(md(ONENOTE_TICKED), '- [ ] alpha\n- [x] beta');
+  assert.equal(pastedMarkdown(ONENOTE_TICKED, 'alpha\r\nbeta\r\n'), '- [ ] alpha\n- [x] beta');
+  assert.equal(md(onenote(`<ul><li>${ONENOTE_TICKED_ICON}&nbsp;done</li></ul>`)), '- [x] done');
+  assert.equal(md(onenote(`<table><tr><th>A</th></tr><tr><td><p>${ONENOTE_TICKED_ICON}&nbsp;cell</p></td></tr></table>`)), '| A |\n| --- |\n| \u2611 cell |');
+  // A list inside that wrapper is a level of its own.
+  assert.equal(md(onenote(`<ul><p>${ONENOTE_TODO_ICON}&nbsp;a</p><ul><p>${ONENOTE_TICKED_ICON}&nbsp;b</p></ul></ul>`)), '- [ ] a\n\t- [x] b');
+  // A To Do picture that is neither of the two known ones is read as not ticked: never done by mistake.
+  assert.equal(md(onenote('<p><img src="data:image/png;base64,AAAA" width="16" height="16" alt="To Do">&nbsp;x</p>')), '- [ ] x');
+  // Only the outermost of the item-less lists is no level: an indented tagged line stays under its parent.
+  assert.equal(md(onenote(`<p>x</p><ul><p>parent</p><ul><p>${ONENOTE_TODO_ICON}&nbsp;child</p></ul></ul>`)), 'x\nparent\n\t- [ ] child');
+  assert.equal(md(onenote(`<ul><p>p</p><ul><p>${ONENOTE_TODO_ICON}&nbsp;r</p></ul><ul><p>q</p></ul></ul>`)), 'p\n\t- [ ] r\n\tq');
 }

@@ -141,6 +141,36 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // The "Keys" window (src/keysheet.ts): ? in the space or the menu of empty space; the user's own keys are in it.
+  await part('all keys window (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.focus());
+    await settle(page);
+    const window_ = () => m(() => {
+      const d = document.querySelector('.forma-keysheet');
+      if (!d) return null;
+      const r = d.closest('.modal').getBoundingClientRect();
+      return { parts: [...d.querySelectorAll('h4')].map((h) => h.textContent), fits: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && d.closest('.modal').scrollWidth <= d.closest('.modal').clientWidth };
+    });
+    await page.keyboard.press('Shift+?'); await settle(page);
+    const shown = await window_();
+    same([shown?.parts[0], shown?.parts.includes('While typing in a note'), shown?.fits], ['Your keys', true, true], '? opens every key, their own first, inside the view');
+    // Nothing behind the window takes a key: a key read in the list and tried must not change the map.
+    await m(() => map.keymap());
+    await m(() => map.select(['A']));
+    const tree = await m(() => map.tree());
+    for (const key of ['Control+d', 'Control+x', 'Delete']) {
+      await page.keyboard.press(key); await settle(page);
+      same(await m(() => map.tree()), tree, `${key} over the window changes nothing behind it`);
+    }
+    await page.keyboard.press('Escape'); await settle(page);
+    same(await window_(), null, 'Esc closes it');
+    await page.mouse.click(1100, 60, { button: 'right' }); await settle(page);
+    same((await m(() => map.menu())).at(-1).title, 'All keys', 'the menu of empty space has it');
+    await m(() => map.pick(['All keys'])); await settle(page);
+    ok(!!(await window_()), 'and opens it');
+  });
+
   await part('keys in Forma (desktop)', async () => {
     const { page, m } = await open(false);
     await m(() => map.keymap());

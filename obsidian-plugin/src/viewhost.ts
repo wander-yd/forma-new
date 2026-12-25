@@ -83,6 +83,8 @@ export type Command =
   | { do: 'balance'; id: string; on: boolean }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
+  /** The "Keys" window: every key and mouse action of a space (src/keysheet.ts). */
+  | { do: 'keys' }
   /** Turn the mind map into a page, or the page made from one back into a mind map (src/centre.ts, the right-click menu and the commands). */
   | { do: 'turn'; to: 'page' | 'map' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */

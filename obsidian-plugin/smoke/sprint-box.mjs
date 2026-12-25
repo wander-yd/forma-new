@@ -73,7 +73,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const before = await m(() => map.rect('Central'));
     // ---- New Sprint here: the box's top-left corner is where the right-click was
     const menu = await rightClick(page, m, 420, 430);
-    same(titles(menu), ['New Sprint here…', 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page'], 'empty space of the master map: New Sprint here (no Sprint without a box yet)');
+    same(titles(menu), ['New Sprint here…', 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page', 'All keys'], 'empty space of the master map: New Sprint here (no Sprint without a box yet)');
     await m(() => map.pick(['New Sprint here…']));
     same(await m(() => map.fillSprint({ Goal: 'Gym started' })), { open: false, message: '' }, 'the New Sprint window makes it');
     await settle(page);
@@ -211,7 +211,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().count(), 0, 'Delete takes the box away');
     same((await m(() => map.sprints())).length, 1, 'the Sprint stays');
     same(await m(() => map.pins()), ['A1'], 'and so does its pin');
-    same(titles(await rightClick(page, m, 300, 470)), ['New Sprint here…', ['Show Sprint', ['Sprint 1']], 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page'], 'Show Sprint lists the Sprint with no box');
+    same(titles(await rightClick(page, m, 300, 470)), ['New Sprint here…', ['Show Sprint', ['Sprint 1']], 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page', 'All keys'], 'Show Sprint lists the Sprint with no box');
     await m(() => map.pick(['Show Sprint', 'Sprint 1']));
     await settle(page);
     const back = await box().boundingBox();
@@ -316,7 +316,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       await side().locator('[data-filter="notdone"]').click();
       still2(open, await spots(page, m), 'the filter');
 
-      // ---- + adds one card, Add all the rest; each is one undo step; the box keeps its right edge and top
+      // ---- + adds one card, a group's Add the rest of its group; each is one undo step; the box keeps its right edge and top
       await side().getByRole('button', { name: 'Add A1' }).click();
       await settle(page);
       same(await col('backlog').locator('.fs-title').allTextContents(), ['A1'], 'the + puts the card in Backlog');
@@ -324,12 +324,17 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       const added = await spots(page, m);
       ok(near(added.box.x + added.box.width, open.box.x + open.box.width) && near(added.box.y, open.box.y), 'the box keeps its right edge and top');
       same(added.view, open.view, 'the view does not move');
-      await side().getByRole('button', { name: 'Add all 2' }).click();
+      await side().getByRole('button', { name: 'Add 1 from Next Sprint' }).click();
       await settle(page);
-      same([await box().locator('[data-scard]').count(), await count()], [3, '0'], 'Add all adds what the filter found');
+      same([await box().locator('[data-scard]').count(), await count()], [2, '1'], "the P2 group's Add takes B only");
+      await side().getByRole('button', { name: 'Add 1 from No priority' }).click();
+      await settle(page);
+      same([await box().locator('[data-scard]').count(), await count()], [3, '0'], "and the other group's Add takes A2");
       await page.keyboard.press('Control+z');
       await settle(page);
-      same([await box().locator('[data-scard]').count(), await count()], [1, '2'], 'one undo takes all of them back');
+      await page.keyboard.press('Control+z');
+      await settle(page);
+      same([await box().locator('[data-scard]').count(), await count()], [1, '2'], 'each Add is one undo step');
       same(await side().count(), 1, 'the column stays open through undo');
       same((await spots(page, m)).view, shut.view, 'undo: the view does not move');
 
@@ -377,6 +382,44 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     }
   });
 
+  await scenario('Add cards: Someday is folded', async ({ page, m, box }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(() => { map.makeSprint([]); map.setPriority(['A1'], 3); map.setPriority(['B'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
+    await settle(page);
+    await bring(page, m, box(), { x: 700, y: 60 });
+    await box().locator('.fsb-add').click();
+    await settle(page);
+    const side = box().locator('.fsb-side'), group = side.locator('.fsb-group[data-group="3"]');
+    const listed = () => side.locator('[data-cand] .fs-title').allTextContents();
+    const title = group.locator('.fsb-grouptitle');
+    same(await side.locator('.fsb-groupname').allTextContents(), ['Sprint 1', 'No priority', 'Someday'], 'the groups, this Sprint first');
+    same([await listed(), await title.getAttribute('aria-expanded'), await group.locator('.fsb-groupadd').count()], [['B', 'A2'], 'false', 0], 'Someday is folded and offers no Add');
+    same(await side.locator('.fs-count').getAttribute('data-count'), '3', 'its card is counted all the same');
+    await title.click();
+    await settle(page);
+    same([await listed(), await title.getAttribute('aria-expanded'), await group.locator('.fsb-groupadd').textContent()], [['B', 'A2', 'A1'], 'true', 'Add 1'], 'opened: its card and its Add');
+    await m(() => map.render());
+    await settle(page);
+    same((await listed()).length, 3, 'a redraw keeps it open');
+    await title.click();
+    await settle(page);
+    same(await listed(), ['B', 'A2'], 'and it folds again');
+    // Asked for by name: shown without a click.
+    await side.locator('[data-filter="p3"]').click();
+    await settle(page);
+    same(await listed(), ['A1'], 'the P3 filter shows it');
+    await side.locator('[data-filter="p3"]').click();
+    await settle(page);
+    same(await listed(), ['B', 'A2'], 'folded again without the filter');
+    await side.locator('.fsb-findwords').click();
+    await page.keyboard.type('A1');
+    await settle(page);
+    same(await listed(), ['A1'], 'typed words show it');
+    await side.locator('[data-cand="a1"] .fs-plus').click();
+    await settle(page);
+    same(await box().locator('[data-scard="a1"]').count(), 1, 'a Someday card can still be added by its +');
+  });
+
   await scenario('Add cards: the next Sprint and a resized box', async ({ page, m, box }) => {
     await m(() => { map.makeSprint([]); map.makeNextSprint(); map.look(-300, -250, 0.6); map.command('show-sprint'); map.command('show-sprint', map.sprintIds()[1]); map.look(-300, -250, 0.6); });
     await settle(page);
@@ -388,9 +431,9 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await next.locator('.fsb-add').click();
     await settle(page);
     same([await now.locator('.fsb-side').count(), await next.locator('.fsb-side').count()], [0, 1], 'the column opens in the box whose button was pressed');
-    await next.locator('.fsb-side').getByRole('button', { name: 'Add all 3' }).click();
+    await next.locator('.fsb-side').getByRole('button', { name: 'Add 3 from No priority' }).click();
     await settle(page);
-    same([await now.locator('[data-scard]').count(), await next.locator('[data-scard]').count()], [0, 3], 'Add all pins to the box\'s own Sprint');
+    same([await now.locator('[data-scard]').count(), await next.locator('[data-scard]').count()], [0, 3], 'a group\'s Add pins to the box\'s own Sprint');
     await page.keyboard.press('Control+z');
     await settle(page);
     same(await next.locator('[data-scard]').count(), 0, 'one undo');
@@ -467,7 +510,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await old.locator('.fs-copy').click();
     same((await m(() => map.clipboard())).split('\n').slice(0, 2), [`Sprint 1 · ${await old.locator('.fs-range').textContent()}`, 'Done 0 of 2'], 'Copy on the folded card');
     // Every Sprint has a box: Show Sprint has nothing to offer.
-    same(titles(await rightClick(page, m, 1500, 700)), ['New Sprint here…', 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page'], 'both Sprints have a box: Show Sprint has nothing to put back');
+    same(titles(await rightClick(page, m, 1500, 700)), ['New Sprint here…', 'Daywheel here', 'Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page', 'All keys'], 'both Sprints have a box: Show Sprint has nothing to put back');
     await m(() => map.closeMenu());
     // ▸ opens it: the record is drawn, the corner stays, one undo step
     await old.locator('.fsb-fold').click();
@@ -640,7 +683,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await page.keyboard.type('打');
     await settle(page);
     same(await side.locator('[data-cand]').evaluateAll((es) => es.map((e) => e.dataset.cand)), ['call'], 'the column lists what has the words');
-    same([await side.locator('.fs-count').getAttribute('data-count'), await side.locator('.fs-all').textContent(), await ids()], ['1', 'Add all 1', ['a', 'b']], 'the count and Add all follow; the Sprint\'s own cards all stay');
+    same([await side.locator('.fs-count').getAttribute('data-count'), await side.locator('.fsb-groupadd').textContent(), await ids()], ['1', 'Add 1', ['a', 'b']], 'the count and the group\'s Add follow; the Sprint\'s own cards all stay');
     await side.locator('.fsb-findx').click();
     await settle(page);
     same([await side.locator('[data-cand]').count(), await input.count()], [2, 0], '✕ lists them all again');
@@ -1437,7 +1480,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.render());
     await settle(page);
     same(await box().count(), 0, 'another map draws no box');
-    same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page'], 'and offers no Sprint items');
+    same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', 'Recentre', 'Turn into page', 'All keys'], 'and offers no Sprint items');
   });
 
   // ---- LV4b/LV4c: the box reads cards behind doors (docs/design/master-behind-doors.md) and writes a change to the file the card lives in

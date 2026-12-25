@@ -359,6 +359,70 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // A picture whose line makes it wider than the phone's screen is shown as wide as the page, not cut off on the right;
+  // the size in the line stays, and only a real drag of its dot writes a new one.
+  await part('note page wide picture (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, to, n = 8) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd'); await settle(page);
+    };
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const pg = () => m(() => map.notePage());
+    const pt = (sel, n = 0, text) => m(([s, i, t]) => map.pagePoint(s, i, t), [sel, n, text]);
+    /** Every picture of the page: its width and height, and how far it runs past the text's room on the right. */
+    const drawn = () => m(() => {
+      const body = document.querySelector('[data-note-page] .fn-page-body');
+      const room = body.getBoundingClientRect().right - parseFloat(getComputedStyle(body).paddingRight);
+      return Array.from(body.querySelectorAll('.fn-crop, img.fn-img:not(.fn-crop img)'), (e) => {
+        const r = e.getBoundingClientRect();
+        return { w: r.width, h: r.height, over: Math.round(r.right - room) };
+      });
+    });
+    const fits = async (when) => {
+      const all = await drawn();
+      same(all.length, 3, `wide picture: ${when}: three pictures are drawn`);
+      ok(all.every((p) => p.over <= 0), `wide picture: ${when}: none runs past the right edge (${JSON.stringify(all.map((p) => p.over))})`);
+      // The shapes stay: 900x450, the left half of 1200x400, and 800x400 in a list.
+      ok(all.every((p, i) => Math.abs(p.w / p.h - [2, 1.5, 2][i]) < 0.05), `wide picture: ${when}: the shapes stay (${JSON.stringify(all.map((p) => (p.w / p.h).toFixed(2)))})`);
+    };
+
+    await m((png) => map.vaultPut('Attachments/pic.png', png), [...makePng(200, 100, [70, 120, 200])]);
+    const text = 'Wide\n![[pic.png|900x450]]\n![[pic.png|1200x400]]<!--crop:0,0,0.5,0-->\n- a list\n  ![[pic.png|800x400]]';
+    const [W] = await m((t) => map.addNotes([{ text: t, x: 0, y: 1000, width: 260 }]), text);
+    await m(() => map.look(-10, 950, 0.3));
+    await settle(page);
+    await tap(await at('note:Wide'));
+    await tap(await at('note:Wide'));
+    ok((await pg())?.id === W, 'wide picture: the page is open on the note');
+    await fits('reading');
+    same(await m(([i]) => map.noteTextOf(i), [W]), text, 'wide picture: showing it smaller keeps the size in the line');
+
+    await tap(await pt('.fn-p', 0, 'Wide'));
+    ok((await m(() => map.editing())) !== null, 'wide picture: typing in the page');
+    await fits('typing');
+
+    // The dot of the first picture: a finger that only trembles on it writes nothing, a real drag does.
+    await tap(await pt('img.fn-img', 0));
+    let dot = await pt('.fn-resize-corner', 0);
+    const before = await m(() => map.editing());
+    await finger(dot, { x: dot.x - 4, y: dot.y }, 2);
+    same(await m(() => map.editing()), before, 'wide picture: a finger that trembles on the dot keeps the size');
+    const shown = (await drawn())[0].w;
+    // Outward there is no room to show it bigger: a drag that way must not write the smaller size seen plus the drag.
+    dot = await pt('.fn-resize-corner', 0);
+    await finger(dot, { x: dot.x, y: dot.y + 60 });
+    same(await m(() => map.editing()), before, 'wide picture: a drag outward keeps the size in the line');
+    dot = await pt('.fn-resize-corner', 0);
+    await finger(dot, { x: dot.x - 100, y: dot.y });
+    const got = Number(/pic\.png\|(\d+)x/.exec(await m(() => map.editing()))[1]);
+    ok(Math.abs(got - (shown - 100)) <= 3, `wide picture: a drag sizes it from what is seen (got ${got}, want ${Math.round(shown - 100)})`);
+    await fits('after a drag');
+  });
+
   // P3 (docs/design/phone-notes.md sections 3 to 5): the touch tools in the page. A picture's 44 px dot resizes it, a
   // long press lifts it to another line, a long press on a table cell opens its menu with the colours, no column
   // drag on a phone, and 🔗 opens a full-screen list of places.
@@ -580,5 +644,111 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await tap(await pt('.fn-page-done', 0));
     const saved = await m(([i]) => map.noteTextOf(i), [E]);
     ok(saved.includes('![[paper.pdf]]') && saved.includes('![[a.png|60x40]]') && saved.includes('|30x20]]'), 'attach: ✓ writes the lines into the note');
+  });
+
+  // Picture tools P4 (docs/design/picture-tools.md §5): under a full-screen picture of a note box's page are Crop, Copy and
+  // Reset size; Crop is the whole picture with 44 px handles, Cancel, Done and Whole picture.
+  await part('picture tools phone (P4)', async () => {
+    const { page, m, at } = await open(true);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const drag = async (a, b) => {
+      await touch('touchStart', a);
+      for (let i = 1; i <= 6; i++) { await touch('touchMove', { x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }); await page.waitForTimeout(16); }
+      await touch('touchEnd');
+      await page.waitForTimeout(60);
+    };
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    /** The rectangle of the first element of [sel] on the screen (its middle in x, y), or null. */
+    const rect = (sel) => m(([s]) => {
+      const e = document.querySelector(s);
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, w: r.width, h: r.height };
+    }, [sel]);
+    const press = async (id) => tap(await rect(`[data-pic="${id}"]`));
+    const ids = () => m(() => [...document.querySelectorAll('[data-picture-view] [data-pic], [data-picture-crop] [data-pic]')].map((b) => b.dataset.pic));
+
+    await m((png) => map.vaultPut('Attachments/pic.png', png), [...makePng(200, 100, [70, 160, 90])]);
+    const was = 'Trip\n![[pic.png|200x100]]\nafter';
+    const [A] = await m(([t]) => map.addNotes([{ text: t, x: 0, y: 1000, width: 260 }]), [was]);
+    const text = () => m(([i]) => map.noteTextOf(i), [A]);
+    await m(() => map.look(-10, 950, 0.7));
+    await settle(page);
+    await tap(await at('note:Trip'));
+    await tap(await at('note:Trip'));
+    const showPicture = async () => tap(await rect('[data-note-page] .fn-page-body img.fn-img'));
+    await showPicture();
+    same(await ids(), ['crop', 'copy', 'reset'], 'phone picture: Crop, Copy and Reset size under it');
+    const low = await m(() => [...document.querySelectorAll('[data-picture-view] [data-pic]')].map((b) => { const r = b.getBoundingClientRect(); return [r.height, r.bottom <= innerHeight, r.left >= 0 && r.right <= innerWidth]; }));
+    ok(low.every(([h, a, b]) => h >= 44 && a && b), `phone picture: 44 px buttons, all on the screen (${JSON.stringify(low)})`);
+
+    await press('copy');
+    same((await m(() => map.copiedImage()))?.type, 'image/png', 'phone picture: Copy puts it on the clipboard');
+
+    // Crop: the frame lies over the whole picture. The left side goes in by a quarter, then Done.
+    await press('crop');
+    same(await ids(), ['cancel', 'done', 'whole'], 'phone crop: Cancel, Done and Whole picture');
+    const frame = await rect('.fn-cropframe');
+    ok(frame !== null && frame.w > 300 && Math.abs(frame.w / frame.h - 2) < 0.02, `phone crop: the whole picture, large (${JSON.stringify(frame)})`);
+    const handle = await rect('.fn-crophandle-left');
+    ok(handle.w >= 44 && handle.h >= 44 && handle.left >= 0, `phone crop: 44 px handles, on the screen (${JSON.stringify(handle)})`);
+    await drag(handle, { x: handle.x + frame.w / 4, y: handle.y });
+    same(await text(), was, 'phone crop: nothing is written while dragging');
+    await press('done');
+    const cut = 'Trip\n![[pic.png|200x100]]<!--crop:0.25,0,0,0-->\nafter';
+    same(await text(), cut, 'phone crop: Done writes the crop behind the line');
+    const shown = await rect('[data-picture-view] .fn-pview-crop');
+    ok(shown !== null && Math.abs(shown.w / shown.h - 1.5) < 0.02, `phone crop: …and shows what is left full screen (${JSON.stringify(shown)})`);
+
+    // Cancel and Escape (the back key of a real keyboard) leave it as it was.
+    await press('crop');
+    await drag(await rect('.fn-crophandle-bottom'), { x: frame.x, y: frame.y });
+    await press('cancel');
+    same([await text(), await rect('[data-picture-crop]')], [cut, null], 'phone crop: Cancel changes nothing');
+    await press('crop');
+    await press('whole');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same([await text(), await rect('[data-picture-crop]'), (await ids()).length], [cut, null, 3], 'phone crop: Escape cancels, back to the picture');
+
+    // Reset size: the whole picture at its own size again, the crop kept; the page shows it.
+    await press('crop');
+    await press('whole');
+    await press('done');
+    same(await text(), was, 'phone crop: Whole picture and Done take the crop away');
+    await press('crop');
+    await m(([i]) => map.setNoteBody(i, 'Trip\n![[pic.png|400x200]]\nafter'), [A]); // the note changes under the crop screen
+    const h = await rect('.fn-crophandle-left');
+    await drag(h, { x: h.x + 80, y: h.y });
+    await press('done');
+    same(await text(), 'Trip\n![[pic.png|400x200]]\nafter', 'phone crop: a note changed meanwhile is left as it is');
+    ok((await m(() => map.notices())).some((n) => n.includes('note changed')), 'phone crop: …and says so');
+    await press('reset');
+    same([await text(), await rect('[data-picture-view]')], [was, null], 'phone picture: Reset size gives its own size back and shows the note');
+  });
+  // A line with no size gets the size the map draws it at, not the file's own (which would blow the note box up).
+  await part('picture tools phone unsized (P4)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const mid = (sel) => m(([s]) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [sel]);
+    await m((png) => map.vaultPut('Attachments/big.png', png), [...makePng(800, 400, [70, 120, 200])]);
+    const [A] = await m(() => map.addNotes([{ text: 'Big\n![[big.png]]', x: 0, y: 1000 }]));
+    await m(() => map.look(-10, 950, 0.7));
+    await settle(page);
+    await tap(await at('note:Big'));
+    await tap(await at('note:Big'));
+    await tap(await mid('[data-note-page] img.fn-img'));
+    await tap(await mid('[data-pic="crop"]'));
+    const cdp = await page.context().newCDPSession(page);
+    const h = await mid('.fn-crophandle-left');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...h, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: h.x + 90, y: h.y, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await tap(await mid('[data-pic="done"]'));
+    const text = await m(([i]) => map.noteTextOf(i), [A]);
+    ok(/^Big\n!\[\[big\.png\|(\d+)x(\d+)\]\]<!--crop:0\.\d+,0,0,0-->$/.test(text), `phone crop, no size: a size and the crop are written (${JSON.stringify(text)})`);
+    const [w, h2] = (/\|(\d+)x(\d+)/.exec(text) ?? [0, 0, 0]).slice(1).map(Number);
+    ok(w < 450 && Math.abs(w / h2 - 2) < 0.02, `phone crop, no size: the size the map draws, not the file's 800 (${w}x${h2})`);
   });
 }

@@ -40,6 +40,7 @@ import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
+import { touchSizeChecks } from './touch-size.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
 import { titleEditorChecks } from './title-editor.mjs';
@@ -283,7 +284,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -2419,7 +2420,7 @@ await part('attachments (desktop)', async () => {
   same((await notesNow()).length, notesPics, '…and no note');
   await m(() => map.undo()); await settle();
   same((await frees()).length, freesPics, 'one Ctrl+Z takes them all away');
-  // words with a picture among them: one note, the picture where it stood; the little To Do box is no picture
+  // words with a picture among them: one note, the picture where it stood; the little To Do box is no picture but a task
   const todo = `<p style="margin:0in"><img src="data:image/png;base64,${shape(16, 16, [0, 0, 0])}" width="16" height="16" alt="To Do">Before</p>`;
   const mixed = `${todo}${inNote(shape(40, 30, [9, 90, 9]), 40, 30)}<p style="margin:0in">After</p>`;
   await m(([h, t]) => map.setClipboardHtml(h, t), [oneNoteHtml(mixed + filler), 'Before\r\n\r\nAfter\r\n']);
@@ -2427,7 +2428,7 @@ await part('attachments (desktop)', async () => {
   await m(() => map.key('Mod', 'V')); await page.waitForTimeout(600); await settle();
   same((await notesNow()).length, notesPics + 1, 'words and a picture paste as one note');
   const wordsNote = (await m(() => map.tree())).split('[note:').at(-1);
-  ok(/^Before\/\/?!\[\[Pasted image [^\]]+\|40x30\]\]\/\/?After\]/.test(wordsNote), `the picture stands between the words (${wordsNote})`);
+  ok(/^- \[ \] Before\/\/?!\[\[Pasted image [^\]]+\|40x30\]\]\/\/?After\]/.test(wordsNote), `the picture stands between the words, the To Do line a task (${wordsNote})`);
   await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
@@ -3280,6 +3281,7 @@ await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
+await touchSizeChecks({ part, open, ok, same });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });

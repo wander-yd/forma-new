@@ -279,6 +279,7 @@ export class NoteEditor {
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         this.view.updateState(this.view.state.apply(tr));
+        if (tr.docChanged) this.pictureTools?.dropCrop(); // the note changed from elsewhere under the crop frame
         if (tr.docChanged || tr.selectionSet) this.tableBar.update();
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {
           this.selectionBar.update();
@@ -296,6 +297,8 @@ export class NoteEditor {
         dragstart: (view, e) => { this.pictureTools?.hold(true); this.startPictureDrag(view, e as DragEvent); return false; },
         dragend: () => { this.pictureTools?.hold(false); this.host.pictureDrag?.(null); return false; },
         drop: () => { this.pictureTools?.hold(false); return false; },
+        // Nothing is pasted under the crop frame (Linux pastes at a middle press).
+        paste: (_, e) => { if (!this.pictureTools?.cropping) return false; e.preventDefault(); return true; },
       },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
@@ -339,7 +342,11 @@ export class NoteEditor {
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.linking = host.suggest && host.links ? new NoteLinks(this.view, { ...host.suggest, source: () => this.host.links }) : null;
-    this.pictureTools = host.pictureTools ? new PictureTools(this.view, host.pictureTools, (pos) => embedViewAt(this.view, pos)?.showSource()) : null;
+    this.pictureTools = host.pictureTools ? new PictureTools(this.view, host.pictureTools, (pos) => embedViewAt(this.view, pos)?.showSource(), {
+      layout: (doc) => { if (!this.closed) this.host.changed(doc ? textOf(doc) : this.text, false); },
+      key: (e) => { this.key(e); },
+      blur: (e) => this.blurred(e),
+    }) : null;
     // (A drag whose end was never told, its picture having been drawn anew, does not hide the buttons for good.)
     if (this.pictureTools) this.view.dom.addEventListener('pointerdown', () => this.pictureTools?.hold(false), true);
     this.tableBar = new TableBar(this.view);
@@ -382,6 +389,7 @@ export class NoteEditor {
   /** What is typed in an open link field is written now (the editor is about to be read and closed). */
   settle(): void {
     this.source?.closeSource(true, false);
+    this.pictureTools?.dropCrop(); // a crop not said Done to is not written
   }
 
   /** Is the link field of an attachment open? Its keys (Escape too) are its own. */
@@ -602,6 +610,13 @@ export class NoteEditor {
   key(e: KeyboardEvent): boolean {
     if (this.source) return false; // the keys are the link field's
     if (e === this.lastKey) return true;
+    // Crop mode has all the keys.
+    if (this.pictureTools?.cropping) {
+      this.lastKey = e;
+      e.preventDefault();
+      this.pictureTools.cropKey(e);
+      return true;
+    }
     // The list after "[[" has its keys first: Enter and Tab pick, Escape closes it.
     if (this.linking && !e.isComposing && this.linking.key(e)) { this.lastKey = e; return true; }
     // The tag list (or a pick just made) has the key first: Enter and Tab pick, Escape closes the list, Backspace takes a pick back.
@@ -729,6 +744,11 @@ export class NoteEditor {
 
   private blurred(e: FocusEvent): void {
     const to = e.relatedTarget as globalThis.Node | null;
+    if (this.pictureTools?.cropping) {
+      // The keys went to the crop frame, or came from it to another window.
+      if (this.pictureTools.owns(to) || this.doc.activeElement === this.view.dom || this.pictureTools.owns(this.doc.activeElement)) return;
+      this.pictureTools.endCrop(true, false); // on their way somewhere else: Done, and the edit is over
+    }
     if (!(to && this.dom.contains(to))) this.hideLists();
     if (to && (this.dom.contains(to) || this.linkBox?.contains(to))) return;
     // A window losing focus (alt+tab) keeps the editor; it is still the active element when the window comes back.

@@ -6,7 +6,7 @@ import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { textToNote } from '../note';
 import { setPriority } from '../board/priority';
 import { setSprint } from './model';
-import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, foldAll, sprintColumns, sprintRows, sprintTally, subRows, SUB_ROW_LIMIT, toggledPriority, usableFilter } from './cards';
+import { type CandidateFilter, NO_FILTER, areaChoices, candidateGroups, candidates, rangeText, foldAll, sprintColumns, sprintRows, sprintTally, subRows, SUB_ROW_LIMIT, toggledPriority, usableFilter } from './cards';
 import { DEFAULT_DISPLAY } from '../board/display';
 
 const T = (id: string, title: string, extra: Partial<RawTopic> = {}, kids: RawTopic[] = []): RawTopic =>
@@ -66,6 +66,45 @@ const ANY: CandidateFilter = { priorities: [], area: null, notDone: false };
   const only = make();
   setSprint(topic(only, 'tax'), 'now');
   assert.deepEqual(sprintRows(only, 'now').map((r) => r.title), ['Admin'], 'no Other row without floating cards');
+}
+
+// ---- Add cards in groups by priority (docs/design/priority-as-time.md, PP1)
+{
+  const s = make();
+  setPriority(topic(s, 'trial'), 1);
+  setPriority(topic(s, 'email'), 2);
+  setPriority(topic(s, 'shoes'), 3);
+  setPriority(topic(s, 'crit'), 1);
+  const found = () => candidates(s, 'now', NO_FILTER);
+  const shape = (id: string) => candidateGroups(s, id, found()).map((g) => [g.priority, g.name, ids(g.cards), g.add]);
+  assert.deepEqual(shape('now'), [
+    [1, 'Sprint 3', ['trial', 'crit'], ['trial', 'crit']],
+    [2, 'Sprint 4', ['email'], ['email']],
+    [0, 'No priority', ['search', 'tax'], ['search', 'tax']],
+    [3, 'Someday', ['shoes'], ['shoes']],
+  ], 'P1 this Sprint, P2 the next, none, then Someday');
+  assert.deepEqual(candidateGroups(s, 'next', found()).map((g) => [g.priority, g.name]), [[2, 'Sprint 4'], [1, 'Sprint 3'], [0, 'No priority'], [3, 'Someday']], "the box's own group comes first");
+  assert.deepEqual(candidateGroups(s, 'now', found().filter((c) => c.priority === 2)).map((g) => g.priority), [2], 'a group with no card is left out');
+  assert.deepEqual(candidateGroups(s, 'old', found()), [], 'an ended Sprint takes none');
+  // A third open Sprint (two files or two devices each made the next one) still lists what it finds: neither P1 nor P2 is its own.
+  const three = make();
+  three.formaSprints = [...(three.formaSprints as object[]), { id: 'third', name: 'Sprint 5', start: '2026-12-28', end: '2027-01-03' }];
+  setPriority(topic(three, 'email'), 2);
+  setPriority(topic(three, 'trial'), 1);
+  assert.deepEqual(candidateGroups(three, 'third', candidates(three, 'third', NO_FILTER)).map((g) => g.priority), [1, 2, 0]);
+  // With no next Sprint yet, P2 says so.
+  const alone = make();
+  alone.formaSprints = (alone.formaSprints as { id: string }[]).filter((x) => x.id !== 'next');
+  setPriority(topic(alone, 'email'), 2);
+  assert.equal(candidateGroups(alone, 'now', candidates(alone, 'now', NO_FILTER))[0].name, 'Next Sprint');
+  // A When with no day in the Sprint: last in its group and not taken by the group's Add. One that overlaps counts.
+  topic(s, 'trial').formaDate = { in: '2027-02' };
+  topic(s, 'crit').formaDate = { start: '2026-12-20', end: '2026-12-22' };
+  const p1 = candidateGroups(s, 'now', found())[0];
+  assert.deepEqual([ids(p1.cards), p1.add, [...p1.outside]], [['crit', 'trial'], ['crit'], ['trial']], 'the time wins over the priority');
+  topic(s, 'crit').formaDate = { in: '2026-12' };
+  assert.deepEqual(candidateGroups(s, 'now', found())[0].add, ['crit'], 'a month that holds the Sprint is not outside it');
+  delete note.formaTask;
 }
 
 // ---- the dates in the header

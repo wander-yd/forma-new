@@ -12,7 +12,7 @@ import { closeHistory } from 'prosemirror-history';
 import { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view';
 import { DEPTH_PX, toDom } from '../htree';
 import { cardOnError, fillVideos, firstPictureBox } from '../../attach/draw';
-import { markedEmbed } from '../../attach/crop';
+import { markedEmbed, shownPart } from '../../attach/crop';
 import { embedNode } from '../../attach/markup';
 import type { Pictures } from '../../attach/shown';
 import { embedOf, embedText } from './convert';
@@ -55,6 +55,8 @@ export class EmbedView implements NodeView {
   private cancel: (() => void) | null = null;
   /** When a finger last pressed a handle: the mouse events a phone sends after a tap are not a new press. */
   private touchedAt = -1e9;
+  /** The whole picture is shown in place of the cut one (crop mode). */
+  private whole = false;
   /** The link field, while it is open; its button, while the attachment is selected on a phone. */
   private field: HTMLTextAreaElement | null = null;
   private button: HTMLButtonElement | null = null;
@@ -86,7 +88,9 @@ export class EmbedView implements NodeView {
   update(node: Node): boolean {
     if (node.type !== this.node.type) return false;
     if (node.attrs.width === this.node.attrs.width && node.attrs.height === this.node.attrs.height && node.attrs.target === this.node.attrs.target
-      && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth) { this.node = node; return true; }
+      && node.attrs.alias === this.node.attrs.alias && node.attrs.depth === this.node.attrs.depth
+      && JSON.stringify(node.attrs.crop) === JSON.stringify(this.node.attrs.crop)) { this.node = node; return true; }
+    if (this.whole) return false; // changed under a crop mode: it is drawn anew
     if (this.field) return false; // the file changed under an open field: it is drawn anew
     const next = this.draw(node, false);
     const img = firstPictureBox(this.dom), nextImg = firstPictureBox(next);
@@ -100,9 +104,29 @@ export class EmbedView implements NodeView {
     return true;
   }
 
+  /**
+   * Crop mode: the whole picture, [size] big, in place of the part the line keeps, and no handles of its own; null draws
+   * the line as it is again. The document does not change. Returns what is drawn now.
+   */
+  showWhole(size: { w: number; h: number } | null): HTMLElement | null {
+    const now = firstPictureBox(this.dom);
+    if (!now) return null;
+    const node = size ? this.node.type.create({ ...this.node.attrs, width: size.w, height: size.h, crop: null }, null, this.node.marks) : this.node;
+    const next = this.draw(node);
+    const box = firstPictureBox(next);
+    if (!box) return null;
+    this.whole = size !== null;
+    this.removeHandles();
+    now.replaceWith(box);
+    this.dom.classList.toggle('fn-sized', next.classList.contains('fn-sized'));
+    this.dom.style.cssText = next.style.cssText;
+    if (!size && this.dom.classList.contains('ProseMirror-selectednode')) this.selectNode();
+    return box;
+  }
+
   selectNode(): void {
     this.dom.classList.add('ProseMirror-selectednode');
-    if (this.field) return; // the field is up: no handles under it
+    if (this.field || this.whole) return; // the field or the crop frame is up: no handles under it
     if (this.source?.button) this.addButton();
     const img = firstPictureBox(this.dom);
     if (!img || this.handles.length) return;
@@ -249,7 +273,11 @@ export class EmbedView implements NodeView {
     const zoom = img.getBoundingClientRect().width / (img.offsetWidth || 1) || 1;
     // No wider than the note: the note's box grows with the picture (as it does for a table), up to the same limit.
     const max = WIDTH_MAX - ((before.depth as number | undefined) ?? 0) * DEPTH_PX;
-    let last = { w: start.w, h: start.h };
+    let last = start;
+    // The phone's page shows a picture wider than itself smaller (notepage.ts): a finger's tremble must not write that
+    // smaller size, so such a picture takes a real drag (8 px, the touch rule), inward, and is then sized from what is seen.
+    const written = before.crop && before.width ? shownPart({ w: before.width as number, h: (before.height ?? before.width) as number }, before.crop).w : (before.width as number | null);
+    const squeezed = touch && !!written && written - start.w > 1;
     // Nothing joins this drag in the undo history: close what came before.
     view.dispatch(closeHistory(view.state.tr));
     this.source?.held?.(true);
@@ -275,10 +303,12 @@ export class EmbedView implements NodeView {
     };
     // The shared drag (ui/resize-drag.ts): the threshold, Escape and a lost button are its rules.
     this.cancel = dragResize(view.dom.ownerDocument, down, {
-      zoom, threshold: 2, along: (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)), buttonGuard: !touch, events: touch ? 'pointer' : 'mouse',
+      zoom, threshold: squeezed ? 8 : 2, along: (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy)), buttonGuard: !touch, events: touch ? 'pointer' : 'mouse',
       move: ({ dx, dy }) => {
         last = resizedPicture(start, { dx, dy }, max, kind === 'corner');
-        apply(last, false);
+        // A squeezed picture cannot be shown bigger here: outward, the line keeps its own size.
+        if (squeezed && last.w >= start.w) last = start;
+        apply(last === start ? null : last, false);
       },
       end: ({ commit, moved }) => {
         this.cancel = null;
