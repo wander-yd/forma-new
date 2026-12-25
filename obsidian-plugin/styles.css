@@ -1018,8 +1018,34 @@ body {
 .forma-notice-undo { margin-left: 8px; }
 
 /* The Tasks tab (src/taskstab.ts, src/tasks/draw.ts): one list over all Forma files, a row for each task. */
-.view-content.ftd-tab, .ftd-tab { position: relative; padding: 0; overflow: hidden; outline: none; background: var(--forma-background-primary); color: var(--forma-text-normal); }
-.ftd-body { box-sizing: border-box; height: 100%; overflow: hidden auto; padding: 20px max(24px, calc(50% - 400px)) 40px; font: 15px/1.4 var(--forma-font-interface); user-select: none; }
+.view-content.ftd-tab, .ftd-tab { display: flex; position: relative; padding: 0; overflow: hidden; outline: none; background: var(--forma-background-primary); color: var(--forma-text-normal); }
+.ftd-body { box-sizing: border-box; flex: 1; min-width: 0; height: 100%; overflow: hidden auto; padding: 20px max(24px, calc(50% - 500px)) 40px; font: 15px/1.4 var(--forma-font-interface); user-select: none; }
+.ftd-pages { box-sizing: border-box; flex: none; display: flex; flex-direction: column; gap: 2px; width: 188px; padding: 16px 10px; border-right: 1px solid var(--forma-background-modifier-border); overflow-y: auto; font: 15px/1.4 var(--forma-font-interface); user-select: none; }
+.ftd-tab button.ftd-page { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; height: auto; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--forma-text-normal); cursor: pointer; }
+.ftd-tab button.ftd-page:hover { background: var(--forma-background-modifier-hover); }
+.ftd-tab button.ftd-page[data-on] { background: var(--forma-text-selection); color: var(--forma-text-accent); font-weight: 600; }
+.ftd-page .ftd-count { font-weight: 400; }
+/* Upcoming: the strip stays on top; the list scrolls under it. */
+.ftd-body.is-upcoming { padding-top: 0; padding-bottom: 0; }
+.ftd-top { position: sticky; top: 0; z-index: 3; padding: 20px 0 8px; background: var(--forma-background-primary); }
+.ftd-weeknav { display: flex; align-items: center; gap: 2px; margin-left: auto; align-self: center; }
+.ftd-tab .ftd-weeknav button { height: auto; min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-weight: 600; cursor: pointer; }
+.ftd-tab .ftd-weeknav button:disabled { color: var(--forma-text-faint); cursor: default; }
+.ftd-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.ftd-tab button.ftd-wday { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: auto; min-height: 52px; padding: 4px 0; border: 1px solid transparent; border-radius: 8px; background: var(--forma-background-modifier-hover); box-shadow: none; color: var(--forma-text-normal); cursor: pointer; }
+.ftd-wname { color: var(--forma-text-muted); font-size: 12px; line-height: 1.2; }
+.ftd-wnum { font-weight: 700; line-height: 1.2; }
+.ftd-tab button.ftd-wday[data-today] { background: var(--forma-text-selection); color: var(--forma-text-accent); }
+.ftd-tab button.ftd-wday:disabled { background: none; color: var(--forma-text-faint); cursor: default; }
+.ftd-wday:disabled .ftd-wname { color: var(--forma-text-faint); }
+.ftd-secsub { color: var(--forma-text-muted); font-size: 13px; }
+.ftd-tab button.ftd-secadd { height: auto; margin-left: auto; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-size: 18px; font-weight: 600; cursor: pointer; }
+.ftd-end { height: calc(100% - 180px); }
+/* A row carried to another day. */
+.ftd-dragging, .ftd-dragging * { cursor: grabbing !important; }
+.ftd-row.is-dragged { opacity: .45; }
+.ftd-section.is-target { border-radius: 6px; background: var(--forma-text-selection); }
+.ftd-tab button.ftd-wday.is-target { border-color: var(--forma-interactive-accent); }
 .ftd-head { display: flex; align-items: baseline; gap: 10px; }
 .ftd-name { font-size: 22px; font-weight: 700; }
 .ftd-day, .ftd-count, .ftd-note, .ftd-empty { color: var(--forma-text-muted); }
@@ -1056,7 +1082,15 @@ body {
 .ftd-side .fb-priority { margin: 0; }
 .ftd-side .fm-when { font-size: 12px; line-height: 20px; }
 /* A finger: the whole row goes to the Node, the tick is 44 px. */
-.ftd-phone > .ftd-body { padding: 12px 16px calc(var(--ftd-room, 0px) + 96px); font-size: 16px; -webkit-touch-callout: none; }
+.view-content.ftd-tab.ftd-phone, .ftd-tab.ftd-phone { flex-direction: column; }
+.ftd-phone > .ftd-body { min-height: 0; padding: 12px 16px calc(var(--ftd-room, 0px) + 96px); font-size: 16px; -webkit-touch-callout: none; }
+.ftd-phone > .ftd-pages { flex-direction: row; gap: 8px; width: auto; padding: 8px 12px; border-right: 0; overflow-x: auto; overflow-y: hidden; font-size: 16px; scrollbar-width: none; }
+.ftd-phone button.ftd-page { min-height: 44px; padding: 0 18px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; }
+.ftd-phone > .ftd-body.is-upcoming { padding-top: 0; padding-bottom: var(--ftd-room, 0px); }
+.ftd-phone .ftd-top { padding-top: 8px; }
+.ftd-phone .ftd-week { gap: 3px; }
+.ftd-phone .ftd-weeknav button { min-width: 44px; min-height: 44px; }
+.ftd-phone button.ftd-secadd { min-width: 44px; min-height: 44px; }
 .ftd-phone .ftd-section { margin-top: 14px; }
 .ftd-phone .ftd-sechead { min-height: 44px; }
 .ftd-phone .ftd-row { align-items: center; gap: 4px; min-height: 52px; padding: 4px 0; box-sizing: border-box; }
