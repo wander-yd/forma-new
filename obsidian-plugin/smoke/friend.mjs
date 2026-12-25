@@ -80,7 +80,10 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
     const page = limitPage(await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } }));
     const trouble = [], elsewhere = [];
     page.on('pageerror', (e) => trouble.push(e.message));
-    page.on('console', (c) => { if (c.type() === 'error' && !/Failed to load resource/.test(c.text())) trouble.push(c.text()); }); // (a 404 of the server is an answer)
+    // Not errors of the page: a 404 of the server is an answer; and Safari says it skips the keyboard setting of the
+    // viewport tag (Android reads it, web/share/index.html).
+    const expected = /Failed to load resource|Viewport argument key "interactive-widget" not recognized/;
+    page.on('console', (c) => { if (c.type() === 'error' && !expected.test(c.text())) trouble.push(c.text()); });
     page.on('request', (r) => { const u = r.url(); if (!u.startsWith(hosted.address) && !u.startsWith('blob:') && !u.startsWith('data:')) elsewhere.push(u); });
     if (clock) await page.clock.install();
     await page.goto(link);
