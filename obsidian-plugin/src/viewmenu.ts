@@ -22,6 +22,7 @@ import { readMarkdown } from './note/markdown';
 import { ADD_LINK, COPY_LINK, COPY_OUTLINE, PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_HEAD, lineLinkItem, openInMapItem } from './menuitems';
 import { type WhenChoice, sameWhen, whenChoices, whenOf } from './when';
 import { takesWhen } from './whenmarks';
+import { type TakenTime, type WrittenTime, writeTime } from './whentake';
 import { dayOf } from './core/days';
 
 /** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
@@ -183,14 +184,19 @@ function coveredByView(root: RawTopic, t: RawTopic): boolean {
   return false;
 }
 
-/** What was picked from "#waiting" and "!1" while text was typed (src/tokenpick.ts). */
-export interface Picked { tags: string[]; priority: Priority | undefined }
+/** What was picked from "#waiting", "!1" and a time's words while text was typed (src/tokenpick.ts). */
+export interface Picked { tags: string[]; priority: Priority | undefined; time?: TakenTime }
 
-/** Gives [t] the tags and the priority [picked] when it takes them (a note box takes no priority). The caller wraps it in one change. */
-export function applyPicked(root: RawTopic, t: RawTopic, picked: Picked | undefined): void {
-  if (!picked) return;
+/**
+ * Gives [t] the tags, the priority and the time [picked] when it takes them (a note box takes no priority and no time).
+ * The caller wraps it in one change. Returns the time as written, for the caller to tell the host (its hour goes into the
+ * Daywheel).
+ */
+export function applyPicked(root: RawTopic, t: RawTopic, picked: Picked | undefined): WrittenTime | null {
+  if (!picked) return null;
   if (takesTags(root, t)) for (const name of picked.tags) addTag(t, name);
   if (picked.priority !== undefined && takesPriority(root, t)) setPriority(t, picked.priority);
+  return picked.time ? writeTime(t, picked.time, takesWhen(root, t as RawTopic | null)) : null; // (cast: the guard would narrow [t])
 }
 
 /** Tags… for the selected topics [ids] that can have tags (design 2026-12-15, tags T2): opens the tag box. */

@@ -2,6 +2,7 @@
 // Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
+import { type WrittenTime, takeBackTime } from './whentake';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isPage } from './page';
 import { hubOf } from './centre';
@@ -271,6 +272,19 @@ async function saved(store: MapStore, failed: number): Promise<void> {
 /** The title Node [id] of map file [path] has now; null: it is not there. */
 export function titleNow(stores: MapStores, path: string, id: string): Promise<string | null> {
   return withStore(stores, path, (s) => { const t = findTopic(s.doc.sheets[0].rootTopic, id); return t ? t.title ?? '' : null; });
+}
+
+/** Takes the time [written] back off its Node of map file [path] (the notice's Undo); false, and nothing changes, if it was changed since. */
+export async function undoTime(stores: MapStores, path: string, written: WrittenTime): Promise<boolean> {
+  const store = await stores.openWhole(path);
+  try {
+    const failed = store.saver.failures;
+    const ok = store.edit((doc) => { const t = findTopic(doc.sheets[0].rootTopic, written.id); return !!t && takeBackTime(t, written); });
+    await saved(store, failed);
+    return ok;
+  } finally {
+    stores.release(store);
+  }
 }
 
 /** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */

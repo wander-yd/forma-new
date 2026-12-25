@@ -10,7 +10,15 @@ import { TokenPick, type TokenField, type TokenSurface } from '../../tokenpick';
 import { marks } from './schema';
 
 /** The line the caret is in: its text, the caret in it, and where it starts in the document. */
-export interface TokenLine { text: string; caret: number; from: number }
+export interface TokenLine {
+  text: string;
+  caret: number;
+  from: number;
+  /** Not the text's first block: no time is read in it (a title's is). */
+  later?: boolean;
+  /** Stretches of [text] that are no words: code and links, which have no signs here as they have in Markdown. */
+  plain?: { from: number; to: number }[];
+}
 
 /**
  * The line the caret is in, or null where nothing may start: something selected, a code block, a table cell (a line of a
@@ -25,7 +33,11 @@ export function tokenLine(state: EditorState, cells = false): TokenLine | null {
   if (here.some((m) => m.type === marks.code || m.type === marks.link)) return null;
   // Every inline thing counts one character (a line break is a blank), so a place in the text is a place in the document.
   const text = $from.parent.textBetween(0, $from.parent.content.size, undefined, '\n');
-  return { text, caret: $from.parentOffset, from: $from.start() };
+  const plain: { from: number; to: number }[] = [];
+  $from.parent.forEach((child, at) => {
+    if (child.isText && child.marks.some((m) => m.type === marks.code || m.type === marks.link)) plain.push({ from: at, to: at + child.nodeSize });
+  });
+  return { text, caret: $from.parentOffset, from: $from.start(), ...($from.start() > 1 ? { later: true } : {}), ...(plain.length ? { plain } : {}) };
 }
 
 /** Was [tr] typed by hand: keys, not a paste, a drop, a cut, an undo or the editor's own pick; a change of the text and nothing else. */
@@ -77,7 +89,7 @@ function noteField(view: EditorView): TokenField {
   return {
     read: () => {
       const l = tokenLine(view.state);
-      return l ? { text: l.text, caret: l.caret } : null;
+      return l ? { text: l.text, caret: l.caret, later: l.later, plain: l.plain } : null;
     },
     cut: (start, end, out) => {
       const line = tokenLine(view.state)!;

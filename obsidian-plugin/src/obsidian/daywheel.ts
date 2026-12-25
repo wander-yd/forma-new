@@ -18,7 +18,8 @@ import { fillMenu } from './platform';
 import { ObsidianFiles } from './files';
 import { obsidianVault } from './vault';
 import { localStore } from './localstore';
-import { openAt } from './capture';
+import { openAt, typedHours } from './capture';
+import type { ScreenShell } from '../screen/shell';
 
 export const PLANNER_VIEW = 'day-planner-view';
 
@@ -30,6 +31,11 @@ export class Daywheels {
   private readonly open = new Set<DaywheelApp>();
 
   constructor(private readonly host: PlannerHost, private readonly days: SharedDays) {}
+
+  /** Where a time typed in a title or card of a space puts its hour (TD3). */
+  hours(app: App, stores: MapStores): NonNullable<ScreenShell['hours']> {
+    return typedHours(app, stores, this.days, () => this.host.plannerSplit);
+  }
 
   /** A Daywheel in [root]; [o]: what only the place it stands in knows. */
   make(root: HTMLElement, o: Pick<DaywheelPlatform, 'isActive' | 'onShow' | 'isMobile' | 'inMap' | 'levels'>): DaywheelApp {
