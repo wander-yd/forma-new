@@ -151,8 +151,10 @@ export class DocSaver {
       this.s.whenTypingEnds();
       return;
     }
+    const formaAt = (await this.file.files.modified?.(this.file.path).catch(() => null)) ?? 0;
+    if (store.typing || this.file.closed) { if (!this.file.closed) this.s.whenTypingEnds(); return; }
     const queued = this.s.queued;
-    const r = docs.adopt(this.file.editedAt, read);
+    const r = docs.adopt(this.file.editedAt, read, formaAt);
     if (r.changed) store.shown();
     // Saves waiting from before have older texts: they are dropped, and the map as it is now is written.
     const write = r.dirty || (r.changed && queued > 0);

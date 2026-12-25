@@ -132,8 +132,21 @@ const titleOf = (...rs: (Json | undefined)[]): string => {
 /** Did at most one of the two sides change it? */
 const same3 = ([b, m, t]: unknown[]): boolean => canon(m) === canon(b) || canon(t) === canon(b) || canon(m) === canon(t);
 
-/** A record both sides have (its line, `n`, is written by the caller). */
-function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: KeepClashes): Json {
+/**
+ * Done on both, on two days, and neither is the day in the base: a card that was ticked once. Who reads the tick before the .forma
+ * takes the day the .md was last changed (mapdocs.ts dayOf), which is never before the real one: that is the first.
+ */
+function sameDay(b: Json | undefined, m: Json, t: Json): [Json, Json] {
+  const day = (r: Json | undefined): string | undefined => (isObject(r?.task) && r.task.status === 'done' && typeof r.task.done === 'string' ? r.task.done : undefined);
+  const [was, one, two] = [day(b), day(m), day(t)];
+  if (one === undefined || two === undefined || one === two || one === was || two === was) return [m, t];
+  const done = one < two ? one : two, on = (r: Json): Json => ({ ...r, task: { ...(r.task as Json), done } });
+  return [on(m), on(t)];
+}
+
+/** A record both sides have (its line, `n`, is written by the caller), of the file Node [on] shows. */
+function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: Side, say: KeepClashes): Json {
+  [m, t] = sameDay(b, m, t);
   const was = b && canon(bare(b)), one = canon(bare(m)), two = canon(bare(t)), [l, e] = later === 'mine' ? [m, t] : [t, m];
   if (one === two) return l.title === undefined && e.title !== undefined ? { ...l, title: e.title } : l;
   const id = String(m.id), title = titleOf(l, e, b), more = (r: Json | undefined): Json => (isObject(r?.more) ? r.more : {});
@@ -148,7 +161,9 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
   // Its words: of the side that changed them. (They are in the .md, so both having changed them is no loss, but it is the same thing changed.
   // The title is there only to name the line once it is gone: an old one is better than none.)
   const wordsOf = (r: Json): Json => ({ h: r.h, tl: r.tl, title: r.tl !== undefined || r.nt !== undefined ? r.title : undefined });
-  const words = pick(b && wordsOf(b), wordsOf(m), wordsOf(t), later, clash('title'))!;
+  // (No base has a line that was typed outside Forma: its id tells which side has its first words, where one has them. Two that differ are no clash.)
+  const first = b ? undefined : [m, t].find((r) => typeof r.title === 'string'), old = first && isLineId(id, on, first.title as string);
+  const words = b ? pick(wordsOf(b), wordsOf(m), wordsOf(t), later, clash('title'))! : wordsOf(first === undefined ? l : old ? (first === m ? t : m) : first);
   const from = canon(words) === canon(wordsOf(l)) ? l : e;
   out.h = from.h;
   if (from.tl !== undefined) out.tl = from.tl;
@@ -347,6 +362,16 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
       if (!drop(S, side, id, card)) return null;
     }
   }
+  // A card that waits here, for the line it has there was reworded since: is a line that was only read here, in that place, the card? It cannot be told.
+  for (const [S, O] of [[M, T], [T, M]] as const) {
+    const at = new Map(S.ids.lines.map((id, i) => [id, i]));
+    for (const [k, id] of O.ids.lines.entries()) {
+      if (S.at.get(id)?.list !== 'orphans' || !holds(rec(O, id))) continue;
+      const near = (list: string[]): number | undefined => { const x = list.find((y) => at.has(y)); return x === undefined ? undefined : at.get(x); };
+      const from = near(O.ids.lines.slice(0, k).reverse()) ?? -1, to = near(O.ids.lines.slice(k + 1)) ?? S.ids.lines.length;
+      if (S.ids.lines.slice(from + 1, Math.max(to, from + 1)).some((x) => !B.at.has(x) && !O.at.has(x))) return null;
+    }
+  }
   const once = (S: Read): Map<string, string> => {
     const at = new Map<string, string>(), more = new Set<string>();
     for (const id of S.ids.lines) { const w = mark(rec(S, id)); if (w === '' || at.has(w)) more.add(w); else at.set(w, id); }
@@ -406,7 +431,7 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
   for (const id of new Set([...M.at.keys(), ...T.at.keys()])) {
     const b = B.at.get(id), m = M.at.get(id), t = T.at.get(id);
     if (m && t) {
-      merged.set(id, mergeRecord(b?.r, m.r, t.r, later, say));
+      merged.set(id, mergeRecord(on, b?.r, m.r, t.r, later, say));
       // (Waiting on one and a line on the other: it is tried as a line, and waits again if that is not there.)
       ids[m.list === t.list ? m.list : 'lines'].add(id);
       continue;

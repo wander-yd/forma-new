@@ -34,6 +34,8 @@ interface Entry {
   gone: boolean;
   /** What the .forma keeps is for a text that is not here (yet). */
   ahead?: Ahead;
+  /** The texts it had before (dockey.ts `seen`): a .forma for one of them is older than the text, not ahead of it. */
+  past?: Set<string>;
 }
 
 /**
@@ -230,8 +232,11 @@ export class MapDocs implements MdUser {
   /** [t] is about to show [text]: is what it keeps for another one? */
   private expect(e: Entry, t: RawTopic, text: string, sure: boolean): void {
     const { seen, view } = docOf(t)!;
-    e.ahead = view !== 'note' && seen !== undefined && seen !== seenOf(text) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined, sure } : undefined;
+    e.ahead = view !== 'note' && seen !== undefined && seen !== seenOf(text) && !e.past?.has(seen) ? { seen, kept: clone(t[KEEP_KEY]) as Kept | undefined, sure } : undefined;
+    this.had(e, text);
   }
+
+  private had(e: Entry, text: string | null): void { if (text !== null) (e.past ??= new Set()).add(seenOf(text)); }
 
   /** The texts are in [sheets]: how those that keep something for another text start. */
   private begin(sheets: RawSheet[]): void {
@@ -366,11 +371,13 @@ export class MapDocs implements MdUser {
   }
 
   /**
-   * Takes what is new in the files into the live map. [editedAt]: when the map was last changed here (ms). Returns
-   * whether the map changed, and whether a file is to be written now with what the map has: one it was merged with, and
-   * with [again] also one that could not take it before (not right after such a write: that would never end).
+   * Takes what is new in the files into the live map. [editedAt]: when the map was last changed here (ms).
+   * [formaAt]: when the .forma was last changed; it is ahead of no .md that is newer (words typed here are written to
+   * the .md alone, so a map opened again often has an older `seen`). Returns whether the map changed, and whether a file is
+   * to be written now with what the map has: one it was merged with, and with [again] also one that could not take it
+   * before (not right after such a write: that would never end).
    */
-  adopt(editedAt: number, again: boolean): { changed: boolean; dirty: boolean } {
+  adopt(editedAt: number, again: boolean, formaAt: number): { changed: boolean; dirty: boolean } {
     const sheets = this.host.sheets();
     const out = { changed: false, dirty: false };
     this.owing = false;
@@ -391,6 +398,8 @@ export class MapDocs implements MdUser {
           continue;
         }
         this.know(e, there);
+        const { seen } = docOf(t)!;
+        if (seen !== undefined && e.md.at > formaAt) (e.past ??= new Set()).add(seen);
         this.expect(e, t, there, false);
         this.show(sheet, t, there, texts);
         out.changed = true;
@@ -408,6 +417,7 @@ export class MapDocs implements MdUser {
         const r = mergeLines(e.base, mine, there, later);
         if (r.lost) this.copies.push({ md: e.md, text: r.lost === 'mine' ? mine : there, id: t.id, base: e.base, at: r.lost === 'mine' ? Math.max(editedAt, e.at) : 0 });
         e.base = there;
+        this.had(e, there);
         const { ahead } = e;
         if (r.text !== mine) {
           e.ahead = undefined;
@@ -556,7 +566,7 @@ export class MapDocs implements MdUser {
       const strange = !e.known && !this.meet(e, d.rev);
       const r = await e.md.write({ text: d.text, base: e.base, at: strange ? 0 : Math.max(at, e.at) }, this);
       copies.push(...r.copies);
-      if (r.ok) { e.base = d.text; e.told = false; e.at = 0; continue; }
+      if (r.ok) { this.had(e, d.text); e.base = d.text; e.told = false; e.at = 0; continue; }
       failed.push({ doc: d, why: r.why, first: !e.told && !r.soon });
       e.told ||= !r.soon;
       this.owing = true;
