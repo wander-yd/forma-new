@@ -1948,11 +1948,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /**
    * Pins Nodes [ids] to [sprint] (Add cards, the box's line): one undo step; a Node behind a door is pinned in its own file
-   * (LV4c). The button pressed is gone with the redraw, so the map takes the keys: Ctrl+Z takes the Add back.
+   * (LV4c). The button pressed is gone with the redraw, so the map takes the keys: Ctrl+Z takes the Add back. Not while
+   * words are typed in a find line: the keys stay with them.
    */
   private addToSprint(ids: string[], sprint: Sprint): void {
     this.change(ids, () => this.host.pinNodes(ids, sprint.id), (sh) => pinOn(sh, ids, sprint.id), `${this.named(ids)} added to ${sprint.name}`);
-    this.fx.redraw();
+    if (!this.finder) this.fx.redraw();
   }
 
   private drawColumns(el: HTMLElement, sheet: RawSheet, box: SprintBox, sprint: Sprint, selected: Set<string>): void {

@@ -433,6 +433,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await side.locator('[data-cand="a1"] .fs-plus').click();
     await settle(page);
     same(await box().locator('[data-scard="a1"]').count(), 1, 'a Someday card can still be added by its +');
+    same(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'and the words are still being typed: the + does not close Find a card');
   });
 
   await scenario('Add cards: the next Sprint and a resized box', async ({ page, m, box }) => {
