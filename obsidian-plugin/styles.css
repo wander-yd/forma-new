@@ -1017,6 +1017,9 @@ body {
 .forma-notice-undo { margin-left: 8px; }
 
 /* The Sprint box on a phone (M5, src/mapview/sprintboxes.ts buildPhone, src/cards/phonecard.ts): one list, a tick on each card. */
+/* Not positioned: Safari's engine draws and hits positioned HTML inside a foreignObject in the wrong place (WebKit bug 23113), so on an
+   iPhone a tap on the line of P1 Nodes, or on any row, missed. The magnifier and the ticks are still positioned themselves. */
+.fsb.fsb-phone { position: static; }
 .fsb-phone { width: 360px; padding: 10px 12px 12px; }
 .fsb-phone .fsb-head { cursor: default; padding-bottom: 4px; }
 .fsb-phone .fs-titleline { gap: 4px 10px; }

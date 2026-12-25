@@ -1861,32 +1861,15 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const box = () => page.locator('.fsb');
     try {
       await m(() => map.setMaster(true));
-      await m(() => { map.makeSprint([]); map.setPriority(['A1'], 1); map.select([]); map.command('show-sprint'); });
+      await m(() => { map.makeSprint(['B']); map.setPriority(['A1'], 1); map.select([]); map.command('show-sprint'); });
       await settle(page);
       const head = box().locator('.fsp-waithead');
       same(await head.locator('.fsp-waittext').textContent(), '1 P1 not in this Sprint', 'the line');
       ok((await head.boundingBox()).height >= 44, 'a 44 px touch area');
       same(await box().locator('.fsb-waitadd').count(), 0, 'no Add on a phone');
-      // TEMPORARY PROBE (to be removed): where does a tap on the line land?
-      const scan = () => page.evaluate(() => {
-        const who = (e) => e ? `${e.tagName}.${e.getAttribute('class') ?? ''}#${e.id}` : 'none';
-        const el = document.querySelector('.fsp-waithead'), r = el.getBoundingClientRect();
-        const x = r.x + r.width / 2, y = r.y + r.height / 2;
-        const found = { head: [], fsb: [] };
-        for (let py = 2; py < innerHeight; py += 12) for (let px = 2; px < innerWidth; px += 40) {
-          const h = document.elementFromPoint(px, py);
-          if (h?.closest('.fsp-waithead')) found.head.push([px, py]);
-          if (h?.closest('.fsb')) found.fsb.push([px, py]);
-        }
-        const span = (a) => a.length ? [a.length, a[0], a[a.length - 1]] : [0];
-        return { at: [Math.round(x), Math.round(y)], inner: [innerWidth, innerHeight], stack: document.elementsFromPoint(x, y).slice(0, 5).map(who), head: span(found.head), fsb: span(found.fsb) };
-      });
-      console.log('PROBE as built', JSON.stringify(await scan()));
-      await page.evaluate(() => { const s = document.createElement('style'); s.id = 'probe'; s.textContent = '.fsb, .fsb * { position: static !important; }'; document.head.append(s); });
-      console.log('PROBE all static', JSON.stringify(await scan()));
-      await page.evaluate(() => document.getElementById('probe').remove());
+      // A row is hit where it is drawn (WebKit too: an iPhone).
+      ok(await box().locator('.fsp-title').first().evaluate((el) => { const r = el.getBoundingClientRect(); return el.closest('.fsp-card').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), 'a row is hit where it is drawn');
       await tap(head);
-      console.log('PROBE after tap', await head.getAttribute('aria-expanded'));
       const name = box().locator('.fsp-waitname');
       same(await name.locator('.fsp-waittitle').allTextContents(), ['A1'], 'a tap opens the names');
       ok((await name.boundingBox()).height >= 44, 'a name is a 44 px touch area');
