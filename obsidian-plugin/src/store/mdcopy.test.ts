@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { Files } from '../core/files';
 import { newForma, readMap, writeMap } from '../forma';
 import { type SeenText, mergeCopy, startOf } from './mdcopy';
+import { MdFiles } from './mdfile';
 import { MapStores } from './registry';
 import { MemoryVersions } from './saves';
 
@@ -161,6 +162,23 @@ async function run(): Promise<void> {
     assert.deepEqual([disk.text('Board.md'), told.length], [START, 1], 'what was deleted since does not come back, months later either');
     clock.now = new Date(2026, 11, 25, 13, 12);
   }
+  // The same after its folder got another name.
+  {
+    const versions = new MemoryVersions(), disk = new Disk(), files = new MdFiles(disk, { versions }), user = { mdChanged() {}, mdMoved() {} };
+    disk.trash = async () => {};
+    disk.put('Work/Board.md', START);
+    disk.put(`Work/${COPY}`, `${START}- [ ] Mine\n`);
+    await files.open('Work/Board.md', user).read();
+    await files.idle();
+    assert.equal(disk.text('Work/Board.md'), `${START}- [ ] Mine\n`);
+    const next = new Disk(), again = new MdFiles(next, { versions });
+    next.put('Job/Board.md', START);
+    next.put(`Job/${COPY}`, `${START}- [ ] Mine\n`);
+    await versions.move('Work', 'Job');
+    await again.open('Job/Board.md', user).read();
+    await again.idle();
+    assert.equal(next.text('Job/Board.md'), START);
+  }
 
   // Which text both started from: the newest that came to this device and whose new words both have.
   const seen = (...texts: string[]): SeenText[] => texts.map((text) => ({ text, outside: true }));
@@ -210,6 +228,33 @@ async function run(): Promise<void> {
     const O = `${START}- [ ] Both\n`, own = `${O}- [ ] X\n`, r = mergeCopy([...seen(START, O), { text: own, outside: false }, { text: O, outside: false }], `${own}- [ ] theirs\n`, `${O}- [ ] mine\n`);
     assert.deepEqual([r.sure, r.stays], [true, ['X']]);
   }
+  // Two lines typed here one after another, in an Obsidian tab, and the other device happened to write one of them too: it never had the first.
+  {
+    const texts = seen('- x\n', '- x\n- call Bob\n', '- x\n- call Bob\n- milk\n');
+    const r = mergeCopy(texts, '- x\n- call Bob\n- milk\n- bread\n', '- x\n- milk\n');
+    assert.deepEqual([r.text, r.sure], ['- x\n- call Bob\n- milk\n- bread\n', false]);
+    // (Two that both have say that it had the line, and took it out.)
+    const more = [...texts, ...seen('- x\n- call Bob\n- milk\n- eggs\n')];
+    assert.equal(mergeCopy(more, '- x\n- call Bob\n- milk\n- eggs\n- bread\n', '- x\n- milk\n- eggs\n').text, '- x\n- milk\n- eggs\n- bread\n');
+  }
+  // Changed, and changed back, before the devices parted: what was seen last is the text that came back.
+  {
+    const a = '---\nstatus: a\n---\nWords\n', b = a.replace('status: a', 'status: b'), { disk, stores } = await world(a);
+    for (const t of [b, a]) { disk.put('Board.md', t); stores.changedOutside('Board.md'); await stores.settled(); }
+    disk.put(COPY, `${a}More\n`);
+    disk.put('Board.md', b);
+    stores.changedOutside(COPY);
+    await stores.settled();
+    assert.equal(disk.text('Board.md'), `${b}More\n`);
+  }
+  // A file that was saved with Windows line ends keeps them, and is merged as any other.
+  {
+    const base = 'a\nb\nc\nboth\n', dos = (t: string): string => t.replace(/\n/g, '\r\n');
+    const r = mergeCopy(seen('a\nb\nc\n', base), dos(`${base}- pc card\n`), base.replace('b\n', 'b\n- phone card\n'));
+    assert.deepEqual([r.text, r.clash, r.sure], [dos('a\nb\n- phone card\nc\nboth\n- pc card\n'), false, true]);
+    assert.equal(mergeCopy([], base, dos(base)).text, base);
+    assert.equal(mergeCopy([], 'a\r\nb\nc\r\n', 'a\nb\n').text, 'a\r\nb\nc\r\n', 'nothing new: the file as it is');
+  }
   // A line that is part of another word is not in there.
   {
     const base = '- [ ] a\n- [ ] art\n- [ ] both\n', r = mergeCopy(seen('- [ ] a\n- [ ] art\n', base), '- [ ] a\n- [ ] Start thesis\n- [ ] both\n', `${base}- [ ] more\n`);
@@ -249,7 +294,7 @@ async function run(): Promise<void> {
   // At random: whatever is known, no line goes without being named, and with the text both started from known for sure, what
   // each device did to a line the other left alone is done.
   let sure = 0;
-  for (let round = 1; round <= 4000; round++) {
+  for (let round = 1; round <= 5000; round++) {
     let seed = round * 104729;
     const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
     let n = 0;

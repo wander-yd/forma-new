@@ -115,6 +115,8 @@ export interface Versions {
    * already kept stays as it is (reading back our own write does not make it the other device's).
    */
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
+  /** Version [id] was seen again: it is the newest one now. Whether there is one. */
+  again(id: string): Promise<boolean>;
   /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
   move?(from: string, to: string): Promise<void>;
   /** The versions kept of the file at [path], oldest first; [outside] as it was put. */
@@ -142,6 +144,12 @@ export class MemoryVersions implements Versions {
     this.last = Math.max(this.now(), this.last + 1); // two in the same millisecond still have an order
     this.kept.set(id, { id, path, at: this.last, size: bytes.length, outside, bytes });
     for (const x of versionsToDrop([...this.kept.values()], path, this.now())) this.kept.delete(x);
+  }
+
+  async again(id: string): Promise<boolean> {
+    const v = this.kept.get(id);
+    if (v) v.at = this.last = Math.max(this.now(), this.last + 1);
+    return !!v;
   }
 
   async move(from: string, to: string): Promise<void> {

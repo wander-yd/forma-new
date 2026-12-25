@@ -64,6 +64,16 @@ export class DeviceVersions implements Versions {
     return mine.flatMap(({ outside }, i) => { const b = bytes[i]; return b ? [{ bytes: b, outside }] : []; });
   }
 
+  async again(id: string): Promise<boolean> {
+    const db = await this.db;
+    if (!db) return this.memory.again(id);
+    const t = db.transaction('meta', 'readwrite');
+    const meta = t.objectStore('meta'), v = (await done(meta.get(id))) as VersionInfo | undefined;
+    if (v) meta.put({ ...v, at: (this.last = Math.max(Date.now(), this.last + 1)) } satisfies VersionInfo);
+    await finished(t);
+    return !!v;
+  }
+
   async move(from: string, to: string): Promise<void> {
     const db = await this.db;
     if (!db) return this.memory.move(from, to);

@@ -166,8 +166,8 @@ export class MdFile {
     } catch {
       return !(await this.files.exists(copy).catch(() => true)); // gone: another device merged it, or the person took it away
     }
-    // One that was merged in and could not be taken away is not merged again: a line deleted since would come back.
-    const { versions } = this.options, id = `${MERGED}${copy}:${seenOf(theirs)}`;
+    // One that was merged in and could not be taken away is not merged again: a line deleted since would come back. (Its name has the second and the device; the folder may be another by now.)
+    const { versions } = this.options, id = `${MERGED}${nameOf(copy)}:${seenOf(theirs)}`;
     if (versions && (await versions.get(id).catch(() => null))) { await this.away(copy); return true; }
     for (let round = 0; round < ROUNDS; round++) {
       const disk = await this.look();
@@ -215,7 +215,8 @@ export class MdFile {
     const { path, text, options: { versions } } = this;
     if (!versions || typeof text !== 'string' || text === this.last) return;
     this.last = text;
-    this.keeping = this.keeping.then(() => versions.put(`md:${path}:${seenOf(bare(text))}`, path, new TextEncoder().encode(text), outside)).catch(() => {}); // (one that is not kept only makes a merge cruder)
+    const id = `md:${path}:${seenOf(bare(text))}`;
+    this.keeping = this.keeping.then(async () => { if (!(await versions.again(id))) await versions.put(id, path, new TextEncoder().encode(text), outside); }).catch(() => {}); // (one that is not kept only makes a merge cruder)
   }
 
   /** Another program has the file for a moment: it is read after a while, since nothing else says when it can be. */

@@ -45,6 +45,21 @@ function allHave(before: string, after: string, texts: readonly string[]): boole
 }
 
 /**
+ * May every line of [kept] number [at] that one of the [texts] lacks have been there on its device, to be taken out? One that came to this
+ * device after the first text it knows is shown by two later changes that both have: one alone may be the same words written on both.
+ */
+function hadAll(kept: readonly SeenText[], at: number, texts: readonly string[]): boolean {
+  const have = texts.map((t) => new Set(words(t))), lacks = words(kept[at].text).filter((w) => !have.every((h) => h.has(w)));
+  if (lacks.length === 0) return true;
+  const all = kept.slice(0, at + 1).map((k) => new Set(words(k.text)));
+  const last = Math.max(...lacks.map((w) => all.findIndex((s) => s.has(w))));
+  if (last === 0) return true;
+  let both = 0;
+  for (let i = at; i > last && both < 2; i--) if (allHave(kept[i - 1].text, kept[i].text, texts)) both++;
+  return both > 1;
+}
+
+/**
  * The text [file] and [copy] both started from, where [kept] (oldest first) says it: the newest one that came to this
  * device and whose own change, new words among it, both have. An older one than the right one is harmless: what both have since is the same
  * change on both. Null when none is sure: with one that is too new, what a device never saw would read as deleted there.
@@ -52,7 +67,7 @@ function allHave(before: string, after: string, texts: readonly string[]): boole
 export function startOf(kept: readonly SeenText[], file: string, copy: string): string | null {
   for (let i = kept.length - 1; i > 0; i--) {
     const { text, outside } = kept[i];
-    if (outside && text !== file && text !== copy && allHave(kept[i - 1].text, text, [file, copy])) return text;
+    if (outside && text !== file && text !== copy && allHave(kept[i - 1].text, text, [file, copy]) && hadAll(kept, i, [file, copy])) return text;
   }
   return null;
 }
@@ -202,8 +217,16 @@ function hadOnce(kept: readonly SeenText[], file: string, copy: string): Set<str
   return out;
 }
 
+const unix = (text: string): string => text.replace(/\r\n/g, '\n');
+
 /** Merges [copy], a conflict copy, into the text [file] (which was changed last: Syncthing renames the older one). [kept]: see startOf. */
 export function mergeCopy(kept: readonly SeenText[], file: string, copy: string): CopyMerged {
+  // (The lines end as those of the file do, whatever program wrote which text.)
+  const now = unix(file), r = mergeLinesOf(kept.map((k) => ({ ...k, text: unix(k.text) })), now, unix(copy));
+  return { ...r, text: r.text === now ? file : now.length < file.length ? r.text.replace(/\n/g, '\r\n') : r.text };
+}
+
+function mergeLinesOf(kept: readonly SeenText[], file: string, copy: string): CopyMerged {
   // (An emptied text says nothing about which lines were meant to go.)
   if (file === copy || copy.trim() === '') return { text: file, clash: false, lost: { file: [], copy: [] }, sure: true, stays: [] };
   const start = startOf(kept, file, copy);
