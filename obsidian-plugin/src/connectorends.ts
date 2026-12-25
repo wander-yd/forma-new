@@ -5,7 +5,7 @@
 // how each runs src/connectorpath.ts. A pure calculation.
 
 import type { Box } from './layout';
-import { lineKey, linesOf } from './connectors';
+import { linesOf, namedLines } from './connectors';
 import { FOLD_DISTANCE, UNFOLD_R } from './fold';
 import { heldBy } from './frame';
 import { type RawSheet, type RawTopic, indexTopics } from './xmind';
@@ -73,7 +73,7 @@ function sidesOf(b: Box): End['sides'] {
   return out;
 }
 
-const boxEnd = (b: Box, inside: boolean): End => ({ id: b.id, areas: [{ x: b.x, y: b.y, w: b.w, h: b.h }], box: b, inside, sides: sidesOf(b) });
+export const boxEnd = (b: Box, inside: boolean): End => ({ id: b.id, areas: [{ x: b.x, y: b.y, w: b.w, h: b.h }], box: b, inside, sides: sidesOf(b) });
 
 /** (A line to a summary's bracket goes to the bracket alone: its piece holds the Nodes too.) */
 const frameEnd = (f: TreeFrame, id: string, inside: boolean): End => ({
@@ -82,7 +82,7 @@ const frameEnd = (f: TreeFrame, id: string, inside: boolean): End => ({
 });
 
 /** What tells where the end [id] of a line is drawn; null: it is not in sight, nor is anything it is put away in. */
-function finder(s: InSight): (id: string) => End | null {
+export function finder(s: InSight): (id: string) => End | null {
   const index = indexTopics(s.shown), byKey = new Map(s.frames.map((f) => [f.key, f]));
   let held: ReturnType<typeof heldBy> | undefined, rounds: ReturnType<typeof roundsOf> | undefined;
   const node = (id: string): End | null => {
@@ -153,17 +153,11 @@ export function joined(lines: readonly Connector[]): Connector[] {
 
 /** The lines of [sheet] to draw, in the order of the file. */
 export function connectorsIn(sheet: RawSheet, s: InSight): Connector[] {
-  const lines = linesOf(sheet);
-  if (lines.length === 0) return [];
-  const find = finder(s), out: Connector[] = [], keys = new Set<string>();
-  for (const l of lines) {
-    if (typeof l.end1Id !== 'string' || typeof l.end2Id !== 'string') continue;
-    const from = find(l.end1Id), to = from && find(l.end2Id);
+  if (linesOf(sheet).length === 0) return [];
+  const find = finder(s), out: Connector[] = [];
+  for (const [key, l] of namedLines(sheet)) {
+    const from = find(l.end1Id as string), to = from && find(l.end2Id as string);
     if (!from || !to) continue;
-    // (Two lines of one id, in a damaged file, are two.)
-    let key = lineKey(l);
-    while (keys.has(key)) key += "'";
-    keys.add(key);
     out.push({ key, from, to, dashed: from.inside || to.inside, words: typeof l.title === 'string' ? l.title.replace(/\s+/g, ' ').trim() : '', count: 1, ...lookOf(l), lane: 0 });
   }
   return joined(out);

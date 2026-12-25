@@ -9,6 +9,7 @@ import { hoverKeyOf } from './hoverkeys';
 import { optionForKey } from './pasteoptions';
 import { FormaKeys } from './obsidian/keys';
 import { Boundaries } from './space/boundaries';
+import { Connectors } from './space/connectors';
 import type { FormaCommand } from './commands';
 
 const listed = (combo: KeyCombo, sections: readonly SheetSection[] = SHEET): boolean =>
@@ -30,6 +31,7 @@ function screen(log: string[]): ConstructorParameters<typeof ScreenKeys>[0] {
   return {
     bars: { pageList: null, attachTool: null },
     boundaries: { keyOn: () => null },
+    connectors: { keyOn: () => null },
     boxes: ['root', 'a', 'b'].map((id) => ({ id, side: 1, x: 0, y: 0, w: 1, h: 1 })),
     commands: { toggleFold: does('fold'), addChild: does('child'), addSibling: does('sibling') },
     contentEl: { ownerDocument: { activeElement: null, getSelection: () => null, querySelector: () => null }, contains: () => false, querySelector: () => null },
@@ -125,6 +127,13 @@ for (const free of [false, true]) {
   // (A free one takes Tab and Enter only to do nothing: there is no Node to type under or beside.)
   for (const key of taken.filter((k) => !(free && (k === 'Tab' || k === 'Enter')))) assert.ok(listed({ mods: [], key }, [section('boundary')]), `a Boundary takes ${key}, which is not under it`);
   if (free) for (const r of section('boundary').rows) for (const k of r.keys!) assert.ok(taken.includes(k.key), `${name(k)} ("${r.does}") does nothing on a Boundary`);
+}
+
+// And the ones of the selected connector.
+{
+  const taken = UNIVERSE.filter((k) => Connectors.prototype.keyOn.call({ selected: {} } as unknown as Connectors, k) !== null);
+  for (const key of taken) assert.ok(listed({ mods: [], key }, [section('connector')]), `a connector takes ${key}, which is not under it`);
+  for (const r of section('connector').rows) for (const k of r.keys!) assert.ok(taken.includes(k.key), `${name(k)} ("${r.does}") does nothing on a connector`);
 }
 
 // ------------------------------------------------------------ the note editor, the quick keys, the paste row

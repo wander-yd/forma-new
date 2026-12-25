@@ -14,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -24,6 +24,8 @@ export class ScreenCommands {
       case 'boundary-fold': this.s.boundaries.fold(c.id, c.on); break;
       case 'boundary-colour': this.s.boundaries.colour(c.colour); break;
       case 'summary': this.s.boundaries.makeSummary(); break;
+      case 'connect': this.s.connectors.start(c.ids); break;
+      case 'connector': if (c.act === 'text') this.s.connectors.rename(); else if (c.act === 'remove') this.s.connectors.remove(); else this.s.connectors.goOther(); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
       case 'link-back': this.s.links.goBack(); break;

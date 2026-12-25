@@ -10,6 +10,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /** A connector that was given no colour. */
 const GREY = 'var(--forma-text-muted, #6b7280)';
 
+/** The blue of what is selected, as round a Node. */
+export const SELECTED = '#2ebdff';
+
 /** What a connector is drawn from. */
 export interface ConnectorLook {
   key: string;
@@ -22,10 +25,15 @@ export interface ConnectorLook {
   colour: string | null;
   /** One of its ends is being dragged: another is drawn to where the hand is. */
   faded: boolean;
+  /** It is the selected one: a light band along it. */
+  selected: boolean;
 }
 
+/** What is being done to a connector: it is selected, its words are being typed (over it, so they are not drawn), or one of its ends is in the hand. */
+export type ConnectorMark = 'selected' | 'typed' | 'lifted' | null;
+
 /** Everything [drawConnector] draws [l] from, as one string: the same string, the same element. */
-export const connectorKey = (l: ConnectorLook): string => JSON.stringify([l.way, l.words, l.wide, l.arrows, l.dashed, l.colour, l.faded]);
+export const connectorKey = (l: ConnectorLook): string => JSON.stringify([l.way, l.words, l.wide, l.arrows, l.dashed, l.colour, l.faded, l.selected]);
 
 /** (A little up: a half stays the same half when the line was moved there instead of worked out there.) */
 const n = (v: number): number => Math.round(v * 10 + 1e-5) / 10;
@@ -50,7 +58,9 @@ export function drawConnector(page: Pick<Document, 'createElementNS'>, l: Connec
     return el;
   };
   const stroke = { fill: 'none', stroke: colour, 'stroke-width': LINE.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  add(page.createElementNS(SVG_NS, 'path'), { d: `M${at(a)} C${at(c1)} ${at(c2)} ${at(b)}`, ...stroke, ...(l.dashed ? { 'stroke-dasharray': '3 6' } : {}) });
+  const d = `M${at(a)} C${at(c1)} ${at(c2)} ${at(b)}`;
+  if (l.selected) add(page.createElementNS(SVG_NS, 'path'), { d, fill: 'none', stroke: SELECTED, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-opacity': 0.35 });
+  add(page.createElementNS(SVG_NS, 'path'), { d, ...stroke, ...(l.dashed ? { 'stroke-dasharray': '3 6' } : {}) });
   const heads = [l.arrows[0] ? arrow(a, c1) : '', l.arrows[1] ? arrow(b, c2) : ''].filter((d) => d !== '').join(' ');
   if (heads !== '') add(page.createElementNS(SVG_NS, 'path'), { d: heads, ...stroke });
   if (l.words === '') return g;

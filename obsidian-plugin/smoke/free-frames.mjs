@@ -83,7 +83,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     // Its menu; a copy brings what is in it.
     const [before] = await m(() => map.freeFrames());
     await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Cut', 'Copy', 'Duplicate', 'Remove boundary'], 'right-click on it (it fits its note already: no Fit)');
+    same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Cut', 'Copy', 'Duplicate', 'Remove boundary', 'Connect to…'], 'right-click on it (it fits its note already: no Fit)');
     await m(() => map.pick(['Copy'])); await settle();
     await page.mouse.click(before.right + 120, before.top + 40); await page.keyboard.press('Control+v'); await settle();
     let all = await m(() => map.freeFrames());

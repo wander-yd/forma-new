@@ -2,12 +2,12 @@
 // drawing (space/render.ts) which are near the screen and how each looks, and by a drag of Nodes (space/nodedrag.ts) for
 // the lines that follow the hand. Only calculates; the element is space/connectordraw.ts.
 
-import { type Connector, type End, type InSight, connectorsIn, joined } from '../connectorends';
-import { Field, type Way, areaOf, wayOf, wordsArea } from '../connectorpath';
+import { type Connector, type End, type InSight, boxEnd, connectorsIn, finder, joined } from '../connectorends';
+import { Field, type Way, areaOf, farFrom, wayOf, wordsArea } from '../connectorpath';
 import { type Box, hangsFrom } from '../layout';
 import { type Area, FRAME, type Pt, fitted } from '../treeframes';
 import type { RawSheet } from '../xmind';
-import type { ConnectorLook } from './connectordraw';
+import type { ConnectorLook, ConnectorMark } from './connectordraw';
 import { type CullRect, meets } from './cull';
 
 /** A connector where it is drawn. */
@@ -17,6 +17,7 @@ export interface LaidConnector { connector: Connector; way: Way; words: string; 
 interface Worked { laid: LaidConnector; seen: Area | null }
 
 const meet = (p: Area, q: Area): boolean => p.x <= q.x + q.w && q.x <= p.x + p.w && p.y <= q.y + q.h && q.y <= p.y + p.h;
+const has = (a: Area, p: Pt): boolean => p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h;
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 /** Less than this is no difference (what adding up parts of a pixel leaves). */
 const HAIR = 1e-8;
@@ -71,6 +72,14 @@ class News {
 /** Nothing is drawn further left or up than this from the first thing of a page: the view stops near there. */
 const PAGE_ROOM = 12;
 
+/** The corner nothing is drawn past on a page; null: it is no page. */
+function edgeOf(s: InSight): Pt | null {
+  if (![...s.boxes.values()].some((b) => b.page)) return null;
+  let x = Infinity, y = Infinity;
+  for (const b of [...s.boxes.values(), ...s.frames.flatMap((f) => (f.free ? f.pieces : []))]) { x = Math.min(x, b.x); y = Math.min(y, b.y); }
+  return { x: x - PAGE_ROOM, y: y - PAGE_ROOM };
+}
+
 /** Is end [e] among [moved] (Nodes, and the free frames by their ids)? A boundary is when all its Nodes in sight are. */
 const goes = (e: End, moved: ReadonlySet<string>): boolean =>
   moved.has(e.box?.id ?? e.frame!.key) || (!!e.frame && !e.frame.free && e.frame.pieces.every((p) => p.ids.every((id) => moved.has(id))));
@@ -86,22 +95,21 @@ export class ConnectorLayer {
   /** The things on the map without the ones being dragged, while they are. */
   private around: { moved: ReadonlySet<string>; field: Field } | null = null;
 
+  /** The map the lines were laid with, and what is made from it when it is asked for. */
+  private sight: { s: InSight; find?: ReturnType<typeof finder>; field?: Field } | null = null;
+
   /** [widthOf]: how wide the words of a line are. */
-  constructor(private readonly widthOf: (words: string) => number) {}
+  constructor(readonly widthOf: (words: string) => number) {}
 
   /** The lines of [sheet] with the map laid out as [s] has it. */
   lay(sheet: RawSheet, s: InSight): void {
     this.around = null;
+    this.sight = { s };
     this.boxes = s.boxes;
     const connectors = connectorsIn(sheet, s);
     if (connectors.length === 0) { this.laid = []; this.worked = new Map(); this.were = new Map(); return; }
     const edge = this.edge;
-    this.edge = null;
-    if ([...s.boxes.values()].some((b) => b.page)) {
-      let x = Infinity, y = Infinity;
-      for (const b of [...s.boxes.values(), ...s.frames.flatMap((f) => (f.free ? f.pieces : []))]) { x = Math.min(x, b.x); y = Math.min(y, b.y); }
-      this.edge = { x: x - PAGE_ROOM, y: y - PAGE_ROOM };
-    }
+    this.edge = edgeOf(s);
     const field = new Field(s.boxes.values(), this.edge);
     const had = this.worked, news = this.news(connectors, edge), ordered = this.inOrder(connectors);
     this.worked = new Map();
@@ -157,17 +165,44 @@ export class ConnectorLayer {
     return { way: shifted(way, d), area: rect(area), seen: old.seen && rect(old.seen) };
   }
 
-  /** Those that meet [range] (null: all). */
-  near(range: CullRect | null): LaidConnector[] {
-    return range ? this.laid.filter((l) => meets(range, l.area)) : [...this.laid];
+  /** Those that meet [range] (null: all), and [chosen] wherever it is. */
+  near(range: CullRect | null, chosen: string | null = null): LaidConnector[] {
+    return range ? this.laid.filter((l) => l.connector.key === chosen || meets(range, l.area)) : [...this.laid];
   }
 
-  /** What [l] is drawn from. [faded]: the Nodes being dragged; [small]: its words would be too small to read. */
-  look(l: LaidConnector, faded: ReadonlySet<string>, small: boolean): ConnectorLook {
-    const c = l.connector;
+  /** Where a line that ends at [id] goes now: that thing, or what it is put away in. Null: it is not in sight, or no line can end at it. */
+  end(id: string): End | null {
+    const at = this.sight;
+    if (!at) return null;
+    const b = at.s.boxes.get(id);
+    if (b) return b.page ? null : boxEnd(b, false);
+    return (at.find ??= finder(at.s))(id);
+  }
+
+  /** The way of a line from [from] to [to] that is not there yet (one end in the hand). */
+  wayBetween(from: End, to: End): Way | null {
+    const at = this.sight;
+    return at && wayOf({ from, to, lane: 0 }, 0, at.field ??= new Field(at.s.boxes.values(), edgeOf(at.s)));
+  }
+
+  /** The line at map point [p]: on its words or no further than [reach] from it; the nearest, and of two the one on top. */
+  at(p: Pt, reach: number): LaidConnector | null {
+    let best: LaidConnector | null = null, least = reach;
+    for (const l of this.laid) {
+      const a = l.area;
+      if (p.x < a.x - reach || p.y < a.y - reach || p.x > a.x + a.w + reach || p.y > a.y + a.h + reach) continue;
+      const far = l.wide > 0 && has(wordsArea(l.way.words, l.wide), p) ? 0 : farFrom(l.way, p);
+      if (far <= least) { best = l; least = far; }
+    }
+    return best;
+  }
+
+  /** What [l] is drawn from. [faded]: the Nodes being dragged; [small]: its words would be too small to read; [mark]: what is being done to it. */
+  look(l: LaidConnector, faded: ReadonlySet<string>, small: boolean, mark: ConnectorMark = null): ConnectorLook {
+    const c = l.connector, wordless = small || mark === 'typed';
     return {
-      key: c.key, way: l.way, words: small ? '' : l.words, wide: small ? 0 : l.wide, arrows: c.arrows, dashed: c.dashed, colour: c.colour,
-      faded: faded.size > 0 && (goes(c.from, faded) || goes(c.to, faded)),
+      key: c.key, way: l.way, words: wordless ? '' : l.words, wide: wordless ? 0 : l.wide, arrows: c.arrows, dashed: c.dashed, colour: c.colour,
+      faded: mark === 'lifted' || (faded.size > 0 && (goes(c.from, faded) || goes(c.to, faded))), selected: mark === 'selected' || mark === 'typed',
     };
   }
 
@@ -206,7 +241,7 @@ export class ConnectorLayer {
       const whole = goes(was.from, moved) && goes(was.to, moved) && c.from.id === was.from.id && c.to.id === was.to.id;
       const way = whole ? shifted(l.way, by) : wayOf(c, wide, field);
       if (wide > 0) field.add(wordsArea(way.words, wide));
-      return { key: c.key, way, words, wide, arrows: c.arrows, dashed: c.dashed, colour: c.colour, faded: false };
+      return { key: c.key, way, words, wide, arrows: c.arrows, dashed: c.dashed, colour: c.colour, faded: false, selected: false };
     });
   }
 }

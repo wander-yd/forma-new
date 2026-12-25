@@ -32,6 +32,7 @@ import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
+  CONNECTOR_TEXT, OTHER_END, REMOVE_CONNECTOR, connectItem,
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem,
@@ -72,6 +73,17 @@ const propsOfFile = (t: RawTopic): MenuEntry[] => (openOf(t) ? [propertiesItem(t
 
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
+
+/** A right-click on a connector; [several]: it stands for more than one, which are changed once they are apart. */
+export const connectorMenu = (several: boolean): MenuEntry[] => (several ? [OTHER_END] : [CONNECTOR_TEXT, OTHER_END, '-', REMOVE_CONNECTOR]);
+
+/** [entries] with Connect to… for the one thing [ids], or Connect for the two: after the links, else before Boundary, else at the end. */
+export function withConnect(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {
+  const does = (e: MenuEntry): string => (e !== '-' && 'cmd' in e && e.cmd ? e.cmd.do : ''), all = entries.map(does), item = connectItem(ids);
+  const link = Math.max(...['add-link', 'copy-link', 'copy-line-link'].map((x) => all.lastIndexOf(x))), bound = all.indexOf('boundary');
+  if (link >= 0) return [...entries.slice(0, link + 1), item, ...entries.slice(link + 1)];
+  return bound >= 0 && entries[bound] !== RENAME_BOUNDARY ? [...entries.slice(0, bound), item, ...entries.slice(bound)] : [...entries, ...(entries.length > 0 ? ['-' as const] : []), item];
+}
 
 /** What a menu shows of one free frame. */
 export interface FrameState { id: string; folded: boolean; colour: number | null; canFit: boolean }
