@@ -183,6 +183,118 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.equal(statusOf(byTitle(sheet, 'Beta')), 'done');
   assert.equal(statusOf(byTitle(sheet, 'Gamma')), 'wip');
 }
+{
+  // A line reworded while other lines are added, taken out or moved around it (review 2026-12-24, finding 3): it is still
+  // found by its words. Each case: the text before, the text after, and where the label of each line is then.
+  const cases: [string, string, Record<string, string[]>][] = [
+    ['- Read papers\n- Book room', '- New one\n- Read papers today\n- Book room', { 'Read papers today': ['Read papers'], 'Book room': ['Book room'] }],
+    ['- Read papers\n- Book room', '- Read papers today\n- New one\n- Another\n- Book room', { 'Read papers today': ['Read papers'], 'Book room': ['Book room'] }],
+    ['- 写报告\n- 订房间', '- 买牛奶\n- 写年度报告\n- 订房间', { 写年度报告: ['写报告'], 订房间: ['订房间'] }],
+    // Its neighbour taken out instead.
+    ['- Gone line\n- Read papers\n- Book room', '- Read papers today\n- Book room', { 'Read papers today': ['Read papers'], 'Book room': ['Book room'] }],
+    // A line deleted above the reworded one and another typed below it: the deleted one's label does not go on the new line.
+    ['- Call Ann\n- Read papers\n- End', '- Read papers today\n- Something else\n- End', { 'Read papers today': ['Read papers'], End: ['End'] }],
+    // Two that changed places and were both reworded.
+    ['- Read old papers\n- Book big room\n- End', '- Book big room now\n- Read old papers now\n- End', { 'Book big room now': ['Book big room'], 'Read old papers now': ['Read old papers'], End: ['End'] }],
+    // Moved past a line that stayed, and most of its words are the same.
+    ['- Read the old papers\n- Alpha\n- Beta', '- Alpha\n- Beta\n- Read the old papers again', { 'Read the old papers again': ['Read the old papers'], Alpha: ['Alpha'], Beta: ['Beta'] }],
+  ];
+  for (const [before, after, want] of cases) {
+    const { sheet, id } = mapOf(`Plan\n${before}`);
+    for (const c of attached(floating(sheet)[0])) c.labels = [c.title];
+    fold(sheet);
+    setNoteText(findTopic(sheet.rootTopic, id)!, `Plan\n${after}`);
+    turnIntoMap(sheet, id);
+    const got = Object.fromEntries(attached(floating(sheet)[0]).flatMap((c) => (c.labels ? [[c.title, c.labels]] : [])));
+    assert.deepEqual(got, want, after);
+  }
+  // Nothing tells which line it is (two have all its words, or none has any): it waits, and is on neither.
+  for (const after of ['- Report draft\n- Report final\n- End', '- Alpha\n- Beta\n- End']) {
+    const { sheet, id } = mapOf('Plan\n- Report\n- End');
+    byTitle(sheet, 'Report').labels = ['x'];
+    fold(sheet);
+    setNoteText(findTopic(sheet.rootTopic, id)!, `Plan\n${after}`);
+    turnIntoMap(sheet, id);
+    assert.deepEqual([attached(floating(sheet)[0]).filter((c) => c.labels).length, waitingCount(findTopic(sheet.rootTopic, id)!)], [0, 1], after);
+  }
+}
+{
+  // A card that was deleted does not give its label to another one that only holds its words (code review of PR 515).
+  const labels = (before: string, label: string, after: string): Record<string, unknown> => {
+    const { sheet, id } = mapOf(`Plan\n${before}`);
+    byTitle(sheet, label).labels = ['x'];
+    fold(sheet);
+    setNoteText(findTopic(sheet.rootTopic, id)!, `Plan\n${after}`);
+    turnIntoMap(sheet, id);
+    return Object.fromEntries(attached(floating(sheet)[0]).flatMap((c) => (c.labels ? [[c.title, c.labels]] : [])));
+  };
+  assert.deepEqual(labels('- Report\n- Report draft\n- End', 'Report', '- Report draft v2\n- End'), {});
+  assert.deepEqual(labels('- Book\n- End', 'Book', '- Book flight to Tokyo\n- New one\n- End'), {});
+  // Half of the words is enough between the same two lines, in Chinese too.
+  assert.deepEqual(labels('- 买牛奶\n- End', '买牛奶', '- 新的\n- 买牛奶和面包\n- End'), { 买牛奶和面包: ['x'] });
+  // Somewhere else now, only a line that still says all it said, three words at least, and has not much more.
+  assert.deepEqual(labels('- Email Bob about budget\n- Alpha\n- Beta', 'Email Bob about budget', '- Alpha\n- Beta\n- Email Alice about budget'), {});
+  assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 打电话给爸爸'), {});
+  assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 晚上打电话给妈妈'), { 晚上打电话给妈妈: ['x'] });
+  // What is found by its words does not leave the rest to be paired by place with a line that has nothing of it.
+  assert.deepEqual(labels('- Start\n- Report\n- Read papers\n- End', 'Report', '- Start\n- Alpha\n- Read papers today\n- Beta\n- End'), {});
+  // Nor does a card moved past one that is reworded where it stands keep that one from its own (third review).
+  assert.deepEqual(labels('- Read the old papers\n- X\n- Draft\n- Z', 'Draft', '- X\n- Outline\n- Z\n- Read the old papers again'), { Outline: ['x'] });
+  // A card with nothing kept has no words to compete with: beside it, half of a line is not enough.
+  assert.deepEqual(labels('- Call Ann\n- Call Ann tomorrow morning\n- End', 'Call Ann', '- Call Ann tomorrow evening\n- End'), {});
+  // Two words are too little somewhere else: it takes three (a Chinese character is one).
+  assert.deepEqual(labels('- 报告\n- Alpha\n- Beta', '报告', '- Alpha\n- Beta\n- 写报告'), {});
+  // Where one was taken out beside a card with nothing kept, that card could be the line: nothing is followed by its words.
+  assert.deepEqual(labels('- Email Bob about budget\n- Email Alice about budget\n- End', 'Email Bob about budget', '- Email Alice about budget today\n- End'), {});
+  // Two links with the same words are two links.
+  assert.deepEqual(labels('- [Paper](https://arxiv.org/abs/2401.111)\n- End', '[Paper](https://arxiv.org/abs/2401.111)', '- [Paper](https://arxiv.org/abs/2405.999)\n- New one\n- End'), {});
+  // A card moved away and reworded does not make equal numbers of what is left where it was.
+  assert.deepEqual(labels('- Read the old papers\n- Call Ann\n- Keep\n- End', 'Call Ann', '- Buy milk\n- Keep\n- Read the old papers again\n- End'), {});
+  // No line stayed as it was, not the first either: the whole text is the one stretch.
+  {
+    const made = mapOf('Plan\n- Read papers');
+    byTitle(made.sheet, 'Read papers').labels = ['x'];
+    fold(made.sheet);
+    setNoteText(findTopic(made.sheet.rootTopic, made.id)!, 'Next plan\n- Call Ann\n- Read papers today');
+    turnIntoMap(made.sheet, made.id);
+    assert.deepEqual(byTitle(made.sheet, 'Read papers today').labels, ['x']);
+  }
+  // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
+  const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
+  byTitle(sheet, 'Read papers today').labels = ['mine'];
+  byTitle(sheet, 'Read papers').labels = ['other'];
+  const retype = (text: string): void => { fold(sheet); setNoteText(findTopic(sheet.rootTopic, id)!, text); turnIntoMap(sheet, id); };
+  retype('Plan\n- Read papers\n- End');
+  retype('Plan\n- Read papers today\n- New one\n- End');
+  assert.deepEqual(byTitle(sheet, 'Read papers today').labels, ['mine']);
+}
+{
+  // At random: one line gets a word more while others are added, taken out and moved, the reworded one too. Its label stays
+  // on it, every line that is still there keeps its own, and no new line gets the reworded one's.
+  let seed = 7;
+  const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let round = 0; round < 400; round++) {
+    const names = Array.from({ length: 2 + rnd(5) }, (_, i) => `w${i}a w${i}b w${i}c`);
+    const { sheet, id } = mapOf(['Plan', ...names.map((n) => `- ${n}`)].join('\n'));
+    for (const c of attached(floating(sheet)[0])) c.labels = [c.title];
+    fold(sheet);
+    const word = names[rnd(names.length)], after = names.map((n) => (n === word ? `${n} more` : n));
+    for (let k = rnd(5); k > 0; k--) {
+      const what = rnd(3), at = rnd(after.length);
+      if (what === 0) after.splice(rnd(after.length + 1), 0, `new${round}x${k}`);
+      else if (what === 1) { if (after[at] !== `${word} more`) after.splice(at, 1); }
+      else after.splice(rnd(after.length), 0, ...after.splice(at, 1));
+    }
+    const text = ['Plan', ...after.map((n) => `- ${n}`)].join('\n');
+    setNoteText(findTopic(sheet.rootTopic, id)!, text);
+    turnIntoMap(sheet, id);
+    for (const c of attached(floating(sheet)[0])) {
+      if (c.title === `${word} more`) assert.deepEqual(c.labels, [word], `round ${round}: ${text}`);
+      else if (names.includes(c.title!)) assert.deepEqual(c.labels, [c.title], `round ${round}: ${text}`);
+      else assert.ok(!(c.labels as string[] | undefined)?.includes(word), `round ${round}: ${text}`);
+    }
+  }
+}
 console.log('ok - kept: reworded, added, moved and renumbered lines keep their statuses');
 
 {
