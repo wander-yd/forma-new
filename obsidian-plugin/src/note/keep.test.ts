@@ -232,6 +232,12 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.deepEqual(labels('- Book\n- End', 'Book', '- Book flight to Tokyo\n- New one\n- End'), {});
   // Half of the words is enough between the same two lines, in Chinese too.
   assert.deepEqual(labels('- 买牛奶\n- End', '买牛奶', '- 新的\n- 买牛奶和面包\n- End'), { 买牛奶和面包: ['x'] });
+  // Somewhere else now, only a line that still says all it said, two words at least, and has not much more.
+  assert.deepEqual(labels('- Email Bob about budget\n- Alpha\n- Beta', 'Email Bob about budget', '- Alpha\n- Beta\n- Email Alice about budget'), {});
+  assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 打电话给爸爸'), {});
+  assert.deepEqual(labels('- 打电话给妈妈\n- Alpha\n- Beta', '打电话给妈妈', '- Alpha\n- Beta\n- 晚上打电话给妈妈'), { 晚上打电话给妈妈: ['x'] });
+  // What is found by its words does not leave the rest to be paired by place with a line that has nothing of it.
+  assert.deepEqual(labels('- Start\n- Report\n- Read papers\n- End', 'Report', '- Start\n- Alpha\n- Read papers today\n- Beta\n- End'), {});
   // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
   const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
   byTitle(sheet, 'Read papers today').labels = ['mine'];

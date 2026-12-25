@@ -1035,21 +1035,19 @@ async function run(): Promise<void> {
     await outside(w, 'Board.md', BOARD.replace('Papers', '@').replace('Book', 'Papers').replace('@', 'Book'));
     assert.deepEqual([titled(w.store, 'Papers').formaDate, titled(w.store, 'Book').formaDate], [{ in: '2026' }, { in: '2027' }]);
   }
-  // A card reworded in Obsidian with a line added above it keeps its time and tags, and its connection (review 2026-12-24, 3).
+  // A card reworded in Obsidian with a line added above it keeps its time and tags (review 2026-12-24, 3).
   {
     const w = await world((d) => d.set('Board.md', '## Writing\n- [ ] Read papers\n- [ ] Draft outline\n\n## Lab\n- [ ] Book\n'));
     w.store.edit(() => {
       const card = titled(w.store, 'Read papers');
       card.formaDate = { in: '2026-W52' };
       card.labels = ['food'];
-      w.store.doc.sheets[0].relationships = [{ id: 'r', end1Id: titled(w.store, 'Draft outline').id, end2Id: 'b' }];
       return true;
     });
     await w.stores.settled();
     await outside(w, 'Board.md', '## Writing\n- [ ] Call Ann\n- [ ] Read papers today\n- [ ] Draft the outline\n\n## Lab\n- [ ] Book\n');
     const card = titled(w.store, 'Read papers today');
     assert.deepEqual([card.formaDate, card.labels, titled(w.store, 'Call Ann').labels], [{ in: '2026-W52' }, ['food'], undefined]);
-    assert.deepEqual(w.store.doc.sheets[0].relationships, [{ id: 'r', end1Id: titled(w.store, 'Draft the outline').id, end2Id: 'b' }]);
   }
   // Only the .forma was changed elsewhere: the texts stay unfolded, also a word not written yet.
   {

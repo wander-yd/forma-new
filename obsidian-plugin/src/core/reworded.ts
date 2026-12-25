@@ -18,10 +18,12 @@ export function reworded(was: string, now: string): boolean {
 const shared = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => [...a].filter((w) => b.has(w)).length;
 
 /**
- * The same asked where the words are all there is to go by: most of them are the same. [half]: between the same two lines,
- * all of the shorter one is enough where that is half of the longer one ("Report" is not "Report draft v2").
+ * The same asked where the words are all there is to go by. [near]: between the same two lines as it was, most of them are
+ * the same, or all of the shorter one where that is half of the longer one ("Report" is not "Report draft v2"). Somewhere
+ * else, the line still says all it said, two words at least, and has not much more.
  */
-export function sameWords(a: ReadonlySet<string>, b: ReadonlySet<string>, half: boolean): boolean {
-  const both = shared(a, b), [min, max] = [Math.min(a.size, b.size), Math.max(a.size, b.size)];
-  return both > 0 && (both * 2 > max || (half && both === min && both * 2 === max));
+export function sameWords(was: ReadonlySet<string>, now: ReadonlySet<string>, near: boolean): boolean {
+  const both = shared(was, now), [min, max] = [Math.min(was.size, now.size), Math.max(was.size, now.size)];
+  if (!near) return both === was.size && both >= 2 && both * 2 > now.size;
+  return both > 0 && (both * 2 > max || (both === min && both * 2 === max));
 }
