@@ -697,10 +697,9 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
 
-/** Puts back the relationships whose two ends are there again; returns the ones that still miss an end. */
-function restoreLinks(sheet: RawSheet, links: Json[]): Json[] {
-  if (links.length === 0) return [];
-  const ids = endsIn([sheet.rootTopic]);
+/** Puts back the relationships whose two ends are there again ([ids]: what is there); returns the ones that still miss an end. */
+function restoreLinks(sheet: RawSheet, links: Json[], ids: ReadonlySet<string> = links.length > 0 ? endsIn([sheet.rootTopic]) : new Set()): Json[] {
+  if (!links.some((l) => ids.has(l.end1Id as string) && ids.has(l.end2Id as string))) return links;
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
   const have = new Set(rels.map(lineKey));
   const left: Json[] = [];
@@ -718,16 +717,20 @@ function restoreLinks(sheet: RawSheet, links: Json[]): Json[] {
 }
 
 /** Tries again the connections [t] keeps because an end was not there: the text that end is in may have come since. */
-export function relink(sheet: RawSheet, t: RawTopic): void {
+export function relink(sheet: RawSheet, t: RawTopic, ids?: ReadonlySet<string>): void {
   const kept = keptOf(t);
   if (!kept?.links?.length) return;
-  const links = restoreLinks(sheet, kept.links);
+  const links = restoreLinks(sheet, kept.links, ids);
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
 /** The same for every Node of [sheet], after every edit (as connectors.ts settleLines): an end of a line kept in one note can come back with another note, a file behind a door or a paste. */
 export function relinkAll(sheet: RawSheet): void {
-  const walk = (t: RawTopic): void => { if (t[KEEP_KEY] !== undefined) relink(sheet, t); everyChild(t).forEach(walk); };
+  let ids: Set<string> | undefined; // (read once, and only when a note keeps a line: this runs after every edit)
+  const walk = (t: RawTopic): void => {
+    if (isObject(t[KEEP_KEY]) && t[KEEP_KEY].links !== undefined) relink(sheet, t, ids ??= endsIn([sheet.rootTopic]));
+    everyChild(t).forEach(walk);
+  };
   walk(sheet.rootTopic);
 }
 
