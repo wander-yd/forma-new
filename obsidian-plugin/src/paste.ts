@@ -224,7 +224,8 @@ export function materialize(clip: Clip, sheet?: RawSheet, all = new Map<string, 
   if (!keep) return { topics, relationships };
   // A cut that is put down is a move: its lines are the ones they were, also those to what stayed.
   const have = new Set(linesOf(sheet!).map(lineKey)), place = placesOf(sheet!);
-  const same = clip.relationships.map((l) => (have.has(lineKey(l)) ? { ...clone(l), id: newId() } : clone(l)));
+  // (Not all of the clip need be put down: a free Boundary is not put on a Node.)
+  const same = clip.relationships.filter((l) => all.has(l.end1Id as string) && all.has(l.end2Id as string)).map((l) => (have.has(lineKey(l)) ? { ...clone(l), id: newId() } : clone(l)));
   const back = (clip.outside ?? []).filter((l) => !have.has(lineKey(l)) && [l.end1Id, l.end2Id].every((id) => all.has(id as string) || place(id) !== null));
   return { topics, relationships: [...same, ...back.map(clone)] };
 }

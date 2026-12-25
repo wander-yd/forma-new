@@ -22,7 +22,6 @@ import type { RawSheet, RawTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, ENDS_KEY, doorOf } from './doorkey';
 import { KEEP_KEY } from './note/keepkey';
-import { docOf } from './dockey';
 
 type Json = Record<string, unknown>;
 
@@ -62,10 +61,10 @@ export function putAwayIn(t: RawTopic): string[] {
     if (!isObject(v)) return;
     if (typeof v.id === 'string') out(v.id);
     if (doorOf(v as RawTopic) && Array.isArray(v[ENDS_KEY])) for (const id of v[ENDS_KEY] as unknown[]) if (typeof id === 'string') out(id);
-    for (const [k, x] of Object.entries(v)) if (k !== DOOR_KEY && k !== 'orphans' && k !== 'links') from(x);
+    for (const [k, x] of Object.entries(v)) if (k !== DOOR_KEY && k !== 'links') from(x);
   };
-  // (Also what waits for its line to come back, which Restore brings. Not of an .md: that one keeps its lines itself.)
-  if (isObject(kept)) { from(kept.lines); if (!docOf(t)) from(kept.orphans); }
+  // (Also what waits for its line to come back, which Restore brings.)
+  if (isObject(kept)) { from(kept.lines); from(kept.orphans); }
   return all;
 }
 

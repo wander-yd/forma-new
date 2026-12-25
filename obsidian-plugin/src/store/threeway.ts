@@ -2,6 +2,7 @@
 // items with ids, and the fields of a Node that need more than that. Used for the Nodes of a map (store/merge.ts) and for
 // what a map keeps for the lines of an .md (store/mergekeep.ts), so a card is merged the same way in both. A pure calculation.
 
+import { ENDS_KEY } from '../doorkey';
 import { isTagList, mergeTagLists } from '../tags';
 import { DOC_KEY } from '../dockey';
 import { isSpanList, mergeSpans } from '../spans';
@@ -53,6 +54,15 @@ function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, c
   return all.length > 0 ? all : undefined;
 }
 
+/** What went behind a door, three ways: a set. What a side took back is there no more, what a side added is. */
+function pickEnds(base: unknown, mine: unknown, theirs: unknown, later: Side): unknown {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const [b, m, t] = [base, mine, theirs].map((v) => new Set(list(v)));
+  const first = later === 'mine' ? mine : theirs, second = later === 'mine' ? theirs : mine;
+  const out = [...new Set([...list(first), ...list(second)])].filter((id) => (m.has(id) && t.has(id)) || !b.has(id));
+  return out.length > 0 ? out : undefined;
+}
+
 /** Field [k] of a Node, three ways. */
 export function pickField(k: string, base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void, has: Has): unknown {
   if (isSpanList(k)) return pickSpans(base, mine, theirs, later, clash, has);
@@ -60,6 +70,7 @@ export function pickField(k: string, base: unknown, mine: unknown, theirs: unkno
   // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
   // (A list only one side changed is taken as it is, so nothing is reordered.)
   if (k === 'labels' && isTagList(base) && isTagList(mine) && isTagList(theirs) && canon(mine) !== canon(base) && canon(theirs) !== canon(base) && canon(mine) !== canon(theirs)) return mergeTagLists(base, mine, theirs, later);
+  if (k === ENDS_KEY) return pickEnds(base, mine, theirs, later);
   return pick(base, mine, theirs, later, clash);
 }
 

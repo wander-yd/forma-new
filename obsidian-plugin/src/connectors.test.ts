@@ -11,7 +11,7 @@ import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
-import { addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, linesGone, linesOf, lookOf, namedLines, placesOf, putLinesBack, removeLine, wordLine } from './connectors';
+import { addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, linesGone, linesOf, lookOf, namedLines, placesOf, putLinesBack, settleLines, removeLine, wordLine } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
 import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { keptOf, restoreKept } from './note/keep';
@@ -901,6 +901,55 @@ const moveOut = (from: ReturnType<typeof open>, id: string): RawSheet => {
   assert.deepEqual(between(m.sheet()), []);
   m.host.undo();
   assert.deepEqual(between(m.sheet()), ['l x1-a']);
+}
+
+// The same line that waits, while its note is folded into a larger one and opened again, or shows an .md: Restore still brings the line to it.
+for (const how of ['larger note', 'md as a note', 'md as nodes'] as const) {
+  const s = sheetOf(line('l', 'x1', 'n'));
+  findTopic(s.rootTopic, 'x1')!.formaTask = { status: 'wip' };
+  attached(findTopic(s.rootTopic, 'x')!).push(node('x2'));
+  const m = open(s);
+  m.edit((x) => { turnIntoNote(x, 'x'); });
+  m.edit((x) => { const t = findTopic(x.rootTopic, 'x')!; setNoteText(t, noteText(t).split('\n').filter((l) => !/\bX1\b/.test(l)).join('\n')); });
+  if (how !== 'md as a note') m.edit((x) => { turnIntoMap(x, 'x', true); });
+  if (how === 'larger note') { m.edit((x) => { turnIntoNote(x, 'q'); }); assert.deepEqual(between(m.sheet()), ['l q-n']); m.edit((x) => { turnIntoMap(x, 'q', true); }); }
+  else {
+    // (As "Turn into Markdown file" leaves it: the store writes the field itself.)
+    const now = m.sheet(), t = findTopic(now.rootTopic, 'x')!, was = clone(now);
+    t.formaDoc = { file: 'X.md', view: how === 'md as a note' ? 'note' : 'tree' };
+    settleLines(now, was);
+    assert.deepEqual(between(now), ['l x-n'], how);
+    delete t.formaDoc;
+    if (how === 'md as a note') m.edit((x) => { turnIntoMap(x, 'x', true); });
+  }
+  m.edit((x) => { assert.deepEqual(restoreKept(x, 'x'), ['x1'], how); });
+  assert.deepEqual(between(m.sheet()), ['l x1-n'], how);
+}
+
+// Two devices each bring another Node back from behind one door: no conflict, and the door lists neither.
+{
+  const start = open(sheetOf()), page = moveOut(start, 'p'), base = docWith(clone(start.sheet()));
+  const back = (id: string): XmindDoc => {
+    const file = open(clone(page)), m = open(clone(base.sheets[0]));
+    let clip = copyTopics(file.sheet(), []);
+    file.edit((s) => { clip = cut(s, [id]); });
+    m.edit((s) => { paste(s, ['q'], clip); });
+    return docWith(clone(m.sheet()));
+  };
+  const r = mergeMaps(base, back('a'), back('b'), 'mine');
+  assert.deepEqual([r.clashes, r.keep, findTopic(r.doc.sheets[0].rootTopic, 'p')!.formaEnds], [[], [], ['c', 'f']]);
+}
+
+// A free Boundary cut with a note and pasted on a Node does not come: nor does the line between the two.
+{
+  const m = open(sheetOf(line('l', 'fr', 'n')));
+  m.edit((s) => { detachedOf(s.rootTopic).push({ id: 'fr', title: 'Frame', formaFrame: { width: 50, height: 50 }, position: { x: 900, y: 900 } }); });
+  moveOut(m, 'x');
+  let clip = copyTopics(m.sheet(), []);
+  m.edit((s) => { clip = cut(s, ['fr', 'n']); });
+  m.edit((s) => { paste(s, ['y'], clip); });
+  assert.ok(findTopic(m.root(), 'n') && !findTopic(m.root(), 'fr'));
+  assert.deepEqual(m.lines(), []);
 }
 
 console.log('connectors: ok');
