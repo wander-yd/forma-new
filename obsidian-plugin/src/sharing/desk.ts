@@ -240,8 +240,8 @@ export class ShareDesk {
 
   /**
    * Create link, or Update: sends the file at [path] as it is now. Its pictures that could not be made are said by path. While
-   * one is on its way for this file, another one is refused. [same]: the share that the owner said is this space, when only
-   * its Nodes say so (Looked.from).
+   * one is on its way for this file, another one is refused. [same]: the share that the owner saw and updates
+   * (needed when only its Nodes say that this is that space, Looked.from); one that was stopped meanwhile is not made anew.
    */
   async send(path: string, same?: string): Promise<{ share: Share; left: string[] }> {
     if (this.jobs.has(path)) throw new ShareError('changed', 'it is being sent');
@@ -254,6 +254,7 @@ export class ShareDesk {
       const progress = (done: number, all: number): void => { this.jobs.set(path, { done, of: all }); this.tell(); };
       // (Asked again now: another device may have shared it, or stopped it, since the window opened.)
       const share = await this.find(await this.refresh(), made);
+      if (same && !share) throw new ShareError('gone', 'it was stopped meanwhile'); // (no new link: somebody meant to end it)
       if (share && share.id !== same && this.placed()(share) !== path) throw new ShareError('changed', 'is it the same space?');
       const sent = await server.send(share?.id ?? null, about, out, progress).catch(async (e: unknown) => {
         // A first sending that was cut off before anything was there: that link shows nothing to anybody. It is ended, and a new one made.

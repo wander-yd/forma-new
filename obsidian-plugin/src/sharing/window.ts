@@ -39,7 +39,7 @@ export function openShareWindow(h: WindowHost): void {
     const now = desk.jobOf(path) !== null, ended = sending && !now;
     sending = now;
     // (A sending that this window did not start has ended: what it made of the space is asked again.)
-    if (ended && !mine) void look(); else if (looked?.lacks && !mine && !sending) void again().then(draw, draw); else draw();
+    if (ended && !mine) void look(); else if (looked?.lacks && !mine && !sending && !away) void again().then(draw, draw); else draw();
   });
   const dialog = openDialog(doc, { className: 'forma-share', onClose: () => { open = false; off(); } });
   const add = <K extends Tag>(to: HTMLElement, tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -101,7 +101,8 @@ export function openShareWindow(h: WindowHost): void {
   const send = async (): Promise<void> => {
     if (mine) return;
     mine = true;
-    if (!await agreed() || !open) { mine = false; draw(); return; }
+    draw();
+    if (!await agreed()) { mine = false; draw(); return; }
     const first = !link, title = made?.copy.title ?? '';
     turn++;
     asking = false;
@@ -131,6 +132,7 @@ export function openShareWindow(h: WindowHost): void {
     draw();
     try {
       await desk.stop(share);
+      turn++; // (what was still being read of it does not count)
       looked = { share: null, changes: null, from: null, lacks: false };
       link = '';
       left = [];
@@ -190,7 +192,7 @@ export function openShareWindow(h: WindowHost): void {
     el.replaceChildren();
     add(el, 'h3', '', `Share ${made?.copy.title ?? ''}`.trim());
     add(el, 'p', 'forma-share-sub', 'Anyone with the link can look. Nobody can change it.');
-    const share = looked?.share ?? null, on = share !== null && share.version > 0, busy = sending || away !== null;
+    const share = looked?.share ?? null, on = share !== null && share.version > 0, busy = sending || mine || away !== null;
     if (made) {
       const told = toldOf(made, h.seen);
       if (on && link) {
@@ -232,7 +234,7 @@ export function openShareWindow(h: WindowHost): void {
       bar.value = part;
       note(el, '', `Sending… ${Math.floor(part * 100)}%. You can close this window.`);
     }
-    note(el, '', asking ? 'Asking your server whether it is shared…' : away === 'stop' ? 'Stopping…' : making || (busy ? '' : said));
+    note(el, '', asking ? 'Asking your server whether it is shared…' : away === 'stop' ? 'Stopping…' : making || (mine && !job ? 'Reading the space…' : busy ? '' : said));
     note(el, 'is-error', trouble);
 
     const foot = add(el, 'div', 'forma-share-foot');

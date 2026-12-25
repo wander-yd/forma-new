@@ -234,7 +234,7 @@ class Files {
       if (kind === 'note' || /\.(?:forma|xmind)$/i.test(link)) return name;
       const found = this.look(link, from);
       if (kind === 'file' && !isAttachment(link) && (!found || !isAttachment(found.path) && !/\.[a-z0-9]{1,8}$/i.test(found.path) || /\.md$/i.test(found.path))) return name; // a note, called as one is
-      if (!found) { this.absent.push(link); return e.alias ?? baseName(link); }
+      if (!found) { this.absent.push(from ? `${link} in ${from}` : link); return e.alias ?? baseName(link); }
       return kind === 'image' ? this.picture(e, found, free) : this.card(e, link, found);
     };
   }

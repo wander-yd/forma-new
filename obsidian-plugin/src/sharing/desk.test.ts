@@ -20,6 +20,7 @@ class Vault {
   docs = new Map<string, XmindDoc>();
   files = new Map<string, Uint8Array>();
   held = 0;
+  found = (_link: string, _from: string): string | null => null;
   map(path: string, root: RawTopic): void { this.docs.set(path, { sheets: [{ id: 's', title: '', rootTopic: root } as RawSheet], entries: {} } as XmindDoc); }
   move(from: string, to: string): void { this.docs.set(to, this.docs.get(from)!); this.docs.delete(from); }
   exists = (p: string): boolean => this.docs.has(p) || this.files.has(p);
@@ -42,7 +43,7 @@ function device(vault: Vault, server: FakeServer | null, o: { version?: string; 
       stores: { openWhole: async (p) => { const doc = vault.docs.get(p); if (!doc) throw new Error(`${p} is not there`); vault.held++; return { doc }; }, release: () => { vault.held--; } },
       files: { readBytes: async (p) => { const b = vault.files.get(p); if (!b) throw new Error('gone'); return b; } },
       vault: { get: (p) => { const b = vault.files.get(p); return b ? { path: p, name: p, basename: p, extension: p.split('.').pop()!, mtime: b.length, size: b.length } : null; } },
-      links: { resolve: () => null },
+      links: { resolve: (link, from) => vault.found(link, from) },
     }),
     readBytes: async (p) => { const b = vault.files.get(p); if (!b) throw new Error('gone'); return b; },
     picture: async (from, bytes) => (from.path.startsWith('odd') ? null : bytes),
@@ -203,6 +204,24 @@ void test('another space where the shared one was: the shared one is found all t
   vault.move(JAPAN, 'Budget.forma');
   desk.renamed(JAPAN, 'Budget.forma');
   assert.deepEqual([(await desk.look(await desk.make('Trip.forma'))).share?.id, await desk.look(await desk.make('Budget.forma'))], [share.id, NOT_SHARED]);
+});
+
+void test('Update of a space that was stopped meanwhile does not make a new link', async () => {
+  const { pc, set } = await start(), { share } = await pc.desk.send(JAPAN);
+  await set().desk.stop(share);
+  assert.equal(await why(pc.desk.send(JAPAN, share.id)), 'gone');
+  assert.equal((await pc.desk.refresh()).length, 0);
+});
+
+void test('two notes that each show a picture of the same name: the second one missing is seen', async () => {
+  const { vault, pc } = await start(), { desk } = pc, notes: RawTopic[] = ['a', 'b'].map((n) => ({ id: n, title: n, formaNote: true, notes: { plain: { content: `${n}\n![[./map.png]]` } }, formaDoc: { file: `${n}/note.md`, view: 'note' }, formaDocOpen: { rev: 1 } }));
+  vault.map('Two.forma', { id: 'r2', title: 'Two', children: { attached: notes } });
+  vault.found = (link, from) => (link === './map.png' ? `${from.slice(0, from.lastIndexOf('/'))}/map.png` : null);
+  vault.files.set('b/map.png', PNG);
+  await desk.send('Two.forma');
+  assert.equal((await desk.look(await desk.make('Two.forma'))).lacks, false);
+  vault.files.delete('b/map.png');
+  assert.equal((await desk.look(await desk.make('Two.forma'))).lacks, true);
 });
 
 void test('renamed here and back on another device: it is itself, without a question', async () => {

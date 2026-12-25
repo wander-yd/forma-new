@@ -26,17 +26,26 @@ export function missing(env) {
   return out.length === SECRETS.length ? null : out;
 }
 
-/** [text] without where the server is, and without whose account it is on (Cloudflare calls an account by its email). */
-export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '***')
-  .replace(/[^\n"“`:|│(\]]*['’]s account\b/gi, ' the account').replace(/\baccount (["'“`])[^\n]*?["'”`](?=[\s.,:)]|$)/gi, 'the account');
+/** [text] without where the server is, and without emails and long ids. */
+export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '***').replace(/\b[0-9a-f]{32}\b/gi, '***');
 
-/** What may be shown of a run that failed: each error and the indented lines under it. The rest tells of the account. */
+/**
+ * What may be shown of a run that failed: each error and the indented lines under it. A line that speaks of an account may
+ * name it (Cloudflare calls an account by the owner's name or email), and so may those under it: only its error code stays.
+ */
 export function errorsIn(log) {
   const out = [];
   let under = false;
   for (const line of log.split('\n')) {
-    under = /error\b|\[code: \d+\]/i.test(line) || (under && /^(?:\s+\S|\s*$)/.test(line));
-    if (under && line.trim() !== '') out.push(line);
+    const error = /error\b|\[code: \d+\]/i.test(line);
+    if (!error && !(under && /^(?:\s+\S|\s*$)/.test(line))) { under = false; continue; }
+    if (/account/i.test(line.replace(/\/accounts\//g, ''))) {
+      under = false;
+      if (error) out.push(`An error about the account ${/\[code: \d+\]/i.exec(line)?.[0] ?? ''}`.trim());
+      continue;
+    }
+    under = true;
+    if (line.trim() !== '') out.push(line);
   }
   return masked(out.join('\n'));
 }
