@@ -735,6 +735,18 @@ body {
 .fsb-groupcount, .fsb-grouparrow { color: var(--forma-text-muted); font-weight: 400; font-size: 12px; }
 .fsb .fsb-groupadd { flex: none; margin-left: auto; height: 28px; color: var(--forma-text-accent); padding: 0 6px; }
 @media (pointer: coarse) { .fsb .fsb-group button { min-width: 44px; height: 44px; } }
+/* The line that names the P1 (next Sprint: P2) Nodes not in the Sprint (docs/design/priority-as-time.md), over the columns;
+   on a phone over the list, opening into the names. In the priority's colour. */
+.fsb-wait, .fsp-wait { margin-bottom: 8px; border-radius: 9px; background: #e05a4714; color: var(--forma-color-red); font-size: 13px; }
+.fsb-wait[data-priority="2"], .fsp-wait[data-priority="2"] { background: #f0a03018; color: var(--forma-color-orange); }
+.fsb-wait { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 2px 6px 2px 12px; }
+.fsb-waittext { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb button.fsb-waitadd { flex: none; height: 28px; padding: 0 6px; border: 0; color: var(--forma-text-accent); }
+@media (pointer: coarse) { .fsb button.fsb-waitadd { min-width: 44px; height: 44px; } }
+.fsp-waithead { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.fsp-waitname { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; color: var(--forma-text-normal); font-size: 14px; cursor: pointer; }
+.fsp-waitname .fb-priority { margin-left: 0; }
+.fsp-waittitle { min-width: 0; overflow-wrap: anywhere; }
 .fsb .fs-plus { flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; padding: 0; font-size: 18px; color: var(--forma-text-accent); }
 .fsb .fs-area { height: 28px; border-radius: 999px; max-width: 150px; background: var(--fb-base); color: var(--forma-text-normal); border: 1px solid var(--fb-line); }
 .fsb-list { overflow-y: auto; overscroll-behavior: contain; }
@@ -1006,6 +1018,9 @@ body {
 .forma-notice-undo { margin-left: 8px; }
 
 /* The Sprint box on a phone (M5, src/mapview/sprintboxes.ts buildPhone, src/cards/phonecard.ts): one list, a tick on each card. */
+/* Not positioned: Safari's engine draws and hits positioned HTML inside a foreignObject in the wrong place (WebKit bug 23113), so on an
+   iPhone a tap on the line of P1 Nodes, or on any row, missed. The magnifier and the ticks are still positioned themselves. */
+.fsb.fsb-phone { position: static; }
 .fsb-phone { width: 360px; padding: 10px 12px 12px; }
 .fsb-phone .fsb-head { cursor: default; padding-bottom: 4px; }
 .fsb-phone .fs-titleline { gap: 4px 10px; }
