@@ -10,7 +10,7 @@ import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './pars
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
 import { branchLines } from './write';
 import { readMarkdown } from './markdown';
-import { KEEP_KEY, foldKept, keptOf, relinkAll, settleFolded, unfoldKept, wholeTitles } from './keep';
+import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept, wholeTitles } from './keep';
 import { readBoxes } from './checkbox';
 import { NO_CROP, setPictureCrop, settleCrop, titleForNote } from '../attach/free';
 import { markNumbered } from './numbers';
@@ -184,7 +184,6 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   siblingsOf(at).splice(at.index + 1, 0, ...rest);
   // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
   const remembered = kept ? unfoldKept(sheet, t, kept, [t, ...rest]) : undefined;
-  if (kept) relinkAll(sheet);
   joinSpans(at.parent, t.id, rest.map((r) => r.id)); // the note was in a frame: all of it still is
   everyUnder([t, ...rest], settleCrop); // a picture Node given back its mark: the crop on its line is the one that counts
   // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).

@@ -12,6 +12,7 @@ import { TREE_KEY } from '../pagetree';
 import { keepDocs } from './docundo';
 import { settleSpans } from '../spans';
 import { settleLines } from '../connectors';
+import { relinkAll } from '../note/keep';
 import type { Saver } from './saver';
 
 /** A view showing the file (a ViewHost). */
@@ -189,6 +190,7 @@ export class MapStore {
     const before = this.snapshot();
     if (!edit(this.doc) || this.snapshot() === before) return false;
     settleSpans(this.doc.sheets[0].rootTopic, reading(before)[0].rootTopic); // as every edit of a view (viewhost.ts)
+    relinkAll(this.doc.sheets[0]);
     settleLines(this.doc.sheets[0], reading(before)[0]);
     this.record(before, OUTSIDE);
     this.changed(null, before);

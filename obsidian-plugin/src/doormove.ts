@@ -8,7 +8,7 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
-import { bracketsOn, endsIn, linesWithin, moveEnds } from './connectors';
+import { bracketsOn, endsIn, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
@@ -156,7 +156,8 @@ function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
   } else {
     t.children.attached = [...(t.children.attached ?? []), ...b.topics];
   }
-  if (b.relationships.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...b.relationships];
+  const have = new Set(linesOf(sheet).map((l) => l.id)), come = b.relationships.filter((l) => !have.has(l.id));
+  if (come.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...come];
 }
 
 /** Far from a page's edges, so that nothing is pushed away from them while it is measured. */
@@ -308,7 +309,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
   const come = endsIn(belowCentre(fr), new Set(bracketsOn(fr))); // (its Boundaries come: moveSpans)
-  const rels = linesWithin(file, come);
+  const rels = [...linesWithin(file, come), ...linesWaiting(file, come)]; // (one that waits for a door in that file goes on waiting here)
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];

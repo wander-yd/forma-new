@@ -705,7 +705,7 @@ export function relink(sheet: RawSheet, t: RawTopic): void {
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
-/** The same for every Node of [sheet]: a line between two notes waits in one of them until the other is a map again too. */
+/** The same for every Node of [sheet], after every edit (as connectors.ts settleLines): an end of a line kept in one note can come back with another note, a file behind a door or a paste. */
 export function relinkAll(sheet: RawSheet): void {
   const walk = (t: RawTopic): void => { if (t[KEEP_KEY] !== undefined) relink(sheet, t); everyChild(t).forEach(walk); };
   walk(sheet.rootTopic);

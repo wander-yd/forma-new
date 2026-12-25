@@ -20,7 +20,7 @@ import { KANBAN_KEY } from '../board/display';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
-import { linesAgain } from '../connectors';
+import { bracketsOn, linesAgain } from '../connectors';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -198,6 +198,9 @@ function subtree(tree: Tree, id: string): string[] {
   return out;
 }
 
+/** The Boundaries and summary brackets on a Node (none: no such Node). */
+const bracketsIn = (f: Flat | undefined): string[] => (f ? bracketsOn(f.fields as unknown as RawTopic) : []);
+
 /** The .md a Node shows; null for none. */
 const docIn = (f: Flat | undefined): ReturnType<typeof docOf> => (f ? docOf(f.fields as unknown as RawTopic) : null);
 
@@ -275,7 +278,12 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const clashed = new Map<string, string>();
   const note = (id: string, what: string): void => { if (!clashed.has(id)) clashed.set(id, what); };
   const { moved, stay } = movedOut(B, M, T);
-  for (const id of moved.keys()) left.ids.add(id);
+  for (const [id, { by }] of moved) {
+    left.ids.add(id);
+    // The Boundaries that went along are ends of lines too: those on it, and those round it that its parent has no more.
+    const p = B.get(id)?.parent, there = new Set(bracketsIn((by === 'mine' ? M : T).get(p ?? '')));
+    for (const b of [...bracketsIn(B.get(id)), ...bracketsIn(B.get(p ?? '')).filter((x) => !there.has(x))]) left.ids.add(b);
+  }
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {
     left.sides.add(side);

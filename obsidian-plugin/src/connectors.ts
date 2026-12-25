@@ -40,6 +40,15 @@ export function endsIn(topics: readonly RawTopic[], out = new Set<string>()): Se
 /** The lines of [sheet] that lie inside the set [inside] with both ends. */
 export const linesWithin = (sheet: RawSheet, inside: ReadonlySet<string>): Json[] => linesOf(sheet).filter((l) => inside.has(l.end1Id as string) && inside.has(l.end2Id as string));
 
+/** The lines of [sheet] with an end in [inside] whose other end is not in the map: it can be behind a door. */
+export function linesWaiting(sheet: RawSheet, inside: ReadonlySet<string>): Json[] {
+  const some = linesOf(sheet).filter((l) => ends(l).some((id) => inside.has(id)));
+  if (some.length === 0) return [];
+  const now = endsIn([sheet.rootTopic]);
+  const waits = some.filter((l) => ends(l).some((id) => !now.has(id)) && ends(l).every((id) => inside.has(id) || !now.has(id)));
+  return waits.length > 0 && hasDoor(sheet.rootTopic) ? waits : [];
+}
+
 /** Keeps the lines of [sheet] that [stays] says; the list is left alone when that is all of them. */
 function keepLines(sheet: RawSheet, stays: (l: Json) => boolean): void {
   const list = sheet.relationships;
