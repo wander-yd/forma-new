@@ -217,7 +217,7 @@ async function run(): Promise<void> {
   // No text from before is known: all that only one of them has stays, and of a line both have the file's version does.
   {
     const file = '---\nstate: b\n---\n# T\n- [ ] a\n- [ ] Call Bob now\n- [ ] c\n', copy = '---\nstate: a\n---\n# T\n- [x] a\n- [ ] Call Bob\n- [ ] d\n- [ ] c\n';
-    const r = mergeCopy([], file, copy);
+    const r = mergeCopy(seen(file.replace('b\n', 'c\n').replace('Bob now', 'Bob later')), file, copy);
     assert.equal(r.text, '---\nstate: b\n---\n# T\n- [x] a\n- [ ] Call Bob now\n- [ ] d\n- [ ] c\n');
     assert.deepEqual([r.sure, r.lost, r.stays], [false, { file: [], copy: ['state: a', '- [ ] Call Bob'] }, []], 'and what the copy had else is named');
     // (What this device saw last says which of the two was changed.)
@@ -259,14 +259,52 @@ async function run(): Promise<void> {
     assert.equal(mergeCopy([], `${start}mine here\n`, `${start}other stuff\n`).text, `${start}other stuff\n\nmine here\n`);
     assert.equal(mergeCopy([], `${start}- mine\n`, `${start}- other\n`).text, `${start}- other\n- mine\n`);
   }
+  // Not sure where they started, but this device saw the file before: a card moved to another lane on one of the two is moved.
+  {
+    const S = '## Todo\n- [ ] Papers\n- [ ] Eggs\n\n## Done\n- [ ] Old\n', moved = '## Todo\n- [ ] Eggs\n\n## Done\n- [ ] Papers\n- [ ] Old\n', more = (t: string): string => t.replace('- [ ] Eggs\n', '- [ ] Eggs\n- [ ] New\n');
+    for (const [file, copy] of [[more(S), moved], [moved, more(S)]]) {
+      const r = mergeCopy(seen(S), file, copy);
+      assert.deepEqual([r.text, r.clash, r.lost], [more(moved), false, { file: [], copy: [] }]);
+    }
+    const r = mergeCopy([], more(S), moved);
+    assert.deepEqual([r.text, r.clash], [more(S), true], 'and where that is not known the file has its place, and the other text is kept');
+    const sub = '- [ ] A\n  - [ ] sub\n- [ ] B\n';
+    assert.equal(mergeCopy(seen(sub), `${sub}- [ ] C\n`, '- [ ] A\n- [ ] B\n  - [ ] sub\n').text, '- [ ] A\n- [ ] B\n  - [ ] sub\n- [ ] C\n');
+  }
+  // Two new cards that are alike are two cards; one card reworded on both is one.
+  {
+    const S = '## Todo\n- [ ] Papers\n';
+    const r = mergeCopy(seen(S), `${S}- [ ] Email Bob tomorrow\n`, `${S}- [ ] Email\n`);
+    assert.deepEqual([r.text, r.lost.copy], [`${S}- [ ] Email\n- [ ] Email Bob tomorrow\n`, []]);
+    const both = mergeCopy(seen(S), S.replace('Papers', 'Papers for Bob'), S.replace('Papers', 'Papers for Ann'));
+    assert.deepEqual([both.text, both.lost.copy], [S.replace('Papers', 'Papers for Bob'), ['- [ ] Papers for Ann']]);
+  }
+  // A third device gets the conflict copy before the file: it waits for that, and merges what is there if it does not come.
+  for (const comes of [true, false]) {
+    const disk = new Disk(), user = { mdChanged() {}, mdMoved() {} }, told: string[] = [];
+    let at = 1_000_000, waits: (() => void)[] = [];
+    const files = new MdFiles(disk, { versions: new MemoryVersions(), now: () => new Date(at), tell: (_p, m) => told.push(m), wait: () => new Promise((ok) => { waits.push(ok); }) });
+    const ring = async (): Promise<void> => { const now = waits; waits = []; now.forEach((f) => f()); await new Promise((ok) => { setTimeout(ok, 0); }); await files.idle(); };
+    disk.put('Board.md', START);
+    await files.open('Board.md', user).read();
+    disk.put(COPY, START.replace('Outline', 'Outline for Ann'));
+    files.changed(COPY);
+    await files.idle();
+    await ring();
+    assert.deepEqual([disk.names(), disk.text('Board.md'), told], [['Board.md', COPY], START, []]);
+    if (comes) { disk.put('Board.md', `${START}- [ ] Mine\n`); files.changed('Board.md'); await files.idle(); await ring(); }
+    else { at += 200_000; await ring(); }
+    assert.ok(!disk.names().includes(COPY));
+    if (comes) assert.equal(disk.text('Board.md'), `${START.replace('Outline', 'Outline for Ann')}- [ ] Mine\n`);
+  }
   // Copies that cannot be read are tried again now and then, one try at a time, whatever else is done to the file.
   {
     const disk = new Disk(), read = disk.read.bind(disk), user = { mdChanged() {}, mdMoved() {} };
     let waits: (() => void)[] = [], locked = true;
     const files = new MdFiles(disk, { versions: new MemoryVersions(), wait: () => new Promise((ok) => { waits.push(ok); }) });
     disk.read = async (p) => { if (locked && p.includes('sync-conflict')) throw new Error('locked'); return read(p); };
-    disk.put('Board.md', START);
     for (const d of ['ABCDEFG', 'HIJKLMN']) disk.put(`Board.sync-conflict-20261225-131300-${d}.md`, `${START}- [ ] ${d}\n`);
+    disk.put('Board.md', START);
     await files.open('Board.md', user).read();
     for (let k = 0; k < 10; k++) { files.changed('Board.md'); await files.idle(); assert.ok(waits.length <= 1, `${waits.length} wait`); }
     for (let k = 0; k < 6; k++) { const now = waits; waits = []; now.forEach((f) => f()); await new Promise((ok) => { setTimeout(ok, 0); }); await files.idle(); assert.equal(waits.length, 1); }

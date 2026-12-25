@@ -59,6 +59,8 @@ const ROUNDS = 5;
 
 /** After the last of them the same text is tried once in REST ms (a file can stay locked for long). */
 const REST = 60_000;
+/** How long (ms) the file is waited for that a conflict copy belongs to. */
+const SOON = 120_000;
 /**
  * It is tried too when something was done to the file, but only so often before REST counts for that as well: when
  * another program puts the old text back each time, our own tries are what tells us to try again.
@@ -95,6 +97,8 @@ export class MdFile {
   private stuck = 0;
   /** It is tried again after a while (once, however many copies there are and whatever is done to the file meanwhile). */
   private waiting = false;
+  /** Since when a copy is there that is newer than the file (ms). */
+  private readonly since = new Map<string, number>();
   /** The last text kept as a version of the file, and the work of keeping them. */
   private last: string | null = null;
   private keeping: Promise<unknown> = Promise.resolve();
@@ -173,6 +177,7 @@ export class MdFile {
     // One that was merged in and could not be taken away is not merged again: a line deleted since would come back. (Its name has the second and the device; the folder may be another by now.)
     const { versions } = this.options, id = `${MERGED}${nameOf(copy)}:${seenOf(theirs)}`;
     if (versions && (await versions.get(id).catch(() => null))) { await this.away(copy); return true; }
+    if (await this.early(copy)) return false;
     for (let round = 0; round < ROUNDS; round++) {
       const disk = await this.look();
       if (typeof disk !== 'string') return false;
@@ -199,6 +204,20 @@ export class MdFile {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Has [copy] come to a device that did not write the file, before the file itself has? Syncthing makes the older text the copy, so a file
+   * that is older than its copy is still to be replaced. It is waited for, but not for ever: not every device keeps the times of files.
+   */
+  private async early(copy: string): Promise<boolean> {
+    const { files, options } = this;
+    if (!options.wait || !files.modified) return false;
+    const [at, its] = await Promise.all([files.modified(this.path), files.modified(copy)]).catch(() => [null, null]);
+    if (at === null || its === null || at >= its) return false;
+    const since = this.since.get(copy) ?? this.time();
+    this.since.set(copy, since);
+    return this.time() - since < SOON;
   }
 
   /** Moves [copy] to the trash: whether it is gone (not every way of deleting says when it did not work). */

@@ -25,6 +25,8 @@ export interface CopyMerged {
 
 /** How many lines off a line is still looked for as the same one reworded. */
 const NEAR = 20;
+/** With more lines gone than this, none is looked for as reworded: they are all kept. */
+const MANY = 50;
 
 /** What a line says (core/reworded.ts), also one without a letter ("🎉", "???"); '' for an empty one, a rule, a fence, or a box with nothing. */
 export const said = (line: string): string => wordsOf(line) || line.trim().replace(/^(?:[-*+]|\d+[.)])(?:\s+(?:\[.\](?:\s+|$))?|$)/, '').replace(/^[-*_=#>|:`~$\s]+$/, '');
@@ -153,10 +155,11 @@ function mergeProps(file: Parts, copy: Parts, start: Parts | null, seen: Parts |
 /**
  * A text to merge from when it is not sure which one it was: what of [copy] is in [file] too, at another place, with another box
  * or reworded there. So all that only one of them has stays. Of a line both have, a tick stays; else the one that is not as this
- * device saw it last ([seen]) counts as changed; else the file's version does.
+ * device saw it last ([seen]) counts as changed; else the file's version does. The same for its place; [moved]: a line is at two places,
+ * and which of the two moved it is not known (the file's place counts).
  */
-function shared(file: string, copy: string, seen: string | null): string {
-  const f = file.split('\n'), c = copy.split('\n');
+function shared(file: string, copy: string, seen: string | null): { text: string; moved: boolean } {
+  const f = file.split('\n'), c = copy.split('\n'), was = seen?.split('\n') ?? [];
   const { pairs } = align(c, f), of = new Map(pairs), used = new Set(pairs.map(([, j]) => j));
   const pair = (key: (l: string) => string): void => {
     const at = placesBy(f, (l, j) => (used.has(j) || said(l) === '' ? null : key(l)));
@@ -168,25 +171,54 @@ function shared(file: string, copy: string, seen: string | null): string {
   };
   pair((l) => l);
   pair(said);
-  // (Reworded only between the same two lines and about as far down: elsewhere it may be another one that is alike.)
+  // (Reworded only between the same two lines and about as far down, and where a line that was there before is gone from one of them:
+  // else they are two cards that are alike.)
+  const [inF, inC] = [new Set(f.map(said)), new Set(c.map(said))], old = was.filter((l) => said(l) !== '' && !(inF.has(said(l)) && inC.has(said(l))));
+  const from = old.length > MANY ? (): string[] => [] : (l: string): string[] => old.filter((o) => reworded(o, l));
   let [i, j] = [0, 0];
   for (const [a, b] of [...pairs, [c.length, f.length]]) {
-    const from = i;
+    const top = i;
     for (; i < a; i++) {
       if (of.has(i) || said(c[i]) === '') continue;
-      for (let k = Math.max(j, j + i - from - NEAR); k < Math.min(b, j + i - from + NEAR); k++) if (!used.has(k) && reworded(c[i], f[k])) { of.set(i, k); used.add(k); break; }
+      const its = from(c[i]);
+      if (its.length === 0) continue;
+      for (let k = Math.max(j, j + i - top - NEAR); k < Math.min(b, j + i - top + NEAR); k++) if (!used.has(k) && reworded(c[i], f[k]) && its.some((o) => reworded(o, f[k]))) { of.set(i, k); used.add(k); break; }
     }
     [i, j] = [a + 1, b + 1];
   }
-  const before = new Set(seen?.split('\n'));
-  return c.flatMap((line, k) => {
-    const at = of.get(k);
-    if (at === undefined) return [];
-    const there = f[at];
-    if (there === line) return [line];
-    if (said(there) === said(line) && unticked(there) !== unticked(line)) return [unticked(there) ? there : line];
-    return [before.has(there) && !before.has(line) ? there : line];
-  }).join('\n');
+  const before = new Set(was), out: string[] = [];
+  const put = (x: number, y: number): void => {
+    const [line, there] = [c[x], f[y]];
+    if (there === line) out.push(line);
+    else if (said(there) === said(line) && unticked(there) !== unticked(line)) out.push(unticked(there) ? there : line);
+    else out.push(before.has(there) && !before.has(line) ? there : line);
+  };
+  // A line that is at another place on the two: the one where it stands as it did before has not moved it.
+  const plain = (list: string[]): string[] => list.map((l) => said(l) || l.trim()), stood = plain(was);
+  const [stayedC, stayedF] = [new Set(align(plain(c), stood).pairs.map(([x]) => x)), new Set(align(stood, plain(f)).pairs.map(([, y]) => y))];
+  const placed = new Set(pairs.map(([x]) => x)), [gapsC, gapsF] = [gapsOf(pairs.map(([x]) => x), c.length), gapsOf(pairs.map(([, y]) => y), f.length)];
+  const byCopy = new Map<number, number>(); // the lines the copy moved: put where the file has them
+  let moved = false;
+  for (const [x, y] of of) {
+    if (placed.has(x) || gapsC[x] === gapsF[y]) continue;
+    if (stayedC.has(x) === stayedF.has(y)) moved = true;
+    else if (stayedF.has(y)) byCopy.set(y, x);
+  }
+  const taken = new Set(byCopy.values());
+  [i, j] = [0, 0];
+  for (const [a, b] of [...pairs, [c.length, f.length]]) {
+    for (; j < b; j++) { const x = byCopy.get(j); if (x !== undefined) put(x, j); }
+    for (; i < a; i++) { const y = of.get(i); if (y !== undefined && !taken.has(i)) put(i, y); }
+    if (a < c.length) put(a, b);
+    [i, j] = [a + 1, b + 1];
+  }
+  return { text: out.join('\n'), moved };
+}
+
+/** For each of [n] lines, how many of the lines [at] are above it: between which two of them it is. */
+function gapsOf(at: readonly number[], n: number): number[] {
+  let k = 0;
+  return Array.from({ length: n }, (_, i) => { while (k < at.length && at[k] < i) k++; return k; });
 }
 
 /** Does the line [now] say all that [was] said (whole words), and maybe more? */
@@ -248,8 +280,9 @@ function mergeLinesOf(kept: readonly SeenText[], file: string, copy: string): Co
   const start = startOf(kept, file, copy);
   const seen = kept.filter((k) => k.outside && k.text !== file && k.text !== copy).pop()?.text ?? null;
   const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t)));
-  const head = mergeProps(f!, c!, s, k), body = mergeLines(s === null ? shared(f!.body, c!.body, k?.body ?? null) : withBoth(s.body, f!.body, c!.body), f!.body, c!.body, 'mine');
-  const r = { text: head.text + paragraphs(body.text, f!.body, c!.body), clash: head.clash || body.lost !== null };
+  const from = s === null ? shared(f!.body, c!.body, k?.body ?? null) : { text: withBoth(s.body, f!.body, c!.body), moved: false };
+  const head = mergeProps(f!, c!, s, k), body = mergeLines(from.text, f!.body, c!.body, 'mine');
+  const r = { text: head.text + paragraphs(body.text, f!.body, c!.body), clash: head.clash || body.lost !== null || from.moved };
   // (A tick that was taken for the later state is no loss.)
   const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said));
   const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !(unticked(l) && ticks.has(said(l))));
