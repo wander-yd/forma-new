@@ -1357,10 +1357,10 @@ body {
 /* The "Put back" button on the notice about a deleted attachment: a press beside it closes the notice, so it is a full touch area. */
 .forma-putback { min-width: 44px; min-height: 44px; margin-left: 8px; }
 
-/* "Collapse all" / "Expand all" in a board's header and under a Sprint box's title row: a finger gets a 44 px target. */
+/* A phone's "Collapse all" / "Expand all", under a Sprint box's title row: a finger gets a 44 px target. */
 .fsb-tools { display: flex; justify-content: flex-end; margin-top: 6px; }
-.fsb button.fsb-foldall { height: 26px; padding: 0 10px; font-size: 12px; }
-@media (pointer: coarse) { .fk-board button.fk-foldall, .fsb button.fsb-foldall { min-height: 44px; } }
+.fsb button.fsb-foldall { padding: 0 10px; font-size: 12px; }
+@media (pointer: coarse) { .fsb button.fsb-foldall { min-height: 44px; } }
 /* A Node's time on a board card, a Sprint card and a phone's row (cards/badges.ts, planner A2): a small light pill, red when
    it runs outside the time of the Node above. */
 .fm-when { flex: none; box-sizing: border-box; padding: 0 6px; border-radius: 8px; background: rgba(127, 109, 242, 0.14); color: var(--forma-text-accent, #6c58d6); font-size: 11px; font-weight: 400; line-height: 16px; white-space: nowrap; }
