@@ -41,6 +41,9 @@ export async function shareChecks({ part, open, same }) {
     const small = await look(m, await shared(m, '3.png', 'big.webp', null, big));
     same([small.w, small.h, small.top], [2560, 512, 'none'], 'a large picture is made smaller, and see-through stays so');
 
+    const clear = await m(async () => { const c = document.createElement('canvas'); c.width = 20; c.height = 20; return [...new Uint8Array(await (await new Promise((done) => c.toBlob(done))).arrayBuffer())]; });
+    same((await look(m, await shared(m, '6.jpg', 'logo.jpg', null, clear))).top, '255,255,255', 'a see-through picture that is called a photo gets a white back, not a black one');
+
     const svg = [...'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><!-- SECRET --><rect width="40" height="20" fill="#f00"/></svg>'].map((c) => c.charCodeAt(0));
     same(await look(m, await shared(m, '4.png', 'logo.svg', null, svg)), { w: 1600, h: 800, top: 'red', bottom: 'red', extra: [] }, 'a drawing becomes points, sharp enough to look at closely');
 

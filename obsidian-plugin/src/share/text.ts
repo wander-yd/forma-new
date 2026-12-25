@@ -12,7 +12,6 @@ import { type Block, type MdDoc, type Run, inlineText, readInline, readMarkdown,
 import { runsAround, standIn, titleEmbedsIn, titleRuns } from '../note/titletext';
 import { stripHidden } from '../note/syntax/comments';
 import { type Embed, parseEmbedLine, replaceEmbeds, writeEmbedLine } from '../note/syntax/embed';
-import { stripLineIds } from '../note/syntax/lineid';
 import { retarget } from '../note/syntax/link';
 import { readMarks } from '../note/syntax/marks';
 import { rowCells } from '../note/syntax/table';
@@ -36,29 +35,37 @@ function wikiWords(target: string): string {
   return [nameOf(file), sub].filter((x) => x !== '').join('#') || NO_WORDS;
 }
 
+/** The name and password in any address: git, a database, a web page, or one inside another's (there it may be written %3A%2F%2F). */
+const LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/(?=[^\s/?#<>]*@)|\/\/(?=[^\s/?#<>@]*:[^\s/?#<>]*@))[^\s/?#<>]*@/gi, LOGIN_INSIDE = /(%3A%2F%2F)(?:(?!%2F|%3F|%23)[^\s/?#&<>])*?(?:%40|@)/gi;
+const noLogin = (text: string): string => text.replace(LOGIN, '$1').replace(LOGIN_INSIDE, '$1');
+
 /** Web address [href] as it may go out: without a name and password written in it. Null for any other address. */
 export function webAddress(href: string): string | null {
   const s = safeHref(href)?.trim();
   if (!s || !WEB.test(s)) return null;
   try {
     const url = new URL(s);
-    if (url.username === '' && url.password === '') return s;
+    if (url.username === '' && url.password === '') return noLogin(s);
     url.username = url.password = '';
-    return url.href;
-  } catch { return null; }
+    return noLogin(url.href);
+  } catch { return noLogin(s); } // (no address a browser can open)
 }
 
-/** An address of this vault or of this computer, typed as words. */
-const PRIVATE = /\b(?:obsidian|file|app):\/\/[^\s<>()[\]]*/gi;
-/** The name and password in any address typed as words: git, a database, a web page. */
-const LOGIN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#<>]*@/gi;
-const noAddress = (text: string): string => text.replace(PRIVATE, NO_WORDS).replace(LOGIN, '$1');
+/** An address of this vault or of this computer, typed as words. Its folders may have spaces, so it goes on to the end of its line. */
+const PRIVATE = /\b(?:file:(?:[/\\]|[a-z]:)|obsidian:(?:\/\/|[a-z-]+\?)|app:\/\/)[^\n]*/gi;
+const noAddress = (text: string): string => noLogin(text.replace(PRIVATE, NO_WORDS));
 
 /** Plain words (not `code`): a picture or note written among them is its name, an address of this device is no address any more. */
 const plainWords = (text: string): string => noAddress(replaceEmbeds(text, (e) => e.alias ?? wikiWords(e.target)));
 
 /** `Code` is shown as it is typed, so its links keep their brackets, but no folder. ([[ -f a/b ]] of a shell is no link.) */
 const codeWords = (text: string): string => noAddress(retarget(text, (to) => (to.startsWith(' ') || !/[/^]/.test(to) ? null : baseName(to) || NO_WORDS)));
+
+/** What [embeds] makes of [e], with its words cleaned as any are. */
+function asked(embeds: Embeds, e: Embed): Embed | string {
+  const to = embeds(e);
+  return typeof to === 'string' ? plainWords(to) : to.alias === undefined ? to : { ...to, alias: plainWords(to.alias) };
+}
 
 /** The runs of one line as the copy has them: the same words with the same look, and only web addresses to go to. */
 function cleanRuns(runs: readonly Run[]): Run[] {
@@ -111,7 +118,7 @@ function cleanLine(line: string, embeds: Embeds): string {
   const mark = standIn(line), kept: Embed[] = [], runs: Run[] = [];
   runsAround(line, found).forEach((words, i) => {
     if (i > 0) {
-      const e = embeds(found[i - 1].embed);
+      const e = asked(embeds, found[i - 1].embed);
       if (typeof e === 'string') runs.push({ text: e });
       else { kept.push(e); runs.push({ text: mark }); }
     }
@@ -135,7 +142,7 @@ function cleanRow(line: string): string {
 
 /** A Node's title, line by line as the map draws it. */
 export const cleanTitle = (title: string, embeds: Embeds): string =>
-  stripLineIds(stripHidden(title)).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
+  stripHidden(title).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
 
 /** A name or a few words that hold no picture: of a boundary, a line, a Sprint. */
 export const cleanWords = (text: string): string => cleanTitle(text, (e) => e.alias ?? wikiWords(e.target));
@@ -158,15 +165,14 @@ function cleanBlock(b: Block, embeds: Embeds): Block {
     // (The word after ``` is not shown; one word can only be the language.)
     case 'code': return { type: 'code', lang: /^[\w+#.-]{1,20}$/.test(b.lang) ? b.lang : '', text: codeWords(b.text) };
     case 'embed': {
-      const e = embeds({ target: b.target, alias: b.alias, width: b.width, height: b.height, crop: b.crop });
+      const e = asked(embeds, { target: b.target, alias: b.alias, width: b.width, height: b.height, crop: b.crop });
       return typeof e === 'string' ? { type: 'paragraph', depth: b.depth, content: [{ text: e }], src } : { type: 'embed', depth: b.depth, ...e, src };
     }
   }
 }
 
-/** May [doc] go out as it reads: clean lines, no line ids, and no picture or file but [known]? */
+/** May [doc] go out as it reads: clean lines, and no picture or file but [known]? */
 const isCleanDoc = (doc: MdDoc, known: ReadonlySet<string>): boolean => doc.blocks.every((b) => {
-  if (b.lid !== undefined) return false;
   if (b.type === 'embed') return known.has(b.target);
   if (b.type === 'table') return b.rows.every((r) => r.every(isClean));
   return !('content' in b) || isClean(b.content);
@@ -177,7 +183,7 @@ export function cleanNote(text: string, embeds: Embeds): string {
   const known = new Set<string>();
   const seen: Embeds = (e) => { const to = embeds(e); if (typeof to !== 'string') known.add(to.target); return to; };
   const blocks = readMarkdown(stripHidden(text)).blocks.map((b) => cleanBlock(b, seen));
-  const out = stripLineIds(writeMarkdown({ blocks }, { fresh: true }));
+  const out = writeMarkdown({ blocks }, { fresh: true });
   if (isCleanDoc(readMarkdown(out), known)) return out;
   // (Not known to happen: words that read as a link again once they are written.) Each line as its plain words.
   return out.split('\n').map((line) => (known.has(parseEmbedLine(line)?.target ?? '') ? line : flat(line))).join('\n');

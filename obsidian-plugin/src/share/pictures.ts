@@ -27,6 +27,9 @@ export async function sharedPicture(picture: PictureFrom, bytes: Uint8Array): Pr
   const drawing = /\.svg$/i.test(picture.path), jpeg = /\.jpg$/.test(picture.name);
   // (The browser looks at the bytes for the kind of a picture; a drawing has to be called one.)
   const canvas = await pictureCanvas(bytes, drawing ? 'image/svg+xml' : 'image/png', picture.crop ?? NO_CROP, (s) => sharedSize(s, drawing));
+  const ctx = jpeg && canvas ? canvas.getContext('2d') : null;
+  // (A JPEG has nothing see-through; a PNG called .jpg may have: white behind it, or it would be black.)
+  if (ctx && canvas) { ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   const blob = canvas && await canvasBlob(canvas, jpeg ? 'image/jpeg' : 'image/png', jpeg ? 0.9 : undefined);
   return blob && barePicture(new Uint8Array(await blob.arrayBuffer()));
 }

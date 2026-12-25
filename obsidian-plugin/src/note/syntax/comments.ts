@@ -5,6 +5,7 @@
 
 import { cropMarkAt } from './crop';
 import { readMarks } from './marks';
+import { barOutsideCode, hasBar, rowCells } from './table';
 
 const OPEN = '<!--', CLOSE = '-->';
 
@@ -52,12 +53,40 @@ function codeEnd(s: string, i: number, ticks: number): number {
   return -1;
 }
 
-/** One pass of [stripHidden], from left to right: whatever opens first, code or a comment, holds what is in it. */
-function strip(s: string): string {
+const DELIMITER = /^\s*:?-+:?\s*$/;
+
+/** Where the rows of tables start in [s]: lines that begin with a bar, and those from a row over |---|---| on. */
+function rowsOf(s: string): Set<number> {
+  const out = new Set<number>(), lines = s.split('\n');
+  let at = 0, inTable = false;
+  lines.forEach((line, i) => {
+    const next = lines[i + 1];
+    inTable = (inTable && barOutsideCode(line)) || (hasBar(line) && next !== undefined && hasBar(next) && rowCells(next).every((c) => DELIMITER.test(c)));
+    if (inTable || line.trimStart().startsWith('|')) out.add(at);
+    at += line.length + 1;
+  });
+  return out;
+}
+
+/** Row [line] with each cell cleaned by itself: a comment never holds a bar of its table. */
+function inRow(line: string): string {
+  const cells = rowCells(line), clean = cells.map((c) => strip(c, true));
+  return clean.every((c, i) => c === cells[i]) ? line : `${/^\s*/.exec(line)![0]}|${clean.join('|')}|`;
+}
+
+/** One pass of [stripHidden], from left to right: whatever opens first, code or a comment, holds what is in it. [cell]: a cell of a row, one line. */
+function strip(s: string, cell = false): string {
+  const rows = cell ? new Set<number>() : rowsOf(s);
   let out = '';
   for (let i = 0; i < s.length;) {
-    const start = i === 0 || s[i - 1] === '\n', fence = start ? fenceEnd(s, i) : -1;
+    const start = !cell && (i === 0 || s[i - 1] === '\n'), fence = start ? fenceEnd(s, i) : -1;
     if (fence >= 0) { out += inCode(s.slice(i, fence)); i = fence; continue; }
+    if (rows.has(i)) {
+      const end = s.indexOf('\n', i), stop = end < 0 ? s.length : end;
+      out += inRow(s.slice(i, stop));
+      i = stop;
+      continue;
+    }
     if (s[i] === '\\' && s[i + 1] === '`') { out += '\\`'; i += 2; continue; }
     if (s[i] === '`') {
       let ticks = 1;

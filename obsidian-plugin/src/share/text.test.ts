@@ -9,7 +9,7 @@ import type { Embed } from '../note/syntax/embed';
 import { cleanNote, cleanTitle, cleanWords, nameOf, webAddress } from './text';
 
 /** Pictures are numbered, files are named, anything else is words. */
-const embeds = (e: Embed): Embed | string => (/\.png$/i.test(e.target) ? { target: '1.png', width: e.width, height: e.height } : /\.pdf/i.test(e.target) ? { target: 'plan.pdf' } : e.alias ?? nameOf(e.target));
+const embeds = (e: Embed): Embed | string => (/\.png$/i.test(e.target) ? { target: '1.png', width: e.width, height: e.height } : /\.pdf/i.test(e.target) ? { target: 'plan.pdf', ...(e.alias === undefined ? {} : { alias: e.alias }) } : e.alias ?? nameOf(e.target));
 const title = (s: string): string => cleanTitle(s, embeds);
 const note = (s: string): string => cleanNote(s, embeds);
 
@@ -24,7 +24,7 @@ for (const [from, to] of [
   ['[words](Private/Diary.md)', 'words'],
   ['[Private/My%20diary.md](Private/My%20diary.md)', 'My diary'],
   ['[words](obsidian://open?vault=Mine&file=Diary)', 'words'],
-  ['open obsidian://open?vault=Mine&file=Diary now', 'open link now'],
+  ['open obsidian://open?vault=Mine&file=Diary', 'open link'],
   ['file:///C:/Users/me/diary.txt', 'link'],
   ['[mail me](mailto:me@example.com)', 'mail me'],
   ['https://example.com/a?b=1', 'https://example.com/a?b=1'],
@@ -71,10 +71,21 @@ for (const [from, to] of [
   ['use `<!--` to open and `-->` to close', 'use `<!--` to open and `-->` to close'],
   ['`a <!-- SECRET --> b`', '`a  b`'],
   ['%<!-- x -->%SECRET%%', ''],
-] as const) assert.equal(stripHidden(from), to, JSON.stringify(from));
+  // In a table a comment stays in its cell: a bar is never in one, and Forma shows what is left open as words.
+  ['| a%% | b |\n|---|---|\n| c | %%d |', '| a%% | b |\n|---|---|\n| c | %%d |'],
+  ['a%% | b\n---|---\nc | %%d', 'a%% | b\n---|---\nc | %%d'],
+  ['| h | i |\n|---|---|\n| x <!-- y | z |', '| h | i |\n|---|---|\n| x | z |'],
+  ['| h %%SECRET%% | i |\n|---|---|\n| <!-- SECRET -->x | z |', '| h  | i |\n|---|---|\n| x | z |'],
+] as const) assert.equal(stripHidden(from).replace(/ +\|/g, ' |'), to.replace(/ +\|/g, ' |'), JSON.stringify(from));
+
+// ---- an address of this computer, with all its folders
+for (const [from, to] of [
+  ['see file:///home/me/SECRET (old)/tax.pdf', 'see link'], ['file:///C:/My SECRET/x.pdf', 'link'], ['see file:C:\\SECRET docs\\a b.txt', 'see link'],
+  ['obsidian:open?file=SECRET one&vault=SECRET two', 'link'], ['`cat file:///a b/SECRET`', '`cat link`'], ['Profile: x, file: y, Obsidian: 好', 'Profile: x, file: y, Obsidian: 好'],
+] as const) for (const out of [title(from), note(from)]) assert.equal(out, to, from);
 
 // ---- a name and password in an address, however it is written
-for (const s of ['`https://me:SECRET@example.com`', '```\ngit clone https://me:SECRET@example.com/a.git\n```', '[[https://me:SECRET@h.com/a]]', '![[https://me:SECRET@h.com/a]]', '<https://me:SECRET@h.com>', 'postgres://me:SECRET@h/db',
+for (const s of ['`https://me:SECRET@example.com`', '```\ngit clone https://me:SECRET@example.com/a.git\n```', '[[https://me:SECRET@h.com/a]]', '![[https://me:SECRET@h.com/a]]', '<https://me:SECRET@h.com>', 'postgres://me:SECRET@h/db', 'http://h/a?next=https://u:SECRET@z.com', '[x](http://h/a?next=https%3A%2F%2Fu%3ASECRET%40z.com%2Fb)', '![[plan.pdf|https://me:SECRET@h.com]]', '![[plan.pdf|file:///home/me/SECRET x]]', '![[note|file:///SECRET]]',
   '[https://me:SECRET@h.com](https://me:SECRET@h.com)', '| https://me:SECRET@h.com | b |\n| --- | --- |\n| `ftp://SECRET@h` | c |']) {
   for (const out of [title(s), note(s), cleanWords(s)]) assert.ok(!out.includes('SECRET'), `${s} -> ${out}`);
 }
@@ -86,7 +97,9 @@ assert.equal(note('| a | b |\n| --- | --- |\n| 1 | 2 | secret |'), '| a | b |\n|
 assert.equal(note('```js secret words\nx\n```'), '```\nx\n```');
 assert.equal(note('```js\n[[Private/Diary]] [[ -f /etc/x ]]\n```'), '```js\n[[Diary]] [[ -f /etc/x ]]\n```');
 assert.equal(note('- [x] done ^k3x9ab'), '- [x] done');
-assert.equal(title('done ^k3x9ab'), 'done');
+// A plain Node shows such words, and so does code (found by the review of S1).
+assert.equal(title('area m ^squared'), 'area m ^squared');
+assert.equal(note('```\nfoo ^abc123\n```'), '```\nfoo ^abc123\n```');
 assert.equal(note('![](https://example.com/secret.png)').includes('secret'), false, 'an address behind no words is not seen');
 
 // ---- pictures and files
@@ -115,7 +128,7 @@ for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i*
 // ---- random texts: no link but to the web, no comment, no secret word, whatever stands next to what
 {
   const bits = ['[[Zq/Zq|a]]', '![[Zq/Zq.png|300]]', '![[Zq/Zq]]', '[b](Zq/Zq.md)', '[b](https://e.com/x "Zq")', '<!--Zq-->', '<!--', '-->', '%%Zq%%', '%%', '**', '*', '`', '``', '==', '~~', '|', '\\', '!', '[', ']', '(', ')',
-    '[[', ']]', '![[', ' ', ' ', 'word', '\n', '\n- ', '\n# ', '\n> ', '\n| a | b |\n| --- | --- |\n| ', '\n```\n', 'https://e.com', 'obsidian://Zq', '<mark class="Zq">', '</mark>', '<br>', ' ^zqzqzq', '\t'];
+    '[[', ']]', '![[', ' ', ' ', 'word', '\n', '\n- ', '\n# ', '\n> ', '\n| a | b |\n| --- | --- |\n| ', '\n```\n', 'https://e.com', 'obsidian://Zq', '<mark class="Zq">', '</mark>', '<br>', ' ^zqzqzq', '\t', 'file:///x/y Zw', 'https://u:Zw@h.com', '![[a.pdf|https://u:Zw@h.com]]', '%%Zw', '\n%%\nZq/Zq\n%%\n'];
   let seed = 7;
   const next = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
   // A folder ("Zq/") only shows where it was typed as words (a link that is not closed): then it was on the screen.
@@ -125,9 +138,10 @@ for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i*
     const text = Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join('');
     for (const [how, out] of [['title', title(text)], ['note', note(text)]] as const) {
       if (!shown(text).includes('Zq/')) assert.ok(!out.includes('Zq/'), `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+      assert.ok(!/u:Zw@/.test(out), `a login, ${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       for (const b of readMarkdown(out).blocks) {
         for (const r of 'content' in b ? b.content : b.type === 'table' ? b.rows.flat(2) : []) assert.ok(r.href === undefined || webAddress(r.href) === r.href, `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
-        if (b.type === 'embed') assert.ok(b.target === '1.png', `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
+        if (b.type === 'embed') assert.ok(['1.png', 'plan.pdf'].includes(b.target), `${how}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
       }
       if (how === 'title') for (const line of out.split('\n')) for (const r of readInline(line)) assert.ok(r.href === undefined || webAddress(r.href) === r.href, `${how}, a line: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`);
     }

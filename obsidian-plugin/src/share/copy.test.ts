@@ -225,6 +225,13 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
   assert.deepEqual(get(c, 'a').boundaries, [{ id: 'b1', range: 'master', title: 'Frame' }]);
   assert.equal(namedLines(c.copy.sheet).size, 1);
 }
+// A picture under a Node: its side, colour and width, and its status as a card (found by the review of S1).
+{
+  const pic = node('p', '![[a.png|100x50]]', { formaFile: {}, formaAway: 1, formaColour: 3, formaTask: { status: 'done', rank: 'a', done: '2026-12-24' }, labels: ['SECRET'], ...note('SECRET') });
+  const root = node('r', 'R', { formaKanban: { open: true } }, node('k', 'K'), pic);
+  const p = get(copyOf({ id: 's', rootTopic: root }), 'p');
+  assert.deepEqual([p.formaAway, p.formaColour, p.formaTask, p.labels, p.notes], [1, 3, { status: 'done', rank: 'a' }, undefined, undefined]);
+}
 // Files: one card for the same file, also when a page of it is named; a number when two are called the same.
 {
   const look2 = (link: string): FoundFile => ({ path: link.includes('/') ? link : `x/${link}`, size: 1 });
@@ -251,7 +258,7 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
     () => ({ branch: 'folded' }), () => ({ customWidth: 80 + rnd(300) }), () => ({ growSide: rnd(2) ? 'left' : 'right' }), () => ({ formaAway: 1 }), () => ({ formaBalanced: 1 }), () => ({ formaCentre: 1 }), () => ({ formaNumbers: rnd(2) === 0 }),
     () => ({ labels: ['x', 'y'].slice(rnd(2)) }), () => ({ formaTask: { status: ['wip', 'done'][rnd(2)], ...(rnd(3) ? {} : { kind: 'reference' }), ...(rnd(3) ? {} : { manual: 'done' }) } }), () => ({ formaDate: { start: '2026-12-24' } }), () => ({ formaFile: {} }), () => ({ formaFile: { crop: { l: 0.1, t: 0, r: 0, b: 0.2 } } }),
     () => ({ title: ['![[a.png|100x50]]', '![[b.pdf]]', '| a | b |\n| --- | --- |\n| c | d |', '', '**bold** `code`', '- item\n- two', '1. x'][rnd(7)] }), () => ({ formaDoc: { file: 'Notes.md', view: 'note' }, ...(rnd(2) ? { formaDocOpen: { rev: 1 } } : {}) }), () => ({ formaDoor: { file: 'Other.forma', id: 'z' } }),
-    () => ({ structureClass: 'org.xmind.ui.map.unbalanced' }), () => ({ boundaries: [{ id: `b${rnd(9)}`, range: ['(0,0)', '(0,1)', 'master', '(1,3)'][rnd(4)], title: 'B' }] }), () => ({ formaFrame: { width: 200, height: 100 } }), () => ({ formaDaywheel: {} }), () => ({ formaKanban: { open: rnd(2) === 0, grouping: 'auto' } }),
+    () => ({ title: '![[a.png|100x50]]', formaFile: {}, formaAway: 1, formaColour: 3 }), () => ({ structureClass: 'org.xmind.ui.map.unbalanced' }), () => ({ boundaries: [{ id: `b${rnd(9)}`, range: ['(0,0)', '(0,1)', 'master', '(1,3)'][rnd(4)], title: 'B' }] }), () => ({ formaFrame: { width: 200, height: 100 } }), () => ({ formaDaywheel: {} }), () => ({ formaKanban: { open: rnd(2) === 0, grouping: 'auto' } }),
   ];
   for (let run = 0; run < Number(process.env.N ?? 400); run++) {
     let id = 0;
@@ -259,6 +266,7 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
       const t = node(`t${id++}`, ['Node', 'Two\nlines', 'A longer title'][rnd(3)]);
       for (let k = rnd(4); k > 0; k--) Object.assign(t, some[rnd(some.length)]());
       if (t.formaDoor || t.formaDoc) delete t.formaFile; // (a picture is never one)
+      if (t.formaFile) delete t.formaNote; // (nor a note box)
       const kids = depth < 3 ? Array.from({ length: rnd(4) }, () => make(depth + 1)) : [];
       if (kids.length > 0) t.children = { attached: kids };
       if (kids.length > 1 && rnd(4) === 0) { t.summaries = [{ id: `s${id}`, range: '(0,1)', topicId: `t${id}` }]; t.children!.summary = [make(3)]; }
@@ -274,7 +282,9 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
     const lay = (r: RawTopic): unknown => clone(layoutTree(r, (x) => measure(x.replace(/\[\[\d+\.png\|[\dx]+/, '[[a.png|100x50')), noteSize)).map((b) => ({ ...b, title: '', lines: [], folded: b.folded && b.hiddenChildren > 0, doc: undefined, docMark: undefined, doorMark: undefined }));
     if (process.env.ONLY && Number(process.env.ONLY) !== run) continue;
     const say = `run ${run}: ${JSON.stringify(sheet)}\n${JSON.stringify(c.copy.sheet)}`;
-    try { assert.deepEqual(lay(now), lay(root)); assert.deepEqual([...numberLabels(now)], [...numberLabels(root)]); } catch (e) { console.log(say); throw e; }
+    try { assert.deepEqual(lay(now), lay(root)); assert.deepEqual([...numberLabels(now)], [...numberLabels(root)]);
+      for (const t of all(root).slice(1)) { const u = all(now).find((x) => x.id === t.id); if (u && !/^(?:Daywheel|Frame)$/.test(t.title ?? '') && !t.formaDoor && !(freeFile(t, true) && detachedOf(root).includes(t))) assert.deepEqual([statusOf(u), u.formaColour], [statusOf(t), t.formaColour], t.id); }
+    } catch (e) { console.log(say); throw e; }
   }
 }
 console.log('share/copy: it looks as it does here ok');

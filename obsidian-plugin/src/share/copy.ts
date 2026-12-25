@@ -401,7 +401,10 @@ class Copier {
       case 'daywheel': this.daywheel(t, out); break;
       case 'view': this.view(t, out); break;
       case 'frame': this.frame(t, out); break;
-      case 'picture': this.freeFile(t, out, file); break;
+      case 'picture':
+        this.freeFile(t, out, file);
+        if (!floating) { this.task(t, out); this.layout(t, out, false, false); } // (on a branch it has a side and a colour, on a board a column)
+        break;
       case 'note': case 'board': case 'node': case null:
         if (kind === 'note') this.note(t, out, own);
         else this.node(t, out, file, own, page);
@@ -466,12 +469,17 @@ class Copier {
     setNote(out, cleanNote(note, this.files.of(own)));
   }
 
+  private task(t: RawTopic, out: RawTopic): void {
+    const task = taken<TaskInfo>(t[TASK_KEY], TASK(this.sprintIds));
+    if (task) out[TASK_KEY] = task;
+  }
+
   /** Tags, priority, status and time, and that it is a door or shows an .md. */
   private marks(t: RawTopic, out: RawTopic, isRoot: boolean): void {
-    const tags = tagsOf(t), priority = priorityOf(t), task = isRoot ? undefined : taken<TaskInfo>(t[TASK_KEY], TASK(this.sprintIds));
+    const tags = tagsOf(t), priority = priorityOf(t);
     if (tags.length > 0) out.labels = tags;
     if (priority) out.markers = [{ markerId: `priority-${priority}` }];
-    if (task) out[TASK_KEY] = task;
+    if (!isRoot) this.task(t, out);
     setWhen(out, whenOf(t));
     const src = srcOf(t), doc = docOf(t);
     if (src) out[SRC_KEY] = lineLook(src);
