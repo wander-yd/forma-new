@@ -26,6 +26,7 @@ export async function greyBoardChecks({ part, open, ok, same }) {
     await m(([k]) => map.seedBoards(k), [nb]);
     const sprints = mobile ? [] : await m(() => { const [first] = map.seedSprints(20); map.pinTo(['b19s9l0', 'b19s9l1', 'b19s9l2'], first); return map.sprintBoxIds(); });
     const openMs = await m(() => map.timeOpen()); // a first open: fitted whole, far out
+    if (mobile) await m(() => map.fitAll()); // (a phone's first open shows the middle, smoke/viewport.mjs)
     await settle(page);
     const st = await m(() => map.panelStats());
     console.log(`grey boards, ${who}: first open ${openMs.toFixed(0)} ms, reading ${st.boards.measured} board and ${st.sprints.measured} Sprint box outlines took ${(st.boards.outlineMs + st.sprints.outlineMs).toFixed(1)} ms`);

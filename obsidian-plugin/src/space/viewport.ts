@@ -298,12 +298,12 @@ export class Viewport {
 
   /**
    * Opens a file's view: where it was last seen ([remembered]) if that still shows some of [content], else at [start]
-   * (a page's top left), else fitted (see fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
+   * (a page's top left, a phone's middle of a big map), else fitted (see fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
    * apply: the draw that asks for it shows it. A remembered position does not count as touched until the user moves.
    */
   open(content: Rect | null, view: Size, remembered: Pan | null, start: Pan | null = null): boolean {
     if (!fitPan(content, view)) return false;
-    // A page (docs/design/page-space.md) starts at [start], its top left, instead of fitted.
+    // A page (docs/design/page-space.md) starts at its top left, a big map on a phone at its middle, instead of fitted.
     const at = remembered && usable(remembered, content, view) ? remembered : start;
     if (at) {
       this.at.tx = at.tx;
