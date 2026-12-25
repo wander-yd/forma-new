@@ -30,6 +30,8 @@ import { installDomHelpers } from '../src/planner/dom';
 import { masterMapPath, setMasterMap } from '../src/sprint/master';
 import { DaywheelTabLevels } from '../src/daywheeltab';
 import { TasksTab } from '../src/taskstab';
+import { FilterStore } from '../src/tasks/filters';
+import type { TextFiles } from '../src/core/files';
 import { BRANCH_COLOURS } from '../src/core/colours';
 import { fillMenu } from '../src/obsidian/platform';
 import { plainDialogs as plainDialogs_ } from '../src/ui/dialogs';
@@ -203,14 +205,17 @@ const plannerHost: PlannerHost = {
   plannerTemplates: [{ id: 'default', name: 'Default', quarters: [...EMPTY_TEMPLATE] }], plannerWeekdays: Array(7).fill('default'), plannerFolder: 'My week',
   async savePlanner(patch: Partial<PlannerPrefs>) { Object.assign(plannerHost, patch); daywheels.redraw(); },
 };
-const sharedDays = new SharedDays({
+const dayText: TextFiles = {
   async exists(p) { return [...dayFiles.keys()].some((k) => k === p || k.startsWith(p + '/')); },
   async read(p) { const v = dayFiles.get(p); if (v === undefined) throw new Error(`${p} not found`); return v; },
   async write(p, d) { dayFiles.set(p, d); },
   async mkdir() {},
-});
+};
+const sharedDays = new SharedDays(dayText);
+/** The saved filters of the Tasks tab, beside the days (main.ts). */
+const filters = new FilterStore(dayText);
 const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels);
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -1676,6 +1681,7 @@ const map = {
       index,
       stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
       days: sharedDays,
+      filters,
       now: () => ({ today: dayOf(), start: 0 }),
       tags: () => index.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
       notice: (message) => { notices.push(message); },
@@ -1702,6 +1708,8 @@ const map = {
     }
     if (held) heldFiles.add(path); else heldFiles.delete(path);
   },
+  /** The saved filters as their file has them (undefined: none written). */
+  filtersFile: (): { name: string; chips: unknown[] }[] | undefined => { const text = dayFiles.get('planner/filters.json'); return text === undefined ? undefined : (JSON.parse(text) as { filters: { name: string; chips: unknown[] }[] }).filters; },
   /** The Tasks tab's look at the clock. */
   tasksLook(): void { tasks!.look(); },
   /** The Tasks tab goes out of sight. */
@@ -2467,6 +2475,8 @@ const map = {
     await frames();
     return performance.now() - s;
   },
+  /** Fit whole map (Shift+1, the command): for a phone, whose first open of a big map shows its middle. */
+  fitAll: (): void => (sc.fitting as { all(): void }).all(),
   defaultPaste: (): string | null => localStorage.getItem('forma-paste-default'),
   clearDefault: (): void => localStorage.removeItem('forma-paste-default'),
   scale: (): number => sc.scale as number,

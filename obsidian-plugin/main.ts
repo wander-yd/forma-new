@@ -22,6 +22,7 @@ import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import type { When } from './src/when';
 import { Daywheels, PLANNER_VIEW, PlannerView, TASKS_VIEW, TasksView } from './src/obsidian/daywheel';
 import { SharedDays } from './src/planner/shareddays';
+import { FilterStore } from './src/tasks/filters';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
@@ -83,6 +84,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** Every Daywheel that is open (tabs, and boxes in a Forma space), with the one shared copy of the days they show. */
   /** The one copy of the days: the Daywheels and quick capture's typed hour. */
   readonly days = new SharedDays(new ObsidianFiles(this.app.vault));
+  /** The saved filters of the Tasks tab, which the search box of a space adds to. */
+  readonly filters = new FilterStore(new ObsidianFiles(this.app.vault));
   private readonly daywheels = new Daywheels(this, this.days);
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -249,7 +252,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
@@ -366,7 +369,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
-    this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, () => this.plannerSplit, (when) => capture('', when)));
+    this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, this.filters, () => this.plannerSplit, (when) => capture('', when)));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addRibbonIcon('list-checks', 'Open Tasks', () => void openTasks());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));

@@ -590,3 +590,11 @@ console.log('ok - map view modules');
     'Multi-select', ['More', ['Duplicate', '-', 'Boundary', 'Summary', '-', 'Reference', '-', 'Copy as outline', 'Add link…', 'Copy link', '-', 'Move to its own file', 'Make it a door to a file…']],
   ], 'phone ⋮ on a main topic');
 }
+
+// Several selected on a phone: the marks are the selection's, not the last picked item's, and the central Node is never duplicated.
+{
+  const r = map(), tp = (id: string) => findTopic(r, id)!, at = (id: string) => boxes.find((b) => b.id === id)!;
+  const onNote = moreMenu(r, tp('note'), true, at('note'), null, null, null, ['a1', 'note']);
+  assert.ok(find(onNote, 'Status') && find(onNote, 'Priority'), 'a note box picked last: the Node\'s marks are still there');
+  assert.ok(!JSON.stringify(shape(moreMenu(r, tp('a1'), true, at('a1'), null, null, null, ['root', 'a1']))).includes('Duplicate'), 'the central Node is in the selection');
+}

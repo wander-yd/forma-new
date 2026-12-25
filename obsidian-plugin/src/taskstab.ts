@@ -1,4 +1,4 @@
-// The Tasks tab (docs/design/todoist-style.md §4, TD4: Today, TD5: Upcoming): the tasks of every Forma file in one list. It is only
+// The Tasks tab (docs/design/todoist-style.md §4, TD4: Today, TD5: Upcoming, TD6: No time and the saved filters): the tasks of every Forma file in one list. It is only
 // another look at the Nodes: a file is read once per version (note/linkindex.ts), and a tick, a time, a priority or a tag
 // goes to the file its Node lives in, through that file's one document, as one undo step there, with Undo on a notice
 // (doorwrite.ts each). No Obsidian: what it needs of the app is given (obsidian/daywheel.ts).
@@ -29,7 +29,10 @@ import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { type FileTasks, tasksIn } from './tasks/read';
 import { type TaskRow, type TodayPage, hoursOf, todayPage } from './tasks/today';
-import { type Page, type TasksDone, type TasksLook, type UpcomingLook, ROW, TICK, drawPages, drawStrip, drawTasks, drawUpcoming, markPages, weekStart } from './tasks/draw';
+import { type ListLook, type Page, type TasksDone, type TasksLook, type UpcomingLook, ROW, TICK, drawList, drawPages, drawStrip, drawTasks, drawUpcoming, filterId, filterPage, listLook, markPages, weekStart } from './tasks/draw';
+import { type ListSection, everyTask, filterSections, fitting, noTimeRows } from './tasks/filtered';
+import { type FilterChange, type FilterStore, type SavedFilter, newFilterId } from './tasks/filters';
+import { openFilterBox } from './mapview/filterbox';
 import { type UpcomingSection, upcomingPage } from './tasks/upcoming';
 import { dragRow } from './tasks/drag';
 import type { KeyValue } from './space/viewmemory';
@@ -45,6 +48,8 @@ export interface TasksTabDeps {
   stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
   /** The days every Daywheel shows: the hours that have a task. */
   days: Pick<SharedDays, 'joined' | 'read' | 'watch'>;
+  /** The saved filters. */
+  filters: Pick<FilterStore, 'list' | 'read' | 'change' | 'watch'>;
   /** The Daywheel's today, and the hour its day begins at (6 with ☀ / ☾, else 0). */
   now(): { today: string; start: number };
   /** The tags of all files (the tag box offers them). */
@@ -102,6 +107,14 @@ export class TasksTab {
   private on: Page;
   /** Upcoming's sections, while it is shown. */
   private coming: UpcomingSection[] = [];
+  /** The sections of No time or a filter, while it is shown. */
+  private listed: ListSection[] = [];
+  /** The saved filters have been looked for: a page of one that is not there is left. */
+  private filtersRead = false;
+  /** Said once that they cannot be read. */
+  private filtersLost = false;
+  /** The filters the list of pages was drawn with. */
+  private pagesDrawn = '';
   /** The day whose week Upcoming's strip has, and a day gone to (drawn even when empty). */
   private at = '';
   private also: string | undefined;
@@ -143,12 +156,16 @@ export class TasksTab {
     d.root.classList.add('ftd-tab');
     d.root.classList.toggle('ftd-phone', d.phone);
     d.root.tabIndex = -1;
-    this.on = d.kept.get(PAGE_KEY) === 'upcoming' ? 'upcoming' : 'today';
-    this.done = { move: () => this.moveToToday(), add: (when) => d.capture(when), go: (day) => this.go(day) };
+    const last = d.kept.get(PAGE_KEY);
+    this.on = last === 'upcoming' || last === 'none' || (typeof last === 'string' && last.startsWith('filter:')) ? last as Page : 'today';
+    this.done = {
+      move: () => this.moveToToday(), add: (when) => d.capture(when), go: (day) => this.go(day),
+      edit: () => { const f = this.filter(); if (f) this.editFilter(f); },
+      more: (at) => { const f = this.filter(); if (f) this.filterMenu(f, at); },
+    };
     this.pages = d.root.appendChild(doc.createElement('nav'));
     this.pages.className = 'ftd-pages';
     this.pages.setAttribute('aria-label', 'Pages');
-    drawPages(this.pages, (page) => this.show(page));
     this.body = d.root.appendChild(doc.createElement('div'));
     this.body.className = 'ftd-body';
     if (d.phone) {
@@ -163,6 +180,23 @@ export class TasksTab {
     };
     on(this.body, 'pointerdown', (e) => this.press(e));
     on(this.body, 'click', (e) => this.click(e));
+    // A filter in the list of pages: a right-click, or a finger held, opens its menu.
+    on(this.pages, 'contextmenu', (e) => {
+      const f = this.filterAt(e.target);
+      if (!f) return;
+      e.preventDefault();
+      if (!(d.phone && this.touched)) this.filterMenu(f, { x: e.clientX, y: e.clientY });
+    });
+    on(this.pages, 'pointerdown', (e) => {
+      this.heldMenu = false;
+      this.touched = e.pointerType === 'touch';
+      this.stopHold?.();
+      this.stopHold = null;
+      const f = d.phone && this.touched ? this.filterAt(e.target) : null;
+      if (f) this.stopHold = holdToLift(e, doc, () => { this.stopHold = null; this.heldMenu = true; this.filterMenu(f, { x: e.clientX, y: e.clientY }); });
+    });
+    // (The click after a held finger does not also open the page.)
+    on(this.pages, 'click', (e) => { if (this.heldMenu) { this.heldMenu = false; e.stopPropagation(); } }, true);
     on(this.body, 'scroll', () => this.follow());
     // (A link in a title would be dragged by the browser.)
     on(this.body, 'dragstart', (e) => e.preventDefault());
@@ -179,7 +213,7 @@ export class TasksTab {
       const r = e.key === 'Enter' && (e.target as Element).matches('.ftd-title') ? this.rowAt(e.target) : null;
       if (r) { e.preventDefault(); this.open(r); }
     });
-    this.off.push(d.days.watch(() => this.draw()));
+    this.off.push(d.days.watch(() => this.draw()), d.filters.watch(() => this.draw()));
   }
 
   private after(ms: number, f: () => void): void { (this.body.ownerDocument.defaultView ?? window).setTimeout(f, ms); }
@@ -219,7 +253,20 @@ export class TasksTab {
     }
   }
 
+  /** The saved filters, as their file has them now. */
+  private async readFilters(): Promise<void> {
+    try {
+      await this.d.filters.read();
+      this.filtersLost = false;
+    } catch (e) {
+      if (!this.filtersLost) this.d.notice(`Forma: could not read the filters: ${(e as Error).message}`);
+      this.filtersLost = true;
+    }
+    this.filtersRead = true;
+  }
+
   private async pass(): Promise<void> {
+    await this.readFilters();
     const there = this.d.index.tasksNow().filter((f) => !isConflictCopy(f.path)); // (a copy goes into its map again)
     const paths = new Set(there.map((f) => f.path));
     for (const path of [...this.files.keys()]) if (!paths.has(path)) this.files.delete(path);
@@ -291,6 +338,7 @@ export class TasksTab {
 
   private show(page: Page): void {
     if (page === this.on) {
+      this.draw();
       if (page === 'upcoming') this.go(this.d.now().today);
       else this.body.scrollTop = 0;
       return;
@@ -359,6 +407,8 @@ export class TasksTab {
       return;
     }
     this.waiting = false;
+    // (Which filter the page is of is not known before they are read: nothing else is drawn in its place.)
+    if (filterId(this.on) !== null && !this.filtersRead) return;
     const { today, start } = this.d.now();
     if (today !== this.day) {
       this.day = today;
@@ -371,14 +421,24 @@ export class TasksTab {
     const known = [...this.files].sort(([a], [b]) => (a < b ? -1 : 1));
     const files = known.flatMap(([path, k]) => (k.tasks ? [{ path, tasks: k.tasks }] : []));
     const hoursOn = (day: string): ReturnType<typeof hoursOf> => hoursOf(this.d.days.joined(day).hours, start);
+    const filters = this.d.filters.list;
+    if (filterId(this.on) !== null && this.filtersRead && !this.filter()) this.on = 'today';
     this.page = todayPage(files, today, hoursOn(today), this.ticked);
     this.coming = this.on === 'upcoming' ? upcomingPage(files, today, hoursOn, this.ticked, this.also) : [];
-    for (const r of [...this.page.overdue, ...this.page.today, ...this.page.week, ...this.coming.flatMap((s) => s.rows)]) {
+    const every = everyTask(files), noTime = noTimeRows(files, this.ticked, every), shown = this.filter();
+    this.listed = this.on === 'none' ? [{ key: 'none', name: 'No time', rows: noTime }] : shown ? filterSections(files, today, hoursOn(today), this.ticked, shown.chips, every) : [];
+    for (const r of [...this.page.overdue, ...this.page.today, ...this.page.week, ...this.coming.flatMap((s) => s.rows), ...this.listed.flatMap((s) => s.rows)]) {
       // One ticked here that is open again (Undo, or changed in its map) is a row like any other.
       if (r.status !== 'done' && !this.asked.has(r.key)) this.ticked.delete(r.key);
       r.status = this.asked.get(r.key) ?? r.status;
     }
-    markPages(this.pages, this.on, [...this.page.overdue, ...this.page.today].filter((r) => r.status !== 'done').length);
+    const open = (rows: readonly { key: string; status: Status }[]): number => rows.filter((r) => (this.asked.get(r.key) ?? r.status) !== 'done').length;
+    this.drawFilterPages(filters);
+    markPages(this.pages, this.on, new Map<Page, number>([
+      ['today', open([...this.page.overdue, ...this.page.today])], ['none', open(noTime)],
+      // (Only counted: the rows of a filter are made for the page shown.)
+      ...filters.map((f) => [filterPage(f.id), open(fitting(every, today, this.ticked, f.chips))] as const),
+    ]));
     // The hours of the other days that have rows: asked once, and drawn when they are read (days.watch).
     for (const s of this.coming) {
       if (s.level !== 'day' || s.rows.length === 0 || this.asks.has(s.key)) continue;
@@ -386,14 +446,17 @@ export class TasksTab {
       void this.d.days.read(s.key).catch(() => {});
     }
     const reading = this.reading, lost = known.filter(([, k]) => k.tasks === null).map(([path]) => path);
-    const look: TasksLook | UpcomingLook = this.on === 'today' ? { page: this.page, today, reading, lost } : { sections: this.coming, today, reading, lost };
-    const key = JSON.stringify(look);
+    const look: TasksLook | UpcomingLook | ListLook = this.on === 'today' ? { page: this.page, today, reading, lost }
+      : this.on === 'upcoming' ? { sections: this.coming, today, reading, lost }
+        : listLook(this.filter(), this.listed, { today, reading, lost });
+    const key = JSON.stringify([this.on, look]);
     if (key === this.drawn) { this.reveal(); return; }
     this.drawn = key;
     const top = this.body.scrollTop, back = this.focusKept();
     this.body.replaceChildren();
     this.body.classList.toggle('is-upcoming', this.on === 'upcoming');
-    if ('sections' in look) drawUpcoming(this.body, look, this.at, this.d.colours, this.done);
+    if ('chips' in look) drawList(this.body, look, this.d.colours, this.done);
+    else if ('sections' in look) drawUpcoming(this.body, look, this.at, this.d.colours, this.done);
     else drawTasks(this.body, look, this.d.colours, this.done);
     this.body.scrollTop = top;
     this.reveal();
@@ -418,7 +481,69 @@ export class TasksTab {
 
   /** The rows of the page shown. */
   private rows(): TaskRow[] {
-    return this.on === 'upcoming' ? this.coming.flatMap((s) => s.rows) : [...this.page.overdue, ...this.page.today, ...this.page.week];
+    if (this.on === 'today') return [...this.page.overdue, ...this.page.today, ...this.page.week];
+    return (this.on === 'upcoming' ? this.coming : this.listed).flatMap((s) => s.rows);
+  }
+
+  // ------------------------------------------------------------ the saved filters
+
+  /** The filter of the page shown. */
+  private filter(): SavedFilter | null { return this.d.filters.list.find((f) => f.id === filterId(this.on)) ?? null; }
+
+  private filterAt(target: EventTarget | null): SavedFilter | null {
+    const page = (target as Element | null)?.closest<HTMLElement>('.ftd-page')?.dataset.page;
+    return page ? this.d.filters.list.find((f) => filterPage(f.id) === page) ?? null : null;
+  }
+
+  /** The list of pages is drawn anew when the filters are others; it stays scrolled, and the keyboard keeps its place. */
+  private drawFilterPages(filters: readonly SavedFilter[]): void {
+    const names = JSON.stringify(filters.map((f) => [f.id, f.name]));
+    if (names === this.pagesDrawn) return;
+    this.pagesDrawn = names;
+    const left = this.pages.scrollLeft, top = this.pages.scrollTop, at = (this.pages.ownerDocument.activeElement as HTMLElement | null)?.closest<HTMLElement>('.ftd-page')?.dataset.page;
+    drawPages(this.pages, filters, { show: (page) => this.show(page), newFilter: () => this.newFilter() });
+    this.pages.scrollLeft = left;
+    this.pages.scrollTop = top;
+    if (at) this.pages.querySelector<HTMLElement>(`.ftd-page[data-page="${at}"]`)?.focus({ preventScroll: true });
+  }
+
+  private changeFilters(change: FilterChange, then?: (was: Awaited<ReturnType<FilterStore['change']>>) => void): void {
+    void this.d.filters.change(change).then(
+      (was) => { if (this.closed) return; then?.(was); this.draw(); },
+      (e: unknown) => this.d.notice(`Forma: could not save: ${(e as Error).message}`),
+    );
+  }
+
+  private newFilter(): void {
+    const id = newFilterId();
+    openFilterBox(this.d.root.ownerDocument, {
+      title: 'New filter', name: '', chips: [], tags: () => this.d.tags(),
+      save: (name, chips) => this.changeFilters({ do: 'put', id, name, chips }, () => this.show(filterPage(id))),
+    });
+  }
+
+  private editFilter(f: SavedFilter): void {
+    openFilterBox(this.d.root.ownerDocument, {
+      title: 'Edit filter', name: f.name, chips: f.chips, tags: () => this.d.tags(),
+      save: (name, chips) => this.changeFilters({ do: 'put', id: f.id, name, chips }),
+    });
+  }
+
+  /** Delete takes away only the filter, never a task; Undo brings it back to its place. */
+  private filterMenu(f: SavedFilter, at: MenuPoint): void {
+    const list = this.d.filters.list, i = list.findIndex((x) => x.id === f.id);
+    this.d.menu([
+      { title: 'Edit…', icon: 'pencil', onClick: () => this.editFilter(f) },
+      ...(i > 0 ? [{ title: 'Move up', icon: 'arrow-up', onClick: () => this.changeFilters({ do: 'move', id: f.id, by: -1 }) }] : []),
+      ...(i < list.length - 1 ? [{ title: 'Move down', icon: 'arrow-down', onClick: () => this.changeFilters({ do: 'move', id: f.id, by: 1 }) }] : []),
+      { separator: true },
+      {
+        title: 'Delete filter', icon: 'trash-2',
+        onClick: () => this.changeFilters({ do: 'remove', id: f.id }, (was) => {
+          if (was) this.d.undoNotice(`Forma: deleted the filter "${f.name}".`, () => this.changeFilters({ do: 'restore', filter: was.filter, at: was.at }));
+        }),
+      },
+    ], at);
   }
 
   private rowAt(target: EventTarget | null): TaskRow | null {

@@ -445,7 +445,9 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
     picture,
   ];
   // A phone picks a time on a sheet (planner-levels.md §5).
-  const marks = [statusMenu(root, [t.id]), priorityMenu(root, [t.id]), takesWhen(root, t) && WHEN_PICK, tagsItem(root, [t.id])];
+  // (As on a desktop, the marks are for all that is selected, and the central Node takes no priority with them.)
+  const withRoot = selectedIds.includes(root.id);
+  const marks = [statusMenu(root, selectedIds), withRoot ? null : priorityMenu(root, selectedIds), takesWhen(root, t) && WHEN_PICK, tagsItem(root, selectedIds)];
   const folding = [hasChildren(t) && !box?.panel && foldItem(t), ...(one && !box?.panel ? branchItems(root, t, focused) : [])];
   const into: MenuEntry[] = [];
   if (note) { if (one) into.push(...fileForms(root, t)); }
@@ -471,7 +473,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
     }
   }
   const rest = joined(
-    [!isRoot && DUPLICATE],
+    [!withRoot && DUPLICATE],
     boundaryItems(root, selectedIds),
     [!isRoot && referenceItem(root, [t.id]), !box?.panel && numbersItem(root, [t.id])],
     [...noteExtras(one && takesLink(root, t, box)), linked],

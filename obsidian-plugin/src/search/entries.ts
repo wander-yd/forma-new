@@ -9,6 +9,7 @@ import { tagsOf } from '../tags';
 import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
 import { isPage } from '../page';
+import { type When, whenOf } from '../when';
 import { isViewFrame } from '../viewkey';
 import { isFreeFrame } from '../framekey';
 import { boundariesOf, inReading } from '../spans';
@@ -29,6 +30,8 @@ export interface SearchEntry {
   priority: Priority;
   /** The status its badge shows (a parent rolls its tasks up); null where a Node has none: the central Node, Reference material and what is under it, a note box. */
   status: Status | null;
+  /** Its time, for the Time filter: null when none is set; left out where a Node takes none (as [status] is null). */
+  when?: When | null;
 }
 
 /** A search entry with where it sits in the tree, for the search copy (src/search/copy.ts). */
@@ -73,7 +76,8 @@ export function entriesAt(root: RawTopic): EntryAt[] {
     const title = bare ? tags.map((x) => `#${x}`).join(' ') : name;
     const ref = underRef || isReference(t);
     if (note || title !== '' || text !== '') {
-      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref || isFreeFrame(t) ? null : rolledStatus(t), depth, bare });
+      const task = !(note || t === root || ref || isFreeFrame(t));
+      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: task ? rolledStatus(t) : null, ...(task ? { when: whenOf(t) } : {}), depth, bare });
     }
     for (const b of names.get(t.id) ?? []) out.push({ id: t.id, kind: 'node', title: b, trail, text: '', tags: [], priority: 0, status: null, depth, bare: false });
     const next = name === '' || (t === root && isPage(root)) ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail, nor does a page's title (the file's name)
