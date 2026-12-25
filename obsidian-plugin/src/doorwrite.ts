@@ -12,6 +12,7 @@ import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
 import { type Joined, keepDoorStatus } from './joined';
 import { comparable } from './spans';
+import { type GoneLine, linesGone, putLinesBack } from './connectors';
 import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
@@ -51,7 +52,14 @@ export interface DoorWriteDeps {
 export type EndAcross = { error: 'notcurrent' | 'next' | 'files' } | { run: Promise<boolean> };
 
 /** A change made in another file: what to take back there. */
-interface Written { path: string; changes: NodeChange[] }
+interface Written { path: string; changes: NodeChange[]; /** The lines that went with their ends. */ lines: GoneLine[] }
+
+/** Takes the change [w] of a file back in [doc]: all of it, or nothing (false). */
+function takeBack(doc: XmindDoc, w: Pick<Written, 'changes' | 'lines'>): boolean {
+  if (!applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes))) return false;
+  putLinesBack(doc.sheets[0], w.lines);
+  return true;
+}
 
 /** A file other than the master map that a change writes to: its steps, and its open document. */
 interface Other { path: string; steps: Step[]; store: MapStore }
@@ -171,15 +179,16 @@ export class DoorWrites {
     if (!ok) return null; // the same as the file has already
     // (The first edit of a file from XMind gives all its frames ids: that is no part of this change.)
     const changes = diffNodes(comparable(thaw(reading(prev)[0])).rootTopic, reading(store.snapshot())[0].rootTopic);
+    const lines = linesGone(reading(prev)[0], reading(store.snapshot())[0]);
     await store.idle();
     if (store.saver.failures > failed) {
       // Not on disk: taken back here too, so the file and what the map shows agree.
-      store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(changes)));
+      store.edit((doc) => takeBack(doc, { changes, lines }));
       this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
       return 'failed';
     }
     this.wrote(path, store);
-    return { path, changes };
+    return { path, changes, lines };
   }
 
   /**
@@ -245,7 +254,7 @@ export class DoorWrites {
         const o = others.find((x) => x.path === w.path);
         if (!o) continue;
         const failed = o.store.saver.failures;
-        const back = !o.store.readOnly && o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
+        const back = !o.store.readOnly && o.store.edit((doc) => takeBack(doc, w));
         await o.store.idle();
         if (!back || o.store.saver.failures > failed) stuck.push(fileLabel(o.path));
         this.wrote(o.path, o.store);
@@ -308,7 +317,7 @@ export class DoorWrites {
             this.d.undoNotice(`Forma: ${name} cannot be read whole just now; nothing was undone there. Try again in a moment.`, () => { void this.undo({ ...l, files: [w] }); });
             continue;
           }
-          if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, steps))) {
+          if (!store.edit((doc) => takeBack(doc, w))) {
             this.d.notice(`Forma: ${name} changed since; nothing was undone there.`);
             continue;
           }

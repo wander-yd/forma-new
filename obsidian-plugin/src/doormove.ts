@@ -8,9 +8,11 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
+import { bracketsOn, endsIn, lineKey, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
+import { moveKeptEnds } from './note/keep';
 import { displayOf, isInPlaceView } from './board/display';
 import { ganttOf } from './ganttkey';
 import { isViewBox } from './viewbox';
@@ -36,7 +38,7 @@ type Json = Record<string, unknown>;
 export const MOVED_KEY = 'formaOut';
 
 /** What goes to another file with a Node's branches: the branches, the relationships between Nodes inside them, and the Boundaries over the branches. */
-export interface Branches { topics: RawTopic[]; relationships: Json[]; frames?: { title: string; ids: string[] }[] }
+export interface Branches { topics: RawTopic[]; relationships: Json[]; frames?: { /** Its own, kept there and back: a line can end at it. */ id?: string; title: string; ids: string[] }[] }
 
 /** How large what floats on [root] is as a map lays it out: each one's own box, and how far it reaches with everything under it. */
 export type Sizes = (root: RawTopic) => ReadonlyMap<string, { own: Area; at: Area }>;
@@ -48,6 +50,12 @@ const guessSizes: Sizes = (root) => new Map(detachedOf(root).flatMap((t) => {
 }));
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** The id [id] for something that comes to [root], or a new one when it has none or something there has it. */
+const idFor = (root: RawTopic, id: unknown): string => (typeof id === 'string' && id !== '' && !endsIn([root]).has(id) ? id : newId());
+
+/** Everything of Node [t]'s branches a line can end at, the Boundaries over them that go along too. */
+const endsOut = (t: RawTopic): Set<string> => endsIn(attached(t), new Set(framesOn(t).flatMap((s) => (typeof s.entry.id === 'string' ? [s.entry.id] : []))));
 
 /** Every Node from [t] down (itself too), whatever list it is in. */
 function* every(t: RawTopic): Generator<RawTopic> {
@@ -107,9 +115,10 @@ const framesOn = (t: RawTopic): ReturnType<typeof spansOf> => spansOf(t).filter(
 export function branchesOf(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!t) return null;
-  const inside = idsIn(attached(t));
-  const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
-  const frames = framesOn(t).map((s) => ({ title: typeof s.entry.title === 'string' ? s.entry.title : '', ids: s.ids }));
+  const inside = endsOut(t);
+  // (One that waits for a door goes along when that door can be among the branches: takeBranches leaves it here too.)
+  const rels = [...linesWithin(sheet, inside), ...linesWaiting(sheet, inside, attached(t))];
+  const frames = framesOn(t).map((s) => ({ ...(typeof s.entry.id === 'string' ? { id: s.entry.id } : {}), title: typeof s.entry.title === 'string' ? s.entry.title : '', ids: s.ids }));
   return clone({ topics: attached(t), relationships: rels, ...(frames.length > 0 ? { frames } : {}) });
 }
 
@@ -123,16 +132,17 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!taken || !t) return null;
   const topics = attached(t);
-  const inside = idsIn(topics);
+  const inside = endsOut(t);
   const framed = new Set<unknown>(framesOn(t).map((s) => s.entry));
   if (framed.size > 0) {
     const rest = (t.boundaries as Json[]).filter((e) => !framed.has(e));
     if (rest.length > 0) t.boundaries = rest; else delete t.boundaries;
   }
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = all.filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
-  if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
+  const within = linesWithin(sheet, inside), relationships = [...within, ...linesWaiting(sheet, inside, topics)];
   if (t.children?.attached) t.children.attached = [];
+  // (Which door a line waits for is not known: it waits here too, so none is lost. Bring back makes the two one.)
+  if (within.length > 0) sheet.relationships = all.filter((r) => !within.includes(r));
   return { ...taken, topics, relationships };
 }
 
@@ -141,6 +151,7 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
  * on the page, in a column under what is there and marked as branches (MOVED_KEY). Its relationships come to [sheet] too.
  */
 function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
+  const here = b.relationships.length > 0 ? endsIn([sheet.rootTopic]) : new Set<unknown>();
   t.children ??= {};
   if (t === sheet.rootTopic && isPage(t)) {
     placeColumn(t, b.topics);
@@ -149,7 +160,11 @@ function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
   } else {
     t.children.attached = [...(t.children.attached ?? []), ...b.topics];
   }
-  if (b.relationships.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...b.relationships];
+  // (One that waited in both files is one line again, as the file it comes from has it: it can have been changed there,
+  // and here only when both its ends were here.)
+  const come = new Map(b.relationships.map((l) => [lineKey(l), l])), have = new Set(linesOf(sheet).map(lineKey));
+  const waited = new Set(linesOf(sheet).filter((l) => !here.has(l.end1Id) || !here.has(l.end2Id)));
+  if (come.size > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []).map((l) => (waited.has(l) ? come.get(lineKey(l)) : undefined) ?? l), ...b.relationships.filter((l) => !have.has(lineKey(l)))];
 }
 
 /** Far from a page's edges, so that nothing is pushed away from them while it is measured. */
@@ -180,7 +195,7 @@ function framePage(root: RawTopic, trees: readonly RawTopic[], frames: NonNullab
     const inner = made.filter((m) => m.ids.every((id) => f.ids.includes(id)));
     const area = frameRound([...f.ids.flatMap((id) => placed.get(id) ?? []), ...inner.map((m) => m.area)]);
     if (!area) continue;
-    const id = newId();
+    const id = idFor(root, f.id);
     addFrame(root, id, area);
     detachedOf(root).find((t) => t.id === id)!.title = f.title;
     made.push({ ids: f.ids, area });
@@ -198,7 +213,7 @@ export function fileWith(base: XmindDoc, title: string, b: Branches, sizes: Size
   addTo(sheet, root, b);
   if (!b.frames) return base;
   if (isPage(root)) framePage(root, b.topics, b.frames, sizes);
-  else for (const f of b.frames) for (const key of addBoundaries(root, f.ids, newId)) nameBoundary(root, key, f.title);
+  else for (const f of b.frames) for (const key of addBoundaries(root, f.ids, () => idFor(root, f.id))) nameBoundary(root, key, f.title);
   return base;
 }
 
@@ -225,9 +240,9 @@ export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
     }
     topics.push(t);
   }
-  const inside = idsIn(topics);
+  const inside = endsIn(topics);
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = all.filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
+  const relationships = linesWithin(sheet, inside);
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
   return { topics, relationships };
 }
@@ -300,20 +315,31 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
-  const come = idsIn(belowCentre(fr));
-  const rels = ((file.relationships as Json[] | undefined) ?? []).filter((r) => come.has(r.end1Id as string) && come.has(r.end2Id as string));
+  const come = endsIn(belowCentre(fr), new Set(bracketsOn(fr))); // (its Boundaries come: moveSpans)
+  const rels = [...linesWithin(file, come), ...linesWaiting(file, come, [fr])]; // (one that waits for a door in that file goes on waiting here)
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
   const frames = framesOver(fr, standing, sizes);
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
+  const had = endsIn([sheet.rootTopic]), brought = belowCentre(fr);
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
   // (A frame round trees only is a boundary round those branches now; one with a note in it, or with nothing, floats here.)
   // (Two round the same trees, one in the other, are one boundary: with both names.)
-  for (const f of frames) for (const key of addBoundaries(sheet.rootTopic, f.ids, newId)) {
-    const had = boundariesOf(sheet.rootTopic).find((b) => b.key === key)?.entry.title;
-    nameBoundary(sheet.rootTopic, key, [...new Set([typeof had === 'string' ? had : '', f.frame.title ?? ''])].filter((x) => x !== '').join(' / '));
+  // (It keeps its id, so the lines to it find it; one that is there already takes them. When this map has another one with
+  // its id, only the lines that came with it are meant.)
+  for (const f of frames) {
+    const keys = addBoundaries(sheet.rootTopic, f.ids, () => (f.stays ? newId() : idFor(sheet.rootTopic, f.frame.id)));
+    for (const key of keys) {
+      const name = boundariesOf(sheet.rootTopic).find((b) => b.key === key)?.entry.title;
+      nameBoundary(sheet.rootTopic, key, [...new Set([typeof name === 'string' ? name : '', f.frame.title ?? ''])].filter((x) => x !== '').join(' / '));
+    }
+    const to = boundariesOf(sheet.rootTopic).find((b) => b.key === keys[0])?.entry.id;
+    if (f.stays || typeof to !== 'string' || to === f.frame.id) continue;
+    const other = had.has(f.frame.id);
+    moveEnds(sheet, f.frame.id, to, other ? rels : undefined);
+    moveKeptEnds(other ? brought : [sheet.rootTopic, ...brought], f.frame.id, to); // (also of lines folded away in a note)
   }
   const floating = detachedOf(fr).filter((k) => !standing.includes(k) && !frames.some((f) => f.frame === k && !f.stays));
   followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now

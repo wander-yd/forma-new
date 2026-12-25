@@ -656,10 +656,11 @@ function standAlone(t: RawTopic, topic: RawTopic, ids: readonly string[], was: r
 
 // ------------------------------------------------------------------ copies, notes, other files
 
-/** For a copy of [t] (changed in place): its spans get ids of their own, and those of their Nodes from [to]; a Node that was not copied is left out. */
-export function copySpans(t: RawTopic, to: ReadonlyMap<string, string>, fresh: () => string): void {
+/** For a copy of [t] (changed in place): its spans get ids of their own (put into [to] too: a line can end at one), and those of their Nodes from [to]; a Node that was not copied is left out. */
+export function copySpans(t: RawTopic, to: Map<string, string>, fresh: () => string): void {
   each(t, (e, kind) => {
-    const out: Json = { ...e, id: fresh() };
+    const id = fresh(), out: Json = { ...e, id };
+    if (typeof e.id === 'string' && !to.has(e.id)) to.set(e.id, id);
     const ids = idsOf(e);
     if (ids) out[IDS_KEY] = ids.flatMap((x) => to.get(x) ?? []);
     if (kind === 'summaries' && typeof e.topicId === 'string') out.topicId = to.get(e.topicId) ?? e.topicId;

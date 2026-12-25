@@ -106,7 +106,7 @@ console.log('ok - materialize');
   assert.equal(ka.orphans[0].of, ka.lines[1].id, 'what points at a kept id follows it');
   assert.equal(ka.links[0].end1Id, ka.lines[1].id);
   assert.equal(ka.links[0].end2Id, (ka as unknown as { orphans: { id: string }[] }).orphans[0].id);
-  assert.equal(ka.links[1].end2Id, 'outside', 'an id outside the copy stays');
+  assert.equal(ka.links.length, 1, 'a line to a thing outside the copy stays with the original (connectors.md: one end copied, no line)');
   // A record that was folded itself carries orphans: those ids are new too. A cut paste that keeps ids leaves them alone.
   const nested = (): RawSheet => ({ id: 's', rootTopic: { id: 'root', title: 'R', children: { detached: [{ id: 'note', title: 'Note', formaKeep: { v: 1, lines: [{ n: 0, h: 'x', id: 'note', fold: { orphans: [{ n: -1, h: 'q', id: 'deep' }] } }] } }] } } } as unknown as RawSheet);
   const deep = (t: RawTopic): string => ((t.formaKeep as { lines: { fold: { orphans: { id: string }[] } }[] }).lines[0].fold.orphans[0].id);
