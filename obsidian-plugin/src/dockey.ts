@@ -30,7 +30,7 @@ export interface DocRef {
   seen?: string;
   /** While it is shown as a note box: what the Node was called, when that is not the file's name. */
   title?: string;
-  /** The file was in the vault before Forma was asked to show it (Add note…, a drag from the file list): it never goes to the trash unasked. */
+  /** The file was in the vault before Forma was asked to show it (Add Markdown file…, a drag from the file list): it never goes to the trash unasked. */
   added?: boolean;
   draft?: DocDraft;
 }

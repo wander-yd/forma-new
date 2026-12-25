@@ -628,7 +628,7 @@ void (async () => {
     assert.equal(detachedOf(q.store.doc.sheets[0].rootTopic).filter((t) => docOf(t)).length, 1);
   }
 
-  // Add note…: every note of the vault but search copies and conflict copies, by name.
+  // Add Markdown file…: every note of the vault but search copies and conflict copies, by name.
   {
     const q = await world();
     for (const f of ['b/Zed.md', 'a/Alpha.md', 'a/Alpha.sync-conflict-20261224-101010-ABC.md', 'Forma search copies/Life.md']) q.disk.put(f, 'x\n');

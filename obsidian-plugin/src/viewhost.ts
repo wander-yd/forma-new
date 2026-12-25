@@ -127,8 +127,12 @@ export type Command =
   | { do: 'sprint-new'; pin: boolean; here?: boolean }
   /** A Daywheel box where the right-click was (planner B1). */
   | { do: 'daywheel-new' }
-  /** Add note…: pick an .md of the vault and show it in a note box, where the space was last pressed (EM5). */
+  /** Add Markdown file…: pick an .md of the vault and show it in a note box, where the space was last pressed (EM5). */
   | { do: 'add-note' }
+  /** New note on empty space: an empty note box where the space was last pressed, typed in at once. */
+  | { do: 'new-note' }
+  /** Fit whole map: every Node and object in view. */
+  | { do: 'fit-all' }
   /** Show the box of Sprint [id] (the one that runs when left out): the view moves to it, or it is put where the right-click was ([here]) or beside the others. */
   | { do: 'sprint-show'; id?: string; here?: boolean }
   /** The End Sprint window for Sprint [id] (from its box). */

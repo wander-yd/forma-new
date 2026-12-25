@@ -263,7 +263,7 @@ export async function noteFileChecks({ part, open, ok, same }) {
     await page.close();
   });
 
-  await part('note file: a note from the vault is dragged in from the file list, or picked with Add note… (desktop)', async () => {
+  await part('note file: a note from the vault is dragged in from the file list, or picked with Add Markdown file… (desktop)', async () => {
     const { page, m } = await open(false);
     // Written as another app may: Windows line ends, properties, a task, no newline at the end.
     const text = '---\r\nstatus: draft\r\n---\r\nMy old note\r\n\r\n- [ ] not done\r\nlast line';
@@ -289,13 +289,13 @@ export async function noteFileChecks({ part, open, ok, same }) {
     // One undo step, which leaves the file.
     await m(() => map.focus()); await page.keyboard.press('Control+z'); await settle(page, m);
     same([await boxes(), await m(() => map.textOf('Notes/Old.md'))], [0, text], 'Ctrl+Z takes the box away and leaves the file');
-    // Add note… on the empty space (far from the map, so that nothing is in the way).
+    // Add Markdown file… on the empty space (far from the map, so that nothing is in the way).
     await m(() => map.look(-60, 900, 1)); await settle(page, m);
-    await page.mouse.click(to.x, to.y, { button: 'right' }); await m(() => map.pick(['Add note…'])); await settle(page, m);
+    await page.mouse.click(to.x, to.y, { button: 'right' }); await m(() => map.pick(['Add Markdown file…'])); await settle(page, m);
     await page.keyboard.type('Second'); await page.keyboard.press('Enter'); await settle(page, m);
     const second = await m(() => map.selectedIds()[0]);
     f = await file(m, second);
-    same([f?.file, f?.text], ['Second.md', 'Second note'], 'Add note… shows the one picked');
+    same([f?.file, f?.text], ['Second.md', 'Second note'], 'Add Markdown file… shows the one picked');
     const s = await rect(m, second);
     ok(Math.abs(s.left - to.x) < 3 && Math.abs(s.top - to.y) < 3, `where the menu was opened (${JSON.stringify([to, s])})`);
     // It was in the vault before: bringing it back asks before the file could go.
@@ -307,15 +307,15 @@ export async function noteFileChecks({ part, open, ok, same }) {
     await page.close();
   });
 
-  await part('note file: Add note… with a finger (phone)', async () => {
+  await part('note file: Add Markdown file… with a finger (phone)', async () => {
     const { page, m } = await open(true);
     await m(() => map.putText('From vault.md', 'From the vault\nsecond line\n'));
     await m(() => map.look(-60, 900, 1)); await settle(page, m);
     await page.touchscreen.tap(200, 500); await settle(page, m);
-    const button = page.locator('button:visible', { hasText: 'Add note…' });
+    const button = page.locator('button:visible', { hasText: 'Add Markdown file…' });
     const b = await button.boundingBox();
-    ok(b && b.height >= 43 && b.width >= 43, `a tap on the empty space offers Add note…, big enough for a finger (${JSON.stringify(b)})`);
-    const off = await page.locator('button:visible').evaluateAll((all) => all.filter((e) => ['Paste', 'Add note…', 'Boundary here', 'Sprint'].includes(e.textContent)).map((e) => e.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > window.innerWidth).length);
+    ok(b && b.height >= 43 && b.width >= 43, `a tap on the empty space offers Add Markdown file…, big enough for a finger (${JSON.stringify(b)})`);
+    const off = await page.locator('button:visible').evaluateAll((all) => all.filter((e) => ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Sprint'].includes(e.textContent)).map((e) => e.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > window.innerWidth).length);
     same(off, 0, 'the whole menu is on the screen');
     await button.tap(); await settle(page, m);
     const line = await page.getByText('From vault', { exact: false }).last().boundingBox();

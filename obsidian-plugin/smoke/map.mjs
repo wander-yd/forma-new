@@ -287,7 +287,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -705,7 +705,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1302,6 +1302,19 @@ await part('new note by double-click (desktop)', async () => {
 
   // Nothing typed: the empty note goes away and leaves no undo step.
   await page.keyboard.press('Control+z'); await settle(); // back to TREE; the redo list now holds the note
+
+  // New note in the right-click menu of empty space: the same note, where the menu was asked for.
+  const spot = { x: 760, y: 610 };
+  await page.mouse.click(spot.x, spot.y, { button: 'right' }); await m(() => map.pick(['New note'])); await settle();
+  same(await m(() => map.editing()), '', 'New note: an empty note opens with the caret in it');
+  await page.keyboard.type('From menu');
+  await page.keyboard.press('Escape'); await settle();
+  same(await m(() => map.tree()), TREE + ' [note:From menu]', 'New note: what was typed is kept');
+  const made = await m((t) => map.rect(t), 'note:From menu');
+  ok(made.left <= spot.x && spot.x <= made.right && made.top <= spot.y && spot.y <= made.bottom, 'New note: the note is where the menu was asked for');
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await settle();
+  same(await m(() => map.tree()), TREE, 'New note: one Ctrl+Z takes it away');
   const undoBefore = await m(() => map.undoButtons());
   await dbl({ x: 700, y: 650 });
   same(await m(() => map.editing()), '', 'double-click again: an empty note opens');
@@ -1409,9 +1422,19 @@ await part('new note by double-tap (phone)', async () => {
   await m(() => map.undo()); await settle();
   same(await m(() => map.tree()), TREE, 'phone: Undo while a new note is open keeps nothing half-made');
 
+  // New note on the bar of empty space: the same note as a double tap, typed in its page.
+  await page.touchscreen.tap(blank.x, blank.y); await settle();
+  await m(() => map.clickButton('New note')); await settle();
+  same(await m(() => map.editing()), '', 'phone: New note opens with the caret in it');
+  await page.keyboard.type('From bar');
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [note:From bar]', 'phone: New note keeps what was typed');
+  await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
+  same(await m(() => map.tree()), TREE, 'phone: …and undo takes it away in one step');
+
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');

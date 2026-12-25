@@ -77,7 +77,7 @@ export interface NoteFilesFlowDeps {
   viewBottom(at: Point): number | undefined;
   /** Selects Node or box [id] and brings it into view. */
   show(id: string): void;
-  /** Where Add note… puts its box: the empty spot pressed last, else a place in view. */
+  /** Where Add Markdown file… puts its box: the empty spot pressed last, else a place in view. */
   spot(): Point;
 }
 
@@ -372,7 +372,7 @@ export class NoteFilesFlow {
       .sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
   }
 
-  /** Add note…: the note picked is shown in a note box where the space was last pressed (ScreenShell's spot). */
+  /** Add Markdown file…: the note picked is shown in a note box where the space was last pressed (ScreenShell's spot). */
   pickAdd(): void {
     const at = this.d.spot();
     const doc = this.d.doc(), here = this.d.path();
@@ -384,7 +384,7 @@ export class NoteFilesFlow {
 
   /**
    * The .md files [paths], which are there already, are shown in note boxes of this space, the first one's top-left corner
-   * at [at] (Add note…, a drag from the file list; EM5). The files are only read. One that the space shows already is gone
+   * at [at] (Add Markdown file…, a drag from the file list; EM5). The files are only read. One that the space shows already is gone
    * to instead: a file is in a space once. One undo step for all of them.
    */
   add(paths: readonly string[], at: Point): Promise<void> { return this.queue(() => this.doAdd(paths, at)); }

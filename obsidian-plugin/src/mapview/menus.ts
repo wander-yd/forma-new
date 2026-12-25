@@ -33,7 +33,7 @@ import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_BOUNDARY, colourItems, foldBoundaryItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem,
 } from '../menuitems';
 
 /**
@@ -146,7 +146,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   }
   if (selectedIds.length === 0) {
     return [
-      { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
+      { id: 'new-note', group: 'new', label: NEW_NOTE.title, icon: NEW_NOTE.icon! },
       button('paste', 'new', PASTE),
     ];
   }
@@ -341,7 +341,7 @@ export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Spr
 }
 
 /**
- * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
+ * Desktop right-click on empty space: a new note or a paste there; search and the whole map. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), Show Sprint ▸ with the Sprints that have no box, to put one there, and Daywheel here.
  */
 /** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. */
@@ -353,12 +353,16 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
   }
   if (boxes?.daywheel) here.push({ title: 'Daywheel here', icon: 'clock', cmd: { do: 'daywheel-new' } });
   return [
-    ...(here.length ? [...here, '-' as const] : []),
+    NEW_NOTE,
+    ...here,
+    '-',
     PASTE,
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
     ADD_NOTE,
     ...(boundary ? [BOUNDARY_HERE] : []),
     '-',
+    keyed(SEARCH),
+    keyed(FIT_ALL),
     page ? BACK_TO_TOP : RECENTRE,
     ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]
       : turn === 'map' ? [{ title: TURN_BACK_LABEL, icon: 'network', cmd: { do: 'turn', to: 'map' } } as MenuEntry] : []),
