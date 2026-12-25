@@ -13,7 +13,11 @@ export const CUT = item('Cut', 'scissors', { do: 'cut' });
 export const COPY = item('Copy', 'copy', { do: 'copy' });
 export const PASTE = item('Paste', 'clipboard-paste', { do: 'paste' });
 /** An .md of the vault that is there already, shown in a note box (EM5). */
-export const ADD_NOTE = item('Add note…', 'file-plus', { do: 'add-note' });
+export const ADD_NOTE = item('Add Markdown file…', 'file-plus', { do: 'add-note' });
+/** New note on empty space: an empty note box where the space was pressed, typed in at once (as a double click does). */
+export const NEW_NOTE = item('New note', 'sticky-note', { do: 'new-note' });
+export const SEARCH = item('Search', 'search', { do: 'search' });
+export const FIT_ALL = item('Fit whole map', 'maximize', { do: 'fit-all' });
 export const DUPLICATE = item('Duplicate', 'copy-plus', { do: 'duplicate' });
 export const DELETE = item('Delete', 'trash-2', { do: 'delete' });
 export const EDIT = item('Edit', 'pencil', { do: 'edit' });
@@ -109,7 +113,7 @@ export const MORE_HEAD = { title: 'More', icon: 'more-horizontal' };
 
 /** The key that does the same, by command; the desktop's Node menu shows it at the right of the row. */
 const KEYS: Partial<Record<Command['do'], string>> = {
-  edit: 'Space', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/',
+  edit: 'Space', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/', search: 'Mod+F', 'fit-all': 'Shift+1',
 };
 
 /** [e] with its key shown (a submenu has none). */
