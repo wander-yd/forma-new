@@ -462,7 +462,7 @@ export class Gantts implements SpaceObject {
     this.stopDrag?.();
     const win = this.fx.container.ownerDocument.defaultView!, k = this.fx.scale();
     // (A finger on a computer's touch screen moves the time, as on a phone: a swipe must not change dates.)
-    const bar = id === null || e.ctrlKey || e.pointerType === 'touch' ? null : this.hold(e, frame, id, win);
+    const bar = id === null || e.ctrlKey || e.pointerType === 'touch' || this.host.viewOnly ? null : this.hold(e, frame, id, win);
     let x = e.clientX, moving = false;
     const move = (m: PointerEvent): void => {
       if (m.pointerId !== e.pointerId || (!moving && Math.abs(m.clientX - x) <= MOUSE_SLOP)) return;

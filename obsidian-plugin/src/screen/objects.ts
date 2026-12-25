@@ -20,6 +20,7 @@ import { FreeFiles } from '../space/objects/files';
 import { NotePictures } from '../mapview/notepictures';
 import { PictureViewer } from '../ui/pictureview';
 import { drawNote } from '../mapview/notebox';
+import { NOT_SHARED } from '../viewonly';
 import { isMasterMap } from '../sprint/master';
 import { phonePan } from '../sprint/phonelist';
 import type { ScreenParts } from './parts';
@@ -112,7 +113,8 @@ export class ScreenObjects {
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   readonly sprintBoxes = new SprintBoxes(this.s.host, {
     ...this.cardEditing, desktop: !this.s.shell.platform.isPhone, colours: BRANCH_COLOURS,
-    master: () => isMasterMap(this.s.shell.file()?.path),
+    // (A look-only screen shows the copy it was given, under whatever name: the Sprint boxes that are in it are drawn.)
+    master: () => this.s.host.viewOnly || isMasterMap(this.s.shell.file()?.path),
     outsideSprints: () => this.s.outside.open,
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     render: () => this.s.render(),
@@ -126,7 +128,7 @@ export class ScreenObjects {
     viewWidth: () => this.s.mapSpace().w,
     jumpTo: pan => this.s.viewport.jumpTo(pan),
     openMap: id => { this.s.places.show(id); },
-    doors: this.s.doorSheets,
+    doors: this.s.host.viewOnly ? null : this.s.doorSheets,
     writes: this.s.doorWrites,
     openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
     tagBox: (root, ids, toggle) => this.s.filing.tagBox(root, ids, toggle),
@@ -151,7 +153,8 @@ export class ScreenObjects {
   readonly daywheelBoxes = new DaywheelBoxes(this.s.host, {
     container: this.s.contentEl,
     desktop: !this.s.shell.platform.isPhone,
-    master: () => isMasterMap(this.s.shell.file()?.path),
+    master: () => this.s.host.viewOnly || isMasterMap(this.s.shell.file()?.path),
+    notShared: this.s.host.viewOnly,
     make: this.s.shell.daywheel,
     onFront: (f) => this.s.shell.onFront(f),
     here: () => this.s.gestures.floatingPoint,
@@ -195,10 +198,11 @@ export class ScreenObjects {
     frames: this.s.frames,
     // (A phone's full screen has Crop, Copy and Reset size under a picture.)
     show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
-    play: (card) => this.s.players.open(card),
+    // (What a file holds is not in a shared copy yet, S6: a look-only screen plays and opens none.)
+    play: (card) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.players.open(card); },
     openFile: (target) => this.s.openInVault(target, true),
     vaultPath: (target) => this.s.pictures.path(target),
-    openPath: (path) => this.s.vaultPlatform.links.open({ path }, true),
+    openPath: (path) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.vaultPlatform.links.open({ path }, true); },
     out: this.s.shell.platform.out ?? null,
     putIntoNote: (id) => this.notePictures.putIntoNote(id),
     takeOut: (id) => this.notePictures.takeOut(id),

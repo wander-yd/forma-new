@@ -59,6 +59,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
     const box = card.ownerDocument.createElement('button');
     box.type = 'button';
     box.className = 'fsp-tick';
+    box.dataset.shows = '';
     box.dataset.tick = row.id;
     box.setAttribute('aria-pressed', String(done));
     box.setAttribute('aria-label', (done ? 'Not done: ' : 'Done: ') + row.title);
@@ -102,6 +103,7 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
     const folded = subs.foldedCards.includes(c.topic.id);
     if (!c.folded && !subs.locked) {
       const fold = button(card, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
+      fold.dataset.look = '';
       fold.className = 'fsp-fold';
       fold.setAttribute('aria-expanded', String(!folded));
       fold.setAttribute('aria-label', (folded ? 'Show the subtasks of ' : 'Fold the subtasks of ') + c.title);
@@ -120,6 +122,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
   for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards, ctx.allShown)) {
     if (row.kind === 'more') {
       const line = button(parent, `+${row.count}`, () => ctx.hooks.more(row.parent));
+      line.dataset.look = '';
       line.className = 'fsp-submore';
       line.style.setProperty('--fs-pdepth', '1');
       line.setAttribute('aria-label', `Show ${row.count} more lines`);
@@ -127,6 +130,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
     }
     if (row.kind === 'folded') {
       const line = button(parent, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
+      line.dataset.look = '';
       line.className = 'fsp-subfolded';
       line.style.setProperty('--fs-pdepth', '1');
       line.setAttribute('aria-expanded', 'false');
@@ -134,6 +138,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
     }
     if (row.kind === 'done') {
       const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      fold.dataset.look = '';
       fold.className = 'fsp-subdone';
       fold.style.setProperty('--fs-pdepth', String(row.depth + 1));
       fold.setAttribute('aria-expanded', String(row.unfolded));

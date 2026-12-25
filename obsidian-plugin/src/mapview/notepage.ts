@@ -40,9 +40,12 @@ import { inCell, insertTable } from '../note/pm/table-tools';
 import type { Backlink } from '../note/backlinks';
 import type { LinkSource } from '../note/linkindex';
 import { backlinkList } from '../ui/backlinklist';
+import { NOT_SHARED } from '../viewonly';
 
 /** What the page needs of the view. */
 export interface NotePageHost {
+  /** A look-only screen (sharing, S2): the page is read; nothing is typed in it and its pictures are only shown and copied. */
+  readonly viewOnly?: boolean;
   readonly contentEl: HTMLElement;
   /** The attachments of the vault, as seen from the file the words of note [id] are in. */
   pictures(id: string | null): Pictures;
@@ -475,9 +478,9 @@ export class NotePage {
       icon: this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined,
       room: this.navRoom(),
       items: [
-        { id: 'crop', label: 'Crop', icon: 'crop', run: (img) => this.cropPicture(at, text, pic, img) },
+        ...(this.host.viewOnly ? [] : [{ id: 'crop', label: 'Crop', icon: 'crop', run: (img: HTMLImageElement) => this.cropPicture(at, text, pic, img) }]),
         { id: 'copy', label: COPY.title, icon: COPY.icon ?? '', run: () => this.host.copyPicture(at.id, pic.target, pic.crop) },
-        { id: 'reset', label: resetSizeItem('').title, icon: resetSizeItem('').icon ?? '', run: (img) => this.resetPicture(at, text, pic, img) },
+        ...(this.host.viewOnly ? [] : [{ id: 'reset', label: resetSizeItem('').title, icon: resetSizeItem('').icon ?? '', run: (img: HTMLImageElement) => this.resetPicture(at, text, pic, img) }]),
       ],
     });
   }
@@ -528,7 +531,7 @@ export class NotePage {
    */
   startTyping(at?: { clientX: number; clientY: number }, touch = false): void {
     const sheet = this.sheet, id = this.noteId;
-    if (!sheet || id === null || this.typer) return;
+    if (!sheet || id === null || this.typer || this.host.viewOnly) return;
     const initial = this.host.text(id);
     if (initial === null) return;
     const doc = sheet.ownerDocument;
@@ -755,7 +758,7 @@ export class NotePage {
       const link = t.closest('a[data-href]');
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
-      if (card) { this.play(card as HTMLElement); return; }
+      if (card) { if (this.host.viewOnly) this.host.notice(NOT_SHARED); else this.play(card as HTMLElement); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.

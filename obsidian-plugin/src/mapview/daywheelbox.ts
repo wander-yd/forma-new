@@ -26,6 +26,7 @@ import type { BoxSwitch, ObjectKey, SpaceObject } from '../space/objects/object'
 import type { DaywheelMaker, DaywheelScreen } from '../planner/platform';
 import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
+import { NOT_SHARED } from '../viewonly';
 import { LOOK_WORDS, sourceName, viewBoxes, viewDaywheel, viewLook, viewProblem, viewSource } from '../board/branchview';
 import { holdsDoor } from '../board/doorboard';
 import { branchIds } from '../planner/levels';
@@ -78,6 +79,8 @@ export interface DaywheelBoxEffects {
   whenPick(root: () => RawTopic | null, ids: string[], apply: (when: When | null) => void, first?: WhenExtra): void;
   /** The Forma file Node [id] lives in. */
   homeOf(id: string): string;
+  /** A look-only screen of a shared copy (sharing, S2): the days are not in it, so each box is a grey box that says so. */
+  notShared?: boolean;
   /** Goes to Node [id] on the map (or in its own file, behind a door). */
   open(id: string): void;
   openLink(href: string, from: string | undefined): void;
@@ -190,7 +193,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   panels(): BranchPanels | undefined {
     this.boxes.clear();
     const sheet = this.host.doc?.sheets[0];
-    if (sheet && this.fx.make) {
+    if (sheet && (this.fx.make || this.fx.notShared)) {
       if (this.fx.master()) for (const t of daywheelBoxes(sheet)) this.boxes.set(t.id, { ...daywheelBoxInfo(t)!, view: null });
       const root = sheet.rootTopic;
       // (A view box with nothing to show says why: board/viewboxes.ts.)
@@ -223,6 +226,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, b: Box): void {
+    if (this.fx.notShared) { this.drawNotShared(group, b); return; }
     const shown = this.shown.get(b.id) ?? this.make(b.id), { el } = shown;
     this.size(el, b.w, b.h);
     const frame = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
@@ -234,6 +238,17 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.lost.set(b.id, typed?.instanceOf(HTMLInputElement) && el.contains(typed) ? typed : null);
     frame.appendChild(el);
     group.appendChild(frame);
+  }
+
+  private drawNotShared(group: SVGGElement, b: Box): void {
+    const make = (name: string, attrs: Record<string, string | number>): SVGElement => {
+      const el = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', name);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+      group.appendChild(el);
+      return el;
+    };
+    make('rect', { class: 'forma-not-shared', x: b.x, y: b.y, width: b.w, height: b.h, rx: 12, fill: 'var(--forma-background-secondary, #eee)', stroke: 'var(--forma-background-modifier-border, #ccc)' });
+    make('text', { x: b.x + b.w / 2, y: b.y + b.h / 2, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 14, fill: 'var(--forma-text-muted, #888)' }).textContent = NOT_SHARED;
   }
 
   /** The boxes whose element was moved, which loses how far its lists were scrolled and the caret: the text box being typed in, if any. */

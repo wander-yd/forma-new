@@ -137,11 +137,12 @@ export class ScreenOtherFiles {
    */
   private readonly joinSheets = new DoorSheets(this.doorSource, () => this.s.render(), later);
 
-  readonly doorJoin = new DoorJoin(this.joinSheets, () => this.s.shell.file()?.path ?? null, () => this.s.host.revision);
+  // (A look-only screen reads no other file: what is behind a door, and the master map's Sprints, stay where they are.)
+  readonly doorJoin = new DoorJoin(this.joinSheets, () => (this.s.host.viewOnly ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
 
   /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
   readonly outside = new OutsideSprints({
-    master: () => masterMapPath(),
+    master: () => (this.s.host.viewOnly ? '' : masterMapPath()),
     own: () => this.s.shell.file()?.path ?? null,
     readMaster: async (path) => {
       try { return await this.s.linkFiles.index.sheetOf(path); } catch { return null; }

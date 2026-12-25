@@ -33,6 +33,7 @@ export function drawTimeCard(parent: HTMLElement, look: TimeCardLook, colours: s
   if (look.ticks) {
     const b = button(top, '', () => tick(id, c.status));
     b.className = 'fs-subtick';
+    b.dataset.shows = '';
     part(b, 'fs-subdot').dataset.state = c.status;
     b.setAttribute('role', 'checkbox');
     b.setAttribute('aria-checked', String(c.status === 'done'));

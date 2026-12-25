@@ -87,6 +87,7 @@ export function referenceLines(ctx: CardContext, parent: HTMLElement, t: RawTopi
     ctx.hooks.act(false);
   });
   toggle.className = 'fk-reftoggle';
+  toggle.dataset.look = '';
   toggle.setAttribute('aria-expanded', String(open));
   if (!open) return;
   const outline = (into: HTMLElement, n: RawTopic): void => {
@@ -135,6 +136,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
       ctx.expanded.set(t.id, !open);
       hooks.act(false);
     });
+    b.dataset.look = '';
     b.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + name);
     b.setAttribute('aria-expanded', String(open));
   }
@@ -146,6 +148,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
     if (status === 'done') row.dataset.done = 'true';
     if (tick) {
       tick.className = 'fk-tick';
+      tick.dataset.shows = '';
       tick.setAttribute('role', 'checkbox');
       tick.setAttribute('aria-checked', String(status === 'done'));
       tick.setAttribute('aria-label', name);
@@ -177,6 +180,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
       const fold = fkButton(list, (unfolded ? '▾ ' : '▸ ') + `${done.length} done`, () =>
         hooks.show({ doneOpen: unfolded ? display.doneOpen.filter(x => x !== t.id) : [...display.doneOpen, t.id] }));
       fold.className = 'fk-donefold';
+      fold.dataset.look = '';
       fold.setAttribute('aria-expanded', String(unfolded));
       fold.title = unfolded ? 'Fold the done subtasks' : 'Show the done subtasks';
       if (unfolded) for (const child of done) drawTaskCard(ctx, list, child, depth + 1);
