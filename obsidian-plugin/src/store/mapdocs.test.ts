@@ -28,7 +28,12 @@ class Disk implements Files {
   drop = 0;
   /** The files as they were after each write: what a power cut leaves. */
   cuts: Map<string, Uint8Array>[] = [];
-  set(p: string, b: Uint8Array | string): void { this.data.set(p, typeof b === 'string' ? enc.encode(b) : b); this.times.set(p, this.at); }
+  /** (Each write is a little later than the one before.) */
+  private ticks = 0;
+  set(p: string, b: Uint8Array | string): void { this.data.set(p, typeof b === 'string' ? enc.encode(b) : b); this.times.set(p, this.at + (this.ticks += 1e-4)); }
+  /** All that [from] has, as Syncthing brings it: with its times. */
+  take(from: Disk): void { this.ticks = Math.max(this.ticks, from.ticks); for (const p of from.data.keys()) this.bring(from, p); }
+  bring(from: Disk, p: string): void { this.data.set(p, from.data.get(p)!); this.times.set(p, from.times.get(p)!); }
   text(p: string): string { return dec.decode(this.data.get(p)!); }
   private wrote(p: string, b: Uint8Array): void { this.writes.push(p); this.set(p, b); this.cuts.push(new Map(this.data)); }
   async exists(p: string) { return this.data.has(p); }
@@ -458,7 +463,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { titled(w.store, 'Papers').markers = [{ markerId: 'priority-1' }]; return true; }); // (both have a saved map)
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => { titled(phone.store, 'Papers').labels = ['food']; attached(at(phone.store, 'board')).unshift({ id: 'new', title: 'From the phone', formaDate: { in: '2027' } }); return true; });
     await phone.stores.settled();
@@ -492,7 +497,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => { phoneDid(phone.store); return true; });
     await phone.stores.settled();
@@ -524,7 +529,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other), lane = titled(phone.store, 'Book');
     const from = every(at(phone.store, 'board')).find((x) => attached(x).includes(lane))!, to = attached(at(phone.store, 'board')).find((x) => x !== from && attached(x).length > 0)!.id;
     phone.store.edit(() => { const i = attached(from).indexOf(lane); from.children!.attached!.splice(i, 1, { id: 'n1', title: 'Zebra' }); attached(at(phone.store, to)).push(lane); if (!twice) lane.title = 'Owned'; return true; });
@@ -556,7 +561,7 @@ async function run(): Promise<void> {
     await w.stores.settled();
     assert.equal(w.disk.data.get('Life.forma'), forma, 'the .forma is not written for a word');
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => {
       const t = at(phone.store, 'board');
@@ -566,7 +571,7 @@ async function run(): Promise<void> {
     });
     await phone.stores.settled();
     retitle(w.store, 'B', 'B2');
-    w.disk.data.set('Life.forma', phone.disk.data.get('Life.forma')!);
+    w.disk.bring(phone.disk, 'Life.forma');
     w.disk.times.set('Life.forma', clock + 1);
     w.stores.changedOutside('Life.forma');
     await w.stores.settled();
@@ -586,7 +591,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { had(w.store); return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => { phoneDid(phone.store); return true; });
     await phone.stores.settled();
@@ -623,30 +628,49 @@ async function run(): Promise<void> {
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other), lab = titled(phone.store, 'Lab'), book = titled(phone.store, 'Book');
     phone.store.edit(() => { lab.children!.attached = [{ id: 'n1', title: 'Zebra' }]; attached(titled(phone.store, 'Writing')).push(book); return true; });
     await phone.stores.settled();
     retitle(phone.store, 'Book', 'Owned');
     await phone.stores.settled();
-    w.disk.data.set('Life.forma', phone.disk.data.get('Life.forma')!);
+    w.disk.bring(phone.disk, 'Life.forma');
     const late = await start(w.disk);
     late.store.edit(() => { titled(late.store, 'Papers').labels = ['p']; return true; });
     await late.stores.settled();
     await outside(late, 'Board.md', phone.disk.text('Board.md'));
     for (const s of [late.store, (await reopened(late)).store]) assert.deepEqual([titled(s, 'Owned').labels, titled(s, 'Zebra').labels, titled(s, 'Papers').labels], [['food'], undefined, ['p']]);
   }
+  // The map is opened between the two files, given a tag, and closed again before the .md comes.
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    other.take(w.disk);
+    const phone = await start(other), lab = titled(phone.store, 'Lab'), book = titled(phone.store, 'Book');
+    phone.store.edit(() => { lab.children!.attached = [{ id: 'n1', title: 'Zebra' }]; attached(titled(phone.store, 'Writing')).push(book); return true; });
+    await phone.stores.settled();
+    retitle(phone.store, 'Book', 'Owned');
+    await phone.stores.settled();
+    w.disk.bring(phone.disk, 'Life.forma');
+    const between = await start(w.disk);
+    between.store.edit(() => { titled(between.store, 'Papers').labels = ['p']; return true; });
+    await between.stores.settled();
+    w.disk.bring(phone.disk, 'Board.md');
+    const late = await start(w.disk);
+    assert.deepEqual([titled(late.store, 'Zebra').labels, titled(late.store, 'Papers').labels], [undefined, ['p']]);
+    assert.deepEqual(titled(late.store, 'Owned').labels, ['food']);
+  }
   // A card reworded here (that is written to the .md alone), and then a new card with its old words from outside: the tag stays, also when the map was opened again in between.
-  for (const again of [false, true]) for (const lane of ['Writing', 'Lab']) {
+  for (const [again, forma] of [[false, true], [true, false], [true, true]]) for (const lane of ['Writing', 'Lab']) {
     let w = await world();
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
-    w.disk.at = 1500;
     retitle(w.store, 'Book', 'Owned');
     await w.stores.settled();
-    w.disk.at = 1000;
     if (again) w = await reopened(w);
-    else { // (another device's .forma that has the old words)
+    if (forma) { // (another device's .forma that has the old words)
       const doc = readMap(w.disk.data.get('Life.forma')!);
       every(doc.sheets[0].rootTopic).find((t) => t.id === 'a')!.title = 'A2';
       w.disk.data.set('Life.forma', writeMap(doc, 'forma'));
@@ -655,15 +679,14 @@ async function run(): Promise<void> {
       assert.ok(titled(w.store, 'A2'));
     }
     await outside(w, 'Board.md', w.disk.text('Board.md').replace(`## ${lane}\n`, `## ${lane}\n- [ ] Book\n`));
-    assert.deepEqual([titled(w.store, 'Owned').labels, titled(w.store, 'Book').labels], [['food'], undefined], `${lane} ${again}`);
+    assert.deepEqual([titled(w.store, 'Owned').labels, titled(w.store, 'Book').labels], [['food'], undefined], `${lane} ${again} ${forma}`);
   }
   // Two devices, the other one's .md first and its .forma as a conflict copy. [here]: what this device changed.
-  const both = async (setup: (s: MapStore) => void, there: (phone: World) => Promise<void>, here: (s: MapStore) => void, order: string[]): Promise<{ w: World; phone: World; copies: string[] }> => {
+  const both = async (setup: (s: MapStore) => void, there: (phone: World) => Promise<void>, here: (s: MapStore) => void, order: string[], then?: (s: MapStore) => void): Promise<{ w: World; phone: World; copies: string[] }> => {
     const w = await world();
-    w.store.edit(() => { setup(w.store); return true; });
-    await w.stores.settled();
+    for (const f of [setup, then]) if (f) { w.store.edit(() => { f(w.store); return true; }); await w.stores.settled(); }
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     await there(phone);
     await phone.stores.settled();
@@ -678,6 +701,18 @@ async function run(): Promise<void> {
     }
     return { w, phone, copies: [...w.disk.data.keys()].filter((p) => p.includes('conflict')) };
   };
+  // Words were changed before, and both devices have them (they went into the .md alone, so the .forma still names the text before
+  // that): then one takes the only tag off a card, or deletes the card, and the other gives another card a tag.
+  for (const order of [['Board.md', 'Life.forma'], ['Life.forma', 'Board.md']]) for (const deleted of [false, true]) for (const swap of [false, true]) {
+    const one = (s: MapStore): void => { if (deleted) attached(titled(s, 'Writing')).splice(0, 1); else delete titled(s, 'Papers').labels; };
+    const two = (s: MapStore): void => { titled(s, 'Topic').labels = ['t']; };
+    const { w, copies } = await both((s) => { titled(s, 'Papers').labels = ['food']; }, async (phone) => { phone.store.edit(() => { (swap ? one : two)(phone.store); return true; }); }, swap ? two : one, deleted && !swap ? ['Life.forma'] : order, (s) => { titled(s, 'Book').title = 'Book a room'; });
+    const say = `${order[0]} ${deleted} ${swap}: ${w.told.join()}`, kept = JSON.stringify(at(w.store, 'board').formaKeep ?? {});
+    assert.deepEqual([copies, titled(w.store, 'Topic').labels], [[], ['t']], say);
+    assert.equal(every(root(w.store)).some((t) => (t.labels as string[] | undefined)?.includes('food')), false, say);
+    // (.forma first: whether the text here was ever on the other device is not known, so what was kept for the card waits.)
+    if (!swap || order[0] === 'Board.md') assert.equal(kept.includes('food'), false, say);
+  }
   const mapOnly = (s: MapStore): void => { at(s, 'a').title = 'A2'; };
   {
     // A tagged card gets one above it, and is reworded after that: its tag is on it, or it is said and in a copy.
@@ -702,7 +737,7 @@ async function run(): Promise<void> {
     await w.stores.settled();
     await outside(w, 'Board.md', `${BOARD}- [ ] Typed card\n`);
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     retitle(phone.store, 'Typed card', 'Typed card more');
     phone.store.edit(() => { titled(phone.store, 'Papers').labels = ['p']; return true; });
@@ -750,7 +785,7 @@ async function run(): Promise<void> {
     await w.stores.settled();
     await outside(w, 'Board.md', `${BOARD}- [ ] Typed\n`);
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     move(phone.store, 'Typed', 'a');
     await phone.stores.settled();
@@ -771,7 +806,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { const lane = titled(w.store, 'Writing'); lane.boundaries = [{ id: 'f', title: 'F', range: '(1,2)', formaIds: attached(lane).slice(1).map((x) => x.id) }]; return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => { (titled(phone.store, 'Writing').boundaries as { title: string }[])[0].title = 'G'; return true; });
     await phone.stores.settled();
@@ -786,7 +821,7 @@ async function run(): Promise<void> {
     w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
     await w.stores.settled();
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     phone.store.edit(() => { const l = titled(phone.store, 'Lab'); l.children!.attached = []; at(phone.store, 'b').title = 'B2'; return true; });
     await phone.stores.settled();
@@ -1399,12 +1434,15 @@ async function twoDevices(from: number, to: number): Promise<void> {
   for (let round = from; round <= to; round++) {
     let seed = round * 7919;
     const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
-    const w = await world((d) => d.set('Board.md', '## Writing\n- [ ] a1\n- [ ] b2\n- [ ] c3\n- [ ] d4\n\n## Lab\n- [ ] e5\n- [ ] f6\n    - [ ] g7\n- [ ] h8\n'));
+    let w = await world((d) => d.set('Board.md', '## Writing\n- [ ] a1\n- [ ] b2\n- [ ] c3\n- [ ] d4\n\n## Lab\n- [ ] e5\n- [ ] f6\n    - [ ] g7\n- [ ] h8\n'));
     const lanes = attached(at(w.store, 'board')).map((l) => l.id);
     w.store.edit(() => { attached(at(w.store, 'board')).forEach((l) => attached(l).forEach((c) => { if (rnd(2)) { c.labels = [`old${c.title}`]; } })); return true; });
     await w.stores.settled();
+    // (A word changed before, in the .md alone: both devices have it.)
+    if (rnd(3) === 0) { retitle(w.store, 'c3', 'k9'); await w.stores.settled(); }
+    if (rnd(4) === 0) w = await reopened(w);
     const other = new Disk();
-    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    other.take(w.disk);
     const phone = await start(other);
     const ties: string[] = [], names = new Map<string, Set<string>>(), gone = new Set<string>(), log: string[] = []; // each card's id: what it was ever called
     const cards = (s: MapStore): RawTopic[] => attached(at(s, 'board')).flatMap((l) => attached(l));
@@ -1446,6 +1484,7 @@ async function twoDevices(from: number, to: number): Promise<void> {
       await w.stores.settled();
       // (Between the two files this device goes on: a tag on what it shows.)
       if (p === first && (saved || first === 'Board.md') && rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); }
+      if (p === first && saved && rnd(3) === 0) { const { told } = w; w = await reopened(w); w.told.unshift(...told); log.push('opened again'); if (rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); } }
     }
     clock += 60_000;
     await w.stores.settled();

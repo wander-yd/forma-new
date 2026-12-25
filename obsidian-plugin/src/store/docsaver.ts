@@ -217,14 +217,14 @@ export class DocSaver {
   /**
    * A copy of the map for a merge: the .md files folded away, and their texts as the map has them. What is kept for their lines
    * goes with those texts, not with the ones the .forma on disk was written for (steady): a merge asks whether they were changed here.
-   * [written]: what the .forma would have, to tell whether the Nodes that show them were changed.
+   * [written]: what the .forma would have, and which texts were here, to tell whether the Nodes that show them were changed.
    */
   folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string>; written: Written } {
     const out = copyDoc(doc);
-    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: new Map() };
+    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { kept: new Map(), had: new Set(), read: new Set() } };
     const docs = this.docs.fold(out.sheets), disk = this.file.doc();
-    const written = new Map(disk ? docHolders(this.docs.steady(out.sheets, docs, disk.sheets)).map(({ id, holder }) => [id, holder[KEEP_KEY]]) : []);
-    return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written };
+    const kept = new Map(disk ? docHolders(this.docs.steady(out.sheets, docs, disk.sheets)).map(({ id, holder }) => [id, holder[KEEP_KEY]]) : []);
+    return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written: { kept, ...this.docs.known() } };
   }
 
   /** The texts of the .md files as the map [doc] has them now. */

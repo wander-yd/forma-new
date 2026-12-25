@@ -81,11 +81,17 @@ interface Flat {
   written?: unknown;
 }
 type Tree = Map<string, Flat>;
-/**
- * What the .forma would have for the lines of the .md that a Node shows, by its id: a word changed in the .md alone is
- * not written to the .forma (mapdocs.ts steady), and is no change of the Node.
- */
-export type Written = ReadonlyMap<string, unknown>;
+export interface Written {
+  /**
+   * What the .forma would have for the lines of the .md that a Node shows, by its id: a word changed in the .md alone is
+   * not written to the .forma (mapdocs.ts steady), and is no change of the Node.
+   */
+  kept: ReadonlyMap<string, unknown>;
+  /** The texts of .md files this device has had (dockey.ts `seen`): for the same reason the base may name an older one than both sides had long ago. */
+  had: ReadonlySet<string>;
+  /** The lines nothing was kept for when this device read them. */
+  read: ReadonlySet<string>;
+}
 const keepOf = (f: Flat): unknown => ('written' in f ? f.written : f.fields[KEEP_KEY]);
 
 function flatten(root: RawTopic, written?: Written): Tree {
@@ -101,7 +107,7 @@ function flatten(root: RawTopic, written?: Written): Tree {
         for (const c of v as RawTopic[]) walk(c, t.id, k);
       } else other[k] = v;
     }
-    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other, ...(written?.has(t.id) ? { written: written.get(t.id) } : {}) });
+    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other, ...(written?.kept.has(t.id) ? { written: written.kept.get(t.id) } : {}) });
   };
   walk(root, null, '');
   return out;
@@ -261,12 +267,15 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   // (A line's id is there once, in its record, unless something else names it.)
   const whole: Partial<Record<Side, string>> = {};
   const named = (side: Side, id: string): boolean => { const all = (whole[side] ??= canon([side === 'mine' ? mine : theirs, links[side]])), one = JSON.stringify(id); return all.indexOf(one) !== all.lastIndexOf(one); };
+  const had = (seen: string): boolean => !!written?.had.has(seen);
   /** What is said about the lines of the .md [file] that Node [id] shows. */
   const lines = (id: string, title: string, file: string): KeepClashes => ({
     clash: (card, name, what) => { if (card === '') note(id, what); else if (!clashes.some((c) => c.id === card && !ofOneSide(c))) clashes.push({ id: card, title: name || title, what }); },
     leftOut: (what, card, name, side, its = file) => { if (clashes.some((c) => c.id === card && c.what === what && c.side === side)) return; left.sides.add(side); clashes.push({ id: card, title: name || title, what, file: its, side }); },
     where,
     named,
+    had,
+    read: (card) => !written || written.read.has(card),
   });
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {
@@ -371,7 +380,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       // Both show it as Nodes: what is kept for its lines is merged card by card, and its status follows from them (mergekeep.ts).
       const keeps = [b, m, t].map((f) => f?.fields[KEEP_KEY]);
       if (wayM && wayT && wayM !== 'note' && wayT !== 'note' && docIn(b) && docIn(b)!.view !== 'note') {
-        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!)), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file))
+        const kept = mergeKept(id, keeps[0], keeps[1], keeps[2], later, retold(docIn(b), docIn(m!), docIn(t!), had), lines(id, String(m!.fields.title ?? ''), docIn(m!)!.file))
           ?? pick(keeps[0], keeps[1], keeps[2], later, () => note(id, KEEP_KEY));
         if (isObject(kept)) {
           const said = (f: Flat): { task: unknown; shown: unknown } => ({ task: f.fields[TASK_KEY], shown: (f.fields[KEEP_KEY] as { shown?: unknown } | undefined)?.shown });
@@ -635,7 +644,7 @@ function plainDocs(sheet: RawSheet, written?: Written): RawSheet {
   if (holders.length === 0) return sheet;
   const out = JSON.parse(JSON.stringify(sheet)) as RawSheet;
   // (What is written for one has the ones in its file in it.)
-  for (const { id, holder } of docHolders([out])) if (written?.has(id)) holder[KEEP_KEY] = JSON.parse(JSON.stringify(written.get(id) ?? null)) ?? undefined;
+  for (const { id, holder } of docHolders([out])) if (written?.kept.has(id)) holder[KEEP_KEY] = JSON.parse(JSON.stringify(written.kept.get(id) ?? null)) ?? undefined;
   for (const { holder } of docHolders([out])) setDoc(holder, { seen: undefined });
   return out;
 }

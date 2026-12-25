@@ -32,6 +32,10 @@ export interface KeepClashes {
   where(side: Side | 'base', id: string): Place | undefined;
   /** Does a connection, a Boundary or a Summary on that side name the line [id]? */
   named(side: Side, id: string): boolean;
+  /** Has this device had the text [seen] (dockey.ts)? */
+  had?(seen: string): boolean;
+  /** Was nothing kept for the line [id] when this device read it? */
+  read?(id: string): boolean;
 }
 
 /** All that Node [id], [t], which shows an .md, keeps records of, also for the files in its file: where the line of each is. */
@@ -110,18 +114,15 @@ function bare(r: Json): Json {
  * What a person gave a card, for one that is gone on the other side: not its words, which are in the .md (a clash there is said
  * there, and what the .forma has of them may be older), nor the colour its branch has, which every card of a list gets when one of them goes.
  */
-function given(r: Json): string {
-  const strip = (x: Json): Json => {
-    const { h: _h, ...out } = bare(x);
-    if (x.nt === undefined) { delete out.title; delete out.tl; }
-    if (!isObject(out.more)) return out;
-    const { formaColour: _colour, ...more } = out.more, keep = more[KEEP_KEY];
-    const list = (v: unknown): unknown => (Array.isArray(v) ? v.map((y) => (isObject(y) ? strip(y) : y)) : v);
-    if (isObject(keep)) more[KEEP_KEY] = { ...keep, lines: list(keep.lines), orphans: list(keep.orphans) };
-    if (Object.keys(more).length) out.more = more; else delete out.more;
-    return out;
-  };
-  return canon(strip(r));
+function given(x: Json): Json {
+  const { h: _h, ...out } = bare(x);
+  if (x.nt === undefined) { delete out.title; delete out.tl; }
+  if (!isObject(out.more)) return out;
+  const { formaColour: _colour, ...more } = out.more, keep = more[KEEP_KEY];
+  const list = (v: unknown): unknown => (Array.isArray(v) ? v.map((y) => (isObject(y) ? given(y) : y)) : v);
+  if (isObject(keep)) more[KEEP_KEY] = { ...keep, lines: list(keep.lines), orphans: list(keep.orphans) };
+  if (Object.keys(more).length) out.more = more; else delete out.more;
+  return out;
 }
 
 const titleOf = (...rs: (Json | undefined)[]): string => {
@@ -152,7 +153,9 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   const id = String(m.id), title = titleOf(l, e, b), more = (r: Json | undefined): Json => (isObject(r?.more) ? r.more : {});
   const doc = (r: Json | undefined): ReturnType<typeof docOf> => docOf(more(r) as unknown as RawTopic);
   // Its own file was brought back into the one it is in on one side: what the other typed in that file since is not there.
-  for (const [side, r, o] of [['mine', m, t], ['theirs', t, m]] as const) if (doc(b) && doc(r) && !doc(o) && doc(r)!.seen !== doc(b)!.seen) say.leftOut('unfiled', id, title, side, doc(r)!.file);
+  /** Is the text that side has of it one this device had too? Then no words were typed in it there. */
+  const old = (side: Side, r: Json): boolean => side === 'theirs' && !!say.had?.(doc(r)?.seen ?? '');
+  for (const [side, r, o] of [['mine', m, t], ['theirs', t, m]] as const) if (doc(b) && doc(r) && !doc(o) && doc(r)!.seen !== doc(b)!.seen && !old(side, r)) say.leftOut('unfiled', id, title, side, doc(r)!.file);
   if (one === was) return t;
   if (two === was) return m;
   const clash = (what: string) => (): void => say.clash(id, title, what);
@@ -162,8 +165,8 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   // The title is there only to name the line once it is gone: an old one is better than none.)
   const wordsOf = (r: Json): Json => ({ h: r.h, tl: r.tl, title: r.tl !== undefined || r.nt !== undefined ? r.title : undefined });
   // (No base has a line that was typed outside Forma: its id tells which side has its first words, where one has them. Two that differ are no clash.)
-  const first = b ? undefined : [m, t].find((r) => typeof r.title === 'string'), old = first && isLineId(id, on, first.title as string);
-  const words = b ? pick(wordsOf(b), wordsOf(m), wordsOf(t), later, clash('title'))! : wordsOf(first === undefined ? l : old ? (first === m ? t : m) : first);
+  const first = b ? undefined : [m, t].find((r) => typeof r.title === 'string'), typed = first && isLineId(id, on, first.title as string);
+  const words = b ? pick(wordsOf(b), wordsOf(m), wordsOf(t), later, clash('title'))! : wordsOf(first === undefined ? l : typed ? (first === m ? t : m) : first);
   const from = canon(words) === canon(wordsOf(l)) ? l : e;
   out.h = from.h;
   if (from.tl !== undefined) out.tl = from.tl;
@@ -181,13 +184,13 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
     const [s, o] = side === 'mine' ? [m, t] : [t, m];
     for (const k of WITH_FILE) { skip.add(k); if (more(s)[k] !== undefined) all[k] = more(s)[k]; }
     for (const k of WITH_FILE_TOO) { done.add(k); if (s[k] !== undefined) out[k] = s[k]; }
-    const part = (r: Json | undefined): string => { const x = r ? bare(r) : {}; return canon([WITH_FILE.map((k) => more(x)[k]), WITH_FILE_TOO.map((k) => x[k])]); };
+    const part = (r: Json | undefined): string => { const x = r ? (old(other, o) ? given : bare)(r) : {}; return canon([WITH_FILE.map((k) => more(x)[k]), WITH_FILE_TOO.map((k) => x[k])]); };
     const what = shapeOf(s) === '' ? 'unfiled' : shapeOf(o) === '' ? 'moved' : 'shown';
     if (part(o) !== part(b)) say.leftOut(what, id, title, other, (doc(m) ?? doc(t))!.file);
   } else if (shapes[1] === 'tree') {
     skip.add(KEEP_KEY);
     done.add('task');
-    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t)), say) : null;
+    const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t), (seen) => !!say.had?.(seen)), say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
     // (WIP is in the line of the card where that can say it, and not in its record: it is what its cards say, not a person.)
     const onLine = (r: Json | undefined): boolean => { const k = more(r)[KEEP_KEY]; return isObject(k) && k.shown === 'wip' && !(isObject(r?.task) && r.task.status !== undefined); };
@@ -341,7 +344,8 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
     return true;
   };
   // A card that had something: the text was written on both, and it has nothing left on one. Its line may have been away and read again.
-  if (words.mine && words.theirs) for (const [id, b] of B.at) if (more(b.r) && M.at.has(id) && T.at.has(id) && more(rec(M, id)) !== more(rec(T, id))) return null;
+  // (With one text on both only a line this device read can be such a one.)
+  if (words.mine && words.theirs) for (const [id, b] of B.at) if (more(b.r) && M.at.has(id) && T.at.has(id) && (!words.same || (!more(rec(M, id)) && say.read?.(id) !== false)) && more(rec(M, id)) !== more(rec(T, id))) return null;
   if (words.same) {
     // The very same text: a line is one card.
     const lineAt = (S: Read): Map<number, string> => new Map(S.ids.lines.map((id) => [rec(S, id).n as number, id]));
@@ -397,8 +401,13 @@ export function seenFor(kept: unknown, mine: { kept: unknown; seen: string | und
 type Doc = ReturnType<typeof docOf>;
 /** Is the text of the .md another one than in the [base], on each side, and the [same] one on both? */
 export type Words = Record<Side | 'same', boolean>;
-/** (`seen` is the text a side had when it last wrote its records.) */
-export function retold(base: Doc, mine: Doc, theirs: Doc): Words {
+/**
+ * (`seen` is the text a side had when it last wrote its records. The base may have an older one than both sides have had for
+ * long, since words alone are not written to the .forma: where this device [had] the text of the other, that one has not changed it.)
+ */
+export function retold(base: Doc, mine: Doc, theirs: Doc, had: (seen: string) => boolean): Words {
+  const old = theirs?.seen !== undefined && !theirs.draft && theirs.seen !== mine?.seen && had(theirs.seen);
+  if (old) return { mine: true, theirs: false, same: false };
   const other = (d: Doc): boolean => d?.seen !== base?.seen || !!d?.draft;
   return { mine: other(mine), theirs: other(theirs), same: other(mine) && mine?.seen === theirs?.seen && !mine?.draft && !theirs?.draft };
 }
@@ -445,11 +454,11 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
       continue;
     }
     if (b && !known.has(id)) {
-      if (given(b.r) === given(one.r)) {
+      if (canon(given(b.r)) === canon(given(one.r))) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
         // was kept for it waits, so that it has it again. One that is somewhere else has it there.
         // (One that was waiting on both had no line that could be changed.)
-        if (there || !words[side] || !holds(one.r) || (one.list === 'orphans' && b.list === 'orphans')) continue;
+        if (there || !words[side] || words.same || !holds(one.r) || (one.list === 'orphans' && b.list === 'orphans')) continue;
         merged.set(id, one.r);
         ids.orphans.add(id);
         continue;
