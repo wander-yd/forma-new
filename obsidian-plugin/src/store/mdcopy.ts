@@ -33,6 +33,8 @@ const words = (text: string): string[] => text.split('\n').map(said).filter((w) 
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trimEnd()).filter((l) => said(l) !== '');
 const unticked = (line: string): boolean => /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s/.test(line);
 
+const boxOf = (line: string): string | undefined => /^\s*(?:[-*+]|\d+[.)])\s+\[(.)\]\s/.exec(line)?.[1];
+
 /** Has each of [texts] all that changed from [before] to [after], and new words among that? (Other changes say too little.) */
 function allHave(before: string, after: string, texts: readonly string[]): boolean {
   const [was, now] = [new Set(lines(before)), new Set(lines(after))], [old, own] = [new Set(words(before)), new Set(words(after))];
@@ -45,15 +47,14 @@ function allHave(before: string, after: string, texts: readonly string[]): boole
 }
 
 /**
- * May every line of [kept] number [at] that one of the [texts] lacks have been there on its device, to be taken out? One that came to this
- * device after the first text it knows is shown by two later changes that both have: one alone may be the same words written on both.
+ * May every line of [kept] number [at] that one of the [texts] lacks have been there on its device, to be taken out? Two later changes that
+ * both have say so: one alone may be the same words written on both. (The first text that is kept says nothing: older ones may be gone.)
  */
 function hadAll(kept: readonly SeenText[], at: number, texts: readonly string[]): boolean {
   const have = texts.map((t) => new Set(words(t))), lacks = words(kept[at].text).filter((w) => !have.every((h) => h.has(w)));
   if (lacks.length === 0) return true;
   const all = kept.slice(0, at + 1).map((k) => new Set(words(k.text)));
   const last = Math.max(...lacks.map((w) => all.findIndex((s) => s.has(w))));
-  if (last === 0) return true;
   let both = 0;
   for (let i = at; i > last && both < 2; i--) if (allHave(kept[i - 1].text, kept[i].text, texts)) both++;
   return both > 1;
@@ -96,7 +97,8 @@ function withBoth(start: string, file: string, copy: string): string {
     const j = next(equal, line) ?? next(alike, said(line));
     if (j === undefined) return null;
     used.add(j);
-    return unticked(f[j]) ? f[j] : line;
+    if (boxOf(f[j]) === boxOf(line)) return line;
+    return unticked(f[j]) ? f[j] : line.replace(/\[.\]/, '[ ]'); // (two that say something else are a clash)
   };
   const out: string[] = [];
   let i = 0, j = 0;
@@ -217,6 +219,20 @@ function hadOnce(kept: readonly SeenText[], file: string, copy: string): Set<str
   return out;
 }
 
+/**
+ * [text], merged from both, with an empty line between a paragraph of one and that of the other that is right under it now: without one they
+ * are one paragraph. (Each was the last, or the first, line of its own.)
+ */
+function paragraphs(text: string, file: string, copy: string): string {
+  const read = (t: string): { all: Set<string>; first: Set<string>; last: Set<string> } => {
+    const l = t.split('\n'), empty = (i: number): boolean => (l[i] ?? '').trim() === '';
+    return { all: new Set(l), first: new Set(l.filter((_, i) => empty(i - 1))), last: new Set(l.filter((_, i) => empty(i + 1))) };
+  };
+  const f = read(file), c = read(copy), plain = (l: string): boolean => l.trim() !== '' && !/^\s*(?:[-*+]\s|\d+[.)]\s|#|>|```|~~~)/.test(l);
+  const parts = (a: string, b: string): boolean => [[f, c], [c, f]].some(([x, y]) => x.last.has(a) && !y.all.has(a) && y.first.has(b) && !x.all.has(b));
+  return text.split('\n').flatMap((l, i, all) => (i > 0 && all[i - 1].trim() !== '' && plain(l) && parts(all[i - 1], l) ? ['', l] : [l])).join('\n');
+}
+
 const unix = (text: string): string => text.replace(/\r\n/g, '\n');
 
 /** Merges [copy], a conflict copy, into the text [file] (which was changed last: Syncthing renames the older one). [kept]: see startOf. */
@@ -233,7 +249,7 @@ function mergeLinesOf(kept: readonly SeenText[], file: string, copy: string): Co
   const seen = kept.filter((k) => k.outside && k.text !== file && k.text !== copy).pop()?.text ?? null;
   const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t)));
   const head = mergeProps(f!, c!, s, k), body = mergeLines(s === null ? shared(f!.body, c!.body, k?.body ?? null) : withBoth(s.body, f!.body, c!.body), f!.body, c!.body, 'mine');
-  const r = { text: head.text + body.text, clash: head.clash || body.lost !== null };
+  const r = { text: head.text + paragraphs(body.text, f!.body, c!.body), clash: head.clash || body.lost !== null };
   // (A tick that was taken for the later state is no loss.)
   const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said));
   const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !(unticked(l) && ticks.has(said(l))));

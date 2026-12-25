@@ -202,8 +202,8 @@ async function run(): Promise<void> {
   // Deleted on one device: where it is sure that this one had seen the line it goes, and the text with it is kept; else it stays. Both are said.
   for (const sure of [true, false]) {
     const { disk, told, stores } = await world();
-    const both = `${START}- [ ] Both know this\n`;
-    if (sure) { disk.put('Board.md', both); stores.changedOutside('Board.md'); await stores.settled(); }
+    const one = `${START}- [ ] Both know this\n`, both = `${one}- [ ] And this\n`;
+    if (sure) for (const t of [one, both]) { disk.put('Board.md', t); stores.changedOutside('Board.md'); await stores.settled(); }
     const from = sure ? both : START;
     disk.put(COPY, from.replace('- [ ] Eggs\n', ''));
     disk.put('Board.md', `${from}- [ ] Last\n`);
@@ -237,6 +237,46 @@ async function run(): Promise<void> {
     const more = [...texts, ...seen('- x\n- call Bob\n- milk\n- eggs\n')];
     assert.equal(mergeCopy(more, '- x\n- call Bob\n- milk\n- eggs\n- bread\n', '- x\n- milk\n- eggs\n').text, '- x\n- milk\n- eggs\n- bread\n');
   }
+  // The same where the texts from before that are not kept any more: the oldest one kept has cards only this device ever had.
+  {
+    const { disk, stores } = await world('- [ ] Papers\n');
+    let mine = '- [ ] Papers\n';
+    for (let i = 1; i <= 13; i++) { mine += `- [ ] ${i === 6 ? 'milk' : `Mine ${i}`}\n`; disk.put('Board.md', mine); stores.changedOutside('Board.md'); await stores.settled(); }
+    disk.put(COPY, mine);
+    disk.put('Board.md', '- [ ] Papers\n- [ ] milk\n- [ ] Theirs\n');
+    stores.changedOutside(COPY);
+    await stores.settled();
+    for (const l of [...mine.split('\n'), '- [ ] Theirs']) assert.ok(disk.text('Board.md')!.includes(l), l);
+  }
+  // A card that is newer than the start, WIP on one device and done on the other: the later one is there, and the other is kept.
+  {
+    const r = mergeCopy(seen('- q\n', '- q\n- a\n'), '- q\n- a\n- [/] b\n', '- q\n- a\n- [x] b\n');
+    assert.deepEqual([r.sure, r.text, r.clash], [true, '- q\n- a\n- [/] b\n', true]);
+  }
+  // Two paragraphs, one from each device, stay two; the lines of a list stay together.
+  {
+    const start = 'T\n\nintro\n\n';
+    assert.equal(mergeCopy([], `${start}mine here\n`, `${start}other stuff\n`).text, `${start}other stuff\n\nmine here\n`);
+    assert.equal(mergeCopy([], `${start}- mine\n`, `${start}- other\n`).text, `${start}- other\n- mine\n`);
+  }
+  // Copies that cannot be read are tried again now and then, one try at a time, whatever else is done to the file.
+  {
+    const disk = new Disk(), read = disk.read.bind(disk), user = { mdChanged() {}, mdMoved() {} };
+    let waits: (() => void)[] = [], locked = true;
+    const files = new MdFiles(disk, { versions: new MemoryVersions(), wait: () => new Promise((ok) => { waits.push(ok); }) });
+    disk.read = async (p) => { if (locked && p.includes('sync-conflict')) throw new Error('locked'); return read(p); };
+    disk.put('Board.md', START);
+    for (const d of ['ABCDEFG', 'HIJKLMN']) disk.put(`Board.sync-conflict-20261225-131300-${d}.md`, `${START}- [ ] ${d}\n`);
+    await files.open('Board.md', user).read();
+    for (let k = 0; k < 10; k++) { files.changed('Board.md'); await files.idle(); assert.ok(waits.length <= 1, `${waits.length} wait`); }
+    for (let k = 0; k < 6; k++) { const now = waits; waits = []; now.forEach((f) => f()); await new Promise((ok) => { setTimeout(ok, 0); }); await files.idle(); assert.equal(waits.length, 1); }
+    locked = false;
+    waits.forEach((f) => f());
+    await new Promise((ok) => { setTimeout(ok, 0); });
+    await files.idle();
+    assert.deepEqual(disk.names(), ['Board.md']);
+    assert.ok(disk.text('Board.md')!.includes('ABCDEFG') && disk.text('Board.md')!.includes('HIJKLMN'));
+  }
   // Changed, and changed back, before the devices parted: what was seen last is the text that came back.
   {
     const a = '---\nstatus: a\n---\nWords\n', b = a.replace('status: a', 'status: b'), { disk, stores } = await world(a);
@@ -257,17 +297,18 @@ async function run(): Promise<void> {
   }
   // A line that is part of another word is not in there.
   {
-    const base = '- [ ] a\n- [ ] art\n- [ ] both\n', r = mergeCopy(seen('- [ ] a\n- [ ] art\n', base), '- [ ] a\n- [ ] Start thesis\n- [ ] both\n', `${base}- [ ] more\n`);
-    assert.deepEqual([r.text, r.lost.copy], ['- [ ] a\n- [ ] Start thesis\n- [ ] both\n- [ ] more\n', ['- [ ] art']]);
-    const more = mergeCopy(seen('- [ ] a\n- [ ] art\n', base), base.replace('art', 'art show'), `${base}- [ ] more\n`);
-    assert.deepEqual(more.lost.copy, [], 'one that says it and more is that line');
+    const old = '- [ ] a\n- [ ] art\n', one = `${old}- [ ] one\n`, base = `${one}- [ ] both\n`, texts = seen(old, one, base);
+    const r = mergeCopy(texts, base.replace('art', 'Start thesis'), `${base}- [ ] more\n`);
+    assert.deepEqual([r.text, r.lost.copy], [`${base.replace('art', 'Start thesis')}- [ ] more\n`, ['- [ ] art']]);
+    const more = mergeCopy(texts, base.replace('art', 'art show'), `${base}- [ ] more\n`);
+    assert.deepEqual([more.sure, more.lost.copy], [true, []], 'one that says it and more is that line');
   }
   // The properties of a note stay one block at the very top, merged by their names.
   {
     const props = (...l: string[]): string => ['---', ...l, '---', ''].join('\n'), body = 'A\nB\n';
     assert.equal(mergeCopy(seen('A\n', body), `${props('tags: x')}${body}`, `new\n${body}`).text, `${props('tags: x')}new\n${body}`);
     assert.equal(mergeCopy(seen('A\n', body), `${props('b: 2')}${body}`, `${props('a: 1')}${body}`).text, `${props('b: 2', 'a: 1')}${body}`);
-    const both = `${props('a: 1', 'tags:', '  - x', 'old: y')}${body}`, known = seen(both.replace('B\n', ''), both);
+    const both = `${props('a: 1', 'tags:', '  - x', 'old: y')}${body}`, known = seen(both.replace(body, ''), both.replace('B\n', ''), both);
     const r = mergeCopy(known, both.replace('a: 1', 'a: 2'), both.replace('  - x', '  - x\n  - z').replace('old: y\n', ''));
     assert.deepEqual([r.text, r.clash], [`${props('a: 2', 'tags:', '  - x', '  - z')}${body}`, false]);
     const c = mergeCopy(known, both.replace('a: 1', 'a: 2'), both.replace('a: 1', 'a: 3'));
@@ -279,8 +320,8 @@ async function run(): Promise<void> {
     assert.equal(mergeCopy([], '- [ ] a\n', '- [ ] a\n- [ ] 🎉\n').text, '- [ ] a\n- [ ] 🎉\n');
     const r = mergeCopy([], '- [ ] a\n', '- [ ] 🎉\n???\n');
     assert.ok(r.text.includes('🎉') && r.text.includes('???') && r.text.includes('- [ ] a'), r.text);
-    const base = '- [ ] 🎉\n- [ ] a\n- [ ] both\n';
-    assert.deepEqual(mergeCopy(seen('- [ ] 🎉\n- [ ] a\n', base), base.replace('- [ ] 🎉\n', ''), `${base}- [ ] c\n`).lost.copy, ['- [ ] 🎉']);
+    const old = '- [ ] 🎉\n- [ ] a\n', one = `${old}- [ ] one\n`, base = `${one}- [ ] both\n`;
+    assert.deepEqual(mergeCopy(seen(old, one, base), base.replace('- [ ] 🎉\n', ''), `${base}- [ ] c\n`).lost.copy, ['- [ ] 🎉']);
     assert.equal(mergeCopy([], '- [ ] a\n', ' \n').text, '- [ ] a\n', 'an emptied one changes nothing');
   }
   // A long text that was written anew on one device takes no time.
@@ -294,7 +335,7 @@ async function run(): Promise<void> {
   // At random: whatever is known, no line goes without being named, and with the text both started from known for sure, what
   // each device did to a line the other left alone is done.
   let sure = 0;
-  for (let round = 1; round <= 5000; round++) {
+  for (let round = 1; round <= 6000; round++) {
     let seed = round * 104729;
     const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
     let n = 0;
@@ -303,16 +344,16 @@ async function run(): Promise<void> {
       if (!only(i) || what > 3) return [l];
       return what === 0 ? [] : what === 1 ? [l, `- [ ] ${who} added ${++n}`] : what === 2 ? [l.replace('[ ]', '[x]')] : [`- [ ] ${who} other ${++n}`];
     });
-    const old = Array.from({ length: 3 + rnd(6) }, (_, i) => `- [ ] line${round}n${i}`), base = [...old, `- [ ] both saw ${round}`];
+    const old = Array.from({ length: 3 + rnd(6) }, (_, i) => `- [ ] line${round}n${i}`), mid = [...old, `- [ ] both saw ${round}`], base = [...mid, `- [ ] and this ${round}`];
     const apart = rnd(2) === 0, x = edit(base, 'x', (i) => !apart || i % 3 === 0), y = edit(base, 'y', (i) => !apart || i % 3 === 1);
-    const [A, B, O, X, Y] = [base, base.slice(0, 1 + rnd(3)), old, x, y].map((l) => `${l.join('\n')}\n`);
-    const kept = [[], [O, A], [A], [B, O, A, X], [Y], [O, Y], [X, Y]][rnd(7)];
+    const [A, M, B, O, X, Y] = [base, mid, base.slice(0, 1 + rnd(3)), old, x, y].map((l) => `${l.join('\n')}\n`);
+    const kept = [[], [O, M, A], [A], [B, O, M, A, X], [Y], [O, Y], [X, Y]][rnd(7)];
     const r = mergeCopy(seen(...kept), X, Y), out = r.text.split('\n');
     const say = `round ${round}: ${JSON.stringify({ kept, X, Y, r }, null, 1)}`;
     const bare = (l: string): string => l.replace(/^- \[.\] /, '');
     for (const [side, lost] of [[x, r.lost.file], [y, r.lost.copy]] as const) for (const l of side) assert.ok(out.some((o) => bare(o) === bare(l)) || lost.includes(l), `${l} is gone without a word, ${say}`);
     // (With an older text to start from, a line that came since and that one of them took out is back.)
-    if (!r.sure || !apart || r.clash || !x.includes(base[base.length - 1]) || !y.includes(base[base.length - 1])) continue;
+    if (!r.sure || !apart || r.clash || base.slice(-2).some((l) => !x.includes(l) || !y.includes(l))) continue;
     sure++;
     for (const [i, l] of base.entries()) {
       const by = i % 3 === 0 ? x : y;

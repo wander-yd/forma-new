@@ -93,6 +93,8 @@ export class MdFile {
   private searched = false;
   /** How often in a row one could not be merged in. */
   private stuck = 0;
+  /** It is tried again after a while (once, however many copies there are and whatever is done to the file meanwhile). */
+  private waiting = false;
   /** The last text kept as a version of the file, and the work of keeping them. */
   private last: string | null = null;
   private keeping: Promise<unknown> = Promise.resolve();
@@ -154,7 +156,9 @@ export class MdFile {
       // The file is not there for a moment (Syncthing renames it before the other one comes), or it is locked: later.
       this.searched = false;
       const { wait } = this.options;
-      if (wait) void wait(RETRY[this.stuck++] ?? REST).then(() => { if (!this.searched && this.users.size > 0) void this.read(); });
+      if (this.waiting || !wait) return;
+      this.waiting = true;
+      void wait(RETRY[this.stuck++] ?? REST).then(() => { this.waiting = false; if (!this.searched && this.users.size > 0) void this.read(); });
     });
   }
 
