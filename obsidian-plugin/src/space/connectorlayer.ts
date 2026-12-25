@@ -26,6 +26,12 @@ const movedBy = (p: Area, q: Area, d: Pt): boolean => p.w === q.w && p.h === q.h
 const stays = (e: End, was: End, d: Pt): boolean => e.areas.length === was.areas.length && e.areas.every((a, i) => movedBy(a, was.areas[i], d))
   && SIDES.every((s) => e.sides?.[s]?.cost === was.sides?.[s]?.cost && e.sides?.[s]?.gap === was.sides?.[s]?.gap);
 
+/** [w], moved by [d]. */
+function shifted(w: Way, d: Pt): Way {
+  const pt = (p: Pt): Pt => ({ x: p.x + d.x, y: p.y + d.y });
+  return { a: pt(w.a), c1: pt(w.c1), c2: pt(w.c2), b: pt(w.b), words: pt(w.words) };
+}
+
 /** Things are kept by strips of the map this high, so that a line asks only the ones at its height. */
 const STRIP = 256;
 
@@ -147,8 +153,8 @@ export class ConnectorLayer {
     const { way, area, connector: was } = old.laid, p = c.from.areas[0], q = was.from.areas[0], d = { x: p.x - q.x, y: p.y - q.y };
     if (!stays(c.from, was.from, d) || !stays(c.to, was.to, d) || (old.seen && !news.none(old.seen, d))) return null;
     if (d.x === 0 && d.y === 0) return { way, area, seen: old.seen };
-    const pt = (a: Pt): Pt => ({ x: a.x + d.x, y: a.y + d.y }), rect = (a: Area): Area => ({ ...pt(a), w: a.w, h: a.h });
-    return { way: { a: pt(way.a), c1: pt(way.c1), c2: pt(way.c2), b: pt(way.b), words: pt(way.words) }, area: rect(area), seen: old.seen && rect(old.seen) };
+    const rect = (a: Area): Area => ({ x: a.x + d.x, y: a.y + d.y, w: a.w, h: a.h });
+    return { way: shifted(way, d), area: rect(area), seen: old.seen && rect(old.seen) };
   }
 
   /** Those that meet [range] (null: all). */
@@ -167,13 +173,15 @@ export class ConnectorLayer {
 
   /**
    * The lines that follow a drag: Nodes [tops] with everything under them ([moved]) are carried by [by]. The preview shows
-   * only the tops, so an end further down is put away in its top.
+   * only the tops, so an end further down is put away in its top. One with both its ends carried goes along as it is.
    */
   carried(tops: readonly string[], moved: ReadonlySet<string>, by: Pt, small: boolean): ConnectorLook[] {
     const mine = this.laid.filter((l) => goes(l.connector.from, moved) || goes(l.connector.to, moved));
     if (mine.length === 0) return [];
     if (this.around?.moved !== moved) this.around = { moved, field: new Field([...this.boxes.values()].filter((b) => !moved.has(b.id)), this.edge) };
-    const { field } = this.around, lifted = new Set(tops);
+    const lifted = new Set(tops), move = (a: Area): Area => ({ x: a.x + by.x, y: a.y + by.y, w: a.w, h: a.h });
+    // (What is seen in the preview is in the way where it is now.)
+    const field = new Field(tops.flatMap((id) => { const b = this.boxes.get(id); return b ? [move(b)] : []; }), this.edge, this.around.field);
     const there = (e: End): End => {
       if (!goes(e, moved)) return e;
       let end = e;
@@ -182,13 +190,13 @@ export class ConnectorLayer {
         while (up && !lifted.has(up.id)) { const id = hangsFrom(up); up = id ? this.boxes.get(id) : undefined; }
         if (up) end = { id: up.id, areas: [up], inside: true };
       }
-      return { ...end, areas: end.areas.map((a) => ({ x: a.x + by.x, y: a.y + by.y, w: a.w, h: a.h })) };
+      return { ...end, areas: end.areas.map(move) };
     };
     return mine.flatMap((l) => {
       const c = l.connector, from = there(c.from), to = there(c.to);
       if (from.id === to.id) return [];
-      const wide = small ? 0 : l.wide;
-      return [{ key: c.key, way: wayOf({ from, to, lane: c.lane }, wide, field), words: small ? '' : l.words, wide, arrows: c.arrows, dashed: from.inside || to.inside, colour: c.colour, faded: false }];
+      const wide = small ? 0 : l.wide, whole = goes(c.from, moved) && goes(c.to, moved) && from.id === c.from.id && to.id === c.to.id;
+      return [{ key: c.key, way: whole ? shifted(l.way, by) : wayOf({ from, to, lane: c.lane }, wide, field), words: small ? '' : l.words, wide, arrows: c.arrows, dashed: from.inside || to.inside, colour: c.colour, faded: false }];
     });
   }
 }

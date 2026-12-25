@@ -289,7 +289,10 @@ export function hideView(shown: RawTopic, root: RawTopic, options: LookOptions, 
     const goes = (t: RawTopic): void => { out.add(t.id); attached(t).forEach(goes); };
     const look = (t: RawTopic, folded: boolean): void => {
       if (untouched(t, floats.has(t)) || hidden.has(t.id)) return;
-      for (const c of attached(t)) { if (folded && !shownUnder(c, false)) goes(c); else look(c, folded || isFolded(c)); }
+      for (const c of attached(t)) {
+        if (shownUnder(c, false)) look(c, folded || isFolded(c));
+        else if (folded && !open.has(t.id)) goes(c); // (Opened by hand: its whole branch shows, greyed.)
+      }
     };
     [shown, ...detachedOf(shown)].forEach((t) => look(t, isFolded(t)));
     for (const r of roundsOf(root)) if (r.topic && r.ids.every((id) => out.has(id))) under(r.topic, out);

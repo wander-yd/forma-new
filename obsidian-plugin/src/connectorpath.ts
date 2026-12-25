@@ -29,7 +29,8 @@ export class Field {
   /** The part of the map asked about since it was last taken (takeSeen), as left, top, right, bottom. */
   private seen = [Infinity, Infinity, -Infinity, -Infinity];
 
-  constructor(things: Iterable<Area>, private readonly edge: Pt | null = null) {
+  /** [more]: things that are there as well. */
+  constructor(things: Iterable<Area>, private readonly edge: Pt | null = null, private readonly more: Field | null = null) {
     for (const t of things) this.add(t);
   }
 
@@ -52,7 +53,7 @@ export class Field {
     if (this.edge && (x < this.edge.x || y < this.edge.y)) return OUT;
     const here = this.cells.get(this.key(Math.floor(x / CELL.w), Math.floor(y / CELL.h)));
     if (here) for (const t of here) if (x > t.x && x < t.x + t.w && y > t.y && y < t.y + t.h) return OVER;
-    return 0;
+    return this.more?.at(x, y) ?? 0;
   }
 
   /** A question about somewhere from [x], [y] to [x2], [y2] is coming. */
@@ -72,7 +73,7 @@ export class Field {
   free(t: Area): boolean {
     this.asks(t.x, t.y, t.x + t.w, t.y + t.h);
     if (this.edge && (t.x < this.edge.x || t.y < this.edge.y)) return false;
-    let free = true;
+    let free = this.more?.free(t) ?? true;
     this.each(t, (key) => { if (free && this.cells.get(key)?.some((o) => over(t, o))) free = false; });
     return free;
   }

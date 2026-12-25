@@ -228,11 +228,13 @@ console.log('space hide ok');
     const walk = (x: RawTopic): void => { all.push(x); (x.children?.attached ?? []).forEach(walk); };
     walk(root);
     for (const x of all) if (x !== root && rnd() < 0.3) x.branch = 'folded';
-    const r = hideView(root, root, HIDE), behind = r.behindFolds(), want = hideView(open, open, HIDE).hidden;
+    // (Some shown again by hand with their "✓ N".)
+    const input = { open: new Set(all.filter(() => rnd() < 0.15).map((x) => x.id)) };
+    const r = hideView(root, root, HIDE, input), behind = r.behindFolds(), want = hideView(open, open, HIDE, input).hidden;
     assert.deepEqual([...new Set([...r.hidden, ...behind])].sort(), [...want].sort());
     some += [...behind].filter((id) => !r.hidden.has(id)).length;
   }
-  assert.ok(some > 300);
+  assert.ok(some > 200, `${some}`);
   const root = kanban();
   assert.equal(hideView(root, root, NO_LOOK).behindFolds().size, 0);
 }

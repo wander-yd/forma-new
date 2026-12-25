@@ -2,6 +2,7 @@
 // near it is not worked out again, and it is then exactly what a layout from nothing gives. Run with `npm test`.
 import assert from 'node:assert/strict';
 import type { InSight } from '../connectorends';
+import { pointOn } from '../connectorpath';
 import type { Box } from '../layout';
 import type { RawSheet, RawTopic } from '../xmind';
 import { ConnectorLayer, type LaidConnector } from './connectorlayer';
@@ -52,4 +53,19 @@ const plain = (l: readonly LaidConnector[]): unknown => JSON.parse(JSON.stringif
   }
   assert.ok(drawn > 15000, `lines laid out: ${drawn}`);
   assert.ok(kept > drawn * 0.5, `most are kept: ${kept} of ${drawn}`);
+}
+
+// A drag: a line between two things that are both carried keeps its shape, round what is carried with them; one to something that
+// stays goes round what is carried too.
+{
+  const layer = new ConnectorLayer(widthOf);
+  const things: Thing[] = [{ id: 'a', x: 0, y: 0, w: 100, h: 30 }, { id: 'm', x: 200, y: -20, w: 100, h: 60 }, { id: 'b', x: 400, y: 0, w: 100, h: 30 }, { id: 'far', x: 400, y: 600, w: 100, h: 30 }];
+  layer.lay(sheetOf([{ id: 'in', from: 'a', to: 'b', title: '' }, { id: 'out', from: 'a', to: 'far', title: '' }]), sight(things));
+  const all = ['a', 'm', 'b'], by = { x: 30, y: 600 }, { way } = layer.laid[0], over = (w: typeof way, r: Thing, d = { x: 0, y: 0 }): boolean =>
+    Array.from({ length: 101 }, (_, i) => pointOn(w, i / 100)).some((p) => p.x > r.x + d.x && p.x < r.x + r.w + d.x && p.y > r.y + d.y && p.y < r.y + r.h + d.y);
+  assert.ok(!over(way, things[1]), 'round M where it is laid out');
+  const [inside] = layer.carried(all, new Set(all), by, false);
+  assert.deepEqual(inside.way, { a: { x: way.a.x + 30, y: way.a.y + 600 }, c1: { x: way.c1.x + 30, y: way.c1.y + 600 }, c2: { x: way.c2.x + 30, y: way.c2.y + 600 }, b: { x: way.b.x + 30, y: way.b.y + 600 }, words: { x: way.words.x + 30, y: way.words.y + 600 } });
+  const [, beside] = layer.carried(all, new Set(all), { x: -300, y: 610 }, false);
+  assert.ok(!over(beside.way, things[1], { x: -300, y: 610 }), `round M where it is carried: ${JSON.stringify(beside.way)}`);
 }
