@@ -11,7 +11,7 @@
 import { deflateSync } from 'fflate';
 import type { CleanCopy } from './copy';
 import { type FileRef, type Head, errorOf, splitHead } from './receive';
-import { fileId, headName, newShareId, ownerKeys, ownerToken, pieceAt, pieceName, piecesOf, seal, toText, unseal } from './seal';
+import { fileId, headName, newShareId, ownerKeys, ownerMark, ownerToken, pieceAt, pieceName, piecesOf, seal, toText, unseal } from './seal';
 import { HEAD_MAX, LIMITS, LIST, Lanes, SEAL, ShareError, WIRE, aboutPath, headPath, heldPath, jsonBytes, jsonOf, piecePath, placeOf, type About, type Answer, type Commit, type Held, type Refused, type Wire } from './wire';
 
 /** One shared space, as the sealed list on the server has it: how every device of the owner knows what is shared. */
@@ -28,13 +28,15 @@ export interface Share {
   size: number;
   /** The id of the copy that was sent last: the same Nodes and words have the same one (Sharing.printOf). */
   print: string;
+  /** The owner stopped it: it is never sent again, and whoever reads the list ends what is left to do ([Sharing.stop]). */
+  stopped?: true;
 }
 
 /** What goes out: the copy (share/copy.ts) and its pictures and files, each made when it is its turn. */
 export interface Outgoing {
   copy: CleanCopy;
-  /** read: the bytes as they may go (share/pictures.ts); null: it does not go. */
-  files: { name: string; read(): Promise<Uint8Array | null> }[];
+  /** read: the bytes as they may go (share/pictures.ts); null: it does not go. size: when it is known before that (a video): too large is said at once. */
+  files: { name: string; size?: number; read(): Promise<Uint8Array | null> }[];
 }
 
 export interface Sent { share: Share; /** Pictures and files that did not go. */ left: string[] }
@@ -57,17 +59,27 @@ export function isOlder(a: string, b: string): boolean {
   return false;
 }
 
+/** Throws when the largest file, a space of [size] bytes, or it together with the [others] is over its limit. */
+function fits(largest: number, size: number, others: number): void {
+  if (largest > LIMITS.file || size > LIMITS.space) throw new ShareError('too-big', largest > LIMITS.file ? 'file' : 'space');
+  if (others + size > LIMITS.all) throw new ShareError('full', 'all');
+}
+
 const packed = (copy: CleanCopy): Uint8Array => deflateSync(jsonBytes(copy));
 
 export class Sharing {
   private token: Promise<string> | null = null;
-  /** The address is a share server: only then it gets the token. */
+  /** The address is this owner's share server: only then it gets the token. */
   private known = false;
 
   constructor(private readonly o: SharingOptions) {}
 
   /** What is shared, as friends see it now: each share is asked too, because a sending may have been cut off before its end got into the list. */
-  async list(): Promise<Share[]> { return (await Promise.all((await this.readList()).shares.map((s) => this.settled(s)))).filter((s): s is Share => s !== null); }
+  async list(): Promise<Share[]> {
+    const { shares } = await this.readList();
+    for (const s of shares) if (s.stopped) await this.stop(s.id); // (cut off then, ended now)
+    return (await Promise.all(shares.filter((s) => !s.stopped).map((s) => this.settled(s)))).filter((s): s is Share => s !== null);
+  }
 
   /** Would [copy] be what friends of share [id] have already (its pictures aside)? Compare with [Share.print]. */
   async printOf(id: string, copy: CleanCopy): Promise<string> { return fileId(await ownerKeys(this.o.main, id), packed(copy)); }
@@ -81,9 +93,11 @@ export class Sharing {
     if (isOlder(page, this.o.version)) throw new ShareError('old-page', `${page} < ${this.o.version}`);
     let share: Share | undefined;
     const wanted = id ?? newShareId(), others = (await this.list()).reduce((n, s) => n + (s.id === wanted ? 0 : s.size), 0);
+    const known = out.files.map((f) => f.size ?? 0);
+    fits(Math.max(0, ...known), known.reduce((n, x) => n + x, 0), others);
     await this.changeList((shares) => {
       const old = shares.find((s) => s.id === wanted);
-      if (!old && id !== null) throw new ShareError('gone', id);
+      if (id !== null && (!old || old.stopped)) throw new ShareError('gone', id);
       share = { ...(old ?? { id: wanted, version: 0, sent: '', size: 0, print: '' }), ...about };
       return !old ? [...shares, share] : JSON.stringify(old) === JSON.stringify(share) ? shares : shares.map((s) => (s === old ? share! : s));
     });
@@ -94,7 +108,7 @@ export class Sharing {
     const mine: Share = { id: wanted, ...about, ...done };
     let listed = false;
     await this.changeList((shares) => {
-      const now = shares.find((s) => s.id === wanted);
+      const now = shares.find((s) => s.id === wanted && !s.stopped);
       listed = now !== undefined;
       return !now || now.version >= mine.version ? shares : shares.map((s) => (s === now ? mine : s)); // (another device may have sent a newer one)
     });
@@ -103,9 +117,15 @@ export class Sharing {
     return { share: mine, left };
   }
 
-  /** Stops share [id]: what the server has of it is deleted, and the link never works again. */
+  /**
+   * Stops share [id]: what the server has of it is deleted, and the link never works again. The list is told first, so
+   * that a stop that is cut off does not leave a line that looks like a sending to go on with.
+   */
   async stop(id: string): Promise<void> {
-    await this.drop(id);
+    let trouble: { e: unknown } | null = null;
+    await this.changeList((shares) => (shares.some((s) => s.id === id && !s.stopped) ? shares.map((s) => (s.id === id ? { ...s, stopped: true } : s)) : shares)).catch((e: unknown) => { trouble = { e }; });
+    await this.drop(id); // (also when the list cannot be read: stopping comes first)
+    if (trouble) throw (trouble as { e: unknown }).e;
     await this.forget(id);
   }
 
@@ -122,12 +142,10 @@ export class Sharing {
       const lanes = new Lanes(4), left: string[] = [];
       let size = 0, done = 0;
       const put = async (bytes: Uint8Array, what: string): Promise<FileRef> => {
-        if (bytes.length > LIMITS.file) throw new ShareError('too-big', what);
         const file = await fileId(keys, bytes), pieces = piecesOf(bytes.length), has = there.get(file) ?? new Set<number>();
         there.set(file, has);
         if (!(file in files)) size += bytes.length + pieces * SEAL;
-        if (size > LIMITS.space) throw new ShareError('too-big', 'space');
-        if (others + size > LIMITS.all) throw new ShareError('full', 'all');
+        fits(bytes.length, size, others);
         if (!(file in files)) {
           files[file] = pieces;
           for (let i = 0; i < pieces; i++) {
@@ -214,12 +232,14 @@ export class Sharing {
 
   // -------------------------------------------------- asking
 
-  /** What the server says it is; throws when it is no share server, or one that speaks another language. */
+  /** What the server says it is; throws when it is no share server, another person's, or one that speaks another language. */
   private async about(): Promise<About> {
     const a = await this.ask('GET', aboutPath, undefined, false), about = jsonOf(a.bytes) as About | undefined;
     if (a.status !== 200 && a.status !== 404) throw errorOf(a, 'about');
     if (about?.forma !== 'share') throw new ShareError('not-set-up', 'about');
     if (about.wire !== WIRE) throw new ShareError(about.wire > WIRE ? 'old-forma' : 'old-page', 'about');
+    if (!about.owner) throw new ShareError('not-set-up', 'owner');
+    if (about.owner !== await ownerMark(await (this.token ??= ownerToken(this.o.main)))) throw new ShareError('denied', 'owner');
     this.known = true;
     return about;
   }

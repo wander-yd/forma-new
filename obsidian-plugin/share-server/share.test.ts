@@ -106,7 +106,9 @@ async function onlyTheOwner(): Promise<void> {
     }
   }
   assert.equal(s.rows(share.id, 'pieces').length, before);
-  await fails(device(wireTo(s), newMainKey()).list(), 'denied', 'somebody else\'s Forma');
+  s.seen.length = 0;
+  for (const work of [(d: Sharing): Promise<unknown> => d.list(), (d: Sharing): Promise<unknown> => d.stop(share.id), (d: Sharing): Promise<unknown> => d.send(null, ABOUT, out('x'))]) await fails(work(device(wireTo(s), newMainKey())), 'denied', 'somebody else\'s server');
+  assert.ok(s.seen.every((r) => r.token === null), 'which never gets the token: it could use it at the real one');
   await fails(readShared(wireTo(s), share.id, await linkKey(newMainKey(), share.id)), 'broken', 'the id without its key');
 
   // A server that was not told whose it is takes nothing from anyone.
@@ -163,7 +165,7 @@ async function limitsAndTrouble(): Promise<void> {
   for (const work of [(d: Sharing): Promise<unknown> => d.list(), (d: Sharing): Promise<unknown> => d.stop(share.id)]) {
     const tokens: (string | undefined)[] = [];
     await fails(work(device(async (_m, _p, _b, t) => { tokens.push(t); return { status: 200, bytes: new TextEncoder().encode('<html>') }; })), 'not-set-up', 'a wrong address');
-    assert.deepEqual(tokens, [undefined], 'and it never got the token');
+    assert.ok(tokens.length > 0 && tokens.every((t) => t === undefined), 'and it never got the token');
   }
   await fails(device(async () => { throw new Error('no network'); }).send(share.id, ABOUT, out('three')), 'offline', 'no network');
   await fails(device(async () => ({ status: 200, bytes: new TextEncoder().encode('<html>') })).send(null, ABOUT, out('x')), 'not-set-up', 'another web site');
@@ -301,6 +303,43 @@ async function missingThenOvertaken(): Promise<void> {
   assert.equal((await friend(s, share.id)).copy.title, 'SECRET phone');
 }
 
+/** Found by the review: a stop that is cut off is ended later; the link never works again, also when the server has forgotten it. */
+async function halfAStop(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), t = await ownerToken(main);
+  for (const left of [1, 2, 3, 4, 5, 6]) {
+    // Its first sending was cut off at the very end: the list says version 0, and friends see it.
+    let live = false;
+    await fails(device(async (m, p, body, k) => { if (live) throw new Error('cut'); const a = await s.ask(m, p, body, k); if (m === 'PUT' && /^api\/s\/.*\/head$/.test(p)) live = true; return a; }).send(null, ABOUT, out('one')), 'offline', 'cut off');
+    const [{ id }] = await pc.list();
+    let asked = 0;
+    const cut = device(async (m, p, body, k) => { if (asked >= left) throw new Error('cut'); asked++; return s.ask(m, p, body, k); });
+    await cut.stop(id).catch((e: unknown) => { assert.ok(e instanceof ShareError && e.why === 'offline'); });
+    if (s.rows(id, 'head').length > 0) { await pc.stop(id); continue; } // (cut off before anything was stopped, and said so)
+    await s.at(id).space.alarm(); // a day later
+    await fails(pc.send(id, ABOUT, out('back')), 'gone', `cut off after ${left} questions: it is not sent again`);
+    assert.deepEqual(await pc.list(), []);
+    assert.equal((await s.ask('GET', headPath(id), undefined, t)).status, 404);
+  }
+  // A stop that was marked and not done yet is done by whoever looks at the list next.
+  const { share } = await pc.send(null, ABOUT, out('one'));
+  await fails(device(async (m, p, body, k) => { if (m === 'DELETE') throw new Error('cut'); return s.ask(m, p, body, k); }).stop(share.id), 'offline', 'cut off before the server heard of it');
+  assert.deepEqual(await pc.list(), []);
+  await fails(friend(s, share.id), 'gone', 'stopped by the other device');
+  // The list cannot be read: what can be stopped is stopped.
+  const last = (await pc.send(null, ABOUT, out('one'))).share;
+  await assert.rejects(device(async (m, p, body, k) => (p.startsWith('api/list') ? { status: 200, bytes: new Uint8Array(60) } : s.ask(m, p, body, k))).stop(last.id));
+  await fails(friend(s, last.id), 'gone', 'stopped all the same');
+}
+
+/** Found by the review: what is too large is said before anything is read, sent or listed. */
+async function tooLargeAtOnce(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s));
+  const files = (...sizes: number[]): Outgoing => ({ copy: copyOf('x'), files: sizes.map((size, i) => ({ name: `${i}.mp4`, size, read: () => { throw new Error('was read'); } })) });
+  await fails(pc.send(null, ABOUT, files(5, 100e6 + 1)), 'too-big', 'a file');
+  await fails(pc.send(null, ABOUT, files(...Array.from({ length: 6 }, () => 90e6))), 'too-big', 'the space');
+  assert.deepEqual(await pc.list(), []);
+}
+
 /** Found by the review: a piece whose bytes are still arriving when the share is stopped is not kept. */
 async function stoppedWhileArriving(): Promise<void> {
   const s = await server(), { share } = await device(wireTo(s)).send(null, ABOUT, out('one')), t = await ownerToken(main);
@@ -414,6 +453,8 @@ void (async () => {
   await tidyingStaysSet();
   await oneIsUnreadable();
   await missingThenOvertaken();
+  await halfAStop();
+  await tooLargeAtOnce();
   const runs = Number(process.env.N ?? 25);
   for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);
   console.log(`share: sending ok (${runs} random runs)`);

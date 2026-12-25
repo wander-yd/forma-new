@@ -67,7 +67,7 @@ function failed(e: unknown): Response {
 export const worker = (version: string): { fetch(request: Request, env: Env): Promise<Response> } => ({
   async fetch(request, env) {
     const url = new URL(request.url), { method } = request;
-    if (url.pathname === '/api/about') return method === 'GET' ? json({ forma: 'share', wire: WIRE, version } satisfies About) : plain(405);
+    if (url.pathname === '/api/about') return method === 'GET' ? json({ forma: 'share', wire: WIRE, version, owner: env.OWNER ?? null } satisfies About) : plain(405);
     // An id that cannot be one is turned away here: asking for a Durable Object costs a part of the free plan.
     const m = /^\/api\/(?:(list)|s\/([^/]+))(?:\/(head|held|f\/[^/]+\/\d{1,4}))?$/.exec(url.pathname);
     if (!m || (m[2] !== undefined && !ID.test(m[2]))) return plain(404);

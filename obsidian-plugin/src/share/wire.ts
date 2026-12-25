@@ -16,8 +16,12 @@ export const HEAD_MAX = 4 * 1024 * 1024;
 /** An id of a share or of a file in it: 16 bytes in base64url. */
 export const ID = /^[A-Za-z0-9_-]{22}$/;
 
-/** GET api/about, open to all: whose server this is, and which Forma its page was built from. */
-export interface About { forma: 'share'; wire: number; version: string }
+/**
+ * GET api/about, open to all: which Forma its page was built from, and the mark of its owner's token (share/seal.ts
+ * ownerMark; null: it was not told). A device looks at the mark before it shows its token: another person's server
+ * must not get it. (Nobody can make the token from its mark.)
+ */
+export interface About { forma: 'share'; wire: number; version: string; owner: string | null }
 /** GET …/held: the version friends see (0: none), and the pieces that are there, by file. */
 export interface Held { version: number; pieces: Record<string, number[]> }
 /** PUT …/head: makes a new version of what was sent, all at once, if [base] is still the version that is there. */
