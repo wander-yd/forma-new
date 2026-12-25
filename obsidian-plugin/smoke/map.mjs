@@ -874,6 +874,84 @@ await part('quick capture priority (desktop)', async () => {
   await page.close();
 });
 
+// A day typed in words (TD1, todoist-style.md): marked as it is typed, shown as a chip; a tap makes it words again. A
+// Chinese input method, here CDP's, is left alone until its word is in.
+await part('quick capture day words (phone)', async () => {
+  const { page, m } = await open(true);
+  const cdp = await page.context().newCDPSession(page);
+  const settle = () => page.waitForTimeout(150);
+  const panel = () => m(() => map.capturePanel());
+  const openPanel = async (initial = '') => { await m((t) => map.openCapture([], false, t), initial); await settle(); };
+  const save = async () => { await page.locator('.forma-capture-buttons button.mod-cta').tap(); await settle(); };
+  const seen = async () => { const p = await panel(); return [p.marked, p.when, p.text]; };
+  await openPanel();
+  // Pinyin being composed, then the word: the text is what was chosen, once.
+  for (const t of ['m', 'ming', 'mingtian']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length });
+  await cdp.send('Input.insertText', { text: '明天' });
+  await page.keyboard.type('开会');
+  await settle();
+  same(await seen(), ['明天', 'Fri 25 Dec ×', '明天开会'], 'day words: typed with an input method, marked, with a chip');
+  await save();
+  same(await m(() => [map.dated('开会'), map.tree().includes('Inbox(开会)')]), [{ start: '2026-12-25' }, true], 'day words: the Node has the day, the words left the title');
+  // A tap on the marked word: plain words again, also after a close and a reopen (the draft).
+  await openPanel();
+  await page.keyboard.type('tomorrow never dies');
+  await settle();
+  await page.locator('.forma-when-word').tap();
+  await settle();
+  same(await seen(), ['', '', 'tomorrow never dies'], 'day words: a tap on the word makes it words again');
+  await m(() => map.closeCapture());
+  await openPanel();
+  same((await panel()).when, '', 'day words: and it stays so in the draft');
+  await save();
+  same(await m(() => map.dated('tomorrow never dies')), null, 'day words: saved as words, no day');
+  // The chip's × does the same; a repeat is only said.
+  await openPanel();
+  await page.keyboard.type('Water plants on Friday');
+  await settle();
+  same((await panel()).marked, 'on Friday', 'day words: "on" goes with the day');
+  await page.locator('.forma-capture-when').tap();
+  await settle();
+  same([(await panel()).marked, (await panel()).when], ['', ''], 'day words: × on the chip too');
+  await page.keyboard.type(' every Monday');
+  await settle();
+  same([(await panel()).repeat, (await panel()).when], [true, ''], 'day words: repeating is said, and no day is made of it');
+  await save();
+  // Text that came with the panel is not read; what is typed after it is.
+  await openPanel('Report due tomorrow');
+  same((await panel()).when, '', 'day words: a shared text is not read');
+  await page.keyboard.type(' 周五');
+  await settle();
+  same((await panel()).marked, '周五', 'day words: what is typed after it is');
+  await page.keyboard.press('Control+Enter');
+  await settle();
+  same(await m(() => map.dated('Report due tomorrow')), { start: '2026-12-25' }, 'day words: the typed day counts');
+  // A paste is not read, also after undo and redo. (A real paste event, with its clipboard data.)
+  await openPanel();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Ship it tomorrow');
+    document.querySelector('.forma-capture-editor .fn-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: a paste is not read');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+z');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: nor after undo and redo');
+  // A shared text put after a draft is not read either, also when the draft's line is then deleted.
+  await m(() => map.closeCapture());
+  await openPanel('call tomorrow');
+  await page.locator('.forma-capture-editor .fn-editor > *').first().click({ position: { x: 1, y: 5 } });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['call tomorrow', ''], 'day words: nor a text shared onto a draft');
+  await page.close();
+});
+
 // ================================================================ quick capture with the formatted editor (phone)
 // docs/design/phone-notes.md section 6 (P5): the capture text is the note editor with a short row of buttons: @, #, B, •, ☐,
 // 📷 🖼 📎. Pictures and files go in at the caret, saved as attachments; the first line is the title.

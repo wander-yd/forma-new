@@ -5,6 +5,8 @@ import type { RawTopic } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { noteOf } from './note';
 import { priorityOf } from './board/priority';
+import { setReference } from './board/model';
+import { whenOf } from './when';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
 import { MapStores } from './store/registry';
@@ -331,4 +333,21 @@ export const captureDoorDone = doorFileTests();
   assert.equal(uncapture(root, c), true, 'the Node with its priority is taken back');
   const d = capture(root, 'Plain', null)!;
   assert.equal(findTopic(root, d.id)!.markers, undefined, 'no priority: no field');
+}
+
+// ---- a day typed in words (TD1): the Node gets the time; under a Reference Node it keeps the words instead ----
+{
+  const time = { when: { start: '2026-12-25', end: '2026-12-25' }, typed: 'tomorrow call Ann\nabout tax' };
+  const root = life();
+  const c = capture(root, 'call Ann\nabout tax', 'w', undefined, [], 0, time)!;
+  assert.deepEqual(whenOf(findTopic(root, c.id)!), time.when);
+  assert.equal(findTopic(root, c.id)!.title, 'call Ann');
+  assert.equal(noteOf(findTopic(root, c.id)!), 'about tax');
+  assert.ok(uncapture(root, c), 'Undo takes it out, time and all');
+
+  const ref = life();
+  setReference(findTopic(ref, 'w')!, true);
+  const r = capture(ref, 'call Ann\nabout tax', 'w', undefined, [], 0, time)!;
+  assert.equal(whenOf(findTopic(ref, r.id)!), null);
+  assert.equal(findTopic(ref, r.id)!.title, 'tomorrow call Ann', 'nothing typed is lost');
 }

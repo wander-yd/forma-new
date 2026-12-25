@@ -7,7 +7,7 @@ import { pickBranch } from '../mapview/branchpicker';
 import { type BranchItem, branchList, moveToBranch } from '../branchpick';
 import { hasFileKey } from '../filekey';
 import { isFreeFrame } from '../framekey';
-import { type MapCapture, capture, uncapture } from '../capture';
+import { type MapCapture, type Timed, capture, uncapture } from '../capture';
 import { openTagBox } from '../mapview/tagbox';
 import { tagRows } from '../tagpick';
 import { vaultNames } from '../tags';
@@ -141,7 +141,7 @@ export class ScreenFiling {
    * step. What is selected and on screen stays (Open on the notice shows the new topic). Returns the capture and
    * the branch's path, or null when nothing was typed or the map has not loaded.
    */
-  captureHere(text: string, branchId: string | null, tags: string[] = [], priority: Priority = 0): { capture: MapCapture; path: string } | null {
+  captureHere(text: string, branchId: string | null, tags: string[] = [], priority: Priority = 0, time?: Timed): { capture: MapCapture; path: string } | null {
     if (!this.s.host.doc) return null;
     // A title being edited is saved first, so the redraw does not drop it.
     this.s.host.finishEditing?.(true);
@@ -149,7 +149,7 @@ export class ScreenFiling {
     let r: MapCapture | null = null;
     // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
     const at = isPage(root) ? belowPage(root, this.s.where.id === null && !this.s.display.on ? this.s.boxes : undefined) : undefined;
-    this.s.host.change(() => { r = capture(root, text, branchId, at, tags, priority); return r ? (r as MapCapture).id : null; }, false, true);
+    this.s.host.change(() => { r = capture(root, text, branchId, at, tags, priority, time); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
     return { capture: done, path: branchList(root, []).find((i) => i.id === done.branchId)?.path ?? '' };
