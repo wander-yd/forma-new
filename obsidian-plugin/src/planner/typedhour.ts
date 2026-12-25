@@ -16,6 +16,8 @@ export interface TypedNode {
   id: string;
   /** What the hour is given. */
   name: string;
+  /** What it would be given now (Put here comes later); null: the Node is gone. */
+  nameNow(): Promise<string | null>;
   /** Where it went, to say it ("Life › Health"). */
   where: string;
   /** Takes it out again; false (and nothing changes) when it was changed since. */
@@ -43,6 +45,7 @@ const saved = (r: EditResult): boolean => r.clashed.length + r.unreadable.length
 /** Puts [node] into the typed hour and says how that went. Never throws: the Node is saved already. */
 export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedSlot, say: (said: HourSaid) => void): Promise<void> {
   const { day, slot } = at, hour = clockHour(slot);
+  let name = node.name;
   const span = `${hour} – ${clockHour(slot + 1)}`;
   const added = `Added to ${node.where}, ${whenLabel(oneDay(day), at.today)}`;
   const tell = (text: string): void => say({ text, buttons: [], ms: 6000 });
@@ -58,9 +61,9 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
   const undoNode = async (): Promise<void> => { tell((await node.undo()) ? 'Capture undone' : 'The map changed since: nothing undone'); };
   const onlyNode = { label: 'Undo' as const, run: () => void undoNode() };
 
-  const failed = (why: string, again: boolean): void => say({
+  const failed = (why: string, retry: boolean): void => say({
     text: `${added}. ${hour} is not in the Daywheel: ${why}.`,
-    buttons: [...(again ? [{ label: 'Put here' as const, run: () => void put() }] : []), onlyNode, open],
+    buttons: [...(retry ? [{ label: 'Put here' as const, run: () => void again() }] : []), onlyNode, open],
     ms: 0,
   });
 
@@ -69,7 +72,7 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
     try {
       const now = await read();
       const h = now?.was;
-      if (!h || h.node?.id !== node.id || h.label !== node.name.trim() || h.done) return tell(`${hour} in the Daywheel changed since: nothing undone`);
+      if (!h || h.node?.id !== node.id || h.label !== name.trim() || h.done) return tell(`${hour} in the Daywheel changed since: nothing undone`);
       if (!(await node.undo())) return tell('The map changed since: nothing undone');
       const r = await days.edit(day, restoreHour(days.joined(day), slot, was));
       tell(saved(r) ? 'Capture undone' : `Capture undone, but ${hour} could not be cleared in the Daywheel`);
@@ -83,8 +86,12 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
       const now = await read();
       if (!now) return failed('the day file cannot be read', false);
       const { was } = now;
-      const r = await days.edit(day, setTask(days.joined(day), slot, { file: node.file, id: node.id }, node.name));
-      if (!saved(r)) return failed('the day could not be saved', true);
+      const r = await days.edit(day, setTask(days.joined(day), slot, { file: node.file, id: node.id }, name));
+      if (!saved(r)) {
+        // The Daywheels still hold the hour that was not written: the file is read again, so no later edit writes it.
+        await days.read(day);
+        return failed('the day could not be saved', true);
+      }
       say({
         text: `${added}, ${span}${was?.label ? ` (was “${was.label}”)` : ''}`,
         buttons: [{ label: 'Undo', run: () => void undoBoth(was) }, open],
@@ -95,13 +102,21 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
     }
   };
 
+  /** Put here, some time later: the Node may have been renamed or taken out since. */
+  async function again(): Promise<void> {
+    const now = await node.nameNow().catch(() => null);
+    if (now === null) return tell(`The Node is not there any more: ${hour} is left as it is`);
+    name = now;
+    await put();
+  }
+
   try {
     const now = await read();
     const was = now?.was;
     if (was && (was.label || was.done) && was.node?.id !== node.id) {
       return say({
         text: `${added}. ${hour} ${was.label ? `has “${was.label}”` : 'is ticked'}.`,
-        buttons: [{ label: 'Put here', run: () => void put() }, onlyNode, open],
+        buttons: [{ label: 'Put here', run: () => void again() }, onlyNode, open],
         ms: 20000,
       });
     }

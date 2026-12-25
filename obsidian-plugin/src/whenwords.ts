@@ -277,12 +277,13 @@ function clock(h: Hour, evening: boolean): number | null {
     case 'pm': return (n % 12) + 12;
     case 'am': return n % 12;
     case '下午': case '傍晚': return n < 12 ? n + 12 : n;
-    case '晚上': case '夜里': case '夜裡': return n < 12 ? n + 12 : n === 12 ? null : n;
+    // "晚上 1 点" is in the small hours of that night, or just after: neither day is made up.
+    case '晚上': case '夜里': case '夜裡': return n >= 1 && n < 5 ? null : n < 12 ? n + 12 : n === 12 ? null : n;
     case '中午': return n <= 2 ? n + 12 : n;
     case '凌晨': return n === 12 ? 0 : n;
     case '清晨': case '早上': case '早晨': case '上午': case 'as is': return n;
     // "今晚 12 点" is midnight or noon: neither is made up.
-    default: return evening && n === 12 ? null : n >= 1 && (n <= 6 || (evening && n < 12)) ? n + 12 : n;
+    default: return evening && (n === 12 || (n >= 1 && n < 5)) ? null : n >= 1 && (n <= 6 || (evening && n < 12)) ? n + 12 : n;
   }
 }
 
@@ -321,10 +322,13 @@ const OTHER_DAY = /昨|前天|上[个個一]?(?:周|週|星期|礼拜|禮拜|月
 
 /** Do the words [at] say by when ("周五前", "by 3pm"), not when? */
 const deadline = (text: string, at: Words): boolean => /^ ?(?:之前|以前|前)/.test(text.slice(at.to)) || /\b(?:by|before) +$/i.test(text.slice(0, at.from));
-/** Are the words [at] one end of a span ("3点到5点", "3pm-5pm")? */
+/** Are the words [at] one end of a span ("3点到5点", "早上9点到中午12点", "3pm-5pm")? */
 const spans = (text: string, at: Words): boolean =>
-  /^ *(?:[-–—~～到至] ?(?:\d|下午|上午|晚上|[一二两兩三四五六七八九十])|to +\d)/i.test(text.slice(at.to))
+  new RegExp(`^ *(?:[-–—~～到至] ?(?:\\d|${PART}|[一二两兩三四五六七八九十])|to +\\d)`, 'i').test(text.slice(at.to))
   || /(?:\d|[点點半]|[ap]m) *(?:[-–—~～到至]|\bto) *$/i.test(text.slice(0, at.from));
+/** Do the words [at] say from, until or after when ("after 3pm", "3点以后")? */
+const bounds = (text: string, at: Words): boolean =>
+  /(?:[到至每从從自]|\b(?:until|till|every|each|after|since|from)) *$/i.test(text.slice(0, at.from)) || /^ ?(?:之后|以后|之後|以後|后|後)/.test(text.slice(at.to));
 /** Do the words [at] describe a thing ("3点的会", "Friday's")? */
 const describes = (text: string, at: Words): boolean => /^(?:的|['’]s\b)/.test(text.slice(at.to));
 
@@ -332,16 +336,15 @@ const describes = (text: string, at: Words): boolean => /^(?:的|['’]s\b)/.tes
 function alone(text: string, h: Hour, all: readonly Hour[]): { hour: number; minute: number } | null {
   const typed = text.slice(h.from, h.to);
   if (!(h.prefix && h.prefix !== 'as is') && !/^(?:at\b|\d\d:)/i.test(typed) && !(typed.includes(':') && h.hour >= 13)) return null;
-  const lead = text.slice(0, h.from), rest = text.slice(h.to);
-  if (/(?:[到至每从從自]|\b(?:until|till|every|each|after|since|from)) *$/i.test(lead)) return null;
-  if (/^ ?(?:之后|以后|之後|以後|后|後)/.test(rest) || deadline(text, h) || spans(text, h) || describes(text, h)) return null;
+  if (bounds(text, h) || deadline(text, h) || spans(text, h) || describes(text, h)) return null;
   // English, as an English day: at the line's head or tail ("watch 3pm to Yuma tonight" is a name).
   if (!/[\u3400-\u9fff]/.test(typed)) {
     const around = blank(text, all.filter((o) => o !== h));
     if (!NOTHING.test(around.slice(0, h.from)) && !NOTHING.test(around.slice(h.to))) return null;
   }
   const hour = clock(h, false);
-  return hour === null ? null : { hour, minute: h.minute };
+  // "tonight" is not read: a morning hour beside it is not this morning's, nor tomorrow's.
+  return hour === null || (hour < 12 && /\b(?:tonight|tonite|this +evening)\b/i.test(text)) ? null : { hour, minute: h.minute };
 }
 
 /** The day has words of its own besides [parts]; else the Node would have no name. */
@@ -349,7 +352,7 @@ const named = (line: string, parts: readonly Words[]): boolean => WORDS.test(bla
 
 /** A line that says an hour and no day: today, or tomorrow when that hour is over. */
 function hourOnly(line: string, text: string, today: string, now: Clock, times: readonly Hour[]): ReadWhen | null {
-  if (OTHER_DAY.test(text) || repeats(line)) return null;
+  if (OTHER_DAY.test(text) || repeats(line) || /\bthis +(?:morning|afternoon)\b/i.test(text)) return null;
   for (let i = times.length - 1; i >= 0; i--) {
     const t = times[i];
     const hour = alone(text, t, times);
@@ -387,7 +390,7 @@ export function readWhen(line: string, today: string, plain: readonly Words[] = 
   // A week or a month has no hours.
   if (beside && 'start' in found.when) {
     const h = clock(beside, evening);
-    if (h !== null && !by && !spans(text, beside) && !describes(text, both)) {
+    if (h !== null && !by && !bounds(text, beside) && !bounds(text, both) && !spans(text, beside) && !describes(text, both)) {
       hour = { hour: h, minute: beside.minute };
       words = both;
     }

@@ -204,3 +204,24 @@ eachAt({ now: 25.5, start: 6 }, [['凌晨2点看球', '2026-12-24 2:00'], ['下�
 eachAt({ now: 23, start: 0 }, [['凌晨1点看球', '2026-12-25 1:00']]);
 assert.equal(readWhen('下午3点开会', TODAY, [{ from: 0, to: 4 }], AT10), null);
 assert.equal(readWhen('明天下午3点开会', TODAY, [{ from: 0, to: 6 }], AT10), null);
+
+// ---- found in review: each of these booked a wrong hour or cut a title ----
+// A small hour of an evening or a night is not the afternoon: no hour is made up, and the words stay.
+for (const [line, rest] of [['今晚1点看球', '今晚1点看球'], ['明天晚上1点看球', '晚上1点看球'], ['明晚2点看球', '明晚2点看球'], ['明天夜里3点值班', '夜里3点值班']]) {
+  const r = readWhen(line, TODAY)!;
+  assert.equal(r.hour, null, line);
+  assert.equal(r.keep ? line : left(line), rest, line);
+}
+assert.equal(readWhen('晚上1点看球', TODAY, [], AT10), null);
+assert.equal(said('明天晚上5点吃饭'), '2026-12-25 17:00');
+// A span that ends in 中午, 凌晨 and the like, and "after", "until", "以后" beside a day: no hour.
+for (const [line, rest] of [
+  ['明天早上9点到中午12点上课', '早上9点到中午12点上课'], ['明天晚上11点到凌晨1点值班', '晚上11点到凌晨1点值班'],
+  ['明天下午3点以后打电话', '下午3点以后打电话'], ['明天下午3点之后打电话', '下午3点之后打电话'],
+  ['call Ann after 3pm tomorrow', 'call Ann after 3pm'], ['free until 3pm tomorrow', 'free until 3pm'],
+]) {
+  assert.equal(readWhen(line, TODAY)!.hour, null, line);
+  assert.equal(left(line), rest, line);
+}
+// "tonight" is not read as a day: a morning hour beside it says nothing, an evening one is today's.
+eachAt(AT10, [['lunch tonight at 9:00', null], ['this morning at 9am standup', null], ['dinner tonight 8pm', '2026-12-24 20:00'], ['8pm dinner tonight', '2026-12-24 20:00']]);

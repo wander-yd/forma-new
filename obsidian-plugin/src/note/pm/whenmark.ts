@@ -69,7 +69,7 @@ const key = new PluginKey<Words[]>('formaWhen');
 export class WhenWords {
   readonly plugin: Plugin<Words[]>;
 
-  /** The day and the clock when the title last changed: what is shown is what is saved, also when the hour passes meanwhile. */
+  /** The day and the clock when the title line last changed: what is shown is what is saved, also when the hour passes meanwhile. */
   private moment: { today: string; clock: Clock };
 
   constructor(today: () => string, clock: () => Clock, changed: () => void, plain: Words[] = [], shared?: number) {
@@ -86,9 +86,10 @@ export class WhenWords {
       state: {
         init: (_, state) => (shared === undefined ? plain : [...plain, ...textIn(state.doc, shared, state.doc.content.size)]),
         apply: (tr, old) => {
+          // Only the title's own changes: an hour that passes while the note is typed does not move the day.
+          if (tr.docChanged && titleLine(tr.doc)?.text !== titleLine(tr.before)?.text) this.moment = sample();
           let next = tr.docChanged ? old.map((p) => ({ from: tr.mapping.map(p.from, 1), to: tr.mapping.map(p.to, -1) })).filter((p) => p.to > p.from) : old;
           if (tr.docChanged) {
-            this.moment = sample();
             drawn = drawn.map(tr.mapping, tr.doc);
             const paste = !!tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste' || tr.getMeta('uiEvent') === 'drop';
             pasted ||= paste;

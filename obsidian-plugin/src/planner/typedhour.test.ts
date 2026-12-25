@@ -24,9 +24,10 @@ function setUp(before?: (files: FakeFiles) => void) {
   before?.(files);
   const days = new SharedDays(files);
   const said: HourSaid[] = [];
-  const node = { there: true, changed: false, opened: 0 };
+  const node = { there: true, changed: false, opened: 0, name: 'Call Ann' };
   const captured: TypedNode = {
     file: 'Master.forma', id: 'n1', name: 'Call Ann', where: 'Inbox',
+    nameNow: async () => (node.there ? node.name : null),
     undo: async () => { if (node.changed) return false; node.there = false; return true; },
     open: () => { node.opened++; },
   };
@@ -146,6 +147,33 @@ function setUp(before?: (files: FakeFiles) => void) {
     await t.put();
     assert.equal(t.last().text, 'Added to Inbox, Fri 25 Dec. 15:00 is not in the Daywheel: the day could not be saved.');
     assert.deepEqual([t.buttons(), t.last().ms], [['Put here', 'Undo', 'Open'], 0]);
+  }
+
+  // A save that failed leaves nothing behind in the Daywheel: a later edit of the day does not write it.
+  {
+    const t = setUp();
+    t.files.fail = true;
+    await t.put();
+    t.files.fail = false;
+    assert.equal(await t.hour(), undefined);
+    await t.days.edit(FRI, setRange(t.days.joined(FRI), 9, 9, 'work'));
+    assert.ok(!t.file()!.includes('Call Ann'), t.file());
+    await t.press('Put here');
+    assert.equal((await t.hour())!.label, 'Call Ann', 'and Put here tries again');
+  }
+  // Put here on a Node that was renamed uses the name it has now; on one that is gone, writes nothing.
+  {
+    const gym = serializeDay(setLabel(emptyDay(FRI), 15, 15, 'Gym'));
+    const t = setUp((f) => f.data.set(`planner/${FRI}.json`, gym));
+    await t.put();
+    t.node.name = 'Call Bo';
+    await t.press('Put here');
+    assert.equal((await t.hour())!.label, 'Call Bo');
+    const u = setUp((f) => f.data.set(`planner/${FRI}.json`, gym));
+    await u.put();
+    u.node.there = false;
+    await u.press('Put here');
+    assert.deepEqual([u.file(), u.last().text], [gym, 'The Node is not there any more: 15:00 is left as it is']);
   }
 
   console.log('typed hour ok');

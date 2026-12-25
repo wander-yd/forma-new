@@ -37,7 +37,7 @@ import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
 import { EMPTY_TEMPLATE } from '../src/planner/model';
 import { SharedDays } from '../src/planner/shareddays';
 import { captureSaved } from '../src/obsidian/capture';
-import type { MapCapture, Timed } from '../src/capture';
+import { type MapCapture, type Timed, titleNow } from '../src/capture';
 import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
 import type { Boundaries } from '../src/space/boundaries';
@@ -777,7 +777,7 @@ const map = {
           lastCapture = () => xv.uncaptureHere(r.capture);
           if (!time?.hour) notices.push(`Added to ${r.path}`);
           // With an hour, the plugin's own notice and the hour into the Daywheel.
-          else await captureSaved({ file: 'Map.forma', capture: r.capture, where: r.path, undo: async () => xv.uncaptureHere(r.capture), open: () => {} }, time, sharedDays, 0, '2026-12-24');
+          else await captureSaved({ file: 'Map.forma', capture: r.capture, where: r.path, titleNow: () => titleNow(stores, 'Map.forma', r.capture.id), undo: async () => xv.uncaptureHere(r.capture), open: () => {} }, time, sharedDays, 0, '2026-12-24');
         }
         return r !== null;
       },

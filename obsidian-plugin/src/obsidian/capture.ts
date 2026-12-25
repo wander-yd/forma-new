@@ -8,7 +8,7 @@ import { Notice, SuggestModal, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
-import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
+import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, titleNow, undoCapture } from '../capture';
 import { dayOf } from '../core/days';
 import { type Split, planNow } from '../planner/clock';
 import type { SharedDays } from '../planner/shareddays';
@@ -101,6 +101,8 @@ export interface Saved {
   capture: MapCapture;
   /** "Life › Health". */
   where: string;
+  /** The Node's title now; null: it is gone. */
+  titleNow(): Promise<string | null>;
   undo(): Promise<boolean>;
   open(): void;
 }
@@ -111,7 +113,9 @@ export interface Saved {
  */
 export async function captureSaved(s: Saved, time: Timed | undefined, days: SharedDays, start: number, today: string): Promise<void> {
   if (time?.hour && s.capture.dated && 'start' in time.when) {
-    const node = { file: s.file, id: s.capture.id, name: hourName({ id: s.capture.id, title: s.capture.title }), where: s.where, undo: s.undo, open: s.open };
+    const named = (title: string): string => hourName({ id: s.capture.id, title });
+    const nameNow = async (): Promise<string | null> => { const title = await s.titleNow(); return title === null ? null : named(title); };
+    const node = { file: s.file, id: s.capture.id, name: named(s.capture.title), nameNow, where: s.where, undo: s.undo, open: s.open };
     const say = (said: HourSaid): void => buttonNotice(said);
     return putTypedHour(days, node, { day: time.when.start, slot: slotOf(time.hour.hour, start), today }, say);
   }
@@ -132,7 +136,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   const now = () => planNow(host.plannerSplit, new Date());
   const start = (): number => (host.plannerSplit === 'sunnight' ? 6 : 0);
   const today = (): string => dayOf(now().day);
-  const said = (s: Saved, time: Timed | undefined): Promise<void> => captureSaved(s, time, host.days, start(), today());
+  const said = (s: Omit<Saved, 'titleNow'>, time: Timed | undefined): Promise<void> => captureSaved({ ...s, titleNow: () => titleNow(host.stores, s.file, s.capture.id) }, time, host.days, start(), today());
   let items: BranchItem[];
   try {
     items = openView(app, path)?.branchItems() ?? await readBranches(host.stores, path);

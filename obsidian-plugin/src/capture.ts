@@ -268,6 +268,11 @@ async function saved(store: MapStore, failed: number): Promise<void> {
   if (store.saver.failures > failed) throw new Error('the map could not be saved');
 }
 
+/** The title Node [id] of map file [path] has now; null: it is not there. */
+export function titleNow(stores: MapStores, path: string, id: string): Promise<string | null> {
+  return withStore(stores, path, (s) => { const t = findTopic(s.doc.sheets[0].rootTopic, id); return t ? t.title ?? '' : null; });
+}
+
 /** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */
 export async function undoCapture(stores: MapStores, path: string, c: Captured): Promise<boolean> {
   const store = await stores.openWhole(path);
