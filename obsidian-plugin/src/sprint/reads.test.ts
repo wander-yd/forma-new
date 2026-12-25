@@ -61,6 +61,28 @@ same('a Node of this Sprint is retitled', (s) => { at(s, 'a1').title = 'A1 more'
 same('a Node that is no card gets a priority', (s) => { (at(s, 'a3') as any).formaTask = { priority: 1 }; });
 
 // ---- a change where it looks
+// ---- the line's Nodes (PP2: P1 not in the Sprint that runs, s1; P2 not in the next, s2) are read too
+{
+  const p1 = (t: RawTopic): void => { (t as any).markers = [{ markerId: 'priority-1' }]; };
+  const marked = (): RawSheet => { const s = sheet(); p1(at(s, 'a3')); return s; };
+  const was = reads(marked());
+  const after = (name: string, change: (s: RawSheet) => void): void => {
+    const s = marked();
+    change(s);
+    assert.notEqual(reads(s).get('s1'), was.get('s1'), name + ': the box is drawn again');
+    assert.equal(reads(s).get('s2'), was.get('s2'), name + ': the next one is not');
+  };
+  assert.notEqual(was.get('s1'), before.get('s1'), 'a Node gets P1: it is on the line');
+  assert.equal(was.get('s2'), before.get('s2'), 'P1 is not on the next one\'s line');
+  after('it loses its priority', (s) => { delete (at(s, 'a3') as any).markers; });
+  after('it is renamed', (s) => { at(s, 'a3').title = 'A3 more'; });
+  after('it is Done', (s) => { (at(s, 'a3') as any).formaTask = { status: 'done' }; });
+  after('its time moves outside the Sprint', (s) => { (at(s, 'a3') as any).formaDate = { start: '2027-03-01' }; });
+  const next = sheet();
+  (at(next, 'a3') as any).markers = [{ markerId: 'priority-2' }];
+  assert.notEqual(reads(next).get('s2'), before.get('s2'), 'a P2 Node is on the next one\'s line');
+}
+
 differs('a card is retitled', (s) => { at(s, 'a1').title = 'A1 more'; }, ['s1']);
 differs('a card of the other Sprint is retitled', (s) => { at(s, 'a2').title = 'A2 more'; }, ['s2']);
 differs('a card gets a status', (s) => { at(s, 'a1').formaTask = { sprint: 's1', status: 'done' } as any; }, ['s1']);

@@ -30,7 +30,7 @@ import { type TimeMark, timeMarks } from '../whenmarks';
 import { type When, whenLabel } from '../when';
 import { dayOf } from '../core/days';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidateGroups, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidateGroups, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally, waitingFor } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -42,6 +42,7 @@ import { type FindTerm, type FoundCard, findCards, findColumns, findRows, findTe
 import { type FindField, openFindField } from '../ui/findfield';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
+import { drawPhoneWaiting, drawWaitingLine } from '../cards/waitline';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
@@ -219,7 +220,7 @@ interface BuiltBox extends Built {
 const SPRINT_GHOST: GhostSpec = {
   fills: '.fs-col, .fsb-side',
   cards: '.fs-card',
-  words: '.fs-name, .fs-label, .fs-title, .fsb-lanename, .fsp-title, .fsp-grouptitle',
+  words: '.fs-name, .fs-label, .fs-title, .fsb-lanename, .fsp-title, .fsp-grouptitle, .fsb-waittext, .fsp-waittext, .fsp-waittitle',
   beforeDots: '.fs-label',
   edges: [['.fs-card', 'left'], ['.fsb-row', 'top'], ['.fsb-lane', 'left'], ['.fsb-lane', 'right'], ['.fsp-card', 'left'], ['.fsp-card', 'bottom']],
   clips: '.fsb-list',
@@ -321,6 +322,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly somedayOpen = new Set<string>();
   /** A phone: the boxes whose Done group is open. */
   private readonly doneOpen = new Set<string>();
+  /** A phone: the boxes whose line of Nodes not in the Sprint shows their names. */
+  private readonly waitOpen = new Set<string>();
   /** The tasks folded or opened by hand (this session only, like the filters). Whether a list's "N done" line is open is in the file (Display). */
   private readonly subOpen = new Map<string, boolean>();
   /** The cards whose long list shows every line (the "+N" line was clicked), this session. */
@@ -414,6 +417,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.listTop.clear();
     this.somedayOpen.clear();
     this.doneOpen.clear();
+    this.waitOpen.clear();
     this.subOpen.clear();
     this.subAll.clear();
     this.displayOpen.clear();
@@ -1069,6 +1073,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    */
   tapAt(target: EventTarget | null): (() => void) | null {
     if (this.fx.desktop || !(target instanceof Element) || !boxOf(target) || target.closest('button')) return null;
+    // The line of Nodes not in the Sprint opens its names; a name goes to its Node (in its own file behind a door).
+    if (target.closest('.fsp-waithead')) {
+      const box = boxOf(target)!;
+      return () => { if (!this.waitOpen.delete(box)) this.waitOpen.add(box); this.fx.redraw(); };
+    }
+    const waiting = target.closest<HTMLElement>('.fsp-waitname')?.dataset.wait;
+    if (waiting) return () => { if (this.behindDoor(waiting)) this.openIn(waiting); else this.fx.openMap(waiting); };
     const id = target.closest<HTMLElement>('.fsp-card')?.dataset.scard;
     if (!id || this.cards.get(id) !== boxOf(target)) return null;
     return () => { if (this.behindDoor(id)) this.openIn(id); else this.fx.openCard(id); };
@@ -1394,7 +1405,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const sheet = this.readSheet(file);
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
-    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen, ...this.finds.keys(), ...this.addFinds.keys(), ...this.somedayOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); this.finds.delete(id); this.addFinds.delete(id); this.somedayOpen.delete(id); }
+    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen, ...this.finds.keys(), ...this.addFinds.keys(), ...this.somedayOpen, ...this.waitOpen]) if (!this.boxes.has(id)) { this.waitOpen.delete(id); this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); this.finds.delete(id); this.addFinds.delete(id); this.somedayOpen.delete(id); }
     if (this.finder && !this.boxes.has(this.finder.box)) this.finder.close();
     if (this.boxes.size === 0) {
       this.built.clear();
@@ -1509,7 +1520,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Has nothing been opened, folded, filtered or shown in box [box] this session (a box as a file opens it)? */
   private untouched(box: SprintBox): boolean {
     const id = box.topic.id;
-    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && !this.finds.has(id) && !this.addFinds.has(id) && !this.somedayOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
+    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && !this.finds.has(id) && !this.addFinds.has(id) && !this.somedayOpen.has(id) && !this.waitOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
   }
 
   /** A box built by an earlier layout, used again: what it draws is told again (what is selected: by the draw, drawing). */
@@ -1561,7 +1572,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     return JSON.stringify([
       this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
-      this.finds.get(id) ?? null, this.addFinds.get(id) ?? null, this.somedayOpen.has(id),
+      this.finds.get(id) ?? null, this.addFinds.get(id) ?? null, this.somedayOpen.has(id), this.waitOpen.has(id),
       [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(), this.notes,
     ]);
   }
@@ -1692,6 +1703,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags', 'when'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
+      const waiting = waitingFor(sheet, sprint.id);
+      if (waiting) drawWaitingLine(main, waiting, (ids) => this.addToSprint(ids, sprint));
       this.drawColumns(main, sheet, box, sprint, selected);
     }
     if (!record) {
@@ -1747,6 +1760,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       this.findButton(title, id);
       if (this.finds.has(id)) this.findLine(head, id, false);
       this.foldAllButton(head, sheet, box);
+      const waiting = waitingFor(sheet, sprint.id);
+      if (waiting) drawPhoneWaiting(el, waiting, this.waitOpen.has(id));
       const list = part(el, 'fsp-list');
       const terms = this.terms(this.finds, id), searching = terms.length > 0;
       // While words are typed, what was found in Done shows too.
@@ -1919,8 +1934,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.listTop.delete(id);
         this.fx.redraw();
       },
-      // A Node behind a door is pinned in its own file (LV4c).
-      add: (ids) => this.change(ids, () => this.host.pinNodes(ids, box.sprint.id), (sh) => pinOn(sh, ids, box.sprint.id), `${this.named(ids)} added to ${box.sprint.name}`),
+      add: (ids) => this.addToSprint(ids, box.sprint),
     });
     body.insertBefore(side, body.firstChild);
     list.addEventListener('scroll', () => this.listTop.set(id, list.scrollTop));
@@ -1930,6 +1944,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const more = e.deltaY > 0 ? list.scrollTop + list.clientHeight < list.scrollHeight - 1 : list.scrollTop > 0;
       if (more) e.stopPropagation();
     });
+  }
+
+  /**
+   * Pins Nodes [ids] to [sprint] (Add cards, the box's line): one undo step; a Node behind a door is pinned in its own file
+   * (LV4c). The button pressed is gone with the redraw, so the map takes the keys: Ctrl+Z takes the Add back. Not while
+   * words are typed in a find line: the keys stay with them.
+   */
+  private addToSprint(ids: string[], sprint: Sprint): void {
+    this.change(ids, () => this.host.pinNodes(ids, sprint.id), (sh) => pinOn(sh, ids, sprint.id), `${this.named(ids)} added to ${sprint.name}`);
+    if (!this.finder) this.fx.redraw();
   }
 
   private drawColumns(el: HTMLElement, sheet: RawSheet, box: SprintBox, sprint: Sprint, selected: Set<string>): void {
