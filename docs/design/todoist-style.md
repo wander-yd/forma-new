@@ -170,7 +170,7 @@
 - 新模块 `src/whenwords.ts`（只计算）：`readWhen(一行字, 今天)` 给出从哪到哪、什么时间、几点。上面两张表就是它的测试。不用 chrono-node：它认错“两点心”“一点都不难”，把“下下周三”读成下周三，不认“月底”“十五号”“下个月”，也没有“整个星期”这种时间；而且数日子只能在 `core/days.ts`。
 - 底色用编辑器自己的 decoration，不改文字；拿掉的字在 Save 时才拿。Node 标题走 `tokenpick.ts`，多一种 `when`。
 - 每个文件的任务由 `tasks/read.ts` 读出来，和搜索的条目放在同一份索引里（`FormaIndex.readTasks`），一个文件只在变了的时候读一次，没打开 Tasks 就不读。没有放进 `SearchEntry`：搜索要全部的字，Tasks 只要有时间或在 Sprint 里的，几千个 Node 的图库差很多。
-- Today 的规则在 `planner/levels.ts`（`dayList`、`missed`、`runsIn`、`anyDayIn`），Daywheel 的 `dayTasks`、`leftOver` 用的是同一份；`tasks/today.test.ts` 拿 150 张随机的图对照两边。
+- Today 的规则在 `planner/levels.ts`（`dayList`、`missed`、`runsIn`、`anyDayIn`），Daywheel 的 `dayTasks`、`leftOver` 用的是同一份；`tasks/today.test.ts` 拿随机的图对照两边，有门的也对照。门的 status 要等别的文件也读好才算得出，在 `tasks/roll.ts`。
 - 标签页是 `src/taskstab.ts`，像 `daywheeltab.ts`：不认识 Obsidian，写回走 `DoorWrites.each`（一个文件一步 undo，全部一个通知、一个 Undo；写的那一刻再看一次 Node 还收不收）。Obsidian 那一层是 `obsidian/daywheel.ts` 的 `TasksView`；标签页看不见时什么都不读。
 - 筛选存在 `filters.json`，和 Daywheel 的每天放在一起，跟着同步。看哪一页只记在这台设备。
 - Google 的约会：以后问日历那边共用的模块（计划在 `src/calendar/`）“这几天有哪些约会”，画它给的那一行。没有连日历就什么都不画，所以这里的步骤不用等它。

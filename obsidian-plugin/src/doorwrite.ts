@@ -126,11 +126,12 @@ export class DoorWrites {
       try {
         if (store.readOnly) { not.push(`${name} is a read-only copy`); continue; }
         store.settle(null); // what a tab of it is typing goes in first
-        const w = await this.inFile(path, store, (sheet) => edit(sheet, path));
+        const make = (): Promise<Written | null | 'failed'> => this.inFile(path, store, (sheet) => edit(sheet, path));
+        let w = await make();
+        if (w === null) { store.check(); await store.idle(); w = await make(); } // (as lookAt)
         if (w === 'failed') continue; // (told)
         if (w) { written.push(w); continue; }
         not.push(store.saver.partial ? `${name} cannot be read whole just now` : `${name} changed since it was read`);
-        this.wrote(path, store); // what it has now is what is shown next
       } finally {
         this.d.stores.release(store);
       }

@@ -257,6 +257,7 @@
     "src/tags.ts",
     "src/takes.ts",
     "src/tasks/read.ts",
+    "src/tasks/roll.ts",
     "src/tasks/today.ts",
     "src/tokens.ts",
     "src/treeframes.ts",

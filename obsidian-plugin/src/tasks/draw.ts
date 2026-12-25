@@ -46,7 +46,7 @@ function row(parent: HTMLElement, r: TaskRow, colours: readonly string[], late: 
   drawTitle(title, t.written ?? t.title, true);
   const under = part(main, 'ftd-under');
   part(under, 'ftd-dot').style.background = t.area >= 0 ? colours[t.area % colours.length] : NO_BRANCH;
-  if (t.progress) part(under, 'ftd-progress', progressText(t.progress));
+  if (r.progress) part(under, 'ftd-progress', progressText(r.progress));
   part(under, 'ftd-where', r.where).title = [r.file, ...(t.path ? [t.path] : [])].join(' › ');
   tagChips(under, t.tags, 'ftd-tags');
   const side = part(el, 'ftd-side');

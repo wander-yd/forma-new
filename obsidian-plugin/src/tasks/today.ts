@@ -8,6 +8,7 @@ import { type When, daysOf, periodAt, whenLabel } from '../when';
 import type { TimeMark } from '../whenmarks';
 import { fileLabel } from '../door';
 import type { FileTasks, Task } from './read';
+import { type Shown, rolls } from './roll';
 
 /** The tasks of one Forma file. */
 export interface TaskFile { path: string; tasks: FileTasks }
@@ -18,8 +19,9 @@ export interface TaskRow {
   key: string;
   file: string;
   task: Task;
-  /** What it shows: a door has the status of its file's tasks. */
+  /** What it shows, with the files behind doors (roll.ts). */
   status: Status;
+  progress: Shown['progress'];
   /** Where it lives: "Thesis › Methods". */
   where: string;
   /** Its hours today, or its time where the list does not say it. */
@@ -30,28 +32,21 @@ export interface TaskRow {
 
 export interface TodayPage { overdue: TaskRow[]; today: TaskRow[]; week: TaskRow[] }
 
-/** The hours of today that have a task: the Node, and its hours in order. */
-export type TaskHours = ReadonlyMap<string, { file: string; hours: readonly number[] }>;
+/** The hours of today that have a task, by its key: the Node, and its hours in order. */
+export type TaskHours = ReadonlyMap<string, { file: string; id: string; hours: readonly number[] }>;
 
 export const taskKey = (file: string, id: string): string => `${file}\n${id}`;
 
-/** The hours of a day (planner/model.ts, joined with the next) that have a task, by Node; [from]: when the day begins (06:00 with ☀ / ☾). */
-export function hoursOf(hours: readonly { hour: number; node?: { file: string; id: string } }[], from: number): Map<string, { file: string; hours: number[] }> {
-  const out = new Map<string, { file: string; hours: number[] }>();
+/** The hours of a day (planner/model.ts, joined with the next) that have a task; [from]: when the day begins (06:00 with ☀ / ☾). */
+export function hoursOf(hours: readonly { hour: number; node?: { file: string; id: string } }[], from: number): Map<string, { file: string; id: string; hours: number[] }> {
+  const out = new Map<string, { file: string; id: string; hours: number[] }>();
   for (const { hour, node } of [...hours].sort((a, b) => a.hour - b.hour)) {
     if (!node || hour < from || hour >= from + 24) continue;
-    const have = out.get(node.id);
+    const key = taskKey(node.file, node.id), have = out.get(key);
     if (have) have.hours.push(hour);
-    else out.set(node.id, { file: node.file, hours: [hour] });
+    else out.set(key, { file: node.file, id: node.id, hours: [hour] });
   }
   return out;
-}
-
-/** The status task [t] shows: a door that has none by hand has that of its file's tasks (board/model.ts, LV4e). */
-function statusOf(t: Task, files: ReadonlyMap<string, FileTasks>): Status {
-  if (!t.door) return t.status;
-  const to = files.get(t.door.file)?.top;
-  return t.door.hand ?? (to?.id === t.door.id ? to.status : null) ?? t.status;
 }
 
 interface Placed { row: TaskRow; when: When | null; hour: number; order: number }
@@ -74,13 +69,15 @@ const NO_HOUR = 99;
  */
 export function todayPage(files: readonly TaskFile[], today: string, hours: TaskHours, ticked: { has(key: string): boolean }): TodayPage {
   const week = periodAt('week', today);
-  const byPath = new Map(files.map((f) => [f.path, f.tasks]));
+  const shown = rolls(files.map((f) => ({ path: f.path, top: f.tasks.top })));
+  // The file an hour names may have been moved since; one that is there is the file meant (a copy has the same ids).
+  const there = new Set(files.map((f) => f.path)), moved = new Map([...hours.values()].filter((h) => !there.has(h.file)).map((h) => [h.id, h.hours]));
   const open = new Set<string>(), running = new Set<string>();
   for (const f of files) for (const s of f.tasks.sprints) { open.add(s.id); if (runsIn(s, week)) running.add(s.id); }
   const overdue: Placed[] = [], own: Placed[] = [], any: Placed[] = [];
   let order = 0;
   for (const { path, tasks } of files) for (const t of tasks.tasks) {
-    const key = taskKey(path, t.id), status = statusOf(t, byPath);
+    const key = taskKey(path, t.id), { status, progress } = t.roll ? shown(t.roll, path) : t;
     if (status === 'done' && !ticked.has(key)) continue;
     const list = t.when && dayList(t.when, today);
     // (One folded into a note is no Node: its time cannot be changed from here, so it is not said to be late.)
@@ -88,14 +85,13 @@ export function todayPage(files: readonly TaskFile[], today: string, hours: Task
       : list === 'own' ? own
         : list === 'week' || (t.card && t.pin !== null && running.has(t.pin) && anyDayIn(t.when, week)) ? any : null;
     if (!to) continue;
-    // The file an hour names may have been moved since; one that is there is the file meant (a copy has the same ids).
-    const at = hours.get(t.id), hour = at && (at.file === path || !byPath.has(at.file)) ? at.hours : [];
+    const hour = hours.get(key)?.hours ?? moved.get(t.id) ?? [];
     const said = to === overdue ? { text: whenLabel(t.when!, today), late: true }
       : hour.length > 0 ? { text: hoursLabel(hour), late: false }
         : t.when && (to === any || t.late || dayText(t.when) !== null) ? { text: (to === own && dayText(t.when)) || whenLabel(t.when, today), late: t.late } : null;
     to.push({
       when: t.when, hour: hour[0] ?? NO_HOUR, order: order++,
-      row: { key, file: path, task: t, status, where: [fileLabel(path), ...(t.path ? [t.path] : [])].join(' › '), time: said, pinned: t.pin !== null && open.has(t.pin) },
+      row: { key, file: path, task: t, status, progress, where: [fileLabel(path), ...(t.path ? [t.path] : [])].join(' › '), time: said, pinned: t.pin !== null && open.has(t.pin) },
     });
   }
   const rows = (list: Placed[], by: (a: Placed, b: Placed) => number): TaskRow[] => list.sort(by).map((p) => p.row);

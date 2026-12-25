@@ -12,7 +12,6 @@ import { priorityOn, statusOn, tagOn, timesOn } from './cardedits';
 import { PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_PICK, openInMapItem } from './menuitems';
 import { PRIORITIES } from './board/priority';
 import { STATUSES, STATUS_TITLES, type Status, rolledStatus, today as dateNow } from './board/model';
-import { doorOf } from './doorkey';
 import { type When, sameWhen, whenLabel, whenOf } from './when';
 import { missed } from './planner/levels';
 import { broughtTo } from './planner/moves';
@@ -122,15 +121,11 @@ export class TasksTab {
       plus.setAttribute('aria-label', 'Add task');
     }
     this.sheet = new WhenSheet(d.root);
-    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Document, name: K, f: (e: HTMLElementEventMap[K]) => void, capture = false): void => {
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, name: K, f: (e: HTMLElementEventMap[K]) => void, capture = false): void => {
       el.addEventListener(name, f as EventListener, capture);
       this.off.push(() => el.removeEventListener(name, f as EventListener, capture));
     };
     on(this.body, 'pointerdown', (e) => this.press(e));
-    // (Anywhere: the finger may lift outside the list. The click comes right after the lift and must find its row.)
-    const up = (): void => { if (this.pressed) this.after(0, () => this.letGo()); };
-    on(doc, 'pointerup', up, true);
-    on(doc, 'pointercancel', up, true);
     on(this.body, 'click', (e) => this.click(e));
     on(this.body, 'contextmenu', (e) => {
       const r = this.rowAt(e.target);
@@ -299,6 +294,10 @@ export class TasksTab {
     this.pressed = true;
     this.heldMenu = false;
     this.touched = e.pointerType === 'touch';
+    // (Anywhere: the finger may lift outside the list. The click comes right after the lift and must find its row.)
+    const doc = this.body.ownerDocument, ends = ['pointerup', 'pointercancel'] as const;
+    const up = (): void => { for (const name of ends) doc.removeEventListener(name, up, true); this.after(0, () => this.letGo()); };
+    for (const name of ends) doc.addEventListener(name, up, true);
     this.link = linkPress(e);
     this.stopHold?.();
     this.stopHold = null;
@@ -374,7 +373,7 @@ export class TasksTab {
   }
 
   private each(files: string[], edit: (sheet: RawSheet, path: string) => boolean, what: () => string): Promise<boolean> {
-    return this.writes.each(files, edit, what).then((done) => done.length > 0, (e: unknown) => { this.d.notice(`Forma: could not save: ${(e as Error).message}`); return false; });
+    return this.writes.each(files, edit, what).then((done) => { if (done.length < files.length) this.changed(); return done.length > 0; }, (e: unknown) => { this.d.notice(`Forma: could not save: ${(e as Error).message}`); return false; });
   }
 
   /** A tick, or one taken back: a Node ticked here gets the status it had. */
@@ -406,8 +405,8 @@ export class TasksTab {
       const root = sheet.rootTopic, times = new Map<string, When>();
       for (const r of byFile.get(path)!) {
         const t = findTopic(root, r.task.id), when = t && whenOf(t);
-        // (A door may be done in its own file only: the list has asked that.)
-        if (t && when && missed(when, today, today) && (doorOf(t) || rolledStatus(t) !== 'done')) times.set(r.task.id, broughtTo(when, today, today));
+        // (Whether one with a door in it is done, only the list knows.)
+        if (t && when && missed(when, today, today) && (r.task.roll || rolledStatus(t) !== 'done')) times.set(r.task.id, broughtTo(when, today, today));
       }
       if (!timesOn(root, times)) return false;
       moved = [...moved, ...byFile.get(path)!.filter((r) => times.has(r.task.id))];

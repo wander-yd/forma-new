@@ -319,11 +319,11 @@ void (async () => {
     await writes.idle(); await w.master.idle();
     assert.deepEqual([readMap(w.v.map.get('Master.forma')!).sheets[0].rootTopic, w.ra()], [m0, r0], 'Undo takes it back in both');
 
-    // What changed since the list was read is told, and nothing is written; the list hears what the file has now.
+    // What changed since the list was read is told, and nothing is written.
     w.told.length = w.wrote.length = 0;
     const bytesNow = w.v.map.get('RA.forma');
     assert.deepEqual(await writes.each(['RA.forma'], (sheet) => statusOn(sheet.rootTopic, ['gone'], 'done', DAY), () => 'Done'), []);
-    assert.deepEqual([w.told, w.wrote, w.v.map.get('RA.forma') === bytesNow], [['Forma: RA changed since it was read; nothing was changed. Try again.'], ['RA.forma'], true]);
+    assert.deepEqual([w.told, w.wrote, w.v.map.get('RA.forma') === bytesNow], [['Forma: RA changed since it was read; nothing was changed. Try again.'], [], true]);
 
     // A save that fails: taken back there, told, and the other file keeps its change.
     w.told.length = 0;
@@ -334,6 +334,17 @@ void (async () => {
     await writes.idle();
     assert.ok(w.told.includes('Forma: could not save RA; nothing was changed there.') && w.told.includes('Forma: P2 (in Master)'), w.told.join(' | '));
     assert.deepEqual(w.ra(), r0);
+  }
+
+  // The list read the disk; a tab that has the file open has not taken that version yet: looked at once more, and written.
+  {
+    const w = await world(), tab = await w.stores.open('RA.forma');
+    const newer = raRoot();
+    newer.children!.attached!.push({ id: 'new', title: 'New' } as RawTopic);
+    w.v.map.set('RA.forma', bytes(newer));
+    assert.deepEqual(await w.writes.each(['RA.forma'], (sheet) => statusOn(sheet.rootTopic, ['new'], 'done', DAY), () => 'Done'), ['RA.forma'], w.told.join(' | '));
+    assert.equal(taskOf(node(w.ra(), 'new')).status, 'done');
+    w.stores.release(tab);
   }
   console.log('doorwrite: ok');
 })().catch((e: unknown) => { console.error(e); process.exit(1); });

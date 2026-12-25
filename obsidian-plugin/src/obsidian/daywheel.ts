@@ -168,9 +168,12 @@ export class TasksView extends ItemView {
   getDisplayText(): string { return 'Tasks'; }
   getIcon(): string { return 'list-checks'; }
 
-  async onOpen(): Promise<void> {
+  /** The tab for the window it is in now: its presses, styles and dialogs are of that window. */
+  private make(): void {
     const { app, stores } = this, index = indexOf(app);
-    const tab = this.tab = new TasksTab({
+    this.tab?.close();
+    this.contentEl.empty();
+    this.tab = new TasksTab({
       ...tabDeps(app, stores, this.contentEl),
       index,
       days: this.days,
@@ -181,25 +184,32 @@ export class TasksView extends ItemView {
       },
       capture: this.capture,
     });
+  }
+
+  async onOpen(): Promise<void> {
+    const { app } = this;
+    this.make();
+    // Moved to a window of its own, or back.
+    this.register(this.contentEl.onWindowMigrated(() => { this.make(); void this.tab?.shown(); }));
     // Out of sight it reads nothing (a map typed in would be read at every save); once back it reads what changed.
     let inSight = true;
     const look = (): void => {
       const now = this.containerEl.isShown();
-      if (now && !inSight) void tab.shown();
-      if (!now && inSight) tab.left();
+      if (now && !inSight) void this.tab?.shown();
+      if (!now && inSight) this.tab?.left();
       inSight = now;
     };
     this.registerEvent(app.workspace.on('active-leaf-change', look));
     this.registerEvent(app.workspace.on('layout-change', look));
-    this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) void tab.shown(); });
-    const changed = (): void => { if (this.containerEl.isShown()) tab.changed(); };
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) void this.tab?.shown(); });
+    const changed = (): void => { if (this.containerEl.isShown()) this.tab?.changed(); };
     this.registerEvent(app.vault.on('modify', changed));
     this.registerEvent(app.vault.on('create', changed));
     this.registerEvent(app.vault.on('delete', changed));
     this.registerEvent(app.vault.on('rename', changed));
-    this.registerInterval(window.setInterval(() => tab.look(), 30000));
+    this.registerInterval(window.setInterval(() => this.tab?.look(), 30000));
     // (Obsidian opens the tabs it had before it knows its files.)
-    app.workspace.onLayoutReady(() => void tab.shown());
+    app.workspace.onLayoutReady(() => void this.tab?.shown());
   }
 
   async onClose(): Promise<void> {

@@ -9,6 +9,7 @@ import { DOOR_KEY } from '../doorkey';
 import { addDays } from '../core/days';
 import { dayTasks, leftOver } from '../planner/levels';
 import { turnIntoNote } from '../note';
+import { joinDoors } from '../joined';
 import { tasksIn } from './read';
 import { type TaskHours, type TaskRow, type TodayPage, hoursOf, taskKey, todayPage } from './today';
 
@@ -70,12 +71,13 @@ assert.deepEqual(said(page({ 'Areas/Work.forma': work })).week, [], 'the Sprint 
 {
   const h = (hour: number, id: string, file = 'Life.forma'): { hour: number; node: { file: string; id: string } } => ({ hour, node: { file, id } });
   const hours = hoursOf([h(15, 'Gym'), h(16, 'Gym'), h(9, 'Write', 'Areas/Work.forma'), h(3, 'Pack'), { hour: 8 }, h(26, 'Trip')], 6);
-  assert.deepEqual([...hours].map(([id, x]) => [id, x.hours]), [['Write', [9]], ['Gym', [15, 16]], ['Trip', [26]]], '03:00 is of the day before, 26 is 02:00 of the night');
+  assert.deepEqual([...hours.values()].map((x) => [x.id, x.hours]), [['Write', [9]], ['Gym', [15, 16]], ['Trip', [26]]], '03:00 is of the day before, 26 is 02:00 of the night');
   assert.deepEqual(said(page({ 'Life.forma': life, 'Areas/Work.forma': work }, hours)).today, ['Write [09 – 10]', 'Gym [15 – 17]', 'Trip [02 – 03]', 'Meet Dr J', 'Pack']);
   // A copy of a file has the same ids: the hour is of the file it names; when that is gone, of the one that has the Node.
   const copy = page({ 'Life.forma': life, 'Copy.forma': life }, hoursOf([h(9, 'Gym')], 0)).today;
   assert.deepEqual(copy.map((r) => `${r.file} ${say(r)}`).filter((x) => x.includes('Gym')), ['Life.forma Gym [09 – 10]', 'Copy.forma Gym']);
   assert.equal(new Set(copy.map((r) => r.key)).size, copy.length, 'every row has a key of its own');
+  assert.deepEqual(page({ 'Life.forma': life, 'Copy.forma': life }, hoursOf([h(9, 'Gym'), h(14, 'Gym', 'Copy.forma')], 0)).today.slice(0, 2).map((r) => `${r.file} ${say(r)}`), ['Life.forma Gym [09 – 10]', 'Copy.forma Gym [14 – 15]'], 'each has its own hour');
   assert.equal(say(page({ 'Moved.forma': life }, hoursOf([h(9, 'Gym')], 0)).today[0]), 'Gym [09 – 10]');
 }
 
@@ -92,7 +94,7 @@ assert.deepEqual(said(page({ 'Areas/Work.forma': work })).week, [], 'the Sprint 
   const row = (title: string): TaskRow => [...p.overdue, ...p.today, ...p.week].find((r) => r.task.title === title)!;
   assert.deepEqual([row('Meet Dr J').where, row('Trip').where], ['Work › Thesis › Methods', 'Life']);
   assert.deepEqual([row('Tax form').task.area, row('Trip').task.area, row('Pack').task.area], [0, 1, 1], 'the colour is that of the main branch');
-  assert.deepEqual([row('Meet Dr J').task.ticks, row('Reviews').task.ticks, row('Reviews').task.progress], [true, false, { done: 1, total: 2 }], 'a Node with tasks has a count, no tick');
+  assert.deepEqual([row('Meet Dr J').task.ticks, row('Reviews').task.ticks, row('Reviews').progress], [true, false, { done: 1, total: 2 }], 'a Node with tasks has a count, no tick');
   assert.deepEqual(row('Renew passport').task.tags, ['waiting']);
   assert.deepEqual(row('Gym').task.takes, { status: true, when: true, priority: true, tags: true });
 }
@@ -109,7 +111,20 @@ assert.deepEqual(said(page({ 'L.forma': sheet([node('Up', { when: { in: '2027' }
   assert.deepEqual(of(door({}), ra('wip')), ['RA [Tue 1 Dec !]']);
   assert.deepEqual(of(door({ status: 'done', manual: 'done' }), ra('wip')), [], 'done by hand');
   assert.deepEqual(of(door({}), sheet([node('One', { status: 'done' })], [], 'another')), ['RA [Tue 1 Dec !]'], 'another file is there now');
-  assert.equal(page({ 'L.forma': door({}), 'RA.forma': ra('wip') }).overdue[0].task.ticks, false);
+  const row = page({ 'L.forma': door({}), 'RA.forma': ra('wip') }).overdue[0];
+  assert.deepEqual([row.task.ticks, row.progress], [false, { done: 1, total: 2 }], 'it counts the tasks of its file');
+  // Its file was moved: found by its central Node. Of two such files, the one with its name; none when that says nothing.
+  assert.deepEqual(said(page({ 'L.forma': door({}), 'Areas/RA.forma': ra('done') })).overdue, []);
+  assert.deepEqual(said(page({ 'L.forma': door({}), 'Areas/RA.forma': ra('done'), 'Areas/RA 1.forma': ra('wip') })).overdue, []);
+  assert.deepEqual(said(page({ 'L.forma': door({}), 'A.forma': ra('done'), 'B.forma': ra('done') })).overdue, ['RA [Tue 1 Dec !]']);
+  // A Node above a door, and a file whose only task is a door.
+  const above = sheet([node('Thesis', { when: day('2026-12-01'), kids: [node('RA', { door: { file: 'Mid.forma', id: 'mid' } })] })]);
+  const mid = sheet([node('On', { door: { file: 'RA.forma', id: 'ra' } })], [], 'mid');
+  assert.deepEqual(said(page({ 'L.forma': above, 'Mid.forma': mid, 'RA.forma': ra('done') })).overdue, [], 'done through two doors');
+  assert.deepEqual(page({ 'L.forma': above, 'Mid.forma': mid, 'RA.forma': ra('backlog') }).overdue.map((r) => [say(r), r.status, r.progress]), [['Thesis [Tue 1 Dec !]', 'wip', { done: 0, total: 1 }]]);
+  // Files with doors to each other end.
+  const loop = (to: string, x: Extra = {}): RawSheet => sheet([node(`to ${to}`, { when: day('2026-12-01'), door: { file: `${to}.forma`, id: to }, ...x })], [], to === 'a' ? 'b' : 'a');
+  assert.deepEqual(said(page({ 'a.forma': loop('b'), 'b.forma': loop('a') })).overdue, ['to b [Tue 1 Dec !]', 'to a [Tue 1 Dec !]']);
 }
 
 // Folded into a note: seen on its day, in its week and in its Sprint, not when it is late; it opens the note and nothing of it is changed.
@@ -162,6 +177,31 @@ assert.deepEqual(said(page({ 'L.forma': sheet([node('Up', { when: { in: '2027' }
     seen += mine.today.length + mine.week.length + mine.overdue.length;
   }
   assert.ok(seen > 500, `the rounds held tasks (${seen})`);
+
+  // And with files behind doors, one behind another (what the Daywheel reads is the joined sheet of the master map).
+  let behind = 0;
+  for (let round = 0; round < 150; round++) {
+    let n = 0;
+    const tree = (deep: number, doors: string[]): RawTopic => {
+      const to = rnd(3) === 0 ? doors.pop() : undefined, hand = rnd(8) === 0 ? ['wip', 'done'][rnd(2)] : undefined;
+      return node(`n${n++}`, {
+        when: rnd(2) ? { start: addDays(TODAY, rnd(12) - 9) } : undefined, status: hand ?? ['wip', 'done', 'done', 'done'][rnd(4)], manual: hand, ref: rnd(12) === 0,
+        door: to ? { file: `${to}.forma`, id: to } : undefined, kids: deep > 0 && rnd(3) ? Array.from({ length: rnd(3) + 1 }, () => tree(deep - 1, doors)) : [],
+      });
+    };
+    const make = (id: string, doors: string[]): RawSheet => sheet(Array.from({ length: rnd(3) + 1 }, () => tree(2, doors)), [], id);
+    const files: Record<string, RawSheet> = { 'm.forma': make('m', ['x', 'y']), 'x.forma': make('x', ['z']), 'y.forma': make('y', []), 'z.forma': make('z', []) };
+    const joined = joinDoors({ path: 'm.forma', sheet: files['m.forma'] }, (d) => ({ path: d.file, sheet: files[d.file] }));
+    const reached = Object.fromEntries(joined.files.map((f) => [f, files[f]]));
+    const mine = page(reached), left = leftOver(joined.sheet, TODAY, TODAY), own = dayTasks(joined.sheet, TODAY, TODAY).own.filter((c) => c.card.status !== 'done');
+    const show = (id: string, status: string, p: { done: number; total: number } | null): string => `${id} ${status} ${p?.done}/${p?.total}`;
+    const rows = (list: readonly TaskRow[]): string[] => list.map((r) => show(r.task.id, r.status, r.progress)).sort();
+    const cards = (list: readonly { card: { topic: RawTopic; status: string; progress: { done: number; total: number } | null } }[]): string[] => list.map(({ card: c }) => show(c.topic.id, c.status, c.progress)).sort();
+    assert.deepEqual(rows(mine.today), cards(own), `doors, round ${round}: on the day`);
+    assert.deepEqual(rows(mine.overdue), cards(left?.cards ?? []), `doors, round ${round}: left over`);
+    behind += joined.files.length - 1;
+  }
+  assert.ok(behind > 100, `the rounds had files behind doors (${behind})`);
 }
 
 console.log('tasks today ok');
