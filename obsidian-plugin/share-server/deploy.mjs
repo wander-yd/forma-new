@@ -1,6 +1,6 @@
 // Puts the share server and the friend's page on the owner's Cloudflare account. It runs on GitHub
 // (.github/workflows/share-server.yml) with three secrets the owner entered there; nobody runs it by hand. The log is
-// public: it says neither the address of the server nor any of the secrets.
+// public: it says neither the address of the server, nor whose account it is on, nor any of the secrets.
 //   node share-server/deploy.mjs --check   are the secrets there and whole? (ready=true or false in GITHUB_OUTPUT)
 //   node share-server/deploy.mjs           puts it there (after build:share-server and npm ci in share-server/deploy/)
 import { spawn } from 'node:child_process';
@@ -26,8 +26,11 @@ export function missing(env) {
   return out.length === SECRETS.length ? null : out;
 }
 
-/** [text] without the name of a workers.dev address: whoever reads the log need not know where the server is. */
-export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev');
+/** [text] without where the server is, and without whose account it is on (Cloudflare calls an account by its email). */
+export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '***').replace(/(["'“])[^"'“”]*["'”]s? account|account ["'“][^"'“”]*["'”]/gi, 'the account');
+
+/** What may be shown of a run that failed: the errors. The rest tells of the account. */
+export const errorsIn = (log) => masked(log.split('\n').filter((line) => /\berror\b|\[code: \d+\]/i.test(line)).join('\n'));
 
 /** What the owner can do about it, for the failures that a first try is likely to meet; '' for others. */
 export function advice(log) {
@@ -58,8 +61,9 @@ async function deploy(env, more) {
     let log = '';
     for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (t) => { log += t; });
     const code = await new Promise((done, no) => { child.once('close', done); child.once('error', no); });
-    console.log(masked(log));
-    if (code !== 0) throw new Error(advice(log) || 'Cloudflare did not take it. The log above says why.');
+    if (more.includes('--dry-run')) console.log(masked(log)); // (nobody's account is asked then)
+    else if (code !== 0) console.log(errorsIn(log));
+    if (code !== 0) throw new Error(advice(log) || 'Cloudflare did not take it. The lines above say why.');
     if (more.length === 0) say('notice', 'The share server and the page for friends are on your Cloudflare account. Its address is in the Cloudflare dashboard.');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

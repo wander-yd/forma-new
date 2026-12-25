@@ -289,7 +289,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       this.stores.rename(old, file.path);
       looks.renamed(old, file.path);
       recent.renamed(old, file.path);
-      this.sharing.renamed();
+      this.sharing.renamed(old, file.path);
       this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);

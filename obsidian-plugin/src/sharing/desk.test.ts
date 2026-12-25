@@ -21,6 +21,7 @@ class Vault {
   files = new Map<string, Uint8Array>();
   held = 0;
   map(path: string, root: RawTopic): void { this.docs.set(path, { sheets: [{ id: 's', title: '', rootTopic: root } as RawSheet], entries: {} } as XmindDoc); }
+  move(from: string, to: string): void { this.docs.set(to, this.docs.get(from)!); this.docs.delete(from); }
   exists = (p: string): boolean => this.docs.has(p) || this.files.has(p);
 }
 const trip = (): RawTopic => ({ id: 'r', title: 'Japan trip', children: { attached: [{ id: 'a', title: 'Tokyo' }, { id: 'p', title: '![[temple.png]]' }] } });
@@ -52,6 +53,7 @@ function device(vault: Vault, server: FakeServer | null, o: { version?: string; 
   });
   return { desk, kept, asked, tokens, count: async () => { for (const w of waits.splice(0)) w.go(); await settle(); } };
 }
+const NOT_SHARED = { share: null, changes: null, from: null, lacks: false };
 const settle = async (): Promise<void> => { for (let i = 0; i < 60; i++) await new Promise((done) => { setImmediate(done); }); };
 
 /** A vault with a space, a server that knows its owner, and a device that is set up. */
@@ -93,7 +95,7 @@ void test('nobody is asked anything while sharing is not set up, or nothing was 
 
 void test('Create link, look, Update, Stop sharing', async () => {
   const { vault, server, pc } = await start(), { desk } = pc;
-  assert.deepEqual(await desk.look(await desk.make(JAPAN)), { share: null, changes: null });
+  assert.deepEqual(await desk.look(await desk.make(JAPAN)), NOT_SHARED);
   const { share, left } = await desk.send(JAPAN), link = await desk.linkOf(share);
   assert.deepEqual([share.version, share.file, share.space, share.title, left], [1, JAPAN, 'r', 'Japan trip', []]);
   assert.deepEqual(await friend(server, link), { titles: ['Japan trip', 'Tokyo', '![[1.png|100x50]]'], pictures: 1 });
@@ -106,7 +108,7 @@ void test('Create link, look, Update, Stop sharing', async () => {
   assert.ok((await friend(server, link)).titles.includes('Kyoto'));
   await desk.stop(share);
   assert.equal(await why(friend(server, link)), 'gone');
-  assert.deepEqual([desk.shares, await desk.look(await desk.make(JAPAN))], [[], { share: null, changes: null }]);
+  assert.deepEqual([desk.shares, await desk.look(await desk.make(JAPAN))], [[], NOT_SHARED]);
   assert.equal(vault.held, 0, 'every document was given back');
 });
 
@@ -144,7 +146,7 @@ void test('the other device: the same link, what friends have not seen, and a st
   const back = await pc.desk.look(await pc.desk.make(JAPAN));
   assert.deepEqual([back.share?.version, back.changes], [2, { added: 0, changed: 0, removed: 0, other: false }]);
   await phone.desk.stop(share);
-  assert.deepEqual([await pc.desk.look(await pc.desk.make(JAPAN)), pc.desk.shares], [{ share: null, changes: null }, []]);
+  assert.deepEqual([await pc.desk.look(await pc.desk.make(JAPAN)), pc.desk.shares], [NOT_SHARED, []]);
 });
 
 void test('Create link pressed while the other device has just shared it: one share, not two', async () => {
@@ -161,10 +163,84 @@ void test('a copy of the file is not sent under the first one’s link, a rename
   assert.equal((await desk.look(await desk.make('Trips/Copy.forma'))).share, null);
   const other = await desk.send('Trips/Copy.forma');
   assert.notEqual(other.share.id, share.id);
-  vault.docs.set('Trips/Japan 2027.forma', vault.docs.get(JAPAN)!);
-  vault.docs.delete(JAPAN);
+  vault.move(JAPAN, 'Trips/Japan 2027.forma');
+  desk.renamed(JAPAN, 'Trips/Japan 2027.forma');
   const moved = await desk.send('Trips/Japan 2027.forma');
   assert.deepEqual([moved.share.id, moved.share.file, desk.shares.length], [share.id, 'Trips/Japan 2027.forma', 2]);
+});
+
+void test('the first one is renamed, also with its folder: a copy never gets its link', async () => {
+  const { server, vault, pc } = await start(), { desk } = pc, { share } = await desk.send(JAPAN), link = await desk.linkOf(share);
+  vault.map('Trips/Copy.forma', { ...trip(), title: 'private' });
+  vault.move(JAPAN, 'Trips/Japan 2027.forma');
+  desk.renamed(JAPAN, 'Trips/Japan 2027.forma');
+  vault.move('Trips/Japan 2027.forma', 'Old/Japan 2027.forma');
+  vault.move('Trips/Copy.forma', 'Old/Copy.forma');
+  desk.renamed('Trips', 'Old');
+  assert.deepEqual(await desk.look(await desk.make('Old/Copy.forma')), NOT_SHARED);
+  const mine = await desk.look(await desk.make('Old/Japan 2027.forma'));
+  assert.deepEqual([mine.share?.id, mine.from], [share.id, null]);
+  assert.notEqual((await desk.send('Old/Copy.forma')).share.id, share.id);
+  assert.equal((await friend(server, link)).titles[0], 'Japan trip');
+});
+
+void test('a file known only by its Nodes is not sent before the owner says that it is the same space', async () => {
+  const { server, vault, pc } = await start(), { desk } = pc, { share } = await desk.send(JAPAN), link = await desk.linkOf(share);
+  vault.move(JAPAN, 'Japan 2027.forma'); // (elsewhere: this device was not told)
+  node(vault, 'Japan 2027.forma').title = 'Another';
+  assert.equal((await desk.look(await desk.make('Japan 2027.forma'))).from, JAPAN);
+  assert.equal(await why(desk.send('Japan 2027.forma')), 'changed');
+  assert.equal((await friend(server, link)).titles[0], 'Japan trip', 'friends see what they saw');
+  assert.deepEqual([(await desk.send('Japan 2027.forma', share.id)).share.id, (await friend(server, link)).titles[0]], [share.id, 'Another']);
+  assert.equal((await desk.look(await desk.make('Japan 2027.forma'))).from, null);
+});
+
+void test('a rename of something else says nothing', async () => {
+  const { pc } = await start();
+  await pc.desk.send(JAPAN);
+  let told = 0;
+  pc.desk.watch(() => { told++; });
+  for (let i = 0; i < 50; i++) pc.desk.renamed(`Notes/${i}.md`, `Other/${i}.md`);
+  pc.desk.renamed('Trip', 'Tour');
+  assert.equal(told, 0);
+});
+
+void test('a picture that is missing here: said before friends lose it, and not again after it was sent so', async () => {
+  const { vault, pc, set } = await start(), { desk } = pc;
+  await desk.send(JAPAN);
+  vault.files.delete('temple.png');
+  assert.equal((await desk.look(await desk.make(JAPAN))).lacks, true);
+  assert.equal((await set().desk.look(await desk.make(JAPAN))).lacks, true, 'on a device that does not know what was sent');
+  await desk.send(JAPAN);
+  assert.equal((await desk.look(await desk.make(JAPAN))).lacks, false);
+});
+
+void test('changed while it was sent: the window can say so', async () => {
+  const { server, vault, pc } = await start(), ask = server.ask.bind(server);
+  server.ask = async (method, path, ...rest) => { if (method === 'PUT') node(vault).children!.attached![0].title = 'Tokyo first'; return ask(method, path, ...rest); };
+  const { share } = await pc.desk.send(JAPAN);
+  assert.equal((await pc.desk.compare(share, await pc.desk.make(JAPAN))).changes?.changed, 1);
+});
+
+void test('another setup while something is sent or asked: its list is not mixed with the old one', async () => {
+  const { server, pc, code } = await start(), ask = server.ask.bind(server);
+  let once = true;
+  server.ask = async (...a) => { const r = await ask(...a); if (once && a[0] === 'PUT') { once = false; pc.desk.dropCode(); pc.desk.makeCode(); } return r; };
+  await pc.desk.send(JAPAN).catch(() => {});
+  assert.notEqual(pc.desk.code(), code);
+  assert.deepEqual(pc.desk.shares, []);
+});
+
+void test('a list asked for before a stop does not bring the share back', async () => {
+  const { server, pc } = await start(), { share } = await pc.desk.send(JAPAN), ask = server.ask.bind(server);
+  let hold: Promise<void> | null = null, go = (): void => {};
+  server.ask = async (method, path, ...rest) => { const r = await ask(method, path, ...rest); if (hold && method === 'GET') { const h = hold; hold = null; await h; } return r; };
+  hold = new Promise((done) => { go = () => done(); });
+  const list = pc.desk.refresh();
+  await settle();
+  await pc.desk.stop(share);
+  go();
+  assert.deepEqual([(await list).length, pc.desk.shares.length], [0, 0]);
 });
 
 void test('no network: an update leaves what friends see, a stop did not happen', async () => {

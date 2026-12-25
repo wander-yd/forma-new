@@ -37,15 +37,9 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     const press = (name, at = box) => at.getByRole('button', { name, exact: true }).last().click();
     /** Presses a button of the question that is open over the window. */
     const answer = (name) => press(name, page.locator('.forma-dialog').last());
-    /** The setup of this device, told to the server as the owner does it (the lock, never the code). */
-    const setUp = async () => {
-      const code = 'forma-setup-' + 'A'.repeat(42) + 'E';
-      ok(await m(([c, a]) => map.shareSetUp(c, a), [code, hosted.address]), 'the setup code is taken');
-      hosted.fake.env.OWNER = (await m(() => map.shareLock())).replace('forma-lock-', '');
-    };
     const chip = () => page.locator('.fn-corner .fn-hidhint:visible').allInnerTexts();
     const shot = (name) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/share-${name}.png` }) : null);
-    return { ...got, asked, net, box, see, press, answer, setUp, chip, shot };
+    return { ...got, asked, net, box, see, press, answer, chip, shot };
   };
 
   await part('sharing: set up, make a link, update, stop (desktop)', async () => {
@@ -124,8 +118,18 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
   });
 
   await part('sharing on a phone: tap empty space, Share…, the link', async () => {
-    const { page, m, box, see, press, setUp, chip, shot } = await start(true);
-    await setUp();
+    const { page, m, box, see, press, chip, shot } = await start(true);
+    // The code of the other device, pasted in Settings, and the address with Enter.
+    const code = 'forma-setup-' + 'A'.repeat(42) + 'E', settings = page.locator('.share-page');
+    await m(() => map.shareSettings());
+    await press('Paste one', settings);
+    const said = await m(() => map.notices().length);
+    await settings.locator('input').first().fill(code);
+    same([await settings.getByRole('button', { name: 'Copy setup code' }).count(), await m((n) => map.notices().slice(n), said)], [1, ['Setup code taken']], 'the code is taken, and nothing says it is wrong');
+    await settings.locator('input').fill(hosted.address); await settings.locator('input').press('Enter');
+    same(await settings.getByRole('button', { name: 'Check', exact: true }).count(), 1, 'Check is there after Enter');
+    hosted.fake.env.OWNER = (await m(() => map.shareLock())).replace('forma-lock-', '');
+    await m(() => map.shareSettings(false));
     await page.touchscreen.tap(330, 180); await page.waitForTimeout(450);
     await page.getByRole('button', { name: 'Share…', exact: true }).tap();
     same(await see('Goes along'), true, 'the window opens');

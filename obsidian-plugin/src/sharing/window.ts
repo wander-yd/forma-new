@@ -78,7 +78,16 @@ export function openShareWindow(h: WindowHost): void {
     draw();
   };
 
+  /** What the owner must agree to before friends see it; false: not now. */
+  const agreed = async (): Promise<boolean> => {
+    if (!looked?.share || !made) return true;
+    const { from, lacks } = looked, n = made.report.missing;
+    if (from !== null && !await h.dialogs.confirm(`Is this the space you shared from ${from}? That file is not there any more, and this one has the same Nodes. Friends with that link will see this space instead.`, 'Yes, send this one', 'Cancel')) return false;
+    return !lacks || h.dialogs.confirm(`${n === 1 ? 'One file that this space shows is' : `${n} files that this space shows are`} not on this device. Friends will see only ${n === 1 ? 'its name' : 'their names'}, also where they see more now. If a sync is still running, wait for it.`, 'Update anyway', 'Wait');
+  };
+
   const send = async (): Promise<void> => {
+    if (!await agreed() || !open) return;
     const first = !link, title = made?.copy.title ?? '';
     turn++;
     asking = false;
@@ -86,17 +95,17 @@ export function openShareWindow(h: WindowHost): void {
     trouble = said = '';
     left = [];
     try {
-      const sent = await desk.send(path);
+      const sent = await desk.send(path, looked?.share?.id);
       if (!open) { h.platform.notice(first ? `Forma: friends can look at ${title} now. The link is in its Share window.` : `Forma: friends see the new ${title} now.`); return; }
       left = sent.left;
-      said = first ? 'Friends can look now. Send them the link.' : 'Friends see it as it is now.';
       made = await desk.make(path);
-      looked = { share: sent.share, changes: { added: 0, changed: 0, removed: 0, other: false } };
+      looked = await desk.compare(sent.share, made); // (it may have been changed while it was sent)
+      said = first ? 'Friends can look now. Send them the link.' : looked.changes && countOf(looked.changes) > 0 ? 'Sent.' : 'Friends see it as it is now.';
       link = await desk.linkOf(sent.share);
     } catch (e) {
       const words = why(e, 'send');
       if (!open) h.platform.notice(`Forma: ${title} was not sent. ${words}`, 10000);
-      if (e instanceof ShareError && e.why === 'gone') { looked = null; link = ''; await look(); }
+      if (e instanceof ShareError && (e.why === 'gone' || e.why === 'changed')) { looked = null; link = ''; await look(); }
       trouble = words;
     } finally { mine = false; }
     draw();
@@ -109,7 +118,7 @@ export function openShareWindow(h: WindowHost): void {
     draw();
     try {
       await desk.stop(share);
-      looked = { share: null, changes: null };
+      looked = { share: null, changes: null, from: null, lacks: false };
       link = '';
       left = [];
       said = 'Stopped. The link shows nothing any more.';
@@ -183,8 +192,9 @@ export function openShareWindow(h: WindowHost): void {
         if (sheet()) button(row, 'Send…', () => void sheet()!({ title: share.title, url: link }).catch(() => {}));
         const c = looked!.changes, rows: Line[] = [{ name: 'Friends see', detail: whenWords(share.sent, new Date()) }];
         if (c) rows.push({ name: 'Changed since then', detail: countOf(c) === 0 ? 'nothing' : changeWords(c) });
-        if (share.file !== path) rows.push({ name: 'Shared as', detail: share.file });
+        if (looked!.from !== null) rows.push({ name: 'Shared from', detail: looked!.from });
         lines(el, '', rows);
+        if (looked!.lacks) note(el, 'is-warning', 'Something this space shows is not on this device. After an Update friends would see only its name.');
       }
       // (Once shared, what goes along is a click away: it goes with every Update.)
       let list: HTMLElement = el;

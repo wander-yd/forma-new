@@ -21,6 +21,12 @@ void test('a copy beside the first one is not the shared one', () => {
   assert.equal(shareOf([share('a')], 'Trips/Japan copy.forma', has, at('Trips/Japan.forma', 'Trips/Japan copy.forma')), null);
 });
 
+void test('the first one renamed on this device: it keeps the link, a copy does not get it', () => {
+  const there = at('Trips/Japan 2027.forma', 'Trips/Japan copy.forma'), now = (): string => 'Trips/Japan 2027.forma';
+  assert.equal(shareOf([share('a')], 'Trips/Japan 2027.forma', has, there, now)?.id, 'a');
+  assert.equal(shareOf([share('a')], 'Trips/Japan copy.forma', has, there, now), null);
+});
+
 void test('another file at the same path is not the shared one', () => {
   assert.equal(shareOf([share('a', { space: 'someone else' })], 'Trips/Japan.forma', has, at('Trips/Japan.forma')), null);
 });

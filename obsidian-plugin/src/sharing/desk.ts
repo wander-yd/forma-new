@@ -38,6 +38,10 @@ export interface Looked {
   share: Share | null;
   /** Since the version friends see; null: it is not known (not shared yet, or that version could not be read). */
   changes: Changes | null;
+  /** The path it was shared from, when only its Nodes say that this is that space: the owner is asked before it is sent. */
+  from: string | null;
+  /** Friends see something that an Update would take away, because it is missing on this device. */
+  lacks: boolean;
 }
 
 /** What a space on the screen says of itself. [changes]: how many friends have not seen; null: not known here (another device sent the last version). */
@@ -46,7 +50,13 @@ export interface Mark { changes: number | null }
 /** A sending on its way: bytes that are there, of those known so far. */
 export interface Job { done: number; of: number }
 
-interface Kept { of: string; shares: Share[]; prints: Record<string, { version: number; print: Print }> }
+interface Kept {
+  of: string;
+  shares: Share[];
+  prints: Record<string, { version: number; print: Print }>;
+  /** Files renamed or moved here since they were sent, by share: [from] as the list has it, [to] where it is. */
+  moved: Record<string, { from: string; to: string }>;
+}
 
 const KEY = 'forma-share-known';
 /** How long after a change a space with a mark is counted again (ms). */
@@ -62,6 +72,8 @@ export class ShareDesk {
   /** Spaces on the screen: how often, and what each says (null: it is not shared). */
   private readonly followed = new Map<string, { times: number; mark: Mark | null; turn: number }>();
   private sharing: { of: string; sharing: Sharing } | null = null;
+  /** How often the list was kept: one that was asked for before the last time is old. */
+  private keeps = 0;
 
   constructor(private readonly host: DeskHost) { this.setup = new SetupStore(host.kept); }
 
@@ -117,23 +129,39 @@ export class ShareDesk {
   private owner({ address, main }: Setup): string { return hashKey(`${address} ${setupCode(main)}`); }
 
   private known(): Kept {
-    const setup = this.setup.ready, of = setup ? this.owner(setup) : '', none: Kept = { of, shares: [], prints: {} };
+    const setup = this.setup.ready, of = setup ? this.owner(setup) : '', none: Kept = { of, shares: [], prints: {}, moved: {} };
     if (!setup) return none;
     try {
       const v = JSON.parse(this.host.kept.get(KEY) ?? 'null') as Partial<Kept> | null;
       if (v?.of !== of || !Array.isArray(v.shares)) return none;
       const prints = Object.entries(v.prints ?? {}).filter(([, p]) => typeof p?.version === 'number' && isPrint(p.print));
-      return { of, shares: v.shares.filter(isShare), prints: Object.fromEntries(prints) };
+      const moved = Object.entries(v.moved ?? {}).filter(([, m]) => typeof m?.from === 'string' && typeof m.to === 'string');
+      return { of, shares: v.shares.filter(isShare), prints: Object.fromEntries(prints), moved: Object.fromEntries(moved) };
     } catch { return none; }
   }
 
-  private keep(shares: Share[], add?: { id: string; version: number; print: Print }): void {
-    const { of, prints } = this.known(), ids = new Set(shares.map((s) => s.id));
+  /** Keeps [shares] as [server] has them; not when another server or code was set meanwhile, whose shares are others. */
+  private keep(server: Sharing, shares: Share[], add?: { id: string; version: number; print: Print }): void {
+    if (server !== this.sharing?.sharing) return;
+    this.keeps++;
+    const { of, prints, moved } = this.known(), at = new Map(shares.map((s) => [s.id, s.file]));
     if (add) prints[add.id] = { version: add.version, print: add.print };
-    const v: Kept = { of, shares, prints: Object.fromEntries(Object.entries(prints).filter(([id]) => ids.has(id))) };
-    try { this.host.kept.set(KEY, JSON.stringify(v)); } catch { /* no room on this device: it is asked for again next time */ }
+    this.store({
+      of, shares, prints: Object.fromEntries(Object.entries(prints).filter(([id]) => at.has(id))),
+      moved: Object.fromEntries(Object.entries(moved).filter(([id, m]) => at.get(id) === m.from)), // (sent from its new place: the list has it)
+    });
     this.recount();
     this.tell();
+  }
+
+  private store(v: Kept): void {
+    try { this.host.kept.set(KEY, JSON.stringify(v)); } catch { /* no room on this device: it is asked for again next time */ }
+  }
+
+  /** Where the file of each share is, as far as this device saw it go. */
+  private placed(): (share: Share) => string {
+    const { moved } = this.known();
+    return (s) => (moved[s.id]?.from === s.file ? moved[s.id].to : s.file);
   }
 
   /** What is shared, as this device heard it last. */
@@ -164,36 +192,45 @@ export class ShareDesk {
 
   /** What is shared now, asked of the server. */
   async refresh(): Promise<readonly Share[]> {
-    const server = this.server(), shares = await server.list();
-    if (server === this.sharing?.sharing) this.keep(shares); // (else the setup was changed meanwhile)
-    return shares;
+    const server = this.server();
+    for (;;) {
+      const { keeps } = this, shares = await server.list();
+      if (keeps !== this.keeps) continue; // (a sending or a stop ended meanwhile: this list may be from before it)
+      this.keep(server, shares);
+      return shares;
+    }
   }
 
   /** The clean copy of the file at [path] as it is now. The server is not asked. */
   make(path: string): Promise<Made> { return this.host.maker.make(path); }
 
   /** Can friends see the file of [made], and what have they not seen? Asks the server. */
-  async look(made: Made): Promise<Looked> { return this.compared(this.find(await this.refresh(), made), made); }
+  async look(made: Made): Promise<Looked> { return this.compare(this.find(await this.refresh(), made), made); }
 
-  private find(shares: readonly Share[], made: Made): Share | null { return shareOf(shares, made.file, (id) => made.ids.has(id), (p) => this.host.exists(p)); }
+  private find(shares: readonly Share[], made: Made): Share | null { return shareOf(shares, made.file, (id) => made.ids.has(id), (p) => this.host.exists(p), this.placed()); }
 
-  private async compared(share: Share | null, made: Made): Promise<Looked> {
-    if (!share || share.version === 0) return { share, changes: null };
-    const now = printOf(made.copy), kept = this.known().prints[share.id];
-    if (kept?.version === share.version) return { share, changes: changesOf(kept.print, now) };
+  /** [made] beside [share] as friends see it. The server is asked only when another device sent that version. */
+  async compare(share: Share | null, made: Made): Promise<Looked> {
+    if (!share) return { share, changes: null, from: null, lacks: false };
+    const from = this.placed()(share) === made.file ? null : share.file;
+    if (share.version === 0) return { share, changes: null, from, lacks: false };
+    const now = made.print, server = this.server(), kept = this.known().prints[share.id];
+    const lacks = (sent?: Print): boolean => (now.missing ?? 0) > (sent?.missing ?? 0);
+    if (kept?.version === share.version) return { share, changes: changesOf(kept.print, now), from, lacks: lacks(kept.print) };
     // Another device sent it: what friends see is read back, its words only.
     try {
       const { address, main } = this.needed(), there = await readShared(this.host.wire(address), share.id, await linkKey(main, share.id)), print = printOf(there.copy);
-      this.keep([...this.shares], { id: share.id, version: there.version, print });
-      return { share, changes: changesOf(print, now) };
-    } catch { return { share, changes: null }; }
+      this.keep(server, [...this.shares], { id: share.id, version: there.version, print });
+      return { share, changes: changesOf(print, now), from, lacks: lacks() };
+    } catch { return { share, changes: null, from, lacks: lacks() }; }
   }
 
   /**
    * Create link, or Update: sends the file at [path] as it is now. Its pictures that could not be made are said by path. While
-   * one is on its way for this file, another one is refused.
+   * one is on its way for this file, another one is refused. [same]: the share that the owner said is this space, when only
+   * its Nodes say so (Looked.from).
    */
-  async send(path: string): Promise<{ share: Share; left: string[] }> {
+  async send(path: string, same?: string): Promise<{ share: Share; left: string[] }> {
     if (this.jobs.has(path)) throw new ShareError('changed', 'it is being sent');
     this.jobs.set(path, { done: 0, of: 0 });
     this.tell();
@@ -204,6 +241,7 @@ export class ShareDesk {
       const progress = (done: number, of: number): void => { this.jobs.set(path, { done, of }); this.tell(); };
       // (Asked again now: another device may have shared it, or stopped it, since the window opened.)
       const share = this.find(await this.refresh(), made);
+      if (share && share.id !== same && this.placed()(share) !== path) throw new ShareError('changed', 'is it the same space?');
       const sent = await server.send(share?.id ?? null, about, out, progress).catch(async (e: unknown) => {
         // A first sending that was cut off before anything was there: that link shows nothing to anybody. It is ended, and a new one made.
         if (!(e instanceof ShareError) || e.why !== 'empty' || !share) throw e;
@@ -211,7 +249,7 @@ export class ShareDesk {
         return server.send(null, about, out, progress);
       });
       const others = this.shares.filter((s) => s.id !== sent.share.id && s.id !== share?.id);
-      this.keep([...others, sent.share], { id: sent.share.id, version: sent.share.version, print: printOf(made.copy) });
+      this.keep(server, [...others, sent.share], { id: sent.share.id, version: sent.share.version, print: made.print });
       const left = new Set(sent.left);
       return { share: sent.share, left: made.pictures.filter((p) => left.has(p.name)).map((p) => p.path) };
     } catch (e) {
@@ -234,8 +272,9 @@ export class ShareDesk {
 
   /** Stop sharing: the link shows nothing any more, and what the server has of it is deleted. */
   async stop(share: Pick<Share, 'id'>): Promise<void> {
-    await this.server().stop(share.id);
-    this.keep(this.shares.filter((s) => s.id !== share.id));
+    const server = this.server();
+    await server.stop(share.id);
+    this.keep(server, this.shares.filter((s) => s.id !== share.id));
   }
 
   // ------------------------------------------------------------ the mark in a space
@@ -259,8 +298,22 @@ export class ShareDesk {
     for (const [p, one] of this.followed) if (one.mark && (p === path || !/\.(?:forma|xmind)$/i.test(path))) this.countSoon(p, COUNT_AFTER);
   }
 
-  /** A file or folder has another path now: whoever shows one asks by the new path. */
-  renamed(): void { this.recount(); this.tell(); }
+  /** The file or folder at [old] is at [path] now: a shared space keeps its link, and a copy of it does not get it. */
+  renamed(old: string, path: string): void {
+    const known = this.known(), at = this.placed();
+    let any = false;
+    for (const s of known.shares) {
+      const was = at(s);
+      if (was !== old && !was.startsWith(`${old}/`)) continue;
+      known.moved[s.id] = { from: s.file, to: path + was.slice(old.length) };
+      any = true;
+    }
+    // (A folder that moves says so for each file in it: only one with a shared space is counted again.)
+    if (!any) return;
+    this.store(known);
+    this.recount();
+    this.tell();
+  }
 
   private recount(): void { for (const p of this.followed.keys()) this.countSoon(p, 0); }
 
@@ -278,13 +331,13 @@ export class ShareDesk {
     })();
   }
 
-  private maybeShared(path: string): boolean { return this.shares.some((s) => s.version > 0 && (s.file === path || !this.host.exists(s.file))); }
+  private maybeShared(path: string): boolean { const at = this.placed(); return this.shares.some((s) => s.version > 0 && (at(s) === path || !this.host.exists(at(s)))); }
 
   private async count(path: string): Promise<Mark | null> {
     if (!this.maybeShared(path)) return null;
     const made = await this.host.maker.make(path), { shares, prints } = this.known(), share = this.find(shares, made);
     if (!share || share.version === 0) return null;
     const kept = prints[share.id];
-    return { changes: kept?.version === share.version ? countOf(changesOf(kept.print, printOf(made.copy))) : null };
+    return { changes: kept?.version === share.version ? countOf(changesOf(kept.print, made.print)) : null };
   }
 }

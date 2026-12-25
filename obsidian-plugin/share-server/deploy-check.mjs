@@ -1,7 +1,7 @@
 // What share-server/deploy.mjs decides before and after Cloudflare is asked. Run by `npm run test:share-server`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SECRETS, advice, masked, missing, ownerOf } from './deploy.mjs';
+import { SECRETS, advice, errorsIn, masked, missing, ownerOf } from './deploy.mjs';
 
 test('only a whole server lock is taken, and a setup code is refused with what to do', () => {
   const mark = 'a_-'.repeat(14) + 'Z';
@@ -21,6 +21,14 @@ test('nothing set up is fine, half of it is not', () => {
 
 test('the log does not say where the server is', () => {
   assert.equal(masked('Deployed\n  https://forma-share.some-name.workers.dev\n'), 'Deployed\n  https://***.workers.dev\n');
+  const refused = `✘ [ERROR] A request to the Cloudflare API (/accounts/***/workers/scripts/forma-share) failed.
+  Authentication error [code: 10000]
+ℹ️  You are logged in with an Account API Token, associated with the account "Some.One@mail.example's Account".
+│ Account Name                  │ Account ID │
+│ Some.One@mail.example's Account │ ***        │`;
+  const said = errorsIn(refused);
+  assert.ok(said.includes('[code: 10000]') && said.includes('failed'));
+  assert.ok(!/Some|mail|Account Name/.test(said) && !/Some|mail\.example/.test(masked(refused)), said);
 });
 
 test('the likely failures of a first try have an advice', () => {

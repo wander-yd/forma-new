@@ -243,7 +243,7 @@ const sharing = new ShareDesk({
   wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
 });
 for (const event of ['modify', 'create', 'delete'] as const) vault.on(event, ((f: TFile) => { sharing.changed(f.path); }) as never);
-vault.on('rename', (() => { sharing.renamed(); }) as never);
+vault.on('rename', ((f: TFile, old: string) => { sharing.renamed(old, f.path); }) as never);
 let shareSettings: { el: HTMLElement; stop(): void } | null = null;
 const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() });
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
@@ -1926,9 +1926,7 @@ const map = {
     shareSettings = { el, stop: () => section.stop() };
   },
   /** The setup a device has, for a second device in a test. */
-  shareCode: (): string | null => sharing.code(),
   shareLock: (): Promise<string | null> => sharing.lock(),
-  shareSetUp(code: string, address: string): boolean { return sharing.takeCode(code) && sharing.setAddress(address); },
   /** How many scopes are pushed over the tab's (a key being recorded), and the key of a command. */
   pushedScopes(): number { return pushed.length; },
   keyOf(id: string): string | null { const c = formaKeys.keyOf(id); return c ? keyText(c, false) : null; },

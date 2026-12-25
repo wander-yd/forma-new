@@ -53,8 +53,9 @@ export function drawShareSettings(el: HTMLElement, ui: ShareSettingsUi, desk: Sh
         r.addText((t) => {
           t.setPlaceholder('forma-setup-…').onChange((v) => {
             if (!readSetupCode(v)) return;
+            paste = false; // (before the field goes: leaving it is a change too)
             t.inputEl.blur();
-            if (desk.takeCode(v)) { paste = false; ui.notice('Setup code taken'); draw(); }
+            if (desk.takeCode(v)) ui.notice('Setup code taken'); else draw();
           });
           t.inputEl.addEventListener('change', () => { if (paste && t.inputEl.value.trim() !== '') ui.notice('This is not a whole setup code. Copy it again from the other device.'); });
         });
@@ -75,6 +76,7 @@ export function drawShareSettings(el: HTMLElement, ui: ShareSettingsUi, desk: Sh
         t.inputEl.addEventListener('change', () => {
           if (!desk.setAddress(t.inputEl.value)) ui.notice('This is not the address of a server. It starts with https://');
           t.inputEl.value = desk.address;
+          draw(); // (the rows under it are there only with an address)
         });
       });
     if (desk.ready) row('Is it ready?', busy ? 'Asking…' : said).addButton((b) => b.setButtonText('Check').onClick(() => void ask(async () => { await desk.refresh(); return 'Ready. Right-click empty space (on a phone: tap it), then Share…'; }, 'look')));
