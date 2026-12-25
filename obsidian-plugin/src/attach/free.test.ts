@@ -128,7 +128,8 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
   assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
   assert.deepEqual(titles(pictureMenu(['free', 'other'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary'], 'with several selected, the items that act on one picture go');
-  const more = titles(moreMenu(root, p, false));
+  const flat = (m: ReturnType<typeof moreMenu>): string[] => m.flatMap((e) => (e === '-' ? [] : 'sub' in e ? [e.title, ...flat(e.sub)] : [e.title]));
+  const more = flat(moreMenu(root, p, false));
   assert.ok(!more.includes('Move to…') && !more.includes('Status') && !more.includes('Priority') && !more.includes('Reference'), `the phone's menu offers no Move to, Status, Priority or Reference (${more.join(', ')})`);
   assert.ok(more.includes('Duplicate'));
 }

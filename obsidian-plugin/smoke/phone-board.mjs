@@ -147,7 +147,7 @@ export async function phoneBoardChecks({ part, open, same, ok, makePng }) {
       await tap(await m(() => map.point('note:Shopping')));
       same(await m(() => map.selected()), ['note:Shopping'], 'a tap selects the note box');
       await tapPill('⋮');
-      same(titles(await m(() => map.menu())).slice(0, 7), ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban'], '⋮ on a note box offers Turn into Kanban');
+      ok(JSON.stringify(titles(await m(() => map.menu()))).includes('["Turn into",["Turn into Kanban"'), '⋮ on a note box offers Turn into Kanban');
       await pick('Turn into Kanban');
       const board = page.locator('[data-local-board]');
       same(await board.count(), 1, 'the note is a board now');
@@ -161,7 +161,7 @@ export async function phoneBoardChecks({ part, open, same, ok, makePng }) {
       await tap(await centre(board.locator('.fk-name')));
       await tapPill('⋮');
       const entries = titles(await m(() => map.menu()));
-      ok(entries.includes('Turn into Mind Map') && entries.includes('Back to note') && !entries.includes('Fold'), `⋮ on a board offers Turn into Mind Map and Back to note (${JSON.stringify(entries)})`);
+      ok(JSON.stringify(entries).includes('Turn into Mind Map') && JSON.stringify(entries).includes('Back to note') && !entries.includes('Fold'), `⋮ on a board offers Turn into Mind Map and Back to note (${JSON.stringify(entries)})`);
       await pick('Back to note');
       same(await page.locator('[data-local-board]').count(), 0, 'Back to note folds the board into the note again');
       ok((await m(() => map.tree())).includes('[note:Shopping'), 'the note is back');

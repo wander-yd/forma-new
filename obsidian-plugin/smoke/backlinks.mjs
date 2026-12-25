@@ -80,7 +80,7 @@ export async function backlinkChecks({ part, open, ok, same }) {
     await m(() => map.look(-10, 850, 0.7)); await settle(page);
     await tap(await at('note:Plan'));
     await m(() => map.clickButton('⋮')); await settle(page);
-    ok((await m(() => map.menu()))?.some((i) => i.title === 'Linked from…'), 'phone: the menu has Linked from…');
+    ok(await m(() => map.menuItem('Linked from…')), 'phone: the menu has Linked from…');
     await m(() => map.pick(['Linked from…'])); await settle(page);
     const sheet = await m(() => map.backlinkList());
     ok(sheet && sheet.sheet && sheet.rows.length === 1, `phone: Linked from… opens a sheet (${JSON.stringify(sheet)})`);

@@ -107,7 +107,10 @@ export class ScreenMenus {
   private around(entries: MenuEntry[], ids: string[]): MenuEntry[] {
     if (!ids.some((id) => this.s.objects.staysOut(id)) || this.s.host.selectedIds.some((id) => !ids.includes(id))) return entries;
     const item: MenuEntry = { ...BOUNDARY, cmd: { do: 'boundary', act: 'make', ids } };
-    return entries.includes(BOUNDARY) ? entries.map((e) => (e === BOUNDARY ? item : e)) : [...entries, '-', item];
+    // (The phone's menu has it under More.)
+    const has = (es: MenuEntry[]): boolean => es.some((e) => e === BOUNDARY || (e !== '-' && 'sub' in e && has(e.sub)));
+    const swap = (es: MenuEntry[]): MenuEntry[] => es.map((e) => (e === BOUNDARY ? item : e !== '-' && 'sub' in e ? { ...e, sub: swap(e.sub) } : e));
+    return has(entries) ? swap(entries) : [...entries, '-', item];
   }
 
   /** Connect to… in [entries] when one thing is selected ([ids]), Connect when two are. */
