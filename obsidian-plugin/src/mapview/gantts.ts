@@ -677,7 +677,7 @@ export class Gantts implements SpaceObject {
   /** Weeks / Months / Quarters, the one shown pressed (a desktop's top bar). */
   switches(id: string): BoxSwitch[] {
     const l = this.fx.desktop ? this.laid.get(id) : undefined;
-    return l ? SCALES.map((s) => ({ key: `scale:${s}`, label: SCALE_WORDS[s], icon: 'calendar', on: l.model.scale === s })) : [];
+    return l ? SCALES.map((s) => ({ key: `scale:${s}`, label: SCALE_WORDS[s], icon: 'calendar', words: true, on: l.model.scale === s })) : [];
   }
 
   run(c: Command): boolean {

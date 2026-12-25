@@ -114,8 +114,8 @@ export class ScreenMenus {
     const show = (entries: MenuEntry[]): void => this.show(barMore(entries, shown), { x, y });
     // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
     const all = this.s.host.selectedIds;
-    // Only boxes selected: the box's own menu, when it is one box.
-    if (all.length > 0 && all.every((i) => this.s.objects.staysOut(i))) {
+    // Only boxes selected (free frames among them go with them): the box's own menu, when it is one box.
+    if (all.some((i) => this.s.objects.staysOut(i)) && all.every((i) => this.s.objects.staysOut(i) || this.s.freeFrames.is(i))) {
       const box = all.length === 1 ? this.s.boxes.find((b) => b.id === all[0]) : undefined;
       const own = !box ? [] : this.s.objects.moreMenu(box.id, false)
         ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, all, box, this.s.sprintBoxes.forMenu(), true);
@@ -123,6 +123,7 @@ export class ScreenMenus {
       return;
     }
     this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
+    if (this.s.host.selectedIds.length !== all.length) this.s.render(); // (the box is not picked any more: show that)
     // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;

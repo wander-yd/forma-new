@@ -185,6 +185,7 @@ export function barMore(entries: MenuEntry[], shown: readonly ContextItem[]): Me
  */
 export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, noText: (id: string) => boolean = () => false, switches: (id: string) => ContextItem[] = () => []): ContextItem[] {
   // A free frame is a box too; selected with others, the bar is for the others.
+  const picked = selectedIds;
   if (selectedIds.length > 0) {
     const frames = new Set(detachedOf(root).filter(isFreeFrame).map((t) => t.id)), rest = selectedIds.filter((id) => !frames.has(id));
     if (rest.length === 0) return boxButtons(root, selectedIds, switches);
@@ -197,8 +198,10 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
     ];
   }
   const boxed = selectedIds.filter(isBox).length;
-  // Boxes with Nodes: no button takes them away, it would take the Nodes too.
-  if (boxed) return boxed === selectedIds.length ? boxButtons(root, selectedIds, switches) : [button('fit', 'box', FIT), moreButton()];
+  // Boxes with Nodes: no button takes them away, it would take the Nodes too. (More is the Nodes' menu: a card the map does
+  // not draw has none.) Frames picked with boxes go with them: Delete takes everything picked.
+  if (boxed && boxed === selectedIds.length) return boxButtons(root, picked, switches);
+  if (boxed) return [button('fit', 'box', FIT), ...(selectedIds.some((id) => !isBox(id) && boxes.some((b) => b.id === id)) ? [moreButton()] : [])];
   if (onPageTitle(root, selectedIds)) return [button('edit', 'add', RENAME)];
   const one = selectedIds.length === 1 ? selectedIds[0] : null;
   const t = one ? findTopic(root, one) : null;

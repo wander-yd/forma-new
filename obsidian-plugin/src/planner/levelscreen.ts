@@ -162,7 +162,6 @@ export class LevelScreen {
     if (day === this.at) this.redo();
   }
 
-  /** Another period is shown. */
   /** Is the column of Nodes with no time open? */
   get addOpen(): boolean { return this.adding; }
 
@@ -173,6 +172,7 @@ export class LevelScreen {
     this.redo();
   }
 
+  /** Another period is shown. */
   private go(to: string): void {
     const was = this.level;
     this.at = to;

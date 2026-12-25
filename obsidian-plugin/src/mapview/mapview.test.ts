@@ -284,6 +284,13 @@ assert.deepEqual(shape(frameMenu(null)), ['Boundary', COLOURS, '-', 'Cut', 'Copy
   const all = (focused: string | null): string[] => { const c = item(topicMenu(r, boxes, ['a1'], box('a1'), null, false, null, null, null, focused), 'Select All')!; return c.do === 'select' ? c.ids : []; };
   assert.ok(all(null).includes('fr') && !all('a').includes('fr'), 'Select All takes the frames of the whole map');
 }
+{
+  // A free frame picked with a view box: the button takes both, so it says Delete and there are no switches of one box.
+  const r = map();
+  (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });
+  const items = contextItems(r, boxes, ['fr', 'a1'], null, (id) => id === 'a1', () => false, () => false, () => [{ id: 'sw-display', group: 'box', label: 'Display', icon: 'x' }]);
+  assert.deepEqual(items.map((i) => i.label), ['Fit', 'Delete', 'More']);
+}
 assert.deepEqual(boundaryMenu().map((e) => e !== '-' && 'cmd' in e && [e.title, e.cmd]), [['Rename', { do: 'boundary', act: 'name' }], ['Remove boundary', { do: 'boundary', act: 'remove' }]]);
 
 // The phone's ⋮ menu.
@@ -463,6 +470,7 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), ['fit', 'remove', 'more'], 'a box (Sprint, Daywheel, a view) has its own buttons, not a grey bar');
   assert.deepEqual(ids(['a1', 'a2'], null, () => true), ['fit', 'remove', 'more'], 'several boxes too');
   assert.deepEqual(ids(['a1', 'a2'], null, (id) => id === 'a1'), ['fit', 'more'], 'a box with a Node: no Delete button, it would take the Node too');
+  assert.deepEqual(ids(['a1', 'zz'], null, (id) => id === 'a1'), ['fit'], 'a box with a card the map does not draw: no More, it would open nothing');
   assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
   assert.ok(contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'edit'), 'but it can be opened');
   // The buttons are commands or the same lists as the right-click menu.

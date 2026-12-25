@@ -24,7 +24,7 @@ export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
 export type Placement = 'in-place' | 'floating';
 
 /** One of a box's own switches, as the top bar shows it while the box is selected: [key] is what its command names. */
-export interface BoxSwitch { key: string; label: string; icon: string; on?: boolean }
+export interface BoxSwitch { key: string; label: string; icon: string; on?: boolean; words?: boolean }
 
 /**
  * One kind of space object. Only [kind], [field], [placement], [draws] and [draw] are needed; the rest is asked only

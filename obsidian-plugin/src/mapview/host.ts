@@ -21,6 +21,8 @@ export interface ContextItem {
   entries?: MenuEntry[];
   /** A switch that is on now (a box's Display panel open, the Gantt's scale): drawn pressed. */
   on?: boolean;
+  /** Keeps its words in a narrow bar: its icon is the same as its neighbours' (a Gantt's scales). */
+  words?: boolean;
 }
 
 /** The part of FormaPlatform the map modules use. */

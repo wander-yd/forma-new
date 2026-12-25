@@ -267,7 +267,7 @@ export class ScreenBars {
   private switches(id: string): ContextItem[] {
     const free = this.s.freeFrames;
     if (free.is(id)) return frameSwitches({ id, folded: free.folded(id), colour: free.tint(id), canFit: free.canFit(id) });
-    return this.s.objects.switches(id).map((s) => ({ id: `sw-${s.key}`, group: 'box', label: s.label, icon: s.icon, on: s.on, cmd: { do: 'box-switch', id, key: s.key } }));
+    return this.s.objects.switches(id).map((s) => ({ id: `sw-${s.key}`, group: 'box', label: s.label, icon: s.icon, on: s.on, words: s.words, cmd: { do: 'box-switch', id, key: s.key } }));
   }
 
   /** Shows, hides, places and enables the bars for the current state. */

@@ -647,6 +647,7 @@ export class TopBar {
     b.title = item.label;
     b.setAttribute('aria-label', item.label);
     b.dataset.top = `ctx-${item.id}`;
+    if (item.words) b.classList.add('fn-words');
     if (item.on !== undefined) {
       b.classList.toggle('fn-on', item.on);
       b.setAttribute('aria-pressed', String(item.on));
