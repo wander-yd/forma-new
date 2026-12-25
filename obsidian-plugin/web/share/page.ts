@@ -8,7 +8,9 @@ import { installDomHelpers } from '../../src/planner/dom';
 import type { ScreenShell, ShownFile } from '../../src/screen/shell';
 import { lookAgain, readShared } from '../../src/share/receive';
 import { ShareError, type Wire } from '../../src/share/wire';
+import type { TabView } from '../../src/space/viewmemory';
 import { MapStores } from '../../src/store/registry';
+import { closeDialogs } from '../../src/ui/dialog';
 import { isPhoneScreen, visibleHeight } from '../device';
 import { setIcon } from '../icons';
 import { pressed } from '../keys';
@@ -26,13 +28,22 @@ export const fetchWire = (origin: string): Wire => async (method, path) => {
   return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) };
 };
 
+/** Where the friend is looking: the one branch shown alone (null: all), and how far it is moved and zoomed. */
+interface Looking { branch: string | null; view: TabView | null }
+
 const troubleOf = (e: unknown): Trouble => {
   if (e instanceof ShareError) return e.why;
   console.error(e);
   return 'server';
 };
 
-interface Shown { screen: MapScreen; space: ShownSpace }
+interface Shown { screen: MapScreen; space: ShownSpace; over: MutationObserver }
+
+/** What lies over the whole map, each with the button that closes it: on a phone Back presses it, and the link stays. */
+const OVER = [
+  { id: 'picture', open: '.fn-pview', close: '.fn-pview-x' },
+  { id: 'dialog', open: '.forma-dialog', close: '.modal-close-button' },
+] as const;
 
 export class FriendPage {
   private readonly doc: Document;
@@ -49,6 +60,7 @@ export class FriendPage {
   private wire: Wire;
   private link: { id: string; key: Uint8Array } | null = null;
   private shown: Shown | null = null;
+  private closeMenu: (() => void) | null = null;
   private newer: HTMLElement | null = null;
   private toast: HTMLElement | null = null;
   private toastTimer = 0;
@@ -138,15 +150,20 @@ export class FriendPage {
     this.version = 0;
     this.newer?.remove();
     this.newer = null;
-    if (s) { s.screen.unload(); s.screen.close(); s.space.close(); }
-    for (const el of Array.from(this.doc.querySelectorAll('.fw-menu, .forma-dialog-back'))) el.remove();
-    this.layers.closed('page');
+    // The menu and the dialogs (Search lists the words of the space) are not inside the map: closed by name, while it is there.
+    this.closeMenu?.();
+    this.closeMenu = null;
+    closeDialogs(this.doc);
+    this.toast?.classList.remove('is-shown');
+    if (s) { s.over.disconnect(); s.screen.unload(); s.screen.close(); s.space.close(); }
+    for (const id of ['page', ...OVER.map((o) => o.id)]) this.layers.closed(id);
     this.stage.replaceChildren();
     this.head.hidden = true;
     this.doc.title = 'Forma';
   }
 
-  private async show(opened: Opened): Promise<void> {
+  /** Shows [opened] in place of what is there; [at]: where the friend was looking. */
+  private async show(opened: Opened, at?: Looking): Promise<void> {
     this.close();
     const win = this.win;
     const space = platformOf(opened, (bytes, type) => URL.createObjectURL(new Blob([bytes.slice()], { type })), (url) => URL.revokeObjectURL(url));
@@ -157,7 +174,7 @@ export class FriendPage {
       viewOnly: true,
       platform: { files: space.files, vault: space.vault, links: space.links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
       file: () => file,
-      menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },
+      menu: (items, at, hidden) => { this.closeMenu = showMenu(this.doc, items, at, hidden); },
       liftBottom: '16px',
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
@@ -170,10 +187,29 @@ export class FriendPage {
     this.head.hidden = false;
     const el = this.stage.createDiv({ cls: 'fw-screen fw-has-map' });
     const screen = new MapScreen(el, shell, new MapStores(space.files, (_path, message) => this.notice(message)));
-    this.shown = { screen, space };
+    this.shown = { screen, space, over: this.watchOver(el, phone) };
     screen.open();
+    if (at) {
+      screen.restoreFocus(at.branch, false);
+      // (The path is made of the title, which the owner may have changed: the place is the same one.)
+      if (at.view) screen.place.restore({ ...at.view, path: file.path });
+    }
     await screen.load(file);
     this.version = opened.version;
+  }
+
+  /** Tells the Back gesture of a phone what has been laid over the map (in [screen] or on the page), and what has gone. */
+  private watchOver(screen: HTMLElement, phone: boolean): MutationObserver {
+    const look = new MutationObserver(() => {
+      for (const o of OVER) {
+        const top = Array.from(this.doc.querySelectorAll<HTMLElement>(o.open)).pop();
+        if (top && phone) this.layers.open(o.id, () => Array.from(this.doc.querySelectorAll<HTMLElement>(`${o.open} ${o.close}`)).pop()?.click());
+        else if (!top) this.layers.closed(o.id);
+      }
+    });
+    look.observe(screen, { childList: true });
+    look.observe(this.doc.body, { childList: true });
+    return look;
   }
 
   /** A message in place of the space; null: it is being opened (the returned element says how far it is). */
@@ -236,7 +272,9 @@ export class FriendPage {
     this.busy = true;
     button.textContent = 'Loading…';
     try {
-      await this.show(await this.read());
+      const opened = await this.read();
+      const screen = this.shown?.screen;
+      await this.show(opened, screen && { branch: screen.focus, view: screen.place.view() });
     } catch (e) {
       const why = troubleOf(e);
       if (why === 'gone' || why === 'old-forma' || why === 'broken') this.say(why);

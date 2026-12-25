@@ -42,9 +42,9 @@ async function host(out, makePng) {
 
   const picture = [...makePng(160, 100, [200, 30, 30])];
   /** A space with a picture, a note box, a web link and a door, as the owner's file has it; [word] is what an update changes. */
-  const sheet = (word) => ({
+  const sheet = (word, title = 'Japan trip') => ({
     id: 's', title: '', rootTopic: {
-      id: 'r', title: 'Japan trip', children: {
+      id: 'r', title, children: {
         attached: [
           { id: 'a', title: 'Tokyo', children: { attached: [{ id: 'a1', title: word }] } },
           { id: 'b', title: '[guide](https://example.com/guide)' },
@@ -52,13 +52,13 @@ async function host(out, makePng) {
         ],
         detached: [
           { id: 'n', title: 'To pack', position: { x: -60, y: 220 }, notes: { plain: { content: '- [ ] rain jacket\n- power plug' } }, formaNote: true },
-          { id: 'p', title: '![[photos/temple.png|160x100]]', position: { x: 260, y: 200 }, formaFile: {} },
+          { id: 'p', title: '![[photos/temple.png|160x100]]', position: { x: 20, y: -200 }, formaFile: {} },
         ],
       },
     },
   });
-  const outgoing = (word) => {
-    const copy = s.makeCopy({ sheet: sheet(word), file: 'trips/Japan trip.forma', look: (link) => ({ path: link, size: picture.length, natural: { w: 160, h: 100 } }) });
+  const outgoing = (word, title) => {
+    const copy = s.makeCopy({ sheet: sheet(word, title), file: 'trips/Japan trip.forma', look: (link) => ({ path: link, size: picture.length, natural: { w: 160, h: 100 } }) });
     return { copy: copy.copy, files: copy.pictures.map((f) => ({ name: f.name, read: async () => new Uint8Array(picture) })) };
   };
   const about = { file: 'trips/Japan trip.forma', space: 'r', title: 'Japan trip' };
@@ -67,7 +67,7 @@ async function host(out, makePng) {
     const { share: made } = await owner.send(null, about, outgoing(word));
     return {
       id: made.id, link: s.linkOf(address, made.id, await s.linkKey(main, made.id)),
-      update: (w) => owner.send(made.id, about, outgoing(w)),
+      update: (w, title) => owner.send(made.id, about, outgoing(w, title)),
       stop: () => owner.stop(made.id),
     };
   };
@@ -143,13 +143,40 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
     await page.locator('.fs-newer button').click();
     await words(page, 'Asakusa early').waitFor({ timeout: 4000 });
     same([await page.locator('.fs-newer').count(), await picture(page)], [0, '160x100'], 'the newer version is shown, with its picture');
-    await words(page, 'Tokyo').click({ button: 'right' });
+    await page.locator('[data-fn-search]').click();
+    await page.keyboard.type('Asakusa');
+    await page.locator('.forma-search-row').first().waitFor({ timeout: 4000 });
+    await words(page, 'Tokyo').dispatchEvent('contextmenu', { clientX: 300, clientY: 300 });
     await shared.stop();
     await comeBack(page);
     same(await message(page), 'This link has stopped', 'a stopped link says so');
-    same([await page.locator('.fs-stage svg, .fs-stage img, .fw-menu').count(), await page.locator('.fs-head').isVisible(), await page.title()], [0, false, 'Forma'], 'and nothing of the space stays');
+    same([await page.locator('.fs-stage svg, .fs-stage img, .fw-menu, .forma-dialog').count(), await page.locator('.fs-head').isVisible(), await page.title()], [0, false, 'Forma'], 'and nothing of the space stays');
+    ok(!/Asakusa|Tokyo|Japan/.test(await page.locator('body').innerText()), 'not a word of it is left on the page');
     await page.reload();
     same(await message(page), 'This link has stopped', 'also when it is opened again');
+    await done();
+  });
+
+  await part('friend page: Show keeps the branch looked at and the place', async () => {
+    hosted ??= await host(out, makePng);
+    const shared = await hosted.share('Ueno park');
+    const { page, done } = await open(shared.link, false);
+    await words(page, 'Ueno park').waitFor({ timeout: 4000 });
+    await page.locator('.fn-ftab', { hasText: 'Tokyo' }).click();
+    await words(page, 'Kyoto').waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
+    await page.mouse.move(800, 600);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(150);
+    const before = await words(page, 'Tokyo').boundingBox();
+    // The central Node is renamed too: the page's head follows, and the place is still the same.
+    await shared.update('Asakusa early', 'Japan in spring');
+    await comeBack(page);
+    await page.locator('.fs-newer button').click({ timeout: 4000 });
+    await words(page, 'Asakusa early').waitFor({ timeout: 4000 });
+    const after = await words(page, 'Tokyo').boundingBox();
+    same([await page.locator('.fs-title').textContent(), await page.locator('.fs-stage svg text', { hasText: 'Budget' }).count()], ['Japan in spring', 0], 'the same branch is looked at');
+    // (The pan is the same. A longer central Node pushes the branch a little to the side, never up or down.)
+    ok(Math.abs(after.y - before.y) < 3 && Math.abs(after.x - before.x) < 60, `in the same place: ${JSON.stringify([before, after])}`);
     await done();
   });
 
@@ -192,6 +219,23 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
       await sheet.waitFor({ state: 'hidden', timeout: 4000 });
       ok((await page.evaluate(() => location.href)) === shared.link, `still on the link after ${close}`);
     }
+    const back = async (over, what) => {
+      await page.locator(over).waitFor({ timeout: 4000 });
+      await page.goBack();
+      await page.locator(over).waitFor({ state: 'detached', timeout: 4000 });
+      same(await page.evaluate(() => location.href), shared.link, `Back closes ${what} and stays on the link`);
+    };
+    await page.locator('[data-fn-search]').tap();
+    await back('.forma-dialog', 'the search box');
+    // (The note page moved the map: back to where the picture is on the screen.)
+    await page.locator('[data-fn-recentre]').tap();
+    await page.waitForTimeout(300);
+    const pic = await page.locator('.fs-stage svg image, .fs-stage img').first().boundingBox();
+    const tapPic = () => page.touchscreen.tap(pic.x + 30, pic.y + 30);
+    await tapPic();
+    await page.waitForTimeout(450);
+    if (await page.locator('.fn-pview').count() === 0) await tapPic();
+    await back('.fn-pview', 'the full picture');
     await shared.update('Asakusa early');
     await comeBack(page);
     const show = page.locator('.fs-newer button');
