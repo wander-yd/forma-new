@@ -70,7 +70,7 @@ import { type ConnectorLook, connectorKey, drawConnector } from './connectordraw
 import type { FreeFrames, Laid as LaidOut } from './freeframes';
 import { hiddenRect, hiddenShown, hiddenText } from './hidemark';
 import { arrange } from './arrange';
-import { pageTitleOf, topPan } from './centre';
+import { pageTitleOf, phoneStart, topPan } from './centre';
 import { createdLabel, pageHint } from '../page';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -368,7 +368,7 @@ export class MapRender {
     return boxes;
   }
 
-  /** The first draw of a file with a usable size shows where it was last seen, else a page's top or the whole map (never above 150%). */
+  /** The first draw of a file with a usable size shows where it was last seen, else a page's top or the whole map (never above 150%); a phone shows a big map's middle (centre.ts phoneStart). */
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
@@ -382,7 +382,9 @@ export class MapRender {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const whole = !root || !this.s.shown || this.s.shown(root) === root;
     const title = whole ? pageTitleOf(this.boxes) : null, view = { w: r.width, h: r.height };
-    this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, view, this.s.remembered(), title ? topPan(title, view, this.s.topInset?.() ?? 0) : null);
+    const content = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+    const start = title ? topPan(title, view, this.s.topInset?.() ?? 0) : whole && this.s.mobile() ? phoneStart(this.boxes, content, view) : null;
+    this.s.viewport.open(content, view, this.s.remembered(), start);
   }
 
   /**

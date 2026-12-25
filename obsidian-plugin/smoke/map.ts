@@ -2467,6 +2467,8 @@ const map = {
     await frames();
     return performance.now() - s;
   },
+  /** Fit whole map (Shift+1, the command): for a phone, whose first open of a big map shows its middle. */
+  fitAll: (): void => (sc.fitting as { all(): void }).all(),
   defaultPaste: (): string | null => localStorage.getItem('forma-paste-default'),
   clearDefault: (): void => localStorage.removeItem('forma-paste-default'),
   scale: (): number => sc.scale as number,

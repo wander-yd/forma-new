@@ -4,7 +4,7 @@
 
 import type { Box } from '../layout';
 import { holdPx, pagePad, type PagePad } from './pagepad';
-import type { Edge, Pan, Rect } from './viewport';
+import { fitPan, type Edge, type Pan, type Rect, type Size } from './viewport';
 
 /** The bounds of the central Node and its first branches, or null when there is no central Node drawn. */
 export function centreRect(boxes: readonly Box[]): Rect | null {
@@ -14,6 +14,29 @@ export function centreRect(boxes: readonly Box[]): Rect | null {
   const x0 = Math.min(...near.map((b) => b.x)), y0 = Math.min(...near.map((b) => b.y));
   const x1 = Math.max(...near.map((b) => b.x + b.w)), y1 = Math.max(...near.map((b) => b.y + b.h));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Zoomed out further than this, a Node's words (13-14 px at 100%) cannot be read on a phone. */
+export const READABLE = 0.75;
+
+/**
+ * Where a mind map with no kept position opens on a phone (owner, 2026-12-25): the whole map while its words can still be
+ * read, else what Recentre shows, never under READABLE. Null: nothing to change (a desktop's width, the whole map can
+ * be read, no central Node, no room), and the map is fitted as before. A central Node and first branches too big for the
+ * view even at READABLE have the central Node in the middle on that axis.
+ */
+export function phoneStart(boxes: readonly Box[], content: Rect, view: Size): Pan | null {
+  if (view.w >= NARROW) return null;
+  const whole = fitPan(content, view);
+  if (!whole || whole.scale >= READABLE) return null;
+  const near = centreRect(boxes), root = boxes.find((b) => b.depth === 0 && !b.parentId && !b.floating);
+  if (!near || !root) return null;
+  const fit = fitPan(near, view);
+  if (!fit || fit.scale >= READABLE) return fit;
+  const scale = READABLE;
+  const mid = (size: number, from: number, len: number, rootFrom: number, rootLen: number): number =>
+    size / 2 - (len * scale <= size ? from + len / 2 : rootFrom + rootLen / 2) * scale;
+  return { scale, tx: mid(view.w, near.x, near.w, root.x, root.w), ty: mid(view.h, near.y, near.h, root.y, root.h) };
 }
 
 /** The title of a page (layout.ts Box.page), or null for a mind map. */

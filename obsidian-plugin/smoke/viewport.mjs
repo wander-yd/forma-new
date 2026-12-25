@@ -46,7 +46,8 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     await out();
     ok(Math.abs(await scale() - 0.5) < 1e-6, `a small map stops at half size (${await scale()})`);
     await m(() => map.seedBig('wide'));
-    await m(() => map.timeOpen()); // a first open fits the whole map
+    await m(() => map.timeOpen()); // a first open fits the whole map (a phone shows its middle: fitted whole by hand)
+    if (mobile) await m(() => map.fitAll());
     const fit = await scale();
     ok(fit < 0.5, `the big map fits below half size (${fit})`);
     await m(() => map.look(0, 0, 1));
@@ -93,6 +94,35 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.viewport()), typing, 'Shift+1 while typing does not move the view');
     ok(await m(() => map.editing() !== null), 'still typing');
     await page.keyboard.press('Escape');
+    await page.close();
+  });
+
+  // The owner, 2026-12-25 (docs/design/ui-ux-review-2.md P1): a big map opened for the first time on a phone can be read.
+  await part('first open on a phone: a big map shows its middle at a readable zoom (phone)', async () => {
+    const { page, m } = await open(true);
+    const view = () => m(() => map.viewport());
+    const inView = () => m(() => { const r = map.rect('Central'); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
+    await m(() => map.seedBig('wide'));
+    await m(() => map.timeOpen());
+    await settle(page);
+    const first = await view();
+    ok(first.scale >= 0.75 && first.scale <= 1.5 + 1e-9, `the first open can be read (${first.scale.toFixed(3)})`);
+    ok(await inView(), 'the central Node is in view');
+    // An untouched map opens the same way again; a moved one opens where it was left, even far out.
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    same(await view(), first, 'an untouched map opens at its middle again');
+    await m(() => map.look(-250, 90, 0.2));
+    await page.waitForTimeout(700); // kept half a second after the move
+    const left = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    const again = await view();
+    ok(Math.abs(again.tx - left.tx) < 0.01 && Math.abs(again.ty - left.ty) < 0.01 && Math.abs(again.scale - left.scale) < 1e-6, `a moved map keeps its view: ${JSON.stringify(again)} / ${JSON.stringify(left)}`);
+    // A small map is still shown whole.
+    await m(() => map.putForma('Small.forma', [{ id: 'o1', title: 'One' }, { id: 'o2', title: 'Two' }]));
+    await m(() => map.openPath('Small.forma'));
+    ok(await m(() => ['Small', 'One', 'Two'].every((t) => { const r = map.rect(t); return r.left >= 0 && r.right <= innerWidth; })), 'a small map is shown whole');
     await page.close();
   });
 

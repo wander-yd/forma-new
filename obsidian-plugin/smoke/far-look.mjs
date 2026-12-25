@@ -10,6 +10,7 @@ export async function farLookChecks({ part, open, ok, same }) {
     const o = await open(mobile, init);
     await o.m(() => map.seedBig('wide'));
     await o.m(() => map.timeOpen());
+    if (mobile) await o.m(() => map.fitAll()); // (a phone's first open shows the middle, smoke/viewport.mjs)
     await settle(o.page);
     return o;
   };

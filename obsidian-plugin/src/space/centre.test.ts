@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
-import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './centre';
+import { READABLE, centreRect, firstOnPage, pageEdge, pageTitleOf, phoneStart, topPan } from './centre';
+import { fitPan } from './viewport';
 
 const box = (id: string, x: number, y: number, w: number, h: number, over: Partial<Box> = {}): Box =>
   ({ id, title: id, depth: 1, x, y, w, h, parentId: 'root', folded: false, hiddenChildren: 0, foldable: false, lines: [id], side: 1, ...over });
@@ -57,4 +58,24 @@ console.log('centre ok');
   assert.equal(top.tx, e.left - e.x * top.scale, 'Back to top sits on the edge, left');
   assert.equal(top.ty, e.top - e.y * top.scale, 'and top');
   console.log('page top ok');
+}
+
+// A phone's first view of a map (owner, 2026-12-25): its words can be read.
+{
+  const phone = { w: 411, h: 800 };
+  const all = (list: Box[]) => {
+    const x = Math.min(...list.map((b) => b.x)), y = Math.min(...list.map((b) => b.y));
+    return { x, y, w: Math.max(...list.map((b) => b.x + b.w)) - x, h: Math.max(...list.map((b) => b.y + b.h)) - y };
+  };
+  const near = [root, box('a', 130, -100, 80, 30), box('b', -110, 60, 80, 30)];
+  const big = [...near, box('deep', 1500, 900, 80, 30, { depth: 2, parentId: 'a' })];
+  assert.equal(phoneStart(near, all(near), phone), null, 'a small map is fitted whole, as before');
+  assert.deepEqual(phoneStart(big, all(big), phone), fitPan(centreRect(big), phone), 'a big map shows what Recentre shows');
+  assert.equal(phoneStart(big, all(big), { w: 1200, h: 800 }), null, 'a desktop is fitted as before');
+  const wide = [root, box('a', 600, 0, 80, 30), box('b', -500, 0, 80, 30)];
+  const at = phoneStart(wide, all(wide), phone)!;
+  assert.equal(at.scale, READABLE, 'never smaller than can be read');
+  assert.equal(at.tx + 50 * at.scale, 411 / 2, 'the central Node in the middle across, when the first branches do not fit');
+  assert.equal(at.ty + 20 * at.scale, 400, 'and in the middle down');
+  assert.equal(phoneStart([big[3]], all(big), phone), null, 'no central Node: fitted');
 }
