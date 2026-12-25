@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 打字认出时间（“明天下午 3 点”），Today、Upcoming、存下来的筛选 | 2026-12-24 | Todoist（认日子、日期写法、Today、Upcoming、Filters 五页帮助）；chrono-node（在本地跑过中文和英文） | Todoist 自动认，有底色，点一下变回字；Today 把过期的单独一段；chrono-node 的中文会把“两点心”“一点都不难”认成几点，也没有“整个星期” | [../design/todoist-style.md](../design/todoist-style.md) |
 | 优先级和 Sprint 的关系，Someday（以后再说）放哪里 | 2026-12-24 | Todoist（优先级帮助页）、Linear（cycle 帮助页）、Things 3（Today、Anytime、Upcoming、Someday 帮助页） | 三家都不把优先级当成 Sprint：Todoist 只排序，Linear 自动加进来的看“开始做了没有”；Things 的 Someday 单独一张清单，不混进平常的 | [priority-as-time](../design/priority-as-time.md) 第 3 节 |
 | 把图一段一段全屏放出来（Pitch、幻灯片） | 2026-12-24 | XMind（Pitch Mode 说明、三帖用户请求）、SimpleMind（slideshow 问答）、iThoughts（说明）、Obsidian Advanced Canvas（README）；WebKit、Android、web.dev 关于全屏和屏幕不关 | XMind 从图直接变成一步一步，不用另外做；用户抱怨不能换次序、样子变了、动画慢；iPhone 网页不能真的全屏 | [pitch-mode](../design/pitch-mode.md) 第 6、7 节 |
 | 用笔画画：笔迹跟不跟着东西走、手写笔和手指怎么分、延迟 | 2026-12-24 | OneNote（微软论坛、更新说明、帮助）、Excalidraw（公开源码 `App.tsx`）、Excalidraw 的 Obsidian 插件（两个 issue、论坛）、tldraw（文档）、Miro（一帖）、XMind（Draw to Map 说明） | OneNote 的笔迹固定在页面上，字一动就对不上，2024 年起画在图片上的才跟着图片；Excalidraw 第一次碰到笔就换成笔模式，手指不再画；它的 Obsidian 插件在三星平板上，悬着的笔会被当成手指；XMind 在导图上直接画：没查到 | [../design/drawing.md](../design/drawing.md) |
@@ -98,10 +99,11 @@
 | XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
 | XMind（Pitch Mode）、SimpleMind、iThoughts（放映）、Advanced Canvas 插件 | 一段一段放映：次序、按键、一项一项、遥控笔 | pitch-mode |
 | OneNote（笔迹）、Excalidraw 和它的 Obsidian 插件（手写笔）、tldraw（笔模式）、Miro（只用手写笔画）、XMind（Draw to Map） | 笔迹跟着图片走、手指和笔怎么分、手掌、延迟 | drawing |
+| Google Calendar（私人地址、登录规则）、Full Calendar Remastered、Day Planner、ICS（Obsidian 插件） | 怎样读约会、多久更新、秘密放哪里、手机登录 | [../design/google-calendar.md](../design/google-calendar.md) |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
-| Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display、planner-levels |
+| Todoist | 快速添加的符号、筛选、标签、Display 面板、认日子、Today、Upcoming | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display、planner-levels、todoist-style |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
 | Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |
 | Trello | 看板、标签、悬停按键、看板里打字过滤 | search、kanban、tags、typing-tags-priority、kanban-branch-to-card |

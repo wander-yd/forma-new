@@ -57,7 +57,7 @@ export class CropFrame {
       h.className = `fn-crophandle fn-crophandle-${at}`;
       h.dataset.handle = at;
       h.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || !e.isPrimary) return; // a second finger does not take a drag over
         e.preventDefault();
         e.stopPropagation();
         this.drag(at, e);

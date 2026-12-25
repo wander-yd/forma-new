@@ -361,6 +361,8 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
     page ? BACK_TO_TOP : RECENTRE,
     ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]
       : turn === 'map' ? [{ title: TURN_BACK_LABEL, icon: 'network', cmd: { do: 'turn', to: 'map' } } as MenuEntry] : []),
+    '-',
+    { title: 'All keys', icon: 'keyboard', cmd: { do: 'keys' }, hint: '?' },
   ];
 }
 

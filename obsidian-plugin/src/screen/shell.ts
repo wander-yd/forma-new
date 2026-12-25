@@ -7,6 +7,7 @@ import type { DeviceSizes } from '../store/devicesizes';
 import type { KeyValue } from '../space/viewmemory';
 import type { LookOptions } from '../space/hide';
 import type { DaywheelMaker } from '../planner/platform';
+import type { OwnKey } from '../keysheet';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -55,6 +56,8 @@ export interface ScreenShell {
   visited?(id: string, title: string): void;
   /** Makes the Daywheel of a box in the space, sharing its days with every other Daywheel of the app. Left out: there are no Daywheel boxes. */
   readonly daywheel?: DaywheelMaker;
+  /** The user's own keys on Forma's commands, for the "Keys" window. Left out: there are none (the web version). */
+  ownKeys?(): { forma: OwnKey[]; obsidian: OwnKey[] };
   /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
   pageChanged?(open: boolean): void;
   /**

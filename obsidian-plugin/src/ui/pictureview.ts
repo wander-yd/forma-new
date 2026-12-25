@@ -1,8 +1,9 @@
 // A picture shown full screen (the phone's note page, P1; a free picture; the Full screen button of a note box's
 // picture): pinch to zoom, drag it when zoomed in, swipe down to close (the numbers are in note/page.ts). It lies over the whole view and takes every press, so the map under it
-// never moves.
+// never moves. The note page gives it a row of buttons under the picture (P4, design picture-tools.md §5).
 
 import { type Crop, cropLayout } from '../attach/crop';
+import type { IconFn } from '../core/platform';
 import { clampZoom, swipeCloses } from '../note/page';
 
 const STYLE_ID = 'forma-picture-view-styles';
@@ -12,11 +13,16 @@ const CSS = `
 .fn-pview > img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
 .fn-pview-crop { position: relative; flex: none; overflow: hidden; transform-origin: center; }
 .fn-pview-crop > img { position: absolute; max-width: none; user-select: none; -webkit-user-select: none; }
-.fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
+.fn-pview-x { position: absolute; z-index: 1; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
+.fn-pview.fn-pview-tools { box-sizing: border-box; padding: 56px 0 calc(var(--fn-room, 64px) + 60px); }
+.fn-pview-bar { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 10px; padding: 8px 8px var(--fn-room, 64px); }
+.fn-pview-btn { display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 44px; padding: 0 16px; border: none; border-radius: 22px; background: rgba(60,60,60,0.9); color: #fff; font-size: 15px; box-shadow: none; }
+.fn-pview-btn svg { width: 18px; height: 18px; }
+.fn-pview-btn-icon { display: flex; }
 `;
 
 /** The viewer's styles, added to the page once (the viewer is used by the phone's note page and by a free picture on the map). */
-function ensureStyles(doc: Document): void {
+export function ensureViewerStyles(doc: Document): void {
   let el = doc.getElementById(STYLE_ID);
   if (!el) {
     el = doc.createElement('style');
@@ -24,6 +30,39 @@ function ensureStyles(doc: Document): void {
     doc.head.appendChild(el);
   }
   if (el.textContent !== CSS) el.textContent = CSS;
+}
+
+/** A button under or over a full-screen picture. [icon]: its Lucide name, drawn by [draw] (without it, words only). */
+export function viewerButton(doc: Document, id: string, label: string, icon: string | null, draw: IconFn | undefined, run: () => void): HTMLButtonElement {
+  const b = doc.createElement('button');
+  b.type = 'button';
+  b.className = 'fn-pview-btn';
+  b.dataset.pic = id;
+  b.setAttribute('aria-label', label);
+  if (icon !== null && draw) {
+    const i = doc.createElement('span');
+    i.className = 'fn-pview-btn-icon';
+    draw(i, icon);
+    b.appendChild(i);
+  }
+  b.appendChild(doc.createTextNode(label));
+  b.addEventListener('click', (e) => { e.stopPropagation(); run(); });
+  return b;
+}
+
+/** Nothing under [el] hears what is done on it. */
+export function keepFromMap(el: HTMLElement): void {
+  for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown', 'keyup', 'contextmenu']) {
+    el.addEventListener(t, (e) => e.stopPropagation());
+  }
+}
+
+/** The buttons under the picture. [run] gets the drawn picture (its own size, once it has loaded). */
+export interface ViewerTools {
+  items: { id: string; label: string; icon: string; run(img: HTMLImageElement): void }[];
+  icon?: IconFn;
+  /** px the bottom must stay clear of (Obsidian's bottom bar); null: the default. */
+  room: number | null;
 }
 
 export class PictureViewer {
@@ -37,10 +76,10 @@ export class PictureViewer {
   get isOpen(): boolean { return this.el !== null; }
 
   /** [crop]: only the part it leaves is shown, as the picture is where it was pressed. */
-  open(src: string, alt: string, crop?: Crop): void {
+  open(src: string, alt: string, crop?: Crop, tools?: ViewerTools): void {
     this.close();
     const doc = this.host.ownerDocument;
-    ensureStyles(doc);
+    ensureViewerStyles(doc);
     const el = doc.createElement('div');
     el.className = 'fn-pview';
     el.setAttribute('data-picture-view', '1');
@@ -68,13 +107,23 @@ export class PictureViewer {
       fit = () => {
         const w = img.naturalWidth * (1 - crop.l - crop.r), h = img.naturalHeight * (1 - crop.t - crop.b);
         if (!(w > 0 && h > 0)) return;
-        const s = Math.min(1, el.clientWidth / w, el.clientHeight / h);
+        const pad = doc.defaultView!.getComputedStyle(el);
+        const room = el.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+        const s = Math.min(1, el.clientWidth / w, room / h);
         box.style.width = `${w * s}px`;
         box.style.height = `${h * s}px`;
       };
       img.addEventListener('load', () => fit());
     }
     el.append(shown, x);
+    if (tools) {
+      el.classList.add('fn-pview-tools');
+      if (tools.room !== null) el.style.setProperty('--fn-room', `${tools.room}px`);
+      const bar = doc.createElement('div');
+      bar.className = 'fn-pview-bar';
+      for (const item of tools.items) bar.appendChild(viewerButton(doc, item.id, item.label, item.icon, tools.icon, () => item.run(img)));
+      el.appendChild(bar);
+    }
 
     // Where the picture is: a zoom, a move, and a swipe down that is about to close it.
     let zoom = 1, mx = 0, my = 0, swipe = 0;
@@ -116,10 +165,7 @@ export class PictureViewer {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    // Nothing under it hears what is done on it.
-    for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown', 'keyup', 'contextmenu']) {
-      el.addEventListener(t, (e) => e.stopPropagation());
-    }
+    keepFromMap(el);
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); this.close(); } };
     doc.addEventListener('keydown', esc, true);
     const win = doc.defaultView;

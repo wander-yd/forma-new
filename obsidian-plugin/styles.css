@@ -1346,3 +1346,12 @@ body {
 .fg-bar.fg-done { opacity: .55; }
 .fg-bracket { fill: none; stroke: var(--forma-text-muted); stroke-width: 3; }
 .fg-gantt text.fg-late { fill: var(--forma-text-error); }
+
+/* The "Keys" window (src/ui/keysheetdialog.ts). */
+.forma-keysheet h4 { margin: 16px 0 4px; }
+.forma-keysheet-row { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--forma-background-modifier-border, #e3e3e3); }
+.forma-keysheet-does { flex: 1 1 45%; min-width: 0; }
+.forma-keysheet-keys { flex: 1 1 55%; display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; text-align: right; }
+.forma-keysheet-keys kbd { font-family: inherit; font-size: .85em; padding: 1px 6px; border: 1px solid var(--forma-background-modifier-border, #ccc); border-radius: 4px; white-space: nowrap; }
+.forma-keysheet-note { font-size: .8em; color: var(--forma-text-muted, #777); }
+.modal-content.forma-keysheet { min-width: min(520px, 100%); }

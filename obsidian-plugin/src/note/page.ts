@@ -3,8 +3,10 @@
 // bottom that covers a bit more than half the view; pulled up it covers all of it. It only shows the note. The map
 // above stays in view, and another note tapped there takes its place.
 
-import { baseName } from '../attach/embed';
+import { baseName, fileKind } from '../attach/embed';
 import { readMarkdown, writeMarkdown } from './markdown';
+import { type Crop, isCropped } from './syntax/crop';
+import type { Embed } from './syntax/embed';
 
 export type PageMode = 'half' | 'full';
 
@@ -78,6 +80,37 @@ export function toggleTask(text: string, n: number): string | null {
     return writeMarkdown(doc);
   }
   return null;
+}
+
+/** The picture that is block [index] of the note (the block the page draws at that place), or null when that block is no picture. */
+export function pictureAt(text: string, index: number): Embed | null {
+  const b = readMarkdown(text).blocks[index];
+  if (b?.type !== 'embed' || fileKind(b.target) !== 'image') return null;
+  return { target: b.target, ...(b.alias !== undefined ? { alias: b.alias } : {}), ...(b.width !== undefined ? { width: b.width } : {}),
+    ...(b.height !== undefined ? { height: b.height } : {}), ...(b.crop ? { crop: b.crop } : {}) };
+}
+
+/**
+ * The whole picture's size for a line that has none, as the map draws it: the file's own ([natural]), made small enough
+ * that the part [crop] leaves is no wider than [room] px. It is what gets written with a crop, so the note box keeps its width.
+ */
+export function unsizedWhole(natural: { w: number; h: number }, crop: Crop, room: number): { w: number; h: number } {
+  const s = Math.min(1, Math.max(1, room) / (natural.w * (1 - crop.l - crop.r)));
+  return { w: Math.max(1, Math.round(natural.w * s)), h: Math.max(1, Math.round(natural.h * s)) };
+}
+
+/**
+ * The note text with the picture that is block [index] at size [to] (the whole picture's; none: no size in the line)
+ * and cut as [to] says; null when that block is no picture. Only that line changes: everything else is written back as it was typed.
+ */
+export function setPicture(text: string, index: number, to: { width?: number; height?: number; crop?: Crop }): string | null {
+  const doc = readMarkdown(text);
+  const b = doc.blocks[index];
+  if (b?.type !== 'embed' || fileKind(b.target) !== 'image') return null;
+  if (to.width !== undefined) b.width = to.width; else delete b.width;
+  if (to.height !== undefined) b.height = to.height; else delete b.height;
+  if (to.crop && isCropped(to.crop)) b.crop = to.crop; else delete b.crop;
+  return writeMarkdown(doc);
 }
 
 /** The path line in the page's header: the name of the Forma space (the file) the note is in. A note box is on the space itself, so there is no branch to add. */

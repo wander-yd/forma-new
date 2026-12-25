@@ -64,6 +64,7 @@
     "src/ganttkey.ts",
     "src/indent.ts",
     "src/joined.ts",
+    "src/keysheet.ts",
     "src/labels.ts",
     "src/layout.ts",
     "src/linktitle.ts",

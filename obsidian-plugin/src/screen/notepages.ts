@@ -1,7 +1,7 @@
 // A phone's note page (mapview/notepage.ts) as the map screen uses it: what the page asks of the map, opening it, and where the
 // view goes back to when it closes (docs/design/phone-notes.md). Part of the map screen (src/mapscreen.ts).
 import { type RawTopic, findTopic } from '../xmind';
-import { type Box, hasNote } from '../layout';
+import { type Box, NOTE, hasNote } from '../layout';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
 import { copyLineLinkItem, takesTags } from '../viewmenu';
@@ -65,6 +65,11 @@ export class ScreenNotePages {
         if (next !== null) this.s.host.setNoteBody(id, next); // one undo step; the redraw updates the page
       },
       openLink: (href, id) => this.s.links.open(href, false, id, true),
+      write: (id, text) => this.s.host.setNoteBody(id, text),
+      copyPicture: (id, target, crop) => { const from = fileOf(id); this.s.host.send({ do: 'copy-picture', target, ...(crop ? { crop } : {}), ...(from === null ? {} : { from }) }); },
+      icon: (el, name) => this.s.shell.platform.icon(el, name),
+      // As styleNote draws it (mapview/noterender.ts): 300 px in a note as wide as its text, else the box's own width.
+      pictureRoom: (id) => { const w = note(id)?.customWidth; return w === undefined ? 300 : w - 2 * NOTE.padX; },
       links: (id) => { const file = fileOf(id); return file === null ? this.s.linkFiles : this.s.linkFiles.of(file); }, // (asked when typing starts: the page is made before the view's link files are)
       ownFile: (id) => fileOf(id) ?? this.s.shell.file()?.path ?? null,
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
