@@ -226,7 +226,7 @@ export class DocSaver {
 
   /** [doc] (as a file has it) replaces the map: the .md files it shows are unfolded ([texts]: as the map had them till now). Whether there was undo to lose. */
   show(store: MapStore, doc: XmindDoc, texts: ReadonlyMap<string, string>): boolean {
-    this.docs?.fill(doc.sheets, texts);
+    this.docs?.fill(doc.sheets, texts, true);
     const had = store.reload(doc);
     if (this.docs?.any()) this.s.check(); // the ones not read yet
     return had;

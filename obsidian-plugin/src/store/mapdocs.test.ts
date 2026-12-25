@@ -15,7 +15,7 @@ import { MapStores } from './registry';
 import type { MapStore, StoreView } from './mapstore';
 import { MemoryDrafts } from './drafts';
 import { savesOf } from './saves';
-import { docText, foldSheets, under } from './fold';
+import { docText, foldSheets, seenOf, under } from './fold';
 import { canon } from './merge';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -516,6 +516,45 @@ async function run(): Promise<void> {
     w = await mdFirst((s) => { titled(s, 'Book').title = 'Owned'; lane(s, 'Lab').unshift({ id: 'n1', title: 'New 1' }); }, (s) => { titled(s, 'Book').labels = ['food', 'z']; });
     assert.ok(canon(titled(w.store, 'Owned').labels) === canon(['food', 'z']) || w.told.join().includes('Both changed'), w.told.join());
   }
+  // The .forma of the phone comes first, and what it keeps is for a text that is not here yet: a card that was moved and renamed
+  // there, with a new one in its old place, has its tag again when that text is here; also when this one is given a tag meanwhile,
+  // when the phone renamed it after its .forma was written, and when this one changed nothing itself. Then the same on the phone.
+  for (const between of [false, true]) for (const twice of [false, true]) for (const own of [true, false]) {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other), lane = titled(phone.store, 'Book');
+    const from = every(at(phone.store, 'board')).find((x) => attached(x).includes(lane))!, to = attached(at(phone.store, 'board')).find((x) => x !== from && attached(x).length > 0)!.id;
+    phone.store.edit(() => { const i = attached(from).indexOf(lane); from.children!.attached!.splice(i, 1, { id: 'n1', title: 'Zebra' }); attached(at(phone.store, to)).push(lane); if (!twice) lane.title = 'Owned'; return true; });
+    await phone.stores.settled();
+    if (twice) { retitle(phone.store, 'Book', 'Owned'); await phone.stores.settled(); }
+    if (own) { w.store.edit(() => { titled(w.store, 'Topic').labels = ['z']; return true; }); await w.stores.settled(); }
+    if (own) await copyIn(w, phone.disk, 'Life.forma');
+    else { w.disk.data.set('Life.forma', phone.disk.data.get('Life.forma')!); w.disk.times.set('Life.forma', clock + 1); w.stores.changedOutside('Life.forma'); await w.stores.settled(); }
+    if (between) { w.store.edit(() => { titled(w.store, 'Papers').labels = ['p']; return true; }); await w.stores.settled(); }
+    w.disk.data.set('Board.md', phone.disk.data.get('Board.md')!);
+    w.disk.times.set('Board.md', clock + 1);
+    w.stores.changedOutside('Board.md');
+    await w.stores.settled();
+    const all = (s: MapStore): unknown => [titled(s, 'Owned').labels, titled(s, 'Zebra').labels, titled(s, 'Topic').labels, titled(s, 'Papers').labels];
+    const want = [['food'], undefined, own ? ['z'] : undefined, between ? ['p'] : undefined], say = `${between ? 'a tag between, ' : ''}${twice ? 'renamed later, ' : ''}${own ? 'both' : 'the phone only'}`;
+    assert.deepEqual(all(w.store), want, say);
+    assert.ok(!w.told.join().includes('Both changed'), `${say}: ${w.told.join()}`);
+    for (const p of ['Life.forma', 'Board.md']) { phone.disk.data.set(p, w.disk.data.get(p)!); phone.disk.times.set(p, clock + 2); phone.stores.changedOutside(p); await phone.stores.settled(); }
+    assert.deepEqual(all(phone.store), want, `${say}: back on the phone`);
+  }
+  // A .forma says which text it was written with, also when only that changed for the file and another Node for the map (the merge asks it).
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    w.store.edit(() => { titled(w.store, 'Book').title = 'Owned'; titled(w.store, 'B').title = 'B2'; return true; });
+    await w.stores.settled();
+    const holder = every(onDisk(w.disk)).find((t) => t.id === 'board')!;
+    assert.equal((holder.formaDoc as { seen: string }).seen, seenOf(w.disk.text('Board.md')));
+  }
   // Where it cannot be told which card a line is, or a card would be there twice, it is said and the other map is in a copy.
   {
     const copied = (w: World, what: string): void => { assert.ok(w.told.join().includes('Both changed'), `${what}: ${w.told.join()}`); assert.ok([...w.disk.data.keys()].some((p) => p.includes('conflict')), what); };
@@ -526,7 +565,7 @@ async function run(): Promise<void> {
     // A card of the phone's, given a tag, or an end of a connection, before its .forma came.
     const milk = (s: MapStore): void => { add(s, 'Lab', { id: 'milk', title: 'Buy milk' }); titled(s, 'Papers').labels = ['p']; };
     copied(await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, (s) => { titled(s, 'Buy milk').labels = ['shop']; }), 'a tag on a line just read');
-const tied = await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, (s) => { s.doc.sheets[0].relationships = [{ id: 'r', end1Id: titled(s, 'Buy milk').id, end2Id: 'a' }]; });
+    const tied = await mdFirst(milk, (s) => { titled(s, 'Topic').labels = ['t']; }, (s) => { s.doc.sheets[0].relationships = [{ id: 'r', end1Id: titled(s, 'Buy milk').id, end2Id: 'a' }]; });
     assert.deepEqual((tied.store.doc.sheets[0].relationships as { end1Id: string }[]).map((r) => r.end1Id), [titled(tied.store, 'Buy milk').id], 'a connection to a line just read');
     // Dragged onto the map here, and its line back with the phone's text.
     copied(await mdFirst((s) => { titled(s, 'Papers').labels = ['p']; titled(s, 'Outline').title = 'Plan'; }, (s) => { at(s, 'a').children = { attached: [out(s, 'Book')] }; }), 'dragged out and read again');
@@ -1206,43 +1245,57 @@ async function twoDevices(from: number, to: number): Promise<void> {
       else if (what === 9 && cards(s).length > 4) { const id = `${who}link${++n}`; s.edit(() => { const sheet = s.doc.sheets[0]; sheet.relationships = [...((sheet.relationships as object[] | undefined) ?? []), { id, end1Id: c.id, end2Id: 'b' }]; return true; }); ties.push(id); log.push(`${who}: ${c.title} tied to B`); }
       else if (what === 6 && cards(s).length > 4) { gone.add(c.id); for (const [tag, id] of tagged) if (id === c.id && tag.startsWith(`${who}tag`)) tagged.delete(tag); const l = attached(at(s, 'board')).find((x) => attached(x).includes(c))!; s.edit(() => { l.children!.attached = attached(l).filter((x) => x !== c); return true; }); log.push(`${who}: ${c.title} deleted`); }
     };
-    for (let k = 1 + rnd(3); k > 0; k--) act(phone.store, 'p', 10);
+    // (Saved after each or at the end: the .forma may be older than the .md, which alone has the words typed after it.)
+    for (let k = 1 + rnd(3), each = rnd(2); k > 0; k--) { act(phone.store, 'p', 10); if (each) await phone.stores.settled(); }
     await phone.stores.settled();
-    for (let k = 1 + rnd(3); k > 0; k--) act(w.store, 'c', words ? 10 : 2);
+    for (let k = rnd(4); k > 0; k--) act(w.store, 'c', words ? 10 : 2);
     if (!words) await w.stores.settled();
-    const saved = !words, first = rnd(2) ? 'Board.md' : 'Life.forma';
+    const mine = (): boolean => log.some((l) => l.startsWith('c')), saved = !words || !mine(), first = rnd(2) ? 'Board.md' : 'Life.forma';
     log.push(`${first} first${saved ? '' : ', nothing saved'}`);
     // (An .md that both have written is a conflict copy of Syncthing's own, which is not merged yet: review 2026-12-24, 2. So where this
     // one has words to save and the .forma comes first, the .md is there too when it is read.)
     if (!saved && first !== 'Board.md') { w.disk.data.set('Board.md', other.data.get('Board.md')!); w.disk.times.set('Board.md', clock + 1); }
     for (const p of [first, first === 'Board.md' ? 'Life.forma' : 'Board.md']) {
       if (!saved && first !== 'Board.md' && p === 'Board.md') { w.stores.changedOutside(p); await w.stores.settled(); continue; }
-      const dirty = p === 'Life.forma' && (saved || p !== first);
+      const dirty = p === 'Life.forma' && mine() && (saved || p !== first);
       const path = dirty ? 'Life.sync-conflict-20261224-131300-ABCDEFG.forma' : p;
       w.disk.data.set(path, other.data.get(p)!);
       w.disk.times.set(path, clock + (rnd(2) ? 1 : -1));
       w.stores.changedOutside(path);
       await w.stores.settled();
       // (Between the two files this device goes on: a tag on what it shows.)
-      if (p === first && first === 'Board.md' && rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); }
+      if (p === first && (saved || first === 'Board.md') && rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); }
     }
     clock += 60_000;
     await w.stores.settled();
     const say = `round ${round}: ${log.join('; ')}\ntold: ${w.told.join(' | ')}`;
-    const now = every(root(w.store)), kept = JSON.stringify(at(w.store, 'board').formaKeep ?? {});
     const copies = [...w.disk.data].filter(([p]) => p.includes('conflict')).map(([p, b]) => (p.endsWith('.forma') ? JSON.stringify(readMap(b).sheets) : dec.decode(b))).join('\n');
     if (copies === '') calm++;
-    for (const [tag, id] of tagged) {
-      if (gone.has(id) && (copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))) continue;
-      const on = now.filter((t) => ((t.labels as string[] | undefined) ?? []).includes(tag));
-      if (on.length === 0) assert.ok(kept.includes(tag) || copies.includes(tag), `${tag} is lost, ${say}`);
-      else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
+    const check = (s: MapStore, say: string): void => {
+      const now = every(root(s)), kept = JSON.stringify(at(s, 'board').formaKeep ?? {});
+      for (const [tag, id] of tagged) {
+        if (gone.has(id) && (copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))) continue;
+        const on = now.filter((t) => ((t.labels as string[] | undefined) ?? []).includes(tag));
+        if (on.length === 0) assert.ok(kept.includes(tag) || copies.includes(tag), `${tag} is lost, ${say}`);
+        else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
+      }
+      const map = JSON.stringify([s.doc.sheets[0].relationships ?? [], kept, copies]);
+      for (const id of ties) if (gone.size === 0) assert.ok(map.includes(id), `${id} is lost, ${say}`);
+      const titles = now.map((t) => t.title!).filter((x) => /\d$/.test(x));
+      if (copies === '') assert.deepEqual(titles.filter((x, i) => titles.indexOf(x) !== i), [], `twice, ${say}`);
+      if (copies === '') assert.equal((at(s, 'board').formaTask as { manual?: string } | undefined)?.manual, undefined, `a status by hand, ${say}`);
+    };
+    check(w.store, say);
+    // The other device gets what this one wrote: the same there.
+    for (const p of rnd(2) ? ['Board.md', 'Life.forma'] : ['Life.forma', 'Board.md']) {
+      other.data.set(p, w.disk.data.get(p)!);
+      other.times.set(p, clock + 1);
+      phone.stores.changedOutside(p);
+      await phone.stores.settled();
     }
-    const map = JSON.stringify([w.store.doc.sheets[0].relationships ?? [], kept, copies]);
-    for (const id of ties) if (gone.size === 0) assert.ok(map.includes(id), `${id} is lost, ${say}`);
-    const titles = now.map((t) => t.title!).filter((x) => /\d$/.test(x));
-    if (copies === '') assert.deepEqual(titles.filter((x, i) => titles.indexOf(x) !== i), [], `twice, ${say}`);
-    if (copies === '') assert.equal((at(w.store, 'board').formaTask as { manual?: string } | undefined)?.manual, undefined, `a status by hand, ${say}`);
+    clock += 60_000;
+    await phone.stores.settled();
+    check(phone.store, `on the other device: ${say} | ${phone.told.join(' | ')}`);
   }
   assert.ok(calm > (to - from) / 3, `${calm} of ${to - from + 1} without a copy`);
 }

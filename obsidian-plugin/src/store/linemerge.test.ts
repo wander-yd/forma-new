@@ -62,6 +62,22 @@ both(L('a', 'b', 'c', 'd'), L('a', 'b', 'c', 'D'), L('b', 'a', 'c', 'd'), L('b',
   both(lanes, L('## One', '', '- a', ''), L('## One', '', '- a', '', '## Two', '', '- b', '- c', ''), L('## One', '', '- a', ''), 'theirs', 'mine');
 }
 
+// The card it was put under is looked for past what else changed there (a line put in at that spot by the side that took it away) ...
+both(L('- x', '- Two', '', '- b', ''), L('- x', '', '- z', '- b', ''), L('- x', '- Two', '    - c', '', '- b', ''), L('- x', '    - c', '', '- z', '- b', ''), 'theirs', 'mine');
+{
+  const r = mergeLines(L('- x', '- Two', '', '- b', ''), L('- x', '', '- z', '- b', ''), L('- x', '- Two', '', '    - c', '- b', ''), 'mine');
+  assert.equal(r.lost, 'theirs', r.text);
+}
+// ... and only that one counts: a card next to it that went, or the numbers of a list, are no clash.
+both(L('1. Apples', '2. Bread', '3. Cheese', ''), L('1. Bread', '2. Cheese', ''), L('1. Apples', '2. Bread', '3. Cheese', '    - blue', ''), L('1. Bread', '2. Cheese', '    - blue', ''), null);
+both(L('- Apples', '- Bread', ''), L('- Bread rolls', ''), L('- Apples', '- Bread', '    - brown', ''), L('- Bread rolls', '    - brown', ''), null);
+both(L('## One', '- a', '## Two', '- b', ''), L('## One', '- a', '## Later', '- b', ''), L('## One', '- a', '## Two', '- new', '- b', ''), L('## One', '- a', '## Later', '- new', '- b', ''), null);
+// A subtask put under a card, and a card put below that one: each is where it was put.
+both(L('- P', ''), L('- P', '    - c', ''), L('- P', '- Q', ''), L('- P', '    - c', '- Q', ''), null);
+both(L('## One', '- a', ''), L('## One', '- a', '- b', ''), L('## One', '- a', '## Two', '- q', ''), L('## One', '- a', '- b', '## Two', '- q', ''), null);
+// Both of that on both sides: there is no order in which each is where it was put, and that is said.
+assert.notEqual(mergeLines(L('- P', ''), L('- P', '    - c', '- d', ''), L('- P', '    - e', '- f', ''), 'mine').lost, null);
+
 // A card taken out of the file on one side and moved in it, further in, on the other: it may be on the map now, so its being
 // here too is said. And one that both sides dragged in, each to its own place. (Two sides that put in the same words at one
 // place say so once.)
@@ -91,6 +107,42 @@ both(L('- a', '- b', ''), L('- a', '- b', '- c', ''), L('- a', '- b', '- c', '')
     if (r.lost !== null) continue; // (a deleted last or first line can read as a change of its neighbour)
     for (const l of [...mine, ...theirs]) if (!b.includes(l)) assert.ok(out.includes(l), `round ${round}: "${l}" was typed and is gone\n${mine}\n${theirs}\n${out}`);
   }
+}
+
+// Random cards in cards: with nothing said, whatever one side put in is under the same card as on that side.
+{
+  let seed = 11;
+  const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  type Card = { name: string; kids: Card[] };
+  const all = (cs: Card[]): Card[] => cs.flatMap((c) => [c, ...all(c.kids)]);
+  const text = (cs: Card[], d = 0): string[] => cs.flatMap((c) => [`${'    '.repeat(d)}- ${c.name}`, ...text(c.kids, d + 1)]);
+  const parents = (lines: string[]): Map<string, string> => {
+    const out = new Map<string, string>(), up: string[] = [];
+    for (const l of lines) { const d = /^ */.exec(l)![0].length / 4, name = l.trim().slice(2).split(' ')[0]; up.length = Math.min(up.length, d); out.set(name, up[d - 1] ?? up[up.length - 1] ?? ''); up[d] = name; }
+    return out;
+  };
+  let quiet = 0;
+  for (let round = 0; round < 3000; round++) {
+    let n = 0;
+    const make = (d: number): Card[] => Array.from({ length: 1 + rnd(3) }, () => ({ name: `k${++n}`, kids: d < 2 && rnd(2) ? make(d + 1) : [] }));
+    const base = make(0);
+    const edit = (tag: string): Card[] => {
+      const cs = JSON.parse(JSON.stringify(base)) as Card[];
+      for (let k = 1 + rnd(2); k > 0; k--) {
+        const lists = [cs, ...all(cs).map((c) => c.kids)], at = lists[rnd(lists.length)], what = rnd(4);
+        if (what <= 1) at.splice(rnd(at.length + 1), 0, { name: `${tag}${++n}`, kids: [] });
+        else if (what === 2 && at.length > 0) at.splice(rnd(at.length), 1);
+        else if (at.length > 0) { const c = at[rnd(at.length)]; if (!c.name.includes(' ')) c.name += ` ${tag}`; }
+      }
+      return cs;
+    };
+    const [b, m, t] = [base, edit('m'), edit('t')].map((cs) => text(cs)), r = mergeLines(b.join('\n'), m.join('\n'), t.join('\n'), rnd(2) ? 'mine' : 'theirs');
+    if (r.lost !== null) continue;
+    quiet++;
+    const [B, M, T, O] = [b, m, t, r.text.split('\n')].map(parents);
+    for (const S of [M, T]) for (const [name, up] of S) if (!B.has(name)) assert.equal(O.get(name), up, `round ${round}: ${name}\n${b.join('\n')}\n--- mine\n${m.join('\n')}\n--- theirs\n${t.join('\n')}\n--- merged\n${r.text}`);
+  }
+  assert.ok(quiet > 1000, `${quiet} rounds with nothing said`);
 }
 
 // A very long file.
