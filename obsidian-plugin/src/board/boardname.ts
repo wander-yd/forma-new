@@ -21,6 +21,7 @@ export function drawBoardName(head: HTMLElement, scope: RawTopic, frame: string,
   }
   const go = fkButton(title, name, home);
   go.className = 'fk-name fk-home';
+  go.dataset.look = '';
   go.title = 'Go to it on the map';
   fk(title, 'viewkind', `· ${LOOK_WORDS.kanban.box}`);
 }

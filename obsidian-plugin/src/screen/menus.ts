@@ -4,6 +4,7 @@ import { type RawTopic, findTopic } from '../xmind';
 import { type Box, NOTE } from '../layout';
 import { toggle } from '../selection';
 import type { MenuEntry } from '../viewhost';
+import { lookEntries } from '../viewonly';
 import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
@@ -34,7 +35,16 @@ export class ScreenMenus {
 
   /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
   show(entries: MenuEntry[], at: { x: number; y: number }): void {
-    this.s.shell.menu(menuItems(entries, this.s.host.send), at);
+    const shown = this.shown(entries);
+    if (!shown) return;
+    this.s.shell.menu(menuItems(shown, this.s.host.send), at);
+  }
+
+  /** What of [entries] the screen offers: all of them, or on a look-only one those that only look (no menu when none does). */
+  private shown(entries: MenuEntry[]): MenuEntry[] | null {
+    if (!this.s.host.viewOnly) return entries;
+    const look = lookEntries(entries);
+    return look.length > 0 ? look : null;
   }
 
   /**
@@ -178,8 +188,9 @@ export class ScreenMenus {
     this.openMore(this.connecting(entries, this.s.host.selectedIds), e);
   }
 
-  private openMore(entries: MenuEntry[], e: MouseEvent): void {
-    if (entries.length === 0) return;
+  private openMore(all: MenuEntry[], e: MouseEvent): void {
+    const entries = this.shown(all);
+    if (!entries || entries.length === 0) return;
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

@@ -156,6 +156,11 @@ export class Toolbar {
       textButton('⋮', (event) => ({ do: 'more', event })),
       textButton('Done', () => ({ do: 'multi-select' })),
     );
+    // A look-only screen (sharing, S2): of the menu over a Node and of the multi-select bar only what looks stays.
+    if (host.view.viewOnly) {
+      this.menu.replaceChildren(itemButton(COPY), textButton('⋮', (event) => ({ do: 'more', event })));
+      this.selBar.replaceChildren(itemButton(COPY), textButton('⋮', (event) => ({ do: 'more', event })), textButton('Done', () => ({ do: 'multi-select' })));
+    }
 
     // While typing: add sibling / child on the left, done on the right,
     // just above the keyboard.
@@ -241,7 +246,7 @@ export class Toolbar {
       : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
     const multi = this.host.platform.isPhone && h.view.multiMode && !typing;
     const finger = fingerUsed(this.host.platform);
-    this.bottomBar.style.display = !finger || typing || multi || h.pageOpen ? 'none' : 'flex';
+    this.bottomBar.style.display = !finger || typing || multi || h.pageOpen || h.view.viewOnly ? 'none' : 'flex';
     this.selBar.style.display = multi ? 'flex' : 'none';
     // The central topic can't be cut or deleted: with only it selected those two go.
     const onlyRoot = h.view.selectedIds.every((id) => id === root?.id);
@@ -256,7 +261,7 @@ export class Toolbar {
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
     const blank = h.blankTapAt;
-    const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.view.viewOnly;
     this.blankMenu.style.display = showBlank ? 'flex' : 'none';
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
     if (blank && showBlank) {

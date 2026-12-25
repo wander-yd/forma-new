@@ -63,7 +63,7 @@ export interface SearchTarget { id: string; file?: string; line?: boolean }
  * with no words at all when a chip is chosen. [o.today]: the day the Time filter asks about; [o.save]: keeps the chips as a
  * filter of the Tasks tab (left out: there is no Tasks tab, and no button).
  */
-export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void, o: { today: string; save?(chips: Chip[]): void }): void {
+export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void, o: { today: string; save?(chips: Chip[]): void; thisSpace?: boolean }): void {
   /** The chips chosen, the field whose whole list is shown (typing ends it), and Not. */
   const state: ChipState = { chips: [], menu: null, not: false };
   /** The vault's tags, read once when the box opens (the app's index is walked for them). */
@@ -94,7 +94,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
     suggest: (q) => {
       const { menu, chips } = state;
       const token = menu === null ? tokenOf(q) : null;
-      const more = wholeVault && (termsOf(q).length > 0 || chips.length > 0 || menu === 'tag' || token?.kind === 'tag');
+      const more = !o.thisSpace && wholeVault && (termsOf(q).length > 0 || chips.length > 0 || menu === 'tag' || token?.kind === 'tag');
       return more ? others().then((files) => rowsFor(q, files)) : rowsFor(q, null);
     },
     active: () => state.chips.length > 0 || state.menu !== null,
@@ -120,6 +120,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
         if (e.key === 'Backspace' && input.value === '' && state.chips.length > 0) { e.preventDefault(); state.chips = state.chips.slice(0, -1); state.menu = null; state.not = false; paintBar(); refresh(); }
       });
 
+      if (o.thisSpace) return; // (there is no other scope to pick)
       const row = el.appendChild(doc.createElement('div'));
       row.className = 'forma-search-scope';
       row.setAttribute('role', 'group');

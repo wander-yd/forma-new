@@ -836,7 +836,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    * subtask, in Backlog, as one undo step (nothing is made when nothing is typed). False when this box does not draw it.
    */
   addChild(id: string): boolean {
-    if (!this.takesSubtask(id)) return false;
+    if (this.host.viewOnly || !this.takesSubtask(id)) return false;
     this.host.finishEditing?.(true);
     if (this.closeEditor || !(this.cards.has(id) || this.subsShown.has(id))) return true;
     this.closeEditor = openCardEditor(this.host, this.fx, {
@@ -1678,6 +1678,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const title = part(head, 'fs-titleline');
     if (record) {
       const fold = button(title, folded ? '▸' : '▾', () => this.host.setSprintBoxOpen(id, folded));
+      fold.dataset.look = '';
       fold.className = 'fsb-fold';
       fold.setAttribute('aria-expanded', String(!folded));
       fold.setAttribute('aria-label', folded ? 'Show what this Sprint held' : 'Fold');
@@ -1692,7 +1693,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (record) {
       const count = part(title, 'fs-tally', `${record.done.length} of ${record.total} done`);
       count.dataset.tally = `${record.done.length}/${record.total}`;
-      button(title, 'Copy', () => { const t = recordText(sheet, sprint.id); if (t) this.fx.copy(t); }).className = 'fs-copy forma-boxbtn';
+      const copy = button(title, 'Copy', () => { const t = recordText(sheet, sprint.id); if (t) this.fx.copy(t); });
+      copy.className = 'fs-copy forma-boxbtn';
+      copy.dataset.look = '';
       if (sprint.goal && !folded) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       part(head, 'fs-late', `Ended ${sprint.ended}.`);
       if (main) this.drawRecord(main, record);
@@ -1723,6 +1726,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.openMenu([...this.headEntries(id), ...this.fx.boxMenu(target)], r.left, r.bottom + 2);
       });
       more.className = 'fsb-more forma-boxbtn';
+      more.dataset.look = '';
       more.title = MORE_HEAD.title;
       more.setAttribute('aria-label', MORE_HEAD.title);
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
@@ -1773,6 +1777,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const title = part(head, 'fs-titleline');
     if (record) {
       const fold = button(title, folded ? '▸' : '▾', () => this.host.setSprintBoxOpen(id, folded));
+      fold.dataset.look = '';
       fold.className = 'fsb-fold';
       fold.setAttribute('aria-expanded', String(!folded));
       fold.setAttribute('aria-label', folded ? 'Show what this Sprint held' : 'Fold');
@@ -1804,6 +1809,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         // Done is one line that opens and folds; WIP and Backlog are only a heading.
         if (g.status === 'done') {
           const b = button(head, groupTitle(g), () => this.toggleDone(id));
+          b.dataset.look = '';
           b.className = 'fsp-done';
           b.setAttribute('aria-expanded', String(g.shown));
           b.disabled = searching;
@@ -1848,6 +1854,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The magnifier in the title row (a phone): it opens the find line under it, with the keys in it. */
   private findButton(title: HTMLElement, id: string): void {
     const b = button(title, '', () => this.openFind(id, false));
+    b.dataset.look = '';
     b.className = 'fsb-find forma-boxbtn';
     b.title = 'Find a card in this Sprint';
     b.setAttribute('aria-label', b.title);
@@ -1877,6 +1884,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const fold = this.foldAll(sheet, box)();
     if (!fold) return;
     const b = button(part(head, 'fsb-tools'), fold.collapse ? 'Collapse all' : 'Expand all', () => fold.press());
+    b.dataset.look = '';
     b.className = 'fsb-foldall forma-boxbtn';
     b.title = (fold.collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
   }
@@ -1894,9 +1902,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const query = (add ? this.addFinds : this.finds).get(id) ?? '';
     const line = part(parent, 'fsb-findline');
     const words = button(line, query || FIND_LABEL, () => this.openFind(id, add));
+    words.dataset.look = '';
     words.className = query ? 'fsb-findwords' : 'fsb-findwords fsb-findempty';
     if (query || !add) {
       const x = button(line, '✕', () => this.endFind(id, add));
+      x.dataset.look = '';
       x.className = 'fsb-findx';
       x.setAttribute('aria-label', add ? 'Clear the words' : 'Close the search');
     }
@@ -2058,6 +2068,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxFoldedRows(id, folded ? now.filter((x) => x !== r.key) : [...now, r.key]);
         });
         fold.className = 'fsb-rowfold';
+        fold.dataset.look = '';
         fold.disabled = searching;
         fold.setAttribute('aria-expanded', String(!folded));
         fold.setAttribute('aria-label', (folded ? 'Unfold ' : 'Fold ') + r.title);
@@ -2125,6 +2136,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const target = e.target as Element;
     if (e.button !== 0 || target.closest('button,select,input') || this.host.typing) return;
     const handle = target.closest<HTMLElement>('.fsb-resize, .fsb-edge');
+    if (handle && this.host.viewOnly) return;
     if (handle) return this.resizeDrag(e, box, el, axisOf(handle));
     const item = target.closest<HTMLElement>(ITEM);
     const id = idOf(item);
@@ -2140,7 +2152,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-sub]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.sub!)); });
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-slane]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.slane!)); });
     this.fx.container.focus({ preventScroll: true });
-    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    // (A look-only screen picks a card here and nothing more: nothing is carried.)
+    if (e.shiftKey || e.ctrlKey || e.metaKey || this.host.viewOnly) return;
     this.dragBox = box;
     this.dragSub = !!item.dataset.sub;
     this.dragLane = !!item.dataset.slane;

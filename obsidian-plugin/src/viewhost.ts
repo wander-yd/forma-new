@@ -33,6 +33,7 @@ import { settleDocs } from './docsettle';
 import { type LinkRules, moveLinks } from './note/movelinks';
 import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
+import { looksOnly } from './viewonly';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
 import { type Arrows, dropLines, linesOf, settleLines } from './connectors';
@@ -188,6 +189,8 @@ export interface ViewEvents {
 
 /** The file view supplies these once. Presentation callbacks use the current mode. */
 export interface ViewEffects {
+  /** A look-only screen (sharing, S2): change() does nothing, only fold() edits, and only commands that look are sent. */
+  readonly viewOnly?: boolean;
   /** Draws the map again; [onlySelection]: only what is selected changed (the last layout may be used, I4). */
   render(onlySelection?: boolean): void;
   /** Saves the document: only for a host given a document with open() (tests); a file's MapStore saves itself. */
@@ -339,8 +342,11 @@ export class ViewHost implements StoreView {
     return this.effects.lineInEditor?.(id, index, taken, make) ?? null;
   }
 
-  /** Stable callback for drawMenu, buttons and keyboard commands. */
-  readonly send = (command: Command): void => this.bus.emit('command', command);
+  /** Stable callback for drawMenu, buttons and keyboard commands. A look-only screen drops what would change something. */
+  readonly send = (command: Command): void => { if (!this.viewOnly || looksOnly(command)) this.bus.emit('command', command); };
+
+  /** A look-only screen (sharing, S2): nothing is written. */
+  get viewOnly(): boolean { return this.effects.viewOnly === true; }
 
   private run(c: Command): void {
     switch (c.do) {
@@ -648,33 +654,36 @@ export class ViewHost implements StoreView {
   /** The rows of Sprint box [id] folded away in the Top bar style (row keys), as one undo step. The selection stays. */
   setSprintBoxFoldedRows(id: string, keys: string[]): boolean {
     let any = false;
-    this.change(() => {
+    this.fold(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       any = !!t && setBoxFoldedRows(t, keys);
       return any ? '' : null;
-    }, false, true);
+    }, true);
     return any;
   }
 
   /** Sets what the cards of Sprint box [id] show (its Display choices), as one undo step. The selection stays. */
   setSprintBoxDisplay(id: string, change: BoxDisplayChange): boolean {
     let any = false;
-    this.change(() => {
+    // (Folding a list or a card is what a look-only screen may do; the other choices are the box's own.)
+    const run = Object.keys(change).every((k) => k === 'doneOpen' || k === 'foldedCards')
+      ? (edit: () => string | null) => this.fold(edit, true) : (edit: () => string | null) => this.change(edit, false, true);
+    run(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       any = !!t && setBoxDisplay(t, change);
       return any ? '' : null;
-    }, false, true);
+    });
     return any;
   }
 
   /** Opens (or folds) the record card of Sprint box [id], as one undo step. The selection stays. */
   setSprintBoxOpen(id: string, on: boolean): boolean {
     let any = false;
-    this.change(() => {
+    this.fold(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       any = !!t && setBoxOpen(t, on);
       return any ? '' : null;
-    }, false, true);
+    }, true);
     return any;
   }
 
@@ -757,13 +766,21 @@ export class ViewHost implements StoreView {
    * no undo step, and the redo steps stay. Returns whether the map changed.
    */
   change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true, derived = false): boolean {
-    if (!this.doc || !this.store) return false;
+    if (!this.doc || !this.store || this.viewOnly) return false;
     const started = performance.now();
     this.store.walked();
     if (!this.apply(edit, editAfter, keepSelection, settle, derived)) return false;
     speed.add('edit', performance.now() - started);
     speed.add('snapshot', this.store.walked()); // the part of the edit spent walking the map for its snapshots
     return true;
+  }
+
+  /**
+   * An edit that only folds or opens something: as change(). A look-only screen makes it too, the only edit it makes: in its
+   * own copy of the map, with no undo step, and that copy is never saved.
+   */
+  fold(edit: () => string | null, keepSelection = false): boolean {
+    return this.viewOnly ? this.apply(edit, false, keepSelection, false, true) : this.change(edit, false, keepSelection);
   }
 
   /** The map as it is now, frozen (see MapStore.snapshot); null with no file open. */
@@ -822,7 +839,7 @@ export class ViewHost implements StoreView {
    * kept meanwhile is the map from before the note, as a snapshot. Null with no file open.
    */
   beginNewNote(make: (sheet: RawSheet) => string): PendingNote | null {
-    if (!this.doc || !this.store) return null;
+    if (!this.doc || !this.store || this.viewOnly) return null;
     const before = this.store.snapshot();
     const id = make(this.doc.sheets[0]);
     const pending = { id, before, selected: this.selected, selectedIds: [...this.selectedIds] };
@@ -842,7 +859,7 @@ export class ViewHost implements StoreView {
 
   /** A provisional note is already in the tree. Its first edit uses the snapshot from before creation. */
   commitNewNote(pending: { id: string; before: Sheets; selected: string | null }): void {
-    if (!this.store) return;
+    if (!this.store || this.viewOnly) return;
     this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
@@ -868,7 +885,7 @@ export class ViewHost implements StoreView {
   /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */
   private step(redo: boolean): void {
     this.finishEditing?.(true); // a note made by a double tap is only in history once it is typed in
-    if (!this.store) return;
+    if (!this.store || this.viewOnly) return;
     const started = performance.now();
     this.store.settle(this);
     const r = this.store.step(redo, this.selected);

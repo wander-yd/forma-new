@@ -33,6 +33,8 @@ export interface PreviewNode {
 
 export interface PreviewHost {
   contentEl: HTMLElement;
+  /** A look-only screen (sharing, S2): the window is read; nothing is typed in it. */
+  viewOnly?: boolean;
   /** The pictures and files as seen from the file that has the note of Node [id]. */
   pictures(id: string): Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
@@ -229,7 +231,7 @@ export class NotePreview {
   /** The window's note becomes the note editor, in place: [at] is where the text was clicked (screen), else the caret goes to the end. */
   private startEdit(at?: { clientX: number; clientY: number }): void {
     const s = this.shown;
-    if (!s || this.editing) return;
+    if (!s || this.editing || this.host.viewOnly) return;
     this.win.clearTimeout(this.openTimer); // a window waiting to open for another Node does not replace this one
     this.pending = null;
     const n = this.host.node(s.id);

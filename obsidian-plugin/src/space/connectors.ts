@@ -321,7 +321,7 @@ export class Connectors {
   /** The words of the selected line are typed over it: Enter or a press elsewhere keeps them, Escape does not. */
   rename(): void {
     const key = this.selected?.connector.key, host = this.view.host;
-    if (key === undefined || this.several()) return;
+    if (key === undefined || host.viewOnly || this.several()) return;
     host.finishEditing?.(true);
     const line = this.sheet && namedLines(this.sheet).get(key);
     if (!line) return;
@@ -378,7 +378,7 @@ export class Connectors {
 
   /** The one thing selected that shows a dot, and where; null when there is none (a phone has none). */
   private dot(): { id: string; end: End; at: Pt } | null {
-    const v = this.view, ids = this.pick || this.pull || v.mobile() || v.host.multiMode || v.viewport.scale < MIN_ZOOM || v.busy() ? [] : this.chosenIds();
+    const v = this.view, ids = this.pick || this.pull || v.host.viewOnly || v.mobile() || v.host.multiMode || v.viewport.scale < MIN_ZOOM || v.busy() ? [] : this.chosenIds();
     const end = ids.length === 1 ? v.layer().end(ids[0]) : null;
     if (!end || end.inside) return null;
     const b = end.box, mark = b && hiddenShown(b, v.viewport.scale) ? hiddenRect(b, b.hiddenHere!) : null;

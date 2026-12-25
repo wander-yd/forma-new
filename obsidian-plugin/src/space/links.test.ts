@@ -57,7 +57,7 @@ function make(over: Partial<LinksSurface> = {}, opts: { fitted?: boolean; drawn?
     selectedIds: () => selected,
     setSelectedIds: (ids) => { selected = ids; },
     select: (id) => { selected = [id]; log.push(`select ${id}`); },
-    change: (f) => { log.push(`change ${f()}`); drawn = [...drawn, 'deep']; },
+    fold: (f) => { log.push(`change ${f()}`); drawn = [...drawn, 'deep']; },
     setNoteBody: () => {},
     lineRect: lineAt,
     showLine: (id, index) => { log.push(`showLine ${id} ${index}`); },

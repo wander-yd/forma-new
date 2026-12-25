@@ -1498,3 +1498,14 @@ body {
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour .pl-swatch { width: 12px; height: 12px; box-shadow: none; }
 .fdw:not(.fdw-phone) .fdw-view.has-levels > .pl-bar .pl-tool-colour .pl-swatch svg { width: 10px; height: 10px; }
 .fdw .fdw-view.has-levels > .pl-bar .fpl-nav button[aria-pressed=true], .fdw .fdw-view.has-levels > .pl-bar .pl-tool.is-active { color: var(--forma-text-normal); border-color: var(--forma-interactive-accent); background: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); }
+
+/* A look-only screen (sharing, S2; docs/design/share-link.md): nothing that changes the map shows. The inputs are blocked
+   in the code; this takes away what would promise a change. */
+.forma-view-only [data-forma$="handle"],
+.forma-view-only circle[data-end],
+.forma-view-only .fn-fdisplay,
+.forma-view-only :is(.fk-resize, .fk-edge, .fsb-resize, .fsb-edge, .fg-button:is([data-act="weeks"], [data-act="months"], [data-act="quarters"])) { display: none; }
+/* In a board and a Sprint box only the buttons marked as looking are there (data-look: fold, open, find, copy); a tick
+   box stays, to show what is done, and takes no press (data-shows). A new button is hidden until it is marked. */
+.forma-view-only :is([data-local-board], [data-sprint-box]) button:not([data-look], [data-shows]) { display: none; }
+.forma-view-only :is([data-local-board], [data-sprint-box]) [data-shows] { pointer-events: none; }

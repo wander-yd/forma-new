@@ -24,7 +24,7 @@ export interface Laid { boxes: readonly Box[]; reach: ReadonlyMap<string, Area> 
 /** What the free frames ask of the view. */
 export interface FreeFramesSurface {
   /** The open document, its selection and undo steps. */
-  readonly host: Pick<ViewHost, 'doc' | 'change' | 'stepping'>;
+  readonly host: Pick<ViewHost, 'doc' | 'change' | 'fold' | 'stepping'>;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The whole map laid out, with what Hide Done, a filter or a look at one branch hides. */
@@ -460,7 +460,7 @@ export class FreeFrames {
 
   /** Folds frame [id] or opens it, as one undo step. What is in it stays where it is. */
   fold(id: string, on: boolean): void {
-    this.view.host.change(() => {
+    this.view.host.fold(() => {
       const root = this.root, t = root && findTopic(root, id);
       if (!root || !t || !isFreeFrame(t) || (foldedOf(t) !== null) === on) return null;
       if (!on) { setFolded(t, null); return id; }
@@ -478,17 +478,17 @@ export class FreeFrames {
       saveArea(t, now.drawn.get(id)!);
       setFolded(t, [...inside]);
       return id;
-    }, false, true);
+    }, true);
   }
 
   /** Opens the folded frames [ids] (something in them is to be shown), as one undo step. */
   open(ids: readonly string[]): void {
     if (ids.length === 0) return;
-    this.view.host.change(() => {
+    this.view.host.fold(() => {
       const root = this.root;
       for (const id of ids) { const t = root && findTopic(root, id); if (t && isFreeFrame(t)) setFolded(t, null); }
       return ids[0];
-    }, false, true);
+    }, true);
   }
 
   /** Is there anything in frame [id] for it to fit? (Not of a folded one.) */

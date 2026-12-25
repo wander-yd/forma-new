@@ -118,17 +118,22 @@ export class ScreenBars {
       addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
       pastePictures: (files, from) => this.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     };
-    this.pasteTool = new PasteTool(host);
-    new LinkTitles(host);
-    this.attachTool = new AttachTool(host, {
-      state: () => { const file = this.s.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },
-      save: saverFor(this.s.vaultPlatform, this.s.pictures),
-      askLarge: (files) => askLargeFiles(this.s.dialogs, files),
-    });
+    // A look-only screen (sharing, S2) makes none of what brings something in (paste, drop) or changes what is selected
+    // (the format bar, Display, the page list, the menus of a line and of a boundary).
+    const look = this.s.host.viewOnly;
+    if (!look) {
+      this.pasteTool = new PasteTool(host);
+      new LinkTitles(host);
+      this.attachTool = new AttachTool(host, {
+        state: () => { const file = this.s.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },
+        save: saverFor(this.s.vaultPlatform, this.s.pictures),
+        askLarge: (files) => askLargeFiles(this.s.dialogs, files),
+      });
+    }
     const dragged = this.s.shell.draggedNotes;
     if (dragged) new NoteDrop(host, () => dragged.call(this.s.shell), (paths, at) => void this.s.noteFiles.add(paths, at));
     // A phone has no bar at the top (its format bar is above the keyboard): none is made.
-    if (!this.s.shell.platform.isPhone) {
+    if (!this.s.shell.platform.isPhone && !look) {
       this.topBar = new TopBar(host, {
         editor: () => this.s.editing.editor,
         changed: () => this.update(),
@@ -176,13 +181,13 @@ export class ScreenBars {
         const through = at >= 0 ? path[at + 1]?.id : undefined;
         return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
       },
-      display: (anchor, keyboard) => this.displayPanel?.toggle(anchor, keyboard),
+      ...(look ? {} : { display: (anchor: HTMLElement, keyboard: boolean) => this.displayPanel?.toggle(anchor, keyboard) }),
       options: () => lookCount(this.s.display.options),
       changed: () => this.update(),
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
     register(() => this.branchTabs?.destroy());
-    this.displayPanel = new DisplayPanel(host.contentEl, this.s.shell.platform.isPhone, {
+    if (!look) this.displayPanel = new DisplayPanel(host.contentEl, this.s.shell.platform.isPhone, {
       look: () => this.s.display.options,
       set: (o) => this.s.look.set(o),
       hidden: () => this.s.look.hiddenCount,
@@ -212,7 +217,7 @@ export class ScreenBars {
       moveBy: (dx, dy) => this.s.gestures.moveMap(dx, dy),
     });
     register(() => this.scrollbars?.destroy());
-    this.pageList = new PageList(host, {
+    if (!look) this.pageList = new PageList(host, {
       path: () => this.s.shell.file()?.path ?? null,
       filesNow: () => this.s.linkFiles.index.pageFilesNow(),
       files: () => this.s.linkFiles.index.pageFiles(),
@@ -262,7 +267,8 @@ export class ScreenBars {
     register(() => this.pageList?.destroy());
     this.toolbar = new Toolbar(host, register, () => {
       if (this.s.editing.input) this.s.revealSoon('keyboard');
-    }, () => this.pageList?.toggleSheet(true));
+    }, look ? undefined : () => this.pageList?.toggleSheet(true));
+    if (look) return;
     this.connectStrip = new ConnectStrip(host, () => this.s.connectors.picking, () => this.topCover, () => this.s.connectors.stop());
     register(() => this.connectStrip?.destroy());
     if (this.s.shell.platform.isPhone) {

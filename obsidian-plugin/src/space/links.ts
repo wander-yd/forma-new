@@ -85,8 +85,8 @@ export interface LinksSurface {
   selectedIds(): string[];
   setSelectedIds(ids: string[]): void;
   select(id: string): void;
-  /** A change of the document that is one undo step (see ViewHost.change). */
-  change(f: () => string): void;
+  /** An edit that opens folded branches: one undo step (see ViewHost.fold). */
+  fold(f: () => string): void;
   setNoteBody(id: string, text: string): void;
   /** What the connector [id] is between (its two ends' ids); null: this map has no such connector. */
   lineEnds?(id: string): readonly string[] | null;
@@ -302,7 +302,7 @@ export class Links {
       const above = !v.boxes().some((b) => b.id === id) && !v.frameAt?.(id) ? parentOf(root, id)?.parent : undefined;
       if (above) under.push(above.id);
     }
-    if (under.length > 0) v.change(() => { for (const id of under) unfoldTo(root, id); return ids[0]; });
+    if (under.length > 0) v.fold(() => { for (const id of under) unfoldTo(root, id); return ids[0]; });
   }
 
   private goConnector(root: RawTopic, key: string, ends: readonly string[]): boolean {

@@ -6,14 +6,18 @@
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
 import { speed } from './core/speedlog';
-import { RawTopic } from './xmind';
-import type { MapStore } from './store/mapstore';
+import { RawTopic, type XmindDoc } from './xmind';
+import { MapStore } from './store/mapstore';
+import type { Saver } from './store/saver';
+import type { Files } from './core/files';
+import { type DoorLook, doorsIn } from './door';
+import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
 import { Box, NOTE } from './layout';
 import { placeClear } from './placement';
 import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
-import { MAP_EXTENSIONS } from './forma';
+import { MAP_EXTENSIONS, readMap } from './forma';
 import { contentBounds } from './space/minimap';
 import { type Command, ViewHost } from './viewhost';
 import { tabsOff } from './mapview/branchtabs';
@@ -74,6 +78,7 @@ import { ScreenPictures } from './screen/pictures';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
+import { lookOnlyShell } from './screen/lookshell';
 import { noteWindow } from './screen/notewindow';
 import type { ScreenParts } from './screen/parts';
 import type { ScreenKey, ScreenShell, ShownFile } from './screen/shell';
@@ -93,6 +98,17 @@ function playUnder(target: EventTarget | null): HTMLElement | null {
   return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
 }
 
+/** The copy of the file a look-only screen shows: read once, and whatever is done to it stays here. */
+async function lookStore(files: Files, path: string): Promise<MapStore> {
+  const never: Saver = { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0, readOnly: true };
+  return new MapStore(readMap(await files.readBytes(path)), never);
+}
+
+/** How the doors of a look-only screen look: what is behind them is not there. */
+function notSharedDoors(doc: XmindDoc | null): ReadonlyMap<string, DoorLook> {
+  return new Map(doc ? doorsIn(doc.sheets[0].rootTopic).map((d) => [d.id, { count: null, lost: false, tip: NOT_SHARED }]) : []);
+}
+
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
 function sessionStore(): KeyValue {
   const m = new Map<string, string>();
@@ -100,6 +116,10 @@ function sessionStore(): KeyValue {
 }
 
 export class MapScreen {
+  /** The app's side of the screen. A look-only one (sharing, S2) has no way to write in it (screen/lookshell.ts). First: the fields below read it. */
+  private readonly shell: ScreenShell = this.given.viewOnly ? lookOnlyShell(this.given) : this.given;
+  /** A look-only screen: see ScreenShell.viewOnly. */
+  private readonly viewOnly = this.shell.viewOnly === true;
   /** Maps shifted on screen so a board keeps its corner when its height changes (src/space/pins.ts). This session only. */
   private readonly pins = new CornerPins();
   /** What this device keeps (where each file was seen, the page list's width and folds): the app's, else only for as long as the screen lives. */
@@ -276,6 +296,7 @@ export class MapScreen {
   readonly screenPictures = new ScreenPictures(this.parts);
 
   private readonly host = new ViewHost({
+    viewOnly: this.viewOnly,
     filePath: () => this.shell.file()?.path ?? null,
     pictureFile: (target, from) => this.pictureFile(target, from),
     newSprint: (pin, here) => this.kinds.sprintBoxes.askNew(pin, here),
@@ -337,7 +358,7 @@ export class MapScreen {
     selectedIds: () => this.host.selectedIds,
     setSelectedIds: (ids) => { this.host.selectedIds = ids; },
     select: (id) => { this.host.selected = id; },
-    change: (f) => this.host.change(f),
+    fold: (f) => this.host.fold(f),
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.notePages.showLine(id, index),
@@ -534,7 +555,7 @@ export class MapScreen {
     toggleFold: () => this.commands.toggleFold(),
     showHidden: (id) => this.look.showHidden(id),
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
-    play: (card) => this.players.open(card),
+    play: (card) => { if (this.viewOnly) this.notShared(); else this.players.open(card); },
     notePage: this.notePages.page,
     openNotePage: (id) => this.notePages.open(id),
     editNodeNote: (id) => this.preview.edit(id),
@@ -549,7 +570,7 @@ export class MapScreen {
     lift: this.nodeDrag,
     width: this.widthDrag,
     boundaries: this.boundaries,
-    connectors: this.connectors,
+    connectors: this.viewOnly ? undefined : this.connectors,
     framesIn: (area) => this.freeFrames.within(area),
   });
 
@@ -560,7 +581,7 @@ export class MapScreen {
    * [contentEl]: the element the map fills (the shell's). [stores]: the app's one store per map file, so two tabs (or a
    * pop-out window) of a file share one document.
    */
-  constructor(readonly contentEl: HTMLElement, private readonly shell: ScreenShell, private readonly stores: MapStores) {}
+  constructor(readonly contentEl: HTMLElement, private readonly given: ScreenShell, private readonly stores: MapStores) {}
 
   /** What close() undoes: the page listeners, the observers, the watches. */
   private readonly cleanups: (() => void)[] = [];
@@ -582,6 +603,7 @@ export class MapScreen {
     const el = this.contentEl;
     el.replaceChildren();
     el.classList.add('xmind-trial');
+    el.classList.toggle('forma-view-only', this.viewOnly);
     el.style.position = 'relative';
     el.style.overflow = 'hidden';
     el.style.touchAction = 'none'; // we handle pan / pinch ourselves
@@ -699,6 +721,7 @@ export class MapScreen {
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.drawSoon(); }
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
+      if (this.viewOnly) return; // (no other file is read for this one, and nobody is listed as linking here)
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
         this.otherFiles.noteFiles.noteCame();
         if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
@@ -736,7 +759,7 @@ export class MapScreen {
   }
 
   /** A file is open on a desktop: the commands that plan (New Sprint) can run. A phone only captures and views. */
-  get hasFile(): boolean { return !this.shell.platform.isPhone && !!this.host.doc; }
+  get hasFile(): boolean { return !this.shell.platform.isPhone && !this.viewOnly && !!this.host.doc; }
 
   /** The Node whose branch alone is shown now (null: all). */
   get focus(): string | null { return this.where.id; }
@@ -862,13 +885,14 @@ export class MapScreen {
       this.pins.clear();
       // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
       this.notes.useKept(this.shell.sizes?.file(file.path) ?? null, this.shell.platform.isPhone);
-      const store = await this.stores.open(file.path);
+      // A look-only screen reads the file into a copy of its own, which no other tab shares and which is never saved.
+      const store = this.viewOnly ? await lookStore(this.vaultPlatform.files, file.path) : await this.stores.open(file.path);
       // Another file was shown while this one was read: this one is not wanted any more.
       if (this.shell.file() !== file) { this.stores.release(store, this.host); return; }
       this.letGo();
       this.store = store;
       this.host.attach(store);
-      if (store.readOnly) {
+      if (store.readOnly && !this.viewOnly) {
         this.copyBar = this.contentEl.ownerDocument.createElement('div');
         this.copyBar.className = 'forma-copy-bar';
         this.copyBar.textContent = 'This is a conflict copy. Changes here are not saved.';
@@ -885,12 +909,14 @@ export class MapScreen {
     this.place.path = file.path;
     this.backlinks.forget();
     this.links.opened();
-    this.otherFiles.doors.loaded(file.path);
-    this.otherFiles.noteFiles.loaded();
+    if (!this.viewOnly) {
+      this.otherFiles.doors.loaded(file.path);
+      this.otherFiles.noteFiles.loaded();
+    }
     this.otherFiles.outside.reset();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
-    this.backlinks.refresh();
+    if (!this.viewOnly) this.backlinks.refresh();
     this.place.readBranch();
   }
 
@@ -969,7 +995,7 @@ export class MapScreen {
     notes: this.notes,
     parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
     linkCounts: () => this.backlinks.counts(),
-    doorLooks: () => this.otherFiles.doors.lookMap(),
+    doorLooks: () => (this.viewOnly ? notSharedDoors(this.host.doc) : this.otherFiles.doors.lookMap()),
     outsideSprints: () => this.otherFiles.outside.open,
     hungThrough: () => this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]),
     pins: this.pins,
@@ -1091,11 +1117,16 @@ export class MapScreen {
 
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   private openInVault(link: string, newTab: boolean, from: string | null = null): void {
+    if (this.viewOnly) { this.notShared(); return; }
     this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
   }
 
+  /** A look-only screen was asked for something that is not in it: another file, or a file's own contents. */
+  private notShared(): void { this.shell.platform.notice(NOT_SHARED); }
+
   /** Opens the Forma file [path] and shows its note [id] (in a new tab, or in this one). */
   private openForma(path: string, id: string, newTab: boolean): void {
+    if (this.viewOnly) { this.notShared(); return; }
     if (!this.vaultPlatform.vault.get(path)) return;
     this.host.finishEditing?.(true);
     this.vaultPlatform.links.open({ path, anchor: id }, newTab);
