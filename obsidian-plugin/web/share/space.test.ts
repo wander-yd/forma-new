@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { readMap } from '../../src/forma';
 import type { CleanCopy } from '../../src/share/copy';
 import type { SharedSpace } from '../../src/share/receive';
-import { openSpace, platformOf } from './space';
+import { platformOf } from '../../src/share/shown';
+import { openSpace } from './space';
 
 const copy: CleanCopy = {
   rules: 1,

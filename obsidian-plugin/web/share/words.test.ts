@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { linkOf } from '../../src/share/seal';
 import type { Why } from '../../src/share/wire';
-import { dayOf, linkIn, messageOf, mapName } from './words';
+import { mapName } from '../../src/share/shown';
+import { dayOf, linkIn, messageOf } from './words';
 
 const id = 'AAAAAAAAAAAAAAAAAAAAAA', key = new Uint8Array(32).fill(7), link = linkOf('https://forma.me.workers.dev', id, key);
 

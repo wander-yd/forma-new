@@ -28,9 +28,15 @@ import type { MapCapture, Timed } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
 import { viewsOf } from './core/leaves';
 import type { Daywheels } from './obsidian/daywheel';
+import type { ShareDesk } from './sharing/desk';
+import { openShareWindow } from './sharing/window';
+import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
 
 export const VIEW_TYPE = 'xmind-trial-view';
+
+/** Sharing, once for the whole plugin (main.ts), and the way to Forma's own page in Obsidian's settings. */
+export interface SharingOf { desk: ShareDesk; openSettings(): void }
 
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
@@ -41,7 +47,7 @@ export class XmindView extends FileView {
   private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore) {
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
@@ -81,6 +87,15 @@ export class XmindView extends FileView {
       },
       hours: daywheels?.hours(this.app, stores),
       filters,
+      sharing: sharing && {
+        open: (path, seen, doc) => openShareWindow({
+          desk: sharing.desk, openSettings: sharing.openSettings, path, seen, doc, dialogs: plainDialogs(doc),
+          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f),
+        }),
+        follow: (path) => sharing.desk.follow(path),
+        markOf: (path) => sharing.desk.markOf(path),
+        watch: (f) => sharing.desk.watch(f),
+      },
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
       // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.
       daywheel: Platform.isIosApp ? undefined : daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, levels: o.levels, isMobile: false, inMap: true })),
@@ -229,6 +244,8 @@ export class XmindView extends FileView {
   openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }
   showKeys(): void { this.screen.send({ do: 'keys' }); }
+  get canShare(): boolean { return this.screen.sharing.can; }
+  share(): void { this.screen.sharing.open(); }
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }
   goToPlace(id: string): void { this.screen.places.goTo(id); }
   recentre(): void { this.screen.fitting.recentre(); }

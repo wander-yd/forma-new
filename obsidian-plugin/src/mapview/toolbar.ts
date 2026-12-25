@@ -8,7 +8,7 @@ import { placeMenu } from '../menu';
 import { keepIn } from '../ui/popup';
 import type { Command, MenuItem } from '../viewhost';
 import {
-  ADD_CHILD, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON,
+  ADD_CHILD, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
 } from '../menuitems';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
@@ -40,6 +40,7 @@ export class Toolbar {
   private blankMenu: HTMLDivElement;
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
+  private shareBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
   /** B, I and the link button on the typing bar: for a title typed there (a desktop's note editor has the top bar). */
   private marksGroup: HTMLDivElement;
@@ -138,7 +139,9 @@ export class Toolbar {
     newNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     const frameHere = textButton(BOUNDARY_HERE.title, () => BOUNDARY_HERE.cmd);
     frameHere.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
-    this.blankMenu.append(newNote, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, frameHere, this.sprintBtn);
+    this.shareBtn = textButton(SHARE.title, () => SHARE.cmd);
+    this.shareBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    this.blankMenu.append(newNote, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, frameHere, this.sprintBtn, this.shareBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {
@@ -264,6 +267,7 @@ export class Toolbar {
     const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.view.viewOnly;
     this.blankMenu.style.display = showBlank ? 'flex' : 'none';
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
+    this.shareBtn.style.display = h.canShare ? '' : 'none';
     if (blank && showBlank) {
       const W = el.clientWidth;
       const mw = this.blankMenu.offsetWidth;

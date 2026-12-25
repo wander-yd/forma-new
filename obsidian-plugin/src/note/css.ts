@@ -304,8 +304,9 @@ ${fillCss()}
 .fn-dpanel-sheet .fn-dhead { padding: 10px 8px 4px; }
 .fn-dpanel-sheet .fn-drow { min-height: 48px; padding: 4px 8px; font-size: 15px; }
 .fn-dpanel-sheet .fn-dreset { align-self: stretch; min-height: 48px; font-size: 15px; text-align: left; padding: 0 8px; }
-/* The corner hint of Hide Done and the filters (mapview/hiddenhint.ts). */
-.fn-hidhint { position: absolute; z-index: 19; left: 12px; box-sizing: border-box; display: flex; align-items: center; min-height: 28px; padding: 0 12px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); font: 13px sans-serif; cursor: pointer; }
+/* The hints at the bottom left (mapview/hiddenhint.ts). */
+.fn-corner { position: absolute; z-index: 19; left: 12px; display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; pointer-events: none; }
+.fn-hidhint { pointer-events: auto; box-sizing: border-box; display: flex; align-items: center; min-height: 28px; padding: 0 12px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 14px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); font: 13px sans-serif; cursor: pointer; }
 .fn-hidhint:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 @media (pointer: coarse) { .fn-hidhint { min-height: 44px; padding: 0 16px; } }
 .fn-hidmark text { pointer-events: none; }

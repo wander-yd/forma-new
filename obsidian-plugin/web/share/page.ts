@@ -16,7 +16,8 @@ import { setIcon } from '../icons';
 import { pressed } from '../keys';
 import { Layers } from '../layers';
 import { showMenu } from '../menu';
-import { openSpace, platformOf, type Opened, type ShownSpace } from './space';
+import { platformOf, type Opened, type ShownSpace } from '../../src/share/shown';
+import { openSpace } from './space';
 import { dayOf, linkIn, messageOf, type Trouble } from './words';
 
 /** How often the server is asked for a newer version while the page is shown (ms). The free plan has 100,000 requests a day. */

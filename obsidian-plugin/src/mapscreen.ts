@@ -70,6 +70,7 @@ import { ScreenLook } from './screen/look';
 import { ScreenReports } from './screen/reports';
 import { ScreenFitting } from './screen/fitting';
 import { ScreenPageTurn } from './screen/pageturn';
+import { ScreenSharing } from './screen/sharing';
 import { ScreenMenus } from './screen/menus';
 import { ScreenKeys, typingIn } from './screen/keys';
 import { ScreenCommands } from './screen/commands';
@@ -263,6 +264,7 @@ export class MapScreen {
     get outline() { return screen.outline; },
     get pageTurn() { return screen.pageTurn; },
     get places() { return screen.places; },
+    get sharing() { return screen.sharing; },
     drawSoon: () => screen.drawSoon(),
     openInVault: (link, newTab, from) => screen.openInVault(link, newTab, from),
     openForma: (path, id, newTab) => screen.openForma(path, id, newTab),
@@ -288,6 +290,7 @@ export class MapScreen {
   readonly reports = new ScreenReports(this.parts);
   readonly fitting = new ScreenFitting(this.parts);
   readonly pageTurn = new ScreenPageTurn(this.parts);
+  readonly sharing = new ScreenSharing(this.parts);
   readonly menus = new ScreenMenus(this.parts);
   readonly keyboard = new ScreenKeys(this.parts);
   readonly commands = new ScreenCommands(this.parts);
@@ -688,6 +691,7 @@ export class MapScreen {
     // A step back or forward may bring an old door title or path back: the doors read their files again (X4).
     this.host.bus.on('stepped', () => { void this.otherFiles.doors.refresh(); });
     this.bars.build((f) => this.register(f));
+    this.register(() => this.sharing.left());
     this.keys.push(...this.keyboard.taken());
     this.listen(el, 'mouseover', (e: MouseEvent) => this.links.hover(e));
     // The map moves by tx / ty only; never let the browser scroll this view.
@@ -948,6 +952,7 @@ export class MapScreen {
     // Text still being typed is saved with the file, whichever editor holds it.
     this.host.finishEditing?.(true);
     this.place.leftFile();
+    this.sharing.left();
     this.cancelReveal();
     this.players.close();
     this.notePages.leave();

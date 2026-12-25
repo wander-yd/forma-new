@@ -31,7 +31,7 @@ import { type TimeMark, timeMarks } from '../whenmarks';
 import { type When, whenLabel } from '../when';
 import { dayOf } from '../core/days';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidateGroups, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally, waitingFor } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, candidateGroups, candidates, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, pinnedCards, foldAll, sprintTally, waitingFor } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -591,6 +591,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   get canShow(): boolean {
     const doc = this.host.doc;
     return !!doc && this.fx.master() && openSprints(doc.sheets[0]).length > 0;
+  }
+
+  /** How many cards the Sprint boxes of this space show that live in files behind doors. */
+  fromOtherFiles(): number {
+    const doc = this.host.doc, j = this.through;
+    return doc && j ? sprintBoxes(doc.sheets[0]).reduce((n, b) => n + pinnedCards(j.sheet, b.sprint.id).filter((c) => this.behindDoor(c.topic.id)).length, 0) : 0;
   }
 
   /**

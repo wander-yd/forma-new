@@ -65,6 +65,8 @@ export interface MapHost {
   isCropping(id: string): boolean;
   /** Is there a Sprint box to show (a Sprint that runs, in the master map)? The phone's empty-space menu offers it. */
   readonly canShowSprint: boolean;
+  /** The space can be shared by a link (Share…). */
+  readonly canShare: boolean;
   /** The format bar fixed at the top of the space is showing: undo, redo and search live in it, not in the round buttons. */
   readonly topBarShown: boolean;
   /** Bottom offset clearing Obsidian mobile's nav bar. */

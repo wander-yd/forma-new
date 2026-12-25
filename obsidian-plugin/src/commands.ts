@@ -33,6 +33,9 @@ export interface MapTarget {
   searchSpace(): void;
   /** The "Keys" window: every key and mouse action of a space. */
   showKeys(): void;
+  /** The Share window, and whether the file can be shared. */
+  readonly canShare: boolean;
+  share(): void;
   recentre(): void;
   /** The space is a page (src/page.ts): Recentre is "Back to top" there. */
   readonly isPage: boolean;
@@ -157,6 +160,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'show-keys', name: 'Show all keys', available: onMap, run: () => map()?.showKeys() },
+    { id: 'share', name: 'Share…', available: () => !!map()?.canShare, run: () => map()?.share() },
     // Works from anywhere, a Markdown note too. Ctrl/Cmd+Shift+O: beside Obsidian's quick switcher (Ctrl+O), a key neither Obsidian nor Forma uses.
     { id: 'quick-switch', name: 'Quick switch', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'o' }], run: () => host.quickSwitch() },
     // On a page there is no centre: the same move goes to the title at the top left (docs/design/page-space.md). Recentre

@@ -1,34 +1,44 @@
-// The corner hint of Hide Done and the Display filters (docs/design/top-bar-display.md section 5): at the bottom left of the
-// space, "6 Done hidden · Show"; a click turns the options off, so everything is back. Drawn only while something is hidden.
-// Plain DOM over the space; the state is the screen's, this only draws it and reports a click.
+// The hints at the bottom left of the space, each drawn only while it has something to say, one above the other: what Hide
+// Done and the Display filters hide ("6 Done hidden · Show", docs/design/top-bar-display.md section 5; a click turns the
+// options off, so everything is back), and that the space is shared (docs/design/share-link.md §9.5; a click opens the
+// Share window). Plain DOM over the space; the state is the screen's, this only draws it and reports a click.
 
 import { ensureNoteStyles } from '../note/css';
 import type { MapHost } from './host';
 import { stopMapEvents } from './ui';
 
-export interface HiddenHintDeps {
-  /** What the hint says ("6 Done hidden"), or '' while nothing is hidden. */
+export interface CornerHintDeps {
+  /** What the hint says ("6 Done hidden"), or '' while there is nothing to say. */
   text(): string;
-  /** The hint was clicked: show it all again. */
-  show(): void;
+  /** What a click does, in words, and a short word for it behind the text. */
+  tip: string;
+  word?: string;
+  /** The hint was clicked. */
+  press(): void;
 }
 
-export class HiddenHint {
+/** The place the hints of one space stand in. */
+export function hintCorner(host: MapHost): HTMLElement {
+  const doc = host.contentEl.ownerDocument, corner = host.contentEl.appendChild(doc.createElement('div'));
+  ensureNoteStyles(doc);
+  corner.className = 'fn-corner';
+  corner.style.bottom = `calc(${host.liftBottom} + 16px)`;
+  return corner;
+}
+
+export class CornerHint {
   readonly dom: HTMLButtonElement;
   private said = '';
 
-  constructor(host: MapHost, private readonly deps: HiddenHintDeps) {
-    const doc = host.contentEl.ownerDocument;
-    ensureNoteStyles(doc);
-    this.dom = doc.createElement('button');
+  constructor(corner: HTMLElement, private readonly deps: CornerHintDeps) {
+    this.dom = corner.ownerDocument.createElement('button');
     this.dom.type = 'button';
     this.dom.className = 'fn-hidhint';
     this.dom.style.display = 'none';
-    this.dom.style.bottom = `calc(${host.liftBottom} + 16px)`;
     stopMapEvents(this.dom);
     for (const t of ['touchstart', 'touchmove', 'contextmenu']) this.dom.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-    this.dom.addEventListener('click', () => this.deps.show());
-    host.contentEl.appendChild(this.dom);
+    this.dom.addEventListener('click', () => this.deps.press());
+    corner.appendChild(this.dom);
   }
 
   /** Is it there now? */
@@ -40,10 +50,8 @@ export class HiddenHint {
     if (text === this.said) return;
     this.said = text;
     this.dom.style.display = text ? 'flex' : 'none';
-    this.dom.textContent = text ? `${text} · Show` : '';
-    this.dom.title = 'Show them again';
-    this.dom.setAttribute('aria-label', text ? `${text}. Show them again` : '');
+    this.dom.textContent = text && this.deps.word ? `${text} · ${this.deps.word}` : text;
+    this.dom.title = this.deps.tip;
+    this.dom.setAttribute('aria-label', text ? `${text}. ${this.deps.tip}` : '');
   }
-
-  destroy(): void { this.dom.remove(); }
 }

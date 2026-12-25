@@ -1,6 +1,6 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
-import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
+import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, requestUrl, type WorkspaceLeaf } from 'obsidian';
 import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
 import { LookMemory } from './src/space/lookmemory';
 import { localStore } from './src/obsidian/localstore';
@@ -39,7 +39,12 @@ import { obsidianCopyHost } from './src/obsidian/searchcopy';
 import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
 import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
-import { obsidianVault } from './src/obsidian/vault';
+import { obsidianLinks, obsidianVault } from './src/obsidian/vault';
+import { shareWire } from './src/obsidian/sharewire';
+import { ShareDesk } from './src/sharing/desk';
+import { CopyMaker } from './src/sharing/make';
+import { sharedPicture } from './src/share/pictures';
+import type { MapStore } from './src/store/mapstore';
 import { PutBack } from './src/attach/putback';
 import { RecentPlaces } from './src/search/recent';
 import { quickSwitch } from './src/obsidian/quickswitch';
@@ -132,6 +137,23 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }).write(writes),
     newMap: (folder, centre) => { const f = this.app.vault.getAbstractFileByPath(folder.path); if (f instanceof TFolder) void this.newMindMap(f, centre); },
     notice: (message) => { new Notice(message); },
+  });
+
+  /** Shared spaces (docs/design/share-link.md): nothing is asked or sent before a press in the Share window or in Settings. */
+  readonly sharing = new ShareDesk({
+    kept: localStore(this.app),
+    maker: new CopyMaker({
+      stores: { openWhole: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store as MapStore) },
+      files: new ObsidianFiles(this.app.vault),
+      vault: obsidianVault(this.app),
+      links: obsidianLinks(this.app, () => null),
+    }),
+    readBytes: (path) => new ObsidianFiles(this.app.vault).readBytes(path),
+    picture: sharedPicture,
+    exists: (path) => this.app.vault.getAbstractFileByPath(path) !== null,
+    wire: (address) => shareWire(address, requestUrl),
+    version: this.manifest.version,
+    wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
   });
 
   private async store(patch: Record<string, unknown>): Promise<void> {
@@ -252,13 +274,21 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters, {
+      desk: this.sharing,
+      openSettings: () => {
+        const { setting } = this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } };
+        setting?.open();
+        setting?.openTabById(this.manifest.id);
+      },
+    }));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
       looks.renamed(old, file.path);
       recent.renamed(old, file.path);
+      this.sharing.renamed();
       this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
@@ -268,6 +298,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       this.stores.deleted(file.path);
       looks.deleted(file.path);
       recent.deleted(file.path);
+      this.sharing.changed(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
       if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
     }));
@@ -278,8 +309,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
     }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
-    this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
-    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
     // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);

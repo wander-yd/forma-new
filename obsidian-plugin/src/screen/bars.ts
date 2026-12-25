@@ -17,7 +17,7 @@ import { Minimap } from '../mapview/minimap';
 import { DisplayPanel } from '../mapview/displaypanel';
 import { ConnectStrip, ConnectorMenu } from '../mapview/connectormenu';
 import { BoundaryMenu } from '../mapview/boundarymenu';
-import { HiddenHint } from '../mapview/hiddenhint';
+import { CornerHint, hintCorner } from '../mapview/hiddenhint';
 import { Scrollbars } from '../mapview/scrollbars';
 import { PageList } from '../mapview/pagelist';
 import { PasteTool } from '../mapview/clipboard';
@@ -35,7 +35,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'sharing' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -49,7 +49,10 @@ export class ScreenBars {
   displayPanel: DisplayPanel | null = null;
 
   /** The hint at the bottom left while Hide Done or a filter hides something (mapview/hiddenhint.ts). */
-  private hiddenHint: HiddenHint | null = null;
+  private hiddenHint: CornerHint | null = null;
+
+  /** The one above it in a space that is shared; a click opens the Share window. */
+  private sharedHint: CornerHint | null = null;
 
   /** A phone's menu over the selected boundary (mapview/boundarymenu.ts). */
   private boundaryMenu: BoundaryMenu | null = null;
@@ -109,6 +112,7 @@ export class ScreenBars {
       isBox: (id) => s.objects.staysOut(id) || s.freeFrames.has(id), // (a free frame takes no child and no sibling either)
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },
+      get canShare() { return s.sharing.can; },
       get topBarShown() { return !!bars.topBar?.shown; },
       liftBottom: this.s.shell.liftBottom,
       layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
@@ -194,8 +198,14 @@ export class ScreenBars {
       tags: () => { const root = this.s.host.doc?.sheets[0].rootTopic; return root ? allTags(root) : []; },
     });
     register(() => this.displayPanel?.close());
-    this.hiddenHint = new HiddenHint(host, { text: () => hintText(this.s.display.options, this.s.look.hiddenCount), show: () => this.s.look.set(NO_LOOK) });
-    register(() => this.hiddenHint?.destroy());
+    const corner = hintCorner(host);
+    register(() => corner.remove());
+    this.hiddenHint = new CornerHint(corner, { text: () => hintText(this.s.display.options, this.s.look.hiddenCount), word: 'Show', tip: 'Show them again', press: () => this.s.look.set(NO_LOOK) });
+    const { sharing } = this.s.shell;
+    if (sharing && !look) {
+      this.sharedHint = new CornerHint(corner, { text: () => this.s.sharing.text(), tip: 'Open the Share window', press: () => this.s.sharing.open() });
+      register(sharing.watch(() => this.sharedHint?.update()));
+    }
     this.minimap = new Minimap(host, {
       boxes: () => this.s.boxes,
       colour: (b) => this.s.drawing.colourOf(b),
@@ -292,6 +302,7 @@ export class ScreenBars {
     this.branchTabs?.update(); // under it
     this.displayPanel?.refresh(); // (a command or a click on the hint may have changed the options)
     this.hiddenHint?.update();
+    this.sharedHint?.update();
     this.minimap?.update();
     if (this.pageList?.place()) this.s.resized(); // it came or went, or its width changed: the map is shown in the rest
     this.toolbar?.update();
