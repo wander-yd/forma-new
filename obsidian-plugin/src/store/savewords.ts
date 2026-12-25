@@ -76,3 +76,6 @@ export function copyNote(copy: string, file: string, r: CopyMerged, kept: Copies
   const stays = r.stays.length > 0 ? ` Only one of the two still had ${someTitles(r.stays)}: that stays, so delete it again if it was deleted.` : '';
   return `${first}${what}${not}${texts.length > 0 ? ` The other text is kept in ${texts.join(' and ')}.` : ''}${stays}`;
 }
+
+/** The conflict copy [copy] of Syncthing waits, since [file] cannot be written. */
+export const copyWaits = (copy: string, file: string): string => `${copy} (Syncthing's conflict copy of ${file}) is not merged in yet, since ${file} could not be written. It is tried again.`;

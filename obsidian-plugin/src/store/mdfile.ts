@@ -11,8 +11,8 @@ import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
 import { nameOf } from './mapcopy';
 import { type SeenText, mergeCopy } from './mdcopy';
-import { MERGED, type Versions, conflictPath, mdVersion, movedPath, syncOriginal } from './saves';
-import { copyNote } from './savewords';
+import { MERGED, type Versions, conflictOriginal, conflictPath, mdVersion, movedPath, syncOriginal } from './saves';
+import { copyNote, copyWaits } from './savewords';
 
 /** A map that shows the file. */
 export interface MdUser {
@@ -99,6 +99,8 @@ export class MdFile {
   private stuck = 0;
   /** It is tried again after a while (once, however many copies there are and whatever is done to the file meanwhile). */
   private waiting = false;
+  /** The copies of which it was said that they cannot be merged in, since the file cannot be written. */
+  private readonly saidOf = new Set<string>();
   /** Since when a copy is there that is newer than the file (ms). */
   private readonly since = new Map<string, number>();
   /** The last text kept as a version of the file, and the work of keeping them. */
@@ -197,7 +199,10 @@ export class MdFile {
       }
       if (!same(r.text, disk)) {
         const put = await this.put(r.text, disk);
-        if (put === 'failed') return false;
+        if (put === 'failed') {
+          if (this.stuck >= RETRY.length && !this.saidOf.has(copy)) { this.saidOf.add(copy); this.options.tell?.(this.path, copyWaits(nameOf(copy), nameOf(this.path))); }
+          return false;
+        }
         if (put === 'changed') continue; // merged with what is there now
         this.text = r.text;
         this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
@@ -275,8 +280,18 @@ export class MdFile {
     return before !== undefined && (await this.files.exists(before)) ? null : this.newCopy(text);
   }
 
-  /** The same, and where it is, also when it was made before. */
-  private async copyAt(text: string): Promise<string> { return (await this.copy(text)) ?? this.copied.get(seenOf(text))!; }
+  /** The same, and where it is, also when it was made before, by another session too (the file could not be written then). */
+  private async copyAt(text: string): Promise<string> {
+    if (!this.copied.has(seenOf(text))) {
+      const dir = this.path.includes('/') ? this.path.slice(0, this.path.lastIndexOf('/')) : '';
+      for (const p of (await this.files.list?.(dir).catch(() => [])) ?? []) {
+        if (conflictOriginal(p) !== this.path || syncOriginal(p) !== null) continue;
+        const its = await this.files.read(p).catch(() => null);
+        if (its !== null && same(its, text)) { this.copied.set(seenOf(text), p); return p; }
+      }
+    }
+    return (await this.copy(text)) ?? this.copied.get(seenOf(text))!;
+  }
 
   private async newCopy(text: string): Promise<string> {
     const at = this.options.now?.() ?? new Date();

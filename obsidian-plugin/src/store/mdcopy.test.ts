@@ -392,6 +392,23 @@ async function run(): Promise<void> {
     assert.ok(kept <= 8, `${kept} copies`);
     assert.equal(disk.names().filter((p) => p.includes('sync-conflict')).length, 8);
   }
+  // Nor again each time the space is opened; and that it does not work is said once.
+  {
+    const disk = new Disk(), user = { mdChanged() {}, mdMoved() {} }, versions = new MemoryVersions(), counted: number[] = [];
+    disk.process = async () => { throw new Error('locked'); };
+    disk.put(COPY, `${START.replace('Outline', 'Outline for Ann')}- [ ] Theirs\n`);
+    disk.put('Board.md', START.replace('Outline', 'Outline for Bob'));
+    for (let k = 0; k < 3; k++) {
+      let waits: (() => void)[] = [];
+      const told: string[] = [];
+      const files = new MdFiles(disk, { versions, now: () => new Date(2026, 11, 25, 13, k), tell: (_p, m) => told.push(m), wait: () => new Promise((ok) => { waits.push(ok); }) });
+      await files.open('Board.md', user).read();
+      for (let n = 0; n < 8; n++) { await files.idle(); await new Promise((ok) => { setTimeout(ok, 0); }); const now = waits; waits = []; now.forEach((f) => f()); }
+      counted.push(disk.names().filter((p) => p.includes('(conflict')).length);
+      assert.deepEqual(told, [`${COPY} (Syncthing's conflict copy of Board.md) is not merged in yet, since Board.md could not be written. It is tried again.`]);
+    }
+    assert.ok(counted[0] === counted[2], `${counted} copies`);
+  }
   // Copies that cannot be read are tried again now and then, one try at a time, whatever else is done to the file.
   {
     const disk = new Disk(), read = disk.read.bind(disk), user = { mdChanged() {}, mdMoved() {} };
