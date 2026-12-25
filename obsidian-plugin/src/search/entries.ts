@@ -3,7 +3,7 @@
 // Obsidian. Design 2026-12-15, docs/design/search.md.
 
 import { type RawSheet, RawTopic, detachedOf, indexTopics, summariesOf } from '../xmind';
-import { endsIn, namedLines } from '../connectors';
+import { namedLines, placesOf } from '../connectors';
 import { isNoteAt, isNoteBox, noteOf, noteText } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { pictureNames, plainNote, plainTitle } from '../note/words';
@@ -70,7 +70,7 @@ const END_NAME = 30;
 export function lineEntries(sheet: RawSheet): SearchEntry[] {
   const worded = [...namedLines(sheet)].filter(([, l]) => typeof l.title === 'string' && l.title.trim() !== '');
   if (worded.length === 0) return [];
-  const root = sheet.rootTopic, there = endsIn([root]), index = indexTopics(root), rounds = new Map(roundsOf(root).map((r) => [r.entry.id as string, r]));
+  const root = sheet.rootTopic, place = placesOf(sheet), index = indexTopics(root), rounds = new Map(roundsOf(root).map((r) => [r.entry.id as string, r]));
   const node = (id: string): string => {
     const t = index.topics.get(id);
     return !t ? '' : isNoteAt(root, id, index) ? linkTitle(t) : plainTitle(t.title ?? '');
@@ -82,11 +82,12 @@ export function lineEntries(sheet: RawSheet): SearchEntry[] {
     return n.length > END_NAME ? `${n.slice(0, END_NAME)}…` : n;
   };
   // (A page's title is no end: the line waits in the file and is not drawn.)
-  const end = (id: unknown): id is string => typeof id === 'string' && there.has(id) && !(id === root.id && isPage(root));
+  const end = (id: unknown): string | null => { const at = place(id); return at === root.id && isPage(root) ? null : at; };
   return worded.flatMap(([id, l]) => {
-    if (!end(l.end1Id) || !end(l.end2Id)) return [];
-    const r = rounds.get(l.end1Id);
-    return [{ id, kind: 'line' as const, title: (l.title as string).replace(/\s+/g, ' ').trim(), trail: '', text: '', tags: [], priority: 0 as const, status: null, between: `${nameOf(l.end1Id)} → ${nameOf(l.end2Id)}`, near: r ? r.topic?.id ?? r.ids[0] : l.end1Id }];
+    const from = end(l.end1Id), to = end(l.end2Id);
+    if (from === null || to === null || from === to) return [];
+    const r = rounds.get(from);
+    return [{ id, kind: 'line' as const, title: (l.title as string).replace(/\s+/g, ' ').trim(), trail: '', text: '', tags: [], priority: 0 as const, status: null, between: `${nameOf(from)} → ${nameOf(to)}`, near: r ? r.topic?.id ?? r.ids[0] : from }];
   });
 }
 

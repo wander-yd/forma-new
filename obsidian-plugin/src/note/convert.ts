@@ -18,7 +18,7 @@ import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { setGantt } from '../ganttkey';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
-import { dropLines, endsIn } from '../connectors';
+import { dropLines, endsAlong } from '../connectors';
 import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
@@ -222,7 +222,7 @@ function canvasOrder(ts: RawTopic[]): RawTopic[] {
  * selected stay as they are, even if they came from the same note. Each topic gives its text as typed
  * when it is unchanged (so the whole group, untouched, gives the original note exactly) and is written
  * from its current content with the same format rules when not (write.ts). Relationships to the
- * removed topics go. Returns the note's id; nothing when a Node among them shows an .md, whose words are that file's
+ * removed topics go to the note, until it is a map again. Returns the note's id; nothing when a Node among them shows an .md, whose words are that file's
  * (it is brought back into the map first).
  */
 export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] {
@@ -232,7 +232,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   const picked = [...want].map((id) => findTopic(root, id)).filter((t): t is RawTopic => !!t && canTurnIntoNote(root, t.id));
   const parts = canvasOrder(picked.filter((t) => !picked.some((o) => o !== t && findTopic(o, t.id))));
   if (parts.length === 0 || parts.some((p) => docOf(p) || holdsDoc(p))) return [];
-  const was = endsIn([root]);
+  const was = endsAlong([root]);
   // The topmost takes the note's place; if the topic that was the note itself is among them, it keeps its id.
   const keep = parts.find((p) => p.id === srcOf(p)?.from) ?? parts[0];
   // A cropped picture Node's line carries the crop in the note; what is kept of the Node then holds none of its own.
@@ -268,7 +268,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   // that is no note box stays a board, so Turn into mind map gives the board back as before.
   if (noteBox && displayOf(keep).open) closeBoard(keep);
   setGantt(keep, { open: false }); // nor a Gantt, a note box or not: there is nothing left to list (its scale stays)
-  dropLines(sheet, was); // the lines to what folded away go (keep.ts has them)
+  dropLines(sheet, was, keep.id); // (the lines to what the note keeps are drawn to it as they are: connectors.ts placesOf)
   return [keep.id];
 }
 

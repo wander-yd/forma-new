@@ -12,7 +12,7 @@ import { NOTE_FLAG, noteOf, noteText, setNote, setNoteText } from '../note/model
 import { leadEnd, textToTree } from '../note/parse';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, srcOf } from '../note/source';
 import { branchLines, lead, plainTitle } from '../note/write';
-import { dropLines, endsIn } from '../connectors';
+import { dropFolded, endsIn } from '../connectors';
 import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept, type wholeTitles } from '../note/keep';
 import { boxOf, readBoxes } from '../note/checkbox';
 import { markNumbered } from '../note/numbers';
@@ -551,7 +551,7 @@ export function foldDoc(sheet: RawSheet, t: RawTopic, box = false): { text: stri
     delete t.branch;
     delete t.summaries;
     delete t.boundaries;
-    dropLines(sheet, was);
+    dropFolded(sheet, was);
     settleFolded(t, kept);
     if (taskOf(t).status === 'done' && done !== undefined) t[TASK_KEY] = { ...taskOf(t), done };
   }

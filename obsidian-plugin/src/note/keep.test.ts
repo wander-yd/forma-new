@@ -492,9 +492,9 @@ console.log('ok - kept: a card title with several lines keeps them');
     { id: 'r3', end1Id: 'out', end2Id: 'root' },
   ];
   fold(sheet);
-  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id), ['r3'], 'no connection points at a Node that is not there');
+  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id), ['r1', 'r2', 'r3'], 'they stay, drawn to the note (connectors.ts placesOf)');
   turnIntoMap(sheet, id);
-  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id).sort(), ['r1', 'r2', 'r3'], 'they are back with their Nodes');
+  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id).sort(), ['r1', 'r2', 'r3'], 'and are at their Nodes again');
   assert.deepEqual((sheet.relationships as { id: string; end1Id: string; end2Id: string }[]).find((r) => r.id === 'r1'), { id: 'r1', end1Id: a, end2Id: b });
 }
 console.log('ok - kept: connections come back with their Nodes');

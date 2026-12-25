@@ -9,7 +9,7 @@ import { KEEP_KEY, keptOf } from '../note/keep';
 import { DOC_KEY, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
 import { docTopics, under } from './fold';
 import { showAs, treeView } from './makedoc';
-import { endsIn } from '../connectors';
+import { endsAlong } from '../connectors';
 import { forgetGone, keepAllSpans, settleSpans, spansOfNow } from '../spans';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
@@ -55,7 +55,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
   if (live.size === 0) return;
   const had = all(back);
   const kept = new Set<string>();
-  const ends = endsIn(back.map((s) => s.rootTopic)); // what the step has that a line can end at
+  const ends = endsAlong(back.map((s) => s.rootTopic)); // what the step has that a line can end at
   const texts = new Set<string>(); // ids in the texts that stay
   const cut = new Set<unknown>(); // the connections the step kept for ends that were not there
   for (const t of docTopics(back)) {
@@ -103,7 +103,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
 function putLinks(back: RawSheet[], now: RawSheet[], cut: ReadonlySet<unknown>, had: ReadonlySet<string>): void {
   type Link = { id?: unknown; end1Id?: string; end2Id?: string };
   back.forEach((s, i) => {
-    const ids = endsIn([s.rootTopic]);
+    const ids = endsAlong([s.rootTopic]);
     const ends = (l: Link): boolean => ids.has(l.end1Id ?? '') && ids.has(l.end2Id ?? '');
     const waits = (l: Link): boolean => [l.end1Id ?? '', l.end2Id ?? ''].every((id) => ids.has(id) || !had.has(id));
     const old = (s.relationships as Link[] | undefined) ?? [];

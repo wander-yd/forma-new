@@ -5,7 +5,7 @@
 // how each runs src/connectorpath.ts. A pure calculation.
 
 import type { Box } from './layout';
-import { linesOf, lookOf, namedLines } from './connectors';
+import { linesOf, lookOf, namedLines, placesOf } from './connectors';
 import { FOLD_DISTANCE, UNFOLD_R } from './fold';
 import { heldBy } from './frame';
 import { type RawSheet, type RawTopic, indexTopics } from './xmind';
@@ -148,9 +148,11 @@ export function joined(lines: readonly Connector[]): Connector[] {
 /** The lines of [sheet] to draw, in the order of the file. */
 export function connectorsIn(sheet: RawSheet, s: InSight): Connector[] {
   if (linesOf(sheet).length === 0) return [];
-  const find = finder(s), out: Connector[] = [];
+  const sight = finder(s), place = placesOf({ ...sheet, rootTopic: s.root }), out: Connector[] = [];
+  // (To the note box or the door a thing is put away in: that is no fold, so the line is an ordinary one.)
+  const find = (id: unknown): End | null => { const at = place(id); return at === null ? null : sight(at); };
   for (const [key, l] of namedLines(sheet)) {
-    const from = find(l.end1Id as string), to = from && find(l.end2Id as string);
+    const from = find(l.end1Id), to = from && find(l.end2Id);
     if (!from || !to) continue;
     out.push({ key, from, to, dashed: from.inside || to.inside, words: typeof l.title === 'string' ? l.title.replace(/\s+/g, ' ').trim() : '', count: 1, ...lookOf(l), lane: 0 });
   }

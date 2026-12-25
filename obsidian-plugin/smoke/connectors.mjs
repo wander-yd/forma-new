@@ -1,7 +1,7 @@
 // Lines between two things (docs/design/connectors.md, C2; src/space/connectorlayer.ts): drawn from what is in the file, dashed to the
 // Node in sight when an end is folded away, gone with what is hidden, following what is dragged, never in the way of a Node or a
 // finger; and by hand (C3; src/space/connectors.ts): pulled from the dot or made from a menu, worded, an end put elsewhere, taken away;
-// arrows, colour and bend, and its words found by the search (C4).
+// arrows, colour and bend, and its words found by the search (C4); kept when its things are cut, put in a note box or moved out (C5).
 // Real mouse, keys and touch in the real view. How a line runs and what it ends at are unit tests.
 export async function connectorChecks({ part, open, ok, same }) {
   const by = (list, key) => list.find((l) => l.key === key);
@@ -408,6 +408,71 @@ export async function connectorChecks({ part, open, ok, same }) {
     ok(found.height >= 44, `a row a finger tall: ${found.height}`);
     await tap({ x: found.x + found.width / 2, y: found.y + found.height / 2 });
     ok((await lines())[0].selected, 'found and selected');
+    await page.close();
+  });
+
+  /** Each line's name, words and dashes, and what it is drawn between: the first of [things] at its start and at its end. */
+  const between = async (m, lines, things) => {
+    const rects = [];
+    for (const t of things) { const r = await m((x) => map.rect(x), t).catch(() => null); if (r) rects.push([t, r]); }
+    const at = (p) => rects.find(([, r]) => near(p, r, 14))?.[0] ?? `nothing at ${JSON.stringify(p)}`;
+    return (await lines()).map((l) => `${l.key} ${at(l.from)} > ${at(l.to)}${l.dashed ? ' dashed' : ''}${l.words ? `: ${l.words}` : ''}`).sort();
+  };
+
+  await part('connectors: kept by cut and paste, a note box and a file of its own (desktop)', async () => {
+    const { page, m, lines, at } = await setup(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    const drawn = (...things) => between(m, lines, things);
+    await m(() => { map.connect([{ from: 'A1', to: 'note:Shopping', words: 'buy first' }, { from: 'B', to: 'A2' }]); map.centreAt(200, 80, 1); }); await settle();
+    const was = ['line0 A1 > note:Shopping: buy first', 'line1 B > A2'], all = ['A1', 'A2', 'B', 'note:Shopping'];
+    same(await drawn(...all), was);
+    // Cut and pasted under B: the line comes along.
+    await m(() => map.select(['A1'])); await m(() => map.focus());
+    await m(() => map.key('Mod', 'X')); await settle();
+    same(await drawn(...all), ['line1 B > A2'], 'cut: its line goes with it');
+    await m(() => map.select(['B'])); await m(() => map.focus());
+    await m(() => map.key('Mod', 'V')); await settle();
+    same([await drawn(...all), await m(() => map.joined())], [was, ['B > A2', 'A1 > note:Shopping: buy first']], 'pasted: it is back');
+    await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await settle();
+    same(await drawn(...all), was, 'two undos');
+    const menu = async (...path) => {
+      const a = await at('A');
+      await page.mouse.click(a.x, a.y, { button: 'right' }); await settle();
+      await m((p) => map.pick(p), path); await settle();
+    };
+    // A becomes a note box: both lines are drawn to it; a mind map again, to the Nodes.
+    const away = ['line0 A > note:Shopping: buy first', 'line1 B > A'];
+    await menu('Turn into', 'Back to note');
+    same(await drawn('A', 'B', 'note:Shopping'), away, 'to the note');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/note.png` });
+    await menu('Turn into', 'Turn each paragraph into a node');
+    same(await drawn(...all), was, 'to the Nodes');
+    // Moved to its own file: to the door; brought back, to the Nodes.
+    await menu('More', 'Move to its own file');
+    same(await drawn('A', 'B', 'note:Shopping'), away, 'to the door');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/door.png` });
+    await menu('More', 'Bring back into this map');
+    same(await drawn(...all), was, 'to the Nodes again');
+    await page.close();
+  });
+
+  await part('connectors: kept by a file of its own, cut and paste (phone)', async () => {
+    const { page, m, lines, at } = await setup(true);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(450); };
+    const tap = async (t) => { const p = await at(t); await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const more = async (...path) => { await m(() => map.clickButton('⋮')); await m((p) => map.pick(p), path); await settle(); };
+    await m(() => { map.connect([{ from: 'A1', to: 'B', words: 'needs' }]); map.centreAt(120, 90, 0.75); map.select([]); }); await settle();
+    const was = ['line0 A1 > B: needs'], away = ['line0 A > B: needs'];
+    same(await between(m, lines, ['A1', 'B']), was);
+    await tap('A'); await more('Move to its own file');
+    same(await between(m, lines, ['A', 'B']), away, 'to the door');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-door.png` });
+    await more('More', 'Bring back into this map'); // (A is still selected)
+    same(await between(m, lines, ['A1', 'B']), was, 'brought back');
+    await tap('A1'); await m(() => map.clickButton('Cut')); await settle();
+    same(await lines(), [], 'cut');
+    await tap('B'); await m(() => map.clickButton('Paste')); await settle();
+    same(await between(m, lines, ['A1', 'B']), was, 'pasted under B');
     await page.close();
   });
 }
