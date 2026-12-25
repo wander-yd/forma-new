@@ -1,13 +1,15 @@
 // Ending a Sprint (S3, docs/design/sprint-view.md): nothing ends by itself, the person presses End Sprint and says for
 // each card that is not done where it goes: the next Sprint (the default), back to Backlog, or stay in this Sprint as a
-// record. Done cards stay pinned to the ended Sprint, and what it held is written into the Sprint itself when it ends (done, kept, moved), so the
+// record. Under them it lists the P2 Nodes, not ticked: a ticked one goes into the next Sprint and becomes P1 (PP3,
+// docs/design/priority-as-time.md). Done cards stay pinned to the ended Sprint, and what it held is written into the Sprint itself when it ends (done, kept, moved), so the
 // record does not change when a Node is edited or pinned again later. A Sprint that is over shows no pins and has no board; it is read back with [recordOf] and copied with [recordText]. No view in here.
 
 import { type RawSheet, type RawTopic, attached } from '../xmind';
 import { addDays, daysBetween } from '../core/days';
 import { STATUS_TITLES, taskOf, TASK_KEY, type TaskInfo } from '../board/model';
 import { type Sprint, addSprint, currentSprint, nextSprint, nextSprintName, setSprint, sprintOf, sprintsOf } from './model';
-import { type SprintCard, pinnedCards, rangeText } from './cards';
+import { type SprintCard, p2For, pinnedCards, rangeText } from './cards';
+import { setPriority } from '../board/priority';
 import { boxInfo, boxOfSprint, placeNextBox, setBoxLaneCards } from './box';
 
 /** Where a card that is not done goes when its Sprint ends. */
@@ -26,6 +28,8 @@ export interface EndPlan {
   next: Sprint | null;
   /** What "Start Sprint N" would make when there is no next Sprint. */
   following: { name: string; start: string; end: string };
+  /** The P2 Nodes that could come into the next Sprint ([next], or the one [following] would make), in map order. */
+  p2: SprintCard[];
 }
 
 /** What the window answers. [choices] is by Node id; a card with no entry goes to the next Sprint. */
@@ -34,6 +38,8 @@ export interface EndInput {
   note?: string;
   /** Make the next Sprint now (when none is made ahead), the same length as this one. Without one, "next" means Backlog. */
   startNext: boolean;
+  /** The ids ticked among [EndPlan.p2]: each goes into the next Sprint and becomes P1. Without one, nothing does. */
+  bring?: string[];
 }
 
 export type EndResult = { ended: Sprint; next: Sprint | null } | { error: 'notcurrent' | 'next' };
@@ -69,12 +75,14 @@ export function endPlan(sheet: RawSheet, id: string, today: string): EndPlan | n
   if (!sprint || sprint.id !== id) return null;
   const cards = pinnedCards(sheet, id);
   const next = nextSprint(sheet);
+  const following = { name: followingName(sheet, sprint), ...followingDates(sprint, today) };
   return {
     sprint,
     done: cards.filter((c) => c.status === 'done'),
     notDone: cards.filter((c) => c.status !== 'done'),
     next,
-    following: { name: followingName(sheet, sprint), ...followingDates(sprint, today) },
+    following,
+    p2: p2For(sheet, next ?? { id: '', ...following }),
   };
 }
 
@@ -95,7 +103,8 @@ function below(t: RawTopic, out: RawTopic[] = []): RawTopic[] {
  * [input] says. 'next' pins it to the next Sprint (the one made ahead, or a new one when [input.startNext]) and counts it
  * as carried once more; with no next Sprint it goes back to Backlog instead and is not counted. 'backlog' takes the pin
  * off. Either way the pins of its subtasks go too, the card holds them. 'keep' and Done cards stay pinned to the ended
- * Sprint: that is its record. Refused, with nothing changed, for a Sprint that is not the one that runs.
+ * Sprint: that is its record. A P2 Node of the plan that is in [input.bring] is pinned to the next Sprint and marked P1;
+ * it was never in the ended one, so its record and carried count say nothing of it. Refused, with nothing changed, for a Sprint that is not the one that runs.
  */
 export function endSprint(sheet: RawSheet, id: string, input: EndInput, today: string, newId?: string): EndResult {
   const plan = endPlan(sheet, id, today);
@@ -138,6 +147,13 @@ export function endSprint(sheet: RawSheet, id: string, input: EndInput, today: s
       else delete card.folded.task;
     }
     moved.push({ title: card.title, to });
+  }
+  if (next) {
+    for (const card of plan.p2) {
+      if (!input.bring?.includes(card.topic.id)) continue;
+      setSprint(card.topic, next.id);
+      setPriority(card.topic, 1);
+    }
   }
   if (kept.length) sprint.kept = kept;
   if (moved.length) sprint.moved = moved;

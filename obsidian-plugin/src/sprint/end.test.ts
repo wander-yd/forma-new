@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { textToNote, turnIntoMap, turnIntoNote } from '../note';
 import { setStatus, taskOf } from '../board/model';
-import { setPriority } from '../board/priority';
+import { priorityOf, setPriority } from '../board/priority';
 import { currentSprint, nextSprint, openSprints, pinMap, setSprint, sprintOf, sprintsOf } from './model';
 import { pinnedCards, sprintColumns } from './cards';
 import { FOLDED_WIDTH, addSprintBox, boxOfSprint } from './box';
@@ -271,6 +271,56 @@ assert.deepEqual(followingDates({ start: '2026-12-28', end: '2027-01-03' }, '202
   assert.equal(back.length, 1);
   assert.equal(back[0].folded, undefined, 'a Node of the tree again');
   assert.equal(taskOf(back[0].topic).carried, 1);
+}
+
+// ---- the P2 Nodes under the cards (PP3, docs/design/priority-as-time.md): which are listed, and only a ticked one moves
+{
+  const p2s = (withNext = true): RawSheet => {
+    const s = make(withNext);
+    const kids = s.rootTopic.children!.attached!;
+    kids.push(
+      T('later', 'Later', {}, [
+        T('papers', 'Read 5 papers', {}, [T('one', 'Paper one')]),
+        T('gym', 'Gym plan', { formaTask: { status: 'wip' } }),
+        T('old', 'Already done', { formaTask: { status: 'done' } }),
+        T('feb', 'In February', { formaDate: { in: '2027-02' } }),
+        T('ref', 'Manual', { formaTask: { kind: 'reference' } }),
+        T('planned', 'In Sprint 4 already'),
+        T('free', 'No priority'),
+      ]),
+    );
+    for (const id of ['papers', 'one', 'gym', 'old', 'feb', 'ref', 'planned', 'shoes', 's2']) setPriority(topic(s, id), 2);
+    if (withNext) setSprint(topic(s, 'planned'), 'next');
+    return s;
+  };
+
+  // Outermost only; not done, not Reference, not of another time, not pinned, not held by a card of an open Sprint.
+  assert.deepEqual(titles(endPlan(p2s(), 'now', '2026-12-20')!.p2), ['Read 5 papers', 'Gym plan']);
+  // With no Sprint made ahead, for the one "Start" would make: "planned" is just a P2 Node there.
+  assert.deepEqual(titles(endPlan(p2s(false), 'now', '2026-12-20')!.p2), ['Read 5 papers', 'Gym plan', 'In Sprint 4 already']);
+
+  // Nothing ticked: none moves and no priority changes.
+  const a = p2s();
+  endSprint(a, 'now', input(), '2026-12-20');
+  assert.deepEqual([sprintOf(topic(a, 'papers')), priorityOf(topic(a, 'papers')), sprintOf(topic(a, 'gym')), priorityOf(topic(a, 'gym'))], [null, 2, null, 2]);
+
+  // Ticked: into the next Sprint as P1, the same status, not counted as carried and no part of the ended Sprint's record.
+  const b = p2s();
+  endSprint(b, 'now', input({ bring: ['gym', 'free', 'nope'] }), '2026-12-20');
+  assert.deepEqual([sprintOf(topic(b, 'gym')), priorityOf(topic(b, 'gym')), taskOf(topic(b, 'gym')).status, taskOf(topic(b, 'gym')).carried], ['next', 1, 'wip', undefined]);
+  assert.deepEqual([sprintOf(topic(b, 'papers')), priorityOf(topic(b, 'papers'))], [null, 2], 'not ticked');
+  assert.equal(sprintOf(topic(b, 'free')), null, 'an id the window did not list moves nothing');
+  assert.equal(recordOf(b, 'now')!.moved.some((x) => x.title === 'Gym plan'), false);
+
+  // A Sprint started now takes the ticked ones too.
+  const c = p2s(false);
+  endSprint(c, 'now', input({ startNext: true, bring: ['papers'] }), '2026-12-20', 'fresh');
+  assert.deepEqual([sprintOf(topic(c, 'papers')), priorityOf(topic(c, 'papers'))], ['fresh', 1]);
+
+  // No next Sprint and none started: nowhere to go, so nothing changes.
+  const d = p2s(false);
+  endSprint(d, 'now', input({ bring: ['papers'] }), '2026-12-20');
+  assert.deepEqual([sprintOf(topic(d, 'papers')), priorityOf(topic(d, 'papers'))], [null, 2]);
 }
 
 console.log('sprint end ok');

@@ -514,6 +514,29 @@ export function waitingFor(sheet: RawSheet, id: string): { priority: 1 | 2; node
   return nodes.length ? { priority: line.priority, nodes } : null;
 }
 
+// ------------------------------------------------------------------ the P2 Nodes at End Sprint (PP3)
+
+/**
+ * The P2 Nodes End Sprint offers for [next], the Sprint that starts (made ahead, or about to be made): as the line of a
+ * box names Nodes (waits), outermost only, in map order. Not one under a Node pinned to an open Sprint: that Node's card
+ * holds it, and the window asks about that card (or it is in [next] already).
+ */
+export function p2For(sheet: RawSheet, next: Sprint): SprintCard[] {
+  const root = sheet.rootTopic, areas = areasOf(root);
+  const open = openSprints(sheet);
+  const pinned = new Set(open.map((s) => s.id));
+  const floating = new Set(detachedOf(root));
+  const named = new Set<RawTopic>();
+  const out: SprintCard[] = [];
+  for (const v of visits(root)) {
+    if (v.above.some((a) => named.has(a) || pinned.has(sprintOf(a) ?? ''))) continue;
+    if (!waits(v.topic, next, 2, open, floating.has(v.topic))) continue;
+    named.add(v.topic);
+    out.push(cardOf(root, v, false, areas));
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ the header
 
 /** "Mon 14 – Sun 20 Dec": the Sprint's days. The month is said once when both ends share it, and the year only across years. */
