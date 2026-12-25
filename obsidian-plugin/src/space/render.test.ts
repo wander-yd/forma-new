@@ -1009,6 +1009,11 @@ function seeded(seed: number): () => number {
   note2.id = 'n2';
   note2.position = { x: -700, y: 250 };
   (root.children!.detached as RawTopic[]).push(note2, { id: 'fl', title: 'Floating', position: { x: 900, y: -200 }, children: { attached: [topic(2), topic(2)] } } as never);
+  // Lines between things (connectors): some to a note, some between Nodes, some with words, a Boundary at one end.
+  (root.children!.attached![0] as RawTopic).boundaries = [{ id: 'fr', range: 'master', title: 'Round' }];
+  s.doc.sheets[0].relationships = [
+    { id: 'l0', end1Id: 'n', end2Id: 'n2', title: 'two notes' }, { id: 'l1', end1Id: 'fr', end2Id: 'fl' }, { id: 'l2', end1Id: 'fl', end2Id: 'n', title: 'words on it' }, { id: 'l3', end1Id: 'n', end2Id: 'fl' },
+  ];
   s.host.open(s.doc);
   const problems: string[] = [];
   s.render.check = (p) => { problems.push(p); };
@@ -1031,6 +1036,7 @@ function seeded(seed: number): () => number {
     ['tags', () => { const t = pick(nodes()); s.host.change(() => { setTags(t, rnd() < 0.3 ? [] : [pick(['home', 'work', 'later'])]); return t.id; }); return 'draw'; }],
     ['note grows', () => { const t = pick(all().filter((x) => isNoteBox(x, true))); if (t) s.host.change(() => { setNoteText(t, `${noteText(t)}\nmore ${n++}`); return t.id; }); return 'draw'; }],
     ['float moves', () => { const t = pick(detachedOf(s.host.doc!.sheets[0].rootTopic)); if (t) s.host.change(() => { t.position = { x: Math.round(rnd() * 2000 - 1000), y: Math.round(rnd() * 1400 - 700) }; return t.id; }); return 'draw'; }],
+    ['connect', () => { const a = pick(all()), b = pick(all()); s.host.change(() => { const sheet = s.host.doc!.sheets[0]; sheet.relationships = [...(sheet.relationships as unknown[]).slice(-12), { id: `l${n++}`, end1Id: a.id, end2Id: b.id, ...(rnd() < 0.5 ? { title: `line ${n}` } : {}) }]; return a.id; }); return 'draw'; }],
     ['drag', () => { dragged = rnd() < 0.5 ? [] : [pick(nodes()).id]; return 'draw'; }],
     ['type', () => { const t = pick(all()); typed = rnd() < 0.4 ? null : isNoteBox(t, true) ? { id: t.id, text: `${noteText(t)}\ntyped ${n++}`, note: true } : { id: t.id, text: `Typing ${n++}${rnd() < 0.3 ? ' and more words that make it wider' : ''}` }; return 'draw'; }],
     ['hover', () => { hovered = rnd() < 0.4 ? null : pick(all().filter((x) => isNoteBox(x, true))).id; return 'draw'; }],
@@ -1040,8 +1046,8 @@ function seeded(seed: number): () => number {
     ['zoom', () => { const scale = pick([0.5, 0.75, 1, 1.25, 1.5]); s.viewport.jumpTo({ tx: 400 - rnd() * 600 * scale, ty: 300 - rnd() * 400 * scale, scale }); return 'draw'; }],
     ['pan', () => { const p = s.viewport.pan; s.viewport.jumpTo({ ...p, tx: p.tx + Math.round(rnd() * 900 - 450), ty: p.ty + Math.round(rnd() * 700 - 350) }); return 'pan'; }],
   ];
-  const key = (c: Node): string => `${c.tag} ${c.dataset.id ?? '-'}`;
-  let moved = false;
+  const key = (c: Node): string => `${c.tag} ${c.dataset.id ?? c.dataset.connector ?? c.dataset.frame ?? '-'}`;
+  let moved = false, joined = 0, dashes = 0, keptJoined = 0;
   let draws = 0, kept = 0, shown = 0, keptNotes = 0, keptOnSelect = 0, shownOnSelect = 0, untouched = 0, reused = 0;
   for (let step = 0; step < 2000; step++) {
     // A map that lost most of its Nodes to deleting grows again first.
@@ -1067,6 +1073,10 @@ function seeded(seed: number): () => number {
     kept += still.length;
     shown += s.world.children.length;
     keptNotes += still.filter((c) => c.tag === 'g' && (c.dataset.id === 'n' || c.dataset.id === 'n2')).length;
+    const lines = s.world.children.filter((c) => c.dataset.connector !== undefined);
+    joined += lines.length;
+    dashes += lines.filter((c) => c.children[0].attrs['stroke-dasharray']).length;
+    keptJoined += lines.filter((c) => had.has(c)).length;
     if (name === 'select') { keptOnSelect += still.length; shownOnSelect += s.world.children.length; }
     if (was) { assert.ok(was.length === s.world.children.length && was.every((c, i) => c === s.world.children[i]), `step ${step}: a draw with nothing changed leaves every element as it is`); untouched++; }
     const fresh = new Node('g');
@@ -1087,9 +1097,91 @@ function seeded(seed: number): () => number {
   assert.ok(kept > shown * 0.5, `most elements were kept from one draw to the next (${kept} of ${shown})`);
   assert.ok(keptOnSelect > shownOnSelect * 0.9, `a selection keeps nearly every element (${keptOnSelect} of ${shownOnSelect})`);
   assert.ok(keptNotes > 300, `note boxes were kept too (${keptNotes} times)`);
+  assert.ok(joined > 3000 && dashes > 300 && keptJoined > joined * 0.4, `connectors were drawn, dashed and kept (${joined}, ${dashes}, ${keptJoined})`);
   assert.ok(untouched > 20, `draws with nothing changed were tried (${untouched})`);
   // (Fewer than the clicks: a click while text is typed in or Nodes are dragged, or on a Node folded away, lays out.)
   assert.ok(reused > 50, `clicks and hovers drew the last layout again (${reused} times)`);
+}
+
+// ---------------------------------------------------------------- the lines between two things (docs/design/connectors.md, C2)
+
+/** The connectors on the page of [s], and what each is made of. */
+const connectorsOn = (s: Stand): Node[] => s.world.children.filter((c) => c.dataset.connector !== undefined);
+const wordsOf = (g: Node): string => g.children.find((c) => c.tag === 'text')?.textContent ?? '';
+
+// Over the lines of the tree and under every Node; it takes no pointer; its words are in a gap; selecting keeps it.
+{
+  const s = stand();
+  s.doc.sheets[0].relationships = [{ id: 'l', end1Id: 'a1', end2Id: 'n', title: 'see  also' }, { id: 'door', end1Id: 'a1', end2Id: 'elsewhere' }];
+  s.host.open(s.doc);
+  s.render.check = (p) => assert.fail(p);
+  s.render.draw();
+  assert.deepEqual(s.world.children.map((c) => c.dataset.connector ?? `${c.tag} ${c.dataset.id}`), ['path a', 'path a1', 'path b', 'l', 'g root', 'g a', 'g a1', 'g b', 'g n']);
+  const [g] = connectorsOn(s);
+  assert.equal(g.attrs['pointer-events'], 'none');
+  assert.deepEqual([g.children.map((c) => c.tag), wordsOf(g)], [['path', 'path', 'rect', 'text'], 'see also'], 'the line, its arrow, the gap, the words');
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.equal(connectorsOn(s)[0], g, 'the same element');
+  // Folded: dashed, to the Node that holds the end. Dragged: faded, as what it goes to.
+  s.host.change(() => { findTopic(s.host.doc!.sheets[0].rootTopic, 'a')!.branch = 'folded'; return 'a'; });
+  s.render.draw();
+  assert.ok(connectorsOn(s)[0].children[0].attrs['stroke-dasharray']);
+  s.set({ dragged: () => ['a'] });
+  s.render.draw();
+  assert.equal(connectorsOn(s)[0].style.opacity, '0.3');
+}
+
+// A line across the screen between two things that are both off it is drawn; one that is nowhere near is not, until the view goes there.
+{
+  const s = big({ x: -400, y: -300 });
+  const root = s.doc.sheets[0].rootTopic, far = (id: string, x: number, y: number): RawTopic => ({ id, title: id, position: { x, y } } as RawTopic);
+  root.children!.detached = [...detachedOf(root), far('w', -3000, 100), far('e', 3000, 100), far('s1', 0, 6000), far('s2', 900, 6000)];
+  s.doc.sheets[0].relationships = [{ id: 'across', end1Id: 'w', end2Id: 'e' }, { id: 'south', end1Id: 's1', end2Id: 's2', title: 'down there' }];
+  s.host.open(s.doc);
+  s.render.check = (p) => assert.fail(p);
+  s.render.draw();
+  assert.deepEqual([connectorsOn(s).map((c) => c.dataset.connector), drawn(s).boxes.some((id) => id === 'w' || id === 'e')], [['across'], false]);
+  s.viewport.jumpTo({ tx: 0, ty: -5700, scale: 1 });
+  s.render.refill();
+  assert.deepEqual(connectorsOn(s).map((c) => c.dataset.connector), ['south'], 'the view moved: one comes, the other goes');
+  assert.ok(s.world.children.indexOf(connectorsOn(s)[0]) < s.world.children.findIndex((c) => c.tag === 'g' && c.dataset.id === 's1'), 'under the Nodes that came with it');
+}
+
+// Zoomed out so far that words are bars, the line stays and its words go; and back.
+{
+  const s = stand({ viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 1 }), far: { show: () => {} } });
+  s.doc.sheets[0].relationships = [{ id: 'l', end1Id: 'a1', end2Id: 'n', title: 'words' }];
+  s.host.open(s.doc);
+  s.render.check = (p) => assert.fail(p);
+  s.render.draw();
+  const say = (): string[] => connectorsOn(s).map(wordsOf);
+  assert.deepEqual(say(), ['words']);
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.2 });
+  s.render.refill();
+  assert.deepEqual(say(), ['']);
+  s.render.draw();
+  assert.deepEqual(say(), ['']);
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.deepEqual(say(), ['words']);
+}
+
+// The lines that follow a drag: from where the hand is; an end further down goes to the Node that is carried; both ends in it: none.
+{
+  const s = stand();
+  s.doc.sheets[0].relationships = [{ id: 'l', end1Id: 'a1', end2Id: 'n' }, { id: 'in', end1Id: 'a', end2Id: 'a1' }, { id: 'other', end1Id: 'b', end2Id: 'n' }];
+  s.host.open(s.doc);
+  s.render.draw();
+  assert.equal(connectorsOn(s).length, 3);
+  s.set({ dragged: () => ['a'] });
+  s.render.draw();
+  const lines = s.render.carriedConnectors(['a'], { x: 1000, y: 0 }) as unknown as Node[];
+  assert.deepEqual(lines.map((g) => g.dataset.connector), ['l']);
+  assert.ok(lines[0].children[0].attrs['stroke-dasharray'], 'put away in A');
+  const from = Number(/^M([-\d.]+)/.exec(lines[0].children[0].attrs.d)![1]), a = s.render.boxes.find((b) => b.id === 'a')!;
+  assert.ok(from >= a.x + 1000 - 10 && from <= a.x + a.w + 1010, 'at the hand');
+  assert.equal(connectorsOn(s).length, 3, 'the page is as it was');
 }
 
 // ---------------------------------------------------------------- what did not change stays on the page (I2, docs/design/incremental-redraw.md section 5.2)

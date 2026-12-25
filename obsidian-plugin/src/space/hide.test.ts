@@ -214,3 +214,27 @@ const kanban = (): RawTopic => {
 }
 
 console.log('space hide ok');
+
+// What is hidden in folded branches as well, for the lines that go there (src/connectorends.ts): the same as what is hidden
+// when every fold is open, and nothing that is not folded away.
+{
+  let n = 11;
+  const rnd = (): number => (n = (n * 16807) % 2147483647) / 2147483647;
+  let some = 0;
+  for (let run = 0; run < 300; run++) {
+    let i = 0;
+    const make = (depth: number): RawTopic => { const x = t(`${i++}`, depth < 4 ? Array.from({ length: Math.floor(rnd() * 4) }, () => make(depth + 1)) : []); return rnd() < 0.5 ? done(x) : rnd() < 0.2 ? wip(x) : x; };
+    const root = make(0), open = structuredClone(root), all: RawTopic[] = [];
+    const walk = (x: RawTopic): void => { all.push(x); (x.children?.attached ?? []).forEach(walk); };
+    walk(root);
+    for (const x of all) if (x !== root && rnd() < 0.3) x.branch = 'folded';
+    // (Some shown again by hand with their "✓ N".)
+    const input = { open: new Set(all.filter(() => rnd() < 0.15).map((x) => x.id)) };
+    const r = hideView(root, root, HIDE, input), behind = r.behindFolds(), want = hideView(open, open, HIDE, input).hidden;
+    assert.deepEqual([...new Set([...r.hidden, ...behind])].sort(), [...want].sort());
+    some += [...behind].filter((id) => !r.hidden.has(id)).length;
+  }
+  assert.ok(some > 200, `${some}`);
+  const root = kanban();
+  assert.equal(hideView(root, root, NO_LOOK).behindFolds().size, 0);
+}

@@ -67,6 +67,8 @@ export interface NodeDragSurface {
   readonly boundaries?: Pick<Boundaries, 'around'>;
   /** The free frames (space/freeframes.ts): one lifted takes everything in it along, and it only moves. */
   readonly freeFrames?: Pick<FreeFrames, 'is' | 'carried' | 'stopped' | 'move' | 'lit'>;
+  /** The connectors of the Nodes [ids], being dragged and [by] away from where they were (space/connectorlayer.ts). */
+  connectors?(ids: readonly string[], by: Point): SVGElement[];
   /** How far each Node reaches with everything under it, as drawn. */
   reach?(): ReadonlyMap<string, Area>;
 }
@@ -172,6 +174,10 @@ export class NodeDrag {
     ghosts.classList.add('xmind-drag-ghosts');
     // Under the indicator: the landing spot is usually right under the finger.
     overlay.insertBefore(ghosts, overlay.firstChild);
+    // The connectors that go with them, under the preview as they are under the Nodes.
+    const lines = activeDocument.createElementNS(SVG, 'g');
+    lines.classList.add('forma-connectors-carried');
+    overlay.insertBefore(lines, ghosts);
     world.appendChild(overlay);
     this.view.updateChrome();
     return true;
@@ -219,6 +225,7 @@ export class NodeDrag {
     if (!overlay) return;
     const ghost = overlay.querySelector('g.xmind-drag-ghosts') as SVGGElement;
     ghost.setAttribute('transform', `translate(${d.to.x - d.from.x},${d.to.y - d.from.y})`);
+    this.follow(d.ids, { x: d.to.x - d.from.x, y: d.to.y - d.from.y });
     const marker = overlay.querySelector('rect.xmind-drop-marker') as SVGRectElement;
     const link = overlay.querySelector('path.xmind-drop-line') as SVGPathElement;
     if (d.drop?.kind === 'into') {
@@ -248,7 +255,13 @@ export class NodeDrag {
   private moveWhole(whole: { ids: string[]; by: Point }, d: { from: Point; to: Point }): void {
     whole.by = this.view.freeFrames!.stopped(whole.ids, d.to.x - d.from.x, d.to.y - d.from.y);
     this.view.world().querySelector('g.xmind-drag g.xmind-drag-ghosts')?.setAttribute('transform', `translate(${whole.by.x},${whole.by.y})`);
+    this.follow(whole.ids, whole.by);
     this.light(whole.ids, whole.by);
+  }
+
+  /** The connectors of [ids] go to the preview, [by] away. */
+  private follow(ids: readonly string[], by: Point): void {
+    this.view.world().querySelector('g.xmind-drag g.forma-connectors-carried')?.replaceChildren(...(this.view.connectors?.(ids, by) ?? []));
   }
 
   /** Lights up what [ids], carried by [by], would be in, or would take in (space/freeframes.ts lit). */
