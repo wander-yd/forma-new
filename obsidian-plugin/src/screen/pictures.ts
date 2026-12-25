@@ -37,7 +37,7 @@ export class ScreenPictures {
   /** The picture the buttons are for: the one free picture or picture Node selected, else the one picture picked in a title. */
   private current(): MapPicture | null {
     const s = this.s, host = s.host;
-    if (s.shell.platform.isPhone || !host.doc || host.typing || host.multiMode) return null;
+    if (s.shell.platform.isPhone || !host.doc || host.viewOnly || host.typing || host.multiMode) return null;
     if (s.nodeDrag.active || s.widthDrag.active || s.freeFiles.resizing || s.titlePictures.active) return null;
     if (s.notePages.page.isOpen || s.viewer.isOpen) return null;
     const ids = host.selectedIds;
@@ -128,9 +128,9 @@ export class ScreenPictures {
       icon: (el, name) => s.shell.platform.icon(el, name),
       room: bottomBarRoom(s.contentEl),
       items: [
-        { id: 'crop', label: 'Crop', icon: 'crop', run: () => this.crop(p) },
+        ...(s.host.viewOnly ? [] : [{ id: 'crop', label: 'Crop', icon: 'crop', run: () => this.crop(p) }]),
         { id: 'copy', label: COPY.title, icon: COPY.icon ?? '', run: () => p.copy() },
-        { id: 'reset', label: resetSizeItem('').title, icon: resetSizeItem('').icon ?? '', run: () => { s.viewer.close(); p.reset(); } },
+        ...(s.host.viewOnly ? [] : [{ id: 'reset', label: resetSizeItem('').title, icon: resetSizeItem('').icon ?? '', run: () => { s.viewer.close(); p.reset(); } }]),
       ],
     });
     return true;

@@ -298,7 +298,7 @@ export class Boundaries {
   /** Takes the selected boundary away; its Nodes stay (and what is in a free frame). */
   remove(): void {
     const f = this.selected;
-    if (!f) return;
+    if (!f || this.view.host.viewOnly) return;
     this.key = null;
     this.change((root) => {
       if (!f.free) return removeBoundary(root, f.key);
@@ -319,7 +319,7 @@ export class Boundaries {
   /** The name of the selected boundary is typed over it: Enter or a press elsewhere keeps it, Escape does not. */
   rename(): void {
     const f = this.selected, host = this.view.host;
-    if (!f) return;
+    if (!f || host.viewOnly) return;
     host.finishEditing?.(true);
     const root = this.root;
     const title = !root ? undefined : f.free ? findTopic(root, f.key)?.title ?? '' : boundariesOf(root).filter((x) => x.key === f.key).map((b) => (typeof b.entry.title === 'string' ? b.entry.title : ''))[0];

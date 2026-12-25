@@ -476,7 +476,7 @@ export class Editing {
    */
   newNoteAt(p: { x: number; y: number }, from?: string): void {
     const host = this.view.host;
-    if (!host.doc) return;
+    if (!host.doc || host.viewOnly) return;
     host.finishEditing?.(true);
     this.view.cancelReveal();
     host.bus.emit('change');
@@ -557,7 +557,7 @@ export class Editing {
   /** Opens [box] for typing. [at]: where the note was clicked (map-view coordinates), so the caret starts there. */
   start(box: Box, at?: { x: number; y: number }): void {
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
-    if (box.panel || (box.doc && box.doc.state !== 'open')) return; // (an .md that is not there has nothing to type in)
+    if (host.viewOnly || box.panel || (box.doc && box.doc.state !== 'open')) return; // (an .md that is not there has nothing to type in)
     if (host.finishEditing) host.finishEditing(true); // one title editor at a time
     // A note edits all its text (title, then body) in the note editor, formatted: on a desktop over the note, on a
     // phone in its note page (P2). The text box below is for titles only.

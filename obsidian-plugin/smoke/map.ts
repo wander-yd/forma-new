@@ -11,6 +11,8 @@ import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, 
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
+import { MapScreen } from '../src/mapscreen';
+import type { ScreenShell } from '../src/screen/shell';
 import { quickSwitch } from '../src/obsidian/quickswitch';
 import { FormaKeys } from '../src/obsidian/keys';
 import { drawKeySettings } from '../src/obsidian/keysettings';
@@ -222,10 +224,10 @@ formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quic
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
-const sc = view.screen as unknown as Record<string, unknown>;
-const kinds = sc.kinds as Record<string, unknown>;
-const otherFiles = sc.otherFiles as Record<string, unknown>;
-const host = (sc as unknown as { host: ViewHost }).host;
+let sc = view.screen as unknown as Record<string, unknown>;
+let kinds = sc.kinds as Record<string, unknown>;
+let otherFiles = sc.otherFiles as Record<string, unknown>;
+let host = (sc as unknown as { host: ViewHost }).host;
 const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
 
 /**
@@ -339,6 +341,34 @@ const outlineMemory = new Map<string, string>();
 const pushed: Scope[] = [];
 let keysPage: { el: HTMLElement; stop(): void } | null = null;
 const map = {
+  /**
+   * The tab's screen is swapped for a look-only one over the same files (sharing, S2), made as the friend's page will make it
+   * (S4): the same shell, said to be look only. What the map holds now is saved first.
+   */
+  async lookOnly(): Promise<void> {
+    host.finishEditing?.(true);
+    await (sc.store as MapStore).idle();
+    const tab = view as unknown as { screen: MapScreen; contentEl: HTMLElement; onOpen(): Promise<void> };
+    const given = (tab.screen as unknown as { given: ScreenShell }).given;
+    tab.screen.unload();
+    tab.screen.close();
+    const el = tab.contentEl.cloneNode(false) as HTMLElement; // (its size and classes, nothing in it)
+    tab.contentEl.replaceWith(el);
+    tab.contentEl = el;
+    tab.screen = new MapScreen(el, { ...given, viewOnly: true }, stores);
+    sc = tab.screen as unknown as Record<string, unknown>;
+    kinds = sc.kinds as Record<string, unknown>;
+    otherFiles = sc.otherFiles as Record<string, unknown>;
+    host = (sc as unknown as { host: ViewHost }).host;
+    await tab.onOpen();
+    if (drawCheckOn) (sc.drawing as Checked).check = checkInto('look only');
+    await view.onLoadFile(v.file as never);
+    await frames();
+  },
+  /** Every file there is (the maps and the days), to see that nothing was written. */
+  everyFile: (): string => JSON.stringify([[...vault.files].map(([p, b]) => [p, new TextDecoder().decode(b)]), [...dayFiles]]),
+  /** The open map with what is folded or opened left out: what a look-only space must never change. */
+  unfoldedText: (): string => JSON.stringify(host.doc!.sheets, (k, v2) => (['branch', 'folded', 'foldedCards', 'foldedRows', 'doneOpen', 'open', 'formaFolded', 'formaDocOpen'].includes(k) ? undefined : v2)),
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
     await view.onOpen();

@@ -706,11 +706,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private show(frame: string, change: Partial<Display>): void {
     this.host.finishEditing?.(true);
     const was = this.fx.corner(frame);
-    this.host.change(() => {
+    const write = (): string | null => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, frame) : null;
       return t && setFrameDisplay(t, change) ? frame : null;
-    }, false, true);
+    };
+    // (Folding a lane or a done list is what a look-only screen may do; the other choices are the board's own.)
+    if (Object.keys(change).every((k) => k === 'folded' || k === 'doneOpen')) this.host.fold(write, true);
+    else this.host.change(write, false, true);
     // A board that got taller or shorter keeps its corner, like a note box.
     if (was) this.fx.pin(frame, was.x, was.y);
   }
@@ -1181,10 +1184,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const target = e.target as Element;
     // An open editor keeps the focus until the click, which saves it first.
     if (e.button !== 0 || e.ctrlKey || target.closest('button') || this.host.typing) return;
+    // (A look-only screen picks a card here and nothing more: no corner is pulled, nothing is carried.)
     const corner = target.closest<HTMLElement>('.fk-resize, .fk-edge');
+    if (corner && this.host.viewOnly) return;
     if (corner) return this.resizeDrag(e, frame, corner.closest<HTMLElement>('.fk-board')!, axisOf(corner));
     const laneEl = target.closest<HTMLElement>(LANE);
-    if (laneEl && !e.shiftKey) return this.laneDrag(e, frame, laneEl.dataset.laneTitle!);
+    if (laneEl && !e.shiftKey && !this.host.viewOnly) return this.laneDrag(e, frame, laneEl.dataset.laneTitle!);
     const id = idOf(target);
     if (!id) return;
     this.pressed = id;
@@ -1195,7 +1200,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.fx.container.focus({ preventScroll: true });
     // A card is carried, and so is a subtask (out of its card, B1). Shift only selects.
     const card = target.closest<HTMLElement>(CARD)!;
-    if (e.shiftKey) return;
+    if (e.shiftKey || this.host.viewOnly) return;
     if (card.dataset.sub && e.pointerType === 'touch') return this.holdSub(e, frame, card);
     this.dragFrame = frame;
     this.dragSub = !!card.dataset.sub;
@@ -1785,6 +1790,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.openBehind(id)) return true;
     // A picture card has no text to write: it opens full screen (F3b).
     if (this.view(id)) return true;
+    if (this.host.viewOnly) return false;
     this.host.finishEditing?.(true);
     const frame = this.frameFor(id);
     if (frame !== null) this.write({ frame, id });
@@ -1793,6 +1799,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Add subtask: opens an empty editor for a new child of the card [id]. False when [id] is not a card of a visible board. */
   addChild(id: string): boolean {
+    if (this.host.viewOnly) return false;
     if (!this.fx.desktop) return false; // a phone's list has no card editor
     return this.addSubtask(id);
   }

@@ -40,6 +40,7 @@ export class ScreenNotePages {
       return t && hasNote(t) ? t : null;
     };
     const editing = (): Editing => this.s.editing;
+    const host = (): ScreenParts['host'] => this.s.host;
     return new NotePage({
       contentEl: this.s.contentEl,
       pictures: (id) => (fileOf(id) === null ? this.s.pictures : this.s.pictures.of(fileOf(id))),
@@ -53,6 +54,7 @@ export class ScreenNotePages {
         this.s.render();
         this.s.revealSoon('navigate');
       },
+      get viewOnly() { return host().viewOnly; }, // (asked later: the page is made before the host is)
       lineMenu: (id, index, at) => {
         const root = this.s.host.doc?.sheets[0].rootTopic;
         const item = root ? copyLineLinkItem(root, id, index) : null;

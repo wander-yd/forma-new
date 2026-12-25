@@ -15,6 +15,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
   let iconOver: HTMLElement | null = null;
   const fileOf = (id: string): string | null => s.noteFiles.fileOf(id);
   return new NotePreview({
+    viewOnly: s.host.viewOnly,
     contentEl: s.contentEl,
     // (The note of a Node may be in an .md: its links and pictures are as seen from there.)
     pictures: (id) => { const file = fileOf(id); return file === null ? s.pictures : s.pictures.of(file); },

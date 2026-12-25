@@ -162,11 +162,11 @@ export class ScreenCommands {
     const panels = this.s.objects.panels();
     const skip = (t: RawTopic): boolean => panels?.measure(t) !== undefined;
     this.s.host.finishEditing?.(true);
-    const wrote = this.s.host.change(() => {
+    const wrote = this.s.host.fold(() => {
       const root = this.s.host.doc!.sheets[0].rootTopic;
       const changed = level === null ? unfoldAll(root, id, skip) : foldToLevel(root, id, level, skip);
       return changed ? id : null;
-    }, false, true);
+    }, true);
     if (!wrote) this.s.render(); // (asking for the panels began a layout: the boards and Gantts wait for the rest of it)
   }
 
@@ -186,7 +186,7 @@ export class ScreenCommands {
   }
 
   addChild(): void {
-    if (this.onPageTitle()) return;
+    if (this.s.host.viewOnly || this.onPageTitle()) return;
     const id = this.s.host.selected;
     if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
@@ -198,7 +198,7 @@ export class ScreenCommands {
   }
 
   addSibling(before: boolean): void {
-    if (this.onPageTitle()) return;
+    if (this.s.host.viewOnly || this.onPageTitle()) return;
     const id = this.s.host.selected;
     if (id && this.s.freeFrames.has(id)) return; // (undo can leave one selected that a look hides)
     if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.takesSibling(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
@@ -213,7 +213,7 @@ export class ScreenCommands {
     if (ids.length === 0 || this.s.boxes.some(b => b.panel && chosen.has(b.id)) || ids.some(id => this.s.objects.owners([id])[0] !== id)) return;
     const id = this.s.host.selected!;
     // Several selected: all fold if the active one would fold, else all unfold.
-    this.s.host.change(() => {
+    this.s.host.fold(() => {
       const root = this.s.host.doc!.sheets[0].rootTopic;
       const folding = findTopic(root, id)?.branch !== 'folded';
       const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk, not one per selected Node

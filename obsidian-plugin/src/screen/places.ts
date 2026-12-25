@@ -28,7 +28,9 @@ export class ScreenPlaces {
     if (!this.s.host.doc) return;
     this.s.host.finishEditing?.(true);
     const entries = this.entries.get(this.s.host.revision, this.s.host.doc.sheets[0]);
-    openSearch(this.s.contentEl.ownerDocument, entries, () => this.s.linkFiles.searchEntries(), () => this.s.linkFiles.vaultTags(), (to) => {
+    // A look-only screen searches this space only: the other files and the vault's tags are not in it.
+    const look = this.s.host.viewOnly;
+    openSearch(this.s.contentEl.ownerDocument, entries, () => this.s.linkFiles.searchEntries(), () => (look ? [] : this.s.linkFiles.vaultTags()), (to) => {
       // A note of another Forma file opens that file at the note, as a link to it does. (A link is not looked for among a
       // file's connectors, so for one the file is opened at it.)
       if (to.file !== undefined && to.line) this.s.links.openAt(to.file, to.id);
@@ -40,6 +42,7 @@ export class ScreenPlaces {
     }, {
       today: this.s.shell.hours?.moment().today ?? dayOf(),
       ...(this.s.shell.filters ? { save: (chips: Chip[]) => this.saveFilter(chips) } : {}),
+      ...(look ? { thisSpace: true } : {}),
     });
   }
 

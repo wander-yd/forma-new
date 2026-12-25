@@ -280,7 +280,7 @@ export class Gestures {
 
   /** A note's grip shows when it is selected or hovered, never on a phone (see notebox.gripShown). */
   gripShown(b: Box): boolean {
-    return gripShown(b, this.view.host.selected, this.hover, this.view.mobile());
+    return !this.view.host.viewOnly && gripShown(b, this.view.host.selected, this.hover, this.view.mobile());
   }
 
   /** Is the view point [p] on a note's grip? */
@@ -332,7 +332,7 @@ export class Gestures {
       const handleOnly = v.mobile() && !!sel?.noteLines;
       const handleLive = !!sel && host.selectedIds.length === 1 && v.editing.preview?.id !== sel.id
         && onHandle(sel, w, scale) && [null, sel.id].includes(this.hit(p)?.id ?? null);
-      const edge = !sel || onFold || !(e.pointerType === 'touch' || e.button === 0) ? null // only the main button resizes
+      const edge = !sel || host.viewOnly || onFold || !(e.pointerType === 'touch' || e.button === 0) ? null // only the main button resizes
         : handleOnly ? (handleLive ? 'right' : null)
         : v.width.edgeAt(sel, w, tol);
       if (sel && edge) {
@@ -358,7 +358,7 @@ export class Gestures {
       }
       const onBound = main && !host.multiMode && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.boundaries?.at(w, finger) ?? null : null;
       // (A Node beside it stays as easy to press as ever: there only the drawn circle is the handle.)
-      if (onBound?.handle && (!over || Math.hypot(w.x - onBound.handle.x, w.y - onBound.handle.y) <= FRAME.handle)) {
+      if (onBound?.handle && !host.viewOnly && (!over || Math.hypot(w.x - onBound.handle.x, w.y - onBound.handle.y) <= FRAME.handle)) {
         this.downAt = null;
         v.boundaries!.startPull(onBound.frame, onBound.handle, p, finger);
         return;
@@ -382,10 +382,12 @@ export class Gestures {
       // A boundary's name or edge, where no Node is: a mouse carries its Nodes from there. A finger only by the name of the
       // selected one: a finger sliding over a boundary moves the map.
       // (The selected free frame by all of its line: it may have no name. Not from the bracket of a summary: that selects the summary's Node.)
-      const byBound = !hb && onBound && !onBound.frame.sum && (finger ? (onBound.part === 'name' || onBound.frame.free) && v.boundaries!.selected?.key === onBound.frame.key : true) ? onBound.frame.key : null;
+      const byBound = !host.viewOnly && !hb && onBound && !onBound.frame.sum && (finger ? (onBound.part === 'name' || onBound.frame.free) && v.boundaries!.selected?.key === onBound.frame.key : true) ? onBound.frame.key : null;
       this.downBoundary = byBound;
       const touch = (finger || phone) && !byGrip && byBound === null;
-      const press = new DragGesture(byBound ?? (hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null), p, touch, !hb && byBound === null, panOnly);
+      // (A look-only space lifts nothing: a press on a Node or a box moves the view.)
+      const lift = host.viewOnly ? null : byBound ?? (hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null);
+      const press = new DragGesture(lift, p, touch, !hb && byBound === null, panOnly);
       this.press = press;
       this.pressKeys = { ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey };
       v.timers.clearTimeout(this.holdTimer);
@@ -1041,6 +1043,7 @@ export class Gestures {
       this.hover = hover;
       if (was !== null || hover !== null) v.render(true);
     }
+    if (v.host.viewOnly) return v.cursor(''); // (nothing to resize, pull or type in)
     const w = v.viewport.toWorld(p), grab = edge ? null : v.connectors?.grabAt(w, false, over), end = !!grab && grab !== 'bend', line = !edge && !over && !end && !!v.connectors?.at(w, false);
     const bound = edge || over || line ? null : v.boundaries?.at(w, false);
     v.cursor(edge ? 'ew-resize' : end ? 'crosshair' : grab === 'bend' ? 'move' : line ? 'pointer' : bound ? (bound.handle ? pullCursor(bound.handle) : bound.frame.sum ? 'pointer' : 'grab')

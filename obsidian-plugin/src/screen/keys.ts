@@ -183,7 +183,7 @@ export class ScreenKeys {
     const key = hoverKeyOf(e);
     const root = this.s.host.doc?.sheets[0].rootTopic;
     // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
-    if (!key || !root || this.s.shell.platform.isPhone || !this.mouseAt) return null;
+    if (!key || !root || this.s.host.viewOnly || this.s.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.s.menus.isOpen || this.s.host.typing || this.s.gestures.pressing || this.s.nodeDrag.active || this.s.widthDrag.active || this.s.notePages.page.isOpen) return null;
     const change = hoverChange(root, key, targetIds(this.hoveredId(), this.s.host.selectedIds), this.s.doorJoin.hungOf(this.s.host.doc?.sheets[0]) ?? undefined);
     if (!change) return null;

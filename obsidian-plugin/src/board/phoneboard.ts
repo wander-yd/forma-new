@@ -66,6 +66,7 @@ export function buildPhoneBoard(doc: Document, frame: string, scope: RawTopic, s
         hooks.redraw();
       });
       lane.className = 'fkp-lane';
+      lane.dataset.look = '';
       lane.dataset.section = s.id;
       lane.style.setProperty('--fs-color', colour);
       lane.setAttribute('aria-expanded', String(!s.folded));
@@ -83,6 +84,7 @@ export function buildPhoneBoard(doc: Document, frame: string, scope: RawTopic, s
           hooks.redraw();
         });
         b.className = 'fkp-done';
+        b.dataset.look = '';
         b.dataset.section = s.id;
         b.setAttribute('aria-expanded', String(g.shown));
       } else fk(line, 'pgrouptitle', groupTitle(g));

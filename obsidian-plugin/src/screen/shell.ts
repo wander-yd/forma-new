@@ -29,6 +29,11 @@ export interface ScreenKey {
 
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
 export interface ScreenShell {
+  /**
+   * The screen only looks (sharing, S2): move, zoom, fold and open, search, select and copy; no mouse, key or touch changes
+   * the map, and nothing is written. It reads the file itself into a copy of its own (screen/lookshell.ts). Left out: no.
+   */
+  readonly viewOnly?: boolean;
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
   readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone' | 'fetchPage'> & {
     out?: FileOut;

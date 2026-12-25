@@ -70,6 +70,7 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   if (subs && listed && !subs.locked && !add && !c.folded) {
     const folded = subs.foldedCards.includes(c.topic.id);
     const fold = button(top, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
+    fold.dataset.look = '';
     fold.className = 'fs-cardfold';
     fold.setAttribute('aria-expanded', String(!folded));
     fold.setAttribute('aria-label', (folded ? 'Show the subtasks of ' : 'Fold the subtasks of ') + c.title);
@@ -96,6 +97,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     if (row.kind === 'more') {
       // A long list is cut: one line that shows the rest.
       const line = button(list, `+${row.count}`, () => ctx.hooks.more(row.parent));
+      line.dataset.look = '';
       line.className = 'fs-submore';
       line.title = `Show ${row.count} more lines`;
       continue;
@@ -103,6 +105,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     if (row.kind === 'folded') {
       // The list folded by hand: one line that opens it again.
       const line = button(list, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
+      line.dataset.look = '';
       line.className = 'fs-subfolded';
       line.setAttribute('aria-expanded', 'false');
       line.title = 'Show the subtasks';
@@ -110,6 +113,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     }
     if (row.kind === 'done') {
       const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      fold.dataset.look = '';
       fold.className = 'fs-subdone';
       fold.style.setProperty('--fs-depth', String(row.depth));
       fold.setAttribute('aria-expanded', String(row.unfolded));
@@ -123,6 +127,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     line.style.setProperty('--fs-depth', String(row.depth));
     if (row.arrow) {
       const arrow = button(line, row.open ? '▾' : '▸', () => ctx.hooks.open(sub.id, !row.open));
+      arrow.dataset.look = '';
       arrow.className = 'fs-subarrow';
       arrow.disabled = !!ctx.locked;
       arrow.setAttribute('aria-expanded', String(row.open));
@@ -133,6 +138,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     if (sub.leaf) {
       const tick = dot.parentElement!;
       tick.className = 'fs-subtick';
+      tick.dataset.shows = '';
       tick.setAttribute('role', 'checkbox');
       tick.setAttribute('aria-checked', String(sub.status === 'done'));
       tick.setAttribute('aria-label', sub.title);
