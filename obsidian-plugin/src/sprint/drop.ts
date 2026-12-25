@@ -5,7 +5,7 @@
 
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { type Status, isReference, setTaskStatus } from '../board/model';
-import { takesStatus } from '../viewmenu';
+import { takesStatus } from '../takes';
 import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { openSprints, setSprint, sprintOf } from './model';

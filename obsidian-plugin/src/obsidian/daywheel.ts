@@ -1,6 +1,7 @@
 // Obsidian's Daywheel tab: a thin wrapper that hosts the Obsidian-free Daywheel screen (src/planner/app.ts)
 // and gives it Obsidian's files, Notice, icons and "tab came back to front". The time levels of the tab (the year to the
-// day, src/daywheeltab.ts) read and write the Master map: what they need of Obsidian is here too.
+// day, src/daywheeltab.ts) read and write the Master map: what they need of Obsidian is here too. And the Tasks tab, which
+// shares its day and its hours (src/taskstab.ts).
 
 import { ItemView, Menu, Notice, Platform, WorkspaceLeaf, setIcon } from 'obsidian';
 import type { App } from 'obsidian';
@@ -14,14 +15,22 @@ import { plainDialogs } from '../ui/dialogs';
 import { openFirst } from '../doorsheets';
 import { later, restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import type { MapStores } from '../store/registry';
+import type { MapStore } from '../store/mapstore';
+import type { FormaIndex } from '../note/linkindex';
+import type { MenuItem, MenuPoint } from '../core/platform';
+import { type Split, planNow } from '../planner/clock';
+import { dayOf } from '../core/days';
+import { vaultNames } from '../tags';
+import { TasksTab } from '../taskstab';
 import { fillMenu } from './platform';
 import { ObsidianFiles } from './files';
-import { obsidianVault } from './vault';
+import { obsidianLinks, obsidianVault } from './vault';
 import { localStore } from './localstore';
 import { openAt, typedHours } from './capture';
 import type { ScreenShell } from '../screen/shell';
 
 export const PLANNER_VIEW = 'day-planner-view';
+export const TASKS_VIEW = 'forma-tasks-view';
 
 /**
  * Every Daywheel that is open, the tab's and the ones in the Forma spaces: made here, so that they share the days and
@@ -57,8 +66,8 @@ export class Daywheels {
   syncDebug(): void { for (const d of this.open) d.syncDebug(); }
 }
 
-/** What the tab's time levels need of Obsidian, drawn in [root]. */
-function tabDeps(app: App, stores: MapStores, root: HTMLElement): DaywheelTabDeps {
+/** What a tab that reads and writes maps without showing one needs of Obsidian, drawn in [root]. */
+function tabDeps(app: App, stores: MapStores, root: HTMLElement) {
   const undoNotice = (message: string, undo: () => void): void => {
     const frag = document.createDocumentFragment();
     frag.appendChild(document.createElement('span')).textContent = message;
@@ -71,22 +80,31 @@ function tabDeps(app: App, stores: MapStores, root: HTMLElement): DaywheelTabDep
   return {
     root,
     phone: Platform.isMobile,
-    master: () => masterMapPath(),
-    exists: (path) => !!app.vault.getFileByPath(path),
-    stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
-    index: openFirst(sharedVaultIndex(app.vault, new ObsidianFiles(app.vault), obsidianVault(app), restAWhile), (path) => stores.sheetNow(path)),
-    later,
-    notice: (message) => { new Notice(message); },
+    stores: { open: (path: string) => stores.openWhole(path), release: (store: MapStore) => stores.release(store) },
+    notice: (message: string) => { new Notice(message); },
     undoNotice,
-    menu: (items, at) => { const m = new Menu(); fillMenu(m, items); m.showAtPosition(at, root.ownerDocument); },
+    menu: (items: MenuItem[], at: MenuPoint) => { const m = new Menu(); fillMenu(m, items); m.showAtPosition(at, root.ownerDocument); },
     dialogs: plainDialogs(root.ownerDocument),
-    open: (path, id) => void openAt(app, path, id),
-    link: (href, from) => {
+    open: (path: string, id: string) => void openAt(app, path, id),
+    link: (href: string, from: string) => {
       if (/^https?:|^mailto:/i.test(href)) window.open(href);
       else void app.workspace.openLinkText(href, from, true);
     },
-    kept: localStore(app),
     colours: BRANCH_COLOURS,
+  };
+}
+
+const indexOf = (app: App): FormaIndex => sharedVaultIndex(app.vault, new ObsidianFiles(app.vault), obsidianVault(app), restAWhile);
+
+/** What the time levels of the Daywheel tab need of Obsidian. */
+function levelDeps(app: App, stores: MapStores, root: HTMLElement): DaywheelTabDeps {
+  return {
+    ...tabDeps(app, stores, root),
+    master: () => masterMapPath(),
+    exists: (path) => !!app.vault.getFileByPath(path),
+    index: openFirst(indexOf(app), (path) => stores.sheetNow(path)),
+    later,
+    kept: localStore(app),
   };
 }
 
@@ -108,7 +126,7 @@ export class PlannerView extends ItemView {
     // back to this tab, or Obsidian back in front with this tab showing (a day file may have synced in meanwhile)
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) show(); }));
     this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) show(); });
-    const levels: DaywheelTabLevels = new DaywheelTabLevels(tabDeps(this.app, this.stores, this.contentEl), () => daywheel);
+    const levels: DaywheelTabLevels = new DaywheelTabLevels(levelDeps(this.app, this.stores, this.contentEl), () => daywheel);
     const daywheel: DaywheelApp = this.daywheels.make(this.contentEl, {
       isMobile: Platform.isMobile,
       // (On a year to a week the day is out of sight: Ctrl+Z is not for it then.)
@@ -134,5 +152,58 @@ export class PlannerView extends ItemView {
     this.levels = null;
     this.daywheel?.close();
     this.daywheel = null;
+  }
+}
+
+/** The Tasks tab: the tasks of every Forma file (docs/design/todoist-style.md, TD4). */
+export class TasksView extends ItemView {
+  private tab: TasksTab | null = null;
+
+  /** [split]: the Daywheel's (with ☀ / ☾ its day begins at 06:00); [capture]: opens quick capture. */
+  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores, private readonly days: SharedDays, private readonly split: () => Split, private readonly capture: () => void) {
+    super(leaf);
+  }
+
+  getViewType(): string { return TASKS_VIEW; }
+  getDisplayText(): string { return 'Tasks'; }
+  getIcon(): string { return 'list-checks'; }
+
+  async onOpen(): Promise<void> {
+    const { app, stores } = this, index = indexOf(app);
+    const tab = this.tab = new TasksTab({
+      ...tabDeps(app, stores, this.contentEl),
+      index,
+      days: this.days,
+      now: () => ({ today: dayOf(planNow(this.split(), new Date()).day), start: this.split() === 'sunnight' ? 6 : 0 }),
+      tags: () => {
+        const vault = vaultNames(obsidianLinks(app, () => null).tags());
+        return index.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
+      },
+      capture: this.capture,
+    });
+    // Out of sight it reads nothing (a map typed in would be read at every save); once back it reads what changed.
+    let inSight = true;
+    const look = (): void => {
+      const now = this.containerEl.isShown();
+      if (now && !inSight) void tab.shown();
+      if (!now && inSight) tab.left();
+      inSight = now;
+    };
+    this.registerEvent(app.workspace.on('active-leaf-change', look));
+    this.registerEvent(app.workspace.on('layout-change', look));
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) void tab.shown(); });
+    const changed = (): void => { if (this.containerEl.isShown()) tab.changed(); };
+    this.registerEvent(app.vault.on('modify', changed));
+    this.registerEvent(app.vault.on('create', changed));
+    this.registerEvent(app.vault.on('delete', changed));
+    this.registerEvent(app.vault.on('rename', changed));
+    this.registerInterval(window.setInterval(() => tab.look(), 30000));
+    // (Obsidian opens the tabs it had before it knows its files.)
+    app.workspace.onLayoutReady(() => void tab.shown());
+  }
+
+  async onClose(): Promise<void> {
+    this.tab?.close();
+    this.tab = null;
   }
 }

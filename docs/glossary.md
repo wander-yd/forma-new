@@ -13,6 +13,9 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Board | A Node turned into a Kanban board, shown in place on the map. The older full-screen Board tab is deleted. |
 | Gantt | A Node turned into a time chart, shown in place on the map: a row for each Node of the branch, a bar for its time, dragged to change it (desktop). Scales: Weeks, Months, Quarters. |
 | Daywheel | The day planner. |
+| Tasks | The tab that lists tasks from every Forma file; each row is the Node itself, not a copy. |
+| Today | In Tasks: what is overdue, what is for today, and what is for any day this week. |
+| Overdue | A task whose time is over and that is not Done. **Move to today** gives it today. |
 | Master map | The main map that Quick capture, Inbox and Sprints use. |
 | Inbox | The branch Quick capture adds to when no `#` branch is given. |
 

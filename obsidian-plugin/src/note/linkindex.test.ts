@@ -238,6 +238,20 @@ const tree = (): RawTopic => ({
     const afterFirst = reads;
     assert.ok((await shared.all()).find((f) => f.path === 'F5.forma')!.places.some((p) => p.id === 'id5b'));
     assert.equal(reads, afterFirst, 'one read served both');
+    // The tasks (the Tasks tab): known at once for what was read for them, read once more per file for the rest, and kept beside the entries.
+    assert.deepEqual(shared.tasksNow().map((f) => f.tasks), Array.from({ length: 6 }, () => undefined), 'nobody asked for them yet');
+    const got: string[] = [];
+    await shared.readTasks(['F0.forma', 'gone.forma', 'F1.forma', 'F2.forma'], (path, tasks) => { got.push(`${path} ${tasks?.top.id}`); return got.length < 2; });
+    assert.deepEqual(got, ['F0.forma r-id0', 'F1.forma r-id1c'], 'a file that is gone is passed over, and the reader can stop');
+    assert.equal(reads, afterFirst + 2);
+    assert.deepEqual(shared.tasksNow().map((f) => f.tasks !== undefined), [true, true, false, false, false, false]);
+    store.set('F0.forma', { bytes: new Uint8Array([1, 2, 3]), mtime: 9 });
+    assert.equal(shared.tasksNow()[0].tasks, undefined, 'a newer version is not read yet');
+    await Promise.all([shared.readTasks(['F0.forma', 'F3.forma'], () => true), shared.searchEntries(), shared.all()]);
+    assert.equal(shared.tasksNow()[0].tasks, null, 'one that cannot be read');
+    const all = reads;
+    await shared.searchEntries(); await shared.readTasks(['F0.forma', 'F1.forma', 'F3.forma'], () => true);
+    assert.equal(reads, all, 'neither the entries nor the tasks are lost, whichever read ends last');
   })().then(() => console.log('shared index ok'), (e) => { console.error(e); process.exit(1); });
 }
 

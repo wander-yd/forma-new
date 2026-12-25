@@ -1,6 +1,6 @@
 # 像 Todoist 那样打字，像 Todoist 那样看任务
 
-**状态（2026-12-25）：设计已定，TD1 做好了（`src/whenwords.ts`、`src/note/pm/whenmark.ts`），TD2 做好了（`src/planner/typedhour.ts`：打的几点放进 Daywheel），TD3 做好了（`src/whentake.ts`：Node 标题和卡片里按 Tab 拿时间）。第 9 节的两个用法问题 Andrew 都选好了；他 2026-12-24 同意了 TD1 到 TD6 全部，按顺序做，不用每步 go；合并卡照第 10 节。**
+**状态（2026-12-25）：设计已定，TD1 做好了（`src/whenwords.ts`、`src/note/pm/whenmark.ts`），TD2 做好了（`src/planner/typedhour.ts`：打的几点放进 Daywheel），TD3 做好了（`src/whentake.ts`：Node 标题和卡片里按 Tab 拿时间），TD4 做好了（`src/tasks/`、`src/taskstab.ts`：Tasks 标签页的 Today）。第 9 节的两个用法问题 Andrew 都选好了；他 2026-12-24 同意了 TD1 到 TD6 全部，按顺序做，不用每步 go；合并卡照第 10 节。**
 
 > 仓库里的这份是正本。相关：[typing-tags-priority.md](typing-tags-priority.md)（打 `#` 和 `!1`）、[planner-levels.md](planner-levels.md)（When、五层时间、任务放进小时）、[priority-as-time.md](priority-as-time.md)（PP4：速记里打 `!1`）、[search.md](search.md)（筛选条）、`google-calendar.md`（另一条线在写，约会怎样显示由它决定）。读的代码：`main` 9c8c989。图在 [todoist-style/](todoist-style/)：速记那两张是真的窗口加上这次要做的；Tasks 的图是示意图。
 
@@ -169,8 +169,9 @@
 - **`.forma` 没有新字段。** 时间还是 `formaDate`，经过 `when.ts` 的 `setWhen`；小时还是当天文件里的 `node`（B5）。
 - 新模块 `src/whenwords.ts`（只计算）：`readWhen(一行字, 今天)` 给出从哪到哪、什么时间、几点。上面两张表就是它的测试。不用 chrono-node：它认错“两点心”“一点都不难”，把“下下周三”读成下周三，不认“月底”“十五号”“下个月”，也没有“整个星期”这种时间；而且数日子只能在 `core/days.ts`。
 - 底色用编辑器自己的 decoration，不改文字；拿掉的字在 Save 时才拿。Node 标题走 `tokenpick.ts`，多一种 `when`。
-- `SearchEntry` 多了时间、是不是最底下的任务、在不在 Sprint。Today 的规则和 `planner/levels.ts` 的 `dayTasks`、`leftOver` 共用，不另写一份。
-- 标签页像 `daywheeltab.ts`：不认识 Obsidian，写回走 `DoorWrites`。
+- 每个文件的任务由 `tasks/read.ts` 读出来，和搜索的条目放在同一份索引里（`FormaIndex.readTasks`），一个文件只在变了的时候读一次，没打开 Tasks 就不读。没有放进 `SearchEntry`：搜索要全部的字，Tasks 只要有时间或在 Sprint 里的，几千个 Node 的图库差很多。
+- Today 的规则在 `planner/levels.ts`（`dayList`、`missed`、`runsIn`、`anyDayIn`），Daywheel 的 `dayTasks`、`leftOver` 用的是同一份；`tasks/today.test.ts` 拿 150 张随机的图对照两边。
+- 标签页是 `src/taskstab.ts`，像 `daywheeltab.ts`：不认识 Obsidian，写回走 `DoorWrites.each`（一个文件一步 undo，全部一个通知、一个 Undo；写的那一刻再看一次 Node 还收不收）。Obsidian 那一层是 `obsidian/daywheel.ts` 的 `TasksView`；标签页看不见时什么都不读。
 - 筛选存在 `filters.json`，和 Daywheel 的每天放在一起，跟着同步。看哪一页只记在这台设备。
 - Google 的约会：以后问日历那边共用的模块（计划在 `src/calendar/`）“这几天有哪些约会”，画它给的那一行。没有连日历就什么都不画，所以这里的步骤不用等它。
 
@@ -197,6 +198,8 @@
 - TD1 只存日子。几点的字（“下午 3 点”、3pm）认得出，但还留在标题里，等 TD2 放进 Daywheel 时才拿走；只有几点、没有日子的，TD1 什么都不设。“今晚”“明晚”设了日子，字也留着。截止的说法（by Friday、周五前）同样设日子、留字；since、from、从、last、after 后面的日子不认。
 - TD2 做了：几点的字和日子一起从标题里拿走，放进那一天 Daywheel 的那个小时（`planner/typedhour.ts`，写法和把任务拖进小时一样）。只有几点的：要自己说得清楚（下午、晚上、am/pm、at 9:00、15:30），今天过了就是明天。截止（3 点前、by 3pm）、时段（3 点到 5 点）不放进小时，字留着。通知：Put here、Undo、Open。TD3 可以直接用：`readWhen` 的 `hour`、`putTypedHour`。
 - TD3 做了：Node 标题和卡片（看板、Sprint 框）里，打完时间词下面出现一行，Tab 或点一下才拿；Enter 和接着打字都只是字。拿了几点的，走和速记一样的 `putTypedHour`（所以 TD3 也写每天的文件，要合并卡）。通知上的 Undo 把时间退回原来的、字接回标题末尾。
+- TD4 做了：Tasks 标签页（左边栏图标、命令 Open Tasks）和它的 Today，电脑和手机竖屏。左边那一栏（手机上一排按钮）等 TD5 有第二页时才画；**No time 没有排在哪一步，建议放进 TD6**，它和筛选用同一种条件。Add task 先打开空的速记，填好日子在 TD5。
+- 给 TD5、TD6：`tasks/read.ts` 的 `Task` 已经有时间、tag、priority、status、在不在 Sprint；`tasks/today.ts` 只是把它们分段，Upcoming 另写一个这样的函数，画行用 `tasks/draw.ts`。No time 要的“没有时间、有 priority 或 WIP”现在不读，要在 `read.ts` 里加。
 - 先等 PP4（速记里的 `!1`）做完，它和 TD1 改同一个窗口。TD1 → TD2 → TD3 是打字，TD4 → TD5 → TD6 是看；两条互不挡。
 - TD1 先写测试（第 3、5 节的表）。手机要在真的 Gboard 和中文输入法上试，模拟的键盘试不出来。
 - 做的时候词表加：Tasks、Today、Upcoming、Overdue、Filter。

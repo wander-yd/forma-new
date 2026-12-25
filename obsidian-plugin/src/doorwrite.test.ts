@@ -12,7 +12,7 @@ import type { MapStore } from './store/mapstore';
 import { ViewHost } from './viewhost';
 import { joinDoors } from './joined';
 import { DoorWrites } from './doorwrite';
-import { pinOn, statusOn } from './cardedits';
+import { pinOn, priorityOn, statusOn } from './cardedits';
 import { addSprint } from './sprint/model';
 import { addSubtask } from './board/objectcards';
 import { nestInSprint, takeOutSubtask } from './sprint/subtasks';
@@ -270,6 +270,41 @@ void (async () => {
     w.v.map.set('RA (conflict 2026-12-19 1030).forma', w.v.map.get('RA.forma')!);
     assert.equal(await w.writes.write(ro, (sheet) => statusOn(sheet.rootTopic, ['drj'], 'done', DAY), 'Done'), false);
     assert.ok(w.told.some((m) => m.includes('read-only copy')), w.told.join(' | '));
+  }
+
+  // The Tasks tab: a change in the files as they are, no joined read. One undo step in each, one notice, one Undo for all.
+  {
+    const w = await world();
+    const writes = new DoorWrites({ stores: w.stores, host: null, day: () => DAY, notice: (m) => w.told.push(m), undoNotice: (m, undo) => { w.told.push(m); w.undos.push(undo); }, wrote: (p) => w.wrote.push(p), restartUndo: () => {} });
+    const m0 = readMap(w.v.map.get('Master.forma')!).sheets[0].rootTopic, r0 = w.ra();
+    w.v.map.set('RA (conflict 2026-12-19 1030).forma', w.v.map.get('RA.forma')!);
+    const ids: Record<string, string[]> = { 'Master.forma': ['a'], 'RA.forma': ['drj', 'dry'], 'RA (conflict 2026-12-19 1030).forma': ['drj'], 'Gone.forma': ['x'] };
+    let n = 0;
+    const p1 = (sheet: RawSheet, path: string): boolean => { const any = priorityOn(sheet.rootTopic, ids[path], 1); if (any) n += ids[path].length; return any; };
+    assert.deepEqual(await writes.each(Object.keys(ids), p1, () => `${n} Nodes → P1`), ['Master.forma', 'RA.forma']);
+    assert.deepEqual(w.told, ['Forma: 3 Nodes → P1 (in Master, RA). Not changed: RA (conflict 2026-12-19 1030) is a read-only copy; Gone cannot be opened.'], 'one notice, and the files that were not written are named');
+    assert.deepEqual(w.wrote, ['Master.forma', 'RA.forma']);
+    assert.notDeepEqual(w.ra(), r0);
+    assert.equal(w.master.history.canUndo, true, 'an undo step of the file, for a tab that shows it');
+    w.undos[0]();
+    await writes.idle(); await w.master.idle();
+    assert.deepEqual([readMap(w.v.map.get('Master.forma')!).sheets[0].rootTopic, w.ra()], [m0, r0], 'Undo takes it back in both');
+
+    // What changed since the list was read is told, and nothing is written; the list hears what the file has now.
+    w.told.length = w.wrote.length = 0;
+    const bytesNow = w.v.map.get('RA.forma');
+    assert.deepEqual(await writes.each(['RA.forma'], (sheet) => statusOn(sheet.rootTopic, ['gone'], 'done', DAY), () => 'Done'), []);
+    assert.deepEqual([w.told, w.wrote, w.v.map.get('RA.forma') === bytesNow], [['Forma: RA changed since it was read; nothing was changed. Try again.'], ['RA.forma'], true]);
+
+    // A save that fails: taken back there, told, and the other file keeps its change.
+    w.told.length = 0;
+    const write = w.v.files.writeBytes;
+    w.v.files.writeBytes = async (p, b) => { if (p === 'RA.forma') throw new Error('disk full'); return write(p, b); };
+    assert.deepEqual(await writes.each(['RA.forma', 'Master.forma'], (sheet, p) => priorityOn(sheet.rootTopic, ids[p], 2), () => 'P2'), ['Master.forma']);
+    w.v.files.writeBytes = write;
+    await writes.idle();
+    assert.ok(w.told.includes('Forma: could not save RA; nothing was changed there.') && w.told.includes('Forma: P2 (in Master)'), w.told.join(' | '));
+    assert.deepEqual(w.ra(), r0);
   }
   console.log('doorwrite: ok');
 })().catch((e: unknown) => { console.error(e); process.exit(1); });

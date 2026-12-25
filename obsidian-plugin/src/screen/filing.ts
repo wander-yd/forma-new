@@ -11,14 +11,14 @@ import { type MapCapture, type Timed, capture, uncapture } from '../capture';
 import { openTagBox } from '../mapview/tagbox';
 import { tagRows } from '../tagpick';
 import { vaultNames } from '../tags';
-import { takesTags } from '../viewmenu';
+import { takesTags } from '../takes';
 import { takesWhen } from '../whenmarks';
 import { type When, sameWhen, whenOf } from '../when';
 import { dayOf } from '../core/days';
 import type { WrittenTime } from '../whentake';
 import { plainTitle } from '../note/words';
-import { drawWhenPicker, type WhenPickerOptions, type WhenExtra } from '../ui/whenpicker';
-import { WhenSheet } from '../mapview/whensheet';
+import type { WhenPickerOptions, WhenExtra } from '../ui/whenpicker';
+import { WhenSheet, askWhen } from '../mapview/whensheet';
 import { isPage } from '../page';
 import type { ScreenParts } from './parts';
 
@@ -86,17 +86,8 @@ export class ScreenFiling {
       today: dayOf(),
       pick: apply,
     };
-    if (this.s.shell.platform.isPhone) {
-      (this.whenSheet ??= new WhenSheet(this.s.contentEl)).open(title, options, extra);
-      return;
-    }
-    void this.s.dialogs.open({
-      title,
-      build: (el, close) => {
-        drawWhenPicker(el, { ...options, pick: (when) => { close(); apply(when); } });
-        return () => this.s.contentEl.focus({ preventScroll: true });
-      },
-    });
+    const sheet = this.s.shell.platform.isPhone ? (this.whenSheet ??= new WhenSheet(this.s.contentEl)) : null;
+    askWhen({ sheet, dialogs: this.s.dialogs, root: this.s.contentEl }, title, options, extra);
   }
 
   /** The phone's sheet goes when its file does. */

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic, inSummary, indexTopics, summariesOf } from './xmind';
 import { type Direction, addChild, addSibling, deleteTopics, floatTopics, moveTopic, moveTopics, navigate, parentOf } from './edit';
 import { addBoundaries, addSummaries, boundTo, roundsOf, settleSpans, spansOf } from './spans';
-import { canMarkReference, takesLink, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { canMarkReference, takesLink, takesPriority, takesStatus, takesTags } from './takes';
 import { takesWhen } from './whenmarks';
 import { canPin } from './sprint/model';
 import { canBeBoard, isReference, underReference } from './board/model';

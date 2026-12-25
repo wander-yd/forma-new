@@ -19,6 +19,7 @@ import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
+import { type FileTasks, tasksIn } from '../tasks/read';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
 import { docOf } from '../dockey';
 import { docHolders } from '../store/fold';
@@ -196,7 +197,8 @@ export interface IndexSource {
 
 /**
  * [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it).
- * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
+ * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them). [tasks]:
+ * what the Tasks tab lists of it, made the same way (null when it cannot be read).
  * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
  * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
  * [docs]: the .md files it shows (dockey.ts); [names]: the names its links have for a file (filelinks.ts).
@@ -205,9 +207,14 @@ export interface IndexSource {
 const UNREAD = '?';
 
 interface Cached {
-  version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
+  version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null; tasks?: FileTasks | null;
   peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
 }
+
+/** What is made of a file only when it is asked for, from one more read of it. */
+type Extra = 'entries' | 'tasks';
+const EXTRAS: { [K in Extra]: (sheet: RawSheet) => NonNullable<Cached[K]> } = { entries: (sheet) => entriesIn(sheet.rootTopic), tasks: tasksIn };
+const made = (extra: Extra | null, sheet: RawSheet): Pick<Cached, Extra> => (extra ? { [extra]: EXTRAS[extra](sheet) } : {});
 
 /**
  * What the Forma files of the vault hold (the words of the .md files they show too: a line of such a box is a place of the
@@ -235,19 +242,19 @@ export class FormaIndex {
     return this.read(f);
   }
 
-  private async read(f: { path: string; mtime: number; size: number }, entries = false): Promise<LinkPlace[] | null> {
-    return (await this.load(f, entries)).places;
+  private async read(f: { path: string; mtime: number; size: number }): Promise<LinkPlace[] | null> {
+    return (await this.load(f, null)).places;
   }
 
-  /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
-  private load(f: { path: string; mtime: number; size: number }, entries: boolean): Promise<Cached> {
+  /** [extra]: made too (only a search asks for the entries, only the Tasks tab for the tasks: who links here and the link box never need them). */
+  private load(f: { path: string; mtime: number; size: number }, extra: Extra | null): Promise<Cached> {
     const hit = this.cache.get(f.path);
     const own = `${f.mtime}:${f.size}`, version = this.withNotes(own, hit?.docs ?? []);
-    if (hit && hit.version === version && (!entries || hit.entries !== undefined)) return Promise.resolve(hit);
-    const key = `${f.path}\n${version}\n${entries}`;
+    if (hit && hit.version === version && (!extra || hit[extra] !== undefined)) return Promise.resolve(hit);
+    const key = `${f.path}\n${version}\n${extra}`;
     let going = this.reading.get(key);
     if (!going) {
-      going = this.parse(f.path, own, version, entries).finally(() => this.reading.delete(key));
+      going = this.parse(f.path, own, version, extra).finally(() => this.reading.delete(key));
       this.reading.set(key, going);
     }
     return going;
@@ -281,20 +288,20 @@ export class FormaIndex {
     });
   }
 
-  private async parse(path: string, own: string, version: string, entries: boolean): Promise<Cached> {
+  private async parse(path: string, own: string, version: string, extra: Extra | null): Promise<Cached> {
     const prior = this.cache.get(path);
-    // The places are known (a read for links came first): only the entries are new, the rest is kept.
-    const known = entries && prior?.version === version && prior.places !== null ? prior : null;
+    // The places are known (a read for links came first): only the extra is new, the rest is kept.
+    const known = extra && prior?.version === version && prior.places !== null ? prior : null;
     let c: Cached;
     try {
       const doc = readMap(await this.src.read(path));
       const root = doc.sheets[0].rootTopic;
       if (known) {
-        // A failure of the entries alone leaves the places as they are.
+        // A failure of the extra alone leaves the places as they are.
         const whole = await this.unfold(doc.sheets);
-        let made: SearchEntry[] | null;
-        try { made = entriesIn(root); } catch { made = null; }
-        c = { ...known, entries: made, ...(whole ? {} : { version: UNREAD }) };
+        let more: Pick<Cached, Extra>;
+        try { more = made(extra, doc.sheets[0]); } catch { more = { [extra!]: null }; }
+        c = { ...known, ...more, ...(whole ? {} : { version: UNREAD }) };
       } else {
         const names = namesOf(doc);
         // (The links in an .md are the app's to tell: they are read before its words go in.)
@@ -306,12 +313,12 @@ export class FormaIndex {
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
-        if (entries) c.entries = entriesIn(root);
+        Object.assign(c, made(extra, doc.sheets[0]));
       }
-    } catch { c = { version: own, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(entries ? { entries: null } : {}) }; }
-    // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
+    } catch { c = { version: own, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(extra ? { [extra]: null } : {}) }; }
+    // A read for links and those for the extras of the same version can finish in any order: none takes away what another made.
     const now = this.cache.get(path);
-    if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
+    if (now?.version === version) c = { ...(now.entries === undefined ? {} : { entries: now.entries }), ...(now.tasks === undefined ? {} : { tasks: now.tasks }), ...c };
     this.cache.set(path, c);
     this.parsed++;
     return c;
@@ -333,7 +340,7 @@ export class FormaIndex {
     for (const f of this.listed()) {
       if (f.path === except) continue;
       const before = this.parsed;
-      const c = await this.load(f, false);
+      const c = await this.load(f, null);
       if (c.places) out.push({ path: f.path, refs: c.refs });
       if (this.parsed !== before) await this.src.rest?.();
     }
@@ -366,11 +373,33 @@ export class FormaIndex {
     for (const f of this.listed()) {
       if (f.path === except) continue;
       const before = this.parsed;
-      const entries = (await this.load(f, true)).entries;
+      const entries = (await this.load(f, 'entries')).entries;
       if (entries) out.push({ path: f.path, entries });
       if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
+  }
+
+  /** Every Forma file with its version now, and its tasks as read of that version (undefined: not read yet; null: it cannot be read). */
+  tasksNow(): { path: string; version: string; tasks: FileTasks | null | undefined }[] {
+    return this.listed().map((f) => {
+      const hit = this.cache.get(f.path), version = this.withNotes(`${f.mtime}:${f.size}`, hit?.docs ?? []);
+      return { path: f.path, version, tasks: hit?.version === version ? hit.tasks : undefined };
+    });
+  }
+
+  /**
+   * Reads the tasks of the files [paths] one after another, resting between them, and tells [got] of each (null: it cannot
+   * be read); that answers whether to go on.
+   */
+  async readTasks(paths: readonly string[], got: (path: string, tasks: FileTasks | null) => boolean): Promise<void> {
+    for (const path of paths) {
+      const f = this.src.files().find((x) => x.path === path);
+      if (!f) continue; // gone meanwhile
+      const before = this.parsed;
+      if (!got(path, (await this.load(f, 'tasks')).tasks ?? null)) return;
+      if (this.parsed !== before) await this.src.rest?.();
+    }
   }
 
   /**
@@ -411,7 +440,7 @@ export class FormaIndex {
   async peekOf(path: string): Promise<DoorPeek | null> {
     const f = this.src.files().find((x) => x.path === path);
     if (!f) { this.cache.delete(path); return null; }
-    return (await this.load(f, false)).peek;
+    return (await this.load(f, null)).peek;
   }
 
   /**
@@ -429,7 +458,7 @@ export class FormaIndex {
   async pageInfo(path: string): Promise<PageInfo | null> {
     const f = this.src.files().find((x) => x.path === path);
     if (!f) { this.cache.delete(path); return null; }
-    return (await this.load(f, false)).info;
+    return (await this.load(f, null)).info;
   }
 
   /** Every Forma file as the page list sees it (changed files are read first, resting between reads). */
@@ -479,7 +508,7 @@ export class FormaIndex {
     for (const f of this.listed()) {
       if (f.path === except) continue;
       const before = this.parsed;
-      const c = await this.load(f, false);
+      const c = await this.load(f, null);
       if (this.parsed !== before) await this.src.rest?.();
       if (c.peek?.id === id) found.push(f.path);
     }
@@ -509,7 +538,7 @@ export class FormaIndex {
     let any = false;
     for (const f of this.listed()) {
       const before = this.parsed;
-      await this.load(f, false);
+      await this.load(f, null);
       if (this.parsed !== before) { any = true; await this.src.rest?.(); }
     }
     return any;

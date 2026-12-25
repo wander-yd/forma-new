@@ -6,7 +6,7 @@
 import { type RawTopic, findTopic } from '../xmind';
 import { type Status, rolledStatus } from '../board/model';
 import { type When, sameWhen, whenOf } from '../when';
-import { takesStatus } from '../viewmenu';
+import { takesStatus } from '../takes';
 import { plainTitle } from '../note/words';
 import { hourPut } from './moves';
 import type { DaywheelScreen, HourTasks } from './platform';
