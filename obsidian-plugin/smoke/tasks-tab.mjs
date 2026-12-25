@@ -162,6 +162,23 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     await m(() => map.tasksLook());
     await settle(page, m);
     same([(await list(page)).map((s) => s[0]), await page.locator(`${TAB} .ftd-day`).textContent()], [['Overdue 5', 'Today 1', 'Any day this week 1'], 'Fri 25 Dec'], 'after midnight it is the next day');
+
+    // A file that cannot be read for a moment keeps its rows, and is read again by itself.
+    await m(([f]) => { map.holdFile(f); map.editFile(f, 'pass', { title: 'Visa' }); }, [LIFE]);
+    await page.waitForTimeout(500);
+    const pass = row(page, 'pass').locator('.ftd-title');
+    same([await pass.textContent(), await page.locator(`${TAB} .ftd-note`).count()], ['Passport', 0], 'a file held by another program: its rows stay');
+    await m(([f]) => map.holdFile(f, false), [LIFE]);
+    await page.waitForTimeout(1100);
+    await m(() => map.tasksIdle());
+    same(await pass.textContent(), 'Visa', 'and are read once it is let go');
+    // Whether a door is done is not known while its file is not read: Move to today leaves it, and says so.
+    await m(([f]) => { map.holdFile('Bad.forma'); map.putForma('Bad.forma', []); map.editFile(f, 'pass', { formaDoor: { file: 'Bad.forma', id: 'root-Bad.forma' } }); }, [LIFE]);
+    await page.waitForTimeout(500);
+    await settle(page, m);
+    await page.locator(`${TAB} .ftd-move`).click();
+    await settle(page, m);
+    same([await dates(m, LIFE, ['pass', 'tax']), (await m(() => map.notices())).filter((n) => n.includes('not every file'))], [[{ start: '2026-12-22' }, { start: '2026-12-25' }], ['Forma: not every file is read, so what stands for another file was not moved: "Visa".']], 'a door to a file that is not read is not moved');
   });
 
   await part('tasks tab on a phone', async () => {

@@ -76,6 +76,7 @@ function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[
 let tab: DaywheelTabLevels | null = null;
 /** The Tasks tab (map.openTasksTab). */
 let tasks: TasksTab | null = null;
+let heldFiles: Set<string> | null = null;
 let tabUndo: (() => void) | null = null;
 const tabAsked: string[] = [];
 
@@ -1667,6 +1668,15 @@ const map = {
   },
   /** What the Tasks tab wrote is on disk, and what changed is read. */
   tasksIdle: async (): Promise<void> => { await tasks!.idle(); await stores.settled(); await tasks!.refresh(); },
+  /** File [path] cannot be read, as while another program holds it, until it is let go ([held] false). */
+  holdFile(path: string, held = true): void {
+    if (!heldFiles) {
+      heldFiles = new Set();
+      const read = vault.readBinary.bind(vault);
+      vault.readBinary = async (f) => { if (heldFiles!.has(f.path)) throw new Error('EBUSY'); return read(f); };
+    }
+    if (held) heldFiles.add(path); else heldFiles.delete(path);
+  },
   /** The Tasks tab's look at the clock. */
   tasksLook(): void { tasks!.look(); },
   /** The Tasks tab goes out of sight. */

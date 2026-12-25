@@ -66,6 +66,8 @@ interface Known { tasks: FileTasks | null; version: string | null; past?: string
 const DRAW_EVERY = 200;
 /** A map that is typed in is saved again and again: read once it rests so long (ms). */
 const REST = 400;
+/** A file that could not be read (another program holds it for a moment) is read again after these times (ms); until then its tasks stay as they were. */
+const RETRY = [1000, 5000, 20000];
 /** A press that never ended here (let go outside the window) holds the list no longer than this (ms). */
 const PRESS = 2000;
 
@@ -76,6 +78,8 @@ export class TasksTab {
   private readonly writes: DoorWrites;
   private readonly sheet: WhenSheet;
   private readonly body: HTMLElement;
+  /** How often each file could not be read, one time after another. */
+  private readonly failed = new Map<string, number>();
   /** Files that were never read so far. */
   private reading = 0;
   private running: Promise<void> | null = null;
@@ -200,8 +204,15 @@ export class TasksTab {
     await this.d.index.readTasks(todo, (path, tasks) => {
       if (this.closed) return false;
       if (this.written.get(path) === writes.get(path)) {
-        if (!this.files.has(path)) this.reading--;
-        this.files.set(path, { tasks, version: versions.get(path)! });
+        const wait = tasks ? undefined : RETRY[this.failed.get(path) ?? 0];
+        if (tasks) this.failed.delete(path);
+        else if (wait !== undefined) {
+          this.failed.set(path, (this.failed.get(path) ?? 0) + 1);
+          this.after(wait, () => void this.refresh());
+        }
+        const known = this.files.get(path);
+        if (!known) this.reading--;
+        if (wait === undefined || !known?.tasks) this.files.set(path, { tasks, version: versions.get(path)! });
       }
       if (Date.now() - last >= DRAW_EVERY) { this.draw(); last = Date.now(); }
       return !this.again; // (something changed meanwhile: what was read is kept, and the rest is asked for anew)
@@ -409,7 +420,12 @@ export class TasksTab {
 
   /** What is late goes to today, in all its files at once; days with an end stay as long. Looked at again as it is written: one done or moved meanwhile stays. */
   private moveToToday(): void {
-    const today = this.day, late = this.page.overdue.filter((r) => r.status !== 'done');
+    const today = this.day, open = this.page.overdue.filter((r) => r.status !== 'done');
+    // (Whether a door is done is not known before every file is read.)
+    const whole = this.reading === 0 && [...this.files.values()].every((k) => k.tasks !== null);
+    const late = whole ? open : open.filter((r) => !r.task.roll);
+    if (late.length < open.length) this.d.notice(`Forma: not every file is read, so what stands for another file was not moved: ${open.filter((r) => r.task.roll).map((r) => `"${r.task.title}"`).join(', ')}.`);
+    if (late.length === 0) return;
     const byFile = new Map<string, TaskRow[]>();
     for (const r of late) byFile.set(r.file, [...(byFile.get(r.file) ?? []), r]);
     let moved: TaskRow[] = [];
