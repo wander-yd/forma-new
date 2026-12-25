@@ -10,7 +10,8 @@
 import { textLeft, whenRoom, type Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
-import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
+import { resizeTitlePictures, setTitlePicture, titlePictureCount, titlePictureEmbed } from '../note/titletext';
+import { type Crop, NO_CROP, cleanCrop, isCropped, wholeSize } from '../attach/crop';
 import { TITLE_PICTURE } from '../note/titlehtml';
 import { putAt } from '../attach/draw';
 import { gripAt, gripsFor, moveTo, pickFrame, roundHandle } from '../attach/handles';
@@ -18,6 +19,7 @@ import { type Grip, type Rect, around } from '../attach/resize';
 import { DEFAULT_WRAP } from '../wrap';
 import { dragResize } from '../ui/resize-drag';
 import { font } from './font';
+import type { Embed } from '../note/syntax/embed';
 import { scaleTitlePictures, titleWidthFor } from './titlescale';
 
 /** What the resize asks of the view. */
@@ -36,8 +38,24 @@ export interface TitlePictureSurface {
   readonly timers: { requestAnimationFrame(f: () => void): number; cancelAnimationFrame(id: number): void };
 }
 
+/** The one picture picked, for the buttons over it (desktop) and its full screen (phone). */
+export interface PickedPicture {
+  /** "<Node id>:<number in its title>". */
+  key: string;
+  id: string;
+  target: string;
+  crop: Crop;
+  /** The part drawn, on the map. */
+  rect: Rect;
+  /** Its line as the title says it now. */
+  line: string;
+}
+
 /** A picked picture as drawn: its Node's box, its number in the title and where it is on the map. */
 interface Member { key: string; box: Box; index: number; rect: Rect }
+
+/** The padding titleWidthFor takes for Node [b]: a number and a time label take room too. */
+const widthPad = (b: Box): number => font(b.depth).padX + ((b.num?.w ?? 0) + whenRoom(b)) / 2;
 
 export class TitlePictures {
   /** The pictures picked: "<Node id>:<number in its title>" and the file each was (a pick that no longer matches its picture is let go). */
@@ -51,6 +69,8 @@ export class TitlePictures {
   private soon = 0;
   /** The sizes shown while a drag runs (key to size); null when none is. */
   private live: Map<string, { w: number; h: number }> | null = null;
+  /** A finger pressed the picture that was picked already, on the one Node selected: a tap opens it full screen. */
+  private again: string | null = null;
 
   constructor(private readonly s: TitlePictureSurface) {}
 
@@ -68,7 +88,9 @@ export class TitlePictures {
    */
   pressAnywhere(ev: PointerEvent): void {
     const t = ev.target;
+    this.again = null;
     if (!(t instanceof Element)) return;
+    if (t.closest('.fn-pic-bar, .fn-cropframe')) return; // the buttons over the picture keep it picked
     const img = t.closest(`[data-forma="${TITLE_PICTURE}"]`); // (the picture, or the box that crops it)
     if (img) { this.pick(img, ev); return; }
     if (this.picked.size === 0 || t.closest('[data-forma="title-picture-handle"]')) return;
@@ -84,6 +106,8 @@ export class TitlePictures {
     const target = this.s.boxes().find((b) => b.id === id)?.pictures?.[index]?.target;
     if (id === undefined || target === undefined) return;
     const key = `${id}:${index}`;
+    const ids = this.s.host.selectedIds;
+    if (ev.pointerType !== 'mouse' && this.picked.size === 1 && this.picked.has(key) && ids.length === 1 && ids[0] === id) this.again = id;
     if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
       if (!this.picked.delete(key)) this.picked.set(key, target);
     } else this.picked = new Map([[key, target]]);
@@ -106,6 +130,85 @@ export class TitlePictures {
   private redrawSoon(): void {
     if (this.soon) return;
     this.soon = this.s.timers.requestAnimationFrame(() => { this.soon = 0; this.s.render(); });
+  }
+
+  /** The picture picked, when it is exactly one and it is drawn at a size that is known. */
+  one(): PickedPicture | null {
+    if (this.picked.size !== 1) return null;
+    const m = this.members()[0];
+    return m ? this.pictureOf(m.key) : null;
+  }
+
+  /** Was Node [id]'s picked picture tapped again (a finger)? Then which one. Asked once for each press. */
+  tappedAgain(id: string): PickedPicture | null {
+    if (this.again !== id) return null;
+    this.again = null;
+    return this.one();
+  }
+
+  /** Picture "<Node id>:<number>" of a title as it is drawn now; null when the Node or the picture is not there. */
+  pictureOf(key: string): PickedPicture | null {
+    const id = key.slice(0, key.lastIndexOf(':')), index = Number(key.slice(key.lastIndexOf(':') + 1));
+    const b = this.s.boxes().find((x) => x.id === id), p = b?.pictures?.[index];
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    const t = root && b ? findTopic(root, id) : null;
+    if (!b || !p || p.guess || !t || titlePictureCount(t.title ?? '') !== b.pictures!.length) return null;
+    const e = titlePictureEmbed(t.title ?? '', index);
+    if (!e || e.target !== p.target) return null;
+    const f = font(b.depth);
+    return { key, id, target: p.target, crop: e.crop ?? NO_CROP, rect: { x: textLeft(b, f.padX) + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h }, line: JSON.stringify(e) };
+  }
+
+  /** Cuts picture [key] as [crop] says (the file is not changed): one undo step. */
+  setCrop(key: string, crop: Crop): void {
+    const now = this.pictureOf(key);
+    if (!now) return;
+    const { id, rect } = now;
+    this.rewrite(key, (e) => {
+      // A line with no size gets the one drawn, taken back to the whole picture's.
+      const drawn = wholeSize(rect, e.crop ?? NO_CROP);
+      const whole = e.width !== undefined && e.height !== undefined ? { w: e.width, h: e.height } : { w: Math.round(drawn.w), h: Math.round(drawn.h) };
+      return { ...e, width: whole.w, height: whole.h, crop: isCropped(crop) ? cleanCrop(crop) : undefined };
+    }, id);
+  }
+
+  /** Takes picture [key] out of its title: one undo step. The file stays in the vault. */
+  remove(key: string): void {
+    this.picked.clear();
+    this.rewrite(key, () => null, key.slice(0, key.lastIndexOf(':')));
+  }
+
+  /** Writes picture [key] at [size] (the part shown), its Node made wider when the picture needs it: one undo step. */
+  setSize(key: string, size: { w: number; h: number }): void {
+    const now = this.pictureOf(key);
+    const b = now && this.s.boxes().find((x) => x.id === now.id);
+    if (!now || !b) return;
+    const index = Number(key.slice(key.lastIndexOf(':') + 1));
+    this.s.host.change(() => {
+      const root = this.s.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, now.id) : null;
+      if (!t) return null;
+      const next = resizeTitlePictures(t.title ?? '', new Map([[index, size]]));
+      if (next === t.title) return null;
+      t.title = next;
+      const need = titleWidthFor(size.w, widthPad(b), typeof t.customWidth === 'number' ? t.customWidth : undefined, DEFAULT_WRAP);
+      if (need !== null) t.customWidth = need;
+      return t.id;
+    }, false, true);
+  }
+
+  private rewrite(key: string, to: (e: Embed) => Embed | null, id: string): void {
+    const index = Number(key.slice(key.lastIndexOf(':') + 1));
+    this.s.host.change(() => {
+      const root = this.s.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, id) : null;
+      const e = t ? titlePictureEmbed(t.title ?? '', index) : null;
+      if (!t || !e) return null;
+      const next = setTitlePicture(t.title ?? '', index, to(e));
+      if (next === t.title) return null;
+      t.title = next;
+      return t.id;
+    }, false, true);
   }
 
   /**
@@ -198,8 +301,7 @@ export class TitlePictures {
           widest = Math.max(widest, size.w);
         }
         const own = members.find((m) => m.box.id === id)!.box;
-        const pad = font(own.depth).padX + ((own.num?.w ?? 0) + whenRoom(own)) / 2; // a number and a time label take room too
-        const need = titleWidthFor(widest, pad, was.width, DEFAULT_WRAP);
+        const need = titleWidthFor(widest, widthPad(own), was.width, DEFAULT_WRAP);
         out.set(id, { title: resizeTitlePictures(was.title, mine), width: need !== null ? need : was.width });
       }
       return out;

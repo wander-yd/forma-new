@@ -15,8 +15,9 @@ import { outSize } from '../note/tohtml';
 import { clipToText, copyTopics, outlineText, paste, textToNoteClip } from '../paste';
 import { addChildPictures, childPicture, cropOf, freePicture, newPicture } from './free';
 import { dropPictures, freeToNote, goesInNote, noteToFree } from './intonote';
+import { MAX_PICTURE_WIDTH } from './resize';
 import { pictureSize } from './size';
-import { NO_CROP, dragCrop } from './crop';
+import { NO_CROP, dragCrop, recrop, sameCrop } from './crop';
 import { copiedPictures } from './copyout';
 import { pictureUses } from './richcopy';
 import { embedNode } from './markup';
@@ -212,6 +213,20 @@ for (const [w, h, c] of [[237, 151, { l: 0.235, t: 0.095, r: 0.2, b: 0.09 }], [2
   const cut = dragCrop(odd, NO_CROP, 'tl', 37, 23);
   assert.deepEqual(dragCrop(odd, cut, 'tl', -500, -500), NO_CROP);
   assert.equal(dragCrop(odd, cut, 'right', -30, 0).l, cut.l, 'the other sides stay');
+}
+
+// A free picture cut anew (P5): the picture stays where it is, so the box moves by what is cut at the left and top.
+{
+  const whole = { x: 100, y: 50, w: 400, h: 200 };
+  const cut = recrop(whole, NO_CROP, CROP);
+  assert.deepEqual(cut, { x: 200, y: 70, w: 200, h: 150 });
+  assert.deepEqual(recrop(cut, CROP, NO_CROP), whole, 'uncut again it is where it was');
+  assert.deepEqual(recrop(cut, CROP, CROP), cut);
+  // Uncut, a picture that was enlarged while cut could be wider than any picture may be: it is kept to that.
+  const big = recrop({ x: 0, y: 0, w: 1500, h: 750 }, { l: 0.5, t: 0, r: 0, b: 0 }, NO_CROP);
+  assert.equal(big.w, MAX_PICTURE_WIDTH);
+  assert.equal(big.h, Math.round(MAX_PICTURE_WIDTH / 4));
+  assert.ok(sameCrop(CROP, { ...CROP }) && !sameCrop(CROP, NO_CROP));
 }
 
 console.log('crop: ok');

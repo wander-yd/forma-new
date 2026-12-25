@@ -61,7 +61,7 @@ export interface NotePageHost {
   /** Tick box number [n] of note [id] turned over (one undo step). */
   toggleTask(id: string, n: number): void;
   openLink(href: string, id: string): void;
-  /** Note [id] is [text] now (a picture of it was cropped or sized): one undo step. */
+  /** Note [id] (a note box's or a Node's) is [text] now (a picture of it was cropped or sized): one undo step. */
   write(id: string, text: string): void;
   /** Puts the picture [target] names in note [id] on the clipboard, cut as [crop] says. */
   copyPicture(id: string, target: string, crop?: Crop): void;
@@ -179,6 +179,15 @@ function ensurePageStyles(doc: Document): void {
     doc.head.appendChild(el);
   }
   if (el.textContent !== PAGE_CSS) el.textContent = PAGE_CSS;
+}
+
+/** The px at the bottom of the view [contentEl] to stay clear of; null when there is no bottom bar to measure. */
+export function bottomBarRoom(contentEl: HTMLElement): number | null {
+  const nav = contentEl.ownerDocument.querySelector<HTMLElement>('.mobile-navbar');
+  if (!nav) return null;
+  const cs = getComputedStyle(nav);
+  const shown = cs.display !== 'none' && cs.visibility !== 'hidden' ? nav.getBoundingClientRect() : null;
+  return barRoom(contentEl.getBoundingClientRect().bottom, shown) + 4;
 }
 
 export class NotePage {
@@ -437,14 +446,7 @@ export class NotePage {
     else sheet.style.setProperty('--fn-room', `${room}px`);
   }
 
-  /** The px at the view's bottom to stay clear of; null when there is no bottom bar to measure. */
-  private navRoom(): number | null {
-    const nav = this.host.contentEl.ownerDocument.querySelector<HTMLElement>('.mobile-navbar');
-    if (!nav) return null;
-    const cs = getComputedStyle(nav);
-    const shown = cs.display !== 'none' && cs.visibility !== 'hidden' ? nav.getBoundingClientRect() : null;
-    return barRoom(this.host.contentEl.getBoundingClientRect().bottom, shown) + 4;
-  }
+  private navRoom(): number | null { return bottomBarRoom(this.host.contentEl); }
 
   // ------------------------------------------------------------------ a picture full screen (picture tools P4)
 
@@ -453,12 +455,11 @@ export class NotePage {
     this.viewer.close();
   }
 
-  /** The picture [img] of the page full screen: with Crop, Copy and Reset size under it when it is a note box's line. */
+  /** The picture [img] of the page full screen: with Crop, Copy and Reset size under it when it is a line of the note. */
   private showPicture(id: string, img: HTMLImageElement): void {
     const index = this.blockAt(img);
     const text = this.host.text(id);
-    // (A Node's note has the picture only, as on a desktop: the buttons are a note box's.)
-    const pic = this.nodeNote || text === null ? null : pictureAt(text, index);
+    const pic = text === null ? null : pictureAt(text, index);
     if (!pic) {
       this.viewer.open(img.src, img.alt, cropFromData(pictureBoxOf(img).dataset.crop));
       return;

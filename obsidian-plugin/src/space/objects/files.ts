@@ -28,6 +28,7 @@ import {
   type Crop, type CropEdge, type Embed, FILE_KEY, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
   hasResetSize, isCropped, isFreeVideo, leastWidth, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
+import { recrop } from '../../attach/crop';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
@@ -72,7 +73,7 @@ export interface FreeFileSurface {
   /** The first frames of the videos (the view's, shared with notes and titles). */
   frames: Pick<FrameReader, 'get'>;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
-  show(src: string, alt: string, crop?: Crop): void;
+  show(src: string, alt: string, crop: Crop | undefined, id: string): void;
   /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
   play(card: HTMLElement): void;
   /** Opens vault file [target] in Obsidian (a PDF or other file of a card). */
@@ -431,7 +432,7 @@ export class FreeFiles implements SpaceObject {
     const url = e ? this.s.pictures.url(e.target) : null;
     if (!e) return;
     if (!url) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
-    if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url, baseName(e.target), crop && isCropped(crop) ? crop : undefined); return; }
+    if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
     if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(e.target);
@@ -558,6 +559,25 @@ export class FreeFiles implements SpaceObject {
         : done === 'failed' ? 'Forma: could not share the file. Opened in Obsidian.' : 'Forma: this phone cannot share it from here. Opened in Obsidian.');
       this.s.openFile(target);
     }
+  }
+
+  /** Picture [id] as the buttons over it see it (a picture the vault has, not a video or a card), or null. */
+  pictureOf(id: string): { target: string; url: string; crop: Crop } | null {
+    const e = this.items.get(id);
+    const url = e && fileKind(e.target) === 'image' ? this.s.pictures.url(e.target) : null;
+    return e && url ? { target: e.target, url, crop: this.crops.get(id) ?? NO_CROP } : null;
+  }
+
+  /** Is a handle of a picture being dragged? */
+  get resizing(): boolean { return this.stop !== null; }
+
+  /**
+   * Cuts picture [id] as [crop] says, drawn now at [at]: what is left stays where it was on the map (the file is not
+   * changed). One undo step.
+   */
+  cropTo(id: string, at: Rect, crop: Crop): boolean {
+    const from = this.crops.get(id) ?? NO_CROP;
+    return this.items.has(id) && this.write(id, recrop(at, from, crop), crop);
   }
 
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */

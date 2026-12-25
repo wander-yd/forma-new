@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached } from '../xmind';
 import { noteText, textToNote } from './index';
 import { turnIntoMap, turnIntoNote } from '../paste';
-import { checkOf, resizeTitlePictures, titlePictureCount, titlePieces, titleRuns } from './titletext';
+import { checkOf, resizeTitlePictures, titlePictureCount, titlePieces, titlePictureEmbed, titleRuns, setTitlePicture } from './titletext';
 
 // ---------------------------------------------------------------- note -> map -> note is the same text
 
@@ -115,4 +115,22 @@ assert.deepEqual(titleRuns('**bold *both* b**')!.map((r) => r.marks), [['bold'],
   const same = 'x ![[a.png|10x10]]';
   assert.equal(resizeTitlePictures(same, new Map()), same, 'no sizes: the same title');
   assert.deepEqual(titlePieces(resizeTitlePictures('x ![[a.png|10x10]]', sz([0, 30, 20]))), [{ text: 'x ' }, { picture: { target: 'a.png', width: 30, height: 20 } }], 'it reads back as the new size');
+}
+
+// A picture in a title is cut, or taken out, from its buttons (picture tools P5).
+{
+  const title = 'a ![[a.png|10x10]] b ![[n.md]]\n![[b.png|40x20]]\nlast';
+  assert.equal(titlePictureEmbed(title, 0)!.target, 'a.png');
+  assert.equal(titlePictureEmbed(title, 1)!.target, 'b.png', 'a note link is no picture and is not counted');
+  assert.equal(titlePictureEmbed(title, 2), null);
+  const cut = setTitlePicture(title, 1, { ...titlePictureEmbed(title, 1)!, crop: { l: 0.5, t: 0, r: 0, b: 0 } });
+  assert.equal(cut, 'a ![[a.png|10x10]] b ![[n.md]]\n![[b.png|40x20]]<!--crop:0.5,0,0,0-->\nlast', 'only that picture\'s line says it');
+  assert.deepEqual(titlePictureEmbed(cut, 1)!.crop, { l: 0.5, t: 0, r: 0, b: 0 }, 'and it reads back');
+  assert.equal(setTitlePicture(cut, 1, { ...titlePictureEmbed(cut, 1)!, crop: undefined }), title, 'the whole picture again: as it was');
+  assert.equal(setTitlePicture(title, 0, null), 'a b ![[n.md]]\n![[b.png|40x20]]\nlast', 'taken out, one space is left');
+  assert.equal(setTitlePicture(title, 1, null), 'a ![[a.png|10x10]] b ![[n.md]]\nlast', 'a line it was alone on goes');
+  assert.equal(setTitlePicture('![[a.png]]', 0, null), '');
+  assert.equal(setTitlePicture('words ![[a.png]]', 0, null), 'words', 'no space is left at the end');
+  assert.equal(setTitlePicture('![[a.png]] words', 0, null), 'words', '…or at the start');
+  assert.equal(setTitlePicture(title, 5, null), title, 'no such picture: nothing changes');
 }

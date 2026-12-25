@@ -16,6 +16,7 @@ import { cardOnError, fillVideos } from '../attach/draw';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { NoteEditor } from '../note/editor';
+import type { PictureHost } from '../note/picture-tools';
 import type { LinkSource } from '../note/linkindex';
 
 /** A Node with a note, as the window needs it. */
@@ -56,6 +57,8 @@ export interface PreviewHost {
   icon?(el: HTMLElement, name: string): void;
   /** Typing began in the window ([editor] and [end], which finishes it keeping the text or not) or ended (both null): the keys of the map go to the editor. */
   lend(id: string, editor: NoteEditor | null, end: ((save: boolean) => void) | null): void;
+  /** What the buttons over a selected picture of Node [id]'s note do; undefined: no buttons. */
+  pictureTools?(id: string): PictureHost;
   /** What was typed in the note of Node [id] (it opened with [initial]): written as one undo step; [save] false drops it. */
   typed(id: string, text: string, initial: string, save: boolean): void;
 }
@@ -233,6 +236,7 @@ export class NotePreview {
     const old = s.el.querySelector<HTMLElement>(':scope > .fn-note');
     if (!n || !old) return;
     const id = s.id, el = s.el, doc = el.ownerDocument;
+    const tools = this.host.pictureTools?.(id);
     this.win.clearTimeout(this.closeTimer);
     this.closeTimer = 0;
     const editor = new NoteEditor(doc, n.note, {
@@ -248,10 +252,14 @@ export class NotePreview {
       escape: () => this.stopEdit(true), // the window keeps what was typed
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       notice: (m) => this.host.notice?.(m),
+      // The buttons over a selected picture, as in a note box; full screen ends the typing first (the viewer has the keys).
+      ...(tools ? { pictureTools: { ...tools, fullScreen: (...args: Parameters<PictureHost['fullScreen']>) => { this.stopEdit(true); tools.fullScreen(...args); } } } : {}),
     }, this.host.pictures(id));
     this.editing = { id, editor, initial: n.note };
+    this.host.contentEl.classList.add('fn-preview-typing'); // the buttons over a picture go over the window (css.ts)
     old.replaceWith(editor.dom);
     el.classList.add('fn-editing');
+    el.addEventListener('scroll', () => this.refit()); // the buttons over a picture go with it
     this.refit();
     this.host.lend(id, editor, (save) => this.stopEdit(save));
     editor.focus(at);
@@ -270,6 +278,7 @@ export class NotePreview {
     const inset = this.host.topInset();
     e.editor.tableBar.place(host, at.x, at.y + 38, inset);
     e.editor.selectionBar.place(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
+    e.editor.placePictureTools(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
   }
 
   /** Ends the typing: [save] keeps the text (one undo step); the window closes. */
@@ -277,6 +286,7 @@ export class NotePreview {
     const e = this.editing;
     if (!e) return;
     this.editing = null;
+    this.host.contentEl.classList.remove('fn-preview-typing');
     e.editor.settle();
     const text = e.editor.text;
     const doc = this.host.contentEl.ownerDocument;

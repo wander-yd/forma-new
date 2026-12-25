@@ -65,7 +65,7 @@ export class ScreenNotePages {
         if (next !== null) this.s.host.setNoteBody(id, next); // one undo step; the redraw updates the page
       },
       openLink: (href, id) => this.s.links.open(href, false, id, true),
-      write: (id, text) => this.s.host.setNoteBody(id, text),
+      write: (id, text) => { if (holder(id)) this.s.host.setNodeNote(id, text); else this.s.host.setNoteBody(id, text); },
       copyPicture: (id, target, crop) => { const from = fileOf(id); this.s.host.send({ do: 'copy-picture', target, ...(crop ? { crop } : {}), ...(from === null ? {} : { from }) }); },
       icon: (el, name) => this.s.shell.platform.icon(el, name),
       // As styleNote draws it (mapview/noterender.ts): 300 px in a note as wide as its text, else the box's own width.
