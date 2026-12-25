@@ -20,6 +20,7 @@ import { KANBAN_KEY } from '../board/display';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
+import { linesAgain } from '../connectors';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, isSpanList, joinTwins, matchSummaries, mergeSpans, settleSpans, withoutLeft, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -664,6 +665,8 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
       };
       for (const w of went) for (const [side, root] of [['mine', m], ['theirs', t]] as const) { const now = said(root, w); if (now !== null && now !== said(b, w)) clash(w.t, 'boundaries', side); }
     }
+    const [bs, ms, ts] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id));
+    if (bs && ms && ts) linesAgain(s, bs, ms, ts);
     for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
       const i = now.sheets.findIndex((x) => x.id === s.id);
       if (i >= 0 && now.sheets[i] !== d.sheets[i] && canon(now.sheets[i]) === canon(s)) return d.sheets[i];

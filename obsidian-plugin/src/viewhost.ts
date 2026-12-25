@@ -32,6 +32,7 @@ import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
+import { settleLines } from './connectors';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
@@ -745,6 +746,7 @@ export class ViewHost implements StoreView {
     const previous = reading(before);
     // Frames and summaries stay on their Nodes, whatever the edit did with them (first: a summary's words may become a Node).
     settleSpans(this.doc.sheets[0].rootTopic, previous[0].rootTopic);
+    settleLines(this.doc.sheets[0], previous[0]); // a line goes with its end (after the Boundaries: one can be an end)
     const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote, this.effects.linkRules);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.

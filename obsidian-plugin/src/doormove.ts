@@ -8,6 +8,7 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
+import { bracketsOn, endsIn, linesWithin } from './connectors';
 import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
@@ -107,8 +108,8 @@ const framesOn = (t: RawTopic): ReturnType<typeof spansOf> => spansOf(t).filter(
 export function branchesOf(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!t) return null;
-  const inside = idsIn(attached(t));
-  const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
+  const inside = endsIn(attached(t));
+  const rels = linesWithin(sheet, inside);
   const frames = framesOn(t).map((s) => ({ title: typeof s.entry.title === 'string' ? s.entry.title : '', ids: s.ids }));
   return clone({ topics: attached(t), relationships: rels, ...(frames.length > 0 ? { frames } : {}) });
 }
@@ -123,14 +124,14 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
   const t = findTopic(sheet.rootTopic, id);
   if (!taken || !t) return null;
   const topics = attached(t);
-  const inside = idsIn(topics);
+  const inside = endsIn(topics);
   const framed = new Set<unknown>(framesOn(t).map((s) => s.entry));
   if (framed.size > 0) {
     const rest = (t.boundaries as Json[]).filter((e) => !framed.has(e));
     if (rest.length > 0) t.boundaries = rest; else delete t.boundaries;
   }
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = all.filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
+  const relationships = linesWithin(sheet, inside);
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
   if (t.children?.attached) t.children.attached = [];
   return { ...taken, topics, relationships };
@@ -225,9 +226,9 @@ export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
     }
     topics.push(t);
   }
-  const inside = idsIn(topics);
+  const inside = endsIn(topics);
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = all.filter((r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string));
+  const relationships = linesWithin(sheet, inside);
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
   return { topics, relationships };
 }
@@ -300,8 +301,8 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
-  const come = idsIn(belowCentre(fr));
-  const rels = ((file.relationships as Json[] | undefined) ?? []).filter((r) => come.has(r.end1Id as string) && come.has(r.end2Id as string));
+  const come = endsIn(belowCentre(fr), new Set(bracketsOn(fr))); // (its Boundaries come: moveSpans)
+  const rels = linesWithin(file, come);
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];

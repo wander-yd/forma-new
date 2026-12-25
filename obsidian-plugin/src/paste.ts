@@ -19,6 +19,7 @@ import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isFreeFrame, saveArea, savedArea, sizeOf, foldedOf, setFolded } from './frame';
 import type { Area } from './treeframes';
 import { type Side, SIDE_KEY, homeSide } from './sides';
+import { dropLines, endsIn, linesWithin } from './connectors';
 import { copySpans, inReading, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
 import { clone } from './core/ids';
@@ -125,11 +126,7 @@ export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
  */
 export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const top = topLevelSelection(sheet.rootTopic, ids);
-  const inside = new Set<string>();
-  for (const t of top) for (const d of walk(t)) inside.add(d.id);
-  const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter(
-    (r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string),
-  );
+  const rels = linesWithin(sheet, endsIn(top));
   const sums = top.flatMap((t) => {
     const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
     return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
@@ -179,6 +176,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
     // Like Xmind: a pasted branch takes the layout of where it lands (and the side, src/sides.ts).
     delete t.structureClass;
     delete t[SIDE_KEY];
+    if (keep) for (const id of endsIn([t])) ids.set(id, id); // (its Boundaries keep theirs too)
     for (const d of walk(t)) {
       const fresh = keep ? d.id : newId();
       ids.set(d.id, fresh);
@@ -191,9 +189,10 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
     }
     return t;
   });
+  // (All of them first: a line that a folded note keeps can end at a Boundary of another Node.)
+  if (!keep) for (const t of topics) for (const d of walk(t)) copySpans(d, ids, newId);
   for (const t of topics) {
     for (const d of walk(t)) {
-      if (!keep) copySpans(d, ids, newId);
       // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
       if (!keep) remapKept(d, ids, newId);
       // A folded frame lists what is in it: its copy, the copies.
@@ -301,16 +300,13 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
 /** Cut: copy, then remove the copied branches (never the root). */
 export function cut(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const root = sheet.rootTopic;
+  const was = endsIn([root]);
   const clip = copyTopics(sheet, ids.filter((id) => id !== root.id), drawn);
   for (const t of clip.topics) {
     const at = parentOf(root, t.id);
     if (at) takeOut(at);
   }
-  // Relationships that now point at removed topics go too.
-  const left = new Set<string>();
-  for (const d of walk(root)) left.add(d.id);
-  const rels = (sheet.relationships as Json[] | undefined) ?? [];
-  sheet.relationships = rels.filter((r) => left.has(r.end1Id as string) && left.has(r.end2Id as string));
+  dropLines(sheet, was); // the lines to what was taken go too
   clip.keepIds = true;
   return clip;
 }

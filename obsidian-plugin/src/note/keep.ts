@@ -12,6 +12,7 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
+import { bracketsOn, endsIn } from '../connectors';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
@@ -228,6 +229,9 @@ function everyId(t: RawTopic, out = new Set<string>()): Set<string> {
 const firstLine = (title: string | undefined): string => (title ?? '').replace(/\r\n?/g, '\n').split('\n')[0].trim();
 const titleLines = (title: string | undefined): number => (title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').length;
 
+/** The frames round [t] itself. */
+const ownFramesOf = (t: RawTopic): unknown[] => (Array.isArray(t.boundaries) ? t.boundaries.filter((e) => isObject(e) && e.range === 'master') : []);
+
 /** A short fingerprint of a title's first line (FNV-1a), so the text is not stored twice. */
 function fingerprint(title: string | undefined): string {
   let h = 0x811c9dc5;
@@ -370,8 +374,10 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     for (const c of attached(x)) record(c, false, spanned.has(c.id) || named.has(c.id));
   };
   for (const p of parts) record(p, true);
-  // What is under the parts in other lists (summary topics, callouts) goes with them too.
-  for (const p of parts) for (const id of everyId(p)) if (id !== keep.id) gone.add(id);
+  // What is under the parts in other lists (summary topics, callouts) goes with them too, and the frames on them: a line
+  // can end there. (A frame round [keep] itself stays on it, unless it is kept with its line: see moreOf.)
+  for (const id of endsIn(parts)) if (id !== keep.id) gone.add(id);
+  if (silent === undefined && parts.length === 1) for (const id of bracketsOn({ id: '', boundaries: ownFramesOf(keep) })) gone.delete(id);
 
   for (const r of (sheet.relationships as Json[] | undefined) ?? []) {
     if (isObject(r) && (gone.has(r.end1Id as string) || gone.has(r.end2Id as string))) links.push(clone(r));
@@ -667,12 +673,14 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   for (const r of waiting) waitFor(spanIds((r.more ?? {}) as unknown as RawTopic).filter((id) => !there.has(id)));
   for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
-  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
+  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? []) });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
 
 /** Puts back the relationships whose two ends are there again; returns the ones that still miss an end. */
-function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] {
+function restoreLinks(sheet: RawSheet, links: Json[]): Json[] {
+  if (links.length === 0) return [];
+  const ids = endsIn([sheet.rootTopic]);
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
   const have = new Set(rels.map((r) => r.id));
   const left: Json[] = [];
@@ -693,8 +701,14 @@ function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] 
 export function relink(sheet: RawSheet, t: RawTopic): void {
   const kept = keptOf(t);
   if (!kept?.links?.length) return;
-  const links = restoreLinks(sheet, kept.links, everyId(sheet.rootTopic));
+  const links = restoreLinks(sheet, kept.links);
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
+}
+
+/** The same for every Node of [sheet]: a line between two notes waits in one of them until the other is a map again too. */
+export function relinkAll(sheet: RawSheet): void {
+  const walk = (t: RawTopic): void => { if (t[KEEP_KEY] !== undefined) relink(sheet, t); everyChild(t).forEach(walk); };
+  walk(sheet.rootTopic);
 }
 
 /** The frames and summaries [round] that waited with a record come to [t]. */
@@ -735,6 +749,6 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
     giveRound(t, round);
   }
   for (const topic of made) renameInSpans(topic, renamed);
-  putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
+  putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? []) });
   return made.map((m) => m.id);
 }

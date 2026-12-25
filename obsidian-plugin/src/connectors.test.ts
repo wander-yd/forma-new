@@ -1,0 +1,286 @@
+// The lines between two things of a map (docs/design/connectors.md, C1): a line is in the file exactly as long as both
+// its ends are, whatever the edit; an end is a Node or a Boundary. Most of it goes through what a person does
+// (ViewHost, MapStore, a merge). Run with `npm test`.
+import assert from 'node:assert/strict';
+import { copyTopics, cut, duplicate, paste } from './paste';
+import { ViewHost } from './viewhost';
+import { MapStore } from './store/mapstore';
+import type { Saver } from './store/saver';
+import { mergeMaps } from './store/merge';
+import { expandDoc, foldDoc } from './store/fold';
+import { keepDocs } from './store/docundo';
+import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic } from './xmind';
+import { deleteTopics, floatTopics, moveTopics } from './edit';
+import { endsIn } from './connectors';
+import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
+import { turnIntoMap, turnIntoNote } from './note';
+import { keptOf } from './note/keep';
+import { turnBack, turnIntoPage } from './centre';
+import { branchesOf, bringIn, fileWith, takeBranches } from './doormove';
+import { clearDoor, setDoor } from './door';
+import { newFormaPage, readMap } from './forma';
+
+type Json = Record<string, unknown>;
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id.toUpperCase(), ...(kids.length ? { children: { attached: kids } } : {}) });
+const line = (id: string, end1Id: string, end2Id: string, more: Json = {}): Json => ({ id, end1Id, end2Id, ...more });
+
+/** p has a b c, with Boundary "f" round a b; q has x (x1) y; a note box n floats. */
+function sheetOf(...lines: Json[]): RawSheet {
+  const p = node('p', node('a'), node('b'), node('c'));
+  p.boundaries = [{ id: 'f', range: '(0,1)', title: 'F' }];
+  const root = node('root', p, node('q', node('x', node('x1')), node('y')));
+  root.children!.detached = [{ id: 'n', title: 'words', position: { x: 0, y: 300 } }];
+  return { id: 'sheet', rootTopic: root, relationships: lines };
+}
+const topicsIn = (t: RawTopic): RawTopic[] => [t, ...Object.values(t.children ?? {}).flatMap((l) => (Array.isArray(l) ? (l as RawTopic[]).flatMap(topicsIn) : []))];
+const docWith = (sheet: RawSheet): XmindDoc => ({ entries: {}, sheets: [sheet] });
+const linesIn = (s: RawSheet): string[] => ((s.relationships as Json[] | undefined) ?? []).map((r) => String(r.id)).sort();
+
+function open(sheet: RawSheet): { host: ViewHost; sheet: () => RawSheet; root: () => RawTopic; lines: () => string[]; edit: (f: (s: RawSheet) => void) => void } {
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, notice: () => {},
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }),
+  });
+  host.open(docWith(sheet));
+  const now = (): RawSheet => host.doc!.sheets[0];
+  return { host, sheet: now, root: () => now().rootTopic, lines: () => linesIn(now()), edit: (f) => { assert.ok(host.change(() => { f(now()); return ''; }), 'the map changed'); } };
+}
+
+// Old bug 1: a line that ends at a Boundary went with the cut of any other Node. It stays; one whose Node was cut goes.
+{
+  const m = open(sheetOf(line('toFrame', 'x', 'f'), line('inside', 'x', 'x1'), line('toCut', 'y', 'a')));
+  m.edit((s) => { cut(s, ['y']); });
+  assert.deepEqual(m.lines(), ['inside', 'toFrame']);
+  m.host.undo();
+  assert.deepEqual(m.lines(), ['inside', 'toCut', 'toFrame'], 'Undo brings it back');
+  m.host.redo();
+  assert.deepEqual(m.lines(), ['inside', 'toFrame']);
+}
+
+// ... and with Back to note of any other branch.
+{
+  const m = open(sheetOf(line('toFrame', 'y', 'f')));
+  m.edit((s) => { turnIntoNote(s, 'x'); });
+  assert.deepEqual(m.lines(), ['toFrame']);
+}
+
+// Old bug 2: deleting a Node left its line behind with one end. It goes in the same undo step, and comes back with it.
+{
+  const m = open(sheetOf(line('one', 'x', 'a'), line('under', 'x1', 'b'), line('stays', 'y', 'a')));
+  m.edit((s) => { deleteTopics(s.rootTopic, ['x']); });
+  assert.deepEqual(m.lines(), ['stays'], 'also the line of a Node under the deleted one');
+  m.host.undo();
+  assert.deepEqual(m.lines(), ['one', 'stays', 'under']);
+}
+
+// The same outside any view (quick capture, a Sprint box).
+{
+  const store = new MapStore(docWith(sheetOf(line('one', 'x', 'a'), line('stays', 'y', 'f'))), { save: () => {} } as unknown as Saver);
+  store.edit((doc) => deleteTopics(doc.sheets[0].rootTopic, ['x']) !== null);
+  assert.deepEqual(linesIn(store.doc.sheets[0]), ['stays']);
+}
+
+// A Boundary is an end as a Node is: its line goes with it, and only with it.
+{
+  const m = open(sheetOf(line('toFrame', 'x', 'f')));
+  m.edit((s) => { deleteTopics(s.rootTopic, ['a']); });
+  assert.deepEqual(m.lines(), ['toFrame'], 'the Boundary is still round b');
+  m.edit((s) => { deleteTopics(s.rootTopic, ['b']); });
+  assert.deepEqual(m.lines(), [], 'nothing left in the Boundary: it went, and its line');
+  m.host.undo();
+  assert.deepEqual(m.lines(), ['toFrame']);
+  m.edit((s) => { removeBoundary(s.rootTopic, roundsOf(s.rootTopic)[0].key); });
+  assert.deepEqual(m.lines(), [], 'Remove on the Boundary itself');
+}
+
+// Moving things never takes a line; nor does an edit that has nothing to do with it change the list.
+{
+  const m = open(sheetOf(line('one', 'x', 'a'), line('toFrame', 'y', 'f'), line('note', 'n', 'c')));
+  const was = m.sheet().relationships;
+  m.edit((s) => { moveTopics(s.rootTopic, ['x'], 'p', 0); });
+  m.edit((s) => { moveTopics(s.rootTopic, ['a', 'b'], 'q', 0); });
+  assert.deepEqual(m.sheet().relationships, was);
+}
+
+// Copy, Ctrl+D and Cut take a line between two things inside, a Boundary too; the copy's line ends at the copy's own Boundary.
+{
+  const inside = line('in', 'c', 'f', { title: 'why' }), out = line('out', 'c', 'x');
+  const s = sheetOf(inside, out);
+  assert.deepEqual(copyTopics(s, ['p']).relationships, [inside], 'the one that leaves the branch is not copied');
+  const [made] = duplicate(s, ['p']);
+  const copy = findTopic(s.rootTopic, made)!, l = (s.relationships as Json[])[2];
+  assert.equal(l.title, 'why');
+  assert.equal(l.end1Id, attached(copy)[2].id);
+  assert.equal(l.end2Id, (copy.boundaries as Json[])[0].id);
+  assert.notEqual(l.end2Id, 'f');
+
+  const m = open(sheetOf(inside));
+  let clip = copyTopics(m.sheet(), []);
+  m.edit((x) => { clip = cut(x, ['p']); });
+  assert.deepEqual(m.lines(), []);
+  m.edit((x) => { paste(x, ['q'], clip); });
+  const [back] = m.sheet().relationships as Json[];
+  assert.deepEqual([back.end1Id, back.end2Id, back.title], ['c', 'f', 'why'], 'a cut that is pasted keeps its ids, the Boundary too');
+}
+
+// Back to note and Turn into mind map: a line to a Boundary round the lines waits with them, and comes back.
+{
+  const s0 = sheetOf(line('toFrame', 'x', 'f'), line('toNode', 'x', 'c'));
+  findTopic(s0.rootTopic, 'c')!.children = { attached: [node('c1')] };
+  const m = open(s0);
+  m.edit((s) => { turnIntoNote(s, 'p'); });
+  assert.deepEqual(m.lines(), []);
+  m.edit((s) => { turnIntoMap(s, 'p'); });
+  assert.deepEqual(m.lines(), ['toFrame', 'toNode']);
+}
+
+// A line between two branches that both became notes is back once both are maps again, in any order.
+for (const order of [['p', 'q'], ['q', 'p']]) {
+  const m = open(sheetOf(line('between', 'a', 'x1')));
+  m.edit((s) => { turnIntoNote(s, 'p'); });
+  m.edit((s) => { turnIntoNote(s, 'q'); });
+  for (const id of order) m.edit((s) => { turnIntoMap(s, id, true); });
+  assert.deepEqual(m.lines(), ['between'], order.join());
+}
+
+// A frame round the Node itself stays on the note, and its line with it.
+{
+  const s = sheetOf(line('own', 'x', 'g'));
+  findTopic(s.rootTopic, 'p')!.boundaries = [{ id: 'g', range: 'master' }];
+  const m = open(s);
+  m.edit((x) => { turnIntoNote(x, 'p'); });
+  assert.deepEqual(m.lines(), ['own']);
+}
+
+// The Nodes of an .md: a line to a Boundary round them waits while the file is folded away.
+{
+  const s = sheetOf(line('r', 'x', 'g'));
+  const t: RawTopic = { id: 'd', title: 'd', formaDoc: { file: 'd.md', view: 'branch' } };
+  s.rootTopic.children!.attached!.push(t);
+  expandDoc(s, t, '- one\n- two\n', 1);
+  t.boundaries = [{ id: 'g', range: '(0,1)', formaIds: attached(t).map((k) => k.id) }];
+  const { text } = foldDoc(s, t);
+  assert.deepEqual(linesIn(s), []);
+  expandDoc(s, t, text, 2);
+  assert.deepEqual(linesIn(s), ['r']);
+  // An undo past a change of that file elsewhere keeps the line to a Boundary of the map.
+  s.relationships = [...(s.relationships as Json[]), line('toFrame', 'x', 'f')];
+  const now = clone(s), at = findTopic(now.rootTopic, 'd')!;
+  foldDoc(now, at);
+  expandDoc(now, at, '- one\n- three\n', 3);
+  keepDocs([s], [now]);
+  assert.ok(linesIn(s).includes('toFrame'));
+}
+
+// Move to its own file: a line that only leaves with one end waits for it (its other end is behind the door), through
+// other edits too, and Bring back finds it again. One with both ends inside goes along, a Boundary's too.
+{
+  const deep = sheetOf(line('across', 'y', 'c'), line('inside', 'a1', 'h'));
+  const a = findTopic(deep.rootTopic, 'a')!;
+  a.children = { attached: [node('a1'), node('a2')] };
+  a.boundaries = [{ id: 'h', range: '(1,1)' }];
+  delete findTopic(deep.rootTopic, 'p')!.boundaries;
+  const m = open(deep);
+  const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(m.sheet(), 'p')!));
+  assert.deepEqual(linesIn(page.sheets[0]), ['inside']);
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.sheets[0].rootTopic.id }); });
+  assert.deepEqual(m.lines(), ['across']);
+  m.edit((s) => { deleteTopics(s.rootTopic, ['x']); });
+  assert.deepEqual(m.lines(), ['across'], 'another edit leaves it');
+  m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page.sheets[0]))); });
+  assert.deepEqual(m.lines(), ['across', 'inside']);
+  m.edit((s) => { deleteTopics(s.rootTopic, ['y']); });
+  assert.deepEqual(m.lines(), ['inside']);
+}
+
+// ... until its other end is deleted, or the door is one no more.
+for (const how of ['end', 'door'] as const) {
+  const m = open(sheetOf(line('across', 'y', 'c')));
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  assert.deepEqual(m.lines(), ['across']);
+  m.edit((s) => { if (how === 'end') deleteTopics(s.rootTopic, ['y']); else clearDoor(findTopic(s.rootTopic, 'p')!); });
+  assert.deepEqual(m.lines(), [], how);
+}
+
+// A line an older Forma left with one end goes at the next edit; one whose end is something this build does not know as
+// an end, or that names none, stays as it is.
+{
+  const s = sheetOf(line('broken', 'x', 'gone'), line('good', 'x', 'y'), line('zone', 'x', 'z1'), { id: 'free', end1Id: 'x' });
+  s.zones = [{ id: 'z1' }];
+  const m = open(s);
+  assert.deepEqual(m.lines(), ['broken', 'free', 'good', 'zone'], 'opening changes nothing');
+  m.edit((x) => { findTopic(x.rootTopic, 'x')!.title = 'other'; });
+  assert.deepEqual(m.lines(), ['free', 'good', 'zone']);
+}
+
+// The central Node of a map that became a page: its line stays in the file, and is right again when the map is back.
+{
+  const m = open(sheetOf(line('toCentre', 'n', 'root')));
+  m.edit((s) => { turnIntoPage(s.rootTopic, [], new Date(0)); });
+  assert.deepEqual(m.lines(), ['toCentre']);
+  m.edit((s) => { turnBack(s.rootTopic); });
+  assert.deepEqual(m.lines(), ['toCentre']);
+}
+
+// Two devices: one deletes a Node (its line goes with it), the other changes that Node, so it stays: its line does too.
+// Not one the first device removed by itself, nor one whose end is really gone.
+{
+  const base = docWith(sheetOf(line('one', 'x', 'a', { title: 'why' }), line('two', 'y', 'a')));
+  const change = (f: (s: RawSheet) => void): XmindDoc => { const m = open(clone(base.sheets[0])); m.edit(f); return docWith(clone(m.sheet())); };
+  const deletes = change((s) => { deleteTopics(s.rootTopic, ['x', 'y']); });
+  const renames = change((s) => { findTopic(s.rootTopic, 'x')!.title = 'changed'; });
+  assert.deepEqual(linesIn(deletes.sheets[0]), []);
+  for (const later of ['mine', 'theirs'] as const) {
+    for (const [mine, theirs] of [[deletes, renames], [renames, deletes]]) {
+      const s = mergeMaps(base, mine, theirs, later).doc.sheets[0];
+      assert.ok(findTopic(s.rootTopic, 'x') && !findTopic(s.rootTopic, 'y'));
+      assert.deepEqual(s.relationships, [line('one', 'x', 'a', { title: 'why' })]);
+    }
+  }
+  const removed = change((s) => { s.relationships = (s.relationships as Json[]).slice(1); });
+  assert.deepEqual(linesIn(mergeMaps(base, removed, renames, 'theirs').doc.sheets[0]), ['two'], 'a line taken away by itself stays away');
+}
+
+// Many edits in a row, by chance: every line has both its ends after each; one goes only when an end of it went; one
+// whose ends are both back from a note is back too; Undo to the start gives the start.
+{
+  let seed = 0;
+  const next = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  for (let run = 1; run <= 150; run++) {
+    seed = run;
+    const all = ['a', 'b', 'c', 'x', 'x1', 'y', 'n', 'p', 'q', 'f'];
+    const lines = Array.from({ length: 8 }, (_, i) => line(`l${i}`, all[next(all.length)], all[next(all.length)])).filter((l) => l.end1Id !== l.end2Id);
+    const m = open(sheetOf(...lines));
+    const start = JSON.stringify(m.sheet().relationships);
+    const steps: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const nodes = [...endsIn([m.root()])].filter((id) => id !== 'root' && findTopic(m.root(), id)), id = nodes[next(nodes.length)] ?? 'root', to = nodes[next(nodes.length)] ?? 'root';
+      const was = clone(m.sheet());
+      const [what, act] = ([
+        ['delete', (s: RawSheet) => deleteTopics(s.rootTopic, [id])],
+        ['move', (s: RawSheet) => moveTopics(s.rootTopic, [id], to, next(3))],
+        ['float', (s: RawSheet) => floatTopics(s.rootTopic, [id], [{ x: 9, y: 9 }])],
+        ['cut and paste', (s: RawSheet) => { const clip = cut(s, [id]); return paste(s, [findTopic(s.rootTopic, to) ? to : 'root'], clip)[0] ?? ''; }],
+        ['copy', (s: RawSheet) => duplicate(s, [id])[0] ?? null],
+        ['note', (s: RawSheet) => turnIntoNote(s, [id])[0] ?? null],
+        ['map', (s: RawSheet) => turnIntoMap(s, id, true)[0] ?? null],
+        ['boundary', (s: RawSheet) => addBoundaries(s.rootTopic, [id], () => `f${run}x${i}`)[0] ?? null],
+        ['no boundary', (s: RawSheet) => { const b = boundariesOf(s.rootTopic); return b.length > 0 && removeBoundary(s.rootTopic, b[next(b.length)].key) ? '' : null; }],
+      ] as const)[next(9)];
+      m.host.change(() => act(m.sheet()));
+      steps.push(`${what} ${id} ${to}`);
+      const say = `run ${run}: ${steps.join(', ')}`;
+      const there = endsIn([m.root()]), had = linesIn(was), have = m.lines();
+      for (const l of m.sheet().relationships as Json[]) assert.ok(there.has(String(l.end1Id)) && there.has(String(l.end2Id)), `${say}: ${String(l.id)} has both ends`);
+      assert.equal(new Set(have).size, have.length, `${say}: no line twice`);
+      if (what !== 'cut and paste') for (const l of (was.relationships as Json[]).filter((x) => had.includes(String(x.id)) && !have.includes(String(x.id)))) assert.ok(!there.has(String(l.end1Id)) || !there.has(String(l.end2Id)), `${say}: ${String(l.id)} went with an end`);
+      // (What waits in a note that is still in the map, with both ends there, would be a line nobody sees.)
+      for (const t of topicsIn(m.root())) for (const l of keptOf(t)?.links ?? []) assert.ok(!there.has(String(l.end1Id)) || !there.has(String(l.end2Id)), `${say}: ${String(l.id)} waits though its ends are there`);
+    }
+    while (m.host.canUndo) m.host.undo();
+    assert.equal(JSON.stringify(m.sheet().relationships), start, `run ${run}: ${steps.join(', ')}, all undone`);
+  }
+}
+
+console.log('connectors: ok');
