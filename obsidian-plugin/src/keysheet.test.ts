@@ -49,6 +49,7 @@ function screen(log: string[]): ConstructorParameters<typeof ScreenKeys>[0] {
     objects: { hasKeys: () => false, keyOn: () => undefined, cancelDrag: () => false, owners: (ids: string[]) => ids, nodeAt: () => 'a', leaveOut: (ids: string[]) => ids },
     places: { search: does('search') },
     preview: { selecting: () => false, close: () => {} },
+    screenPictures: { row: { cropping: false, closeMenu: () => false } },
     render: does('render'),
     revealSoon: does('reveal'),
     scale: 1,

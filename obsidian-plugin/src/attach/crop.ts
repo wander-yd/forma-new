@@ -102,6 +102,21 @@ export function dragCrop(whole: Size, c: Crop, handle: CropHandle, dx: number, d
   }, c);
 }
 
+/**
+ * The part of a picture shown when its crop goes from [from] to [to] while the picture itself stays where it is and at the
+ * same scale ([r] shows what [from] leaves). Never wider than MAX_PICTURE_WIDTH (a whole picture brought back). Sizes are
+ * whole units, as a line keeps them.
+ */
+export function recrop(r: Rect, from: Crop, to: Crop): Rect {
+  const whole = wholeSize(r, from);
+  const s = Math.min(1, MAX_PICTURE_WIDTH / (whole.w * (1 - to.l - to.r)));
+  const x = r.x + (to.l - from.l) * whole.w * s, y = r.y + (to.t - from.t) * whole.h * s;
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.max(1, Math.round(whole.w * (1 - to.l - to.r) * s)), h: Math.max(1, Math.round(whole.h * (1 - to.t - to.b) * s)) };
+}
+
+/** Do two crops cut the same? */
+export const sameCrop = (a: Crop, b: Crop): boolean => a.l === b.l && a.t === b.t && a.r === b.r && a.b === b.b;
+
 const fourPlaces = (n: number): number => Math.round(n * 10000) / 10000;
 export const cleanCrop = (c: Crop): Crop => ({ l: fourPlaces(c.l), t: fourPlaces(c.t), r: fourPlaces(c.r), b: fourPlaces(c.b) });
 

@@ -27,7 +27,7 @@ import type { MenuEntry } from '../viewhost';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'screenPictures' | 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
 
   /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
   private readonly cardEditing: CardEditorEffects = {
@@ -192,7 +192,8 @@ export class ScreenObjects {
     redraw: () => this.s.render(),
     learned: (target, size) => { this.s.pictures.learn(target, size); this.s.drawSoon(); },
     frames: this.s.frames,
-    show: (src, alt, crop) => this.viewer.open(src, alt, crop),
+    // (A phone's full screen has Crop, Copy and Reset size under a picture.)
+    show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
     play: (card) => this.s.players.open(card),
     openFile: (target) => this.s.openInVault(target, true),
     vaultPath: (target) => this.s.pictures.path(target),

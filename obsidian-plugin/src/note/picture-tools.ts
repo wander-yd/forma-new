@@ -1,5 +1,5 @@
-// What the buttons over a selected picture of a note box do (design picture-tools.md, P1 and P3): Crop, Full screen,
-// Copy, Reset size, Take out, and under ⋯ Show link, Open in Obsidian and Delete. The bar itself is ui/picturebar.ts. A
+// What the buttons over a selected picture of a note do (design picture-tools.md, P1, P3 and P5): Crop, Full screen,
+// Copy, Reset size, Take out (a note box), and under ⋯ Show link, Open in Obsidian and Delete. The bar itself is ui/picturebar.ts. A
 // picture the vault does not have has only ⋯; videos, PDFs and other files have no bar. It hides while a picture is
 // dragged or resized and while its link field is open.
 //
@@ -30,10 +30,12 @@ export interface PictureHost {
   fullScreen(target: string, crop?: Crop): void;
   /** Puts that picture on the clipboard, cut as [crop] says. */
   copy(target: string, crop?: Crop): void;
-  /** The picture at [pos] of the note goes out onto the space. */
-  takeOut(pos: number): void;
+  /** The picture at [pos] of the note goes out onto the space; absent where a note has no way out (a Node's note). */
+  takeOut?(pos: number): void;
   /** Opens the file in Obsidian. */
   open(target: string): void;
+  /** Crop mode begins with the whole picture drawn as [picture], or ends (null): a window around the note makes room. */
+  cropping?(picture: HTMLElement | null): void;
 }
 
 /** What crop mode needs from the editor around it (editor.ts). */
@@ -176,7 +178,7 @@ export class PictureTools {
       { id: 'full', label: 'Full screen', icon: 'maximize', run: () => this.actions.fullScreen(target, crop) },
       { id: 'copy', ...words(COPY), run: () => this.actions.copy(target, crop) },
       { id: 'reset', ...words(resetSizeItem('')), run: () => this.reset() },
-      { id: 'out', label: 'Take out', icon: 'arrow-up-right', run: () => { const p = this.selected(); if (p !== null) this.actions.takeOut(p); } },
+      ...(this.actions.takeOut ? [{ id: 'out', label: 'Take out', icon: 'arrow-up-right', run: () => { const p = this.selected(); if (p !== null) this.actions.takeOut!(p); } }] : []),
     ];
   }
 
@@ -218,6 +220,7 @@ export class PictureTools {
     frame.set(whole, from);
     this.bar.closeMore();
     this.surface.layout(this.view.state.tr.setNodeMarkup(pos, undefined, this.cropped(node, whole, NO_CROP)).doc);
+    this.actions.cropping?.(firstPictureBox(view.dom));
     this.placeCrop();
     frame.focus();
   }
@@ -240,6 +243,7 @@ export class PictureTools {
     m.off();
     m.frame.destroy();
     m.view.showWhole(null);
+    this.actions.cropping?.(null);
     this.bar.hide();
   }
 

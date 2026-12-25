@@ -122,6 +122,41 @@ export function titlePictureCount(title: string): number {
   return title.split('\n').reduce((n, line) => n + picturesIn(line).length, 0);
 }
 
+/** Picture number [index] of the title (the order the layout draws them in) as its line says it, or null. */
+export function titlePictureEmbed(title: string, index: number): Embed | null {
+  let n = 0;
+  for (const line of title.split('\n')) {
+    for (const p of picturesIn(line)) if (n++ === index) return p.embed;
+  }
+  return null;
+}
+
+/**
+ * The title with picture number [index] written as [next], or taken out ([next] null): then the spaces it stood between
+ * become one, and a line it was alone on goes. Everything else stays as it was written.
+ */
+export function setTitlePicture(title: string, index: number, next: Embed | null): string {
+  let n = 0;
+  const out: string[] = [];
+  for (const line of title.split('\n')) {
+    let done = line, gone = false;
+    for (const p of picturesIn(line)) {
+      if (n++ !== index) continue;
+      let before = line.slice(0, p.start), after = line.slice(p.end);
+      if (next) done = before + writeEmbedLine(next) + after;
+      else {
+        if (/\s$/.test(before) && /^\s/.test(after)) after = after.replace(/^\s+/, '');
+        if (!after) before = before.trimEnd(); // no space is left at an end of the line
+        if (!before) after = after.trimStart();
+        done = before + after;
+        if (done.trim() === '') gone = true;
+      }
+    }
+    if (!gone) out.push(done);
+  }
+  return out.join('\n');
+}
+
 /**
  * The title with some of its pictures written at a new size: [sizes] maps a picture's number (the order the layout
  * draws them in) to its width and height. Everything else, the words and the other pictures, stays as it was written;
