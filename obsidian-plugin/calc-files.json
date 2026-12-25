@@ -259,6 +259,7 @@
     "src/tasks/read.ts",
     "src/tasks/roll.ts",
     "src/tasks/today.ts",
+    "src/tasks/upcoming.ts",
     "src/tokens.ts",
     "src/treeframes.ts",
     "src/typing.ts",
