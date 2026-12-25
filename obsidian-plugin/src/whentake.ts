@@ -17,6 +17,9 @@ export interface TimeOffer extends TypedTime {
   /** What leaves the line when it is taken; null: the words stay ("周五前": a deadline). */
   cut: Words | null;
   label: string;
+  /** The words are an hour and name no day ("3pm"): [when] is today, or tomorrow when that hour has passed. */
+  alone: boolean;
+  today: string;
 }
 
 /** A time taken while a text was open; written with the text. */
@@ -50,7 +53,23 @@ export function offerAt(line: string, caret: number, today: string, clock?: Cloc
   const found = readWhen(line, today, plain, clock);
   if (!found || found.words.to !== caret || (found.hour && !clock)) return null;
   const { when, hour, words } = found;
-  return { when, hour, start: words.from, end: words.to, cut: found.keep ? null : cutOf(line, words), label: timeLabel({ when, hour }, today) };
+  // Without a clock an hour with no day says nothing. (The "x" is a name: words with none are no task.)
+  const alone = !!hour && !readWhen(`x ${line.slice(words.from, words.to)}`, today);
+  return { when, hour, start: words.from, end: words.to, cut: found.keep ? null : cutOf(line, words), label: timeLabel({ when, hour }, today), alone, today };
+}
+
+/** [offer] on top of the time taken before in the same text: an hour alone is on that day, a day alone keeps that hour. */
+export function over(offer: TimeOffer, earlier: TakenTime | undefined): TimeOffer {
+  if (!earlier) return offer;
+  const when = offer.alone && 'start' in earlier.when ? earlier.when : offer.when;
+  const hour = 'start' in when ? offer.hour ?? earlier.hour : null;
+  return { ...offer, when, hour, label: timeLabel({ when, hour }, offer.today) };
+}
+
+/** [offer], an [over] one, as taken from [line]; the words of an [earlier] one are kept with its own. */
+export function takeTime(offer: TimeOffer, line: string, earlier: TakenTime | undefined): TakenTime {
+  const words = [earlier?.words, offer.cut ? line.slice(offer.start, offer.end) : ''].filter(Boolean).join(' ');
+  return { when: offer.when, hour: offer.hour, label: offer.label, words };
 }
 
 /** [title] with [words] put back at the end of its first line. */

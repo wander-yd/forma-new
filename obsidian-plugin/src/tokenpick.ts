@@ -11,7 +11,7 @@ import { findTrigger, takeOut, type Takes, type Trigger } from './tokens';
 import { tagKey } from './tags';
 import type { TagRow } from './tagpick';
 import type { Priority } from './board/priority';
-import type { TakenTime, TimeOffer } from './whentake';
+import { over, takeTime, type TakenTime, type TimeOffer } from './whentake';
 import type { Words } from './whenwords';
 import { InlineList } from './ui/inlinelist';
 
@@ -151,7 +151,15 @@ export class TokenPick {
     const end = r.text.indexOf('\n');
     if (end >= 0 && r.caret > end) return null;
     const offer = this.s.time(end < 0 ? r.text : r.text.slice(0, end), r.caret, r.plain);
-    return offer ? { kind: 'when', start: offer.start, end: offer.end, offer } : null;
+    return offer ? { kind: 'when', start: offer.start, end: offer.end, offer: over(offer, this.picks.time) } : null;
+  }
+
+  /** The caret moved with nothing typed (an arrow, Home, a tap): the list goes when it was for a word the caret left. */
+  follow(): void {
+    if (!this.list.open) return;
+    const r = this.field.read();
+    const t = r ? this.trigger(r) : null;
+    if (!t || !this.found || t.kind !== this.found.kind || t.start !== this.found.start) this.hide();
   }
 
   /** Looks at the text at the caret. [typed]: it was typed by hand, so a list may open; else only an open one follows. */
@@ -228,8 +236,8 @@ export class TokenPick {
     // words with the space beside them; null: they stay (a deadline).
     let cut: { from: number; to: number; out: { text: string; caret: number } } | null;
     if (now.kind === 'when') {
-      const { when, hour, label, cut: c, start, end } = now.offer;
-      this.picks.time = { when, hour, label, words: c ? r.text.slice(start, end) : '' };
+      const c = now.offer.cut;
+      this.picks.time = takeTime(now.offer, r.text, time);
       cut = c ? { ...c, out: { text: r.text.slice(0, c.from) + r.text.slice(c.to), caret: c.from } } : null;
     } else {
       cut = { from: now.start, to: now.end, out: takeOut(r.text, now.start, now.end) };
@@ -240,9 +248,17 @@ export class TokenPick {
       } else if (row.kind === 'priority') this.picks.priority = row.priority;
     }
     // The picks are in place before the text changes: what shows the text drawn again shows them too.
-    const back = cut ? this.field.cut(cut.from, cut.to, cut.out) : () => true;
+    const back = cut ? this.field.cut(cut.from, cut.to, cut.out) : this.unmoved(r);
     this.last = { back, row, added, priority: previous, time };
     this.s.changed();
+  }
+
+  /** For a pick that left the text as it was: may it be taken back? Only while nothing was typed and the caret is where it was. */
+  private unmoved(at: FieldText): () => boolean {
+    return () => {
+      const r = this.field.read();
+      return !!r && !r.later === !at.later && r.text === at.text && r.caret === at.caret;
+    };
   }
 
   /** Backspace right after a pick: the typed word is back and the pick is gone. False when the text moved on since. */

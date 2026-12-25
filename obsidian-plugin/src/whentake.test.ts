@@ -1,6 +1,6 @@
 // A time taken with Tab in a title or a card (src/whentake.ts, todoist-style.md TD3).
 import assert from 'node:assert/strict';
-import { type TakenTime, offerAt, takeBackTime, writeTime } from './whentake';
+import { type TakenTime, offerAt, over, takeBackTime, takeTime, writeTime } from './whentake';
 import { whenOf } from './when';
 import type { RawTopic } from './xmind';
 
@@ -50,3 +50,15 @@ assert.ok(whenOf(node));
 const ref: RawTopic = { id: 'x', title: 'Read\nsecond' };
 assert.equal(writeTime(ref, taken, false), null);
 assert.deepEqual([ref.title, whenOf(ref)], ['Read 明天下午3点\nsecond', null]);
+
+// A second time taken in the same text: an hour alone is on the day taken before, a day alone keeps the hour, and every
+// word taken out is kept for the Undo.
+const second = (line: string, earlier: TakenTime) => {
+  const o = over(offerAt(line, line.length, TODAY, CLOCK)!, earlier);
+  const t = takeTime(o, line, earlier);
+  return [t.label, t.words];
+};
+const friday: TakenTime = { when: { start: '2026-12-25', end: '2026-12-25' }, hour: null, label: 'Fri 25 Dec', words: 'fri' };
+assert.deepEqual(second('Submit 3pm', friday), ['Fri 25 Dec, 15:00', 'fri 3pm']);
+assert.deepEqual(second('Submit today 3pm', friday), ['Thu 24 Dec, 15:00', 'fri today 3pm'], 'a day named again is the newer one');
+assert.deepEqual(second('Submit tomorrow', { ...friday, hour: { hour: 15, minute: 0 }, words: 'fri 3pm' }), ['Fri 25 Dec, 15:00', 'fri 3pm tomorrow']);
