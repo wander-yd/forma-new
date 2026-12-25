@@ -1,15 +1,17 @@
-// The lines between two things, worked by hand (docs/design/connectors.md, C3): pulled from the dot under the selected
-// thing, or made by a press on the other one (Connect to…); the selected line, its words typed over it, its ends pulled
-// to something else, and taking it away. Each change is one undo step. What a line is in the file is src/connectors.ts,
+// The lines between two things, worked by hand (docs/design/connectors.md, C3 and C4): pulled from the dot under the
+// selected thing, or made by a press on the other one (Connect to…); the selected line, its words typed over it, its ends
+// pulled to something else, its middle pulled to bend it, its arrows and colour, and taking it away. Each change is one
+// undo step. What a line is in the file is src/connectors.ts,
 // where it runs src/connectorpath.ts, its element space/connectordraw.ts; the gestures (space/gestures.ts) say when a
 // press is on one.
 //
-// A line is selected on its own, as a Boundary is: while one is, no Node and no Boundary is. The dot, the ends to pull and
-// the line in the hand lie over the map in a layer of their own (tools), which a redraw of the map does not touch.
+// A line is selected on its own, as a Boundary is: while one is, no Node and no Boundary is. The dot, the ends to pull,
+// the handle in the middle and the line in the hand lie over the map in a layer of their own (tools), which a redraw of
+// the map does not touch.
 
 import { type End } from '../connectorends';
-import { LINE, type Way, pointOn } from '../connectorpath';
-import { addLine, attachLine, endsIn, lineBetween, namedLines, removeLine, wordLine } from '../connectors';
+import { LINE, type Way, bendAt, pointOn } from '../connectorpath';
+import { type Arrows, addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, namedLines, removeLine, wordLine } from '../connectors';
 import { randomId } from '../core/ids';
 import { MIN_ZOOM } from '../fold';
 import type { Box } from '../layout';
@@ -35,7 +37,10 @@ const END = { mouse: 5.5, touch: 8 };
 /** A press slips this far before it pulls, and a line let go on empty space this near to where it began was a slip too, px on screen. */
 const SLIP = { mouse: 3, touch: 8, note: 24 };
 
-export type Grab = 'dot' | 'from' | 'to';
+export type Grab = 'dot' | 'from' | 'to' | 'bend';
+
+/** Half the size of the handle in the middle of the selected line, in px on screen. */
+const HANDLE = 4.5;
 
 /** What a press could connect to: a thing, or ([id] null) something no line can end at. */
 interface Target { id: string | null; end: End | null }
@@ -85,7 +90,11 @@ export class Connectors {
   private touched: Pt | null = null;
   private typing: { key: string; text: string; box: ReturnType<typeof openNameBox> | null } | null = null;
   /** An end in the hand: [key]: of this line (null: a new one); [fixed]: the end that stays, [end] where that is. */
-  private pull: { grab: Grab; key: string | null; fixed: string; end: End; start: Pt; at: Pt; moved: boolean; finger: boolean; target: Target | null } | null = null;
+  private pull: {
+    grab: Grab; key: string | null; fixed: string; end: End; start: Pt; at: Pt; moved: boolean; finger: boolean; target: Target | null;
+    /** The middle is in the hand: on the map, where the press was, where the line's handle was and the middle between its things. */
+    bend?: { pressed: Pt; held: Pt; between: Pt };
+  } | null = null;
   /** Connect to…: the next press on a thing is the other end. [shield] keeps presses from what is in the things. */
   private pick: { from: string; at: Pt | null; shield: HTMLElement } | null = null;
   private tools: SVGGElement | null = null;
@@ -112,6 +121,21 @@ export class Connectors {
   get selected(): LaidConnector | null {
     const key = this.chosen();
     return key === null ? null : this.view.layer().laid.find((l) => l.connector.key === key) ?? null;
+  }
+
+  /** What line [key] of the file is between; null when there is none. */
+  endsOf(key: string): [string, string] | null {
+    const l = this.sheet && namedLines(this.sheet).get(key);
+    return l ? [l.end1Id as string, l.end2Id as string] : null;
+  }
+
+  /** Selects line [key] where it is drawn and answers the middle of it; null when it is not drawn. */
+  show(key: string): Pt | null {
+    const l = this.view.layer().laid.find((x) => x.connector.key === key);
+    if (!l) return null;
+    const mid = pointOn(l.way, 0.5);
+    this.select(key, mid);
+    return mid;
   }
 
   /** So many lines of the file the selected one stands for (folded away, those between the same two things are drawn as one). */
@@ -256,6 +280,34 @@ export class Connectors {
     return true;
   }
 
+  // ------------------------------------------------------------ its look (C4)
+
+  /** What the menus tick of the selected line; null when none is selected. */
+  look(): ReturnType<typeof chosenLook> | null {
+    const l = this.selected, line = l && this.sheet ? namedLines(this.sheet).get(l.connector.key) : undefined;
+    return line ? chosenLook(line) : null;
+  }
+
+  /** One undo step for [edit] on the selected line, which stays the selected one. */
+  private restyle(edit: (sheet: RawSheet, key: string, id: () => string) => string | null): void {
+    const key = this.selected?.connector.key;
+    if (key === undefined || this.several()) return;
+    this.change((s) => { const now = edit(s, key, () => randomId(26)); if (now !== null) this.key = now; return now !== null; });
+  }
+
+  arrows(arrows: Arrows): void { this.restyle((s, key, id) => arrowLine(s, key, arrows, id)); }
+
+  /** [colour]: the number of a branch colour; null: grey. */
+  colour(colour: number | null): void { this.restyle((s, key, id) => colourLine(s, key, colour, id)); }
+
+  /** The selected line runs its own way again. */
+  reshape(): void { this.restyle((s, key, id) => bendLine(s, key, null, id)); }
+
+  /** Can the middle of the selected line [l] be pulled? Not while it is dashed: it then ends at something else than it is between. */
+  private bendable(l: LaidConnector): boolean {
+    return !this.view.mobile() && !l.connector.dashed && !this.typing && !this.view.busy();
+  }
+
   /** Takes the selected line away; what it was between stays. */
   remove(): void {
     const key = this.selected?.connector.key;
@@ -331,14 +383,18 @@ export class Connectors {
     return { id: ids[0], end, at: dotAt(end.areas[0], mark, b?.side) };
   }
 
-  /** What a press at map point [p] takes in the hand: the dot, or an end of the selected line. [over]: the box there, which comes first but for the drawn circle of an end. */
+  /**
+   * What a press at map point [p] takes in the hand: the dot, an end of the selected line, or (a mouse) the line itself, to
+   * bend it. [over]: the box there, which comes first but for the drawn circle of an end.
+   */
   grabAt(p: Pt, finger: boolean, over: Box | null): Grab | null {
     const scale = this.view.viewport.scale, l = this.selected, far = (q: Pt): number => Math.hypot(p.x - q.x, p.y - q.y);
     if (l) {
       if (l.connector.count > 1 || this.typing || this.view.busy()) return null;
       const r = (finger ? END.touch : END.mouse) / scale, reach = over ? r : (finger ? NEAR.touch : END.mouse + 2) / scale;
       const a = far(l.way.a), b = far(l.way.b);
-      return Math.min(a, b) > reach ? null : a < b ? 'from' : 'to';
+      if (Math.min(a, b) <= reach) return a < b ? 'from' : 'to';
+      return !finger && !over && this.bendable(l) && this.at(p, false) === l.connector.key ? 'bend' : null;
     }
     if (finger) return null;
     const d = this.dot();
@@ -349,13 +405,20 @@ export class Connectors {
   get pulling(): boolean { return this.pull !== null; }
   /** Has it left where it was pressed? */
   get carrying(): boolean { return !!this.pull?.moved; }
+  /** Is the middle of a line pressed and not pulled yet (let go now, it was a click on the line)? */
+  get pressed(): boolean { return this.pull?.grab === 'bend' && !this.pull.moved; }
 
   /** A press at view point [p] on [grab]: the end follows the pointer. */
   startPull(grab: Grab, p: Pt, finger: boolean): void {
     const l = this.selected, d = grab === 'dot' ? this.dot() : null;
     const line = l && this.sheet ? namedLines(this.sheet).get(l.connector.key) : undefined;
     const rest = { grab, start: p, at: p, moved: false, finger, target: null };
-    if (d) this.pull = { ...rest, key: null, fixed: d.id, end: d.end };
+    if (grab === 'bend') {
+      if (l && line) this.pull = {
+        ...rest, key: l.connector.key, fixed: line.end1Id as string, end: l.connector.from,
+        bend: { pressed: this.view.viewport.toWorld(p), held: this.handleOf(l), between: bendAt(l.connector.from, l.connector.to, { x: 0, y: 0 }) },
+      };
+    } else if (d) this.pull = { ...rest, key: null, fixed: d.id, end: d.end };
     else if (l && line) this.pull = { ...rest, key: l.connector.key, fixed: (grab === 'from' ? line.end2Id : line.end1Id) as string, end: grab === 'from' ? l.connector.to : l.connector.from };
     this.view.updateChrome();
   }
@@ -368,6 +431,7 @@ export class Connectors {
     if (first && Math.hypot(p.x - d.start.x, p.y - d.start.y) <= (d.finger ? SLIP.touch : SLIP.mouse)) return;
     d.moved = true;
     d.at = p;
+    if (d.bend) { if (first) this.view.render(true); this.refresh(); return; }
     // (What the end that stays is drawn to, folded away in there, is no other thing: the line would have no length.)
     const t = this.targetAt(p, true);
     d.target = t && t.id === d.end.id ? { id: d.fixed, end: t.end } : t;
@@ -385,7 +449,24 @@ export class Connectors {
     this.view.updateChrome();
   }
 
+  /** Where the handle of line [l] is on the map: the point a bent one goes through, else its half way. */
+  private handleOf(l: LaidConnector): Pt {
+    const c = l.connector;
+    return c.bend && !c.dashed ? bendAt(c.from, c.to, c.bend) : pointOn(l.way, 0.5);
+  }
+
+  /** The bend the handle in the hand stands for: it moves as far as the pointer did. */
+  private bendNow(d: { at: Pt; bend?: { pressed: Pt; held: Pt; between: Pt } }): Pt {
+    const { pressed, held, between } = d.bend!, p = this.view.viewport.toWorld(d.at);
+    return { x: held.x + p.x - pressed.x - between.x, y: held.y + p.y - pressed.y - between.y };
+  }
+
   private drop(d: NonNullable<typeof this.pull>): void {
+    if (d.bend) {
+      const key = d.key!, bend = this.bendNow(d);
+      this.change((s) => { const now = bendLine(s, key, bend, () => randomId(26)); if (now !== null) this.key = now; return now !== null; });
+      return;
+    }
     const id = d.target?.id, sheet = this.sheet;
     if (!sheet || !endsIn([sheet.rootTopic]).has(d.fixed)) return; // (gone with a sync meanwhile)
     if (d.key === null) {
@@ -425,17 +506,22 @@ export class Connectors {
     if (this.key !== null && !this.pull && !this.typing && !this.selected) this.key = null;
     if (this.pick && this.sheet && !endsIn([this.sheet.rootTopic]).has(this.pick.from)) { this.stop(); return; } // (undone, or gone with a sync)
     const { tx, ty, scale } = this.view.viewport;
-    const hand = this.pull?.moved ? this.pull : this.pick?.at ? this.fromPick(this.pick.from, this.pick.at) : null;
+    const bending = this.pull?.moved && this.pull.bend ? this.pull : null;
+    const hand = bending ? null : this.pull?.moved ? this.pull : this.pick?.at ? this.fromPick(this.pick.from, this.pick.at) : null;
     const l = hand || this.pull ? null : this.selected, dot = this.dot();
     const way = hand && hand.target?.id !== hand.fixed ? this.inHand(hand) : null;
+    const was = bending && this.view.layer().laid.find((x) => x.connector.key === bending.key);
+    const bent = was ? this.view.layer().bent(was, this.bendNow(bending!)) : null;
+    // (With words on it, they are in the middle: no handle over them.)
+    const middle = l && l.connector.count === 1 && l.words === '' && this.bendable(l) ? this.screen(this.handleOf(l)) : null;
     const lit = hand?.target?.id && hand.target.id !== hand.fixed ? hand.target.end!.areas : [];
     const ends = l && l.connector.count === 1 && !this.typing && !this.view.busy() ? [l.way.a, l.way.b].map((p) => this.screen(p)) : [];
-    const key = JSON.stringify([way, lit, ends, dot && this.screen(dot.at), way || lit.length || dot ? [tx, ty, scale] : 0]);
+    const key = JSON.stringify([way, lit, ends, dot && this.screen(dot.at), bent, middle, way || lit.length || dot || bent ? [tx, ty, scale] : 0]);
     if (key === this.drawn && (this.tools?.isConnected || key === EMPTY)) return;
     this.drawn = key;
     this.tools?.remove();
     this.tools = null;
-    if (!way && lit.length + ends.length === 0 && !dot) return;
+    if (!way && !bent && !middle && lit.length + ends.length === 0 && !dot) return;
     const svg = this.view.svg(), page = svg.ownerDocument;
     const add = (to: Element, name: string, attrs: Record<string, string | number>): SVGElement => {
       const el = page.createElementNS(SVG_NS, name) as SVGElement;
@@ -446,6 +532,8 @@ export class Connectors {
     const map = add(g, 'g', { transform: `translate(${tx},${ty}) scale(${scale})` });
     for (const a of lit) add(map, 'rect', { class: 'forma-connect-target', x: a.x - 3, y: a.y - 3, width: a.w + 6, height: a.h + 6, rx: 8, fill: SELECTED, 'fill-opacity': 0.12, stroke: SELECTED, 'stroke-width': 2 });
     if (way) map.appendChild(drawConnector(page, { key: 'hand', way, words: '', wide: 0, arrows: [false, true], dashed: true, colour: SELECTED, faded: false, selected: false }));
+    if (bent) map.appendChild(drawConnector(page, { ...bent, key: 'hand' }));
+    if (middle) add(g, 'rect', { class: 'forma-connector-bend', x: middle.x - HANDLE, y: middle.y - HANDLE, width: 2 * HANDLE, height: 2 * HANDLE, rx: 2, fill: '#fff', stroke: SELECTED, 'stroke-width': 2 });
     if (dot) add(map, 'circle', { class: 'forma-connect-dot', cx: dot.at.x, cy: dot.at.y, r: DOT.r, fill: SELECTED });
     for (const p of ends) add(g, 'circle', { class: 'forma-connector-end', cx: p.x, cy: p.y, r: this.view.mobile() ? END.touch : END.mouse, fill: '#fff', stroke: SELECTED, 'stroke-width': 2 });
   }
@@ -476,4 +564,4 @@ export class Connectors {
 }
 
 /** The tools' key with nothing to draw. */
-const EMPTY = JSON.stringify([null, [], [], null, 0]);
+const EMPTY = JSON.stringify([null, [], [], null, null, null, 0]);

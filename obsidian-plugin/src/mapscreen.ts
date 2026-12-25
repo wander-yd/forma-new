@@ -342,6 +342,8 @@ export class MapScreen {
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.notePages.showLine(id, index),
     visited: (id) => this.places.visited(id),
+    lineEnds: (id) => this.connectors.endsOf(id),
+    showConnector: (id) => this.connectors.show(id),
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
     openFrames: (id) => { const root = this.host.doc?.sheets[0].rootTopic; if (root) this.freeFrames.open(foldedOver(root, id)); },
     openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),

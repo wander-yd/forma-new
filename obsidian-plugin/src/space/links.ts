@@ -17,9 +17,11 @@ import { isLineId } from '../note/syntax/lineid';
 import { walk } from '../paste';
 import { RawTopic, findTopic } from '../xmind';
 import { parentOf } from '../edit';
+import { roundsOf } from '../spans';
 import { unfoldTo } from '../branchpick';
 import { BackStack, centreOn } from './linkjump';
 import type { Pan, Rect } from './viewport';
+import type { Pt } from '../treeframes';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -86,6 +88,10 @@ export interface LinksSurface {
   /** A change of the document that is one undo step (see ViewHost.change). */
   change(f: () => string): void;
   setNoteBody(id: string, text: string): void;
+  /** What the connector [id] is between (its two ends' ids); null: this map has no such connector. */
+  lineEnds?(id: string): readonly string[] | null;
+  /** Selects connector [id] and answers where its middle is; null when it is not drawn as itself. */
+  showConnector?(id: string): Pt | null;
   /** A jump went to the note or node [id] (a link, a search hit, Quick switch, the outline). */
   visited?(id: string): void;
   /** A board on the map shows its note [id] (it may have been folded away): true when it needed a redraw. */
@@ -212,6 +218,9 @@ export class Links {
     if (fixed !== text) this.view.setNoteBody(from, fixed);
   }
 
+  /** Opens the Forma file [path] at [id], with no look for it first (a search hit on a connector of another file). */
+  openAt(path: string, id: string): void { this.view.openFile(path, id, false); }
+
   // ------------------------------------------------------------ arriving
 
   /**
@@ -250,12 +259,15 @@ export class Links {
    * Follows a link to the note or node [id] of this file: it is selected and the map moves so that it is in the middle
    * (zoomed to 100% when it was smaller), with one flash. Where the map was is kept for the way back. A link to a line
    * of a note (its id is the line's, not a topic's) goes to that line: the note's box, the line in the middle, the
-   * line flashes. False when the file has no such note or line.
+   * line flashes. A connector's id: what hides its ends opens, its middle is in the middle of the view, and it is selected.
+   * False when the file has no such note, line or connector.
    */
   goTo(wanted: string): boolean {
     const v = this.view;
     const root = v.root();
     if (!root) return false;
+    const ends = findTopic(root, wanted) ? null : v.lineEnds?.(wanted) ?? null;
+    if (ends) return this.goConnector(root, wanted, ends);
     const line = findTopic(root, wanted) ? null : findLine(root, wanted);
     // A line of a note that was turned into a map or a board is a node now (its id stays with it).
     const node = line || findTopic(root, wanted) ? null : nodeOfLine(root, wanted);
@@ -264,13 +276,7 @@ export class Links {
     v.finishEditing();
     v.cancelReveal();
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };
-    if (v.revealLocal(root, id)) v.render();
-    v.openFrames?.(id); // (out of sight in a folded free frame: it opens)
-    if (!v.boxes().some((b) => b.id === id) && !v.frameAt?.(id)) {
-      // Hidden under a folded branch: the branches above it open (it keeps its own fold).
-      const above = parentOf(root, id)?.parent;
-      if (above) v.change(() => { unfoldTo(root, above.id); return id; });
-    }
+    this.bringOut(root, id);
     v.select(id);
     v.visited?.(id);
     v.render();
@@ -283,6 +289,38 @@ export class Links {
     v.render();
     this.flash(spot);
     if (line) v.showLine(id, line.index);
+    return true;
+  }
+
+  /** Puts the Nodes [ids] in sight: whatever hides them is opened or left. One undo step unfolds them all. */
+  private bringOut(root: RawTopic, ...ids: string[]): void {
+    const v = this.view, under: string[] = [];
+    for (const id of ids) {
+      if (v.revealLocal(root, id)) v.render();
+      v.openFrames?.(id); // (out of sight in a folded free frame: it opens)
+      // Hidden under a folded branch: the branches above it open (it keeps its own fold).
+      const above = !v.boxes().some((b) => b.id === id) && !v.frameAt?.(id) ? parentOf(root, id)?.parent : undefined;
+      if (above) under.push(above.id);
+    }
+    if (under.length > 0) v.change(() => { for (const id of under) unfoldTo(root, id); return ids[0]; });
+  }
+
+  private goConnector(root: RawTopic, key: string, ends: readonly string[]): boolean {
+    const v = this.view;
+    v.finishEditing();
+    v.cancelReveal();
+    const here = { pan: v.pan(), selected: [...v.selectedIds()] };
+    // (An end that is a Boundary or a summary's bracket: its first Node, or the summary's.)
+    const nodes = ends.map((id) => { const round = findTopic(root, id) ? null : roundsOf(root).find((r) => r.entry.id === id); return round ? round.topic?.id ?? round.ids[0] : id; });
+    this.bringOut(root, ...nodes.filter((id) => findTopic(root, id) !== null));
+    v.render();
+    const spot = v.showConnector?.(key) ?? null;
+    // (Still shown as part of another line, or not at all: to the thing it starts at.)
+    if (!spot) return this.goTo(nodes[0]);
+    this.back.push(here);
+    v.jumpTo(centreOn({ x: spot.x, y: spot.y, w: 0, h: 0 }, v.viewSize(), v.scale()));
+    v.render();
+    this.flash({ x: spot.x - 24, y: spot.y - 12, w: 48, h: 24 });
     return true;
   }
 

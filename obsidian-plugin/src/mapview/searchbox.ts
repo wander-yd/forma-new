@@ -25,7 +25,8 @@ export function renderHit(doc: Document, hit: SearchHit, el: HTMLElement): void 
     line.className = 'forma-search-line';
     appendMarked(doc, line, hit.snippet, hit.snippetMarks);
   }
-  const where = [hit.file === undefined ? '' : baseName(hit.file), hit.trail].filter((x) => x !== '').join(' › ');
+  const place = hit.kind === 'line' ? `Connector: ${hit.between}` : hit.trail;
+  const where = [hit.file === undefined ? '' : baseName(hit.file), place].filter((x) => x !== '').join(' › ');
   if (where !== '') {
     const trail = el.appendChild(doc.createElement('div'));
     trail.className = 'forma-search-trail';
@@ -52,8 +53,8 @@ let wholeVault = false;
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** What the box goes to: the note or Node [id], in the open file or in the Forma file [file]. */
-export interface SearchTarget { id: string; file?: string }
+/** What the box goes to: the note or Node [id] ([line]: the connector), in the open file or in the Forma file [file]. */
+export interface SearchTarget { id: string; file?: string; line?: boolean }
 
 /**
  * Opens the search box in [doc] over [entries] (the open file). [others] gives the entries of the other Forma files, read
@@ -140,7 +141,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
     // A chip picked from the list joins the others and the box stays open; a found note or Node is gone to.
     stays: (row) => row.kind === 'chip',
     onPick: (row) => {
-      if (row.kind === 'hit') { onGo(row.hit.file === undefined ? { id: row.hit.id } : { id: row.hit.id, file: row.hit.file }); return; }
+      if (row.kind === 'hit') { const { id, file, kind } = row.hit; onGo({ id, ...(file === undefined ? {} : { file }), ...(kind === 'line' ? { line: true } : {}) }); return; }
       typed = state.menu === null;
       state.chips = addChip(state.chips, row.chip);
       state.menu = null;

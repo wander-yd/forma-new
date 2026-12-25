@@ -153,6 +153,7 @@ export const SHEET: readonly SheetSection[] = [
       mouse('Edit a title', 'Double-click a Node'),
       mouse('Move a Node or note', 'Drag it'),
       mouse('Connect two things', 'Drag the dot under the selected one to the other'),
+      mouse('Bend a connector', 'Select it, then drag it'),
       mouse('Select several', 'Drag empty space'),
       mouse('Add to the selection', 'Ctrl / Shift + click'),
       mouse('Move the view', 'Wheel, or drag with the right or middle button'),

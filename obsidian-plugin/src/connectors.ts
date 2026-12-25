@@ -2,12 +2,17 @@
 // each `{ id, end1Id, end2Id, title? }`. An end is a Node (floating ones, note boxes, pictures and boards are Nodes) or a
 // Boundary or summary bracket of a tree, by its id. Everything that asks "is this end still there" asks endsIn() here.
 //
+// Its look is XMind's `style` (only read) under Forma's own `formaLine: { arrow?, color?, bend? }` (C4), written only for
+// what was changed by hand: an arrow at the end unless "none" or "both"; a branch colour's number (null: grey); and how
+// far the middle of the line is from the middle between the two things, in map px.
+//
 // Not every place that takes Nodes away knows about lines. After each edit settleLines() compares the map with the one
 // from before it (ViewHost.change, MapStore.edit, right after spans.ts settleSpans): a line whose end went goes too, in
 // the same undo step. An edit that keeps a line elsewhere (Back to note, an .md folded away: note/keep.ts) has taken it
 // off the sheet by then. What a person does to one line (connect, words, another end,
 // away) is here too; the hand is space/connectors.ts. Nothing is drawn here. A pure calculation.
 
+import { branchColour } from './core/colours';
 import type { RawSheet, RawTopic } from './xmind';
 import { clone } from './core/ids';
 import { DOOR_KEY, doorOf } from './doorkey';
@@ -100,7 +105,74 @@ export const attachLine = (sheet: RawSheet, key: string, end: 'from' | 'to', at:
   const mine = end === 'from' ? 'end1Id' : 'end2Id', other = end === 'from' ? 'end2Id' : 'end1Id';
   if (l[mine] === at || l[other] === at) return false;
   l[mine] = at;
+  setOwn(l, 'bend', undefined); // (it was shaped for the two things it was between)
   return true;
+});
+
+// ---------------------------------------------------------------- its look (C4)
+
+/** The field of a line that holds what was changed by hand. */
+export const FORMA_LINE = 'formaLine';
+
+/** Arrows: none, one at the end it was pulled to, or both. */
+export type Arrows = 'none' | 'end' | 'both';
+const HEADS: Record<Arrows, [boolean, boolean]> = { none: [false, false], end: [false, true], both: [true, true] };
+
+/** How a line is drawn: an arrow at its start, at its end; its colour (null: grey); how far it is bent (null: it is not). */
+export interface Look { arrows: [boolean, boolean]; colour: string | null; bend: { x: number; y: number } | null }
+
+const mineOf = (l: Json): Json => (isObject(l[FORMA_LINE]) ? (l[FORMA_LINE] as Json) : {});
+
+/** The look XMind wrote with a line: an arrow at an end or none, and its colour. What it means by the rest (a pattern, a shape, a curve bent by hand) is not drawn. */
+function xmindLook(l: Json): Look {
+  const p = ((l.style as { properties?: unknown } | null | undefined)?.properties ?? {}) as Json;
+  const arrow = (v: unknown, none: boolean): boolean => (typeof v === 'string' && v.startsWith('org.xmind.arrowShape.') ? v !== 'org.xmind.arrowShape.none' : none);
+  const c = p['line-color'];
+  return { arrows: [arrow(p['arrow-begin-class'], false), arrow(p['arrow-end-class'], true)], colour: typeof c === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : null, bend: null };
+}
+
+const colourNumber = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/** How line [l] is drawn: Forma's own over XMind's. A value that is none of ours counts as not there. */
+export function lookOf(l: Json): Look {
+  const under = xmindLook(l), mine = mineOf(l), bend = mine.bend as { x?: unknown; y?: unknown } | null | undefined;
+  return {
+    arrows: typeof mine.arrow === 'string' && Object.prototype.hasOwnProperty.call(HEADS, mine.arrow) ? [...HEADS[mine.arrow as Arrows]] : under.arrows,
+    colour: mine.color === null ? null : colourNumber(mine.color) ? branchColour(mine.color) : under.colour,
+    bend: bend && Number.isFinite(bend.x) && Number.isFinite(bend.y) ? { x: bend.x as number, y: bend.y as number } : null,
+  };
+}
+
+/** What the menus tick: the arrows, and the number of the colour (null: grey; undefined: a colour of XMind's, none of ours). */
+export function chosenLook(l: Json): { arrows: Arrows | undefined; colour: number | null | undefined; bent: boolean } {
+  const now = lookOf(l), color = mineOf(l).color;
+  const [a, b] = now.arrows, arrows = a && b ? 'both' : b ? 'end' : a ? undefined : 'none';
+  return { arrows, colour: now.colour === null ? null : colourNumber(color) ? color : undefined, bent: now.bend !== null };
+}
+
+/** Writes [value] as `formaLine.[key]` of [l] (undefined: takes it off, and `formaLine` with its last one). False: it was so. */
+function setOwn(l: Json, key: 'arrow' | 'color' | 'bend', value: unknown): boolean {
+  const mine = { ...mineOf(l) };
+  if (JSON.stringify(mine[key]) === JSON.stringify(value)) return false;
+  if (value === undefined) delete mine[key]; else mine[key] = value;
+  if (Object.keys(mine).length > 0) l[FORMA_LINE] = mine; else delete l[FORMA_LINE];
+  return true;
+}
+
+/** Gives line [key] these arrows. Nothing is written for what XMind's own, or no style at all, draws anyway. */
+export const arrowLine = (sheet: RawSheet, key: string, arrows: Arrows, id: () => string): string | null => changeLine(sheet, key, id, (l) => {
+  const under = xmindLook(l).arrows, same = under[0] === HEADS[arrows][0] && under[1] === HEADS[arrows][1];
+  return setOwn(l, 'arrow', same ? undefined : arrows);
+});
+
+/** Gives line [key] branch colour [colour] (null: grey). */
+export const colourLine = (sheet: RawSheet, key: string, colour: number | null, id: () => string): string | null => changeLine(sheet, key, id, (l) =>
+  setOwn(l, 'color', colour === null && xmindLook(l).colour === null ? undefined : colour));
+
+/** Bends line [key]: its middle is [bend] from the middle between its two things from now on (null: its own way again). */
+export const bendLine = (sheet: RawSheet, key: string, bend: { x: number; y: number } | null, id: () => string): string | null => changeLine(sheet, key, id, (l) => {
+  const tenth = (v: number): number => Math.round(v * 10) / 10;
+  return setOwn(l, 'bend', bend === null ? undefined : { x: tenth(bend.x), y: tenth(bend.y) });
 });
 
 /** Takes line [key] away; what it was between stays. False when it is gone. */

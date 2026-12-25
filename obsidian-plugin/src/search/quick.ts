@@ -34,10 +34,10 @@ export function spaceName(path: string): string {
 }
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
-/** The entries of a file that are places of their own: named ones, and not the central Node that only repeats the file's name. */
+/** The entries of a file that are places of their own: named ones (no connectors), and not the central Node that only repeats the file's name. */
 function placesOf(path: string, entries: SearchEntry[]): SearchEntry[] {
   const name = lower(spaceName(path));
-  return entries.filter((e, i) => e.title !== '' && !(i === 0 && e.trail === '' && e.kind === 'node' && lower(e.title) === name));
+  return entries.filter((e, i) => e.title !== '' && e.kind !== 'line' && !(i === 0 && e.trail === '' && e.kind === 'node' && lower(e.title) === name));
 }
 
 const spaceRow = (path: string, marks: Span[] = []): QuickRow => {

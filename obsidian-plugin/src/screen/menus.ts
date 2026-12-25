@@ -7,7 +7,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
-import { BOUNDARY, COPY, CUT, OTHER_END, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
+import { BOUNDARY, COPY, CUT, OTHER_END, PASTE, copyPictureItem, lineLinkItem, arrowItems, colourItems } from '../menuitems';
 import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withConnect } from '../mapview/menus';
 import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
 import { pictureBoxOf } from '../attach/draw';
@@ -59,7 +59,7 @@ export class ScreenMenus {
     if (sum !== undefined) box = this.s.boxes.find((b) => b.id === sum) ?? null;
     if (line !== null) {
       this.s.connectors.select(line, this.s.viewport.toWorld(p));
-      entries = connectorMenu(this.s.connectors.count > 1);
+      entries = connectorMenu(this.s.connectors.count > 1 ? null : this.s.connectors.look());
     } else if (bound && sum === undefined) {
       const key = bound.frame.key, among = !!bound.frame.free && this.s.host.selectedIds.includes(key);
       if (!among) this.s.boundaries.select(key);
@@ -152,6 +152,12 @@ export class ScreenMenus {
     const entries = this.around(this.s.objects.moreMenu(id, false)
       ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.s.daywheelBoxes.canView), all);
     show(entries);
+  }
+
+  /** The phone's Arrow and Colour of the selected connector, under the button that opened it. */
+  ofConnector(what: 'arrows' | 'colours', e: MouseEvent): void {
+    const look = this.s.connectors.look();
+    if (look) this.openMore(what === 'arrows' ? arrowItems(look.arrows) : colourItems(look.colour, 'connector-colour'), e);
   }
 
   /** The phone's ⋮ menu, under the button that opened it. */

@@ -18,7 +18,7 @@ import { retarget } from './syntax/link';
 import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
-import { SearchEntry, entriesIn } from '../search/entries';
+import { SearchEntry, entriesOf } from '../search/entries';
 import { type FileTasks, tasksIn } from '../tasks/read';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
 import { docOf } from '../dockey';
@@ -213,7 +213,7 @@ interface Cached {
 
 /** What is made of a file only when it is asked for, from one more read of it. */
 type Extra = 'entries' | 'tasks';
-const EXTRAS: { [K in Extra]: (sheet: RawSheet) => NonNullable<Cached[K]> } = { entries: (sheet) => entriesIn(sheet.rootTopic), tasks: tasksIn };
+const EXTRAS: { [K in Extra]: (sheet: RawSheet) => NonNullable<Cached[K]> } = { entries: entriesOf, tasks: tasksIn };
 const made = (extra: Extra | null, sheet: RawSheet): Pick<Cached, Extra> => (extra ? { [extra]: EXTRAS[extra](sheet) } : {});
 
 /**

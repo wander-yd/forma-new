@@ -667,6 +667,11 @@ const map = {
     }),
   /** The lines between things in the file: what each is from and to, and its words. */
   joined: (): string[] => ((host.doc!.sheets[0].relationships ?? []) as { end1Id: string; end2Id: string; title?: string }[]).map((l) => `${titleOf(l.end1Id) || l.end1Id} > ${titleOf(l.end2Id) || l.end2Id}${l.title ? `: ${l.title}` : ''}`),
+  /** How far screen point [x], [y] is from the nearest drawn connector, px. */
+  farFrom: (x: number, y: number): number => Math.min(...[...document.querySelectorAll<SVGPathElement>('svg g[data-connector] path:first-child:not([stroke-opacity]), svg g[data-connector] path[stroke-opacity] + path')].flatMap((line) =>
+    Array.from({ length: 201 }, (_, i) => { const p = line.getPointAtLength((line.getTotalLength() * i) / 200).matrixTransform(line.getScreenCTM()!); return Math.hypot(p.x - x, p.y - y); }))),
+  /** What was changed of each line's look, as the file has it. */
+  lineLooks: (): unknown[] => ((host.doc!.sheets[0].relationships ?? []) as { formaLine?: unknown }[]).map((l) => l.formaLine ?? null),
   /** What lies over the map for the connectors: the dot, the ends to pull, what would be connected to, the line in the hand (middles on screen). */
   connectTools: (): { dot: { x: number; y: number; r: number } | null; ends: { x: number; y: number }[]; target: { left: number; top: number; right: number; bottom: number } | null; hand: boolean; strip: string | null; box: string | null } => {
     const mid = (e: Element): { x: number; y: number; r: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; }, one = (c: string): Element | null => document.querySelector(c);

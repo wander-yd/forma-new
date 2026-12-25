@@ -11,15 +11,15 @@ const topic = (id: string, title: string, kids: RawTopic[] = []): RawTopic => ({
 const tree = (): RawTopic => topic('root', 'Trip', [topic('a', 'Day 1 – Airport pickup', [topic('a1', 'Rental car'), topic('a2', 'İstanbul map')]), topic('b', '预订酒店'), topic('c', 'Day-2_museum, tickets')]);
 
 {
-  const cache = new EntriesCache();
+  const cache = new EntriesCache(), sheet = (rootTopic: RawTopic) => ({ id: 's', rootTopic });
   const root = tree();
-  const first = cache.get(1, root);
-  assert.equal(cache.get(1, root), first, 'the same map and count: the same entries, not made again');
-  const second = cache.get(2, root);
+  const first = cache.get(1, sheet(root));
+  assert.equal(cache.get(1, sheet(root)), first, 'the same map and count: the same entries, not made again');
+  const second = cache.get(2, sheet(root));
   assert.notEqual(second, first, 'a new count: made again');
-  assert.equal(cache.get(2, root), second);
+  assert.equal(cache.get(2, sheet(root)), second);
   const other = tree();
-  assert.notEqual(cache.get(2, other), second, 'another document with the same count: made again');
+  assert.notEqual(cache.get(2, sheet(other)), second, 'another document with the same count: made again');
 }
 
 // What is found is what the first version of search() found (no kept words): the same hits in the same order for a set of queries and filters.

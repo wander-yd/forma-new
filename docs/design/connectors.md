@@ -1,6 +1,6 @@
 # 自由连线：从一样东西拉一条线到另一样
 
-**状态（2026-12-25）：C1（规则和两个旧问题）、C2（把线画出来）和 C3（自己拉线、写字、改接、删除）做好了；下一步 C4（箭头、颜色、拉弯、搜索）。** 你的两个选择在第 7 节；步骤在第 11 节：你说了五步全部做，按顺序；动到存档的三步要合并卡。C1 怎样做的在第 12 节，C2 在第 13 节，C3 在第 14 节。
+**状态（2026-12-25）：C1（规则和两个旧问题）、C2（把线画出来）、C3（自己拉线、写字、改接、删除）和 C4（箭头、颜色、拉弯、搜索）做好了；下一步 C5（剪切再贴回、note box 来回、别的文件、两台设备）。** 你的两个选择在第 7 节；步骤在第 11 节：你说了五步全部做，按顺序；动到存档的三步要合并卡。C1 怎样做的在第 12 节，C2 在第 13 节，C3 在第 14 节，C4 在第 15 节。
 
 > 仓库里的这份是正本。相关：[boundary-summary.md](boundary-summary.md)（框，很多规则照它的）、[internal-links.md](internal-links.md)（文字里的链接）、[map-levels.md](map-levels.md)（门）、[draw-visible.md](draw-visible.md)（只画屏幕上的）。读的代码：`main` ea743b6。图是真的 Forma 画面加上画上去的线，源文件在 `connectors/source/`。
 
@@ -261,3 +261,39 @@
 7. 右键菜单里写 **Remove connector**，和 Remove boundary、Remove view 一样写法；手机的条上是 Remove。
 
 **给 C4：** 选中的样子在 `connectorKey` 里；右键菜单在 `mapview/menus.ts` 的 `connectorMenu`；拉弯时的手势照 `grabAt`、`startPull` 加一种。
+
+## 15. C4 做成了什么（2026-12-25）
+
+第 3、6、5 节里剩下的做好了：箭头、颜色、拉弯、Reset shape、搜索线上的字。**`.forma` 多了一个字段 `formaLine`**，只写手改过的东西。
+
+| 你做什么 | 会怎样 |
+|---|---|
+| 电脑右键线 | Text、Arrow ▸（None、One end、Both ends）、Colour ▸（灰和 6 种分支颜色）、拉弯过的还有 Reset shape、Go to other end、Remove connector |
+| 手机点线 | 深色条：Text、Arrow、Colour、Remove、⋮ |
+| 电脑选中线后按住线拖 | 线弯过去，中间跟着手移动同样远；线上没有字时中间有个小方块提示。没拖就放开 = 点了一下，双击照样打字 |
+| 手机在线上划 | 移动画面，不拉弯 |
+| Ctrl+F 或手机的搜索按钮 | 线上的字搜得到，下面写 “Connector: A → B”。选它：两头折起或藏起的地方打开，线的中间移到画面中间并选中。“All Forma files” 里也有 |
+
+**存法。** `formaLine: { arrow?: "none" | "end" | "both", color?: 0–5 | null, bend?: { x, y } }`。盖在 XMind 自己的 `style` 上面，`style` 原样不动。`arrow` 和 `color` 只在跟没有它时画出来的不一样时才写（`"end"` 只在盖掉 XMind 的箭头时用得到；`null` 是“灰色”，盖掉 XMind 的颜色时用）。`bend` 是线要经过的那一点离两样东西正中间多远（px），所以两样东西搬动后弯度还在；不是第 10 节原来想的“离自动位置多远”，因为自动位置换边时会跳。旧版 Forma 原样留着这个字段。
+
+**代码。** `connectors.ts`：读和改样子（`lookOf`、`arrowLine`、`colourLine`、`bendLine`）。`connectorpath.ts`：弯过的线经过那一点，从朝着它的那两边出入。`space/connectors.ts`：菜单用的 `look`，中间的手势是 `Grab` 的 `'bend'`。搜索：`search/entries.ts` 的 `lineEntries`，跳过去在 `space/links.ts` 的 `goConnector`。
+
+**盲点检查（动手前想到的）和结果：**
+
+1. 没动的线会用上次算好的：弯度变了要重算（`connectorlayer.ts`）。
+2. 按在选中的线上会不会吃掉双击打字：放手时没动就当一次点击。
+3. 拖到线的一头附近时，一条曲线会折回来：经过的位置按它在两头之间的远近算，不固定在正中间。
+4. XMind 带来的箭头和颜色：没改过就照旧，改过只写在 `formaLine`。
+5. 搜索的条目还用在 Quick switch 里：线不进那个列表。
+6. 别的文件里的线：链接找不到线的 id，所以直接打开那个文件再跳。
+7. 被折起、Hide Done、筛选藏掉的线：先打开两头再跳。
+
+**C4 的 Deviations（保守的做法）：**
+
+1. 一头收在折起的东西里（虚线）时不按弯度画，也不能拉弯；打开后弯度回来。
+2. 把一头改接到别的东西时，弯度去掉（它是照原来两样东西拉的）。Ctrl+Z 一起回来。
+3. 手机上没有 Reset shape（拉弯只在电脑上做）。
+4. 搜索只认线上的字，不认两头的名字，否则搜一个 Node 会带出它所有的线。没有字的线搜不到。
+5. 线上的字也写进搜索副本（给 Obsidian 搜索用的 `.md`），跟 Boundary 的名字一样；那里的链接跳到线起头的 Node，因为链接认不得线。搜索用了标签、优先级、状态或时间的过滤时，不列线。
+6. 菜单里 XMind 自己的颜色不打钩（它不是 7 个里的一个）。
+

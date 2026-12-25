@@ -22,6 +22,7 @@ import { canMakeDoc, hasNodes } from '../store/makedoc';
 import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
+import type { Arrows } from '../connectors';
 import { canFocusHere } from '../space/focus';
 import { laneItem, noteConversions, noteExtras, noteTakeOut, numbersItem, priorityMenu, referenceItem, statusMenu, tagsItem, whenMenu } from '../viewmenu';
 import { takesLink } from '../takes';
@@ -32,7 +33,7 @@ import { takesWhen } from '../whenmarks';
 import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
-  CONNECTOR_TEXT, OTHER_END, REMOVE_CONNECTOR, connectItem,
+  ARROW_HEAD, CONNECTOR_TEXT, OTHER_END, REMOVE_CONNECTOR, RESET_SHAPE, arrowItems, connectItem,
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem,
@@ -74,8 +75,10 @@ const propsOfFile = (t: RawTopic): MenuEntry[] => (openOf(t) ? [propertiesItem(t
 /** A right-click on a boundary's name or edge. */
 export const boundaryMenu = (): MenuEntry[] => [RENAME_BOUNDARY, REMOVE_BOUNDARY];
 
-/** A right-click on a connector; [several]: it stands for more than one, which are changed once they are apart. */
-export const connectorMenu = (several: boolean): MenuEntry[] => (several ? [OTHER_END] : [CONNECTOR_TEXT, OTHER_END, '-', REMOVE_CONNECTOR]);
+/** A right-click on a connector with the look [look]; null: it stands for more than one, which are changed once they are apart. */
+export const connectorMenu = (look: { arrows: Arrows | undefined; colour: number | null | undefined; bent: boolean } | null): MenuEntry[] => (look
+  ? [CONNECTOR_TEXT, { ...ARROW_HEAD, sub: arrowItems(look.arrows) }, { ...COLOUR_HEAD, sub: colourItems(look.colour, 'connector-colour') }, ...(look.bent ? [RESET_SHAPE] : []), OTHER_END, '-', REMOVE_CONNECTOR]
+  : [OTHER_END]);
 
 /** [entries] with Connect to… for the one thing [ids], or Connect for the two: after the links (the phone's menu has them under More), else before Boundary, else at the end. */
 export function withConnect(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {

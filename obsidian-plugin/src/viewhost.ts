@@ -35,7 +35,7 @@ import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
-import { dropLines, linesOf, settleLines } from './connectors';
+import { type Arrows, dropLines, linesOf, settleLines } from './connectors';
 import { relinkAll } from './note/keep';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
@@ -84,7 +84,12 @@ export type Command =
    * (space/connectors.ts); and what is done to the selected connector.
    */
   | { do: 'connect'; ids?: readonly string[] }
-  | { do: 'connector'; act: 'text' | 'other-end' | 'remove' }
+  | { do: 'connector'; act: 'text' | 'other-end' | 'remove' | 'reshape' }
+  | { do: 'connector-arrows'; arrows: Arrows }
+  /** [colour]: the number of a branch colour; null: grey. */
+  | { do: 'connector-colour'; colour: number | null }
+  /** A phone's Arrow or Colour of the selected connector: its menu, at [event]. */
+  | { do: 'connector-menu'; of: 'arrows' | 'colours'; event: MouseEvent }
   /** A summary of the selected Nodes: a bracket with a Node of its own (space/boundaries.ts). */
   | { do: 'summary' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */

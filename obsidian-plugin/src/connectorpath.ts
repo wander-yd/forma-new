@@ -13,6 +13,8 @@ export const LINE = { width: 2, gap: 6, lane: 28, arrow: 9, word: 18, pad: 5, si
 const OVER = 4, OUT = 12;
 /** What an end on a side with another thing close to it costs, px: there is no room there for the arrow (two Nodes one above the other). */
 const TIGHT = 40;
+/** What a bent line costs, px, for an end that leaves its side at a slant: none straight out, twice this straight back in. */
+const ASKEW = 200;
 const SIDES: readonly Side[] = ['right', 'left', 'bottom', 'top'];
 const OUTWARD: Record<Side, Pt> = { right: { x: 1, y: 0 }, left: { x: -1, y: 0 }, top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 } };
 
@@ -117,6 +119,38 @@ function curve(a: Pt, sa: Side, b: Pt, sb: Side, lane: number): Omit<Way, 'words
   return { a, c1: pull(a, sa, b), c2: pull(b, sb, a), b };
 }
 
+/** The middle between the two things a line is between: what its bend is measured from. */
+function middleOf(from: End, to: End): Pt {
+  const p = from.areas[0], q = to.areas[0];
+  return { x: (p.x + p.w / 2 + q.x + q.w / 2) / 2, y: (p.y + p.h / 2 + q.y + q.h / 2) / 2 };
+}
+
+/**
+ * The bow from [a] to [b] that goes through [m]: the curve of a line that was bent. It passes [m] as far along as [m] is
+ * beside the way from [a] to [b] (no nearer an end than a quarter), so one pulled onto that way is straight and one
+ * pulled towards an end does not double back.
+ */
+function through(a: Pt, b: Pt, m: Pt): Omit<Way, 'words'> {
+  const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy;
+  const t = long === 0 ? 0.5 : Math.max(0.25, Math.min(0.75, ((m.x - a.x) * dx + (m.y - a.y) * dy) / long)), u = 1 - t;
+  // (The one control point of a bow through it, then as the two of the same curve.)
+  const q = { x: (m.x - u * u * a.x - t * t * b.x) / (2 * t * u), y: (m.y - u * u * a.y - t * t * b.y) / (2 * t * u) };
+  const two = (p: Pt): Pt => ({ x: p.x + ((q.x - p.x) * 2) / 3, y: p.y + ((q.y - p.y) * 2) / 3 });
+  return { a, c1: two(a), c2: two(b), b };
+}
+
+/** Where a bent line with bend [bend] goes through. */
+export function bendAt(from: End, to: End, bend: Pt): Pt {
+  const m = middleOf(from, to);
+  return { x: m.x + bend.x, y: m.y + bend.y };
+}
+
+/** The cost of leaving side [s] from [p] towards [to] at a slant. */
+function askew(p: Pt, s: Side, to: Pt): number {
+  const n = OUTWARD[s], long = Math.hypot(to.x - p.x, to.y - p.y) || 1;
+  return ASKEW * (1 - ((to.x - p.x) * n.x + (to.y - p.y) * n.y) / long);
+}
+
 /**
  * How long [w] is, measured in [n] pieces, with what it goes over ([field] null: only how long). Once it must come to [most]
  * or more, how much does not matter (some number from there up).
@@ -156,10 +190,12 @@ function outTo(inner: Area, outer: Area, lane: number): Omit<Way, 'words'> {
   return { a, c1: at(1 / 3), c2: at(2 / 3), b };
 }
 
-function between(from: End, to: End, lane: number, field: Field): Omit<Way, 'words'> {
+/** [half]: a point the line has to go through, half way along it or so (it was bent); null: wherever its way is best. */
+function between(from: End, to: End, lane: number, field: Field, half: Pt | null): Omit<Way, 'words'> {
   for (const p of from.areas) for (const q of to.areas) {
-    if (within(p, q)) return outTo(p, q, lane);
-    if (within(q, p)) { const w = outTo(q, p, lane); return { a: w.b, c1: w.c2, c2: w.c1, b: w.a }; }
+    const inner = within(p, q) ? outTo(p, q, lane) : null, outer = !inner && within(q, p) ? outTo(q, p, lane) : null;
+    const w = inner ?? (outer && { a: outer.b, c1: outer.c2, c2: outer.c1, b: outer.a });
+    if (w) return half ? through(w.a, w.b, half) : w;
   }
   const tight = (p: Pt, s: Side): number => {
     const x = p.x + OUTWARD[s].x * LINE.arrow, y = p.y + OUTWARD[s].y * LINE.arrow;
@@ -174,7 +210,9 @@ function between(from: End, to: End, lane: number, field: Field): Omit<Way, 'wor
   const ins = doors(to);
   const all = doors(from).flatMap((p, i) => ins.map((q, j) => {
     // (Of two just as good always the same one, wherever on the map they are.)
-    const w = curve(p.at, p.s, q.at, q.s, lane), more = p.cost + q.cost + (i * ins.length + j) * 1e-3;
+    const w = half ? through(p.at, q.at, half) : curve(p.at, p.s, q.at, q.s, lane);
+    // (A bent line leaves the sides that face its bow.)
+    const more = p.cost + q.cost + (half ? askew(w.a, p.s, w.c1) + askew(w.b, q.s, w.c2) : 0) + (i * ins.length + j) * 1e-3;
     return { w, more, least: costOf(w, PIECES, null) + more };
   })).sort((p, q) => p.least - q.least);
   let best: Omit<Way, 'words'> | null = null, cost = Infinity;
@@ -194,8 +232,9 @@ export const wordsArea = (p: Pt, w: number): Area => ({ x: p.x - w / 2 - LINE.pa
  * The way of line [c] among the things of [field]. [wide]: how wide its words are (0: none). They go on the middle of the
  * line, or where on it (then above or below it) they are clear of everything.
  */
-export function wayOf(c: Pick<Connector, 'from' | 'to' | 'lane'>, wide: number, field: Field): Way {
-  const w = between(c.from, c.to, c.lane * LINE.lane, field), half = pointOn(w, 0.5);
+export function wayOf(c: Pick<Connector, 'from' | 'to' | 'lane' | 'bend' | 'dashed'>, wide: number, field: Field): Way {
+  // (The bend is for the two things themselves: while the line ends at what one of them is put away in, it is not followed.)
+  const w = between(c.from, c.to, c.lane * LINE.lane, field, c.bend && !c.dashed ? bendAt(c.from, c.to, c.bend) : null), half = pointOn(w, 0.5);
   if (wide <= 0) return { ...w, words: half };
   for (const dy of [0, -LINE.word, LINE.word, -2 * LINE.word, 2 * LINE.word]) for (const t of [0.5, 0.4, 0.6, 0.3, 0.7]) {
     const p = pointOn(w, t), at = { x: p.x, y: p.y + dy };

@@ -4,7 +4,7 @@
 
 import type { RawTopic } from '../xmind';
 import { writeLink } from '../note/syntax/link';
-import { EntryAt, entriesAt } from './entries';
+import { type EntryAt, type SearchEntry, entriesAt } from './entries';
 import { syncOriginal } from '../store/saves';
 import { inFolder } from './folder';
 
@@ -74,16 +74,23 @@ function linesOf(source: string, e: EntryAt): string[] {
   return out;
 }
 
+/** A connector as a line: its words (a link to the Node it starts at, as a link knows no connector), then what it is between. */
+function connectorLine(source: string, e: SearchEntry): string {
+  return `- ${writeLink(`${source}#^${e.near}`, wordsOfLink(e.title) || 'Connector')} (${safe(e.between!.replace(/[\[\]]+/g, ' '))})`;
+}
+
 /**
  * The search copy of the space whose first sheet has [root], read from the Forma file at [source]: its name, a line
- * saying what it is, then one line per Node and note box (a link back, then its tags as #tags), the words below it.
+ * saying what it is, then one line per Node and note box (a link back, then its tags as #tags), the words below it; then
+ * one line per connector with words ([connectors]: entries.ts lineEntries).
  */
-export function copyMarkdown(source: string, root: RawTopic): string {
+export function copyMarkdown(source: string, root: RawTopic, connectors: readonly SearchEntry[] = []): string {
   const lines = [
     `# ${wordsOfLink(nameOf(source)) || 'Forma space'}`,
     `${MARK}${writeLink(source, source)}. Read only: Forma writes it again when the space is saved, and words changed here are lost.`,
     '',
   ];
   for (const e of entriesAt(root)) lines.push(...linesOf(source, e));
+  for (const e of connectors) lines.push(connectorLine(source, e));
   return `${lines.join('\n')}\n`;
 }

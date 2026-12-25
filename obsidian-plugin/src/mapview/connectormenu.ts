@@ -1,7 +1,7 @@
 // What a connector (a line between two things) shows over the map besides itself (docs/design/connectors.md, C3): a
 // phone's dark menu at the selected one, and the strip at the top while Connect to… waits for a press.
 import { placeMenu } from '../menu';
-import { CONNECTOR_TEXT, REMOVE_CONNECTOR } from '../menuitems';
+import { ARROW_HEAD, COLOUR_HEAD, CONNECTOR_TEXT, REMOVE_CONNECTOR } from '../menuitems';
 import type { Command } from '../viewhost';
 import type { MapHost, Point } from './host';
 import { pill } from './ui';
@@ -17,7 +17,7 @@ function button(bar: HTMLElement, label: string, run: (e: MouseEvent) => void): 
   return b;
 }
 
-/** A phone's menu of the selected line: Text, Remove and ⋮. A desktop has the same on a right-click (mapview/menus.ts). */
+/** A phone's menu of the selected line: Text, Arrow, Colour, Remove and ⋮. A desktop has the same on a right-click (mapview/menus.ts). */
 export class ConnectorMenu {
   private readonly bar: HTMLDivElement;
   /** Those for one line only, not for several drawn as one. */
@@ -28,7 +28,13 @@ export class ConnectorMenu {
     this.bar = pill(host.contentEl, { ...DARK, padding: '2px 6px' });
     this.bar.setAttribute('aria-label', 'Connector');
     const send = (cmd: Command): void => { host.view.send(cmd); this.update(); };
-    this.single = [button(this.bar, CONNECTOR_TEXT.title, () => send(CONNECTOR_TEXT.cmd!)), button(this.bar, 'Remove', () => send(REMOVE_CONNECTOR.cmd!))];
+    const menu = (of: 'arrows' | 'colours') => (event: MouseEvent): void => send({ do: 'connector-menu', of, event });
+    this.single = [
+      button(this.bar, CONNECTOR_TEXT.title, () => send(CONNECTOR_TEXT.cmd!)),
+      button(this.bar, ARROW_HEAD.title, menu('arrows')),
+      button(this.bar, COLOUR_HEAD.title, menu('colours')),
+      button(this.bar, 'Remove', () => send(REMOVE_CONNECTOR.cmd!)),
+    ];
     button(this.bar, '⋮', (event) => send({ do: 'more', event }));
   }
 
