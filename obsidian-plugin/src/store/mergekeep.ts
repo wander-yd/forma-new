@@ -161,12 +161,13 @@ function mergeRecord(on: string, b: Json | undefined, m: Json, t: Json, later: S
   const clash = (what: string) => (): void => say.clash(id, title, what);
   const out: Json = { id };
 
-  // Its words: of the side that changed them. (They are in the .md, so both having changed them is no loss, but it is the same thing changed.
+  // Its words: of the side that changed them. (They are in the .md, whose merge says it when both changed them; the base here may have older
+  // ones than both had for long. Only a title with more lines, or a note, is kept here alone.
   // The title is there only to name the line once it is gone: an old one is better than none.)
   const wordsOf = (r: Json): Json => ({ h: r.h, tl: r.tl, title: r.tl !== undefined || r.nt !== undefined ? r.title : undefined });
   // (No base has a line that was typed outside Forma: its id tells which side has its first words, where one has them. Two that differ are no clash.)
   const first = b ? undefined : [m, t].find((r) => typeof r.title === 'string'), typed = first && isLineId(id, on, first.title as string);
-  const words = b ? pick(wordsOf(b), wordsOf(m), wordsOf(t), later, clash('title'))! : wordsOf(first === undefined ? l : typed ? (first === m ? t : m) : first);
+  const words = b ? pick(wordsOf(b), wordsOf(m), wordsOf(t), later, [m, t].some((r) => r.tl !== undefined || r.nt !== undefined) ? clash('title') : () => {})! : wordsOf(first === undefined ? l : typed ? (first === m ? t : m) : first);
   const from = canon(words) === canon(wordsOf(l)) ? l : e;
   out.h = from.h;
   if (from.tl !== undefined) out.tl = from.tl;
@@ -367,13 +368,14 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
     }
   }
   // A card that waits here, for the line it has there was reworded since: is a line that was only read here, in that place, the card? It cannot be told.
-  for (const [S, O] of [[M, T], [T, M]] as const) {
+  const wasRead = (r: Json, side: Side): boolean => { const id = String(r.id), title = titleOf(r); return (side === 'theirs' || say.read?.(id) !== false) && (title === '' || isLineId(id, on, title)); };
+  for (const [S, O, side] of [[M, T, 'mine'], [T, M, 'theirs']] as const) {
     const at = new Map(S.ids.lines.map((id, i) => [id, i]));
     for (const [k, id] of O.ids.lines.entries()) {
       if (S.at.get(id)?.list !== 'orphans' || !holds(rec(O, id))) continue;
       const near = (list: string[]): number | undefined => { const x = list.find((y) => at.has(y)); return x === undefined ? undefined : at.get(x); };
       const from = near(O.ids.lines.slice(0, k).reverse()) ?? -1, to = near(O.ids.lines.slice(k + 1)) ?? S.ids.lines.length;
-      if (S.ids.lines.slice(from + 1, Math.max(to, from + 1)).some((x) => !B.at.has(x) && !O.at.has(x))) return null;
+      if (S.ids.lines.slice(from + 1, Math.max(to, from + 1)).some((x) => !B.at.has(x) && !O.at.has(x) && wasRead(rec(S, x), side))) return null;
     }
   }
   const once = (S: Read): Map<string, string> => {

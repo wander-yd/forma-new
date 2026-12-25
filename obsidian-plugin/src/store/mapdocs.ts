@@ -7,7 +7,7 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { align } from '../core/align';
 import { clone } from '../core/ids';
-import { KEEP_KEY, type Kept, keptOf, keptRecords } from '../note/keep';
+import { KEEP_KEY, type Kept, type KeptLine, keptOf, keptRecords } from '../note/keep';
 import { NOTE_FLAG, setNoteText } from '../note/model';
 import { today } from '../board/model';
 import { DOC_KEY, type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
@@ -49,8 +49,8 @@ interface Ahead {
   /** The text it is for (dockey.ts `seen`). */
   seen: string;
   kept: Kept | undefined;
-  /** The text here, and what was kept for its lines then: what is another now was changed here since. */
-  start?: { text: string; kept: unknown };
+  /** What was kept for the lines of the text here then: what is another now was changed here since. */
+  start?: { kept: unknown };
 }
 
 /** A whole text that is to be kept in a copy. */
@@ -211,10 +211,13 @@ export class MapDocs implements MdUser {
       const e = this.entryOf(t);
       let text = live.get(t.id);
       // The .forma names another file now (renamed on the other device): the text here goes on into that one.
-      if (was && was !== e && text !== undefined && was.known) Object.assign(e, { base: was.base, known: true, at: was.at });
+      if (was && was !== e && text !== undefined && was.known) Object.assign(e, { base: was.base, known: true, at: was.at, past: was.past, read: was.read });
       if (docOf(t)!.draft) text = this.takeDraft(e, t, text);
       else if (text === undefined) {
         if (typeof e.md.text !== 'string') continue;
+        // (What is kept is for another text: adopt() knows which of the two files is the newer one.)
+        const { seen } = docOf(t)!;
+        if (seen !== undefined && seen !== seenOf(e.md.text)) continue;
         text = e.base = e.md.text;
         e.known = true;
       }
@@ -249,27 +252,26 @@ export class MapDocs implements MdUser {
   private begin(sheets: RawSheet[]): void {
     const fresh = [...this.entries].filter(([, e]) => e.ahead && !e.ahead.start);
     if (fresh.length === 0) return;
-    const now = clone(sheets), texts = new Map(this.foldAll(now).map((d) => [d.id, d.text]));
+    const now = clone(sheets), there = new Set(this.foldAll(now).map((d) => d.id));
     const kept = new Map(docHolders(now).map(({ id, holder }) => [id, holder[KEEP_KEY]]));
-    for (const [id, e] of fresh) if (texts.has(id)) e.ahead!.start = { text: texts.get(id)!, kept: kept.get(id) }; else e.ahead = undefined;
+    for (const [id, e] of fresh) if (there.has(id)) e.ahead!.start = { kept: kept.get(id) }; else e.ahead = undefined;
   }
 
   /** The folded [sheets] with what is kept for a text that is not here as it came, and what was changed here since in it. */
-  private keepAhead(sheets: RawSheet[], docs: FoldedDoc[]): void {
+  private keepAhead(sheets: RawSheet[]): void {
     if (![...this.entries.values()].some((e) => e.ahead)) return;
-    const texts = new Map(docs.map((d) => [d.id, d.text]));
     const links = sheets.map((s) => linksIn(s));
     // (From the outside in: what is kept for a file in a file goes with that of the outer one.)
     for (const { id, holder: t } of docHolders(sheets)) {
-      const ahead = this.entryFor(id, docOf(t)!.file)?.ahead, start = ahead?.start;
-      if (!ahead || !start || texts.get(id) !== start.text) continue;
+      const e = this.entryFor(id, docOf(t)!.file), ahead = e?.ahead, start = ahead?.start;
+      if (!ahead || !start) continue;
       const now = t[KEEP_KEY] as Record<string, unknown> | undefined;
       let kept = ahead.kept as unknown as Record<string, unknown> | undefined, { seen } = ahead;
       if (canon(now) !== canon(start.kept)) {
         // What it says of a card that cannot be told is left as it is here.
         let clear = true;
         const no = (): void => { clear = false; };
-        const both = mergeKept(id, start.kept, now ?? { v: 1 }, kept ?? { v: 1 }, 'mine', { mine: false, theirs: true, same: false }, { clash: no, leftOut: no, where: () => undefined, named: () => true });
+        const both = mergeKept(id, start.kept, now ?? { v: 1 }, kept ?? { v: 1 }, 'mine', { mine: false, theirs: true, same: false }, { clash: no, leftOut: no, where: () => undefined, named: () => true, read: (card) => !!e.read?.has(card) });
         if (!both || !clear) continue;
         kept = both;
         seen = seenFor(both, { kept: now, seen: docOf(t)!.seen }, { kept: ahead.kept, seen }, 'theirs')!;
@@ -299,7 +301,7 @@ export class MapDocs implements MdUser {
    */
   private itsKept(t: RawTopic, there: string, ahead: Ahead, folded: RawSheet[]): Kept | undefined {
     const its = docHolders(folded).find((x) => x.id === t.id)?.holder[KEEP_KEY] as Kept | undefined, here = keptOf(t);
-    if (!its || !here || ahead.seen === seenOf(there)) return its ?? here ?? undefined;
+    if (!its || !here) return its ?? here ?? undefined;
     const probe = { id: t.id, title: '', [DOC_KEY]: { file: docOf(t)!.file, view: docOf(t)!.view } } as unknown as RawTopic;
     const sheet = { id: '', rootTopic: { id: '', children: { attached: [probe] } } } as unknown as RawSheet;
     expandDoc(sheet, probe, there, 0);
@@ -317,7 +319,11 @@ export class MapDocs implements MdUser {
       return both * MANY + align(list, now).pairs.length;
     };
     const more = like(its) - like(mended);
-    return more >= 0 ? its : mended;
+    if (more < 0 && ahead.seen !== seenOf(there)) return mended;
+    // A card put in here whose line did not come stands in no other's place: it waits.
+    const theirs = new Set((ahead.kept?.lines ?? []).map((l) => l.id)), out = (l: KeptLine): boolean => l.n >= 0 && !theirs.has(l.id) && !said.has(l.h);
+    const lines = its.lines ?? [];
+    return lines.some(out) ? { ...its, lines: lines.filter((l) => !out(l)), orphans: [...(its.orphans ?? []), ...lines.filter(out).map((l) => ({ ...l, n: -1 }))] } : its;
   }
 
   /** The Node [id] is not in the map any more, and [text] is what it had: kept in a copy when its file has not got it. */
@@ -413,7 +419,13 @@ export class MapDocs implements MdUser {
       const strange = !e.known && !this.meet(e, openOf(t)!.rev); // came with its text (from another map, or put back by an undo)
       if (there === null) {
         // Gone, and nothing here that it did not have: the name stays, until it is back. Else the words stay here.
-        if (mine === e.base) { this.dropped(this.hide(sheet, t, texts), texts); e.known = false; out.changed = e.gone = true; } else this.owing = true;
+        if (mine === e.base) {
+          this.dropped(this.hide(sheet, t, texts), texts);
+          const its = e.ahead && docHolders(folded).find((x) => x.id === t.id)?.holder;
+          if (its) { if (its[KEEP_KEY] === undefined) delete t[KEEP_KEY]; else t[KEEP_KEY] = clone(its[KEEP_KEY]); setDoc(t, { seen: docOf(its)!.seen }); e.ahead = undefined; } // (still for a text that is to come)
+          e.known = false;
+          out.changed = e.gone = true;
+        } else this.owing = true;
         continue;
       }
       if (mine === there) e.told = false;
@@ -506,7 +518,7 @@ export class MapDocs implements MdUser {
   /** Folds [sheets] (a copy of the map in memory) in place: what the .forma is to hold, and the texts. */
   fold(sheets: RawSheet[]): FoldedDoc[] {
     const docs = this.foldAll(sheets);
-    this.keepAhead(sheets, docs);
+    this.keepAhead(sheets);
     return docs;
   }
 
