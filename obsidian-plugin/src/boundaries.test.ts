@@ -280,7 +280,9 @@ const OBSIDIAN_RUNTIME = [
     const to = target(f, d.spec);
     assert.ok(inDir(to, 'share-server') || ['src/share/wire', 'src/share/seal'].includes(to), `${f} imports ${d.spec}: the share server knows only share/wire.ts and share/seal.ts`);
   }
-  for (const f of ['src/share/receive.ts', 'src/share/seal.ts', 'src/share/wire.ts']) for (const d of deps(f)) assert.notEqual(target(f, d.spec), 'src/share/send', `${f} imports the code that sends: the friend's page would carry it`);
+  const page = sources('web').filter((f) => inDir(f, 'web/share'));
+  assert.ok(page.includes('web/share/page.ts'), 'the friend\u2019s page was found');
+  for (const f of ['src/share/receive.ts', 'src/share/seal.ts', 'src/share/wire.ts', ...page]) for (const d of deps(f)) assert.notEqual(target(f, d.spec), 'src/share/send', `${f} imports the code that sends: the friend's page would carry it`);
 }
 
 // ---------------------------------------------------------------- map files are written and removed only by store/ (X2)
