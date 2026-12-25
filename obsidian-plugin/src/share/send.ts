@@ -97,7 +97,7 @@ export class Sharing {
       share = { ...(old ?? { id: wanted, version: 0, sent: '', size: 0, print: '' }), ...about };
       return !old ? [...shares, share] : JSON.stringify(old) === JSON.stringify(share) ? shares : shares.map((s) => (s === old ? share! : s));
     });
-    const { left, ...done } = await this.push(share!, out, others, progress).catch(async (e: unknown) => {
+    const { left, ...done } = await this.push(share!, id !== null, out, others, progress).catch(async (e: unknown) => {
       if (e instanceof ShareError && e.why === 'gone') await this.forget(wanted); // (another device stopped it)
       throw e;
     });
@@ -121,12 +121,13 @@ export class Sharing {
 
   // -------------------------------------------------- one version
 
-  private async push(share: Share, out: Outgoing, others: number, progress?: (done: number, of: number) => void): Promise<Pick<Share, 'version' | 'sent' | 'size' | 'print'> & { left: string[] }> {
+  private async push(share: Share, known: boolean, out: Outgoing, others: number, progress?: (done: number, of: number) => void): Promise<Pick<Share, 'version' | 'sent' | 'size' | 'print'> & { left: string[] }> {
     const { id } = share, keys = await ownerKeys(this.o.main, id);
     let base: number | null = null;
     for (let tries = 0; ; tries++) {
-      const held = jsonOf(this.good(await this.ask('GET', heldPath(id)), 'held')) as Held;
-      if (held.version === 0 && (share.version > 0 || base)) throw new ShareError('gone', id);
+      const held = this.heldIn(await this.ask('GET', heldPath(id)));
+      // (A share of the list that has nothing on the server is not begun again under its old link: it may have been stopped.)
+      if (held.version === 0 && (share.version > 0 || base || (known && tries === 0 && held.bytes === 0))) throw new ShareError('gone', id);
       if (held.version !== (base ??= held.version)) throw new ShareError('changed', id);
       const byFile = (h: Held): Map<string, Set<number>> => new Map(Object.entries(h.pieces).map(([f, list]) => [f, new Set(list)]));
       let has = byFile(held), tidied = false;
@@ -147,7 +148,7 @@ export class Sharing {
             if (over() && !tidied) { // (what a sending that was cut off left there may go)
               tidied = true;
               await lanes.done();
-              const now = jsonOf(this.good(await this.ask('PUT', leftPath(id), jsonBytes(Object.keys(files))), 'left')) as Held;
+              const now = this.heldIn(await this.ask('PUT', leftPath(id), jsonBytes(Object.keys(files))));
               has = byFile(now);
               there = now.bytes;
             }
@@ -211,14 +212,15 @@ export class Sharing {
   }
 
   private async asSeen(share: Share): Promise<Share | null> {
-    const a = await this.ask('GET', `${headPath(share.id)}?not=${share.version}`);
-    if (a.status === 204) return share;
-    if (a.status === 410) return null;
-    if (a.status === 404) return share.version === 0 ? share : null; // (0: its first sending did not end)
+    const b = await this.ask('GET', heldPath(share.id));
+    if (b.status === 410) return null;
+    const held = this.heldIn(b);
+    if (held.version === 0 && share.version > 0) return null;
+    if (held.version === share.version) return { ...share, size: held.bytes }; // (with what a sending that was cut off left there)
+    const a = await this.ask('GET', headPath(share.id));
     const { version, sealed } = splitHead(this.good(a, 'head')), head = jsonOf(await unseal(await ownerKeys(this.o.main, share.id), headName(version), sealed)) as Head;
     if (head?.v !== 1) throw new ShareError('old-forma', 'head');
-    const files = new Map([head.copy, ...Object.values(head.files)].map((f) => [f.id, f.size + f.pieces * SEAL]));
-    return { ...share, version, sent: head.sent, print: head.copy.id, size: [...files.values()].reduce((n, x) => n + x, 0) };
+    return { ...share, version, sent: head.sent, print: head.copy.id, size: held.bytes };
   }
 
   /** Writes what [change] makes of the list; asks it again when another device wrote it in between. */
@@ -258,6 +260,12 @@ export class Sharing {
       if (tries >= 3) throw a ? errorOf(a, path) : new ShareError('offline', path);
       await this.o.wait(500 * 2 ** tries);
     }
+  }
+
+  private heldIn(a: Answer): Held {
+    const held = jsonOf(this.good(a, 'held')) as Held | undefined;
+    if (typeof held?.version !== 'number' || typeof held.bytes !== 'number') throw new ShareError('server', 'held');
+    return held;
   }
 
   private good(a: Answer, what: string): Uint8Array {

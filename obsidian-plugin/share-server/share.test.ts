@@ -228,8 +228,9 @@ async function cutOff(): Promise<void> {
   t.at(lost.id).db.exec('UPDATE files SET at = at - 86400001');
   await t.at(lost.id).space.alarm();
   assert.deepEqual(t.at(lost.id).db.prepare('SELECT * FROM sqlite_master').all(), []);
-  await device(wireTo(t)).send(lost.id, ABOUT, out('later', files));
-  assert.equal((await friend(t, lost.id)).copy.title, 'SECRET later', 'and it can still be sent another day');
+  await fails(device(wireTo(t)).send(lost.id, ABOUT, out('later', files)), 'gone', 'nothing is there to go on with');
+  const later = (await device(wireTo(t)).send(null, ABOUT, out('later', files))).share;
+  assert.deepEqual([(await friend(t, later.id)).copy.title, (await device(wireTo(t)).list()).length], ['SECRET later', 1], 'another day it is a new share');
 }
 
 /** Found by the review: what the list says stays true when a sending is cut off or overtaken at its very end. */
@@ -277,11 +278,11 @@ async function tidyingStaysSet(): Promise<void> {
 /** Found by the review: one share that this Forma cannot read does not stop the others. */
 async function oneIsUnreadable(): Promise<void> {
   const s = await server(), pc = device(wireTo(s)), a = (await pc.send(null, ABOUT, out('one'))).share, b = (await pc.send(null, { ...ABOUT, title: 'b' }, out('b'))).share;
-  const odd: Wire = async (m, p, body, t) => (p.startsWith(headPath(a.id)) && m === 'GET' ? { status: 200, bytes: new Uint8Array(60) } : s.ask(m, p, body, t));
+  const odd: Wire = async (m, p, body, t) => (p.startsWith(placeOf(a.id)) && m === 'GET' ? { status: 200, bytes: new Uint8Array(60) } : s.ask(m, p, body, t));
   assert.deepEqual(await device(odd).list(), [a, b], 'it is still listed, so it can be stopped');
   await device(odd).send(b.id, ABOUT, out('b again'));
   assert.equal((await friend(s, b.id)).copy.title, 'SECRET b again');
-  await fails(device(async (m, p, body, t) => { if (p.startsWith(headPath(a.id))) throw new Error('cut'); return s.ask(m, p, body, t); }).list(), 'offline', 'no network is said, not hidden');
+  await fails(device(async (m, p, body, t) => { if (p.startsWith(placeOf(a.id))) throw new Error('cut'); return s.ask(m, p, body, t); }).list(), 'offline', 'no network is said, not hidden');
 }
 
 /** Found by the review: sending again after a 'missing' does not go over what another device sent meanwhile. */
@@ -349,6 +350,41 @@ async function stopIsOneStep(): Promise<void> {
   assert.deepEqual((await pc.list()).map((x) => x.id), [share.id], 'not stopped, and it does not look so');
   await pc.stop(share.id);
   await fails(friend(s, share.id), 'gone', 'now it is');
+}
+
+/** Found by the review: with no room left at all a share can still be stopped, which makes room. */
+async function stopWhenFull(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one', { 'a.png': picture(1, 50_000) })), { db } = s.at(share.id);
+  db.exec(`PRAGMA max_page_count = ${(db.prepare('PRAGMA page_count').get() as { page_count: number }).page_count}`);
+  assert.throws(() => db.exec('CREATE TABLE more (x)'), /full/);
+  await pc.stop(share.id);
+  await fails(friend(s, share.id), 'gone', 'stopped');
+}
+
+/** Found by the review: should the server lose even the mark of a stop, an old link still does not come back; and a failed tidying up is tried again. */
+async function markLost(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s));
+  let live = false;
+  await fails(device(async (m, p, body, k) => { if (live) throw new Error('cut'); const a = await s.ask(m, p, body, k); if (m === 'PUT' && /^api\/s\/.*\/head$/.test(p)) live = true; return a; }).send(null, ABOUT, out('one')), 'offline', 'the list says version 0');
+  const [{ id }] = await pc.list(), space = s.at(id);
+  await fails(device(async (m, p, body, k) => { if (m === 'PUT') throw new Error('cut'); return s.ask(m, p, body, k); }).stop(id), 'offline', 'the server heard of it, the list did not');
+  space.db.exec('DROP TABLE stopped');
+  await fails(pc.send(id, ABOUT, out('back')), 'gone', 'nothing is there to go on with: a new share gets a new link');
+  assert.deepEqual(await pc.list(), []);
+  await fails(friend(s, id), 'gone', 'the link is dead');
+
+  const t = await server(), left = (await device(wireTo(t)).send(null, ABOUT, out('one'))).share.id, token = await ownerToken(main), one = t.at(left);
+  await t.ask('PUT', piecePath(left, newShareId(), 0), new Uint8Array(9000), token);
+  assert.equal((await device(wireTo(t)).list())[0].size, t.rows(left, 'pieces').reduce((n, r) => n + (r.sealed as Uint8Array).length, 0), 'the size is what is there, left-overs too');
+  one.db.exec('UPDATE files SET at = at - 86400001 WHERE used = 0');
+  const real = one.db.prepare.bind(one.db);
+  one.db.prepare = ((q: string) => { if (q.startsWith('DELETE')) throw new Error('Exceeded allowed rows written in Durable Objects free tier.'); return real(q); }) as typeof one.db.prepare;
+  one.alarm = null; // (as Cloudflare has it while an alarm runs)
+  await one.space.alarm();
+  one.db.prepare = real;
+  assert.ok(one.alarm! > Date.now(), 'later again');
+  await one.space.alarm();
+  assert.equal(t.rows(left, 'files').length, 1);
 }
 
 /** Found by the review: what an update that was cut off left there does not keep the next one out. */
@@ -495,6 +531,8 @@ void (async () => {
   await tooLargeAtOnce();
   await roomForTwo();
   await stopIsOneStep();
+  await stopWhenFull();
+  await markLost();
   await leftOversMakeRoom();
   const runs = Number(process.env.N ?? 25);
   for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);

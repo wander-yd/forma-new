@@ -121,6 +121,11 @@ export class SharedSpace {
   /** Cloudflare calls this at the time that [keep] set: nobody finished that sending. */
   async alarm(): Promise<void> {
     if (!this.made()) return;
+    // (Cloudflare tries a failed alarm again for some minutes only; the free plan's day may be used up for hours.)
+    try { await this.leftOvers(); } catch { await this.state.storage.setAlarm(Date.now() + LEFT_OVER / 4); }
+  }
+
+  private async leftOvers(): Promise<void> {
     const { sql } = this.state.storage, before = Date.now() - LEFT_OVER;
     this.state.storage.transactionSync(() => {
       sql.exec('DELETE FROM pieces WHERE file IN (SELECT id FROM files WHERE used = 0 AND at <= ?)', before);
@@ -241,8 +246,8 @@ export class SharedSpace {
     const mark = (): void => { sql.exec('CREATE TABLE IF NOT EXISTS stopped (at INTEGER)'); };
     // One step, so that trouble leaves all of it or a dead link, never a link that could come back.
     this.state.storage.transactionSync(() => {
-      mark();
       for (const table of ['head', 'pieces', 'files']) sql.exec(`DROP TABLE IF EXISTS ${table}`);
+      mark(); // (last: when there is no room left, it takes some of theirs)
     });
     await this.state.storage.deleteAlarm();
     // A dropped table's bytes stay in the database's file; only deleteAll takes them out, and the mark too. (Nothing waits in between.)
