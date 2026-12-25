@@ -195,6 +195,44 @@ void test('a file known only by its Nodes is not sent before the owner says that
   assert.equal((await desk.look(await desk.make('Japan 2027.forma'))).from, null);
 });
 
+void test('another space where the shared one was: the shared one is found all the same, and the other is not taken for it', async () => {
+  const { vault, pc } = await start(), { desk } = pc, { share } = await desk.send(JAPAN);
+  vault.move(JAPAN, 'Trip.forma'); // (on another device)
+  vault.map(JAPAN, { id: 'n', title: 'Budget' });
+  assert.equal((await desk.look(await desk.make('Trip.forma'))).share?.id, share.id);
+  vault.move(JAPAN, 'Budget.forma');
+  desk.renamed(JAPAN, 'Budget.forma');
+  assert.deepEqual([(await desk.look(await desk.make('Trip.forma'))).share?.id, await desk.look(await desk.make('Budget.forma'))], [share.id, NOT_SHARED]);
+});
+
+void test('renamed here and back on another device: it is itself, without a question', async () => {
+  const { vault, pc } = await start(), { desk } = pc, { share } = await desk.send(JAPAN);
+  vault.move(JAPAN, 'B.forma');
+  desk.renamed(JAPAN, 'B.forma');
+  vault.move('B.forma', JAPAN);
+  const got = await desk.look(await desk.make(JAPAN));
+  assert.deepEqual([got.share?.id, got.from], [share.id, null]);
+});
+
+void test('a picture that is renamed is counted', async () => {
+  const { vault, pc } = await start(), { desk } = pc;
+  await desk.send(JAPAN);
+  desk.follow(JAPAN);
+  await settle();
+  vault.files.delete('temple.png');
+  desk.renamed('temple.png', 'shrine.png');
+  await pc.count();
+  assert.deepEqual(desk.markOf(JAPAN), { changes: 1 });
+});
+
+void test('the same setup entered again while something is sent: what was sent is known', async () => {
+  const { server, pc, code } = await start(), ask = server.ask.bind(server);
+  let once = true;
+  server.ask = async (...a) => { const r = await ask(...a); if (once && a[0] === 'PUT') { once = false; pc.desk.dropCode(); pc.desk.takeCode(code); } return r; };
+  await pc.desk.send(JAPAN);
+  assert.equal(pc.desk.shares.length, 1);
+});
+
 void test('a rename of something else says nothing', async () => {
   const { pc } = await start();
   await pc.desk.send(JAPAN);
@@ -213,6 +251,8 @@ void test('a picture that is missing here: said before friends lose it, and not 
   assert.equal((await set().desk.look(await desk.make(JAPAN))).lacks, true, 'on a device that does not know what was sent');
   await desk.send(JAPAN);
   assert.equal((await desk.look(await desk.make(JAPAN))).lacks, false);
+  node(vault).children!.attached![1].title = '![[other.png]]';
+  assert.equal((await desk.look(await desk.make(JAPAN))).lacks, true, 'another one, though not more of them');
 });
 
 void test('changed while it was sent: the window can say so', async () => {

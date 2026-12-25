@@ -57,7 +57,7 @@ export class CopyMaker {
         if (wanted.size === 0) {
           // (A picture is told from another by its length and what is cut off it: a new name or place is no change.)
           const pictures = new Map(made.pictures.map((p) => [p.name, `${bytes.get(p.path)} ${JSON.stringify(p.crop)}`]));
-          return { ...made, file: path, space: sheet.rootTopic.id, ids: new Set(indexTopics(sheet.rootTopic).topics.keys()), print: printOf(made.copy, { pictures, missing: made.report.missing }) };
+          return { ...made, file: path, space: sheet.rootTopic.id, ids: new Set(indexTopics(sheet.rootTopic).topics.keys()), print: printOf(made.copy, { pictures, absent: made.absent }) };
         }
         for (const [key, picture] of wanted) this.sizes.set(key, await files.readBytes(picture).then(imageSize, () => null));
       }

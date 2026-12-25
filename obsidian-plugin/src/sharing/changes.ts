@@ -20,8 +20,8 @@ export interface Print {
    * name, so another picture of the same size looks the same there. Left out: not known (it was read back from the server).
    */
   pics?: string;
-  /** How many things this space shows were missing on the device. Left out: not known. */
-  missing?: number;
+  /** [ID] letters for each thing that this space shows and the device did not have. Left out: not known. */
+  missing?: string;
 }
 
 export interface Changes { added: number; changed: number; removed: number; /** Something that is no Node: the order, a line, a boundary's look. */ other: boolean }
@@ -34,7 +34,7 @@ const textOf = (v: unknown): string => JSON.stringify(v, (k, x: unknown) => (
 )).replace(/\[\d+\.(jpg|png)/g, '[.$1');
 
 /** The print of [copy]. [known]: what only the device that makes the copy knows: which picture each name in it stands for, and what was missing. */
-export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string, string>; missing: number }): Print {
+export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string, string>; absent: readonly string[] }): Print {
   const out: string[] = [], pics: string[] = [];
   const walk = (t: RawTopic, under: string): void => {
     const { children: _under, ...own } = t;
@@ -44,7 +44,7 @@ export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string,
     for (const list of CHILD_LISTS) for (const c of childrenIn(t, list)) walk(c, `${list}/${t.id}`);
   };
   walk(copy.sheet.rootTopic, '');
-  return { all: hashKey(textOf({ sheet: copy.sheet, files: copy.files })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.missing } : {}) };
+  return { all: hashKey(textOf({ sheet: copy.sheet, files: copy.files })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
 }
 
 function byNode(text: string): Map<string, string> {
@@ -62,6 +62,12 @@ export function changesOf(sent: Print, now: Print): Changes {
   for (const [id, own] of is) if (!was.has(id)) none.added++; else if (was.get(id) !== own || (known && had.get(id) !== has.get(id))) none.changed++;
   for (const id of was.keys()) if (!is.has(id)) none.removed++;
   return { ...none, other: none.added + none.changed + none.removed === 0 };
+}
+
+/** Is something missing here [now] that was there when it was [sent], so that friends would lose it? Not known: yes, when anything is missing. */
+export function lacksOf(sent: Print | null, now: Print): boolean {
+  const each = (p: Print | null): string[] => p?.missing?.match(new RegExp(`.{${ID}}`, 'g')) ?? [], had = new Set(each(sent));
+  return each(now).some((a) => !had.has(a));
 }
 
 export const countOf = (c: Changes): number => c.added + c.changed + c.removed + (c.other ? 1 : 0);

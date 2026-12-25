@@ -105,6 +105,17 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     await press('Update');
     same(await see('Friends see it as it is now'), true, 'updated');
 
+    // A picture that is not here any more is not taken from friends without a question, and the window sees it come back.
+    await m(() => map.vaultDelete('pic.png'));
+    await press('Update');
+    same(await see('not on this device', page.locator('.forma-dialog').last()), true, 'it asks first');
+    const sent = asked.filter((a) => a.startsWith('PUT')).length;
+    await answer('Wait');
+    same([await see('is not on this device'), asked.filter((a) => a.startsWith('PUT')).length], [true, sent], 'nothing is sent, and the window says why');
+    await m((bytes) => map.vaultPut('pic.png', bytes), [...makePng(160, 100, [200, 30, 30])]);
+    await press('Update');
+    same(await see('Friends see it as it is now'), true, 'with the picture back it is sent without a question');
+
     // Offline: a stop that failed says that friends can still look. Then it is stopped.
     net.on = false;
     await press('Stop sharing'); await answer('Stop sharing');

@@ -33,13 +33,13 @@ export function openShareWindow(h: WindowHost): void {
   let made: Made | null = null, looked: Looked | null = null, link = '';
   /** [asking]: the server is asked whether it is shared. [away]: what is being done now. */
   let asking = false, away: 'stop' | 'preview' | null = null, trouble = '', said = '', left: string[] = [], making = '';
-  let turn = 0, mine = false, sending = desk.jobOf(path) !== null, open = true;
+  let turn = 0, mine = false, checking = false, sending = desk.jobOf(path) !== null, open = true;
 
   const off = desk.watch(() => {
     const now = desk.jobOf(path) !== null, ended = sending && !now;
     sending = now;
     // (A sending that this window did not start has ended: what it made of the space is asked again.)
-    if (ended && !mine) void look(); else draw();
+    if (ended && !mine) void look(); else if (looked?.lacks && !mine && !sending) void again().then(draw, draw); else draw();
   });
   const dialog = openDialog(doc, { className: 'forma-share', onClose: () => { open = false; off(); } });
   const add = <K extends Tag>(to: HTMLElement, tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -78,20 +78,33 @@ export function openShareWindow(h: WindowHost): void {
     draw();
   };
 
+  /** Reads the space again, and compares it with what friends see: a sync may have brought or taken something. */
+  const again = async (): Promise<void> => {
+    if (checking || asking || !looked?.share) return;
+    checking = true;
+    try {
+      const { share } = looked, now = ++turn, fresh = await desk.make(path), got = await desk.compare(share, fresh);
+      if (now === turn) { made = fresh; looked = got; }
+    } finally { checking = false; }
+  };
+
   /** What the owner must agree to before friends see it; false: not now. */
   const agreed = async (): Promise<boolean> => {
+    await again().catch(() => {}); // (sending says what is wrong)
     if (!looked?.share || !made) return true;
+    draw();
     const { from, lacks } = looked, n = made.report.missing;
-    if (from !== null && !await h.dialogs.confirm(`Is this the space you shared from ${from}? That file is not there any more, and this one has the same Nodes. Friends with that link will see this space instead.`, 'Yes, send this one', 'Cancel')) return false;
+    if (from !== null && !await h.dialogs.confirm(`Is this the space you shared from ${from}? This is another file, with the same Nodes. Friends with that link will see this space instead.`, 'Yes, send this one', 'Cancel')) return false;
     return !lacks || h.dialogs.confirm(`${n === 1 ? 'One file that this space shows is' : `${n} files that this space shows are`} not on this device. Friends will see only ${n === 1 ? 'its name' : 'their names'}, also where they see more now. If a sync is still running, wait for it.`, 'Update anyway', 'Wait');
   };
 
   const send = async (): Promise<void> => {
-    if (!await agreed() || !open) return;
+    if (mine) return;
+    mine = true;
+    if (!await agreed() || !open) { mine = false; draw(); return; }
     const first = !link, title = made?.copy.title ?? '';
     turn++;
     asking = false;
-    mine = true;
     trouble = said = '';
     left = [];
     try {

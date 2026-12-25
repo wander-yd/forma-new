@@ -109,6 +109,8 @@ export interface ShareCopy {
   pictures: PictureFrom[];
   files: (FoundFile & { name: string })[];
   report: Report;
+  /** What [report.missing] counts, by its link or path as the space has it. It stays on this device. */
+  absent: string[];
   /** Stays on this device: by Node id, the fields that are not in the copy as they are here. '' is the sheet's own. */
   withheld: Record<string, string[]>;
 }
@@ -218,7 +220,7 @@ function lineLook(s: LineSrc): Json {
 class Files {
   readonly pictures: PictureFrom[] = [];
   readonly cards: (FoundFile & { name: string })[] = [];
-  missing = 0;
+  readonly absent: string[] = [];
   private readonly numbered = new Map<string, string>();
   private readonly carded = new Map<string, string>();
   private readonly names = new Set<string>();
@@ -232,7 +234,7 @@ class Files {
       if (kind === 'note' || /\.(?:forma|xmind)$/i.test(link)) return name;
       const found = this.look(link, from);
       if (kind === 'file' && !isAttachment(link) && (!found || !isAttachment(found.path) && !/\.[a-z0-9]{1,8}$/i.test(found.path) || /\.md$/i.test(found.path))) return name; // a note, called as one is
-      if (!found) { this.missing++; return e.alias ?? baseName(link); }
+      if (!found) { this.absent.push(link); return e.alias ?? baseName(link); }
       return kind === 'image' ? this.picture(e, found, free) : this.card(e, link, found);
     };
   }
@@ -334,7 +336,7 @@ class Copier {
     this.hold('', sheet, out);
     return {
       copy: { rules: 1, title: plainOneLine(top.title ?? '') || pageHint(file), sheet: out, files: this.files.cards.map(({ name, size }) => ({ name, size })) },
-      pictures: this.files.pictures, files: this.files.cards, report: { ...this.report, missing: this.report.missing + this.files.missing }, withheld: this.withheld,
+      pictures: this.files.pictures, files: this.files.cards, report: { ...this.report, missing: this.files.absent.length }, absent: this.files.absent, withheld: this.withheld,
     };
   }
 
@@ -497,7 +499,7 @@ class Copier {
     if (doc) {
       const name = this.files.free(baseName(doc.file)), here = openOf(t) !== null;
       out[DOC_KEY] = taken<DocRef>({ ...doc, file: name }, DOC);
-      if (here) { out[OPEN_KEY] = { rev: 0 }; this.report.notes.push(docName(doc.file)); } else this.report.missing++;
+      if (here) { out[OPEN_KEY] = { rev: 0 }; this.report.notes.push(docName(doc.file)); } else this.files.absent.push(doc.file);
     }
     if (doorOf(t)) { out[DOOR_KEY] = { ...taken<DoorRef>(doorOf(t), DOOR), ...NOT_SHARED }; this.report.doors++; }
   }

@@ -42,7 +42,7 @@ void test('a picture put before others changes one Node, not all with a picture'
 
 void test('another picture of the same size is a change of its Node, where this device sent the last version', () => {
   const root = node('r', 'Trip', node('a', 'Tokyo'), node('p', '![[b.png]]')), copy = makeCopy({ sheet: { id: 's', title: '', rootTopic: root } as RawSheet, file: 'a.forma', look: (link) => ({ path: link, size: 10, natural: { w: 100, h: 50 } }) }).copy;
-  const of = (which: string) => printOf(copy, { pictures: new Map([['1.png', which]]), missing: 0 });
+  const of = (which: string) => printOf(copy, { pictures: new Map([['1.png', which]]), absent: [] });
   assert.deepEqual(changesOf(of('one'), of('other')), { ...none, changed: 1 });
   assert.deepEqual(changesOf(of('one'), of('one')), none);
   assert.deepEqual(changesOf(printOf(copy), of('one')), none, 'read back from the server: not known, so not said');

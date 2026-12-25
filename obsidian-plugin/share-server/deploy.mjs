@@ -27,10 +27,19 @@ export function missing(env) {
 }
 
 /** [text] without where the server is, and without whose account it is on (Cloudflare calls an account by its email). */
-export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '***').replace(/(["'“])[^"'“”]*["'”]s? account|account ["'“][^"'“”]*["'”]/gi, 'the account');
+export const masked = (text) => text.replace(/(?:[a-z0-9-]+\.)+workers\.dev/gi, '***.workers.dev').replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '***')
+  .replace(/[^\n"“`:|│(\]]*['’]s account\b/gi, ' the account').replace(/\baccount (["'“`])[^\n]*?["'”`](?=[\s.,:)]|$)/gi, 'the account');
 
-/** What may be shown of a run that failed: the errors. The rest tells of the account. */
-export const errorsIn = (log) => masked(log.split('\n').filter((line) => /\berror\b|\[code: \d+\]/i.test(line)).join('\n'));
+/** What may be shown of a run that failed: each error and the indented lines under it. The rest tells of the account. */
+export function errorsIn(log) {
+  const out = [];
+  let under = false;
+  for (const line of log.split('\n')) {
+    under = /error\b|\[code: \d+\]/i.test(line) || (under && /^(?:\s+\S|\s*$)/.test(line));
+    if (under && line.trim() !== '') out.push(line);
+  }
+  return masked(out.join('\n'));
+}
 
 /** What the owner can do about it, for the failures that a first try is likely to meet; '' for others. */
 export function advice(log) {
@@ -63,7 +72,7 @@ async function deploy(env, more) {
     const code = await new Promise((done, no) => { child.once('close', done); child.once('error', no); });
     if (more.includes('--dry-run')) console.log(masked(log)); // (nobody's account is asked then)
     else if (code !== 0) console.log(errorsIn(log));
-    if (code !== 0) throw new Error(advice(log) || 'Cloudflare did not take it. The lines above say why.');
+    if (code !== 0) throw new Error(advice(log) || (errorsIn(log) ? 'Cloudflare did not take it. The lines above say why.' : 'Cloudflare did not take it, and did not say why. Run it again; if it stays so, tell the thread that made this.'));
     if (more.length === 0) say('notice', 'The share server and the page for friends are on your Cloudflare account. Its address is in the Cloudflare dashboard.');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

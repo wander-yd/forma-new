@@ -29,6 +29,12 @@ test('the log does not say where the server is', () => {
   const said = errorsIn(refused);
   assert.ok(said.includes('[code: 10000]') && said.includes('failed'));
   assert.ok(!/Some|mail|Account Name/.test(said) && !/Some|mail\.example/.test(masked(refused)), said);
+  for (const line of ["X [ERROR] More than one account available: `Jane Doe's Account`: `123`", "X [ERROR] No access to Jane Doe's Account", 'X [ERROR] Not allowed on account "Jane Doe".', "X [ERROR] Not allowed on account 'Jane Doe'"]) {
+    assert.ok(!/Jane|Doe/.test(errorsIn(line)) && errorsIn(line).includes('ERROR'), errorsIn(line));
+  }
+  assert.equal(errorsIn('TypeError: fetch failed\n'), 'TypeError: fetch failed');
+  assert.ok(errorsIn('X [ERROR] Processing wrangler.jsonc configuration:\n\n    - Expected "name" to be a string\n\nLogs were written').includes('Expected "name"'));
+  assert.ok(!errorsIn('X [ERROR] a\nAccount: b').includes('b'));
 });
 
 test('the likely failures of a first try have an advice', () => {
