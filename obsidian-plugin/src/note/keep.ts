@@ -146,13 +146,13 @@ export function keptRecords(t: RawTopic): Json[] {
 
 /**
  * For a copy of [t] (copy and paste): every id its formaKeep holds becomes another one, through [fresh] (an id that
- * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` and the
- * ends of the connections it holds. Two copies of one note then never share kept ids. Changes [t] (a copy) in place.
+ * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` (the
+ * connections it holds: remapKeptLinks). Two copies of one note then never share kept ids. Changes [t] (a copy) in
+ * place; returns what each id became.
  */
-export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => string): void {
-  const records = keptRecords(t);
-  if (!records.length) return;
-  const to = new Map(tree);
+export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh: () => string): Map<string, string> {
+  const records = keptRecords(t), to = new Map(tree);
+  if (!records.length) return to;
   for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
   // What a line keeps beside its words: the Nodes of its summaries, and the frames round the lines.
   const held = records.flatMap((r) => [r.more, r.round, isObject(r.fold) ? r.fold.more : undefined]).filter(isObject) as unknown as RawTopic[];
@@ -170,15 +170,21 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
     r.id = map(r.id);
     if (r.of !== undefined) r.of = map(r.of);
   }
-  const links = (t[KEEP_KEY] as Json).links;
-  if (Array.isArray(links)) {
-    for (const l of links) {
-      if (!isObject(l)) continue;
-      l.end1Id = map(l.end1Id);
-      l.end2Id = map(l.end2Id);
-      if (typeof l.id === 'string') l.id = fresh();
-    }
-  }
+  return to;
+}
+
+/**
+ * After remapKept of everything copied: the connections the copy [t] holds are between copies. [own]: what the ids of
+ * [t] became, [all]: those of everything copied with it. One to a thing that was not copied stays with the original only.
+ */
+export function remapKeptLinks(t: RawTopic, own: ReadonlyMap<string, string>, all: ReadonlyMap<string, string>, fresh: () => string): void {
+  const kept = keptOf(t);
+  if (!kept?.links) return;
+  const at = (id: unknown): string | undefined => own.get(id as string) ?? all.get(id as string);
+  putKept(t, { ...kept, links: kept.links.flatMap((l) => {
+    const a = at(l.end1Id), b = at(l.end2Id);
+    return a && b ? [{ ...l, end1Id: a, end2Id: b, ...(typeof l.id === 'string' ? { id: fresh() } : {}) }] : [];
+  }) });
 }
 
 /** The titles of several lines that [t] keeps a record of: the note is read with them, so each stays one Node (parse.ts). */

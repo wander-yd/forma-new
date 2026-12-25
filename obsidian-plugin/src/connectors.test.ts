@@ -461,6 +461,19 @@ for (const how of ['end', 'door'] as const) {
   }
 }
 
+// Two note boxes with a line kept between them, copied: the copies have a line of their own, whichever is opened first; a
+// copy never has one to an original.
+for (const both of [true, false]) {
+  const m = open(sheetOf(line('l', 'a', 'x')));
+  m.edit((s) => { turnIntoNote(s, 'p'); });
+  m.edit((s) => { turnIntoNote(s, 'q'); });
+  let made: string[] = [];
+  m.edit((s) => { const clip = copyTopics(s, both ? ['p', 'q'] : ['p']); made = paste(s, ['root'], clip); });
+  for (const id of [...made, 'q', 'p']) m.edit((s) => { assert.ok(turnIntoMap(s, id, true).length > 0); });
+  const at = (id: unknown): string => `${id === 'a' || id === 'x' ? 'the' : 'copy of'} ${findTopic(m.root(), String(id))!.title}`;
+  assert.deepEqual(linesOf(m.sheet()).map((l) => [at(l.end1Id), at(l.end2Id)]), [...(both ? [['copy of A', 'copy of X']] : []), ['the A', 'the X']]);
+}
+
 // The central Node of a map that became a page: its line stays in the file, and is right again when the map is back.
 {
   const m = open(sheetOf(line('toCentre', 'n', 'root')));

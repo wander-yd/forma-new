@@ -168,7 +168,7 @@
 - `src/connectors.ts`（只计算）。`endsIn` 是唯一回答“这一头还在吗”的地方：认 Node（浮动的、note box、图片、看板都是 Node），也认树里的 Boundary 和 Summary 括号。复制、剪切、note box 来回、`.md` 折起和打开、搬到自己的文件、撤销都改用它。
 - 每次编辑后 `settleLines` 对一次，紧接在 `settleSpans` 后面（`ViewHost.apply`、`MapStore.edit`），在同一个撤销步骤里：一头没了，线就走；Ctrl+Z 一起回来。
 - 旧问题 1（剪切任何 Node 就丢掉接着 Boundary 的线；Back to note 也会）和旧问题 2（删 Node 留下断线）都先有失败的测试：`src/connectors.test.ts`，里面还有随机编辑的测试。
-- 顺便补的，都是同一条规则：复制和 Ctrl+D 一个分支时，里面接着 Boundary 的线也复制；变成 note box 或折进 `.md` 时，接着里面 Boundary 的线一起收着，打开就回来；两头各在一个 note box 里的线，两个都变回导图后会回来（`relinkAll`，也是每次编辑后对一次）。
+- 顺便补的，都是同一条规则：复制和 Ctrl+D 一个分支时，里面接着 Boundary 的线也复制；变成 note box 或折进 `.md` 时，接着里面 Boundary 的线一起收着，打开就回来；两头各在一个 note box 里的线，两个都变回导图后会回来（`relinkAll`，也是每次编辑后对一次）。复制 note box 也照“只复制一头，不带线”：里面收着的、接到外面的线不带走（以前会带，打开后多出一条线接到原来的东西；`paste.test.ts` 里那一行跟着改了）。
 
 **C1 的 Deviations（保守的做法）：**
 
