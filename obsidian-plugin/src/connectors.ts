@@ -5,7 +5,8 @@
 // Not every place that takes Nodes away knows about lines. After each edit settleLines() compares the map with the one
 // from before it (ViewHost.change, MapStore.edit, right after spans.ts settleSpans): a line whose end went goes too, in
 // the same undo step. An edit that keeps a line elsewhere (Back to note, an .md folded away: note/keep.ts) has taken it
-// off the sheet by then. Nothing is drawn here. A pure calculation.
+// off the sheet by then. What a person does to one line (connect, words, another end,
+// away) is here too; the hand is space/connectors.ts. Nothing is drawn here. A pure calculation.
 
 import type { RawSheet, RawTopic } from './xmind';
 import { clone } from './core/ids';
@@ -52,6 +53,61 @@ export function linesWaiting(sheet: RawSheet, inside: ReadonlySet<string>, topic
   const now = endsIn([sheet.rootTopic]);
   const waits = linesOf(sheet).filter((l) => ends(l).some((id) => !now.has(id)) && ends(l).every((id) => inside.has(id) || !now.has(id)));
   return waits.length > 0 && hasDoor(topics) ? waits : [];
+}
+
+// ---------------------------------------------------------------- one line, by hand (C3)
+
+/** The lines of [sheet] with two ends, each by a name no other has: its lineKey, and a ' more for each one before it of the same id (a damaged file). */
+export function namedLines(sheet: RawSheet): Map<string, Json> {
+  const out = new Map<string, Json>();
+  for (const l of linesOf(sheet)) {
+    if (typeof l.end1Id !== 'string' || typeof l.end2Id !== 'string') continue;
+    let key = lineKey(l);
+    while (out.has(key)) key += "'";
+    out.set(key, l);
+  }
+  return out;
+}
+
+/** The name of a line between [a] and [b], whichever way it runs; null when there is none. [not]: a line that does not count. */
+export function lineBetween(sheet: RawSheet, a: string, b: string, not: string | null = null): string | null {
+  for (const [key, l] of namedLines(sheet)) if (key !== not && ((l.end1Id === a && l.end2Id === b) || (l.end1Id === b && l.end2Id === a))) return key;
+  return null;
+}
+
+/** A line from [a] to [b] with the id [id], after the others. */
+export function addLine(sheet: RawSheet, a: string, b: string, id: string): void {
+  sheet.relationships = [...(Array.isArray(sheet.relationships) ? (sheet.relationships as unknown[]) : []), { id, end1Id: a, end2Id: b }];
+}
+
+/** Changes line [key] as [edit] says, and gives its name from then on ([id]: for one that had none, which was named by all of it). Null: it is gone, or not changed. */
+function changeLine(sheet: RawSheet, key: string, id: () => string, edit: (l: Json) => boolean): string | null {
+  const l = namedLines(sheet).get(key);
+  if (!l || !edit(l)) return null;
+  if (typeof l.id === 'string') return key;
+  return l.id = id();
+}
+
+/** Puts [words] on line [key], or takes them off (''). */
+export const wordLine = (sheet: RawSheet, key: string, words: string, id: () => string): string | null => changeLine(sheet, key, id, (l) => {
+  if ((typeof l.title === 'string' ? l.title : '') === words) return false;
+  if (words === '') delete l.title; else l.title = words;
+  return true;
+});
+
+/** Line [key] goes from ('from') or to ('to') [at] from now on. Not to what its other end is at. */
+export const attachLine = (sheet: RawSheet, key: string, end: 'from' | 'to', at: string, id: () => string): string | null => changeLine(sheet, key, id, (l) => {
+  const mine = end === 'from' ? 'end1Id' : 'end2Id', other = end === 'from' ? 'end2Id' : 'end1Id';
+  if (l[mine] === at || l[other] === at) return false;
+  l[mine] = at;
+  return true;
+});
+
+/** Takes line [key] away; what it was between stays. False when it is gone. */
+export function removeLine(sheet: RawSheet, key: string): boolean {
+  const l = namedLines(sheet).get(key);
+  if (l) keepLines(sheet, (x) => x !== l);
+  return l !== undefined;
 }
 
 /** Keeps the lines of [sheet] that [stays] says; the list is left alone when that is all of them. */

@@ -4,7 +4,8 @@
 import { plainTitle } from '../note/words';
 import { MAP_EXTENSIONS, newFormaPage } from '../forma';
 import type { MapHost, MapPlatform } from '../mapview/host';
-import { contextItems } from '../mapview/menus';
+import { contextItems, frameSwitches } from '../mapview/menus';
+import type { ContextItem } from '../mapview/host';
 import { Toolbar } from '../mapview/toolbar';
 import { NoteDrop } from '../mapview/notedrop';
 import { TopBar } from '../mapview/topbar';
@@ -14,6 +15,7 @@ import { PathMenu } from '../mapview/pathmenu';
 import { PathSheet } from '../mapview/pathsheet';
 import { Minimap } from '../mapview/minimap';
 import { DisplayPanel } from '../mapview/displaypanel';
+import { ConnectStrip, ConnectorMenu } from '../mapview/connectormenu';
 import { BoundaryMenu } from '../mapview/boundarymenu';
 import { HiddenHint } from '../mapview/hiddenhint';
 import { Scrollbars } from '../mapview/scrollbars';
@@ -33,7 +35,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -51,6 +53,10 @@ export class ScreenBars {
 
   /** A phone's menu over the selected boundary (mapview/boundarymenu.ts). */
   private boundaryMenu: BoundaryMenu | null = null;
+
+  /** A phone's menu at the selected connector, and the strip while Connect to… waits (mapview/connectormenu.ts). */
+  private connectorMenu: ConnectorMenu | null = null;
+  private connectStrip: ConnectStrip | null = null;
 
   /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
   minimap: Minimap | null = null;
@@ -97,7 +103,8 @@ export class ScreenBars {
       get canLinkBack() { return s.links.canGoBack; },
       get pageOpen() { return s.notePages.page.isOpen; },
       get titleTyped() { return s.editing.titleTyped; },
-      get boundaryTyped() { return s.boundaries.naming !== null; },
+      get boundaryTyped() { return s.boundaries.naming !== null || s.connectors.naming; },
+      get connecting() { return s.connectors.picking; },
       bracketOf: (id) => s.boundaries.bracketOf(id),
       isBox: (id) => s.objects.staysOut(id) || s.freeFrames.has(id), // (a free frame takes no child and no sibling either)
       isCropping: (id) => s.freeFiles.isCropping(id),
@@ -127,13 +134,13 @@ export class ScreenBars {
         changed: () => this.update(),
         context: () => {
           const doc = this.s.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id), (id) => this.s.gantts.readsOnly(id)) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id), (id) => this.s.gantts.readsOnly(id), (id) => this.switches(id)) : [];
         },
         newNote: () => {
           const size = this.s.viewSize();
           if (size) this.s.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
         },
-        more: (x, y) => this.s.menus.ofSelection(x, y),
+        more: (x, y, shown) => this.s.menus.ofSelection(x, y, shown),
       });
       register(() => this.topBar?.destroy());
     }
@@ -256,10 +263,21 @@ export class ScreenBars {
     this.toolbar = new Toolbar(host, register, () => {
       if (this.s.editing.input) this.s.revealSoon('keyboard');
     }, () => this.pageList?.toggleSheet(true));
+    this.connectStrip = new ConnectStrip(host, () => this.s.connectors.picking, () => this.topCover, () => this.s.connectors.stop());
+    register(() => this.connectStrip?.destroy());
     if (this.s.shell.platform.isPhone) {
-      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true);
+      this.connectorMenu = new ConnectorMenu(host, () => this.s.connectors.spot(), () => this.s.connectors.count);
+      register(() => this.connectorMenu?.destroy());
+      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true, () => this.s.connectors.among() !== null);
       register(() => this.boundaryMenu?.destroy());
     }
+  }
+
+  /** The top bar's buttons for the switches of box [id]: a free frame's, or what its kind of space object has. */
+  private switches(id: string): ContextItem[] {
+    const free = this.s.freeFrames;
+    if (free.is(id)) return frameSwitches({ id, folded: free.folded(id), colour: free.tint(id), canFit: free.canFit(id) });
+    return this.s.objects.switches(id).map((s) => ({ id: `sw-${s.key}`, group: 'box', label: s.label, icon: s.icon, on: s.on, words: s.words, cmd: { do: 'box-switch', id, key: s.key } }));
   }
 
   /** Shows, hides, places and enables the bars for the current state. */
@@ -272,6 +290,9 @@ export class ScreenBars {
     if (this.pageList?.place()) this.s.resized(); // it came or went, or its width changed: the map is shown in the rest
     this.toolbar?.update();
     this.boundaryMenu?.update();
+    this.connectorMenu?.update();
+    this.connectStrip?.update();
+    this.s.connectors.refresh();
     this.s.outline.changed(); // the selected Node may have moved
   }
 

@@ -13,7 +13,11 @@ export const CUT = item('Cut', 'scissors', { do: 'cut' });
 export const COPY = item('Copy', 'copy', { do: 'copy' });
 export const PASTE = item('Paste', 'clipboard-paste', { do: 'paste' });
 /** An .md of the vault that is there already, shown in a note box (EM5). */
-export const ADD_NOTE = item('Add note…', 'file-plus', { do: 'add-note' });
+export const ADD_NOTE = item('Add Markdown file…', 'file-plus', { do: 'add-note' });
+/** New note on empty space: an empty note box where the space was pressed, typed in at once (as a double click does). */
+export const NEW_NOTE = item('New note', 'sticky-note', { do: 'new-note' });
+export const SEARCH = item('Search', 'search', { do: 'search' });
+export const FIT_ALL = item('Fit whole map', 'maximize', { do: 'fit-all' });
 export const DUPLICATE = item('Duplicate', 'copy-plus', { do: 'duplicate' });
 export const DELETE = item('Delete', 'trash-2', { do: 'delete' });
 export const EDIT = item('Edit', 'pencil', { do: 'edit' });
@@ -30,6 +34,8 @@ export const COPY_OUTLINE = item('Copy as outline', 'list-ordered', { do: 'copy-
 export const MOVE_TO = item('Move to…', 'folder-input', { do: 'move-to' });
 export const TAGS = item('Tags…', 'tag', { do: 'tags' });
 export const RECENTRE = item('Recentre', 'locate-fixed', { do: 'recentre' });
+/** A selected box, whole, in view (the top bar). */
+export const FIT = item('Fit', 'maximize', { do: 'fit-selection' });
 /** On a page, which has no centre: Recentre goes to its title at the top left (docs/design/page-space.md). */
 export const BACK_TO_TOP = item('Back to top', 'arrow-up-to-line', { do: 'recentre' });
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
@@ -54,6 +60,15 @@ const COLOUR_NAMES = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
 export const colourItems = (now: number | null | undefined): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
   title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: 'boundary-colour', colour: n },
 }));
+
+/**
+ * A connector (docs/design/connectors.md, C3) from the one thing [ids] to what is pressed next, or between the two. (Not
+ * "line": that is a line of a note.)
+ */
+export const connectItem = (ids: readonly string[]): MenuItem => item(ids.length === 1 ? 'Connect to…' : 'Connect', 'spline', { do: 'connect', ids });
+export const CONNECTOR_TEXT = item('Text', 'type', { do: 'connector', act: 'text' });
+export const OTHER_END = item('Go to other end', 'arrow-right', { do: 'connector', act: 'other-end' });
+export const REMOVE_CONNECTOR = item('Remove connector', 'x', { do: 'connector', act: 'remove' });
 
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */
 export const openDoorItem = (id: string): MenuItem => item('Open its file', 'arrow-down-right', { do: 'door', act: 'open', id });
@@ -107,7 +122,7 @@ export const MORE_HEAD = { title: 'More', icon: 'more-horizontal' };
 
 /** The key that does the same, by command; the desktop's Node menu shows it at the right of the row. */
 const KEYS: Partial<Record<Command['do'], string>> = {
-  edit: 'Space', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/',
+  edit: 'Space', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/', search: 'Mod+F', 'fit-all': 'Shift+1',
 };
 
 /** [e] with its key shown (a submenu has none). */

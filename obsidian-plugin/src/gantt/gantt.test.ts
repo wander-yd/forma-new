@@ -8,7 +8,7 @@ import { dragged } from './bardrag';
 import { GANTT_KEY, SCALES, type Scale, ganttOf, setGantt } from '../ganttkey';
 import { closeBoard, displayOf, isInPlaceView, openBoard } from '../board/display';
 import { changeLevel } from '../board/level';
-import { takesTags } from '../viewmenu';
+import { takesTags } from '../takes';
 import { belowPage } from '../placement';
 import { canMoveOut } from '../doormove';
 import { isReference } from '../board/model';

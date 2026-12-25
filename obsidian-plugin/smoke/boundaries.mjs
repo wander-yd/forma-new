@@ -75,7 +75,7 @@ export async function boundaryChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+z'); await settle();
     // Its right-click menu.
     await page.mouse.click(name.x, name.y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).map((i) => i.title), ['Rename', 'Remove boundary'], 'right-click on it');
+    same((await m(() => map.menu())).map((i) => i.title), ['Rename', 'Remove boundary', undefined, 'Connect to…'], 'right-click on it');
     await m(() => map.pick(['Remove boundary'])); await settle();
     same([await round(), await m(() => map.tree())], [[], tree], 'removed');
     await page.close();
@@ -137,7 +137,7 @@ export async function boundaryChecks({ part, open, ok, same }) {
     ok(await m(() => map.boundaryInput()), 'its name is typed at once');
     await page.keyboard.type('Phone'); await page.keyboard.press('Enter'); await settle();
     same(await round(), [{ name: 'Phone', nodes: ['A2'] }]);
-    same(await m(() => map.boundaryMenu()), ['Rename', 'Remove boundary'], 'the menu over it');
+    same(await m(() => map.boundaryMenu()), ['Rename', 'Remove boundary', '⋮'], 'the menu over it');
     // A finger near the lower handle pulls it over A3.
     let [f] = await m(() => map.drawnBoundaries());
     const h = f.handles.find((x) => x.end === 'to'), a3 = await m(() => map.rect('A3'));
@@ -158,7 +158,7 @@ export async function boundaryChecks({ part, open, ok, same }) {
     const from = (await m(() => map.drawnBoundaries()))[0].pieces[0], a1 = await m(() => map.rect('A1'));
     await slide({ x: from.left + 24, y: from.top + 12 }, { x: a1.left + 14, y: a1.top - 3 });
     same([await m(() => map.tree()), await m(() => map.multiMode()), await m(() => map.boundaryMenu())],
-      [was.replace('A1,A2,A3', 'A2,A3,A1'), false, ['Rename', 'Remove boundary']], 'carried by its name: selected again, its menu is there');
+      [was.replace('A1,A2,A3', 'A2,A3,A1'), false, ['Rename', 'Remove boundary', '⋮']], 'carried by its name: selected again, its menu is there');
     await m(() => map.undo()); await settle();
     await page.touchscreen.tap(blank.x, blank.y); await settle();
     // A tap on its name selects it; Rename and Remove from the menu.

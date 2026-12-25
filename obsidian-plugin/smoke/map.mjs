@@ -9,11 +9,13 @@ import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
+import { connectorChecks } from './connectors.mjs';
 import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
 import { sprintBoxChecks } from './sprint-box.mjs';
 import { daywheelBoxChecks } from './daywheel-box.mjs';
+import { tasksTabChecks } from './tasks-tab.mjs';
 import { phoneBoardChecks } from './phone-board.mjs';
 import { ganttChecks } from './gantt.mjs';
 import { hostChecks } from './view-host.mjs';
@@ -242,29 +244,29 @@ await part('desktop', async () => {
   const WHEN = ['When', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month', 'This quarter', '---', 'Pick…', 'No time']];
   const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
   const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
-  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---',
+  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---',
     ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
     ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'spline', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac). (When's rows say their days there instead.)
   same(Object.fromEntries(rows((await m(() => map.menu())).filter((i) => i.title !== 'When')).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Copy link', '---', 'Copy as outline', 'Move to…',
+  same(titles(await menuOn('note:Shopping')), ['Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…',
     ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
     ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
@@ -286,7 +288,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', 'Add note…', 'Boundary here', '---', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -662,7 +664,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Back to note', 'Turn into Markdown file', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Back to note', 'Turn into Markdown file', 'Copy as outline', 'Add link…', 'Copy link', 'Connect to…', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -672,13 +674,13 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Copy as outline', 'Add link…', 'Copy link', 'Connect to…'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link', 'Connect to…'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -704,7 +706,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1301,6 +1303,19 @@ await part('new note by double-click (desktop)', async () => {
 
   // Nothing typed: the empty note goes away and leaves no undo step.
   await page.keyboard.press('Control+z'); await settle(); // back to TREE; the redo list now holds the note
+
+  // New note in the right-click menu of empty space: the same note, where the menu was asked for.
+  const spot = { x: 760, y: 610 };
+  await page.mouse.click(spot.x, spot.y, { button: 'right' }); await m(() => map.pick(['New note'])); await settle();
+  same(await m(() => map.editing()), '', 'New note: an empty note opens with the caret in it');
+  await page.keyboard.type('From menu');
+  await page.keyboard.press('Escape'); await settle();
+  same(await m(() => map.tree()), TREE + ' [note:From menu]', 'New note: what was typed is kept');
+  const made = await m((t) => map.rect(t), 'note:From menu');
+  ok(made.left <= spot.x && spot.x <= made.right && made.top <= spot.y && spot.y <= made.bottom, 'New note: the note is where the menu was asked for');
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await settle();
+  same(await m(() => map.tree()), TREE, 'New note: one Ctrl+Z takes it away');
   const undoBefore = await m(() => map.undoButtons());
   await dbl({ x: 700, y: 650 });
   same(await m(() => map.editing()), '', 'double-click again: an empty note opens');
@@ -1408,9 +1423,19 @@ await part('new note by double-tap (phone)', async () => {
   await m(() => map.undo()); await settle();
   same(await m(() => map.tree()), TREE, 'phone: Undo while a new note is open keeps nothing half-made');
 
+  // New note on the bar of empty space: the same note as a double tap, typed in its page.
+  await page.touchscreen.tap(blank.x, blank.y); await settle();
+  await m(() => map.clickButton('New note')); await settle();
+  same(await m(() => map.editing()), '', 'phone: New note opens with the caret in it');
+  await page.keyboard.type('From bar');
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [note:From bar]', 'phone: New note keeps what was typed');
+  await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
+  same(await m(() => map.tree()), TREE, 'phone: …and undo takes it away in one step');
+
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['Paste', 'Add note…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');
@@ -2927,7 +2952,8 @@ const keptBoards = async (mobile) => {
     const [first] = await m(() => map.seedSprints(20));
     await m(([id]) => map.pinTo(['b19s9l0', 'b19s9l1', 'b19s9l2', 'b19s9l3', 'b19s9l4', 'b19s9l5'], id), [first]); // so the two boxes differ in size
   }
-  await m(() => map.timeOpen()); // a first open: all built and measured (fitted, all on screen), and kept
+  await m(() => map.timeOpen()); // a first open: all built and measured, and kept
+  if (mobile) await m(() => map.fitAll()); // (fitted, all on screen)
   const first = await m(() => map.panelStats());
   ok(first.boards.measured >= nb, `${who}: the boards were measured (${JSON.stringify(first.boards)})`);
   const layout1 = await m(() => map.layoutKey());
@@ -3011,7 +3037,7 @@ await part('wrap: each word measured once breaks like measuring the line', async
 
 // Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
 // Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
-// Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
+// Opened, a big map fits the view (a phone is fitted by hand, after its first open is timed): it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
 // is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
 // faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
@@ -3035,6 +3061,8 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   let openMs;
   let openReads;
   try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
+  // A phone's first open shows the map's middle (timed above); the far numbers below are of the whole map.
+  if (mobile) await m(() => map.fitAll());
   // Opened, the map is fitted whole and too small to read: its plain Nodes are painted on one canvas (V4c), not one element each.
   const opened = await m(() => map.drawnCount());
   // A held pan of the whole map: the usual (middle) frame, from one to the next, the browser's drawing included.
@@ -3410,6 +3438,7 @@ await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok, makePng });
 await sprintBoxChecks({ part, open, same, ok });
 await daywheelBoxChecks({ part, open, same, ok });
+await tasksTabChecks({ part, open, same, ok });
 await phoneBoardChecks({ part, open, same, ok, makePng });
 await ganttChecks({ part, open, same, ok });
 await hostChecks({ part, open, same, ok });
@@ -3422,6 +3451,7 @@ await focusChecks({ part, open, ok, same });
 await boundaryChecks({ part, open, ok, same });
 await summaryChecks({ part, open, ok, same });
 await freeFrameChecks({ part, open, ok, same });
+await connectorChecks({ part, open, ok, same });
 await hideChecks({ part, open, ok, same });
 await doorChecks({ part, open, ok, same });
 await noteFileChecks({ part, open, ok, same });

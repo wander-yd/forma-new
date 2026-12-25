@@ -9,6 +9,8 @@ import { Priority } from '../board/priority';
 import type { Status } from '../board/model';
 import { tagKey } from '../tags';
 import type { SearchEntry } from './entries';
+import { type TimeKey, timeFits } from './time';
+import type { When } from '../when';
 
 /** A stretch [start, end) of a shown text. */
 export type Span = [number, number];
@@ -118,7 +120,8 @@ function snippetOf(e: SearchEntry, terms: string[], titleHasAll: boolean): { sni
  * What narrows a search besides its words. Tags: the entry must have every one of [tags] and none of [notTags] (case does
  * not matter; a name that is no tag matches nothing, and drops nothing). Priorities and statuses: the entry must have one
  * of the listed values (0 is "no priority"), and not one of the "not" values; an entry with no status is no value of its own,
- * so it never fits a listed status and always fits a "not". Different fields must all fit.
+ * so it never fits a listed status and always fits a "not". Times (search/time.ts) are asked on day [today]; an entry that
+ * takes no time is treated like one with no status. Different fields must all fit.
  */
 export interface SearchFilter {
   tags?: string[];
@@ -127,15 +130,18 @@ export interface SearchFilter {
   notPriorities?: Priority[];
   statuses?: Status[];
   notStatuses?: Status[];
+  times?: TimeKey[];
+  notTimes?: TimeKey[];
+  today?: string;
 }
 
 /** Is [filter] narrowing anything (any field with a value)? */
 export function filtering(filter: SearchFilter): boolean {
-  return [filter.tags, filter.notTags, filter.priorities, filter.notPriorities, filter.statuses, filter.notStatuses].some((v) => (v?.length ?? 0) > 0);
+  return [filter.tags, filter.notTags, filter.priorities, filter.notPriorities, filter.statuses, filter.notStatuses, filter.times, filter.notTimes].some((v) => (v?.length ?? 0) > 0);
 }
 
-/** What a filter is checked against: the lower-case keys of the tags (tagKey), the priority and the status (null: none). */
-export interface Fields { keys: ReadonlySet<string>; priority: Priority; status: Status | null }
+/** What a filter is checked against: the lower-case keys of the tags (tagKey), the priority, the status (null: none) and the time (null: none set; left out: it takes none). */
+export interface Fields { keys: ReadonlySet<string>; priority: Priority; status: Status | null; when?: When | null }
 
 /**
  * Does [f] fit [filter] (the rules of SearchFilter)? The one check the search box and the Display filters
@@ -148,7 +154,11 @@ export function fitsFilter(f: Fields, filter: SearchFilter): boolean {
   if (priorities.length > 0 && !priorities.includes(f.priority)) return false;
   if (filter.notPriorities?.includes(f.priority)) return false;
   if (statuses.length > 0 && (f.status === null || !statuses.includes(f.status))) return false;
-  return !(f.status !== null && filter.notStatuses?.includes(f.status));
+  if (f.status !== null && filter.notStatuses?.includes(f.status)) return false;
+  const is = (key: TimeKey): boolean => f.when !== undefined && filter.today !== undefined && timeFits(f.when, key, filter.today, f.status);
+  const times = filter.times ?? [];
+  if (times.length > 0 && !times.some(is)) return false;
+  return !filter.notTimes?.some(is);
 }
 
 /**
@@ -164,7 +174,7 @@ export function search(entries: SearchEntry[], query: string, limit = 50, filter
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
   const low = loweredOf(entries);
   entries.forEach((e, i) => {
-    if (filtered && !fitsFilter({ keys: low[i].keys, priority: e.priority, status: e.status }, filter)) return;
+    if (filtered && !fitsFilter({ keys: low[i].keys, priority: e.priority, status: e.status, when: e.when }, filter)) return;
     let score = 0;
     for (const w of terms) {
       const r = rankOf(w, low[i]);

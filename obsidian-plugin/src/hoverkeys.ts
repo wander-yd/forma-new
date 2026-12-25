@@ -5,7 +5,7 @@
 import { type RawTopic, type TopicIndex, MANY_IDS, indexTopics, topicsOf } from './xmind';
 import { type HungOf, type Status, rolledStatus } from './board/model';
 import { type Priority, priorityOf } from './board/priority';
-import { takesPriority, takesStatus, takesTags } from './viewmenu';
+import { takesPriority, takesStatus, takesTags } from './takes';
 
 /** What a quick key asks for, before it is known which Nodes can take it. */
 export type HoverKey =

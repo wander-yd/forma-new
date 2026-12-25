@@ -22,7 +22,7 @@
 // same in every Daywheel.
 import type { Box, BranchPanels } from '../layout';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
-import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import type { BoxSwitch, ObjectKey, SpaceObject } from '../space/objects/object';
 import type { DaywheelMaker, DaywheelScreen } from '../planner/platform';
 import { nameOf } from '../space/builtcache';
 import { DELETE } from '../menuitems';
@@ -62,6 +62,8 @@ export interface DaywheelBoxEffects {
   here(): { x: number; y: number } | null;
   /** Draw the map again and give it the keys. */
   redraw(): void;
+  /** A box's switches changed without a draw (its level, Add cards): the top bar shows them again. */
+  barChanged(): void;
   /** Text is being typed in a box: bring it on screen in a moment (a phone's keyboard covers half of it). */
   revealTyped(): void;
   /** Colours of the main branches, by their order. */
@@ -336,6 +338,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       look: () => this.boxes.get(id)?.look ?? 'columns',
       setLook: (look) => { this.host.setDaywheelBoxLook(id, look); },
       keep: (level) => this.fx.kept.set(LEVEL_KEY, withLevel(this.fx.kept.get(LEVEL_KEY), id, level)),
+      changed: () => this.fx.barChanged(),
       menu: (items, at) => this.fx.menu(items, at),
       tick: (node, status) => this.fx.setStatus([node], status === 'done' ? 'backlog' : 'done'),
       press: (node, e, el) => this.press(id, node, e, el),
@@ -720,7 +723,27 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
 
   moreMenu(id: string): MenuEntry[] | null { return this.boxes.has(id) ? [DELETE] : null; }
 
+  /** Columns / Wheel and Add cards, as above the levels: a day has neither. */
+  switches(id: string): BoxSwitch[] {
+    const levels = this.fx.desktop ? this.shown.get(id)?.levels : undefined;
+    if (!levels || levels.level === 'day') return [];
+    const look = this.boxes.get(id)?.look ?? 'columns';
+    return [
+      { key: 'look:columns', label: 'Columns', icon: 'kanban', on: look === 'columns' },
+      { key: 'look:wheel', label: 'Wheel', icon: 'circle-dot', on: look === 'wheel' },
+      { key: 'add-cards', label: 'Add cards', icon: 'plus', on: levels.addOpen },
+    ];
+  }
+
   run(c: Command): boolean {
+    if (c.do === 'box-switch') {
+      const levels = this.shown.get(c.id)?.levels;
+      if (!levels) return false;
+      if (c.key === 'add-cards') { levels.toggleAdd(); this.fx.barChanged(); }
+      else if (c.key === 'look:columns' || c.key === 'look:wheel') this.host.setDaywheelBoxLook(c.id, c.key === 'look:wheel' ? 'wheel' : 'columns');
+      else return false;
+      return true;
+    }
     if (c.do !== 'daywheel-new') return false;
     const at = this.fx.here();
     if (at && this.canAdd && this.host.addDaywheelBox(at)) this.fx.redraw();

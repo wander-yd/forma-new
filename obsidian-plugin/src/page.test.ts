@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { formaInfo, newForma, newFormaPage, readMap, writeMap } from './forma';
 import { createdLabel, isPage, pageHint, pageOf } from './page';
 import { type RawTopic, readXmind, writeXmind } from './xmind';
-import { takesTags } from './viewmenu';
+import { takesTags } from './takes';
 import { sampleXmind } from './xmind.sample';
 
 // A new Forma space is a page: the root is the page, its title empty, made now.

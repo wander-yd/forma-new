@@ -1,13 +1,15 @@
 // The search box of a Forma space (Ctrl+F): type words, a list of the notes and Nodes that have them, Enter or a tap
 // goes there. Plain DOM in the shared picker (ui/picker.ts), which opens the keyboard on a phone. What is found and in
-// which order is src/search/. Design 2026-12-15, docs/design/search.md. Filters (tag, priority, status) are chips: typed
-// as # ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
+// which order is src/search/. Design 2026-12-15, docs/design/search.md. Filters (tag, priority, status, time) are chips: typed
+// as # ! or a status word and picked from the list, or from the Tag / Priority / Status / Time buttons
+// (docs/design/search-filters-research.md). Chosen chips can be kept as a filter of the Tasks tab (filterbox.ts).
 
 import { openPicker } from '../ui/picker';
 import { appendMarked } from '../ui/marked';
 import { SearchEntry } from '../search/entries';
 import { SearchHit, search, searchAll, termsOf } from '../search/match';
-import { Chip, ChipKind, addChip, chipId, chipText, dropToken, filterOf, removeChip, suggestFor, tagCounts, tokenOf, valuesOf } from '../search/chips';
+import { Chip, addChip, chipId, chipText, dropToken, filterOf, suggestFor, tagCounts, tokenOf, valuesOf } from '../search/chips';
+import { type ChipState, KIND_TITLES, chipBar, keepBox } from '../chipbar';
 import { type TagUse, withVaultTags } from '../tags';
 
 /** Fills a result row: the title, the line that matched (when the title does not show it) and where the note or Node is. */
@@ -34,8 +36,6 @@ export function renderHit(doc: Document, hit: SearchHit, el: HTMLElement): void 
 /** What the list holds: a note or Node found, or a chip to pick (a tag, a priority, a status). */
 type Row = { kind: 'hit'; hit: SearchHit } | { kind: 'chip'; chip: Chip; count?: number };
 
-const KIND_TITLES: Record<ChipKind, string> = { tag: 'Tag', priority: 'Priority', status: 'Status' };
-
 /** Fills the row of a chip the list offers: what it is called and which field it is of. */
 function renderChipRow(doc: Document, chip: Chip, count: number | undefined, el: HTMLElement): void {
   el.classList.add('forma-search-row', 'forma-search-offer');
@@ -56,38 +56,30 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 export interface SearchTarget { id: string; file?: string }
 
 /**
- * Stops a button from taking the focus from the search box (a click on a desktop; on a phone the click comes with a mouse
- * press too). Only the mouse press is stopped: a cancelled touch or pointer press gives no click on some phones. A button
- * gives the focus back to the box itself.
- */
-const keepBox = (b: HTMLElement): void => b.addEventListener('mousedown', (e) => e.preventDefault());
-
-/**
  * Opens the search box in [doc] over [entries] (the open file). [others] gives the entries of the other Forma files, read
  * once per version of a file: the switch "All Forma files" lists those too after this file's. [onGo] runs (after the box
  * has closed) with where the chosen note or Node is. Chips (kept while the box is open) narrow what is found: the box finds
- * with no words at all when a chip is chosen.
+ * with no words at all when a chip is chosen. [o.today]: the day the Time filter asks about; [o.save]: keeps the chips as a
+ * filter of the Tasks tab (left out: there is no Tasks tab, and no button).
  */
-export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void): void {
-  let chips: Chip[] = [];
+export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void, o: { today: string; save?(chips: Chip[]): void }): void {
+  /** The chips chosen, the field whose whole list is shown (typing ends it), and Not. */
+  const state: ChipState = { chips: [], menu: null, not: false };
   /** The vault's tags, read once when the box opens (the app's index is walked for them). */
   const vault = vaultTags();
-  /** A field's whole list is shown (the Tag / Priority / Status button was pressed); typing ends it. */
-  let menu: ChipKind | null = null;
-  /** The next chip picked from [menu] is a "not". */
-  let not = false;
   /** Whether the last chip picked came from the words typed (then the typed symbol leaves the box). */
   let typed = false;
   let paintBar = (): void => undefined;
 
   const rowsFor = (q: string, files: { path: string; entries: SearchEntry[] }[] | null): Row[] => {
+    const { menu, chips, not } = state;
     const token = menu === null ? tokenOf(q) : null;
     // The tags of every Node are counted only when a chip is offered (not on every letter typed).
     const tags: TagUse[] = menu === null && !token ? [] : withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vault);
     const offers = menu !== null ? valuesOf(menu, tags, chips, not) : token ? suggestFor(token, tags, chips) : [];
     const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count || undefined : undefined }));
     if (menu !== null) return chipRows;
-    const filter = filterOf(chips);
+    const filter = { ...filterOf(chips), today: o.today };
     const hits = files ? searchAll(entries, files, q, 50, 30, filter) : search(entries, q, 50, filter);
     const found = hits.map((hit): Row => ({ kind: 'hit', hit }));
     // A status word is also an ordinary word: when it finds something, Enter keeps going to that (the offer is one arrow down).
@@ -99,57 +91,32 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
     className: 'forma-search',
     // (nothing typed and no chip lists nothing, so the other files are not read for it)
     suggest: (q) => {
+      const { menu, chips } = state;
       const token = menu === null ? tokenOf(q) : null;
       const more = wholeVault && (termsOf(q).length > 0 || chips.length > 0 || menu === 'tag' || token?.kind === 'tag');
       return more ? others().then((files) => rowsFor(q, files)) : rowsFor(q, null);
     },
-    active: () => chips.length > 0 || menu !== null,
+    active: () => state.chips.length > 0 || state.menu !== null,
     extras(el, refresh, input) {
       // The chips chosen, then the buttons that offer a field's values, then the switch.
       const bar = el.appendChild(doc.createElement('div'));
-      bar.className = 'forma-search-filters';
-      bar.setAttribute('role', 'group');
-      const buttons = (['tag', 'priority', 'status'] as ChipKind[]).map((kind) => {
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.textContent = KIND_TITLES[kind];
-        b.dataset.field = kind;
-        keepBox(b);
-        b.addEventListener('click', () => { menu = menu === kind ? null : kind; paintBar(); refresh(); input.focus(); });
-        return b;
-      });
-      const notButton = doc.createElement('button');
-      notButton.type = 'button';
-      notButton.textContent = 'Not';
-      notButton.dataset.field = 'not';
-      keepBox(notButton);
-      notButton.addEventListener('click', () => { not = !not; paintBar(); if (menu !== null) refresh(); input.focus(); });
+      const drawBar = chipBar(bar, state, () => { paintBar(); refresh(); input.focus(); });
+      const save = o.save;
+      const saveButton = doc.createElement('button');
+      saveButton.type = 'button';
+      saveButton.textContent = 'Save as filter';
+      saveButton.className = 'forma-search-save';
+      keepBox(saveButton);
+      saveButton.addEventListener('click', () => save?.([...state.chips]));
       paintBar = (): void => {
-        bar.textContent = '';
-        for (const chip of chips) {
-          const b = bar.appendChild(doc.createElement('button'));
-          b.type = 'button';
-          b.className = 'forma-search-chip';
-          b.dataset.chip = chipId(chip);
-          b.textContent = chipText(chip);
-          b.title = 'Remove';
-          keepBox(b);
-          b.addEventListener('click', () => { chips = removeChip(chips, chipId(chip)); paintBar(); refresh(); input.focus(); });
-        }
-        for (const b of buttons) {
-          bar.appendChild(b);
-          b.classList.toggle('is-on', menu === b.dataset.field);
-          b.setAttribute('aria-pressed', String(menu === b.dataset.field));
-        }
-        bar.appendChild(notButton);
-        notButton.classList.toggle('is-on', not);
-        notButton.setAttribute('aria-pressed', String(not));
+        drawBar();
+        if (save && state.chips.length > 0) bar.appendChild(saveButton);
       };
       paintBar();
-      input.addEventListener('input', () => { if (menu !== null) { menu = null; paintBar(); } });
+      input.addEventListener('input', () => { if (state.menu !== null) { state.menu = null; paintBar(); } });
       input.addEventListener('keydown', (e) => {
         if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Backspace' && input.value === '' && chips.length > 0) { e.preventDefault(); chips = chips.slice(0, -1); menu = null; not = false; paintBar(); refresh(); }
+        if (e.key === 'Backspace' && input.value === '' && state.chips.length > 0) { e.preventDefault(); state.chips = state.chips.slice(0, -1); state.menu = null; state.not = false; paintBar(); refresh(); }
       });
 
       const row = el.appendChild(doc.createElement('div'));
@@ -174,10 +141,10 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
     stays: (row) => row.kind === 'chip',
     onPick: (row) => {
       if (row.kind === 'hit') { onGo(row.hit.file === undefined ? { id: row.hit.id } : { id: row.hit.id, file: row.hit.file }); return; }
-      typed = menu === null;
-      chips = addChip(chips, row.chip);
-      menu = null;
-      not = false;
+      typed = state.menu === null;
+      state.chips = addChip(state.chips, row.chip);
+      state.menu = null;
+      state.not = false;
       paintBar();
     },
     afterPick: (_row, text) => {

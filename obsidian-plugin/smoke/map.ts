@@ -29,12 +29,17 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { masterMapPath, setMasterMap } from '../src/sprint/master';
 import { DaywheelTabLevels } from '../src/daywheeltab';
+import { TasksTab } from '../src/taskstab';
+import { FilterStore } from '../src/tasks/filters';
+import type { TextFiles } from '../src/core/files';
 import { BRANCH_COLOURS } from '../src/core/colours';
 import { fillMenu } from '../src/obsidian/platform';
 import { plainDialogs as plainDialogs_ } from '../src/ui/dialogs';
 import { Daywheels } from '../src/obsidian/daywheel';
 import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
-import { EMPTY_TEMPLATE } from '../src/planner/model';
+import { EMPTY_TEMPLATE, emptyDay, type Hour } from '../src/planner/model';
+import { serializeDay } from '../src/planner/store';
+import { dayOf } from '../src/core/days';
 import { SharedDays } from '../src/planner/shareddays';
 import { captureSaved } from '../src/obsidian/capture';
 import { type MapCapture, type Timed, titleNow } from '../src/capture';
@@ -71,6 +76,9 @@ function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[
 
 /** The Daywheel tab with its levels (map.openLevelsTab). */
 let tab: DaywheelTabLevels | null = null;
+/** The Tasks tab (map.openTasksTab). */
+let tasks: TasksTab | null = null;
+let heldFiles: Set<string> | null = null;
 let tabUndo: (() => void) | null = null;
 const tabAsked: string[] = [];
 
@@ -197,14 +205,17 @@ const plannerHost: PlannerHost = {
   plannerTemplates: [{ id: 'default', name: 'Default', quarters: [...EMPTY_TEMPLATE] }], plannerWeekdays: Array(7).fill('default'), plannerFolder: 'My week',
   async savePlanner(patch: Partial<PlannerPrefs>) { Object.assign(plannerHost, patch); daywheels.redraw(); },
 };
-const sharedDays = new SharedDays({
+const dayText: TextFiles = {
   async exists(p) { return [...dayFiles.keys()].some((k) => k === p || k.startsWith(p + '/')); },
   async read(p) { const v = dayFiles.get(p); if (v === undefined) throw new Error(`${p} not found`); return v; },
   async write(p, d) { dayFiles.set(p, d); },
   async mkdir() {},
-});
+};
+const sharedDays = new SharedDays(dayText);
+/** The saved filters of the Tasks tab, beside the days (main.ts). */
+const filters = new FilterStore(dayText);
 const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels);
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -435,6 +446,10 @@ const map = {
     b?.click();
     return !!b;
   },
+  /** The time Node [id] has in the saved file [path]. */
+  whenInFile: (path: string, id: string): unknown => findTopic(readMap(vault.files.get(path)!).sheets[0].rootTopic, id)?.formaDate ?? null,
+  /** The first sheet of the saved file [path], as text. */
+  sheetText: (path: string): string => JSON.stringify(readMap(vault.files.get(path)!).sheets[0]),
   /** The task fields (formaTask) of Node [id] in the Forma file [path] as saved. */
   taskInFile: (path: string, id: string): Record<string, unknown> | null => { const b = vault.files.get(path); const t = b ? findTopic(readMap(b).sheets[0].rootTopic, id) : null; return t ? (t.formaTask as Record<string, unknown> | undefined) ?? {} : null; },
   /** The markers (priority) of Node [id] in the Forma file [path] as saved. */
@@ -630,6 +645,37 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** Lines between things as XMind wrote them (docs/design/connectors.md): from the thing titled [from] to [to], with words and a style if given. */
+  connect(lines: { from: string; to: string; words?: string; style?: Record<string, string> }[]): void {
+    host.change(() => {
+      const sheet = host.doc!.sheets[0], had = (sheet.relationships ?? []) as unknown[];
+      sheet.relationships = [...had, ...lines.map((l, i) => ({
+        id: `line${had.length + i}`, end1Id: idOf(l.from), end2Id: idOf(l.to),
+        ...(l.words === undefined ? {} : { title: l.words }), ...(l.style ? { style: { properties: l.style } } : {}),
+      }))];
+      return 'line';
+    });
+  },
+  /** The lines between things on the page: their ends on screen, dashed or not, words, how many arrows, pale (one end is being dragged). */
+  connectors: (where = 'svg'): { key: string; mid: { x: number; y: number }; selected: boolean; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
+    [...document.querySelectorAll<SVGGElement>(`${where} g[data-connector]`)].map((g) => {
+      const line = g.querySelector('path:not([stroke-opacity])') as SVGPathElement, selected = !!g.querySelector('path[stroke-opacity]'), spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
+      return {
+        key: g.dataset.connector!, mid: spot(line.getTotalLength() / 2), selected, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
+        arrows: (g.querySelectorAll('path:not([stroke-opacity])')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
+      };
+    }),
+  /** The lines between things in the file: what each is from and to, and its words. */
+  joined: (): string[] => ((host.doc!.sheets[0].relationships ?? []) as { end1Id: string; end2Id: string; title?: string }[]).map((l) => `${titleOf(l.end1Id) || l.end1Id} > ${titleOf(l.end2Id) || l.end2Id}${l.title ? `: ${l.title}` : ''}`),
+  /** What lies over the map for the connectors: the dot, the ends to pull, what would be connected to, the line in the hand (middles on screen). */
+  connectTools: (): { dot: { x: number; y: number; r: number } | null; ends: { x: number; y: number }[]; target: { left: number; top: number; right: number; bottom: number } | null; hand: boolean; strip: string | null; box: string | null } => {
+    const mid = (e: Element): { x: number; y: number; r: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; }, one = (c: string): Element | null => document.querySelector(c);
+    const dot = one('.forma-connect-dot'), t = one('.forma-connect-target')?.getBoundingClientRect(), strip = one('.forma-connect-strip') as HTMLElement | null;
+    return {
+      dot: dot && mid(dot), ends: [...document.querySelectorAll('.forma-connector-end')].map(mid), target: t ? { left: t.left, top: t.top, right: t.right, bottom: t.bottom } : null, hand: !!one('.forma-connector-tools g[data-connector]'),
+      strip: strip && strip.offsetWidth > 0 ? strip.textContent : null, box: (one('.forma-connector-words') as HTMLInputElement | null)?.value ?? null,
+    };
+  },
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
   /** The first boundary's name put in the file as another app may have written it. */
@@ -679,6 +725,7 @@ const map = {
   tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },
   /** The tags of the topic titled [title] as saved (XMind's labels field). */
   labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
+  whenOfTitle(title: string): unknown { return findTopic(root(), idOf(title))?.formaDate ?? null; },
   /** The day of the Node titled [title] as the file has it, or null. */
   dated(title: string): unknown { return findTopic(root(), idOf(title))?.formaDate ?? null; },
   /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */
@@ -749,7 +796,7 @@ const map = {
    * Opens the quick capture panel for this open map, as the plugin does when the master map is open: saving goes
    * through the view (one undo step). [recent]: branch ids used lately.
    */
-  openCapture(recent: string[] = [], withFiles = false, initial = ''): void {
+  openCapture(recent: string[] = [], withFiles = false, initial = '', day?: string): void {
     const xv = view as unknown as {
       branchItems(): never[];
       captureHere(t: string, b: string | null, tags: string[], priority: number, time?: Timed): { capture: MapCapture; path: string } | null;
@@ -766,6 +813,7 @@ const map = {
       recent,
       key: 'smoke-map',
       initial,
+      ...(day ? { when: day.includes('W') ? { in: day } : { start: day, end: day } } : {}),
       today: () => '2026-12-24', // a Thursday
       clock: () => ({ now: 10, start: 0 }),
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
@@ -1630,10 +1678,59 @@ const map = {
     await opened;
     tab = levels;
   },
+  /** The Tasks tab (src/taskstab.ts) over the whole window; [phone]: as on a phone. It tells what it asked the app for in tabAsked, and its Undo is levelsTabUndo's. */
+  async openTasksTab(phone: boolean): Promise<void> {
+    tasks?.close();
+    document.querySelector('.smoke-tasks-tab')?.remove();
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'smoke-tasks-tab view-content';
+    Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '50', boxSizing: 'border-box' });
+    const index = sharedVaultIndex(vault as never, new ObsidianFiles(vault as never), obsidianVault(leaf.app as never), restAWhile);
+    tasks = new TasksTab({
+      root: el,
+      phone,
+      index,
+      stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
+      days: sharedDays,
+      filters,
+      now: () => ({ today: dayOf(), start: 0 }),
+      tags: () => index.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
+      notice: (message) => { notices.push(message); },
+      undoNotice: (message, undo) => { notices.push(message); tabUndo = undo; },
+      menu: (items, at) => { const m = new Menu(); fillMenu(m as never, items); m.showAtPosition(at); },
+      dialogs: plainDialogs_(document),
+      open: (path, id) => { tabAsked.push(`open ${path} ${id}`); },
+      link: (href, from) => { tabAsked.push(`link ${href} in ${from}`); },
+      capture: (when) => { tabAsked.push(when ? `capture ${'in' in when ? when.in : when.start}` : 'capture'); },
+      kept: localStore(leaf.app as never),
+      colours: BRANCH_COLOURS,
+    });
+    for (const name of ['modify', 'create', 'delete', 'rename']) vault.on(name, () => tasks!.changed());
+    await tasks.shown();
+  },
+  /** What the Tasks tab wrote is on disk, and what changed is read. */
+  tasksIdle: async (): Promise<void> => { await tasks!.idle(); await stores.settled(); await tasks!.refresh(); },
+  /** File [path] cannot be read, as while another program holds it, until it is let go ([held] false). */
+  holdFile(path: string, held = true): void {
+    if (!heldFiles) {
+      heldFiles = new Set();
+      const read = vault.readBinary.bind(vault);
+      vault.readBinary = async (f) => { if (heldFiles!.has(f.path)) throw new Error('EBUSY'); return read(f); };
+    }
+    if (held) heldFiles.add(path); else heldFiles.delete(path);
+  },
+  /** The saved filters as their file has them (undefined: none written). */
+  filtersFile: (): { name: string; chips: unknown[] }[] | undefined => { const text = dayFiles.get('planner/filters.json'); return text === undefined ? undefined : (JSON.parse(text) as { filters: { name: string; chips: unknown[] }[] }).filters; },
+  /** The Tasks tab's look at the clock. */
+  tasksLook(): void { tasks!.look(); },
+  /** The Tasks tab goes out of sight. */
+  tasksLeft(): void { tasks!.left(); },
+  /** The day file of [day] with these hours, before anything shows it. */
+  putDay(day: string, hours: Hour[]): void { dayFiles.set(`planner/${day}.json`, serializeDay({ ...emptyDay(day), hours })); },
   /** What the tab wrote is on disk. */
   levelsTabIdle: async (): Promise<void> => { await tab!.idle(); await stores.settled(); },
   /** Undo on the notice of the tab's last change. */
-  async levelsTabUndo(): Promise<void> { tabUndo!(); await map.levelsTabIdle(); },
+  async levelsTabUndo(): Promise<void> { tabUndo!(); await (tasks ? map.tasksIdle() : map.levelsTabIdle()); },
   levelsTabAsked: (): string[] => tabAsked,
   setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
@@ -1670,6 +1767,8 @@ const map = {
     else if (id === 'toggle-hide-done') v.toggleHideDone();
     else if (id === 'boundary') v.addBoundary();
     else if (id === 'summary') v.addSummary();
+    else if (id === 'connect-to') v.connectTo();
+    else if (id === 'connect') v.connectSelected();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */
@@ -2389,6 +2488,8 @@ const map = {
     await frames();
     return performance.now() - s;
   },
+  /** Fit whole map (Shift+1, the command): for a phone, whose first open of a big map shows its middle. */
+  fitAll: (): void => (sc.fitting as { all(): void }).all(),
   defaultPaste: (): string | null => localStorage.getItem('forma-paste-default'),
   clearDefault: (): void => localStorage.removeItem('forma-paste-default'),
   scale: (): number => sc.scale as number,

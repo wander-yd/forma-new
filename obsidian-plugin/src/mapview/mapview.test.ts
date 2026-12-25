@@ -14,9 +14,9 @@ import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
 import { type MapHost, viewBottom } from './host';
 import { drawMenu, laneMenu } from '../viewmenu';
-import { copyPictureItem } from '../menuitems';
+import { REMOVE_VIEW, copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
-import { blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
 import { GANTT_KEY } from '../ganttkey';
 
 // ---------------------------------------------------------------- bus
@@ -234,7 +234,7 @@ assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note
   assert.deepEqual(both, ['Copy link', '-', 'Copy as outline', ['Turn into', ['Back to note']], '-', ['Select', ['All Descendants', '-', 'Select All']], ['More', ['Copy', 'Paste', '-', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], 'Tags…']]],
     'root in the selection (no Edit, Cut, Duplicate, Delete, Fold or Priority; Status, for the parent a)');
 }
-assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }, { do: 'add-note' }, false, { do: 'recentre' }, false, { do: 'keys' }], 'empty space');
+assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'new-note' }, false, { do: 'paste' }, { do: 'paste-separate' }, { do: 'add-note' }, false, { do: 'search' }, { do: 'fit-all' }, { do: 'recentre' }, false, { do: 'keys' }], 'empty space');
 
 // Add link… (A3, design node-title-editing.md): on one Node, right before Copy link, in both menus. Not on a note box
 // (it has Ctrl+K while typed in), a board, a picture Node, a table title, or several Nodes at once.
@@ -279,10 +279,17 @@ assert.deepEqual(shape(frameMenu(null)), ['Boundary', COLOURS, '-', 'Cut', 'Copy
 {
   const r = map();
   (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });
-  assert.deepEqual(contextItems(r, boxes, ['fr'], null, () => false), [], 'no buttons for a frame alone');
+  assert.deepEqual(contextItems(r, boxes, ['fr'], null, () => false).map((i) => i.label), ['Fit', 'Remove boundary', 'More'], 'a frame alone has its own buttons');
   assert.deepEqual(contextItems(r, boxes, ['fr', 'a1'], null, () => false).map((i) => i.id), contextItems(r, boxes, ['a1'], null, () => false).map((i) => i.id), 'with a Node: the Node\'s');
   const all = (focused: string | null): string[] => { const c = item(topicMenu(r, boxes, ['a1'], box('a1'), null, false, null, null, null, focused), 'Select All')!; return c.do === 'select' ? c.ids : []; };
   assert.ok(all(null).includes('fr') && !all('a').includes('fr'), 'Select All takes the frames of the whole map');
+}
+{
+  // A free frame picked with a view box: the button takes both, so it says Delete and there are no switches of one box.
+  const r = map();
+  (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });
+  const items = contextItems(r, boxes, ['fr', 'a1'], null, (id) => id === 'a1', () => false, () => false, () => [{ id: 'sw-display', group: 'box', label: 'Display', icon: 'x' }]);
+  assert.deepEqual(items.map((i) => i.label), ['Fit', 'Delete', 'More']);
 }
 assert.deepEqual(boundaryMenu().map((e) => e !== '-' && 'cmd' in e && [e.title, e.cmd]), [['Rename', { do: 'boundary', act: 'name' }], ['Remove boundary', { do: 'boundary', act: 'remove' }]]);
 
@@ -460,7 +467,10 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.ok(ids(['note']).includes('branch'), 'but a floating note has Branch (show it alone)');
   assert.deepEqual(shape(contextItems(root, boxes, ['note'], null, () => false).find((i) => i.id === 'branch')!.entries!), ['Show this only'], 'with just that: no children to fold');
   assert.deepEqual(ids(['a1', 'a2']), ['status', 'priority', 'tags', 'more'], 'several selected: only what acts on all of them');
-  assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), [], 'a Sprint box offers nothing (the bar stays the format bar)');
+  assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), ['fit', 'remove', 'more'], 'a box (Sprint, Daywheel, a view) has its own buttons, not a grey bar');
+  assert.deepEqual(ids(['a1', 'a2'], null, () => true), ['fit', 'remove', 'more'], 'several boxes too');
+  assert.deepEqual(ids(['a1', 'a2'], null, (id) => id === 'a1'), ['fit', 'more'], 'a box with a Node: no Delete button, it would take the Node too');
+  assert.deepEqual(ids(['a1', 'zz'], null, (id) => id === 'a1'), ['fit'], 'a box with a card the map does not draw: no More, it would open nothing');
   assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
   assert.ok(contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'edit'), 'but it can be opened');
   // The buttons are commands or the same lists as the right-click menu.
@@ -478,6 +488,17 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.ok(shape(contextItems(root, boxes, ['a'], 'a', () => false).find((i) => i.id === 'branch')!.entries!).includes('Show all branches'));
   assert.ok(ids(['b']).includes('more'), 'a Node drawn on the map has More');
   assert.ok(!contextItems(root, boxes, ['zz'], null, () => false).some((i) => i.id === 'more'), 'what the map does not draw has no More (its own menu opens on it)');
+}
+
+// The top bar's More (docs/design/ui-ux-review-2.md, item 2): only what the bar has no button for, one level.
+{
+  const items = contextItems(root, boxes, ['a'], null, () => false);
+  const more = barMore(topicMenu(root, boxes, ['a'], box('a')), items);
+  const titles = more.flatMap((e) => (e === '-' ? [] : [e.title]));
+  for (const no of ['More', 'Branch', 'Edit', 'Add child', 'Add sibling', 'Status', 'Priority', 'Tags…', 'Fold', 'Fold to level', 'Unfold all', 'Show this branch only']) assert.ok(!titles.includes(no), `More leaves out ${no}`);
+  for (const yes of ['Copy link', 'Copy as outline', 'Move to…', 'Select', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete']) assert.ok(titles.includes(yes), `More has ${yes}`);
+  assert.ok(more[0] !== '-' && more[more.length - 1] !== '-' && !more.some((e, i) => e === '-' && more[i + 1] === '-'), 'no stray separators');
+  assert.deepEqual(barMore([REMOVE_VIEW], [{ id: 'remove', group: 'box', label: 'Remove view', icon: 'x', cmd: REMOVE_VIEW.cmd }]), [], 'what the bar has is all of it');
 }
 
 // --------------------------------------------------- module boundaries
@@ -518,10 +539,13 @@ console.log('ok - map view modules');
   assert.deepEqual(shape(moreMenu(page, page, false, title)), ['Rename', 'Copy link'], 'the phone\'s ⋮ on the title');
   assert.deepEqual(contextItems(page, pb, ['page'], null, () => false).map((c) => c.label), ['Rename'], 'the top bar: Rename only (no Sibling, no Child)');
   assert.ok(JSON.stringify(shape(topicMenu(page, pb, ['n'], pb.find((b) => b.id === 'n')!))).includes('"Delete"'), 'a Node on the page has its usual menu');
-  assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top', false, 'All keys'], 'empty space on a page');
-  assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Recentre', 'Turn into page', false, 'All keys'], 'empty space of a mind map: it can be turned into a page');
-  assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', 'Add note…', false, 'Back to top', 'Turn back into mind map', false, 'All keys'], 'empty space of a page made from a map');
-  assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 3).map((e) => e !== '-' && 'title' in e && e.title), ['New Sprint here…', 'Daywheel here', false], 'the master map on a desktop: a Daywheel box there');
+  assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['New note', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Back to top', false, 'All keys'], 'empty space on a page');
+  assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['New note', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Recentre', 'Turn into page', false, 'All keys'], 'empty space of a mind map: it can be turned into a page');
+  assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['New note', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Back to top', 'Turn back into mind map', false, 'All keys'], 'empty space of a page made from a map');
+  assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 4).map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Sprint here…', 'Daywheel here', false], 'the master map on a desktop: a Daywheel box there');
+  assert.deepEqual(item(blankMenu(), 'New note'), { do: 'new-note' });
+  assert.deepEqual(item(blankMenu(), 'Search'), { do: 'search' });
+  assert.deepEqual(item(blankMenu(), 'Fit whole map'), { do: 'fit-all' });
   assert.deepEqual(item(blankMenu({ canNew: false, without: [], daywheel: true }), 'Daywheel here'), { do: 'daywheel-new' });
   assert.deepEqual(blankMenu(null, true, 'page').slice(-3, -2).map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'turn', to: 'page' }]);
   assert.deepEqual(item(blankMenu(null, true), 'Back to top'), { do: 'recentre' });

@@ -10,6 +10,7 @@ import type { DaywheelMaker } from '../planner/platform';
 import type { OwnKey } from '../keysheet';
 import type { Clock } from '../whenwords';
 import type { WrittenTime } from '../whentake';
+import type { FilterStore } from '../tasks/filters';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -63,6 +64,8 @@ export interface ScreenShell {
     /** A time with an hour was written on a Node of [file]: the hour goes into the Daywheel, and a notice says so. */
     put(file: string, written: WrittenTime): void;
   };
+  /** The saved filters of the Tasks tab, which the search box adds to. Left out: there is no Tasks tab. */
+  readonly filters?: Pick<FilterStore, 'change'>;
   /** Makes the Daywheel of a box in the space, sharing its days with every other Daywheel of the app. Left out: there are no Daywheel boxes. */
   readonly daywheel?: DaywheelMaker;
   /** The user's own keys on Forma's commands, for the "Keys" window. Left out: there are none (the web version). */

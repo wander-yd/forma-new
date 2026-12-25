@@ -11,6 +11,7 @@ import { BranchItem } from '../branchpick';
 import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, titleNow, undoCapture, undoTime } from '../capture';
 import type { ScreenShell } from '../screen/shell';
 import { dayOf } from '../core/days';
+import type { When } from '../when';
 import { type Split, planNow } from '../planner/clock';
 import type { SharedDays } from '../planner/shareddays';
 import { type HourSaid, putTypedHour, slotOf } from '../planner/typedhour';
@@ -150,12 +151,12 @@ export function typedHours(app: App, stores: MapStores, days: SharedDays, split:
   };
 }
 
-/** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in. */
-export async function quickCapture(app: App, host: CaptureHost, text = ''): Promise<void> {
+/** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in, [when] its time. */
+export async function quickCapture(app: App, host: CaptureHost, text = '', when?: When): Promise<void> {
   const path = host.captureMap;
   if (!path || !app.vault.getFileByPath(path)) {
     if (mapFiles(app).length === 0) { new Notice('Forma: make a mind map first; quick capture puts things there.'); return; }
-    new MapPicker(app, (f) => void host.saveCaptureMap(f.path).then(() => quickCapture(app, host, text))).open();
+    new MapPicker(app, (f) => void host.saveCaptureMap(f.path).then(() => quickCapture(app, host, text, when))).open();
     return;
   }
   const files = new ObsidianFiles(app.vault);
@@ -220,7 +221,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   };
   const panel = new CapturePanel(app, {
     otherTags, links: captureLinks(vaultPlatform, index, path),
-    items, recent: recentBranches(path), onSave: save, initial: text, key: path,
+    items, recent: recentBranches(path), onSave: save, initial: text, key: path, ...(when ? { when } : {}),
     today,
     clock: () => ({ now: now().hour, start: start() }),
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),

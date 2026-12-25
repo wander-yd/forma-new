@@ -19,12 +19,16 @@ export interface MapTarget {
   speedReport(): string;
   moveTo(): void;
   openTags(): void;
-  /** Add note…: pick an .md of the vault to show in the space. */
+  /** Add Markdown file…: pick an .md of the vault to show in the space. */
   addNote(): void;
   /** A boundary round the selected Nodes. */
   addBoundary(): void;
   /** A summary of the selected Nodes. */
   addSummary(): void;
+  /** Connect to…: the next press on a thing is what the selected one is connected to. */
+  connectTo(): void;
+  /** Connects the two selected things. */
+  connectSelected(): void;
   openWhen(): void;
   searchSpace(): void;
   /** The "Keys" window: every key and mouse action of a space. */
@@ -70,6 +74,7 @@ export interface CommandHost {
   /** Offers to put back, from the vault's trash, attachments the space in file [path] shows and cannot find. */
   putBackMissing(path: string): void;
   openDaywheel(): Promise<void>;
+  openTasks(): Promise<void>;
   /** Writes every search copy again (src/search/copies.ts), and says what it did. */
   rebuildSearchCopies(): void;
   /** Opens the Forma outline in the right sidebar (src/outline/panel.ts); false where there is no sidebar to use (a phone). */
@@ -142,11 +147,13 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
           (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
       },
     },
-    { id: 'add-note', name: 'Add note…', available: onMap, run: () => map()?.addNote() },
+    { id: 'add-note', name: 'Add Markdown file…', available: onMap, run: () => map()?.addNote() },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'boundary', name: 'Boundary around selected', available: onMap, run: () => map()?.addBoundary() },
     { id: 'summary', name: 'Summary of selected', available: onMap, run: () => map()?.addSummary() },
+    { id: 'connect-to', name: 'Connect to…', available: onMap, run: () => map()?.connectTo() },
+    { id: 'connect', name: 'Connect the two selected', available: onMap, run: () => map()?.connectSelected() },
     { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'show-keys', name: 'Show all keys', available: onMap, run: () => map()?.showKeys() },
@@ -169,6 +176,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'put-back-attachments', name: 'Put back missing attachments', available: () => !!map()?.file, run: () => { const f = map()?.file; if (f) host.putBackMissing(f.path); } },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
+    { id: 'open-tasks', name: 'Open Tasks', run: () => void host.openTasks() },
     { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },
     { id: 'open-outline', name: 'Open Forma outline', available: () => host.canOpenOutline(), run: () => void host.openOutline() },
   ];

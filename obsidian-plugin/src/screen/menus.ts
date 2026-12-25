@@ -4,10 +4,11 @@ import { type RawTopic, findTopic } from '../xmind';
 import { type Box, NOTE } from '../layout';
 import { toggle } from '../selection';
 import type { MenuEntry } from '../viewhost';
+import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
-import { BOUNDARY, COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
-import { blankMenu, boundaryMenu, cardMenu, frameMenu, moreMenu, topicMenu } from '../mapview/menus';
+import { BOUNDARY, COPY, CUT, OTHER_END, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
+import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withConnect } from '../mapview/menus';
 import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
 import { pictureBoxOf } from '../attach/draw';
 import { cropFromData } from '../attach/crop';
@@ -21,7 +22,7 @@ import type { ScreenParts } from './parts';
 
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -42,6 +43,7 @@ export class ScreenMenus {
    */
   onMap(e: MouseEvent): void {
     if (!this.s.host.doc) return;
+    if (this.s.connectors.picking) { this.s.connectors.stop(); return; }
     const root = this.s.host.doc.sheets[0].rootTopic, was = [...this.s.host.selectedIds];
     const p = this.s.gestures.local(e);
     let box = this.s.gestures.hit(p);
@@ -49,21 +51,27 @@ export class ScreenMenus {
     // reports the view as its target, so the objects look under the pointer.
     const own = this.s.objects.menuAt(box, e.clientX, e.clientY);
     let entries: MenuEntry[];
-    // A boundary's name or edge, where no Node is.
-    const bound = own || box ? null : this.s.boundaries.at(this.s.viewport.toWorld(p), false);
+    // A connector, or a boundary's name or edge, where no Node is.
+    const line = own || box ? null : this.s.connectors.at(this.s.viewport.toWorld(p), false);
+    const bound = own || box || line !== null ? null : this.s.boundaries.at(this.s.viewport.toWorld(p), false);
     // The bracket of a summary: the menu of its Node.
     const sum = bound?.frame.sum?.id;
     if (sum !== undefined) box = this.s.boxes.find((b) => b.id === sum) ?? null;
-    if (bound && sum === undefined) {
+    if (line !== null) {
+      this.s.connectors.select(line, this.s.viewport.toWorld(p));
+      entries = connectorMenu(this.s.connectors.count > 1);
+    } else if (bound && sum === undefined) {
       const key = bound.frame.key, among = !!bound.frame.free && this.s.host.selectedIds.includes(key);
       if (!among) this.s.boundaries.select(key);
       const all = this.s.host.selectedIds;
       // (As below: a Sprint box selected with it is not copied or cut.)
       if (among) { this.s.host.selectedIds = this.s.objects.leaveOut(all); this.s.render(); }
-      entries = bound.frame.free ? this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? key : null), all) : boundaryMenu();
+      entries = bound.frame.free ? this.connecting(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? key : null), all), all) : this.connecting(boundaryMenu(), [key]);
     } else if (own) {
       this.s.render();
-      entries = this.around(own, box && was.includes(box.id) ? was : this.s.host.selectedIds);
+      const all = box && was.includes(box.id) ? was : this.s.host.selectedIds;
+      entries = this.around(own, all);
+      if (box && all.includes(box.id)) entries = this.connecting(entries, all); // (not on a card in it)
     } else if (box) {
       if (!this.s.host.selectedIds.includes(box.id)) this.s.host.selected = box.id;
       const all = this.s.host.selectedIds;
@@ -72,10 +80,11 @@ export class ScreenMenus {
       this.s.render();
       const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
-      entries = this.around(topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView), all);
+      entries = this.connecting(this.around(topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView), all), all);
     } else {
       this.s.host.selected = null;
       this.s.boundaries.select(null);
+      this.s.connectors.select(null);
       this.s.gestures.floatingPoint = this.s.viewport.toWorld(p);
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
@@ -101,29 +110,45 @@ export class ScreenMenus {
     return entries.includes(BOUNDARY) ? entries.map((e) => (e === BOUNDARY ? item : e)) : [...entries, '-', item];
   }
 
+  /** Connect to… in [entries] when one thing is selected ([ids]), Connect when two are. */
+  private connecting(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {
+    const on = this.s.connectors.among(ids);
+    return on ? withConnect(entries, on) : entries;
+  }
+
   /** The "Keys" window: every key and mouse action of a space. */
   keys(): void {
     openKeySheet(this.s.contentEl.ownerDocument, this.s.shell.ownKeys?.());
   }
 
-  /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
-  ofSelection(x: number, y: number): void {
+  /** The top bar's More: the right-click menu of the selection without what the bar [shown] has, its corner at [x], [y]. */
+  ofSelection(x: number, y: number, shown: readonly ContextItem[]): void {
     const doc = this.s.host.doc;
     if (!doc) return;
-    // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
     const all = this.s.host.selectedIds;
+    const show = (entries: MenuEntry[]): void => this.show(barMore(this.connecting(entries, all), shown), { x, y });
+    // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
+    // Only boxes selected (free frames among them go with them): the box's own menu, when it is one box.
+    if (all.some((i) => this.s.objects.staysOut(i)) && all.every((i) => this.s.objects.staysOut(i) || this.s.freeFrames.is(i))) {
+      const box = all.length === 1 ? this.s.boxes.find((b) => b.id === all[0]) : undefined;
+      const own = !box ? [] : this.s.objects.moreMenu(box.id, false)
+        ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, all, box, this.s.sprintBoxes.forMenu(), true);
+      show(this.around(own, all));
+      return;
+    }
     this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
+    if (this.s.host.selectedIds.length !== all.length) this.s.render(); // (the box is not picked any more: show that)
     // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
     const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
     const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
     // (Nothing but free frames: their own menu.)
-    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { this.show(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? this.s.host.selectedIds[0] : null), all), { x, y }); return; }
+    if (!box && this.s.host.selectedIds.some((i) => this.s.freeFrames.is(i))) { show(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? this.s.host.selectedIds[0] : null), all)); return; }
     if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
     const entries = this.around(this.s.objects.moreMenu(id, false)
       ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.s.daywheelBoxes.canView), all);
-    this.show(entries, { x, y });
+    show(entries);
   }
 
   /** The phone's ⋮ menu, under the button that opened it. */
@@ -131,10 +156,21 @@ export class ScreenMenus {
     // (With free frames among several, the menu is the last other thing's.)
     const id = this.s.host.selectedIds.filter((x) => !this.s.freeFrames.is(x)).pop() ?? this.s.host.selected;
     const t = id && this.s.host.doc ? findTopic(this.s.host.doc.sheets[0].rootTopic, id) : null;
-    if (!t) return;
+    if (!t) {
+      // The ⋮ of a selected connector, or of a boundary round Nodes.
+      const bound = this.s.boundaries.selected;
+      if (this.s.connectors.selected) this.openMore([OTHER_END], e);
+      else if (bound) this.openMore(this.connecting([], [bound.key]), e);
+      return;
+    }
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
     const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView), this.s.host.selectedIds);
+    this.openMore(this.connecting(entries, this.s.host.selectedIds), e);
+  }
+
+  private openMore(entries: MenuEntry[], e: MouseEvent): void {
+    if (entries.length === 0) return;
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

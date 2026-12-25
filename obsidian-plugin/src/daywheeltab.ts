@@ -25,8 +25,8 @@ import type { DaywheelLook } from './planner/box';
 import { BoardDrag, holdToLift } from './board/drag';
 import { type TaskSource, drawHourChoices, hourTasks, putInHour } from './planner/hourput';
 import { hourPut } from './planner/moves';
-import { drawWhenPicker, type WhenExtra, type WhenPickerOptions } from './ui/whenpicker';
-import { WhenSheet } from './mapview/whensheet';
+import type { WhenExtra, WhenPickerOptions } from './ui/whenpicker';
+import { WhenSheet, askWhen } from './mapview/whensheet';
 
 export interface DaywheelTabDeps {
   /** What the Daywheel is drawn in: the When sheet stands in it, and it takes the keys. */
@@ -359,7 +359,6 @@ export class DaywheelTabLevels {
       today: dayOf(),
       pick: (when) => { if (!sameWhen(when, current)) this.setTimes(new Map([[id, when]])); },
     };
-    if (this.d.phone) { this.sheet.open(title, options, this.hourChoices(id)); return; }
-    void this.d.dialogs.open({ title, build: (el, close) => { drawWhenPicker(el, { ...options, pick: (when) => { close(); options.pick(when); } }); return () => this.d.root.focus({ preventScroll: true }); } });
+    askWhen({ sheet: this.d.phone ? this.sheet : null, dialogs: this.d.dialogs, root: this.d.root }, title, options, this.hourChoices(id));
   }
 }

@@ -16,7 +16,8 @@ import { topLevel } from './selection';
 import { type ViewLook, setViewDaywheelLook, setViewDaywheelSize, settleViews } from './board/branchview';
 import { isBranchView } from './viewkey';
 import { type Status, isLeafDoor, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
-import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
+import { type Picked, applyPicked, canSetLane, laneRuleAll } from './viewmenu';
+import { canMarkReference, takesStatus } from './takes';
 import type { Priority } from './board/priority';
 import { type NewSprint, type AddResult, type Sprint, addSprint, canPin, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
@@ -34,7 +35,7 @@ import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
-import { settleLines } from './connectors';
+import { dropLines, linesOf, settleLines } from './connectors';
 import { relinkAll } from './note/keep';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
@@ -78,6 +79,12 @@ export type Command =
   /** A free frame folded or opened; the selected ones in a colour (null: grey). */
   | { do: 'boundary-fold'; id: string; on: boolean }
   | { do: 'boundary-colour'; colour: number | null }
+  /**
+   * Connects the two things [ids] (left out: the two selected), or with one waits for a press on what to connect it to
+   * (space/connectors.ts); and what is done to the selected connector.
+   */
+  | { do: 'connect'; ids?: readonly string[] }
+  | { do: 'connector'; act: 'text' | 'other-end' | 'remove' }
   /** A summary of the selected Nodes: a bracket with a Node of its own (space/boundaries.ts). */
   | { do: 'summary' }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
@@ -87,6 +94,10 @@ export type Command =
   | { do: 'balance'; id: string; on: boolean }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
+  /** The selected boxes brought into view, as Shift+2 does (a box's Fit button on the top bar). */
+  | { do: 'fit-selection' }
+  /** One of a box's own switches, pressed on the top bar (space/objects/object.ts BoxSwitch). */
+  | { do: 'box-switch'; id: string; key: string }
   /** The "Keys" window: every key and mouse action of a space (src/keysheet.ts). */
   | { do: 'keys' }
   /** Turn the mind map into a page, or the page made from one back into a mind map (src/centre.ts, the right-click menu and the commands). */
@@ -126,8 +137,12 @@ export type Command =
   | { do: 'sprint-new'; pin: boolean; here?: boolean }
   /** A Daywheel box where the right-click was (planner B1). */
   | { do: 'daywheel-new' }
-  /** Add note…: pick an .md of the vault and show it in a note box, where the space was last pressed (EM5). */
+  /** Add Markdown file…: pick an .md of the vault and show it in a note box, where the space was last pressed (EM5). */
   | { do: 'add-note' }
+  /** New note on empty space: an empty note box where the space was last pressed, typed in at once. */
+  | { do: 'new-note' }
+  /** Fit whole map: every Node and object in view. */
+  | { do: 'fit-all' }
   /** Show the box of Sprint [id] (the one that runs when left out): the view moves to it, or it is put where the right-click was ([here]) or beside the others. */
   | { do: 'sprint-show'; id?: string; here?: boolean }
   /** The End Sprint window for Sprint [id] (from its box). */
@@ -813,7 +828,10 @@ export class ViewHost implements StoreView {
   /** A note from beginNewNote that was never typed in goes out of the sheet; what was selected before it is selected again. */
   dropNewNote(pending: PendingNote): void {
     if (!this.doc) return;
-    removeNote(this.doc.sheets[0], pending.id);
+    const sheet = this.doc.sheets[0], none = pending.before[0].relationships === undefined;
+    removeNote(sheet, pending.id);
+    dropLines(sheet, new Set([pending.id])); // a line pulled to it goes too
+    if (none && linesOf(sheet).length === 0) delete sheet.relationships;
     this.selectedIds = pending.selectedIds;
   }
 

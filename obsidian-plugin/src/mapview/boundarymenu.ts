@@ -12,8 +12,10 @@ export class BoundaryMenu {
   /** The buttons that only a free frame has. */
   private readonly ofFree: HTMLButtonElement[] = [];
 
-  /** [at]: where the selected boundary is in the view, in px; null when none is selected or its menu is in the way. [free]: is it a free frame. */
-  constructor(private readonly host: MapHost, private readonly at: () => Rect | null, private readonly free: () => boolean) {
+  private readonly more: HTMLButtonElement;
+
+  /** [at]: where the selected boundary is in the view, in px; null when none is selected or its menu is in the way. [free]: is it a free frame; [connects]: can a connector start from it (a frame of a damaged file has no name of its own): what is under ⋮ otherwise. */
+  constructor(private readonly host: MapHost, private readonly at: () => Rect | null, private readonly free: () => boolean, private readonly connects: () => boolean) {
     // (Five buttons with the ⋮ are wider than a narrow phone: they go on a second row there.)
     this.bar = pill(host.contentEl, { background: '#222', color: '#fff', padding: '2px 6px', whiteSpace: 'nowrap', display: 'none', flexWrap: 'wrap', justifyContent: 'center', width: 'max-content', maxWidth: 'calc(100% - 16px)', borderRadius: '24px' });
     this.bar.setAttribute('aria-label', 'Boundary');
@@ -29,14 +31,15 @@ export class BoundaryMenu {
       const b = button(i.title, () => i.cmd);
       if (i === CUT || i === COPY) this.ofFree.push(b);
     }
-    this.ofFree.push(button('⋮', (event) => ({ do: 'more', event })));
+    this.more = button('⋮', (event) => ({ do: 'more', event }));
   }
 
   update(): void {
-    const h = this.host, r = h.view.typing || h.pressing || h.view.multiMode || h.pageOpen ? null : this.at();
+    const h = this.host, r = h.view.typing || h.pressing || h.view.multiMode || h.pageOpen || h.connecting ? null : this.at();
     this.bar.style.display = r ? 'flex' : 'none';
     if (!r) return;
     for (const b of this.ofFree) b.style.display = this.free() ? '' : 'none';
+    this.more.style.display = this.free() || this.connects() ? '' : 'none';
     const { left, top } = placeMenu(r, this.bar.offsetWidth, this.bar.offsetHeight, h.contentEl.clientWidth, h.contentEl.clientHeight, 56, 0, h.lastTapPoint);
     this.bar.style.left = `${left}px`;
     this.bar.style.top = `${top}px`;

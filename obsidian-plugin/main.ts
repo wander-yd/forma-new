@@ -19,8 +19,10 @@ import { CaptureHost, quickCapture } from './src/obsidian/capture';
 import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
-import { Daywheels, PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
+import type { When } from './src/when';
+import { Daywheels, PLANNER_VIEW, PlannerView, TASKS_VIEW, TasksView } from './src/obsidian/daywheel';
 import { SharedDays } from './src/planner/shareddays';
+import { FilterStore } from './src/tasks/filters';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
@@ -82,6 +84,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** Every Daywheel that is open (tabs, and boxes in a Forma space), with the one shared copy of the days they show. */
   /** The one copy of the days: the Daywheels and quick capture's typed hour. */
   readonly days = new SharedDays(new ObsidianFiles(this.app.vault));
+  /** The saved filters of the Tasks tab, which the search box of a space adds to. */
+  readonly filters = new FilterStore(new ObsidianFiles(this.app.vault));
   private readonly daywheels = new Daywheels(this, this.days);
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -248,7 +252,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
@@ -282,13 +286,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     setMasterMap(() => this.captureMap);
     setLinkTitles(() => this.linkTitles);
     // After the vault index is ready: a link that starts Obsidian must not think the master map is missing.
-    const capture = (text = ''): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text));
-    const openDaywheel = async (): Promise<void> => {
-      const existing = this.app.workspace.getLeavesOfType(PLANNER_VIEW)[0];
+    const capture = (text = '', when?: When): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text, when));
+    // The tab there is one of: the one that is open, else a new one.
+    const openTab = async (type: string): Promise<void> => {
+      const existing = this.app.workspace.getLeavesOfType(type)[0];
       const leaf = existing ?? this.app.workspace.getLeaf('tab');
-      if (!existing) await leaf.setViewState({ type: PLANNER_VIEW, active: true });
+      if (!existing) await leaf.setViewState({ type, active: true });
       await this.app.workspace.revealLeaf(leaf);
     };
+    const openDaywheel = (): Promise<void> => openTab(PLANNER_VIEW);
+    const openTasks = (): Promise<void> => openTab(TASKS_VIEW);
     // The Forma outline lives in the right sidebar (a phone has no sidebar to put it in).
     const openOutline = async (): Promise<void> => {
       const ws = this.app.workspace;
@@ -323,6 +330,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       quickSwitch: openSwitch,
       putBackMissing: (path) => void this.putBack.opened(path, true),
       openDaywheel,
+      openTasks,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
       canOpenOutline: () => !Platform.isPhone,
       openOutline,
@@ -361,7 +369,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
+    this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, this.filters, () => this.plannerSplit, (when) => capture('', when)));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
+    this.addRibbonIcon('list-checks', 'Open Tasks', () => void openTasks());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));
   }
 }

@@ -17,6 +17,8 @@ export interface TitleWhen {
   words: Words;
   /** What leaves the text when it is saved; null when the words stay ("周五前": a deadline). */
   cut: Words | null;
+  /** The words are an hour and name no day ("3pm"). */
+  alone: boolean;
 }
 
 /** The line that becomes the title: the first block with words, when it is a line of words (no picture, table or code). */
@@ -131,7 +133,9 @@ export class WhenWords {
     const found = readWhen(line.text, this.moment.today, plain, this.moment.clock);
     if (!found) return null;
     const inDoc = (w: Words): Words => ({ from: w.from + line.from, to: w.to + line.from });
-    return { when: found.when, hour: found.hour, words: inDoc(found.words), cut: found.keep ? null : inDoc(cutOf(line.text, found.words)) };
+    // (The "x" is a name: words with none are no task.)
+    const alone = !!found.hour && !readWhen(`x ${line.text.slice(found.words.from, found.words.to)}`, this.moment.today);
+    return { when: found.when, hour: found.hour, words: inDoc(found.words), cut: found.keep ? null : inDoc(cutOf(line.text, found.words)), alone };
   }
 
   /** Does the title line ask for something again and again ("每周五")? */

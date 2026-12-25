@@ -75,6 +75,9 @@ interface Last {
 
 const quote = (t: string | undefined): string => `"${plainTitle(t ?? '').split('\n')[0].trim() || 'Untitled'}"`;
 
+/** The change that makes [steps] in a file. */
+const stepping = (steps: Step[]) => (sheet: RawSheet): boolean => applySteps(sheet.rootTopic, steps);
+
 export class DoorWrites {
   private last: Last | null = null;
   /** One write (or Undo) at a time, in the order asked. */
@@ -100,6 +103,46 @@ export class DoorWrites {
     });
     this.queue = run.catch(() => {});
     return run;
+  }
+
+  /**
+   * Runs [edit] on each of the files [paths] as it is now, with no joined read (the Tasks tab lists the Nodes of all
+   * files, src/taskstab.ts): it says whether it changed anything ('same': there was nothing to change, which needs no
+   * words). One undo step in each file. A file that cannot be written
+   * is named and the others go on; one notice says [what] was done and where, and its Undo takes it back in all of
+   * them. Resolves to the files written.
+   */
+  each(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<string[]> {
+    const run = this.queue.then(() => this.eachNow(paths, edit, what));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  private async eachNow(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<string[]> {
+    const written: Written[] = [], not: string[] = [];
+    for (const path of paths) {
+      const name = fileLabel(path);
+      let store: MapStore;
+      try { store = await this.d.stores.open(path); } catch { not.push(`${name} cannot be opened`); continue; }
+      try {
+        if (store.readOnly) { not.push(`${name} is a read-only copy`); continue; }
+        store.settle(null); // what a tab of it is typing goes in first
+        let did: boolean | 'same' = false;
+        const make = (): Promise<Written | null | 'failed'> => this.inFile(path, store, (sheet) => (did = edit(sheet, path)) === true);
+        let w = await make();
+        if (w === null) { store.check(); await store.idle(); w = await make(); } // (as lookAt)
+        if (w === 'failed') continue; // (told)
+        if (w) { written.push(w); continue; }
+        if ((did as boolean | 'same') !== 'same') not.push(store.saver.partial ? `${name} cannot be read whole just now` : `${name} changed since it was read`);
+      } finally {
+        this.d.stores.release(store);
+      }
+    }
+    if (written.length > 0) {
+      this.last = { message: `${what()} (in ${written.map((w) => fileLabel(w.path)).join(', ')})${not.length ? `. Not changed: ${not.join('; ')}.` : ''}`, files: written, revision: this.d.host?.revision ?? 0, keyed: false };
+      this.tell(this.last);
+    } else if (not.length > 0) this.d.notice(`Forma: ${not.join('; ')}; nothing was changed. Try again.`);
+    return written.map((w) => w.path);
   }
 
   /** Waits for the writes asked for so far (tests, smoke). */
@@ -146,7 +189,7 @@ export class DoorWrites {
       if (h && own) h.change(() => (applySteps(h.doc!.sheets[0].rootTopic, own) ? h.selected ?? '' : null), false, true);
       const written: Written[] = [];
       for (const o of others) {
-        const w = await this.inFile(o.path, o.store, o.steps);
+        const w = await this.inFile(o.path, o.store, stepping(o.steps));
         if (w && w !== 'failed') written.push(w);
       }
       if (written.length === 0) return !!own;
@@ -160,17 +203,17 @@ export class DoorWrites {
   }
 
   /**
-   * Makes [steps] in map file [path] (its open [store]) as one undo step there and waits for the save; what it changed,
+   * Makes [change] in map file [path] (its open [store]) as one undo step there and waits for the save; what it changed,
    * or null (told why; 'failed' when the save did not reach the file). A save that fails takes the change back in that
    * file (the other files keep theirs).
    */
-  private async inFile(path: string, store: MapStore, steps: Step[]): Promise<Written | null | 'failed'> {
+  private async inFile(path: string, store: MapStore, change: (sheet: RawSheet) => boolean): Promise<Written | null | 'failed'> {
     const name = fileLabel(path);
     const prev = store.snapshot();
     const failed = store.saver.failures;
     const ok = store.edit((doc) => {
       const root = doc.sheets[0].rootTopic;
-      if (!applySteps(root, steps)) return false;
+      if (!change(doc.sheets[0])) return false;
       this.d.settle?.(reading(prev)[0], doc.sheets[0], path);
       // As every change of a map does (viewhost.ts apply): a Node that lost its child tasks keeps the status it showed.
       settleTasks(reading(prev)[0].rootTopic, root, this.d.day(), (id) => isNoteAt(root, id));
@@ -270,7 +313,7 @@ export class DoorWrites {
         return false;
       }
       for (const o of others) {
-        const w = await this.inFile(o.path, o.store, o.steps);
+        const w = await this.inFile(o.path, o.store, stepping(o.steps));
         if (w === 'failed') { const stuck = await putBack(); this.d.notice(`Forma: the Sprint was not ended: ${fileLabel(o.path)} could not be saved.${stuckNote(stuck)}`); return false; }
         if (w) written.push(w);
       }

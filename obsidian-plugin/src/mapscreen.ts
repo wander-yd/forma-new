@@ -49,6 +49,7 @@ import { WidthDrag } from './space/widthdrag';
 import { FreeFrames } from './space/freeframes';
 import { foldedOver } from './frame';
 import { Boundaries } from './space/boundaries';
+import { Connectors } from './space/connectors';
 import { TitlePictures } from './space/titlepictures';
 import { LinkFiles } from './vault/linkfiles';
 import { noteMeasurer } from './mapview/notebox';
@@ -202,6 +203,7 @@ export class MapScreen {
     get nodeDrag() { return screen.nodeDrag; },
     get widthDrag() { return screen.widthDrag; },
     get boundaries() { return screen.boundaries; },
+    get connectors() { return screen.connectors; },
     get freeFrames() { return screen.freeFrames; },
     get editing() { return screen.editing; },
     get links() { return screen.links; },
@@ -433,6 +435,33 @@ export class MapScreen {
     notice: (m) => this.shell.platform.notice(m),
   });
 
+  /** The lines between two things: made, selected, worded, their ends pulled (space/connectors.ts). */
+  readonly connectors = new Connectors({
+    host: this.host,
+    viewport: this.viewport,
+    container: this.contentEl,
+    svg: () => this.svg,
+    viewSize: () => this.viewSize(),
+    layer: () => this.drawing.connectors,
+    hit: (p) => this.gestures.hit(p),
+    boundaries: this.boundaries,
+    mobile: () => this.shell.platform.isPhone,
+    busy: () => (this.host.typing && !this.noteTyped()) || this.nodeDrag.active || this.widthDrag.active || this.kinds.freeFiles.resizing || this.titlePictures.active || this.boundaries.pulling || this.screenPictures.row.cropping || this.notePages.page.isOpen,
+    looking: () => this.where.id !== null,
+    newNote: (p, from) => this.editing.newNoteAt(p, from),
+    goTo: (id) => this.links.goTo(id),
+    render: (onlySelection) => this.render(onlySelection),
+    updateChrome: () => this.bars.update(),
+    revealSoon: () => this.revealSoon('caret'),
+    notice: (m) => this.shell.platform.notice(m),
+  });
+
+  /** Is a note box typed in, with words in it (its dot stays: a click on a note is a click into its words)? */
+  private noteTyped(): boolean {
+    const p = this.editing.preview;
+    return !!p && p.text.trim() !== '' && !!this.boxes.find((b) => b.id === p.id)?.noteLines;
+  }
+
   /** The pictures written in Node titles: picked, and resized by their handles (space/titlepictures.ts). */
   private readonly titlePictures = new TitlePictures({
     host: this.host,
@@ -458,6 +487,7 @@ export class MapScreen {
     boundaries: this.boundaries,
     freeFrames: this.freeFrames,
     reach: () => this.drawing.frames.reach,
+    connectors: (ids, by) => this.drawing.carriedConnectors(ids, by),
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;
@@ -517,6 +547,7 @@ export class MapScreen {
     lift: this.nodeDrag,
     width: this.widthDrag,
     boundaries: this.boundaries,
+    connectors: this.connectors,
     framesIn: (area) => this.freeFrames.within(area),
   });
 
@@ -736,7 +767,7 @@ export class MapScreen {
   }
 
   /** Where text is typed that is not a title or a note (in a space object, a boundary's name), in the window; null when none is. */
-  private typedAt(): DOMRect | null { return this.kinds.registry.typedAt() ?? this.boundaries.typedAt(); }
+  private typedAt(): DOMRect | null { return this.kinds.registry.typedAt() ?? this.boundaries.typedAt() ?? this.connectors.typedAt(); }
 
   /**
    * What a reveal keeps on screen (px in this view): the caret of the open editor, or else the selected topic. How
@@ -821,6 +852,7 @@ export class MapScreen {
     this.gestures.reset();
     this.kinds.viewer.close();
     this.boundaries.reset();
+    this.connectors.reset();
     this.letGo();
     try {
       this.kinds.registry.reset();
@@ -954,6 +986,7 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     objects: this.kinds.registry,
     boundaries: this.boundaries,
+    picked: this.connectors,
     freeFrames: this.freeFrames,
     pinned: () => this.widthDrag.pinned,
     titlePictures: this.titlePictures,

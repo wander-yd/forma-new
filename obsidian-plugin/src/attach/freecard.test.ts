@@ -7,7 +7,7 @@ import { layoutTree } from '../layout';
 import { isNoteBox } from '../note';
 import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
 import { canBeBoard } from '../board/model';
-import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
+import { takesPriority, canMarkReference, takesStatus } from '../takes';
 import { canPin } from '../sprint/model';
 import { pictureMenu, pictureMoreMenu } from '../space/objects/filemenu';
 import {

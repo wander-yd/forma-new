@@ -1017,6 +1017,105 @@ body {
 .fsb-notes { padding: 6px 4px 0; font-size: 12px; color: var(--forma-text-faint); }
 .forma-notice-undo { margin-left: 8px; }
 
+/* The Tasks tab (src/taskstab.ts, src/tasks/draw.ts): one list over all Forma files, a row for each task. */
+.view-content.ftd-tab, .ftd-tab { display: flex; position: relative; padding: 0; overflow: hidden; outline: none; background: var(--forma-background-primary); color: var(--forma-text-normal); }
+.ftd-body { box-sizing: border-box; flex: 1; min-width: 0; height: 100%; overflow: hidden auto; padding: 20px max(24px, calc(50% - 500px)) 40px; font: 15px/1.4 var(--forma-font-interface); user-select: none; }
+.ftd-pages { box-sizing: border-box; flex: none; display: flex; flex-direction: column; gap: 2px; width: 188px; padding: 16px 10px; border-right: 1px solid var(--forma-background-modifier-border); overflow-y: auto; font: 15px/1.4 var(--forma-font-interface); user-select: none; }
+.ftd-tab button.ftd-page { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; height: auto; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--forma-text-normal); cursor: pointer; }
+.ftd-tab button.ftd-page:hover { background: var(--forma-background-modifier-hover); }
+.ftd-tab button.ftd-page[data-on] { background: var(--forma-text-selection); color: var(--forma-text-accent); font-weight: 600; }
+.ftd-page .ftd-count { font-weight: 400; }
+.ftd-pagename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftd-filtershead { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 16px; padding: 0 10px; color: var(--forma-text-muted); font-size: 13px; font-weight: 600; }
+.ftd-tab button.ftd-newfilter { height: auto; min-width: 28px; min-height: 28px; margin-left: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-muted); font-size: 18px; cursor: pointer; }
+/* A saved filter's page: its name, ⋯ for its menu, and its chips. */
+.ftd-head > .ftd-name { min-width: 0; overflow-wrap: anywhere; }
+.ftd-tab button.ftd-more { flex: none; height: auto; min-width: 32px; min-height: 32px; margin-left: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-size: 18px; font-weight: 700; cursor: pointer; }
+.ftd-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ftd-tab button.ftd-chip { height: auto; min-height: 30px; padding: 2px 14px; border: 0; border-radius: 999px; background: var(--forma-text-selection); box-shadow: none; color: var(--forma-text-accent); cursor: pointer; }
+.ftd-section.is-none > .ftd-row:first-child { border-top: 1px solid var(--forma-background-modifier-border); }
+/* Upcoming: the strip stays on top; the list scrolls under it. */
+.ftd-body.is-upcoming { padding-top: 0; padding-bottom: 0; }
+.ftd-top { position: sticky; top: 0; z-index: 3; padding: 20px 0 8px; background: var(--forma-background-primary); }
+.ftd-weeknav { display: flex; align-items: center; gap: 2px; margin-left: auto; align-self: center; }
+.ftd-tab .ftd-weeknav button { height: auto; min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-weight: 600; cursor: pointer; }
+.ftd-tab .ftd-weeknav button:disabled { color: var(--forma-text-faint); cursor: default; }
+.ftd-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.ftd-tab button.ftd-wday { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: auto; min-height: 52px; padding: 4px 0; border: 1px solid transparent; border-radius: 8px; background: var(--forma-background-modifier-hover); box-shadow: none; color: var(--forma-text-normal); cursor: pointer; }
+.ftd-wname { color: var(--forma-text-muted); font-size: 12px; line-height: 1.2; }
+.ftd-wnum { font-weight: 700; line-height: 1.2; }
+.ftd-tab button.ftd-wday[data-today] { background: var(--forma-text-selection); color: var(--forma-text-accent); }
+.ftd-tab button.ftd-wday:disabled { background: none; color: var(--forma-text-faint); cursor: default; }
+.ftd-wday:disabled .ftd-wname { color: var(--forma-text-faint); }
+.ftd-secsub { color: var(--forma-text-muted); font-size: 13px; }
+.ftd-tab button.ftd-secadd { height: auto; margin-left: auto; min-width: 28px; min-height: 28px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-size: 18px; font-weight: 600; cursor: pointer; }
+.ftd-end { height: calc(100% - 180px); }
+/* A row carried to another day. */
+.ftd-dragging, .ftd-dragging * { cursor: grabbing !important; }
+.ftd-row.is-dragged { opacity: .45; }
+.ftd-section.is-target { border-radius: 6px; background: var(--forma-text-selection); }
+.ftd-tab button.ftd-wday.is-target { border-color: var(--forma-interactive-accent); }
+.ftd-head { display: flex; align-items: baseline; gap: 10px; }
+.ftd-name { font-size: 22px; font-weight: 700; }
+.ftd-day, .ftd-count, .ftd-note, .ftd-empty { color: var(--forma-text-muted); }
+.ftd-note { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.ftd-empty { margin: 28px 0 12px; }
+.ftd-section { margin-top: 22px; }
+.ftd-sechead { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--forma-background-modifier-border-hover); }
+.ftd-secname { font-weight: 700; }
+.is-late > .ftd-sechead > .ftd-secname { color: var(--forma-text-error); }
+.ftd-count { font-size: 13px; }
+.ftd-tab button:is(.ftd-move, .ftd-add, .ftd-tick) { height: auto; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
+.ftd-tab button.ftd-move { margin-left: auto; padding: 4px 0 4px 12px; color: var(--forma-text-accent); font-weight: 600; }
+.ftd-tab button.ftd-add { display: flex; align-items: center; gap: 12px; min-height: 40px; margin-top: 4px; color: var(--forma-text-muted); }
+.ftd-tab button.ftd-add::before { content: "+"; width: 20px; color: var(--forma-text-accent); font-size: 18px; font-weight: 600; text-align: center; }
+.ftd-tab button:is(.ftd-move, .ftd-add):hover { text-decoration: underline; }
+.ftd-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--forma-background-modifier-border); }
+.ftd-tab button.ftd-tick, .ftd-notick { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: -1px; }
+.ftd-box { box-sizing: border-box; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--forma-text-faint); border-radius: 5px; }
+.ftd-box[data-state=wip] { border-color: #e4a24b; background: #e4a24b40; }
+.ftd-box[data-state=done] { border-color: #4aa887; background: #4aa887; }
+.ftd-box[data-state=done]::after { content: ""; width: 4px; height: 9px; margin-top: -2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ftd-tick:hover .ftd-box { border-color: #4aa887; }
+.ftd-main { flex: 1; min-width: 0; }
+.ftd-title { width: fit-content; max-width: 100%; overflow-wrap: anywhere; cursor: pointer; }
+.ftd-title:hover { text-decoration: underline; text-decoration-color: var(--forma-text-faint); }
+.ftd-row[data-status=done] .ftd-title { color: var(--forma-text-muted); text-decoration: line-through; }
+.ftd-under { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; color: var(--forma-text-muted); font-size: 13px; }
+.ftd-dot { flex: none; width: 8px; height: 8px; border-radius: 3px; }
+.ftd-progress { flex: none; }
+.ftd-where { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftd-under .ftd-tags { flex: 0 1 auto; margin: 0 0 0 4px; }
+.ftd-side { flex: none; display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.ftd-side .fb-pin { margin: 0; }
+.ftd-side .fb-priority { margin: 0; }
+.ftd-side .fm-when { font-size: 12px; line-height: 20px; }
+/* A finger: the whole row goes to the Node, the tick is 44 px. */
+.view-content.ftd-tab.ftd-phone, .ftd-tab.ftd-phone { flex-direction: column; }
+.ftd-phone > .ftd-body { min-height: 0; padding: 12px 16px calc(var(--ftd-room, 0px) + 96px); font-size: 16px; -webkit-touch-callout: none; }
+.ftd-phone > .ftd-pages { flex-direction: row; gap: 8px; width: auto; padding: 8px 12px; border-right: 0; overflow-x: auto; overflow-y: hidden; font-size: 16px; scrollbar-width: none; }
+.ftd-phone button.ftd-page { min-height: 44px; padding: 0 18px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; -webkit-touch-callout: none; }
+.ftd-phone .ftd-pagename { max-width: 60vw; }
+/* On a phone the list of pages is one row: the heading is not said, and + comes after the last filter. */
+.ftd-phone .ftd-filtershead { order: 1; margin: 0; padding: 0; }
+.ftd-phone .ftd-filtersname { display: none; }
+.ftd-phone button.ftd-newfilter { width: 44px; height: 44px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; }
+.ftd-phone button.ftd-more { min-width: 44px; min-height: 44px; }
+.ftd-phone button.ftd-chip { min-height: 44px; }
+.ftd-phone > .ftd-body.is-upcoming { padding-top: 0; padding-bottom: var(--ftd-room, 0px); }
+.ftd-phone .ftd-top { padding-top: 8px; }
+.ftd-phone .ftd-week { gap: 3px; }
+.ftd-phone .ftd-weeknav button { min-width: 44px; min-height: 44px; }
+.ftd-phone button.ftd-secadd { min-width: 44px; min-height: 44px; }
+.ftd-phone .ftd-section { margin-top: 14px; }
+.ftd-phone .ftd-sechead { min-height: 44px; }
+.ftd-phone .ftd-row { align-items: center; gap: 4px; min-height: 52px; padding: 4px 0; box-sizing: border-box; }
+.ftd-phone button.ftd-tick, .ftd-phone .ftd-notick { width: 44px; height: 44px; margin: 0 0 0 -11px; }
+.ftd-phone .ftd-box { width: 22px; height: 22px; border-radius: 6px; }
+.ftd-phone button:is(.ftd-move, .ftd-add) { min-height: 44px; }
+.ftd-phone .ftd-side { gap: 6px; }
+.ftd-tab button.ftd-plus { position: absolute; right: 16px; bottom: calc(var(--ftd-room, 0px) + 16px); z-index: 5; width: 56px; height: 56px; padding: 0 0 4px; border: 0; border-radius: 50%; background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); box-shadow: 0 3px 10px rgba(0, 0, 0, .3); font-size: 30px; font-weight: 400; line-height: 1; cursor: pointer; }
+
 /* The Sprint box on a phone (M5, src/mapview/sprintboxes.ts buildPhone, src/cards/phonecard.ts): one list, a tick on each card. */
 /* Not positioned: Safari's engine draws and hits positioned HTML inside a foreignObject in the wrong place (WebKit bug 23113), so on an
    iPhone a tap on the line of P1 Nodes, or on any row, missed. The magnifier and the ticks are still positioned themselves. */
@@ -1197,6 +1296,14 @@ body {
 .forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-search-filters button.forma-search-save { margin-left: auto; font-weight: 600; }
+/* The window of a saved filter (src/mapview/filterbox.ts). */
+.forma-filterbox h3 { margin-top: 0; }
+.forma-filterbox-name { width: 100%; min-height: 44px; margin-bottom: 10px; box-sizing: border-box; font-size: 16px; }
+.forma-filterbox-values { display: flex; flex-wrap: wrap; gap: 6px; max-height: 35vh; margin-top: 10px; overflow-y: auto; }
+.forma-filterbox-values button { min-height: 44px; padding: 0 14px; border-radius: 8px; }
+.forma-filterbox-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.forma-filterbox-foot button { min-height: 44px; padding: 0 18px; }
 /* (Quick switch has nothing between its box and its list) */
 .forma-quick .forma-picker-extras { display: none; }
 .forma-picker-list.is-busy { opacity: 0.5; }

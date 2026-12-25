@@ -12,7 +12,7 @@ const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
 });
 
 /** Names Forma owns: its own --forma-* set and the per-box helpers it sets itself. Anything else is a theme variable. */
-const OWN = /^(forma|fk|fb|pl|fs|fn|mag)(-|$)/;
+const OWN = /^(forma|fk|fb|ftd|pl|fs|fn|mag)(-|$)/;
 const used = (text: string): string[] => [...text.matchAll(/var\(\s*--([a-z0-9-]+)/g)].map((m) => m[1]);
 
 const css = readFileSync('styles.css', 'utf8');

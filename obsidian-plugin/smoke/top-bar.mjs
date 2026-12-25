@@ -313,10 +313,10 @@ export async function topBarChecks({ part, open, ok, same }) {
     same(await m(() => map.statusOf('A1')), 'wip', 'a pick sets the status');
     same(await page.locator('.fn-top-menu:visible').count(), 0, 'and the list closes');
 
-    // More: the whole right-click menu, under the button.
+    // More: what of the right-click menu the bar has no button for, one level.
     await press('more');
     const menu = JSON.stringify(await m(() => map.menu()));
-    ok(menu.includes('"Copy"') && menu.includes('"Status"'), `More opens the Node's right-click menu (${menu.slice(0, 120)})`);
+    ok(menu.includes('"Copy"') && !menu.includes('"Status"') && !menu.includes('"More"'), `More has only what the bar does not (${menu.slice(0, 120)})`);
     await m(() => map.pick(['Copy']));
 
     // Edit: the Node is typed in, and the bar turns back into the format bar; leaving it brings the Node buttons back.
@@ -333,6 +333,129 @@ export async function topBarChecks({ part, open, ok, same }) {
     await press('new-note');
     ok((await m(() => map.editing())) !== null, 'New note opens an empty note to type in');
     await page.close();
+  });
+
+  // A selected box has its own buttons (docs/design/ui-ux-review-2.md, items 1 and 2): its switches, Fit, taking the box away
+  // (never the Nodes in it), and More with only what the bar does not have.
+  await part('top bar for a selected box: view boxes, a Gantt, a Daywheel, a boundary (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('.fn-top .fn-top-ctx [data-top]')].filter((b) => b.offsetParent !== null).map((b) => b.dataset.top.slice(4)));
+    const button = (id) => page.locator(`.fn-top [data-top="ctx-${id}"]`);
+    const press = async (id) => { const b = await button(id).boundingBox(); if (!b) throw new Error(`no button ${id}`); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle(); };
+    const pressed = (id) => button(id).getAttribute('aria-pressed');
+    const menu = async () => ((await m(() => map.menu())) ?? []).filter((i) => i !== '---').map((i) => i.title);
+    const boxes = async () => JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached ?? [];
+    const idOf = async (title) => { await m((t) => map.select([t]), title); return (await m(() => map.selectedIds()))[0]; };
+    const pick = async (id) => { await m((i) => map.selectIds([i]), id); await settle(); };
+    const nodes = async () => JSON.stringify(JSON.parse(await m(() => map.current()))[0].rootTopic.children.attached);
+    await m(() => map.setMaster(true));
+    try {
+      const a = await idOf('A'), before = await nodes();
+
+      // A board beside a branch: Display opens its choices; Remove view takes the box only.
+      await m((id) => map.send({ do: 'add-view', id, as: 'kanban' }), a); await settle();
+      let view = (await boxes()).find((t) => t.formaView);
+      await pick(view.id);
+      same(await shown(), ['sw-display', 'fit', 'remove', 'more'], 'a board beside a branch');
+      await press('sw-display');
+      same([await page.locator('.fk-display').count(), await pressed('sw-display')], [1, 'true'], 'Display opens the choices');
+      await press('sw-display');
+      same([await page.locator('.fk-display').count(), await pressed('sw-display')], [0, 'false'], 'and closes them');
+      await m(() => map.look(9000, 9000, 1)); await settle();
+      await press('fit');
+      const at = await page.locator(`[data-local-board="${view.id}"]`).boundingBox();
+      ok(at && at.x >= 0 && at.y >= 0 && at.x + at.width <= 1200 && at.y + at.height <= 800, `Fit brings the whole box into view (${JSON.stringify(at)})`);
+      await press('more');
+      same((await menu()).filter((t) => t === 'Remove view' || t === 'More'), [], 'More does not repeat Remove view, and holds no More');
+      ok((await menu()).includes('Open in map'), 'it has the rest of the box\'s menu');
+      await m(() => map.pick(['Open in map'])); await settle();
+      await pick(view.id);
+      await press('remove');
+      same([(await boxes()).some((t) => t.formaView), await nodes() === before], [false, true], 'Remove view takes the box, never its Nodes');
+
+      // A Gantt beside a branch: its scale.
+      await m((id) => map.send({ do: 'add-view', id, as: 'gantt' }), a); await settle();
+      view = (await boxes()).find((t) => t.formaView);
+      await pick(view.id);
+      same(await shown(), ['sw-scale:weeks', 'sw-scale:months', 'sw-scale:quarters', 'fit', 'remove', 'more'], 'a Gantt beside a branch');
+      await press('sw-scale:quarters');
+      same([await pressed('sw-scale:quarters'), await pressed('sw-scale:weeks')], ['true', 'false'], 'Quarters is pressed');
+      same(await page.locator(`[data-local-gantt="${view.id}"] [data-act="quarters"]`).getAttribute('aria-pressed'), 'true', 'and the box shows quarters');
+      await press('remove');
+
+      // A Node turned into a Gantt keeps its own buttons, and has the scale and Fit; no button deletes it.
+      await m((id) => map.send({ do: 'toggle-gantt', id }), a); await settle();
+      await pick(a);
+      const own = await shown();
+      same([own.includes('sw-scale:months'), own.includes('fit'), own.includes('remove'), own.includes('status')], [true, true, false, true], `a Gantt in place (${own})`);
+      await m((id) => map.send({ do: 'toggle-gantt', id }), a); await settle();
+
+      // A Daywheel box: a day has no switches; a week has Columns / Wheel and Add cards.
+      await m(() => map.addDaywheel(900, 500)); await settle();
+      const wheel = (await boxes()).find((t) => t.formaDaywheel);
+      await pick(wheel.id);
+      await press('fit');
+      same(await shown(), ['fit', 'remove', 'more'], 'a Daywheel box on a day');
+      await page.locator('.fdw .fpl-path [data-go*="W"]').click(); await settle();
+      await pick(wheel.id);
+      same(await shown(), ['sw-look:columns', 'sw-look:wheel', 'sw-add-cards', 'fit', 'remove', 'more'], 'on a week');
+      await press('sw-add-cards');
+      same([await pressed('sw-add-cards'), await page.locator('.fdw .fpl-add').getAttribute('aria-pressed')], ['true', 'true'], 'Add cards opens in the box');
+      await press('sw-look:wheel');
+      same([await pressed('sw-look:wheel'), (await boxes()).find((t) => t.formaDaywheel).formaDaywheel.look], ['true', 'wheel'], 'the Wheel');
+      await press('remove');
+      same((await boxes()).some((t) => t.formaDaywheel), false, 'Delete takes the Daywheel box');
+
+      // A Sprint box: Add cards and Display; End Sprint stays under More.
+      await m(() => map.select([])); await settle();
+      await page.mouse.click(300, 600, { button: 'right' });
+      await m(() => map.contextMenu(300, 600));
+      await m(() => map.pick(['New Sprint here…']));
+      await m(() => map.fillSprint({ Goal: 'x' })); await settle();
+      const sprint = (await boxes()).find((t) => t.formaSprintBox);
+      await pick(sprint.id);
+      await press('fit');
+      same(await shown(), ['sw-add-cards', 'sw-display', 'fit', 'remove', 'more'], 'a Sprint box');
+      await press('sw-display');
+      same([await page.locator('.fsb .fk-display').count(), await pressed('sw-display')], [1, 'true'], 'Display opens in the box');
+      await press('sw-display');
+      await press('sw-add-cards');
+      same([await page.locator('.fsb .fsb-add').getAttribute('aria-pressed'), await pressed('sw-add-cards')], ['true', 'true'], 'Add cards opens its column');
+      await press('sw-add-cards');
+      await press('more');
+      same(await menu(), ['End Sprint…', 'Connect to…', 'Boundary'], 'More: what the bar has no button for');
+      await m(() => map.pick(['Boundary'])); await settle();
+      await m(() => map.send({ do: 'undo' })); await settle();
+      await pick(sprint.id);
+      await press('remove');
+      same((await boxes()).some((t) => t.formaSprintBox), false, 'Delete takes the box; the Sprint stays');
+      same((await m(() => map.sprints())).length, 1);
+
+      // A free boundary: Rename, Fold, Colour; Remove boundary.
+      await m(() => map.select([])); await settle();
+      await m(() => { map.addNotes([{ text: 'Hotel', x: 900, y: 600, width: 140 }]); map.select(['note:Hotel']); map.command('boundary'); }); await settle();
+      await page.keyboard.type('Trip'); await page.keyboard.press('Enter'); await settle();
+      const frame = (await boxes()).find((t) => t.formaFrame);
+      await pick(frame.id);
+      same(await shown(), ['sw-rename', 'sw-fold', 'sw-colour', 'fit', 'remove', 'more'], 'a free boundary');
+      await press('sw-colour');
+      await page.locator('.fn-top-menu:visible .fn-top-item', { hasText: 'Blue' }).click(); await settle();
+      same((await boxes()).find((t) => t.formaFrame).formaFrame.color !== undefined, true, 'a colour is picked');
+      await press('sw-fold');
+      same(await button('sw-fold').getAttribute('aria-label'), 'Unfold', 'folded, the button unfolds');
+      await press('sw-fold');
+      await press('sw-rename');
+      same(await page.locator('.forma-boundary-name').count(), 1, 'Rename types the name');
+      await page.keyboard.press('Escape'); await settle();
+      await pick(frame.id);
+      await press('remove');
+      same((await boxes()).some((t) => t.formaFrame), false, 'Remove boundary takes it away');
+      same(await nodes(), before, 'none of it touched the Nodes');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
   });
 
   await part('format bar at the top (phone)', async () => {

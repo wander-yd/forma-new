@@ -4,7 +4,23 @@
 
 import { ensureNoteStyles } from '../note/css';
 import { drawWhenPicker, type WhenExtra, type WhenPickerOptions } from '../ui/whenpicker';
+import type { Dialogs } from '../core/platform';
 import { stopMapEvents } from './ui';
+
+/**
+ * The picker of a time under the words [title]: in [at.sheet] on a phone ([first]: see WhenSheet.open), else in a window,
+ * which gives the keys back to [at.root] when it closes.
+ */
+export function askWhen(at: { sheet: WhenSheet | null; dialogs: Dialogs; root: HTMLElement }, title: string, options: WhenPickerOptions, first?: WhenExtra): void {
+  if (at.sheet) { at.sheet.open(title, options, first); return; }
+  void at.dialogs.open({
+    title,
+    build: (el, close) => {
+      drawWhenPicker(el, { ...options, pick: (when) => { close(); options.pick(when); } });
+      return () => at.root.focus({ preventScroll: true });
+    },
+  });
+}
 
 export class WhenSheet {
   private dom: HTMLElement | null = null;
