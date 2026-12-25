@@ -86,7 +86,8 @@ async function nothingLeaks(): Promise<void> {
   const { share } = await pc.send(null, ABOUT, out('one', { 'SECRET.png': picture(1), 'SECRET.mp4': picture(2, PIECE + 1) }));
   await pc.send(share.id, ABOUT, out('two', { 'SECRET.png': picture(1) }));
   const key = await linkKey(main, share.id), token = await ownerToken(main);
-  const forbidden = ['SECRET', 'root-id', 'Trip', '.png', Buffer.from(main).toString('base64url'), Buffer.from(key).toString('base64url')].flatMap((w) => [w, Buffer.from(w).toString('base64url').slice(0, -2)]);
+  const forbidden = ['SECRET', 'root-id', 'Trip.forma', Buffer.from(main).toString('base64url'), Buffer.from(key).toString('base64url')].flatMap((w) => [w, Buffer.from(w).toString('base64url').slice(0, -2)]);
+  assert.ok(forbidden.every((w) => w.length >= 6), 'short words turn up in 4 MB of sealed bytes by chance');
   const check = (bytes: Uint8Array, where: string): void => { const text = Buffer.from(bytes).toString('latin1'); for (const w of forbidden) assert.ok(!text.includes(w), `${where} holds ${w}`); };
   for (const r of s.seen) { check(r.body, `${r.method} ${r.url}`); check(new TextEncoder().encode(r.url), 'an address'); }
   for (const id of s.spaces.keys()) for (const table of ['head', 'files', 'pieces']) for (const row of s.rows(id, table)) for (const v of Object.values(row)) check(v instanceof Uint8Array ? v : new TextEncoder().encode(String(v)), table);
