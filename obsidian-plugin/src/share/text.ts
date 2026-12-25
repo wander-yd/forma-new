@@ -10,7 +10,7 @@ import { baseName } from '../attach/embed';
 import { safeHref } from '../note/href';
 import { type Block, type MdDoc, type Run, inlineText, readInline, readMarkdown, writeInline, writeMarkdown } from '../note/markdown';
 import { runsAround, standIn, titleEmbedsIn, titleRuns } from '../note/titletext';
-import { stripComments, stripPercents } from '../note/syntax/comments';
+import { stripHidden } from '../note/syntax/comments';
 import { type Embed, parseEmbedLine, replaceEmbeds, writeEmbedLine } from '../note/syntax/embed';
 import { stripLineIds } from '../note/syntax/lineid';
 import { retarget } from '../note/syntax/link';
@@ -31,7 +31,7 @@ export const nameOf = (target: string): string => baseName(target).replace(/\.(?
 
 /** The words of a link to [target] that has none of its own. */
 function wikiWords(target: string): string {
-  if (WEB.test(target.trim())) return target;
+  if (WEB.test(target.trim())) return webAddress(target) ?? NO_WORDS;
   const { file, sub } = parseWiki(target);
   return [nameOf(file), sub].filter((x) => x !== '').join('#') || NO_WORDS;
 }
@@ -50,12 +50,15 @@ export function webAddress(href: string): string | null {
 
 /** An address of this vault or of this computer, typed as words. */
 const PRIVATE = /\b(?:obsidian|file|app):\/\/[^\s<>()[\]]*/gi;
+/** The name and password in any address typed as words: git, a database, a web page. */
+const LOGIN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#<>]*@/gi;
+const noAddress = (text: string): string => text.replace(PRIVATE, NO_WORDS).replace(LOGIN, '$1');
 
 /** Plain words (not `code`): a picture or note written among them is its name, an address of this device is no address any more. */
-const plainWords = (text: string): string => replaceEmbeds(text, (e) => e.alias ?? wikiWords(e.target)).replace(PRIVATE, NO_WORDS);
+const plainWords = (text: string): string => noAddress(replaceEmbeds(text, (e) => e.alias ?? wikiWords(e.target)));
 
 /** `Code` is shown as it is typed, so its links keep their brackets, but no folder. ([[ -f a/b ]] of a shell is no link.) */
-const codeWords = (text: string): string => retarget(text, (to) => (to.startsWith(' ') || !/[/^]/.test(to) ? null : baseName(to) || NO_WORDS)).replace(PRIVATE, NO_WORDS);
+const codeWords = (text: string): string => noAddress(retarget(text, (to) => (to.startsWith(' ') || !/[/^]/.test(to) ? null : baseName(to) || NO_WORDS)));
 
 /** The runs of one line as the copy has them: the same words with the same look, and only web addresses to go to. */
 function cleanRuns(runs: readonly Run[]): Run[] {
@@ -132,7 +135,7 @@ function cleanRow(line: string): string {
 
 /** A Node's title, line by line as the map draws it. */
 export const cleanTitle = (title: string, embeds: Embeds): string =>
-  stripLineIds(stripPercents(stripComments(title))).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
+  stripLineIds(stripHidden(title)).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
 
 /** A name or a few words that hold no picture: of a boundary, a line, a Sprint. */
 export const cleanWords = (text: string): string => cleanTitle(text, (e) => e.alias ?? wikiWords(e.target));
@@ -173,7 +176,7 @@ const isCleanDoc = (doc: MdDoc, known: ReadonlySet<string>): boolean => doc.bloc
 export function cleanNote(text: string, embeds: Embeds): string {
   const known = new Set<string>();
   const seen: Embeds = (e) => { const to = embeds(e); if (typeof to !== 'string') known.add(to.target); return to; };
-  const blocks = readMarkdown(stripPercents(stripComments(text))).blocks.map((b) => cleanBlock(b, seen));
+  const blocks = readMarkdown(stripHidden(text)).blocks.map((b) => cleanBlock(b, seen));
   const out = stripLineIds(writeMarkdown({ blocks }, { fresh: true }));
   if (isCleanDoc(readMarkdown(out), known)) return out;
   // (Not known to happen: words that read as a link again once they are written.) Each line as its plain words.

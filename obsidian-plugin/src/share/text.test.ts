@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
 import { inlineText, readInline, readMarkdown } from '../note/markdown';
+import { stripHidden } from '../note/syntax/comments';
 import type { Embed } from '../note/syntax/embed';
 import { cleanNote, cleanTitle, cleanWords, nameOf, webAddress } from './text';
 
@@ -55,6 +56,28 @@ assert.equal(note('```\n<!-- secret -->x\n```'), '```\nx\n```');
 assert.equal(note('a <!<!-- x -->-- secret --> b'), 'a  b', 'one that is made by taking another out');
 assert.equal(note('a\n%%\nsecret\n%%\nb'), 'a\n\nb');
 assert.equal(note('100%% sure'), '100%% sure');
+// (Found by the review of S1.) A comment is found as it is read, from left to right: ` in it is no code, and it may open and close anywhere.
+for (const [from, to] of [
+  ['a %%call `foo` SECRET%% b', 'a  b'],
+  ['it`s %%SECRET%% b', 'it`s  b'],
+  ['a %%SECRET\nSECRET2%% b', 'a  b'],
+  ['- %%\n  SECRET\n  %%\n- b', '- \n- b'],
+  ['> %%\n> SECRET\n> %%', '> '],
+  ['%%\nx\n%% shown %%SECRET%% end', ' shown  end'],
+  ['a\n%%call `foo` SECRET%%\nkeep me\nmore %%x%% z', 'a\n\nkeep me\nmore  z'],
+  ['%%\n```\nSECRET\n```\n%%\nb', '\nb'],
+  ['a `%%x%%` b', 'a `%%x%%` b'],
+  ['```\n%%x%%\n<!--\n```\nrest of note', '```\n%%x%%\n<!--\n```\nrest of note'],
+  ['use `<!--` to open and `-->` to close', 'use `<!--` to open and `-->` to close'],
+  ['`a <!-- SECRET --> b`', '`a  b`'],
+  ['%<!-- x -->%SECRET%%', ''],
+] as const) assert.equal(stripHidden(from), to, JSON.stringify(from));
+
+// ---- a name and password in an address, however it is written
+for (const s of ['`https://me:SECRET@example.com`', '```\ngit clone https://me:SECRET@example.com/a.git\n```', '[[https://me:SECRET@h.com/a]]', '![[https://me:SECRET@h.com/a]]', '<https://me:SECRET@h.com>', 'postgres://me:SECRET@h/db',
+  '[https://me:SECRET@h.com](https://me:SECRET@h.com)', '| https://me:SECRET@h.com | b |\n| --- | --- |\n| `ftp://SECRET@h` | c |']) {
+  for (const out of [title(s), note(s), cleanWords(s)]) assert.ok(!out.includes('SECRET'), `${s} -> ${out}`);
+}
 const coloured = '| <!--bg:yellow--><!--w:120-->a | b |\n| --- | --- |\n| <!--bg:secret-->1 | 2 |';
 assert.equal(note(coloured), '| <!--bg:yellow--><!--w:120-->a | b |\n| --- | --- |\n| 1 | 2 |');
 

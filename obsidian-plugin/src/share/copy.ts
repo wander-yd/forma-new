@@ -527,9 +527,10 @@ class Copier {
     if (kids.attached.length > 0) children.attached = kids.attached.map((c) => this.topic(c, file, false, false));
     if (kids.detached.length > 0) children.detached = kids.detached.map((c) => this.topic(c, file, false, true, detachedOf(t).indexOf(c)));
     if (kids.summary.length > 0) children.summary = kids.summary.map((c) => this.topic(c, file, false, false));
-    if (Object.keys(children).length === 0) return;
-    out.children = children;
-    if (t.branch === 'folded') { out.branch = 'folded'; this.report.folded++; }
+    if (Object.keys(children).length > 0) {
+      out.children = children;
+      if (t.branch === 'folded') { out.branch = 'folded'; this.report.folded++; }
+    }
     const all = attached(t).map((c) => c.id), of = (summary: boolean): Json[] => (this.rounds.get(t) ?? []).filter((b) => (b.topic !== null) === summary).map((b) => {
       const id = typeof b.entry.id === 'string' ? { id: b.entry.id } : {};
       if (b.own) return { ...id, range: 'master', ...named(b.entry) };

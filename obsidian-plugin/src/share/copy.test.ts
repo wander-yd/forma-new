@@ -218,6 +218,13 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
   assert.deepEqual([now.x, now.y], [here.x, here.y]);
   assert.ok(positionOf(get(c, 'w')));
 }
+// A Boundary round one Node with nothing under it goes too, and a line can end at it (found by the review of S1).
+{
+  const a = node('a', 'A', { boundaries: [{ id: 'b1', range: 'master', title: 'Frame' }] });
+  const c = copyOf({ id: 's', rootTopic: node('r', 'R', {}, a, node('b', 'B')), relationships: [{ id: 'l', end1Id: 'b1', end2Id: 'b' }] });
+  assert.deepEqual(get(c, 'a').boundaries, [{ id: 'b1', range: 'master', title: 'Frame' }]);
+  assert.equal(namedLines(c.copy.sheet).size, 1);
+}
 // Files: one card for the same file, also when a page of it is named; a number when two are called the same.
 {
   const look2 = (link: string): FoundFile => ({ path: link.includes('/') ? link : `x/${link}`, size: 1 });

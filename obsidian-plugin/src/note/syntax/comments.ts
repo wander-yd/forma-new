@@ -14,55 +14,87 @@ const ownMark = (s: string, i: number): number => {
   return crop ? crop.end - i : readMarks(s.slice(i, s.indexOf(CLOSE, i) + CLOSE.length)).lead.length;
 };
 
-/** One pass of [stripComments]: what is left may make a new comment. */
-function strip(s: string): string {
+/** [code] without the comments that open and close in it (nobody meant to show one); one that only opens is shown code. */
+function inCode(code: string): string {
   let out = '', from = 0;
-  for (let i = s.indexOf(OPEN); i >= 0; i = s.indexOf(OPEN, i)) {
-    const mine = ownMark(s, i);
+  for (let i = code.indexOf(OPEN); i >= 0; i = code.indexOf(OPEN, i)) {
+    const mine = ownMark(code, i), end = code.indexOf(CLOSE, i + 2);
     if (mine > 0) { i += mine; continue; }
-    // (<!--> and <!---> are whole comments: the end may share the dashes.)
-    let end = s.indexOf(CLOSE, i + 2);
-    if (end >= 0) end += CLOSE.length;
-    else {
-      // Never closed: at the start of a line it hides all that follows, among words the rest of its line.
-      const line = s.slice(s.lastIndexOf('\n', i - 1) + 1, i), next = s.indexOf('\n', i);
-      end = line.trim() === '' || next < 0 ? s.length : next;
-    }
-    out += s.slice(from, i);
-    from = i = end;
+    if (end < 0) break;
+    out += code.slice(from, i);
+    from = i = end + CLOSE.length;
   }
-  return out + s.slice(from);
+  return out + code.slice(from);
 }
 
-/** [text] without its comments, wherever they stand (in a code block too: nobody meant to show one). */
-export function stripComments(text: string): string {
+const FENCE = /[ \t]*(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)(?:\n|$)/y;
+
+/** Where the code block ends that starts at line start [i] of [s] (the text's end when it is never closed); -1 when none starts there. */
+function fenceEnd(s: string, i: number): number {
+  FENCE.lastIndex = i;
+  const m = FENCE.exec(s);
+  if (!m) return -1;
+  const mark = m[1] ?? m[2], close = new RegExp(`^[ \\t]*${mark[0]}{${mark.length},}[ \\t]*$`, 'gm');
+  close.lastIndex = i + m[0].length;
+  return close.exec(s) ? close.lastIndex : s.length;
+}
+
+/** Where the `code` ends that starts at [i] of [s]: as many ` again on its line; -1 when there are none, then the ` are words. */
+function codeEnd(s: string, i: number, ticks: number): number {
+  const line = s.indexOf('\n', i), stop = line < 0 ? s.length : line;
+  for (let j = i + ticks; j < stop;) {
+    if (s[j] !== '`') { j++; continue; }
+    let k = j;
+    while (s[k] === '`') k++;
+    if (k - j === ticks) return k;
+    j = k;
+  }
+  return -1;
+}
+
+/** One pass of [stripHidden], from left to right: whatever opens first, code or a comment, holds what is in it. */
+function strip(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const start = i === 0 || s[i - 1] === '\n', fence = start ? fenceEnd(s, i) : -1;
+    if (fence >= 0) { out += inCode(s.slice(i, fence)); i = fence; continue; }
+    if (s[i] === '\\' && s[i + 1] === '`') { out += '\\`'; i += 2; continue; }
+    if (s[i] === '`') {
+      let ticks = 1;
+      while (s[i + ticks] === '`') ticks++;
+      const end = codeEnd(s, i, ticks);
+      out += end < 0 ? s.slice(i, i + ticks) : inCode(s.slice(i, end));
+      i = end < 0 ? i + ticks : end;
+      continue;
+    }
+    if (s.startsWith('%%', i)) {
+      const end = s.indexOf('%%', i + 2);
+      if (end >= 0) { i = end + 2; continue; }
+      out += '%%'; // (with no second one it is typed words: 100%% sure)
+      i += 2;
+      continue;
+    }
+    if (s.startsWith(OPEN, i)) {
+      const mine = ownMark(s, i);
+      if (mine > 0) { out += s.slice(i, i + mine); i += mine; continue; }
+      // (<!--> and <!---> are whole comments: the end may share the dashes.)
+      const end = s.indexOf(CLOSE, i + 2);
+      if (end >= 0) { i = end + CLOSE.length; continue; }
+      // Never closed: at the start of a line it hides all that follows, among words the rest of its line.
+      const line = s.slice(s.lastIndexOf('\n', i - 1) + 1, i), next = s.indexOf('\n', i);
+      i = line.trim() === '' || next < 0 ? s.length : next;
+      continue;
+    }
+    out += s[i++];
+  }
+  return out;
+}
+
+/** [text] without its comments: <!-- ... --> wherever one stands, and %% ... %% outside code. */
+export function stripHidden(text: string): string {
   for (let s = text; ;) {
-    const next = s.includes(OPEN) ? strip(s) : s;
+    const next = s.includes(OPEN) || s.includes('%%') ? strip(s) : s; // (what is left may make a new comment)
     if (next === s) return s;
     s = next;
   }
-}
-
-const FENCE = /^[ \t]*(`{3,}|~{3,})/;
-
-/** [text] without what stands between %% and %% on a line, or between lines that start and end with %%. Code keeps them, and so does a %% with no second one. */
-export function stripPercents(text: string): string {
-  if (!text.includes('%%')) return text;
-  const lines = text.split('\n'), out: string[] = [];
-  let fence = '';
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i];
-    const mark = FENCE.exec(line)?.[1] ?? '';
-    if (fence ? mark.startsWith(fence) : mark) { fence = fence ? '' : mark; out.push(line); continue; }
-    if (!fence) {
-      // (Parts between ` marks are code: every second one.)
-      line = line.split('`').map((part, n) => (n % 2 === 0 ? part.replace(/%%.*?%%/g, '') : part)).join('`');
-      if (line.trimStart().startsWith('%%')) {
-        const end = lines.findIndex((l, n) => n > i && l.includes('%%'));
-        if (end > 0) { line = lines[end].slice(lines[end].indexOf('%%') + 2); i = end; }
-      }
-    }
-    out.push(line);
-  }
-  return out.join('\n');
 }
