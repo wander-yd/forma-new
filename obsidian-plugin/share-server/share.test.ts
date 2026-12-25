@@ -228,7 +228,8 @@ async function cutOff(): Promise<void> {
   t.at(lost.id).db.exec('UPDATE files SET at = at - 86400001');
   await t.at(lost.id).space.alarm();
   assert.deepEqual(t.at(lost.id).db.prepare('SELECT * FROM sqlite_master').all(), []);
-  await fails(device(wireTo(t)).send(lost.id, ABOUT, out('later', files)), 'gone', 'nothing is there to go on with');
+  await fails(device(wireTo(t)).send(lost.id, ABOUT, out('later', files)), 'empty', 'nothing is there to go on with');
+  await device(wireTo(t)).stop(lost.id);
   const later = (await device(wireTo(t)).send(null, ABOUT, out('later', files))).share;
   assert.deepEqual([(await friend(t, later.id)).copy.title, (await device(wireTo(t)).list()).length], ['SECRET later', 1], 'another day it is a new share');
 }
@@ -352,6 +353,27 @@ async function stopIsOneStep(): Promise<void> {
   await fails(friend(s, share.id), 'gone', 'now it is');
 }
 
+/** Found by the review: what one share or device is doing does not end another one's sending. */
+async function eachForItself(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), phone = device(wireTo(s));
+  // The phone goes on with a share that the computer has only just begun: the computer's sending is not lost.
+  let begun = false;
+  const slow: Wire = async (m, p, body, t) => {
+    if (m === 'PUT' && p.includes('/f/') && !begun) { begun = true; const [{ id }] = await phone.list(); await fails(phone.send(id, ABOUT, out('phone')), 'empty', 'nothing to go on with yet'); }
+    return s.ask(m, p, body, t);
+  };
+  const { share } = await device(slow).send(null, ABOUT, out('one'));
+  assert.deepEqual([(await friend(s, share.id)).copy.title, (await pc.list()).map((x) => x.id)], ['SECRET one', [share.id]]);
+
+  // One share is stopped just while the list is looked at: the others are listed and sent.
+  const other = (await pc.send(null, ABOUT, out('b'))).share;
+  await fails(device(async (m, p, body, t) => { if (m === 'PUT' && p.startsWith('api/list') && s.rows(share.id, 'head')[0]?.version === 2) throw new Error('cut'); return s.ask(m, p, body, t); }).send(share.id, ABOUT, out('two')), 'offline', 'the list is behind');
+  let stopped = false;
+  const between = device(async (m, p, body, t) => { if (m === 'GET' && p === headPath(share.id) && !stopped) { stopped = true; await phone.stop(share.id); } return s.ask(m, p, body, t); });
+  assert.equal((await between.send(other.id, ABOUT, out('b again'))).share.version, 2);
+  assert.ok(stopped);
+}
+
 /** Found by the review: with no room left at all a share can still be stopped, which makes room. */
 async function stopWhenFull(): Promise<void> {
   const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one', { 'a.png': picture(1, 50_000) })), { db } = s.at(share.id);
@@ -369,8 +391,7 @@ async function markLost(): Promise<void> {
   const [{ id }] = await pc.list(), space = s.at(id);
   await fails(device(async (m, p, body, k) => { if (m === 'PUT') throw new Error('cut'); return s.ask(m, p, body, k); }).stop(id), 'offline', 'the server heard of it, the list did not');
   space.db.exec('DROP TABLE stopped');
-  await fails(pc.send(id, ABOUT, out('back')), 'gone', 'nothing is there to go on with: a new share gets a new link');
-  assert.deepEqual(await pc.list(), []);
+  await fails(pc.send(id, ABOUT, out('back')), 'empty', 'nothing is there to go on with: a new share gets a new link');
   await fails(friend(s, id), 'gone', 'the link is dead');
 
   const t = await server(), left = (await device(wireTo(t)).send(null, ABOUT, out('one'))).share.id, token = await ownerToken(main), one = t.at(left);
@@ -384,6 +405,17 @@ async function markLost(): Promise<void> {
   one.db.prepare = real;
   assert.ok(one.alarm! > Date.now(), 'later again');
   await one.space.alarm();
+  assert.equal(t.rows(left, 'files').length, 1);
+
+  // Not even a new alarm could be set (that is a row too): who next looks at the list tidies up.
+  await t.ask('PUT', piecePath(left, newShareId(), 0), new Uint8Array(9000), token);
+  one.alarm = null;
+  await device(wireTo(t)).list();
+  assert.equal(t.rows(left, 'files').length, 2, 'not before a day');
+  assert.ok(one.alarm! > Date.now(), 'and the alarm is set again');
+  one.alarm = null;
+  one.db.exec('UPDATE files SET at = at - 86400001 WHERE used = 0');
+  await device(wireTo(t)).list();
   assert.equal(t.rows(left, 'files').length, 1);
 }
 
@@ -475,7 +507,7 @@ async function random(seed: number): Promise<void> {
         ids.add(share.id);
         sure.set(share.id, Math.max(sure.get(share.id) ?? 0, share.version));
       } catch (e) {
-        if (!(e instanceof ShareError) || !['offline', 'server', 'gone', 'changed'].includes(e.why)) throw e;
+        if (!(e instanceof ShareError) || !['offline', 'server', 'gone', 'empty', 'changed'].includes(e.why)) throw e;
         try { for (const x of await d.list()) ids.add(x.id); } catch { /* the network */ }
       }
     }
@@ -531,6 +563,7 @@ void (async () => {
   await tooLargeAtOnce();
   await roomForTwo();
   await stopIsOneStep();
+  await eachForItself();
   await stopWhenFull();
   await markLost();
   await leftOversMakeRoom();

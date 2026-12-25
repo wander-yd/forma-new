@@ -71,6 +71,7 @@ export type Why =
   | 'changed' // another device sent this space at the same moment
   | 'newer' // friends: a newer version came while this one was being read
   | 'gone' // it is not shared (any more)
+  | 'empty' // the first sending of this share left nothing on the server (or has only just begun): stop it, and share anew
   | 'broken'; // the key does not open it: the link was cut or changed
 
 export class ShareError extends Error {

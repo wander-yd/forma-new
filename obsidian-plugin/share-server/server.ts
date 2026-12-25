@@ -107,7 +107,9 @@ export class SharedSpace {
       if (request.method !== 'DELETE' && this.has('stopped')) return plain(410); // (another device may still be sending it: it stays stopped)
       switch (`${request.method} ${piece ? 'f' : what}`) {
         case 'GET head': return this.head(url.searchParams.get('not'));
-        case 'GET held': return json(this.held());
+        case 'GET held':
+          await this.leftOvers().catch(() => {}); // (should its alarm have failed: whoever looks at the list tidies up)
+          return json(this.held());
         case 'GET f': return this.piece(piece![1], Number(piece![2]));
         case 'PUT f': return await this.keep(piece![1], Number(piece![2]), body);
         case 'PUT left': return this.tidy(jsonOf(body));
@@ -120,20 +122,20 @@ export class SharedSpace {
 
   /** Cloudflare calls this at the time that [keep] set: nobody finished that sending. */
   async alarm(): Promise<void> {
-    if (!this.made()) return;
     // (Cloudflare tries a failed alarm again for some minutes only; the free plan's day may be used up for hours.)
     try { await this.leftOvers(); } catch { await this.state.storage.setAlarm(Date.now() + LEFT_OVER / 4); }
   }
 
+  /** Drops what no version uses and is a day old, and sees to it that the rest is looked at again. */
   private async leftOvers(): Promise<void> {
+    if (!this.made()) return;
     const { sql } = this.state.storage, before = Date.now() - LEFT_OVER;
     this.state.storage.transactionSync(() => {
       sql.exec('DELETE FROM pieces WHERE file IN (SELECT id FROM files WHERE used = 0 AND at <= ?)', before);
       sql.exec('DELETE FROM files WHERE used = 0 AND at <= ?', before);
     });
     const next = this.rows('SELECT min(at) AS at FROM files WHERE used = 0')[0].at as number | null;
-    if (next !== null) await this.state.storage.setAlarm(next + LEFT_OVER);
-    else if (this.version() === 0) await this.empty();
+    if (next !== null) { if (await this.state.storage.getAlarm() === null) await this.state.storage.setAlarm(next + LEFT_OVER); } else if (this.version() === 0) await this.empty();
   }
 
   /** Nothing is left, not even the database. */

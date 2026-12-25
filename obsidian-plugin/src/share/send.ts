@@ -126,8 +126,9 @@ export class Sharing {
     let base: number | null = null;
     for (let tries = 0; ; tries++) {
       const held = this.heldIn(await this.ask('GET', heldPath(id)));
-      // (A share of the list that has nothing on the server is not begun again under its old link: it may have been stopped.)
-      if (held.version === 0 && (share.version > 0 || base || (known && tries === 0 && held.bytes === 0))) throw new ShareError('gone', id);
+      if (held.version === 0 && (share.version > 0 || base)) throw new ShareError('gone', id);
+      // (Not begun again under its old link: it may have been stopped. Its line of the list stays: another device may just have begun it.)
+      if (known && tries === 0 && held.version === 0 && held.bytes === 0) throw new ShareError('empty', id);
       if (held.version !== (base ??= held.version)) throw new ShareError('changed', id);
       const byFile = (h: Held): Map<string, Set<number>> => new Map(Object.entries(h.pieces).map(([f, list]) => [f, new Set(list)]));
       let has = byFile(held), tidied = false;
@@ -218,6 +219,7 @@ export class Sharing {
     if (held.version === 0 && share.version > 0) return null;
     if (held.version === share.version) return { ...share, size: held.bytes }; // (with what a sending that was cut off left there)
     const a = await this.ask('GET', headPath(share.id));
+    if (a.status === 404 || a.status === 410) return null; // (stopped between the two questions)
     const { version, sealed } = splitHead(this.good(a, 'head')), head = jsonOf(await unseal(await ownerKeys(this.o.main, share.id), headName(version), sealed)) as Head;
     if (head?.v !== 1) throw new ShareError('old-forma', 'head');
     return { ...share, version, sent: head.sent, print: head.copy.id, size: held.bytes };
