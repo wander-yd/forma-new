@@ -14,6 +14,7 @@ import { joinDoors } from './joined';
 import { DoorWrites } from './doorwrite';
 import { pinOn, priorityOn, statusOn } from './cardedits';
 import { addSprint } from './sprint/model';
+import { deleteTopics } from './edit';
 import { addSubtask } from './board/objectcards';
 import { nestInSprint, takeOutSubtask } from './sprint/subtasks';
 import { rolledStatus, taskOf } from './board/model';
@@ -261,6 +262,34 @@ void (async () => {
     assert.equal(w.v.map.get('Master.forma'), m0, 'the master map as it was');
     assert.equal(w.v.map.get('RA.forma'), r0, 'RA as it was');
     assert.equal(w.host.canUndo, false, 'no undo step in the master map');
+  }
+
+  // A card deleted behind a door takes the line it had with it (connectors.ts); Undo on the notice brings both back, and
+  // so does a save that fails.
+  for (const how of ['undo', 'failed'] as const) {
+    const w = await world();
+    const lines = [{ id: 'l1', end1Id: 'dry', end2Id: 'drj', title: 'asks' }, { id: 'l2', end1Id: 'drj', end2Id: 'drz' }];
+    const doc = readMap(w.v.map.get('RA.forma')!);
+    doc.sheets[0].relationships = lines;
+    w.v.map.set('RA.forma', writeMap(doc, 'forma'));
+    const now = async (): Promise<unknown> => {
+      const ra = await w.stores.open('RA.forma');
+      try { return JSON.parse(JSON.stringify(ra.doc.sheets[0].relationships)); } finally { w.stores.release(ra); }
+    };
+    const tab = await w.stores.open('RA.forma');
+    const write = w.v.files.writeBytes;
+    if (how === 'failed') w.v.files.writeBytes = async () => { throw new Error('disk full'); };
+    await w.writes.write(w.join(), (sheet) => deleteTopics(sheet.rootTopic, ['dry']), 'deleted');
+    await settle(w);
+    w.v.files.writeBytes = write;
+    if (how === 'undo') {
+      assert.deepEqual(await now(), [lines[1]]);
+      w.undos[0]();
+      await settle(w);
+    }
+    assert.ok(findTopic(tab.doc.sheets[0].rootTopic, 'dry'), how);
+    assert.deepEqual(await now(), [lines[1], lines[0]], how);
+    w.stores.release(tab);
   }
 
   // A read-only copy is not written.

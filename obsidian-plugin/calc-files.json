@@ -38,6 +38,7 @@
     "src/centre.ts",
     "src/clipboard-format.ts",
     "src/commands.ts",
+    "src/connectors.ts",
     "src/daywheelboxkey.ts",
     "src/dockey.ts",
     "src/docsettle.ts",

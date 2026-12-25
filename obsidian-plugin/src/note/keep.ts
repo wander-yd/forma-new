@@ -12,6 +12,7 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
+import { bracketsOn, endsIn, lineKey } from '../connectors';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
@@ -145,12 +146,13 @@ export function keptRecords(t: RawTopic): Json[] {
 
 /**
  * For a copy of [t] (copy and paste): every id its formaKeep holds becomes another one, through [fresh] (an id that
- * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` and the
- * ends of the connections it holds. Two copies of one note then never share kept ids. Changes [t] (a copy) in place.
+ * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` (the
+ * connections it holds: remapKeptLinks). Two copies of one note then never share kept ids. Changes [t] (a copy) in
+ * place; returns what each id that is not in [tree] became.
  */
-export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => string): void {
+export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh: () => string): Map<string, string> {
   const records = keptRecords(t);
-  if (!records.length) return;
+  if (!records.length) return new Map();
   const to = new Map(tree);
   for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
   // What a line keeps beside its words: the Nodes of its summaries, and the frames round the lines.
@@ -169,14 +171,33 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
     r.id = map(r.id);
     if (r.of !== undefined) r.of = map(r.of);
   }
-  const links = (t[KEEP_KEY] as Json).links;
-  if (Array.isArray(links)) {
-    for (const l of links) {
-      if (!isObject(l)) continue;
-      l.end1Id = map(l.end1Id);
-      l.end2Id = map(l.end2Id);
-      if (typeof l.id === 'string') l.id = fresh();
+  return new Map([...to].filter(([was, id]) => tree.get(was) !== id));
+}
+
+/**
+ * After remapKept of everything copied: the connections the copy [t] holds are between copies. [own]: what the ids of
+ * [t] became, [all]: those of everything copied with it. One to a thing that was not copied stays with the original only.
+ */
+export function remapKeptLinks(t: RawTopic, own: ReadonlyMap<string, string>, all: ReadonlyMap<string, string>, fresh: () => string): void {
+  const kept = keptOf(t);
+  if (!kept?.links) return;
+  const at = (id: unknown): string | undefined => own.get(id as string) ?? all.get(id as string);
+  putKept(t, { ...kept, links: kept.links.flatMap((l) => {
+    const a = at(l.end1Id), b = at(l.end2Id);
+    return a && b ? [{ ...l, end1Id: a, end2Id: b, ...(typeof l.id === 'string' ? { id: fresh() } : {}) }] : [];
+  }) });
+}
+
+/** The lines kept in the notes in and under [topics] that end at [from] end at [to] from now on (connectors.ts moveEnds). */
+export function moveKeptEnds(topics: readonly RawTopic[], from: string, to: string): void {
+  for (const t of topics) {
+    const kept = t[KEEP_KEY] !== undefined ? keptOf(t) : null;
+    if (kept?.links?.some((l) => l.end1Id === from || l.end2Id === from)) {
+      const at = (id: unknown): unknown => (id === from ? to : id);
+      const links = kept.links.map((l) => ({ ...l, end1Id: at(l.end1Id), end2Id: at(l.end2Id) }));
+      putKept(t, { ...kept, links: links.filter((l) => l.end1Id !== l.end2Id) });
     }
+    moveKeptEnds(everyChild(t), from, to);
   }
 }
 
@@ -227,6 +248,9 @@ function everyId(t: RawTopic, out = new Set<string>()): Set<string> {
 /** The first line of a title, as a line of a note gives it back. */
 const firstLine = (title: string | undefined): string => (title ?? '').replace(/\r\n?/g, '\n').split('\n')[0].trim();
 const titleLines = (title: string | undefined): number => (title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').length;
+
+/** The frames round [t] itself. */
+const ownFramesOf = (t: RawTopic): unknown[] => (Array.isArray(t.boundaries) ? t.boundaries.filter((e) => isObject(e) && e.range === 'master') : []);
 
 /** A short fingerprint of a title's first line (FNV-1a), so the text is not stored twice. */
 function fingerprint(title: string | undefined): string {
@@ -370,8 +394,10 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     for (const c of attached(x)) record(c, false, spanned.has(c.id) || named.has(c.id));
   };
   for (const p of parts) record(p, true);
-  // What is under the parts in other lists (summary topics, callouts) goes with them too.
-  for (const p of parts) for (const id of everyId(p)) if (id !== keep.id) gone.add(id);
+  // What is under the parts in other lists (summary topics, callouts) goes with them too, and the frames on them: a line
+  // can end there. (A frame round [keep] itself stays on it, unless it is kept with its line: see moreOf.)
+  for (const id of endsIn(parts)) if (id !== keep.id) gone.add(id);
+  if (silent === undefined && parts.length === 1) for (const id of bracketsOn({ id: '', boundaries: ownFramesOf(keep) })) gone.delete(id);
 
   for (const r of (sheet.relationships as Json[] | undefined) ?? []) {
     if (isObject(r) && (gone.has(r.end1Id as string) || gone.has(r.end2Id as string))) links.push(clone(r));
@@ -667,21 +693,22 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   for (const r of waiting) waitFor(spanIds((r.more ?? {}) as unknown as RawTopic).filter((id) => !there.has(id)));
   for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
-  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
+  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? []) });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
 
-/** Puts back the relationships whose two ends are there again; returns the ones that still miss an end. */
-function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] {
+/** Puts back the relationships whose two ends are there again ([ids]: what is there); returns the ones that still miss an end. */
+function restoreLinks(sheet: RawSheet, links: Json[], ids: ReadonlySet<string> = links.length > 0 ? endsIn([sheet.rootTopic]) : new Set()): Json[] {
+  if (!links.some((l) => ids.has(l.end1Id as string) && ids.has(l.end2Id as string))) return links;
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
-  const have = new Set(rels.map((r) => r.id));
+  const have = new Set(rels.map(lineKey));
   const left: Json[] = [];
   let any = false;
   for (const l of links) {
     if (!ids.has(l.end1Id as string) || !ids.has(l.end2Id as string)) left.push(l);
-    else if (!have.has(l.id)) {
+    else if (!have.has(lineKey(l))) {
       rels.push(clone(l));
-      have.add(l.id);
+      have.add(lineKey(l));
       any = true;
     }
   }
@@ -690,11 +717,21 @@ function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] 
 }
 
 /** Tries again the connections [t] keeps because an end was not there: the text that end is in may have come since. */
-export function relink(sheet: RawSheet, t: RawTopic): void {
+export function relink(sheet: RawSheet, t: RawTopic, ids?: ReadonlySet<string>): void {
   const kept = keptOf(t);
   if (!kept?.links?.length) return;
-  const links = restoreLinks(sheet, kept.links, everyId(sheet.rootTopic));
+  const links = restoreLinks(sheet, kept.links, ids);
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
+}
+
+/** The same for every Node of [sheet], after every edit (as connectors.ts settleLines): an end of a line kept in one note can come back with another note, a file behind a door or a paste. */
+export function relinkAll(sheet: RawSheet): void {
+  let ids: Set<string> | undefined; // (read once, and only when a note keeps a line: this runs after every edit)
+  const walk = (t: RawTopic): void => {
+    if (isObject(t[KEEP_KEY]) && t[KEEP_KEY].links !== undefined) relink(sheet, t, ids ??= endsIn([sheet.rootTopic]));
+    everyChild(t).forEach(walk);
+  };
+  walk(sheet.rootTopic);
 }
 
 /** The frames and summaries [round] that waited with a record come to [t]. */
@@ -735,6 +772,6 @@ export function restoreKept(sheet: RawSheet, id: string): string[] {
     giveRound(t, round);
   }
   for (const topic of made) renameInSpans(topic, renamed);
-  putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
+  putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? []) });
   return made.map((m) => m.id);
 }

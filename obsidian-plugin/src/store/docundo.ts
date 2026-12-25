@@ -9,6 +9,7 @@ import { KEEP_KEY, keptOf } from '../note/keep';
 import { DOC_KEY, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
 import { docTopics, under } from './fold';
 import { showAs, treeView } from './makedoc';
+import { endsIn } from '../connectors';
 import { forgetGone, keepAllSpans, settleSpans, spansOfNow } from '../spans';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
@@ -54,6 +55,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
   if (live.size === 0) return;
   const had = all(back);
   const kept = new Set<string>();
+  const ends = endsIn(back.map((s) => s.rootTopic)); // what the step has that a line can end at
   const texts = new Set<string>(); // ids in the texts that stay
   const cut = new Set<unknown>(); // the connections the step kept for ends that were not there
   for (const t of docTopics(back)) {
@@ -94,19 +96,20 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     if (live) spansOfNow(s.rootTopic, live.rootTopic, (id) => texts.has(id) || kept.has(id), stayed);
   });
   for (const s of back) settleSpans(s.rootTopic);
-  putLinks(back, now, cut);
+  putLinks(back, now, cut, ends);
 }
 
-/** Connections go with their ends: one whose end is not in the texts of now goes (what is kept for the file has it), one whose end is back stays as it is now. */
-function putLinks(back: RawSheet[], now: RawSheet[], cut: ReadonlySet<unknown>): void {
+/** Connections go with their ends: one whose end is not in the texts of now goes (what is kept for the file has it), one whose end is back stays as it is now. One that waits for an end the step did not have either ([had]; it is behind a door) stays. */
+function putLinks(back: RawSheet[], now: RawSheet[], cut: ReadonlySet<unknown>, had: ReadonlySet<string>): void {
   type Link = { id?: unknown; end1Id?: string; end2Id?: string };
   back.forEach((s, i) => {
-    const ids = all([s]);
+    const ids = endsIn([s.rootTopic]);
     const ends = (l: Link): boolean => ids.has(l.end1Id ?? '') && ids.has(l.end2Id ?? '');
+    const waits = (l: Link): boolean => [l.end1Id ?? '', l.end2Id ?? ''].every((id) => ids.has(id) || !had.has(id));
     const old = (s.relationships as Link[] | undefined) ?? [];
     const live = ((now.find((n) => n.id === s.id) ?? now[i])?.relationships as Link[] | undefined) ?? [];
-    const links = [...old.filter(ends), ...clone(live.filter((l) => cut.has(l.id) && ends(l) && !old.some((o) => o.id === l.id)))];
-    if (links.length !== old.length || !old.every(ends)) s.relationships = links;
+    const links = [...old.filter(waits), ...clone(live.filter((l) => cut.has(l.id) && ends(l) && !old.some((o) => o.id === l.id)))];
+    if (links.length !== old.length || !old.every(waits)) s.relationships = links;
   });
 }
 
