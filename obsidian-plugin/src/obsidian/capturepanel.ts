@@ -1,6 +1,6 @@
 // The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
-// it, an @ list of branches above it (whole path, recent first), a # list of tags at the caret (the note editor's own),
-// the picked branch and tags as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
+// it, an @ list of branches above it (whole path, recent first), a # list of tags and the !1 to !3 priority row at the
+// caret (the note editor's own), the picked branch, tags and priority as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
 // files). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
 // becomes, and the @ rules, are src/capture.ts. Design: phone-notes.md section 6.
 
@@ -10,6 +10,7 @@ import { BranchItem, rankBranches } from '../branchpick';
 import { branchQuery, captureTopic } from '../capture';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
+import type { Priority } from '../board/priority';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
@@ -27,8 +28,8 @@ export interface CaptureOptions {
   items: BranchItem[];
   /** Ids of branches used lately, first in the @ list. */
   recent: string[];
-  /** Puts the text under the branch (null = Inbox) with the tags; true when it was saved. */
-  onSave: (text: string, branch: BranchItem | null, tags: string[]) => Promise<boolean>;
+  /** Puts the text under the branch (null = Inbox) with the tags and priority (0: none); true when it was saved. */
+  onSave: (text: string, branch: BranchItem | null, tags: string[], priority: Priority) => Promise<boolean>;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
   /** The places "[[" lists to link to. */
@@ -52,7 +53,7 @@ const BAR = ['at', 'hash', 'bold', 'bullet', 'todo', 'camera', 'photos', 'files'
 const SIGNS = [['@', 'Pick a branch'], ['#', 'Add a tag']] as const;
 
 /** Text typed but not saved when a panel closed, by [CaptureOptions.key]. */
-const drafts = new Map<string, { text: string; branchId: string | null; tags: string[] }>();
+const drafts = new Map<string, { text: string; branchId: string | null; tags: string[]; priority: Priority }>();
 
 export class CapturePanel extends Modal {
   private branch: BranchItem | null = null;
@@ -63,6 +64,8 @@ export class CapturePanel extends Modal {
   private closed = false;
   /** Tags picked in an editor that is gone (a saved draft's). Those of this editor are its own (tokens.picks). */
   private tags: string[] = [];
+  /** The same for the priority: a saved draft's. One picked in this editor goes before it. */
+  private priority: Priority = 0;
   /** When the @ or # list was last hidden by Escape: the same key must not also close the panel. */
   private hidAt = 0;
   private chip!: HTMLElement;
@@ -95,7 +98,7 @@ export class CapturePanel extends Modal {
     this.list.setAttribute('role', 'listbox');
     const hint = el.appendChild(document.createElement('div'));
     hint.className = 'forma-capture-hint';
-    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag.';
+    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag, !1 to !3 a priority.';
     ensureNoteStyles(el.ownerDocument);
     this.holder = el.appendChild(document.createElement('div'));
     this.holder.className = 'forma-capture-editor';
@@ -105,6 +108,7 @@ export class CapturePanel extends Modal {
     if (this.opts.key !== undefined) drafts.delete(this.opts.key);
     this.draftBranch = draft?.branchId ?? null;
     this.tags = draft?.tags ?? [];
+    this.priority = draft?.priority ?? 0;
     this.branch = this.items.find((i) => i.id === draft?.branchId) ?? null;
     if (this.branch) this.draftBranch = null;
     // Keys go to the @ list and to Ctrl+Enter before the editor sees them.
@@ -138,8 +142,8 @@ export class CapturePanel extends Modal {
     this.closed = true;
     this.editor?.settle();
     const text = this.editor?.text ?? '';
-    const tags = this.picked();
-    if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags });
+    const tags = this.picked(), priority = this.pickedPriority();
+    if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0 || priority !== 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags, priority });
     this.unmount();
     this.contentEl.empty?.();
   }
@@ -202,13 +206,13 @@ export class CapturePanel extends Modal {
     }).catch((e) => this.opts.notice?.(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
   }
 
-  /** What "#word" typed in the box does: the tags to offer; what is picked leaves the text and shows as a chip. */
+  /** What "#word" and "!1" typed in the box do: the tags to offer, the priority; what is picked leaves the text and shows as a chip. */
   private tagTokens(): NoteTokenSurface {
     const none = { id: '', title: '' }; // no Node yet: nothing is ticked, the tags to offer all come from [otherTags]
     return {
       parent: this.contentEl,
       // "#" alone opens the list too: the box's first line is a title, hardly ever a heading.
-      can: { tag: true, priority: false, bare: true },
+      can: { tag: true, priority: true, bare: true },
       rows: (query, others) => tagRows(none, [], others, query),
       others: () => this.opts.otherTags?.() ?? Promise.resolve([]),
       has: (name) => this.tags.some((t) => tagKey(t) === tagKey(name)),
@@ -220,6 +224,20 @@ export class CapturePanel extends Modal {
   /** The tags this capture will have. */
   private picked(): string[] {
     return [...this.tags, ...(this.editor?.tokens?.picks.tags ?? [])];
+  }
+
+  /** The priority this capture will have (0: none). */
+  private pickedPriority(): Priority {
+    return this.editor?.tokens?.picks.priority ?? this.priority;
+  }
+
+  /** The priority's chip was pressed: it goes. */
+  private unrank(): void {
+    this.priority = 0;
+    const tokens = this.editor?.tokens;
+    if (tokens) { tokens.picks.priority = undefined; tokens.forget(); }
+    this.drawChip();
+    this.editor?.focus();
   }
 
   /** A tag's chip was pressed: it goes. */
@@ -350,21 +368,33 @@ export class CapturePanel extends Modal {
       x.dataset.fill = tagColour(name);
       x.textContent = `${name} ×`;
     }
+    const priority = this.pickedPriority();
+    if (priority !== 0) {
+      const x = close(`Remove priority ${priority}`, () => this.unrank());
+      x.className = 'fm-tag forma-capture-priority';
+      x.dataset.priority = String(priority);
+      x.textContent = `P${priority} ×`;
+    }
   }
 
   /** Saves; [next] keeps the panel open (and the branch) for another one. */
   private async save(next: boolean): Promise<void> {
     this.editor?.settle();
     let text = this.editor?.text ?? '';
-    let tags = this.picked();
-    // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).
-    if (tags.length > 0 && !captureTopic(text)) { text = tags.map((name) => `#${name}`).join(' '); tags = []; }
+    let tags = this.picked(), priority = this.pickedPriority();
+    // Only tags or a priority and no words: they stay as the words, so nothing typed is lost (as in a note box).
+    if ((tags.length > 0 || priority !== 0) && !captureTopic(text)) {
+      text = [...(priority !== 0 ? [`!${priority}`] : []), ...tags.map((name) => `#${name}`)].join(' ');
+      tags = [];
+      priority = 0;
+    }
     if (this.busy || text.trim() === '') return;
     this.busy = true;
     try {
-      const ok = await this.onSave(text, this.branch, tags);
+      const ok = await this.onSave(text, this.branch, tags, priority);
       if (!ok) return;
       this.tags = [];
+      this.priority = 0;
       if (next) {
         this.hideList();
         this.unmount();
