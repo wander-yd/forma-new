@@ -327,7 +327,7 @@ export class Doors {
         return;
       }
     }
-    const giveBack = async (): Promise<void> => { if (parts && added) await this.d.files.takeFrom(path, parts); };
+    const giveBack = async (): Promise<void> => { if (parts && added) await this.d.files.takeFrom(path, parts.topics.map((k) => k.id)); };
     if (this.d.path() !== here || this.d.doc() !== doc) { await giveBack(); return; }
     const title = doorTitle(peek, path);
     this.peeks.set(path, peek);

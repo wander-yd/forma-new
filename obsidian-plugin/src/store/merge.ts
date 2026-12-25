@@ -589,18 +589,16 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
     }
   }
   // A relationship between two Nodes in a door's file went there with them (doormove.ts takes the same ones): one that
-  // is here only because the other side changed it is left out, and that side is kept in a copy. So is one that waited
-  // for a door in there: one end went, the other was not in the map of the side that changed it either. (One that both
-  // sides still have went into no file: its ends are behind two doors, and it waits.)
+  // is here only because the other side changed it is left out, and that side is kept in a copy. (One that both sides
+  // still have went into no file: its ends are behind two doors, and it waits.)
   if (Array.isArray(out.relationships) && left.ids.size > 0) {
     type Rel = { id?: unknown; end1Id?: unknown; end2Id?: unknown; title?: unknown };
     const has = (s: RawSheet, id: unknown): boolean => Array.isArray(s.relationships) && (s.relationships as Rel[]).some((r) => r.id === id);
     out.relationships = (out.relationships as Rel[]).filter((r) => {
+      if (!left.ids.has(String(r.end1Id)) || !left.ids.has(String(r.end2Id))) return true;
       const inM = has(mine, r.id), inT = has(theirs, r.id);
-      const stay = [r.end1Id, r.end2Id].map(String).filter((id) => !left.ids.has(id));
-      if (inM === inT || stay.length === 2) return true;
+      if (inM === inT) return true;
       const side: Side = inM ? 'mine' : 'theirs';
-      if (stay.length === 1 && endsIn([(inM ? mine : theirs).rootTopic]).has(stay[0])) return true;
       left.sides.add(side);
       clashes.push({ id: '', title: typeof r.title === 'string' ? r.title : '', what: 'moved', side });
       return false;

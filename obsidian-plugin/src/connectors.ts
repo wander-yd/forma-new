@@ -92,7 +92,7 @@ function wentOut(before: RawTopic, root: RawTopic): Set<string> {
 }
 
 /** Is there a door in [v], also one that is folded away in a note (it comes back with its branch)? */
-export const hasDoor = (v: unknown): boolean => (Array.isArray(v) ? v.some(hasDoor) : isObject(v) && (doorOf(v as RawTopic) !== null || Object.entries(v).some(([k, x]) => k !== DOOR_KEY && hasDoor(x))));
+const hasDoor = (v: unknown): boolean => (Array.isArray(v) ? v.some(hasDoor) : isObject(v) && (doorOf(v as RawTopic) !== null || Object.entries(v).some(([k, x]) => k !== DOOR_KEY && hasDoor(x))));
 
 /** Every `id` anywhere in [sheet] but in its lines: also of what is folded away in a note, and of things this build does not know. */
 function everyIdIn(sheet: RawSheet): Set<string> {

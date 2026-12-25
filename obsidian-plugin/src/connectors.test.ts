@@ -374,35 +374,42 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   assert.deepEqual((m.sheet().relationships as Json[]).map((l) => l.end1Id), ['x', 'a']);
 }
 
-// Branches put into a file that exists and taken out again (the save failed): the line that waits for a door goes with
-// them, also when that file has a door of its own. The file's own lines stay.
+// A line to something this build does not know as an end stays in the map too when its other end moves out with a door.
 {
-  const sent = branchesOf({ id: 's', rootTopic: node('root', node('p', node('d1'), node('d2'))), relationships: [] }, 'p')!;
-  sent.relationships = [line('w', 'gone1', 'gone2')];
-  const there: RawSheet = { id: 't', rootTopic: node('r', node('o'), node('d')), relationships: [line('own', 'o', 'away')] };
-  addBranches(there, clone(sent));
-  assert.deepEqual(linesIn(there), ['own', 'w']);
-  takeByIds(there, ['d1', 'd2'], sent.relationships);
-  assert.deepEqual(linesIn(there), ['own']);
+  const s = sheetOf(line('l', 'x', 'Z'));
+  s.zones = [{ id: 'Z' }];
+  const m = open(s);
+  m.edit((x) => { takeBranches(x, 'x'); setDoor(findTopic(x.rootTopic, 'x')!, { file: 'X.forma', id: 'r' }); });
+  m.edit((x) => { takeBranches(x, 'q'); setDoor(findTopic(x.rootTopic, 'q')!, { file: 'Q.forma', id: 'r' }); });
+  assert.deepEqual(m.lines(), ['l']);
 }
 
-// Two devices, a line that waits for the door p in q: one moves q's branches out with it, the other changes the line. The
-// change is not lost: that version is kept in a copy.
+// Branches put into a file that exists and taken out again (the save failed): its own lines stay, also one that waits in both.
+{
+  const sent = branchesOf({ id: 's', rootTopic: node('root', node('p', node('d1'), node('d2'))), relationships: [] }, 'p')!;
+  sent.relationships = [line('both', 'gone1', 'gone2'), line('theirs', 'o', 'o2', { title: 'old' })];
+  const there: RawSheet = { id: 't', rootTopic: node('r', node('o'), node('o2')), relationships: [line('own', 'o', 'away'), line('both', 'gone1', 'gone2'), line('theirs', 'o', 'o2', { title: 'new' })] };
+  addBranches(there, clone(sent));
+  takeByIds(there, ['d1', 'd2']);
+  assert.deepEqual(linesOf(there).map((l) => l.title ?? l.id), ['own', 'both', 'new']);
+}
+
+// Two devices, a line that waits for the door p in q: one moves q's branches out with it, the other changes the line. It
+// waits in both files, and the change is not lost.
 {
   const s = sheetOf(line('l', 'x', 'c')), root = s.rootTopic;
   root.children!.attached = [node('q', ...attached(findTopic(root, 'q')!), findTopic(root, 'p')!)];
   const m = open(s);
   m.edit((x) => { takeBranches(x, 'p'); setDoor(findTopic(x.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
-  assert.deepEqual(m.lines(), ['l']);
   const base = docWith(clone(m.sheet())), changed = clone(base);
   (changed.sheets[0].relationships as Json[])[0].title = 'why';
+  assert.deepEqual(branchesOf(m.sheet(), 'q')!.relationships.map((l) => l.id), ['l']);
   m.edit((x) => { takeBranches(x, 'q'); setDoor(findTopic(x.rootTopic, 'q')!, { file: 'Q.forma', id: 'r2' }); });
-  assert.deepEqual(m.lines(), []);
+  assert.deepEqual(m.lines(), ['l']);
   const moved = docWith(clone(m.sheet()));
-  for (const [mine, theirs, side] of [[moved, changed, 'theirs'], [changed, moved, 'mine']] as const) {
+  for (const [mine, theirs] of [[moved, changed], [changed, moved]]) {
     const got = mergeMaps(base, mine, theirs, 'theirs');
-    assert.deepEqual(linesIn(got.doc.sheets[0]), []);
-    assert.deepEqual(got.clashes.map((c) => [c.what, c.title, c.side]), [['moved', 'why', side]]);
+    assert.deepEqual([linesOf(got.doc.sheets[0]).map((l) => l.title), got.clashes], [['why'], []]);
   }
 }
 
