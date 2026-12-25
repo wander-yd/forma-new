@@ -278,11 +278,12 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const clashed = new Map<string, string>();
   const note = (id: string, what: string): void => { if (!clashed.has(id)) clashed.set(id, what); };
   const { moved, stay } = movedOut(B, M, T);
+  const inMap: Partial<Record<Side, Set<string>>> = {};
   for (const [id, { by }] of moved) {
     left.ids.add(id);
-    // The Boundaries that went along are ends of lines too: those on it, and those round it that its parent has no more.
-    const p = B.get(id)?.parent, there = new Set(bracketsIn((by === 'mine' ? M : T).get(p ?? '')));
-    for (const b of [...bracketsIn(B.get(id)), ...bracketsIn(B.get(p ?? '')).filter((x) => !there.has(x))]) left.ids.add(b);
+    // The Boundaries that went along are ends of lines too: those on it and round it that are nowhere in that map any more.
+    const there = (inMap[by] ??= endsIn([by === 'mine' ? mine : theirs]));
+    for (const b of [...bracketsIn(B.get(id)), ...bracketsIn(B.get(B.get(id)?.parent ?? ''))]) if (!there.has(b)) left.ids.add(b);
   }
   // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
   const leaveOut = (id: string, side: Side, file: string): void => {

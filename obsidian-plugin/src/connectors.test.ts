@@ -299,6 +299,18 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   }
 }
 
+// Two devices: one drags a and b away, their Boundary with them, and then moves p out. The line from c to the Boundary
+// waits in the map, also in the merged one.
+{
+  const base = docWith(sheetOf(line('l', 'c', 'f'))), out = open(clone(base.sheets[0])), named = clone(base);
+  out.edit((s) => { moveTopics(s.rootTopic, ['a', 'b'], 'q', 0); });
+  assert.ok(endsIn([findTopic(out.root(), 'q')!]).has('f'));
+  out.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  assert.deepEqual(out.lines(), ['l']);
+  findTopic(named.sheets[0].rootTopic, 'n')!.title = 'changed';
+  for (const later of ['mine', 'theirs'] as const) assert.deepEqual(linesIn(mergeMaps(base, docWith(clone(out.sheet())), named, later).doc.sheets[0]), ['l']);
+}
+
 // Two devices, a line that waits for the door p in q: one moves q's branches out with it, the other changes the line. The
 // change is not lost: that version is kept in a copy.
 {
