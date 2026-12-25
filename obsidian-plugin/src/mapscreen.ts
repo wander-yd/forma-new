@@ -559,7 +559,7 @@ export class MapScreen {
     notePage: this.notePages.page,
     openNotePage: (id) => this.notePages.open(id),
     editNodeNote: (id) => this.preview.edit(id),
-    openDoor: (id) => { if (this.viewOnly) this.notShared(); else void this.otherFiles.doors.open(id); },
+    openDoor: (id) => { void this.otherFiles.doors.open(id); },
     picture: {
       is: (id) => this.kinds.freeFiles.has(id),
       open: (id) => this.kinds.freeFiles.open(id),

@@ -13,8 +13,8 @@ const LOOKS: ReadonlySet<Command['do']> = new Set<Command['do']>([
 /** What a look-only space says of what is not in it (a door, a file, a Daywheel). */
 export const NOT_SHARED = 'Not shared';
 
-/** Does [c] only look? */
-export const looksOnly = (c: Command): boolean => LOOKS.has(c.do);
+/** Does [c] only look? Of a box's own switches: finding a card in it, and folding or opening every card of it. */
+export const looksOnly = (c: Command): boolean => LOOKS.has(c.do) || (c.do === 'box-switch' && (c.key === 'find' || c.key === 'fold-all'));
 
 /** [entries] of a menu with what only looks: a submenu with nothing left goes, and so does a line with nothing on one side. */
 export function lookEntries(entries: readonly MenuEntry[]): MenuEntry[] {

@@ -112,7 +112,18 @@ export async function viewOnlyChecks({ part, open, same, ok, makePng }) {
     same(await page.locator('[data-forma$="handle"]:visible, .fk-resize:visible, .fsb-resize:visible').count(), 0, 'no handle is there to pull');
     await unchanged('menus');
 
-    // What only looks still works: fold a branch and open it, search.
+    // What only looks still works: every card folded and found from a box's ⋯, a branch folded and opened, search.
+    const pick = async (more, title) => { await more.click(); await m((t) => map.pick([t]), title); await page.waitForTimeout(450); };
+    same(await page.locator('[data-local-board] [data-sub="s1"]:visible').count(), 1, 'a subtask is shown');
+    await pick(page.locator('[data-local-board] [aria-label="More"]').first(), 'Collapse all subtasks');
+    same(await page.locator('[data-local-board] [data-sub="s1"]:visible').count(), 0, 'the board folds every card');
+    await unchanged('the board folded');
+    await pick(page.locator('.fsb-more').first(), 'Find a card');
+    ok(await page.locator('input[type="text"]:visible').count() > 0, 'a card is looked for in the Sprint box');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Alt+ArrowUp'); // (no other file is read for the way up)
+    ok((await m(() => map.notices())).some((n) => String(n).includes('Not shared')), 'the way up is not shared');
+    await unchanged('the boxes\' own menus');
     const a = await at('A');
     await page.mouse.click(a.x, a.y);
     await page.keyboard.press('Control+/');

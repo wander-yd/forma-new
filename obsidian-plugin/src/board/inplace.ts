@@ -82,6 +82,7 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
   displayButton.setAttribute('aria-label', 'Display');
   const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2, fold()); });
   more.className = 'fk-morebutton forma-boxbtn';
+  more.dataset.look = '';
   more.title = MORE_HEAD.title;
   more.setAttribute('aria-label', MORE_HEAD.title);
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click

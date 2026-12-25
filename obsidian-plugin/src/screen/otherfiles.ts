@@ -66,6 +66,7 @@ export class ScreenOtherFiles {
     render: () => this.s.render(),
     drawnDoors: () => this.s.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.s.shell.platform.notice(message); },
+    shut: () => !!this.s.host.viewOnly,
     pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-doors', items, onPick, placeholder); },
     files: this.doorFiles,
     stores: this.stores,

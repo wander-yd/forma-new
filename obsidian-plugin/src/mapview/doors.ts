@@ -28,6 +28,7 @@ import {
   Branches, Sizes, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, moveRefusal, sharedIds, takeBranches,
 } from '../doormove';
 import { spansOf } from '../spans';
+import { NOT_SHARED } from '../viewonly';
 
 export interface DoorsDeps {
   doc(): XmindDoc | null;
@@ -46,6 +47,8 @@ export interface DoorsDeps {
   /** The ids of the doors the last layout drew (Box.doorMark): one with no look yet has its file read. */
   drawnDoors(): Iterable<string>;
   notice(message: string): void;
+  /** A look-only screen (sharing, S2): no door is gone through and nothing goes up a file, by mouse or key. */
+  shut?(): boolean;
   /** The search list to pick one of [items] (mapview/branchpicker.ts). */
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
   /** The files a move touches: the new map file, the trash, the other file's Nodes (store/doorfiles.ts, the one place map files are written). */
@@ -221,6 +224,7 @@ export class Doors {
 
   /** Opens the file door [id] leads to, in this tab (a moved file is found by its central Node's id first, and the door mended). */
   async open(id: string): Promise<void> {
+    if (this.d.shut?.()) return this.d.notice(NOT_SHARED);
     const doc = this.d.doc(), here = this.d.path();
     const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
     const door = doorOf(t);
@@ -241,6 +245,7 @@ export class Doors {
 
   /** Goes up one file ([steps] from the open one, 1: the file with the door to it). Several doors to it and none come by: a list to pick from. */
   async up(steps = 1): Promise<void> {
+    if (this.d.shut?.()) return this.d.notice(NOT_SHARED);
     const here = this.d.path(), doc = this.d.doc();
     if (!doc || here === '') return;
     if (this.way.length >= steps) { this.goUp(this.way.length - steps); return; }

@@ -1726,6 +1726,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.openMenu([...this.headEntries(id), ...this.fx.boxMenu(target)], r.left, r.bottom + 2);
       });
       more.className = 'fsb-more forma-boxbtn';
+      more.dataset.look = '';
       more.title = MORE_HEAD.title;
       more.setAttribute('aria-label', MORE_HEAD.title);
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);

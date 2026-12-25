@@ -1043,6 +1043,7 @@ export class Gestures {
       this.hover = hover;
       if (was !== null || hover !== null) v.render(true);
     }
+    if (v.host.viewOnly) return v.cursor(''); // (nothing to resize, pull or type in)
     const w = v.viewport.toWorld(p), grab = edge ? null : v.connectors?.grabAt(w, false, over), end = !!grab && grab !== 'bend', line = !edge && !over && !end && !!v.connectors?.at(w, false);
     const bound = edge || over || line ? null : v.boundaries?.at(w, false);
     v.cursor(edge ? 'ew-resize' : end ? 'crosshair' : grab === 'bend' ? 'move' : line ? 'pointer' : bound ? (bound.handle ? pullCursor(bound.handle) : bound.frame.sum ? 'pointer' : 'grab')
