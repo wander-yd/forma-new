@@ -224,6 +224,17 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
     assert.deepEqual([r.keep, r.clashes.map((c) => c.what)], [[oneWins ? other : other === 'mine' ? 'theirs' : 'mine'], ['formaKeep']], say);
     const plainCall = (id: string): Edit => all((m) => { at(m, 'top').children!.attached!.splice(2, 0, node(id, 'Call')); });
     clean('two calls with nothing', plainCall('n'), plainCall('m'));
+    // A card that shows a file of its own: WIP on one (its line says so, its record does not), its first card ticked on the other. Nobody gave it a status by hand.
+    const inner = save(edited(open(base), file('x')), base.files);
+    r = merge(all((m) => { at(m, 'x').children!.attached!.push(node('x2', 'More')); }, status('x2', 'wip')), status('x1', 'done'), inner);
+    assert.equal((taskOf(at(r.s, 'x')) as { manual?: string }).manual, undefined, say);
+    // A card that waited on both, brought back and deleted on one, while the other changed a word: it is gone.
+    const waits = clone(dated);
+    waits.files['top.md'] = waits.files['top.md'].split('\n').filter((l) => !l.includes('Card Z')).join('\n');
+    const waiting = save(open(waits), waits.files);
+    assert.equal(waitingCount(at(waiting.sheet, 'top')), 1, say);
+    r = merge((m) => { delete (at(m, 'top').formaKeep as { orphans?: unknown }).orphans; }, all((m) => { at(m, 'y').title = 'Reworded'; }), waiting);
+    assert.equal(waitingCount(at(r.s, 'top')), 0, say);
     // Set back to Not started while the file was not there: a person said that, whatever the cards of the other say.
     const done = save(edited(open(base), all(...['x1', 'y', 'z', 'w'].map((id) => status(id, 'done')))), base.files);
     const reset = clone(done), going = save(edited(open(done), status('y', 'wip')), done.files);
@@ -299,10 +310,10 @@ for (const view of ['branch', 'board'] as const) for (const later of ['mine', 't
 }
 // A sheet that one side deleted, where the other only changed words in an .md it shows: it stays deleted. With a tag on a card it is back.
 for (const tagged of [false, true]) {
-  const start: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [node('top', 'Top', [node('y', 'Card Y'), node('z', 'Card Z')])] } } };
-  const base = save(edited(start, file('top')), {}), other: RawSheet = { id: 'one', rootTopic: { id: 'r1', title: 'One' } };
+  const start: RawSheet = { id: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [node('top', 'Top', [node('y', 'Card Y'), node('z', 'Card Z'), node('in', 'Inner', [node('in1', 'I')])])] } } };
+  const base = save(edited(edited(start, file('in')), file('top')), {}), other: RawSheet = { id: 'one', rootTopic: { id: 'r1', title: 'One' } };
   const disk = (d: Disk): XmindDoc => ({ entries: {}, sheets: [clone(other), clone(d.sheet)] });
-  const mine = save(edited(open(base), (s) => { at(s, 'y').title = 'Reworded'; if (tagged) at(s, 'z').labels = ['t']; }), base.files);
+  const mine = save(edited(open(base), (s) => { at(s, 'y').title = 'Reworded'; at(s, 'in1').title = 'Reworded too'; if (tagged) at(s, 'z').labels = ['t']; }), base.files);
   const written = new Map(docHolders([(tagged ? mine : base).sheet]).map(({ id, holder }) => [id, holder.formaKeep]));
   const r = mergeMaps(disk(base), disk(mine), { entries: {}, sheets: [clone(other)] }, 'mine', written);
   assert.deepEqual(r.doc.sheets.map((s) => s.id), tagged ? ['one', base.sheet.id] : ['one']);

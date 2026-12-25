@@ -11,7 +11,7 @@ import { KEEP_KEY, keptRecords } from '../note/keep';
 import { NOTE_FLAG } from '../note/model';
 import type { RawSheet, RawTopic } from '../xmind';
 import { plain as plainSpan } from '../spans';
-import { isLineId, seenOf } from './fold';
+import { isLineId, seenButFor } from './fold';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickField, unseen } from './threeway';
 
 type Json = Record<string, unknown>;
@@ -174,8 +174,11 @@ function mergeRecord(b: Json | undefined, m: Json, t: Json, later: Side, say: Ke
     done.add('task');
     const keep = shapes[0] === 'tree' || !b ? mergeKept(id, mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, retold(doc(b), doc(m), doc(t)), say) : null;
     const kept = keep ?? pick(mb[KEEP_KEY], mm[KEEP_KEY], mt[KEEP_KEY], later, clash(KEEP_KEY));
-    const said = (r: Json | undefined): Shown => { const k = more(r)[KEEP_KEY]; return { task: r?.task, shown: isObject(k) ? k.shown : undefined }; };
+    // (WIP is in the line of the card where that can say it, and not in its record: it is what its cards say, not a person.)
+    const onLine = (r: Json | undefined): boolean => { const k = more(r)[KEEP_KEY]; return isObject(k) && k.shown === 'wip' && !(isObject(r?.task) && r.task.status !== undefined); };
+    const said = (r: Json | undefined): Shown => { const k = more(r)[KEEP_KEY]; return { task: onLine(r) ? { ...(r!.task as Json | undefined), status: 'wip' } : r?.task, shown: isObject(k) ? k.shown : undefined }; };
     ({ task, shown } = mergeShown(said(b), said(m), said(t), later, clash('task')));
+    if ((onLine(m) || onLine(t)) && isObject(task) && task.status === 'wip') { const { status: _wip, ...rest } = task; task = Object.keys(rest).length > 0 ? rest : undefined; }
     if (task !== undefined) out.task = task;
     if (isObject(kept)) all[KEEP_KEY] = withShown(kept, shown);
   }
@@ -356,14 +359,14 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
 }
 
 /**
- * The text that [kept] is for (dockey.ts `seen`): that of the side it is as it was there, else one of its own. What both
+ * The text that [kept] is for (dockey.ts `seen`): that of the side it is as it was there, else a marked one. What both
  * sides changed is written before the merged text is there, and a device that still has its own must not take it for that one's.
  */
 export function seenFor(kept: unknown, mine: { kept: unknown; seen: string | undefined }, theirs: { kept: unknown; seen: string | undefined }, later: Side): string | undefined {
   if (mine.seen === theirs.seen) return mine.seen;
   const plain = (v: unknown): string => canon(isObject(v) ? { ...v, shown: undefined } : v), now = plain(kept);
   for (const s of later === 'mine' ? [mine, theirs] : [theirs, mine]) if (plain(s.kept) === now) return s.seen;
-  return `merged-${seenOf(now)}`;
+  return seenButFor((later === 'mine' ? mine : theirs).seen, now);
 }
 
 type Doc = ReturnType<typeof docOf>;
@@ -420,7 +423,8 @@ export function mergeKept(on: string, base: unknown, mine: unknown, theirs: unkn
       if (given(b.r) === given(one.r)) {
         // Nothing here says that its line was not changed (a status is in the .md alone), and a changed line stays there: what
         // was kept for it waits, so that it has it again. One that is somewhere else has it there.
-        if (there || !words[side] || !holds(one.r)) continue;
+        // (One that was waiting on both had no line that could be changed.)
+        if (there || !words[side] || !holds(one.r) || (one.list === 'orphans' && b.list === 'orphans')) continue;
         merged.set(id, one.r);
         ids.orphans.add(id);
         continue;

@@ -4,6 +4,7 @@
 // conflict copy. Every other line stays as it is, byte for byte. A pure calculation.
 
 import { align } from '../core/align';
+import { reworded, said } from '../core/reworded';
 import type { Side } from './merge';
 
 export interface LinesMerged {
@@ -62,11 +63,6 @@ const belongs = (line: string, above: string): boolean => {
   return l > 0 ? a > 0 && a < l : a > 0 || inset(above) < inset(line);
 };
 
-/** What [line] says, without how far in it stands, its marker and its box: a card that was moved keeps it. '' when it has no words. */
-const said = (line: string): string => { const w = line.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+(?:\[.\]\s+)?/, ''); return /[\p{L}\p{N}]/u.test(w) ? w : ''; };
-/** The words of [line]; of Chinese, each character. */
-const tokens = (line: string): string[] => said(line).toLowerCase().match(/\p{Script=Han}|[\p{L}\p{N}]+/gu) ?? [];
-
 /** The lines of [lines] that belong to none before them there: one of each level and inset (which is all that says what they belong to). */
 function tops(lines: string[]): string[] {
   const out = new Map<string, string>();
@@ -93,12 +89,6 @@ function around(lines: string[]): { before(i: number): number; above(i: number):
     before: (i) => back(i, () => true),
     above: (i) => (heading(lines[i]) === 0 && inset(lines[i]) === 0 ? last[i] : back(i, (l) => belongs(lines[i], l))),
   };
-}
-
-/** Does [now] say most of what [was] said, or all of it and more, or less? Then it is the same card reworded, else another one. */
-function reworded(was: string, now: string): boolean {
-  const [a, b] = [new Set(tokens(was)), new Set(tokens(now))], both = [...a].filter((w) => b.has(w)).length;
-  return both > 0 && (both === Math.min(a.size, b.size) || both * 2 > Math.max(a.size, b.size));
 }
 
 /**

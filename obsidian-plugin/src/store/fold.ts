@@ -68,6 +68,11 @@ export function seenOf(text: string): string {
   return `${text.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
+/** [seen] on a Node whose [kept] lines two devices both changed: they are not for that very text. A device that has it still must not take them for its own. */
+export const seenButFor = (seen: string | undefined, kept: string): string => `${textSeen(seen ?? '')}~${seenOf(kept)}`;
+/** The fingerprint of a text in [seen], also of one that is marked so. */
+export const textSeen = (seen: string): string => seen.split('~')[0];
+
 // ------------------------------------------------------------------ walking a map
 
 /** The topics right under [t], in every list it has. */

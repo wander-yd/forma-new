@@ -617,6 +617,25 @@ async function run(): Promise<void> {
     const all = JSON.stringify(root(w.store)), copies = [...w.disk.data].filter(([p]) => p.includes('conflict')).map(([p, b]) => (p.endsWith('.forma') ? JSON.stringify(readMap(b).sheets) : '')).join();
     assert.ok(w.told.join().includes('Both changed') && ['phone', 'desk'].every((x) => all.includes(x) || copies.includes(x)), `${phoneCard}: ${w.told.join()}`);
   }
+  // The map is opened between the two files, and given a tag: the tag the phone moved is on its card, also when the map is opened again.
+  {
+    const w = await world();
+    w.store.edit(() => { titled(w.store, 'Book').labels = ['food']; return true; });
+    await w.stores.settled();
+    const other = new Disk();
+    for (const [p, b] of w.disk.data) other.data.set(p, b);
+    const phone = await start(other), lab = titled(phone.store, 'Lab'), book = titled(phone.store, 'Book');
+    phone.store.edit(() => { lab.children!.attached = [{ id: 'n1', title: 'Zebra' }]; attached(titled(phone.store, 'Writing')).push(book); return true; });
+    await phone.stores.settled();
+    retitle(phone.store, 'Book', 'Owned');
+    await phone.stores.settled();
+    w.disk.data.set('Life.forma', phone.disk.data.get('Life.forma')!);
+    const late = await start(w.disk);
+    late.store.edit(() => { titled(late.store, 'Papers').labels = ['p']; return true; });
+    await late.stores.settled();
+    await outside(late, 'Board.md', phone.disk.text('Board.md'));
+    for (const s of [late.store, (await reopened(late)).store]) assert.deepEqual([titled(s, 'Owned').labels, titled(s, 'Zebra').labels, titled(s, 'Papers').labels], [['food'], undefined, ['p']]);
+  }
   // A .forma says which text it was written with, also when only that changed for the file and another Node for the map (the merge asks it).
   {
     const w = await world();
@@ -705,6 +724,14 @@ async function run(): Promise<void> {
     assert.deepEqual(titled(w.store, 'Buy milk').labels, ['p']); // (one line for one line: reworded, as ever)
     await outside(w, 'Board.md', '## Writing\n- [ ] Call\n\n## Lab\n- [ ] Book\n- [x] Topic\n- [/] Outline\n');
     assert.deepEqual([titled(w.store, 'Call').labels, at(w.store, 'board').formaKeep !== undefined], [undefined, true]);
+  }
+  // A card reworded outside Forma, and a new one with the words it had further down: the reworded one is the same card. The same for one that was empty.
+  for (const [was, now] of [['Milk', 'Milk oat'], ['', 'Filled in']]) {
+    const w = await world((d) => d.set('Board.md', `## Writing\n- [ ] ${was}\n- [ ] Z\n`));
+    w.store.edit(() => { attached(titled(w.store, 'Writing'))[0].labels = ['tag']; return true; });
+    await w.stores.settled();
+    await outside(w, 'Board.md', `## Writing\n- [ ] ${now}\n- [ ] Z\n- [ ] ${was}\n`);
+    assert.deepEqual(attached(titled(w.store, 'Writing')).map((t) => t.labels), [['tag'], undefined, undefined], now);
   }
   // Two cards that changed places outside Forma: each keeps its own time (each was taken for the other, reworded).
   {

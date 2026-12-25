@@ -14,6 +14,7 @@ import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
+import { reworded } from '../core/reworded';
 import { newId, parentOf } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, ORDERED, SRC_KEY, srcOf } from './source';
@@ -228,6 +229,9 @@ function everyId(t: RawTopic, out = new Set<string>()): Set<string> {
 const firstLine = (title: string | undefined): string => (title ?? '').replace(/\r\n?/g, '\n').split('\n')[0].trim();
 const titleLines = (title: string | undefined): number => (title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').length;
 
+/** A title with no words; an empty card is read as one that is its box. */
+const blank = (title: string | undefined): boolean => /^(?:\[.\])?$/.test(firstLine(title));
+
 /** A short fingerprint of a title's first line (FNV-1a), so the text is not stored twice. */
 function fingerprint(title: string | undefined): string {
   let h = 0x811c9dc5;
@@ -418,8 +422,9 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
 /**
  * Which record belongs to which topic now. In order:
  * 1. the records and the topics' lines are lined up by their titles, in order (two equal lines keep their order);
- * 2. a record and a line with one title that is there once among what is left of each: a line that was moved (before 3,
- *    or two moved lines would each be taken for the other, reworded);
+ * 2. a record and the line in its place that has most of its words (and is no other record's line); then a record and a
+ *    line with one title that is there once among what is left of each: a line that was moved (before 3, or two moved lines
+ *    would each be taken for the other, reworded; an empty one says nothing);
  * 3. between two lines that matched in 1, records and lines left over in equal number pair up in order: a line that
  *    was reworded where it stands;
  * 4. what is still left pairs up by title as in 2, also with [waiting], the records left over from earlier times: one that
@@ -436,21 +441,26 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   };
   const { pairs: lined, whole } = align(recs.map((r) => r.h), now.map((x) => x.h));
   for (const [i, j] of lined) take(i, j);
+  // Pairing by place needs the lines lined up first: without the table, only titles pair them.
+  const stops: [number, number][] = whole ? [...lined, [recs.length, now.length]] : [];
+  /** The records and lines not taken yet between two lines that are lined up, as many as each other from the start: one that is gone is not the new line where another was moved away. */
+  const inPlace = (each: (rs: number[], ls: number[]) => void): void => {
+    const between = (a: number, b: number, used: ReadonlySet<number>): number[] => { const out: number[] = []; for (let k = a; k < b; k++) if (!used.has(k)) out.push(k); return out; };
+    let pi = 0, pj = 0;
+    for (const [i, j] of stops) {
+      const rs = between(pi, i, usedRec), ls = between(pj, j, usedNow);
+      if (i - pi === j - pj && rs.length === ls.length) each(rs, ls);
+      pi = i + 1;
+      pj = j + 1;
+    }
+  };
+  const known = new Set(recs.map((r) => r.h));
+  inPlace((rs, ls) => rs.forEach((r, k) => { if (recs[r].title !== undefined && !known.has(now[ls[k]].h) && reworded(firstLine(recs[r].title), firstLine(now[ls[k]].topic.title))) take(r, ls[k]); }));
   const count = (hs: string[]): Map<string, number> => hs.reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>());
   const free = now.flatMap((x, j) => (usedNow.has(j) ? [] : [{ h: x.h, j }])), lines = count(free.map((x) => x.h)), lineAt = new Map(free.map((x) => [x.h, x.j]));
   const loose = recs.flatMap((r, i) => (usedRec.has(i) ? [] : [{ h: r.h, i }])), many = count(loose.map((r) => r.h));
-  for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1) take(i, lineAt.get(h)!);
-  // Pairing by place needs the lines lined up first: without the table, only titles pair them.
-  const stops: [number, number][] = whole ? [...lined, [recs.length, now.length]] : [];
-  const between = (a: number, b: number, used: ReadonlySet<number>): number[] => { const out: number[] = []; for (let k = a; k < b; k++) if (!used.has(k)) out.push(k); return out; };
-  let pi = 0, pj = 0;
-  for (const [i, j] of stops) {
-    const rs = between(pi, i, usedRec), ls = between(pj, j, usedNow);
-    // (As many as each other from the start: one that is gone is not the new line where another was moved away.)
-    if (i - pi === j - pj && rs.length === ls.length) rs.forEach((r, k) => take(r, ls[k]));
-    pi = i + 1;
-    pj = j + 1;
-  }
+  for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1 && !blank(now[lineAt.get(h)!].topic.title)) take(i, lineAt.get(h)!);
+  inPlace((rs, ls) => rs.forEach((r, k) => take(r, ls[k])));
   const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
   const leftNow = now.filter((_, j) => !usedNow.has(j));
   const recCount = count(leftRecs.map((r) => r.h)), nowCount = count(leftNow.map((x) => x.h));

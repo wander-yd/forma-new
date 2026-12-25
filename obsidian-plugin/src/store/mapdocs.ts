@@ -409,7 +409,14 @@ export class MapDocs implements MdUser {
         if (r.lost) this.copies.push({ md: e.md, text: r.lost === 'mine' ? mine : there, id: t.id, base: e.base, at: r.lost === 'mine' ? Math.max(editedAt, e.at) : 0 });
         e.base = there;
         const { ahead } = e;
-        if (r.text !== mine) { e.ahead = undefined; this.show(sheet, t, r.text, texts, ahead?.start && r.text === there ? () => this.itsKept(t, there, ahead, folded) : undefined); out.changed = true; }
+        if (r.text !== mine) {
+          e.ahead = undefined;
+          const its = ahead?.start !== undefined && r.text === there;
+          this.show(sheet, t, r.text, texts, its ? () => this.itsKept(t, there, ahead!, folded) : undefined);
+          out.changed = true;
+          // (The .forma may have what was kept for the text here till now: steady tells whether it is to be written.)
+          if (its) out.dirty = true;
+        }
         if (r.text !== there) out.dirty = true;
       } else if (mine !== there) {
         if (again) out.dirty = true;

@@ -634,10 +634,9 @@ function plainDocs(sheet: RawSheet, written?: Written): RawSheet {
   const holders = docHolders([sheet]);
   if (holders.length === 0) return sheet;
   const out = JSON.parse(JSON.stringify(sheet)) as RawSheet;
-  for (const { id, holder } of docHolders([out])) {
-    if (written?.has(id)) holder[KEEP_KEY] = written.get(id) as RawTopic[typeof KEEP_KEY];
-    setDoc(holder, { seen: undefined });
-  }
+  // (What is written for one has the ones in its file in it.)
+  for (const { id, holder } of docHolders([out])) if (written?.has(id)) holder[KEEP_KEY] = JSON.parse(JSON.stringify(written.get(id) ?? null)) ?? undefined;
+  for (const { holder } of docHolders([out])) setDoc(holder, { seen: undefined });
   return out;
 }
 
