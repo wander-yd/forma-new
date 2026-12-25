@@ -8,8 +8,8 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
-import { bracketsOn, endsIn, lineKey, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
-import { doorOf } from './door';
+import { bracketsOn, endsAlong, endsIn, lineKey, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
+import { ENDS_KEY, doorOf } from './doorkey';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { moveKeptEnds } from './note/keep';
@@ -55,7 +55,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const idFor = (root: RawTopic, id: unknown): string => (typeof id === 'string' && id !== '' && !endsIn([root]).has(id) ? id : newId());
 
 /** Everything of Node [t]'s branches a line can end at, the Boundaries over them that go along too. */
-const endsOut = (t: RawTopic): Set<string> => endsIn(attached(t), new Set(framesOn(t).flatMap((s) => (typeof s.entry.id === 'string' ? [s.entry.id] : []))));
+const endsOut = (t: RawTopic): Set<string> => new Set([...endsAlong(attached(t)), ...framesOn(t).flatMap((s) => (typeof s.entry.id === 'string' ? [s.entry.id] : []))]);
 
 /** Every Node from [t] down (itself too), whatever list it is in. */
 function* every(t: RawTopic): Generator<RawTopic> {
@@ -141,8 +141,11 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
   const all = (sheet.relationships as Json[] | undefined) ?? [];
   const within = linesWithin(sheet, inside), relationships = [...within, ...linesWaiting(sheet, inside, topics)];
   if (t.children?.attached) t.children.attached = [];
-  // (Which door a line waits for is not known: it waits here too, so none is lost. Bring back makes the two one.)
+  // (Which door a line of an older Forma waits for is not known: it waits here too, so none is lost. Bring back makes the two one.)
   if (within.length > 0) sheet.relationships = all.filter((r) => !within.includes(r));
+  // A line with one end in there is drawn to the door from now on (connectors.ts placesOf). All that went is listed, not
+  // only what has a line here: the line can be in the map this file is a door in, or come from the other device.
+  if (inside.size > 0) t[ENDS_KEY] = [...inside]; else delete t[ENDS_KEY];
   return { ...taken, topics, relationships };
 }
 
@@ -240,7 +243,7 @@ export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
     }
     topics.push(t);
   }
-  const inside = endsIn(topics);
+  const inside = endsAlong(topics);
   const all = (sheet.relationships as Json[] | undefined) ?? [];
   const relationships = linesWithin(sheet, inside);
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
@@ -315,7 +318,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
-  const come = endsIn(belowCentre(fr), new Set(bracketsOn(fr))); // (its Boundaries come: moveSpans)
+  const come = new Set([...endsAlong(belowCentre(fr)), ...bracketsOn(fr)]); // (its Boundaries come: moveSpans)
   const rels = [...linesWithin(file, come), ...linesWaiting(file, come, [fr])]; // (one that waits for a door in that file goes on waiting here)
   // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
@@ -361,5 +364,6 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   if (fr.notes !== undefined && t.notes === undefined) t.notes = fr.notes;
   else joinNote(t, noteOf(fr));
   delete t.formaDoor;
+  delete t[ENDS_KEY];
   return true;
 }

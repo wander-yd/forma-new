@@ -142,14 +142,14 @@ function sheet(): RawSheet {
   assert.deepEqual(note.position, { x: 300, y: 40 });
   assert.equal(note.notes, undefined);
 
-  // A line to a topic inside goes when the branch folds back into a note.
+  // A line to a topic inside stays when the branch folds back into a note, and is drawn to the note (connectors.ts placesOf).
   const diet = attached(attached(note)[1])[0];
   s.relationships = [{ id: 'r', end1Id: 'a', end2Id: diet.id }, { id: 'r2', end1Id: 'a', end2Id: note.id }];
   assert.ok(canTurnIntoNote(s.rootTopic, note.id));
   assert.deepEqual(turnIntoNote(s, note.id), [note.id]);
   assert.equal(attached(note).length, 0);
   assert.equal(noteText(note), HEALTH, 'the note comes back as it was pasted');
-  assert.deepEqual((s.relationships as { id: string }[]).map((r) => r.id), ['r2']);
+  assert.deepEqual((s.relationships as { id: string }[]).map((r) => r.id), ['r', 'r2']);
 
   // ...and back into the same tree.
   turnIntoMap(s, note.id);

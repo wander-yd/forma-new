@@ -14,7 +14,7 @@ import { wholeLink } from './note/syntax/link';
 import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { DEFAULT_ROOT } from './store/filename';
-import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
+import { DOOR_KEY, type DoorRef, ENDS_KEY, doorOf } from './doorkey';
 import { docOf } from './dockey';
 import { isViewFrame } from './viewkey';
 import { isFreeFrame } from './framekey';
@@ -29,6 +29,7 @@ export function setDoor(t: RawTopic, ref: DoorRef): void {
 /** Node [t] is a plain Node again (its title and children stay). */
 export function clearDoor(t: RawTopic): void {
   delete t[DOOR_KEY];
+  delete t[ENDS_KEY]; // (a line to something behind it goes to the Node itself then: connectors.ts settleLines)
 }
 
 /** The doors of the sheet [root]: each door Node's id with where it leads, in the order they are drawn. */

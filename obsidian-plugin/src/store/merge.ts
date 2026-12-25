@@ -20,7 +20,7 @@ import { KANBAN_KEY } from '../board/display';
 import { KEEP_KEY, keptRecords } from '../note/keep';
 import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
-import { bracketsOn, endsIn, linesAgain } from '../connectors';
+import { bracketsOn, endsIn, linesAgain, placesOf, putAwayIn, settleMerged } from '../connectors';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, joinTwins, matchSummaries, settleSpans, withoutLeft, withoutRounds } from '../spans';
 import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, noWords, retold, seenFor, withShown } from './mergekeep';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickDoc, pickField, unseen } from './threeway';
@@ -177,6 +177,9 @@ function subtree(tree: Tree, id: string): string[] {
 /** The Boundaries and summary brackets on a Node (none: no such Node). */
 const bracketsIn = (f: Flat | undefined): string[] => (f ? bracketsOn(f.fields as unknown as RawTopic) : []);
 
+/** What a line can be at that is put away in a Node: a line of the note, what went behind the door. */
+const awayIn = (f: Flat | undefined): string[] => (f ? putAwayIn(f.fields as unknown as RawTopic) : []);
+
 /** The .md a Node shows; null for none. */
 const docIn = (f: Flat | undefined): ReturnType<typeof docOf> => (f ? docOf(f.fields as unknown as RawTopic) : null);
 
@@ -237,7 +240,8 @@ function movedOut(B: Tree, M: Tree, T: Tree): { moved: Map<string, Moved>; stay:
       }
       const door = doorIn(f, id);
       if (!door || !B.has(id) || doorIn(B.get(id), id)) continue;
-      for (const x of subtree(B, id)) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
+      // (Also what was dragged under it first: the door lists all that went.)
+      for (const x of [...subtree(B, id), ...awayIn(f)]) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
     }
   }
   return { moved: out, stay };
@@ -269,9 +273,10 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const inMap: Partial<Record<Side, Set<string>>> = {};
   for (const [id, { by }] of moved) {
     left.ids.add(id);
-    // The Boundaries that went along are ends of lines too: those on it and round it that are nowhere in that map any more.
+    // The Boundaries that went along are ends of lines too: those on it and round it that are nowhere in that map any more. And so
+    // is what was put away in it.
     const there = (inMap[by] ??= endsIn([by === 'mine' ? mine : theirs]));
-    for (const b of [...bracketsIn(B.get(id)), ...bracketsIn(B.get(B.get(id)?.parent ?? ''))]) if (!there.has(b)) left.ids.add(b);
+    for (const b of [...bracketsIn(B.get(id)), ...awayIn(B.get(id)), ...bracketsIn(B.get(B.get(id)?.parent ?? ''))]) if (!there.has(b)) left.ids.add(b);
   }
   let known: Record<Side | 'base', Map<string, Place>> | null = null;
   const where = (side: Side | 'base', id: string): Place | undefined => (known ??= { base: placesIn(B), mine: placesIn(M), theirs: placesIn(T) })[side].get(id);
@@ -556,14 +561,15 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
   }
   // A relationship between two Nodes in a door's file went there with them (doormove.ts takes the same ones): one that
   // is here only because the other side changed it is left out, and that side is kept in a copy. (One that both sides
-  // still have went into no file: its ends are behind two doors, and it waits.)
+  // still have went into no file, nor did one between two doors: it stays, drawn between them.)
   if (Array.isArray(out.relationships) && left.ids.size > 0) {
     type Rel = { id?: unknown; end1Id?: unknown; end2Id?: unknown; title?: unknown };
     const has = (s: RawSheet, id: unknown): boolean => Array.isArray(s.relationships) && (s.relationships as Rel[]).some((r) => r.id === id);
+    const places = [mine, theirs].map(placesOf);
     out.relationships = (out.relationships as Rel[]).filter((r) => {
       if (!left.ids.has(String(r.end1Id)) || !left.ids.has(String(r.end2Id))) return true;
       const inM = has(mine, r.id), inT = has(theirs, r.id);
-      if (inM === inT) return true;
+      if (inM === inT || !places.some((at) => at(r.end1Id) === at(r.end2Id))) return true;
       const side: Side = inM ? 'mine' : 'theirs';
       left.sides.add(side);
       clashes.push({ id: '', title: typeof r.title === 'string' ? r.title : '', what: 'moved', side });
@@ -643,6 +649,10 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
     }
     const [bs, ms, ts] = [B, M, T].map((d) => d?.sheets.find((x) => x.id === s.id));
     if (bs && ms && ts) linesAgain(s, bs, ms, ts);
+    if (ms && ts) for (const { title, side } of settleMerged(s, bs, ms, ts, (x, y) => canon(x) === canon(y))) {
+      r.clashes.push({ id: '', title, what: 'relationships' });
+      if (!r.keep.includes(side)) r.keep.push(side);
+    }
     for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
       const i = now.sheets.findIndex((x) => x.id === s.id);
       if (i >= 0 && now.sheets[i] !== d.sheets[i] && canon(now.sheets[i]) === canon(s)) return d.sheets[i];

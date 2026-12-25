@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { attached, findTopic, type RawTopic, type XmindDoc } from '../xmind';
 import { mergeMaps } from './merge';
+import { takeBranches } from '../doormove';
 
 /** Life with RA (Dr J (Thesis), Dr Y) and B; relationship r1 from Dr J to Dr Y. */
 function life(): XmindDoc {
@@ -212,6 +213,24 @@ for (const later of ['mine', 'theirs'] as const) {
   noneOf(r.doc, ['j', 'th', 'y'], 'loop');
   const have = ids(r.doc);
   assert.ok(have.includes('b') && have.includes('x'), `B and X are both still in the map: ${have.join(',')}`);
+}
+
+// A Node dragged under the branch first, and moved out with it: the door lists it (formaEnds), so it is not back in the map
+// when the other device changed it.
+{
+  const mine = edit((d) => {
+    root(d).children!.attached = attached(root(d)).filter((n) => n.id !== 'b');
+    const ra = t(d, 'ra');
+    takeBranches(d.sheets[0], 'ra');
+    ra.formaDoor = { file: 'Work/RA.forma', id: 'raroot' };
+  });
+  t(mine, 'ra').formaEnds = [...(t(mine, 'ra').formaEnds as string[]), 'b'];
+  const theirs = edit((d) => { t(d, 'b').title = 'B changed'; });
+  for (const later of ['mine', 'theirs'] as const) {
+    const r = mergeMaps(base, copy(mine), copy(theirs), later);
+    noneOf(r.doc, ['b', 'j', 'th', 'y'], 'dragged under it');
+    assert.deepEqual([r.clashes.map((c) => [c.id, c.what]), r.keep], [[['b', 'moved']], ['theirs']]);
+  }
 }
 
 console.log('mergedoor tests passed');

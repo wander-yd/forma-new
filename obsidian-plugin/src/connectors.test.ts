@@ -2,7 +2,7 @@
 // its ends are, whatever the edit; an end is a Node or a Boundary. Most of it goes through what a person does
 // (ViewHost, MapStore, a merge). Run with `npm test`.
 import assert from 'node:assert/strict';
-import { copyTopics, cut, duplicate, paste } from './paste';
+import { copyTopics, cut, duplicate, paste, pasteFloating } from './paste';
 import { ViewHost } from './viewhost';
 import { MapStore } from './store/mapstore';
 import type { Saver } from './store/saver';
@@ -11,9 +11,9 @@ import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
-import { addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, linesGone, linesOf, lookOf, namedLines, putLinesBack, removeLine, wordLine } from './connectors';
+import { addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, linesGone, linesOf, lookOf, namedLines, placesOf, putLinesBack, removeLine, wordLine } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
-import { turnIntoMap, turnIntoNote } from './note';
+import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
 import { keptOf } from './note/keep';
 import { turnBack, turnIntoPage } from './centre';
 import { addBranches, branchesOf, bringIn, canMoveOut, fileWith, moveRefusal, takeBranches, takeByIds } from './doormove';
@@ -35,6 +35,8 @@ function sheetOf(...lines: Json[]): RawSheet {
 }
 const topicsIn = (t: RawTopic): RawTopic[] => [t, ...Object.values(t.children ?? {}).flatMap((l) => (Array.isArray(l) ? (l as RawTopic[]).flatMap(topicsIn) : []))];
 const docWith = (sheet: RawSheet): XmindDoc => ({ entries: {}, sheets: [sheet] });
+/** Each line of [s] with what it is drawn between, a dot for an end that is nowhere. */
+const between = (s: RawSheet): string[] => { const at = placesOf(s); return linesOf(s).map((l) => `${String(l.id)} ${at(l.end1Id) ?? '.'}-${at(l.end2Id) ?? '.'}`).sort(); };
 const linesIn = (s: RawSheet): string[] => ((s.relationships as Json[] | undefined) ?? []).map((r) => String(r.id)).sort();
 
 function open(sheet: RawSheet): { host: ViewHost; sheet: () => RawSheet; root: () => RawTopic; lines: () => string[]; edit: (f: (s: RawSheet) => void) => void } {
@@ -124,15 +126,15 @@ function open(sheet: RawSheet): { host: ViewHost; sheet: () => RawSheet; root: (
   assert.deepEqual([back.end1Id, back.end2Id, back.title], ['c', 'f', 'why'], 'a cut that is pasted keeps its ids, the Boundary too');
 }
 
-// Back to note and Turn into mind map: a line to a Boundary round the lines waits with them, and comes back.
+// Back to note and Turn into mind map: a line to a Node, or to a Boundary round some, is drawn to the note, and then to them again.
 {
   const s0 = sheetOf(line('toFrame', 'x', 'f'), line('toNode', 'x', 'c'));
   findTopic(s0.rootTopic, 'c')!.children = { attached: [node('c1')] };
   const m = open(s0);
   m.edit((s) => { turnIntoNote(s, 'p'); });
-  assert.deepEqual(m.lines(), []);
+  assert.deepEqual(between(m.sheet()), ['toFrame x-p', 'toNode x-p']);
   m.edit((s) => { turnIntoMap(s, 'p'); });
-  assert.deepEqual(m.lines(), ['toFrame', 'toNode']);
+  assert.deepEqual(between(m.sheet()), ['toFrame x-f', 'toNode x-c']);
 }
 
 // A line between two branches that both became notes is back once both are maps again, in any order.
@@ -140,8 +142,9 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   const m = open(sheetOf(line('between', 'a', 'x1')));
   m.edit((s) => { turnIntoNote(s, 'p'); });
   m.edit((s) => { turnIntoNote(s, 'q'); });
+  assert.deepEqual(between(m.sheet()), ['between p-q']);
   for (const id of order) m.edit((s) => { turnIntoMap(s, id, true); });
-  assert.deepEqual(m.lines(), ['between'], order.join());
+  assert.deepEqual(between(m.sheet()), ['between a-x1'], order.join());
 }
 
 // A frame round the Node itself stays on the note, and its line with it.
@@ -263,6 +266,8 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
       from.edit((m) => { takeBranches(m, id); setDoor(findTopic(m.rootTopic, id)!, { file: key, id: page.rootTopic.id }); });
       files.set(key, open(page));
       steps.push(`${id} out of ${at || 'the map'}`);
+      // At any time each line is drawn to something in the file it is in: the thing, or the door it went behind.
+      for (const [name, f] of files) for (const l of between(f.sheet())) assert.ok(!/ \.|-\./.test(l), `run ${run}: ${steps.join(', ')}: ${l} in ${name}`);
     }
     for (let d = doors(''); d.length > 0; d = doors('')) back('', d[next(d.length)]);
     const m = files.get('')!, there = endsIn([m.root()]), say = `run ${run}: ${steps.join(', ')}`;
@@ -346,7 +351,7 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(m.sheet(), 'p')!)).sheets[0];
   m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.rootTopic.id }); });
   m.edit((s) => { turnIntoNote(s, 'q'); });
-  assert.deepEqual(m.lines(), []);
+  assert.deepEqual(between(m.sheet()), ['l q-p']);
   const f = findTopic(page.rootTopic, 'f')!, area = f.formaFrame as { width: number; height: number }, at = f.position as { x: number; y: number };
   page.rootTopic.children!.detached = [...detachedOf(page.rootTopic), { ...clone(f), id: 'f2', formaFrame: { width: area.width + 4, height: area.height + 4 }, position: { x: at.x - 2, y: at.y - 2 } }];
   m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
@@ -394,22 +399,24 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   assert.deepEqual(linesOf(there).map((l) => l.title ?? l.id), ['own', 'both', 'new']);
 }
 
-// Two devices, a line that waits for the door p in q: one moves q's branches out with it, the other changes the line. It
-// waits in both files, and the change is not lost.
-{
+// Two devices, a line to the door p in q: one moves q's branches out, and the line with them; the other changes the line.
+// The change is kept in a copy. (With a door of an older Forma, which does not say what went, the line waits in both files.)
+for (const old of [false, true]) {
   const s = sheetOf(line('l', 'x', 'c')), root = s.rootTopic;
   root.children!.attached = [node('q', ...attached(findTopic(root, 'q')!), findTopic(root, 'p')!)];
   const m = open(s);
   m.edit((x) => { takeBranches(x, 'p'); setDoor(findTopic(x.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  if (old) delete findTopic(m.root(), 'p')!.formaEnds;
   const base = docWith(clone(m.sheet())), changed = clone(base);
   (changed.sheets[0].relationships as Json[])[0].title = 'why';
   assert.deepEqual(branchesOf(m.sheet(), 'q')!.relationships.map((l) => l.id), ['l']);
   m.edit((x) => { takeBranches(x, 'q'); setDoor(findTopic(x.rootTopic, 'q')!, { file: 'Q.forma', id: 'r2' }); });
-  assert.deepEqual(m.lines(), ['l']);
+  assert.deepEqual(m.lines(), old ? ['l'] : []);
   const moved = docWith(clone(m.sheet()));
   for (const [mine, theirs] of [[moved, changed], [changed, moved]]) {
     const got = mergeMaps(base, mine, theirs, 'theirs');
-    assert.deepEqual([linesOf(got.doc.sheets[0]).map((l) => l.title), got.clashes], [['why'], []]);
+    if (old) assert.deepEqual([linesOf(got.doc.sheets[0]).map((l) => l.title), got.clashes], [['why'], []]);
+    else assert.deepEqual([linesIn(got.doc.sheets[0]), got.keep], [[], [theirs === changed ? 'theirs' : 'mine']]);
   }
 }
 
@@ -429,12 +436,13 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
 }
 
 // ... until its other end is deleted, or the door is one no more.
+// (Then it goes to the Node the door was: C5.)
 for (const how of ['end', 'door'] as const) {
   const m = open(sheetOf(line('across', 'y', 'c')));
   m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
   assert.deepEqual(m.lines(), ['across']);
   m.edit((s) => { if (how === 'end') deleteTopics(s.rootTopic, ['y']); else clearDoor(findTopic(s.rootTopic, 'p')!); });
-  assert.deepEqual(m.lines(), [], how);
+  assert.deepEqual(between(m.sheet()), how === 'end' ? [] : ['across y-p'], how);
 }
 
 // A line an older Forma left with one end goes at the next edit; one whose end is something this build does not know as
@@ -448,9 +456,8 @@ for (const how of ['end', 'door'] as const) {
   assert.deepEqual(m.lines(), ['free', 'good', 'zone']);
 }
 
-// Two devices by chance: one also moves branches to files, both rename, drag and delete. When the two are merged and all
-// doors are brought back, a line is there, once, when both its ends are. (With more runs, about 2 in 1000 fail, all for one
-// known reason: a Node dragged into a branch that then moved out looks deleted to a merge, which does not read the door's file.)
+// Two devices by chance: one also moves branches to files, both rename, drag, delete and connect. When the two are merged and
+// all doors are brought back, a line (also a new one) is there, once, at its ends, when both of those are there.
 {
   let seed = 0;
   const next = (n: number): number => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
@@ -458,37 +465,45 @@ for (const how of ['end', 'door'] as const) {
     seed = run;
     const all = ['a', 'b', 'c', 'x', 'x1', 'y', 'n', 'p', 'q', 'f'];
     const base = docWith(sheetOf(...Array.from({ length: 8 }, (_, i) => line(`l${i}`, all[next(all.length)], all[next(all.length)])).filter((l) => l.end1Id !== l.end2Id)));
-    const steps: string[] = [], files = new Map<string, RawSheet>();
+    const steps: string[] = [], files = new Map<string, RawSheet>(), made = linesOf(base.sheets[0]).map((l) => clone(l));
     const device = (name: string, moves: boolean): XmindDoc => {
       const m = open(clone(base.sheets[0]));
       for (let i = next(4); i >= 0; i--) {
-        const nodes = topicsIn(m.root()).map((t) => t.id).filter((id) => id !== 'root'), id = nodes[next(nodes.length)], to = nodes[next(nodes.length)], what = next(moves ? 5 : 3);
+        const nodes = topicsIn(m.root()).map((t) => t.id).filter((id) => id !== 'root'), id = nodes[next(nodes.length)], to = nodes[next(nodes.length)], what = next(moves ? 6 : 4);
         if (!id) break;
         if (what === 0) m.host.change(() => { findTopic(m.root(), id)!.title += ` ${name}`; return ''; });
         else if (what === 1) { if (doorOf(findTopic(m.root(), to)!)) continue; m.host.change(() => moveTopics(m.root(), [id], to, next(3))); }
         else if (what === 2) { if (topicsIn(findTopic(m.root(), id)!).some((t) => doorOf(t))) continue; m.edit((s) => { deleteTopics(s.rootTopic, [id]); }); }
+        else if (what === 3) { if (id === to) continue; m.edit((s) => { addLine(s, id, to, `${name}${i}`); }); made.push(line(`${name}${i}`, id, to)); }
         else {
           if (!canMoveOut(m.root(), id) || moveRefusal(m.root(), id) !== null) continue;
           const page = fileWith(readMap(newFormaPage()), id, clone(branchesOf(m.sheet(), id)!)).sheets[0], key = `${id}-${i}.forma`;
           m.edit((s) => { takeBranches(s, id); setDoor(findTopic(s.rootTopic, id)!, { file: key, id: page.rootTopic.id }); });
           files.set(key, page);
         }
-        steps.push(`${name} ${['renames', 'drags', 'deletes', 'moves out', 'moves out'][what]} ${id}${what === 1 ? ` to ${to}` : ''}`);
+        steps.push(`${name} ${['renames', 'drags', 'deletes', 'connects', 'moves out', 'moves out'][what]} ${id}${what === 1 || what === 3 ? ` to ${to}` : ''}`);
       }
+      // (A new one that went again on its own device, with an end that was deleted there, is no line.)
+      const has = new Set([m.sheet(), ...files.values()].flatMap(linesIn));
+      for (let i = made.length - 1; i >= 0; i--) if (String(made[i].id).startsWith(name) && !has.has(String(made[i].id))) made.splice(i, 1);
       return docWith(clone(m.sheet()));
     };
     const one = device('one', true), two = device('two', false);
     for (const later of ['mine', 'theirs'] as const) for (const [mine, theirs] of [[one, two], [two, one]]) {
       const say = `run ${run} (${later}, ${mine === one ? 'one' : 'two'} is mine): ${steps.join(', ')}`;
-      const m = open(clone(mergeMaps(clone(base), clone(mine), clone(theirs), later).doc.sheets[0]));
+      const merged = mergeMaps(clone(base), clone(mine), clone(theirs), later), m = open(clone(merged.doc.sheets[0]));
+      // (A new one between two Nodes that both went to a file on the other device is left out, and said: that map is kept in a copy.)
+      const left = (l: Json): boolean => String(l.id).startsWith('two') && merged.clashes.some((c) => c.what === 'moved') && merged.keep.includes(mine === two ? 'mine' : 'theirs');
       for (;;) {
         const door = topicsIn(m.root()).find((t) => doorOf(t));
         if (!door) break;
-        m.edit((s) => { assert.ok(bringIn(s, door.id, clone(files.get(doorOf(door)!.file)!))); });
+        m.edit((s) => { assert.ok(bringIn(s, door.id, clone(files.get(doorOf(door)!.file)!)), say); });
       }
-      const there = endsIn([m.root()]);
-      const want = linesOf(base.sheets[0]).filter((l) => there.has(String(l.end1Id)) && there.has(String(l.end2Id))).map((l) => String(l.id)).sort();
-      assert.deepEqual(m.lines().filter((id, i, a) => want.includes(id) || a.indexOf(id) !== i), want, say);
+      const there = endsIn([m.root()]), nodes = topicsIn(m.root()).map((t) => t.id);
+      assert.equal(new Set(nodes).size, nodes.length, `${say}: no Node twice`);
+      const at = (l: Json): string => `${String(l.id)} ${[l.end1Id, l.end2Id].map((id) => (findTopic(m.root(), String(id)) ? id : there.has(String(id)) ? 'Boundary' : 'nowhere')).join('-')}`;
+      const want = made.filter((l) => there.has(String(l.end1Id)) && there.has(String(l.end2Id)) && !left(l)).map(at).sort();
+      assert.deepEqual(linesOf(m.sheet()).map(at).sort().filter((l, i, a) => want.includes(l) || a.indexOf(l) !== i), want, say);
     }
   }
 }
@@ -503,7 +518,7 @@ for (const both of [true, false]) {
   m.edit((s) => { const clip = copyTopics(s, both ? ['p', 'q'] : ['p']); made = paste(s, ['root'], clip); });
   for (const id of [...made, 'q', 'p']) m.edit((s) => { assert.ok(turnIntoMap(s, id, true).length > 0); });
   const at = (id: unknown): string => `${id === 'a' || id === 'x' ? 'the' : 'copy of'} ${findTopic(m.root(), String(id))!.title}`;
-  assert.deepEqual(linesOf(m.sheet()).map((l) => [at(l.end1Id), at(l.end2Id)]), [...(both ? [['copy of A', 'copy of X']] : []), ['the A', 'the X']]);
+  assert.deepEqual(linesOf(m.sheet()).map((l) => [at(l.end1Id), at(l.end2Id)]), [['the A', 'the X'], ...(both ? [['copy of A', 'copy of X']] : [])]);
 }
 
 // The central Node of a map that became a page: its line stays in the file, and is right again when the map is back.
@@ -563,19 +578,177 @@ for (const both of [true, false]) {
       m.host.change(() => act(m.sheet()));
       steps.push(`${what} ${id} ${to}`);
       const say = `run ${run}: ${steps.join(', ')}`;
-      const there = endsIn([m.root()]), had = linesIn(was), have = m.lines();
-      for (const l of m.sheet().relationships as Json[]) assert.ok(there.has(String(l.end1Id)) && there.has(String(l.end2Id)), `${say}: ${String(l.id)} has both ends`);
+      const place = placesOf(m.sheet()), there = endsIn([m.root()]), had = linesIn(was), have = m.lines(), before = placesOf(was);
+      for (const l of m.sheet().relationships as Json[]) assert.ok(place(l.end1Id) && place(l.end2Id), `${say}: ${String(l.id)} has both ends`);
       assert.equal(new Set(have).size, have.length, `${say}: no line twice`);
-      if (what !== 'cut and paste') for (const l of (was.relationships as Json[]).filter((x) => had.includes(String(x.id)) && !have.includes(String(x.id)))) assert.ok(!there.has(String(l.end1Id)) || !there.has(String(l.end2Id)), `${say}: ${String(l.id)} went with an end`);
-      // (What waits in a note that is still in the map, with both ends there, would be a line nobody sees.)
-      for (const t of topicsIn(m.root())) for (const l of keptOf(t)?.links ?? []) assert.ok(!there.has(String(l.end1Id)) || !there.has(String(l.end2Id)), `${say}: ${String(l.id)} waits though its ends are there`);
+      // One goes only when what it was drawn to went, or when nobody saw it (both its ends in one note).
+      for (const l of (was.relationships as Json[]).filter((x) => had.includes(String(x.id)) && !have.includes(String(x.id)))) {
+        const [a, b] = [before(l.end1Id)!, before(l.end2Id)!];
+        assert.ok(!there.has(a) || !there.has(b) || a === b, `${say}: ${String(l.id)} went with an end`);
+      }
+      for (const t of topicsIn(m.root())) assert.equal(keptOf(t)?.links, undefined, `${say}: no line is kept in a note`);
     }
     while (m.host.canUndo) m.host.undo();
     assert.equal(JSON.stringify(m.sheet().relationships), start, `run ${run}: ${steps.join(', ')}, all undone`);
   }
 }
 
-console.log('connectors: ok');
+// ---------------------------------------------------------------- moved about (C5)
+
+// Cut and paste in the same map is a move: the lines to what stayed are there again, as they were. In another map only those inside come.
+{
+  const lines = [line('out', 'x1', 'a', { title: 'why', formaLine: { color: 2 } }), line('in', 'x', 'x1'), line('frame', 'x', 'f'), line('other', 'y', 'c')];
+  const m = open(sheetOf(...lines)), was = clone(m.sheet().relationships) as Json[];
+  let clip = copyTopics(m.sheet(), []);
+  m.edit((s) => { clip = cut(s, ['x']); });
+  assert.deepEqual(m.lines(), ['other']);
+  const later = clone(clip);
+  m.edit((s) => { paste(s, ['p'], clip); });
+  const byId = (l: Json[]): Json[] => [...l].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  assert.deepEqual(byId(m.sheet().relationships as Json[]), byId(was));
+  m.edit((s) => { paste(s, ['q'], clip); });
+  assert.equal(m.lines().length, 5, 'a second paste is a copy: only the line inside');
+  const other = open({ id: 'o', rootTopic: node('r2', node('o1')) });
+  other.edit((s) => { paste(s, ['o1'], later); });
+  assert.deepEqual(between(other.sheet()), ['in x-x1']);
+  // What a line went to was taken away before the paste: the line does not come.
+  const gone = open(sheetOf(line('out', 'x', 'a')));
+  gone.edit((s) => { clip = cut(s, ['x']); });
+  gone.edit((s) => { deleteTopics(s.rootTopic, ['a']); });
+  gone.edit((s) => { paste(s, ['p'], clip); });
+  assert.deepEqual(gone.lines(), []);
+}
+
+// The same on empty space, for several things, for a note box and for a door that have ends put away in them.
+{
+  const m = open(sheetOf(line('note', 'n', 'x1'), line('l', 'a', 'y'), line('two', 'x', 'n')));
+  m.edit((s) => { turnIntoNote(s, 'x'); });
+  assert.deepEqual(between(m.sheet()), ['l a-y', 'note n-x', 'two x-n']);
+  const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(m.sheet(), 'p')!)).sheets[0];
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.rootTopic.id }); });
+  assert.deepEqual(between(m.sheet()), ['l p-y', 'note n-x', 'two x-n']);
+  let clip = copyTopics(m.sheet(), []);
+  m.edit((s) => { clip = cut(s, ['x', 'p']); });
+  assert.deepEqual(m.lines(), []);
+  m.edit((s) => { pasteFloating(s, clip, { x: 0, y: 500 }); });
+  assert.deepEqual(between(m.sheet()), ['l p-y', 'note n-x', 'two x-n']);
+  m.edit((s) => { turnIntoMap(s, 'x', true); });
+  m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
+  assert.deepEqual(between(m.sheet()), ['l a-y', 'note n-x1', 'two x-n']);
+}
+
+// Ctrl+D of two things copies the lines between them, once; a copy of a door has the line itself, not what is behind it.
+{
+  const m = open(sheetOf(line('l', 'a', 'x1', { title: 'why' }), line('in', 'x', 'x1'), line('out', 'y', 'n')));
+  let made: string[] = [];
+  m.edit((s) => { made = duplicate(s, ['p', 'x']); });
+  assert.deepEqual(m.lines().length, 5);
+  const copy = linesOf(m.sheet()).filter((l) => l.title === 'why')[1], [p2, x2] = made.map((id) => findTopic(m.root(), id)!);
+  assert.deepEqual([copy.end1Id, copy.end2Id], [attached(p2)[0].id, attached(x2)[0].id]);
+  const d = open(sheetOf(line('l', 'a', 'y')));
+  d.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: 'r' }); });
+  d.edit((s) => { made = duplicate(s, ['p', 'y']); });
+  assert.deepEqual(between(d.sheet()).sort(), ['l p-y', `${String(linesOf(d.sheet())[1].id)} ${made[0]}-${made[1]}`].sort());
+}
+
+// A line of the note was taken out of the text, or the Node behind the door was deleted there: its line is at the note's
+// Node, or at what was the door, where it was drawn. A line inside, which nobody saw, goes with its end.
+{
+  const m = open(sheetOf(line('l', 'a', 'y', { title: 'why' }), line('in', 'a', 'b')));
+  delete findTopic(m.root(), 'p')!.boundaries;
+  m.edit((s) => { turnIntoNote(s, 'p'); });
+  assert.deepEqual(between(m.sheet()), ['in p-p', 'l p-y']);
+  m.edit((s) => { const p = findTopic(s.rootTopic, 'p')!; setNoteText(p, noteText(p).split('\n').filter((t) => !/\bA\b/.test(t)).join('\n')); });
+  assert.deepEqual(between(m.sheet()), ['in p-p', 'l p-y'], 'typing in the note changes nothing');
+  m.edit((s) => { turnIntoMap(s, 'p', true); });
+  assert.deepEqual(between(m.sheet()), ['l p-y']);
+  m.host.undo();
+  assert.deepEqual(between(m.sheet()), ['in p-p', 'l p-y']);
+
+  const d = open(sheetOf(line('l', 'c', 'y'), line('m', 'b', 'x')));
+  const page = open(fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(d.sheet(), 'p')!)).sheets[0]);
+  d.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.root().id }); });
+  assert.deepEqual(between(d.sheet()), ['l p-y', 'm p-x']);
+  page.edit((s) => { deleteTopics(s.rootTopic, ['c']); });
+  d.edit((s) => { assert.ok(bringIn(s, 'p', clone(page.sheet()))); });
+  assert.deepEqual(between(d.sheet()), ['l p-y', 'm b-x']);
+  assert.ok(!('formaEnds' in findTopic(d.root(), 'p')!));
+}
+
+// A door in a branch that moves out, or that becomes a note: the line is drawn to the outer one, and comes back step by step.
+{
+  const m = open(sheetOf(line('l', 'x1', 'n')));
+  const take = (from: ReturnType<typeof open>, id: string): RawSheet => {
+    const page = fileWith(readMap(newFormaPage()), id, clone(branchesOf(from.sheet(), id)!)).sheets[0];
+    from.edit((s) => { takeBranches(s, id); setDoor(findTopic(s.rootTopic, id)!, { file: `${id}.forma`, id: page.rootTopic.id }); });
+    return page;
+  };
+  const x = take(m, 'x');
+  assert.deepEqual(between(m.sheet()), ['l x-n']);
+  m.edit((s) => { turnIntoNote(s, 'q'); });
+  assert.deepEqual(between(m.sheet()), ['l q-n']);
+  m.edit((s) => { turnIntoMap(s, 'q', true); });
+  assert.deepEqual(between(m.sheet()), ['l x-n']);
+  const q = take(m, 'q');
+  assert.deepEqual(between(m.sheet()), ['l q-n']);
+  assert.deepEqual(linesIn(q), []);
+  m.edit((s) => { assert.ok(bringIn(s, 'q', clone(q))); });
+  assert.deepEqual(between(m.sheet()), ['l x-n']);
+  m.edit((s) => { assert.ok(bringIn(s, 'x', clone(x))); });
+  assert.deepEqual(between(m.sheet()), ['l x1-n']);
+}
+
+// By hand: a line drawn to a note box is one between the box and the other thing.
+{
+  const m = open(sheetOf(line('l', 'a', 'y')));
+  m.edit((s) => { turnIntoNote(s, 'p'); });
+  assert.equal(lineBetween(m.sheet(), 'y', 'p'), 'l');
+  assert.equal(lineBetween(m.sheet(), 'y', 'a'), null);
+}
+
+// Two devices: one puts branches away (a note box, a file of their own) while the other connects something in them. The
+// new line is drawn to the note or the door, and goes to its Node once that is back.
+for (const how of ['note', 'door'] as const) {
+  const base = docWith(sheetOf()), out = open(clone(base.sheets[0])), other = open(clone(base.sheets[0]));
+  const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(out.sheet(), 'p')!)).sheets[0];
+  out.edit((s) => {
+    if (how === 'note') turnIntoNote(s, 'p');
+    else { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.rootTopic.id }); }
+  });
+  other.edit((s) => { addLine(s, 'y', 'c', 'l'); addLine(s, 'y', 'f', 'm'); });
+  for (const later of ['mine', 'theirs'] as const) for (const [mine, theirs] of [[out, other], [other, out]]) {
+    const r = mergeMaps(clone(base), docWith(clone(mine.sheet())), docWith(clone(theirs.sheet())), later);
+    assert.deepEqual([between(r.doc.sheets[0]), r.clashes, r.keep], [['l y-p', 'm y-p'], [], []], `${how} ${later}`);
+    const m = open(clone(r.doc.sheets[0]));
+    m.edit((s) => { if (how === 'note') turnIntoMap(s, 'p', true); else assert.ok(bringIn(s, 'p', clone(page))); });
+    assert.deepEqual(between(m.sheet()), ['l y-c', 'm y-f'], `${how} ${later}`);
+  }
+}
+
+// Two devices: one deletes a Node, the other connects it meanwhile, or writes on its line. The Node stays deleted and the
+// line goes with it; with words on it, that side's map is kept in a copy.
+for (const [words, was] of [['', false], ['why', false], ['why', true]] as const) {
+  const base = docWith(sheetOf(...(was ? [line('l', 'y', 'c')] : []))), deletes = open(clone(base.sheets[0])), connects = open(clone(base.sheets[0]));
+  deletes.edit((s) => { deleteTopics(s.rootTopic, ['c']); });
+  connects.edit((s) => { if (!was) addLine(s, 'y', 'c', 'l'); if (words) wordLine(s, 'l', words, () => ''); });
+  for (const later of ['mine', 'theirs'] as const) {
+    const r = mergeMaps(clone(base), docWith(clone(deletes.sheet())), docWith(clone(connects.sheet())), later);
+    assert.deepEqual(linesIn(r.doc.sheets[0]), []);
+    assert.ok(!findTopic(r.doc.sheets[0].rootTopic, 'c'));
+    assert.deepEqual([r.clashes.map((c) => c.title), r.keep], words ? [['why'], ['theirs']] : [[], []]);
+  }
+}
+
+// Two devices: one cuts a branch and puts it elsewhere, the other writes on its line: it is the same line.
+{
+  const base = docWith(sheetOf(line('l', 'x1', 'a'))), moves = open(clone(base.sheets[0])), writes = open(clone(base.sheets[0]));
+  let clip = copyTopics(moves.sheet(), []);
+  moves.edit((s) => { clip = cut(s, ['x']); });
+  moves.edit((s) => { paste(s, ['p'], clip); });
+  writes.edit((s) => { wordLine(s, 'l', 'why', () => ''); });
+  const r = mergeMaps(base, docWith(clone(moves.sheet())), docWith(clone(writes.sheet())), 'mine');
+  assert.deepEqual([linesOf(r.doc.sheets[0]).map((l) => l.title), r.clashes], [['why'], []]);
+}
 
 // ---------------------------------------------------------------- one line, by hand (C3)
 
@@ -666,3 +839,4 @@ for (const lines of [[], [line('1', 'a', 'x')]]) {
   assert.deepEqual(linesOf(m.sheet()).map((l) => l.formaLine), [{ color: 2, bend: { x: 5, y: 6 } }, { color: 2, bend: { x: 5, y: 6 } }]);
 }
 
+console.log('connectors: ok');

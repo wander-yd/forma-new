@@ -19,7 +19,8 @@ import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isFreeFrame, saveArea, savedArea, sizeOf, foldedOf, setFolded } from './frame';
 import type { Area } from './treeframes';
 import { type Side, SIDE_KEY, homeSide } from './sides';
-import { dropLines, endsIn, linesWithin } from './connectors';
+import { dropLines, endsAlong, lineKey, linesOf, linesWithin, placesOf } from './connectors';
+import { ENDS_KEY } from './doorkey';
 import { copySpans, inReading, joinSpans, keepSpans, makeSummaryOf, spansOf } from './spans';
 import { setReference } from './board/model';
 import { clone } from './core/ids';
@@ -43,6 +44,8 @@ type Json = Record<string, unknown>;
 export interface Clip {
   topics: RawTopic[];
   relationships: Json[];
+  /** A cut: the lines between what was cut and what stayed. The paste that keeps the ids puts them back where what stayed is. */
+  outside?: Json[];
   /**
    * A cut: the first paste keeps the ids of what was cut (nothing else has them now), so links to it still find it
    * (design 2026-12-14, internal links). Cleared by that paste; a paste where an id is taken again (the cut was
@@ -126,7 +129,7 @@ export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
  */
 export function copyTopics(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const top = topLevelSelection(sheet.rootTopic, ids);
-  const rels = linesWithin(sheet, endsIn(top));
+  const rels = linesWithin(sheet, endsAlong(top));
   const sums = top.flatMap((t) => {
     const at = parentOf(sheet.rootTopic, t.id), about = at?.list === 'summary' ? spansOf(at.parent).find((s) => s.topic === t)?.ids ?? [] : [];
     return about.length > 0 && about.every((id) => top.some((x) => x.id === id)) ? [{ id: t.id, about }] : [];
@@ -160,9 +163,9 @@ function dropLineIds(t: RawTopic): void {
 
 /**
  * Fresh topics and relationships (new ids everywhere), so one clip can be pasted many times. A cut's first paste into
- * [sheet] keeps its topics' ids, unless one of them is in [sheet] again.
+ * [sheet] keeps its topics' ids, unless one of them is in [sheet] again. [all]: filled with what each id became.
  */
-export function materialize(clip: Clip, sheet?: RawSheet): Clip {
+export function materialize(clip: Clip, sheet?: RawSheet, all = new Map<string, string>()): Clip {
   const ids = new Map<string, string>();
   let keep = clip.keepIds === true && !!sheet;
   if (keep) {
@@ -176,7 +179,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
     // Like Xmind: a pasted branch takes the layout of where it lands (and the side, src/sides.ts).
     delete t.structureClass;
     delete t[SIDE_KEY];
-    if (keep) for (const id of endsIn([t])) ids.set(id, id); // (its Boundaries keep theirs too)
+    if (keep) for (const id of endsAlong([t])) ids.set(id, id); // (its Boundaries keep theirs too, and what is put away in it)
     for (const d of walk(t)) {
       const fresh = keep ? d.id : newId();
       ids.set(d.id, fresh);
@@ -195,10 +198,15 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   // (All of them first here too: a line kept in one note can end at what another one keeps.)
   if (!keep) {
     const kept = topics.flatMap((t) => [...walk(t)].filter((d) => d[KEEP_KEY] !== undefined).map((d) => [d, remapKept(d, ids, newId)] as const));
-    const all = new Map(ids);
+    for (const [was, id] of ids) all.set(was, id);
     for (const [, to] of kept) for (const [was, id] of to) if (!all.has(was)) all.set(was, id);
     for (const [d, to] of kept) remapKeptLinks(d, to, all, newId);
-  }
+    // (What is behind a door has its lines at the original door; one that is copied too goes to the copy of the door.)
+    for (const t of topics) for (const d of walk(t)) {
+      if (Array.isArray(d[ENDS_KEY])) for (const id of d[ENDS_KEY] as string[]) if (!all.has(id)) all.set(id, d.id);
+      delete d[ENDS_KEY];
+    }
+  } else for (const [was, id] of ids) all.set(was, id);
   for (const t of topics) {
     for (const d of walk(t)) {
       // A folded frame lists what is in it: its copy, the copies.
@@ -212,13 +220,21 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       }
     }
   }
-  const relationships: Json[] = [];
-  for (const j of clip.relationships) {
-    const a = ids.get(j.end1Id as string), b = ids.get(j.end2Id as string);
-    if (!a || !b) continue;
-    relationships.push({ ...clone(j), id: newId(), end1Id: a, end2Id: b });
-  }
-  return { topics, relationships };
+  const relationships = linesCopied(clip.relationships, all);
+  if (!keep) return { topics, relationships };
+  // A cut that is put down is a move: its lines are the ones they were, also those to what stayed.
+  const have = new Set(linesOf(sheet!).map(lineKey)), place = placesOf(sheet!);
+  const same = clip.relationships.map((l) => (have.has(lineKey(l)) ? { ...clone(l), id: newId() } : clone(l)));
+  const back = (clip.outside ?? []).filter((l) => !have.has(lineKey(l)) && [l.end1Id, l.end2Id].every((id) => all.has(id as string) || place(id) !== null));
+  return { topics, relationships: [...same, ...back.map(clone)] };
+}
+
+/** Copies of [lines] between the copies of what they are between ([ids]: what became of each). One with both ends at one thing (a door) goes. */
+function linesCopied(lines: readonly Json[], ids: ReadonlyMap<string, string>): Json[] {
+  return lines.flatMap((l) => {
+    const a = ids.get(l.end1Id as string), b = ids.get(l.end2Id as string);
+    return a && b && a !== b ? [{ ...clone(l), id: newId(), end1Id: a, end2Id: b }] : [];
+  });
 }
 
 function addRelationships(sheet: RawSheet, rels: Json[]): void {
@@ -306,8 +322,10 @@ export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y
 /** Cut: copy, then remove the copied branches (never the root). */
 export function cut(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) => { x: number; y: number } | null): Clip {
   const root = sheet.rootTopic;
-  const was = endsIn([root]);
+  const was = endsAlong([root]);
   const clip = copyTopics(sheet, ids.filter((id) => id !== root.id), drawn);
+  const mine = endsAlong(clip.topics), outside = linesOf(sheet).filter((l) => mine.has(l.end1Id as string) !== mine.has(l.end2Id as string));
+  if (outside.length > 0) clip.outside = outside.map(clone);
   for (const t of clip.topics) {
     const at = parentOf(root, t.id);
     if (at) takeOut(at);
@@ -326,12 +344,16 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
   // With a free frame everything goes down together, past the lowest frame, so the copies are not in the frame they came from.
   const frames = all.filter(isFreeFrame).map((t) => { const at = drawn?.(t); return at && 'w' in at ? (at as Area) : savedArea(t); });
   const down = frames.length > 0 ? Math.ceil(Math.max(...frames.map((a) => a.y + a.h)) - Math.min(...frames.map((a) => a.y))) + PAST_FRAME : DUPLICATE_FLOATING_OFFSET;
+  // The lines from one of the things to another: each thing is copied by itself, so these come after.
+  const parts = all.map((t) => endsAlong([t])), partOf = (id: unknown): number => parts.findIndex((p) => p.has(id as string));
+  const between = all.length < 2 ? [] : linesWithin(sheet, new Set(parts.flatMap((p) => [...p]))).filter((l) => partOf(l.end1Id) !== partOf(l.end2Id));
+  const became = new Map<string, string>();
   const copies = new Map<string, string>(); // (each thing is copied by itself: a folded frame's list is put right after)
   const folded: { copy: RawTopic; held: string[] }[] = [];
   for (const t of all) {
     const at = parentOf(root, t.id);
     if (!at) continue; // the root (or a topic we cannot place) is not duplicated
-    const fresh = materialize(copyTopics(sheet, [t.id], isFreeFrame(t) ? drawn : undefined));
+    const fresh = materialize(copyTopics(sheet, [t.id], isFreeFrame(t) ? drawn : undefined), undefined, became);
     copies.set(t.id, fresh.topics[0]?.id ?? '');
     const held = isFreeFrame(t) ? foldedOf(t) : null;
     if (held && fresh.topics[0]) folded.push({ copy: fresh.topics[0], held });
@@ -357,6 +379,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
     out.push(...fresh.topics.map((x) => x.id));
   }
   for (const f of folded) setFolded(f.copy, f.held.flatMap((x) => copies.get(x) || []));
+  addRelationships(sheet, linesCopied(between, became));
   return out;
 }
 
