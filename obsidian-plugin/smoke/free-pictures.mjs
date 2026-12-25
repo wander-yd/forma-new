@@ -1353,6 +1353,21 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await c.page.close();
   });
 
+  // The browser now and then says it has sought and then draws nothing: that blank picture must not be kept as the frame.
+  await part('free video in place: a blank first draw', async () => {
+    const c = await beginVideo(false, () => {
+      const real = CanvasRenderingContext2D.prototype.drawImage;
+      let blank = 0;
+      CanvasRenderingContext2D.prototype.drawImage = function (...a) {
+        if (a[0] instanceof HTMLVideoElement && blank++ === 0) return undefined;
+        return real.apply(this, a);
+      };
+    });
+    const v = await c.video(c.vid);
+    ok(red(await colourOf(c.m, v?.frame ?? '')), 'the frame is drawn again, not kept black');
+    await c.page.close();
+  });
+
   // Getting a file out to other apps: a file card's menu has Copy file (Windows), Show in folder and Open in default app on a
   // desktop and Share on a phone. The page's Electron (require) and share are stand-ins that write down what they were asked.
   const desktopApp = () => {

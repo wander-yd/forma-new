@@ -82,6 +82,8 @@ const FRAME_MAX_WIDTH = 960;
 const FRAME_MAX_BYTES = 100 * 1024 * 1024;
 /** How many videos are loaded at a time: one slow file must not keep the others dark. */
 const FRAME_READS = 3;
+/** How many times a video that gave a blank picture is asked to seek again. */
+const FRAME_BLANK_TRIES = 5;
 const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogv: 'video/ogg', mkv: 'video/x-matroska' };
 
 /**
@@ -89,6 +91,16 @@ const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4'
  * [late]: no picture came in time.
  */
 interface Frame { size: Size; url: string | null; refused?: boolean; late?: boolean }
+
+/** True when nothing at all was drawn on [canvas] (every pixel of a small copy of it is still see-through). */
+function isBlank(canvas: HTMLCanvasElement): boolean {
+  const small = document.createElement('canvas');
+  small.width = small.height = 16;
+  const to = small.getContext('2d');
+  if (!to) return false;
+  to.drawImage(canvas, 0, 0, small.width, small.height);
+  return to.getImageData(0, 0, small.width, small.height).data.every((v, i) => i % 4 !== 3 || v === 0);
+}
 
 /** Loads the video at [src] far enough to know its size and draw its first frame; null when it cannot be played here. */
 function loadFrame(src: string): Promise<Frame | null> {
@@ -105,7 +117,7 @@ function loadFrame(src: string): Promise<Frame | null> {
     };
     // Some webviews give the size but no picture until a press: the video is then drawn dark, in its own shape.
     const late = window.setTimeout(() => finish(size && { size, url: null, late: true }), 8000);
-    let seeked = false;
+    let seeked = false, blanks = 0;
     const draw = (): void => {
       if (!size || !seeked || video.readyState < 2) return;
       const canvas = document.createElement('canvas');
@@ -113,6 +125,14 @@ function loadFrame(src: string): Promise<Frame | null> {
       canvas.height = Math.max(1, Math.round((canvas.width * size.h) / size.w));
       try {
         canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        // The browser may say it has sought before it has the picture, and then draws nothing: that would be kept as a black
+        // frame. A seek a hair further on brings the picture; after a few, it counts as slow (one more try, then dark).
+        if (isBlank(canvas)) {
+          if (++blanks > FRAME_BLANK_TRIES) { finish({ size, url: null, late: true }); return; }
+          seeked = false;
+          video.currentTime += 0.001;
+          return;
+        }
         finish({ size, url: canvas.toDataURL('image/jpeg', 0.8) });
       } catch {
         finish({ size, url: null, refused: true });
