@@ -34,7 +34,7 @@ export interface VersionInfo {
 /**
  * The versions to drop after one of the map at [path] was kept: of that map, all but the newest KEEP_RECENT, the newest
  * from outside, the newest of each hour of the last two days and the newest of each day; of every map, those older than
- * KEEP_DAYS; then the oldest while all together are over KEEP_BYTES (never the newest of [path]).
+ * KEEP_DAYS (but not the one that was the newest of [path] till now); then the oldest while all together are over KEEP_BYTES (never the newest of [path]).
  */
 export function versionsToDrop(all: VersionInfo[], path: string, now: number): Set<string> {
   const drop = new Set<string>();
@@ -56,7 +56,7 @@ export function versionsToDrop(all: VersionInfo[], path: string, now: number): S
     if (!buckets.has(bucket)) { buckets.add(bucket); keep.add(v.id); }
   }
   for (const v of mine) if (!keep.has(v.id)) drop.add(v.id);
-  for (const v of all) if (now - v.at > KEEP_DAYS * DAY) drop.add(v.id);
+  for (const v of all) if (now - v.at > KEEP_DAYS * DAY && v !== mine[1]) drop.add(v.id); // (the newest till now is what the others may still have)
   let total = all.filter((v) => !drop.has(v.id)).reduce((n, v) => n + v.size, 0);
   for (const v of all.filter((x) => !drop.has(x.id) && !guarded.has(x.id)).sort((a, b) => a.at - b.at)) {
     if (total <= KEEP_BYTES) break;
@@ -114,6 +114,8 @@ export interface Versions {
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
   /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
   move?(from: string, to: string): Promise<void>;
+  /** The versions kept of the file at [path], oldest first. */
+  of(path: string): Promise<Uint8Array[]>;
 }
 
 /** Where a version kept for the map at [path] is after a move from [from] to [to] (a file, or a folder holding it); null when it did not move. */
@@ -145,6 +147,8 @@ export class MemoryVersions implements Versions {
       if (moved !== null) v.path = moved;
     }
   }
+
+  async of(path: string): Promise<Uint8Array[]> { return [...this.kept.values()].filter((v) => v.path === path).sort((a, b) => a.at - b.at).map((v) => v.bytes); }
 
   /** The path a version is kept under (for tests). */
   pathOf(id: string): string | undefined { return this.kept.get(id)?.path; }

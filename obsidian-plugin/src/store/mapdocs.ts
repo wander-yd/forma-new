@@ -396,7 +396,7 @@ export class MapDocs implements MdUser {
    * Takes what is new in the files into the live map. [editedAt]: when the map was last changed here (ms).
    * [formaAt]: when the .forma was last changed; it is ahead of no .md that is newer, or as old (words typed here are written to
    * the .md alone, so a map opened again often has an older `seen`). Returns whether the map changed, and whether a file is
-   * to be written now with what the map has: one it was merged with, and with [again] also one that could not take it
+   * to be written now with what the map has: one it was merged with (or a conflict copy with it: which card each line is), and with [again] also one that could not take it
    * before (not right after such a write: that would never end).
    */
   adopt(editedAt: number, again: boolean, formaAt: number): { changed: boolean; dirty: boolean } {
@@ -424,6 +424,7 @@ export class MapDocs implements MdUser {
         if (docOf(t)!.seen !== seenOf(there)) e.came = seenOf(there); // (the .forma does not have these words)
         this.show(sheet, t, there, texts);
         out.changed = true;
+        if (there === e.md.mixed) out.dirty = true;
         continue;
       }
       const strange = !e.known && !this.meet(e, openOf(t)!.rev); // came with its text (from another map, or put back by an undo)
@@ -453,7 +454,7 @@ export class MapDocs implements MdUser {
           this.show(sheet, t, r.text, texts, its ? () => this.itsKept(t, there, ahead!, folded) : undefined);
           out.changed = true;
           // (The .forma may have what was kept for the text here till now: steady tells whether it is to be written.)
-          if (its) out.dirty = true;
+          if (its || there === e.md.mixed) out.dirty = true;
         }
         if (r.text !== there) out.dirty = true;
       } else if (mine !== there) {

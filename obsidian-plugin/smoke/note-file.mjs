@@ -44,6 +44,13 @@ export async function noteFileChecks({ part, open, ok, same }) {
     // Changed in Obsidian: the box shows it.
     await m((p) => map.putText(p, 'Trip plan\n- [x] book the hotel\nbring a map\n'), md); await settle(page, m);
     same((await file(m, id)).text, 'Trip plan\n- [x] book the hotel\nbring a map', 'a change from outside shows');
+    // Changed on two devices: what Syncthing left beside the file is merged into it, and goes to the trash (file-sync.md §7).
+    const beside = 'Trip plan.sync-conflict-20261225-131300-ABCDEFG.md';
+    await m(([p, q]) => { map.putText(q, 'Trip plan\n- [ ] book the hotel\n- [ ] ask Ann\nbring a map\n'); map.putText(p, 'Trip plan\n- [x] book the hotel\nbring a map\npassport\n'); }, [md, beside]); await settle(page, m);
+    same((await file(m, id)).text, 'Trip plan\n- [x] book the hotel\n- [ ] ask Ann\nbring a map\npassport', 'the box shows what both devices wrote');
+    same(await m((p) => map.hasFile(p), beside), false, 'the conflict copy is in the trash');
+    ok((await m(() => map.notices())).some((n) => n.includes(beside) && /merged in and moved to the trash/.test(n)), 'and a notice says so');
+    await m((p) => map.putText(p, 'Trip plan\n- [x] book the hotel\nbring a map\n'), md); await settle(page, m);
     // Tab and Enter make no Node of it.
     await m((i) => map.selectIds([i]), id); await m(() => map.focus());
     await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); await settle(page, m);

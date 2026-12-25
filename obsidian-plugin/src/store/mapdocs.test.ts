@@ -49,6 +49,7 @@ class Disk implements Files {
   async writeBytes(p: string, b: Uint8Array) { this.wrote(p, b); }
   async modified(p: string) { return this.times.get(p) ?? null; }
   async trash(p: string) { this.data.delete(p); }
+  async list(folder: string) { return [...this.data.keys()].filter((p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') === folder); }
   async process(p: string, change: (now: string) => string) {
     if (!this.data.has(p)) throw new Error('not found');
     const now = this.text(p), next = change(now);
@@ -1621,7 +1622,7 @@ async function run(): Promise<void> {
  * waits, or it is in a copy and that is said; no card is there twice and no status is taken for one given by hand without a word.
  */
 async function twoDevices(from: number, to: number): Promise<void> {
-  let calm = 0;
+  let calm = 0, both = 0;
   for (let round = from; round <= to; round++) {
     let seed = round * 7919;
     const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
@@ -1649,7 +1650,7 @@ async function twoDevices(from: number, to: number): Promise<void> {
     clock += 200_000;
     w.disk.skew = 0;
     other.skew = rnd(2) ? 50_000 : -50_000;
-    const phone = await start(other);
+    const phone = await start(other), shared = other.text('Board.md');
     const ties: string[] = [], names = new Map<string, Set<string>>(), gone = new Set<string>(), log: string[] = []; // each card's id: what it was ever called
     const cards = (s: MapStore): RawTopic[] => attached(at(s, 'board')).flatMap((l) => attached(l));
     for (const c of cards(w.store)) names.set(c.id, new Set([c.title!]));
@@ -1708,23 +1709,42 @@ async function twoDevices(from: number, to: number): Promise<void> {
     if (!words) await w.stores.settled();
     clock += 100_000;
     other.skew = 0;
-    const mine = (): boolean => log.some((l) => l.startsWith('c')), saved = !words || !mine(), first = rnd(2) ? board : 'Life.forma', twoTexts = !saved && first !== board;
+    const mine = (): boolean => log.some((l) => l.startsWith('c')), saved = !words || !mine(), first = rnd(2) ? board : 'Life.forma';
     log.push(`${first} first${saved ? '' : ', nothing saved'}`);
-    // (An .md that both have written is a conflict copy of Syncthing's own, which is not merged yet: review 2026-12-24, 2. So where this
-    // one has words to save and the .forma comes first, the .md is there too when it is read.)
-    if (!saved && first !== board) { w.disk.data.set(board, other.data.get(board)!); w.disk.times.set(board, other.times.get(board)!); }
+    // An .md that both have written: the later text is the file, the other one a conflict copy of Syncthing's own beside it.
+    // (With another name for the file it is a new one here, and there before the .forma that shows it where this one has words to save.)
+    if (!saved && first !== board && board !== 'Board.md') { w.disk.data.set(board, other.data.get(board)!); w.disk.times.set(board, other.times.get(board)!); }
+    const typed = new Set<string>(); // the cards only one of the two texts had, when both wrote it
+    const bringText = async (p: string): Promise<void> => {
+      const here = w.disk.data.has('Board.md') ? w.disk.text('Board.md') : null, there = other.text(p);
+      const twice = here !== null && p === 'Board.md' && here !== shared && there !== shared && here !== there;
+      const copy = 'Board.sync-conflict-20261224-131300-ABCDEFG.md';
+      if (!twice) { if (there !== shared) w.disk.bring(other, p); w.stores.changedOutside(p); return; } // (one that only this device wrote stays)
+      const mine = w.disk.times.get(p)! >= other.times.get(p)!, late = mine ? other : w.disk;
+      both++;
+      for (const l of [...here.split('\n'), ...there.split('\n')].filter((x) => x.trim() !== '' && !shared.includes(x))) typed.add(l.replace(/^\s*- \[.\] /, ''));
+      log.push(`both wrote the .md, ${mine ? 'this one' : 'the other'} later`);
+      w.disk.data.set(copy, late.data.get(p)!);
+      w.disk.times.set(copy, late.times.get(p)!);
+      if (!mine) w.disk.bring(other, p);
+      const events = rnd(2) ? [p, copy] : [copy, p];
+      for (const x of events) { w.stores.changedOutside(x); if (rnd(2)) await w.stores.settled(); }
+    };
     for (const p of [first, first === board ? 'Life.forma' : board]) {
-      if (!saved && first !== board && p === board) { w.stores.changedOutside(p); await w.stores.settled(); continue; }
       const dirty = p === 'Life.forma' && mine() && (saved || p !== first);
       const path = dirty ? 'Life.sync-conflict-20261224-131300-ABCDEFG.forma' : p;
-      w.disk.data.set(path, other.data.get(p)!);
-      w.disk.times.set(path, other.times.get(p)!);
+      if (p === board && board !== 'Board.md' && !saved && first !== board) { w.stores.changedOutside(p); await w.stores.settled(); continue; }
       if (p === board && board !== 'Board.md') { w.disk.data.delete('Board.md'); w.stores.deleted('Board.md'); }
-      w.stores.changedOutside(path);
+      if (p === board) await bringText(p);
+      else {
+        w.disk.data.set(path, other.data.get(p)!);
+        w.disk.times.set(path, other.times.get(p)!);
+        w.stores.changedOutside(path);
+      }
       await w.stores.settled();
-      // (Between the two files this device goes on: a tag on what it shows, or cards added, moved and reworded. None taken out of the file:
-      // the .md written for that and the one that comes are a conflict copy of Syncthing's own, as above.)
-      if (p === first && (saved || first === board) && rnd(2)) { act(w.store, 'c', first === board || rnd(2) ? 2 : 6); await w.stores.settled(); }
+      // (Between the two files this device goes on: a tag on what it shows, or cards added, moved, reworded and deleted. None
+      // dragged onto the map: one the other device deleted has lost its tags by then, with its line still here.)
+      if (p === first && (saved || first === board) && rnd(2)) { act(w.store, 'c', first === board || rnd(2) ? 2 : 8); await w.stores.settled(); }
       if (p === first && saved && rnd(3) === 0) { const { told } = w; w = await again(w); w.told.unshift(...told); log.push('opened again'); if (rnd(2)) { act(w.store, 'c', 2); await w.stores.settled(); } }
     }
     clock += 60_000;
@@ -1734,6 +1754,9 @@ async function twoDevices(from: number, to: number): Promise<void> {
     if (copies === '') calm++;
     // (A .forma that the other one did not write again is no conflict copy: the test makes one all the same, which stays.)
     else if (apart && w.told.some((x) => x.match(/changed on both|Both changed/)) && ![...touched.p].some((id) => touched.c.has(id))) assert.fail(`nothing was changed on both, ${say}`);
+    assert.ok(![...w.disk.data.keys()].some((p) => p.includes('sync-conflict') && p.endsWith('.md')), `a copy of the .md is left, ${say}`);
+    // (Its words are in the file or in a copy, or this device took them out afterwards.)
+    for (const x of typed) assert.ok(w.disk.text(board).includes(x) || copies.includes(x) || [...log, ...w.told].some((l) => l.startsWith(`c: ${x} `) || l.includes(`"${x}"`)), `${x} is in no file, ${say}`);
     const check = (s: MapStore, say: string): void => {
       const now = every(root(s)), kept = JSON.stringify(at(s, 'board').formaKeep ?? {});
       for (const [tag, id] of tagged) {
@@ -1742,7 +1765,7 @@ async function twoDevices(from: number, to: number): Promise<void> {
         const on = now.filter((t) => ((t.labels as string[] | undefined) ?? []).includes(tag));
         // (One that waits though its card is there is a fault too, when nothing is said; but for a card reworded outside Forma while others
         // were moved: nothing tells which one it is, note/keep.ts match. Nor where both devices wrote the .md: one of the two texts goes, review 2026-12-24, 2.)
-        if (on.length === 0) assert.ok(copies.includes(tag) || (kept.includes(tag) && (outer || twoTexts || copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))), `${tag} is lost, ${say}`);
+        if (on.length === 0) assert.ok(copies.includes(tag) || (kept.includes(tag) && (outer || copies !== '' || !now.some((t) => names.get(id)!.has(t.title!)))), `${tag} is lost, ${say}`);
         else if (copies === '') assert.ok(on.length === 1 && names.get(id)!.has(on[0].title!), `${tag} is on ${on.map((t) => t.title).join()}, ${say}`);
       }
       const map = JSON.stringify([s.doc.sheets[0].relationships ?? [], kept, copies]);
@@ -1778,6 +1801,7 @@ async function twoDevices(from: number, to: number): Promise<void> {
       assert.equal(plain((await again(next)).store), plain(next.store), `opened again: ${say}\nthen: ${log.slice(from).join('; ')}`);
     }
   }
+  if (process.env.FROM) console.log(`${both} times both wrote the .md`);
   assert.ok(calm >= (to - from) / 3, `${calm} of ${to - from + 1} without a copy`);
 }
 const [first, last] = [Number(process.env.FROM ?? 1), Number(process.env.N ?? 200)];

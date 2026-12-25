@@ -270,13 +270,11 @@ void (async () => {
     assert.deepEqual(q.picks.map((x) => x.id), ['Diary.md'], 'no conflict copies to pick');
     assert.deepEqual([docOf(q.t())?.file, noteText(q.t()), docOf(q.saved())?.file], ['Diary.md', 'dear diary', 'Diary.md']);
 
-    // A conflict copy of it is said, once (review 2026-12-23, finding 1).
-    const before = q.notices.length;
-    q.flow.noteCame('Diary.sync-conflict-20261223-101010-ABC1234.md');
-    q.flow.loaded();
-    q.flow.noteCame('Diary (conflict 2026-12-23 1312).md'); // Forma's own: said when it was made
-    q.flow.noteCame('Other.sync-conflict-20261223-101010-ABC1234.md');
-    assert.deepEqual(q.notices.slice(before), ['Forma: Diary.md was changed on two devices; the other version is in Diary.sync-conflict-20261223-101010-ABC1234.md']);
+    // A conflict copy that came is merged into it (store/mdcopy.test.ts), and the box shows both.
+    q.disk.put('Diary.sync-conflict-20261223-101010-ABC1234.md', 'dear diary\nfrom the phone\n');
+    q.stores.changedOutside('Diary.sync-conflict-20261223-101010-ABC1234.md');
+    await q.stores.settled();
+    assert.equal(noteText(q.t()), 'dear diary\nfrom the phone');
   }
 
   // Deleted while its file is not there: nothing says that it is still in the vault.
