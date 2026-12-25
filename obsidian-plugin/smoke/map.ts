@@ -4,6 +4,7 @@
 
 import { sharedPicture } from '../src/share/pictures';
 import type { PictureFrom } from '../src/share/copy';
+import { ownerKeys, seal, unseal } from '../src/share/seal';
 import { savesOf, setSaves } from '../src/store/saves';
 import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
@@ -2536,6 +2537,11 @@ const map = {
   sharedPicture: async (name: string, path: string, crop: PictureFrom['crop'], bytes: number[]): Promise<number[] | null> => {
     const out = await sharedPicture({ name, path, crop }, new Uint8Array(bytes));
     return out && [...out];
+  },
+  /** Opens [sealed] of share [id] with the main key [main] (src/share/seal.ts), and seals its words again. */
+  async reseal(main: number[], id: string, what: string, sealed: number[]): Promise<{ words: string; again: number[] }> {
+    const keys = await ownerKeys(new Uint8Array(main), id), plain = await unseal(keys, what, new Uint8Array(sealed));
+    return { words: new TextDecoder().decode(plain), again: [...await seal(keys, what, plain)] };
   },
   frames,
   wait,
