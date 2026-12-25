@@ -7,6 +7,7 @@ import { ItemView, Menu, Notice, Platform, WorkspaceLeaf, setIcon } from 'obsidi
 import type { App } from 'obsidian';
 import { DaywheelApp, PlannerHost } from '../planner/app';
 import type { SharedDays } from '../planner/shareddays';
+import type { FilterStore } from '../tasks/filters';
 import type { DaywheelPlatform } from '../planner/platform';
 import { DaywheelTabLevels, type DaywheelTabDeps } from '../daywheeltab';
 import { BRANCH_COLOURS } from '../core/colours';
@@ -161,7 +162,7 @@ export class TasksView extends ItemView {
   private tab: TasksTab | null = null;
 
   /** [split]: the Daywheel's (with ☀ / ☾ its day begins at 06:00); [capture]: opens quick capture. */
-  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores, private readonly days: SharedDays, private readonly split: () => Split, private readonly capture: (when?: When) => void) {
+  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores, private readonly days: SharedDays, private readonly filters: FilterStore, private readonly split: () => Split, private readonly capture: (when?: When) => void) {
     super(leaf);
   }
 
@@ -178,6 +179,7 @@ export class TasksView extends ItemView {
       ...tabDeps(app, stores, this.contentEl),
       index,
       days: this.days,
+      filters: this.filters,
       now: () => ({ today: dayOf(planNow(this.split(), new Date()).day), start: this.split() === 'sunnight' ? 6 : 0 }),
       tags: () => {
         const vault = vaultNames(obsidianLinks(app, () => null).tags());

@@ -1,5 +1,5 @@
-// The Tasks tab's pages as they stand on the screen (docs/design/todoist-style.md §4, TD4 and TD5): the list of pages,
-// Today's sections and Upcoming's days, with one row for each task. Plain DOM; what a press on it does is the tab's
+// The Tasks tab's pages as they stand on the screen (docs/design/todoist-style.md §4, TD4 to TD6): the list of pages,
+// Today's sections, Upcoming's days, No time and a saved filter's list, with one row for each task. Plain DOM; what a press on it does is the tab's
 // (src/taskstab.ts), which finds a row by its key and a section by its period.
 
 import { button, part } from '../cards/dom';
@@ -9,6 +9,9 @@ import { type When, daysLabel, oneDay, periodAt, periodLabel, spanOf, whenLabel 
 import { WEEKDAYS, addDays } from '../core/days';
 import type { TaskRow, TodayPage } from './today';
 import { type UpcomingSection, timeOfSection } from './upcoming';
+import type { ListSection } from './filtered';
+import type { SavedFilter } from './filters';
+import { chipText } from '../search/chips';
 
 export interface TasksLook {
   page: TodayPage;
@@ -26,6 +29,20 @@ export interface UpcomingLook {
   lost: readonly string[];
 }
 
+/** No time or a saved filter. */
+export interface ListLook {
+  name: string;
+  /** The filter's chips in words; null on No time. */
+  chips: readonly string[] | null;
+  sections: ListSection[];
+  today: string;
+  reading: number;
+  lost: readonly string[];
+}
+
+export const listLook = (filter: SavedFilter | null, sections: ListSection[], rest: { today: string; reading: number; lost: readonly string[] }): ListLook =>
+  ({ name: filter?.name ?? 'No time', chips: filter ? filter.chips.map(chipText) : null, sections, ...rest });
+
 export interface TasksDone {
   /** Move to today, over all that is late. */
   move(): void;
@@ -33,30 +50,46 @@ export interface TasksDone {
   add(when?: When): void;
   /** Upcoming goes to day [day] (today, a day of the strip, or one a week on or back). */
   go(day: string): void;
+  /** The chips of the filter on screen are to be changed. */
+  edit(): void;
+  /** The menu of the filter on screen, at a point of the screen. */
+  more(at: { x: number; y: number }): void;
 }
 
-/** The pages of the tab, in the order of their list. */
-export const PAGES = [['today', 'Today'], ['upcoming', 'Upcoming']] as const;
-export type Page = (typeof PAGES)[number][0];
+/** The pages of the tab, in the order of their list; the saved filters stand under them. */
+export const PAGES = [['today', 'Today'], ['upcoming', 'Upcoming'], ['none', 'No time']] as const;
+export type Page = (typeof PAGES)[number][0] | `filter:${string}`;
+
+export const filterPage = (id: string): Page => `filter:${id}`;
+export const filterId = (page: Page): string | null => (page.startsWith('filter:') ? page.slice(7) : null);
 
 /** The list of pages: at the left, on a phone a row on top. */
-export function drawPages(el: HTMLElement, show: (page: Page) => void): void {
-  for (const [page, name] of PAGES) {
-    const b = button(el, '', () => show(page));
+export function drawPages(el: HTMLElement, filters: readonly SavedFilter[], done: { show(page: Page): void; newFilter(): void }): void {
+  el.replaceChildren();
+  const one = (page: Page, name: string): void => {
+    const b = button(el, '', () => done.show(page));
     b.className = 'ftd-page';
     b.dataset.page = page;
     part(b, 'ftd-pagename', name);
     part(b, 'ftd-count');
-  }
+  };
+  for (const [page, name] of PAGES) one(page, name);
+  const head = part(el, 'ftd-filtershead');
+  part(head, 'ftd-filtersname', 'Filters');
+  const add = button(head, '+', () => done.newFilter());
+  add.className = 'ftd-newfilter';
+  add.setAttribute('aria-label', 'New filter');
+  for (const f of filters) one(filterPage(f.id), f.name);
 }
 
-/** Marks the page on screen and writes what there is to do today beside Today. */
-export function markPages(el: HTMLElement, page: Page, today: number): void {
+/** Marks the page on screen and writes how many tasks that are not done each page has beside it. */
+export function markPages(el: HTMLElement, page: Page, counts: ReadonlyMap<Page, number>): void {
   for (const b of el.querySelectorAll<HTMLElement>('.ftd-page')) {
-    b.toggleAttribute('data-on', b.dataset.page === page);
-    if (b.dataset.page === page) b.setAttribute('aria-current', 'page');
+    const on = b.dataset.page === page, count = counts.get(b.dataset.page as Page) ?? 0;
+    b.toggleAttribute('data-on', on);
+    if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
-    b.querySelector('.ftd-count')!.textContent = b.dataset.page === 'today' && today > 0 ? String(today) : '';
+    b.querySelector('.ftd-count')!.textContent = count > 0 ? String(count) : '';
   }
 }
 
@@ -196,4 +229,34 @@ export function drawUpcoming(el: HTMLElement, look: UpcomingLook, shown: string,
   }
   // Room to bring the last day to the top.
   part(el, 'ftd-end');
+}
+
+/** Draws No time or a filter's list in [el], which is empty. */
+export function drawList(el: HTMLElement, look: ListLook, colours: readonly string[], done: TasksDone): void {
+  const head = part(el, 'ftd-head');
+  part(head, 'ftd-name', look.name).setAttribute('role', 'heading');
+  if (look.chips) {
+    const more = button(head, '⋯', () => {});
+    more.className = 'ftd-more';
+    more.setAttribute('aria-label', 'Filter menu');
+    more.addEventListener('click', () => { const b = more.getBoundingClientRect(); done.more({ x: b.left, y: b.bottom }); });
+    const chips = part(el, 'ftd-chips');
+    for (const words of look.chips) button(chips, words, () => done.edit()).className = 'ftd-chip';
+    if (look.chips.length === 0) button(chips, 'Choose chips', () => done.edit()).className = 'ftd-chip';
+  }
+  notes(el, { reading: look.reading, lost: [] });
+  for (const section of look.sections) {
+    if (section.rows.length === 0) continue;
+    const box = part(el, `ftd-section is-${section.key === 'overdue' ? 'late' : section.key}`);
+    // (No time is one list: its head would only say the page's name again.)
+    if (look.chips) {
+      const top = part(box, 'ftd-sechead');
+      part(top, 'ftd-secname', section.name).setAttribute('role', 'heading');
+      part(top, 'ftd-count', String(section.rows.filter((r) => r.status !== 'done').length));
+    }
+    for (const r of section.rows) row(box, r, colours, section.key === 'overdue');
+  }
+  if (look.reading === 0 && look.sections.every((s) => s.rows.length === 0)) part(el, 'ftd-empty', look.chips ? 'Nothing fits this filter.' : 'Nothing here: no task with a priority or WIP is without a time.');
+  if (!look.chips) button(el, 'Add task', () => done.add()).className = 'ftd-add';
+  notes(el, { reading: 0, lost: look.lost });
 }

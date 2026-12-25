@@ -1,13 +1,14 @@
-// What the Tasks tab knows of one Forma file (docs/design/todoist-style.md §4, TD4): its Nodes that have a time or are in a
-// Sprint, and its open Sprints. Nothing here says "today": a file is read once per version (note/linkindex.ts keeps this
+// What the Tasks tab knows of one Forma file (docs/design/todoist-style.md §4, TD4): its Nodes that have a time, are in a
+// Sprint, or carry a priority, a tag or a status (the saved filters and No time list those, TD6), and its open Sprints.
+// A plain Node is no task. Nothing here says "today": a file is read once per version (note/linkindex.ts keeps this
 // small list, not the file), and the page of a day is made from the lists of all files (today.ts). A door is not followed:
 // the file behind it is read as a file of its own, and what a Node with a door in it shows is worked out later (roll.ts).
 // Only calculates.
 
 import { type RawSheet, type RawTopic, attached, detachedOf, indexTopics } from '../xmind';
 import { doorOf } from '../doorkey';
-import { type Status, isLeafTask, isTaskChild, manualOf, rolledStatus, statusOf } from '../board/model';
-import type { Priority } from '../board/priority';
+import { type Status, isLeafTask, isTaskChild, manualOf, rolledStatus, statusOf, taskOf } from '../board/model';
+import { type Priority, priorityOf } from '../board/priority';
 import { type SprintCard, cardsOf, pinnedCards } from '../sprint/cards';
 import { openSprints, sprintOf, sprintsOf } from '../sprint/model';
 import { isNoteBox } from '../note/model';
@@ -24,7 +25,7 @@ import type { Roll, Top } from './roll';
 /** What a task's menu may change. */
 export interface Takes { status: boolean; when: boolean; priority: boolean; tags: boolean }
 
-/** A Node with a time, or a card of a Sprint, as a list shows it. */
+/** A Node with a time, a mark (priority, tag, status) or a card of a Sprint, as a list shows it. */
 export interface Task {
   id: string;
   /** Set when it is folded into a note: that note's id. It can be looked at there; nothing of it is changed from a list. */
@@ -43,7 +44,7 @@ export interface Task {
   progress: { done: number; total: number } | null;
   /** Set when it is a door or has one among its tasks. */
   roll?: Roll;
-  /** Its time; null for a card of a Sprint with none (or one that takes none, a note box). */
+  /** Its time; null with none (or for one that takes none, a note box). */
   when: When | null;
   /** Its days are not inside those of the Node above. */
   late: boolean;
@@ -57,7 +58,7 @@ export interface Task {
 }
 
 export interface FileTasks {
-  /** In map order; the cards of a Sprint that have no time after them. */
+  /** In map order; the cards of a Sprint that have no time and no mark after them. */
   tasks: Task[];
   /** The Sprints of this file that have not ended. */
   sprints: ({ id: string } & Span)[];
@@ -126,7 +127,8 @@ export function tasksIn(sheet: RawSheet): FileTasks {
       takes: c.folded ? NOTHING : { status: takesStatus(root, t, index), when: takesWhen(root, t, index), priority: takesPriority(root, t, index), tags: takesTags(root, t) },
     };
   };
-  for (const c of cardsOf(sheet, (t) => marks.has(t.id), (line) => whenOf({ id: line.id, [DATE_KEY]: line.more?.[DATE_KEY] }) !== null)) found.set(c.topic.id, task(c));
+  const marked = (t: RawTopic): boolean => (priorityOf(t) > 0 || tagsOf(t).length > 0 || taskOf(t).status !== undefined || manualOf(t) !== null) && takesStatus(root, t, index);
+  for (const c of cardsOf(sheet, (t) => marks.has(t.id) || marked(t), (line) => whenOf({ id: line.id, [DATE_KEY]: line.more?.[DATE_KEY] }) !== null)) found.set(c.topic.id, task(c));
   for (const id of pinnedTo(sheet, index.topics.values())) {
     for (const c of pinnedCards(sheet, id)) {
       const t = found.get(c.topic.id) ?? task(c);
