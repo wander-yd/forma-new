@@ -155,10 +155,10 @@ function mergeProps(file: Parts, copy: Parts, start: Parts | null, seen: Parts |
 /**
  * A text to merge from when it is not sure which one it was: what of [copy] is in [file] too, at another place, with another box
  * or reworded there. So all that only one of them has stays. Of a line both have, a tick stays; else the one that is not as this
- * device saw it last ([seen]) counts as changed; else the file's version does. The same for its place; [moved]: a line is at two places,
+ * device saw it last ([seen], and all [boxes] it ever saw it with) counts as changed; else the file's version does. The same for its place; [moved]: a line is at two places,
  * and which of the two moved it is not known (the file's place counts).
  */
-function shared(file: string, copy: string, seen: string | null): { text: string; moved: boolean } {
+function shared(file: string, copy: string, seen: string | null, boxes: ReadonlyMap<string, ReadonlySet<string | undefined>>): { text: string; moved: boolean } {
   const f = file.split('\n'), c = copy.split('\n'), was = seen?.split('\n') ?? [];
   const { pairs } = align(c, f), of = new Map(pairs), used = new Set(pairs.map(([, j]) => j));
   const pair = (key: (l: string) => string): void => {
@@ -187,10 +187,17 @@ function shared(file: string, copy: string, seen: string | null): { text: string
     [i, j] = [a + 1, b + 1];
   }
   const before = new Set(was), out: string[] = [];
+  /** Of [there] and [line], which have another box, the one that is as it was. Where that is not known: the one without a tick (so the tick stays), else the copy's. */
+  const boxed = (there: string, line: string): string => {
+    const known = boxes.get(said(line)), only = known?.size === 1;
+    if (only && known.has(boxOf(there))) return there;
+    if (only && known.has(boxOf(line))) return line;
+    return boxOf(line) !== undefined && unticked(there) ? there : line;
+  };
   const put = (x: number, y: number): void => {
     const [line, there] = [c[x], f[y]];
     if (there === line) out.push(line);
-    else if (said(there) === said(line) && unticked(there) !== unticked(line)) out.push(unticked(there) ? there : line);
+    else if (said(there) === said(line) && boxOf(there) !== boxOf(line)) out.push(boxed(there, line));
     else out.push(before.has(there) && !before.has(line) ? there : line);
   };
   // A line that is at another place on the two: the one where it stands as it did before has not moved it.
@@ -303,12 +310,14 @@ function mergeLinesOf(kept: readonly SeenText[], file: string, copy: string): Co
   const start = startOf(kept, file, copy);
   const seen = kept.filter((k) => k.outside && k.text !== file && k.text !== copy).pop()?.text ?? null;
   const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t))).map((p) => p && { ...p, body: folded(p.body) });
-  const from = s === null ? shared(f!.body, c!.body, k?.body ?? null) : { text: withBoth(s.body, f!.body, c!.body), moved: false };
+  const boxes = new Map<string, Set<string | undefined>>();
+  for (const { text, outside } of kept) if (outside && text !== file && text !== copy) for (const l of lines(text)) boxes.set(said(l), (boxes.get(said(l)) ?? new Set()).add(boxOf(l)));
+  const from = s === null ? shared(f!.body, c!.body, k?.body ?? null, boxes) : { text: withBoth(s.body, f!.body, c!.body), moved: false };
   const head = mergeProps(f!, c!, s, k), body = mergeLines(from.text, f!.body, c!.body, 'mine');
   const r = { text: head.text + unfolded(paragraphs(body.text, f!.body, c!.body)), clash: head.clash || body.lost !== null || from.moved };
-  // (A tick that was taken for the later state is no loss.)
-  const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said));
-  const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !(unticked(l) && ticks.has(said(l))));
+  // (A tick that was taken for the later state is no loss, nor a line that the copy has as it was before, and whose words are there.)
+  const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said)), all = new Set(words(r.text)), before = new Set(seen?.split('\n'));
+  const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !((unticked(l) && ticks.has(said(l))) || (before.has(l) && all.has(said(l)))));
   const [inFile, inCopy, there, known] = [file, copy, r.text, start ?? ''].map(counts);
   const stays = [...hadOnce(kept, file, copy)].filter(([w, n]) => {
     const [x, y] = [inFile.get(w) ?? 0, inCopy.get(w) ?? 0], less = Math.min(x, y);

@@ -369,6 +369,29 @@ async function run(): Promise<void> {
     await new Promise((ok) => { setTimeout(ok, 0); });
     assert.equal(files.size, 0);
   }
+  // Not sure where they started: a box is as the device left it that changed it, by what this one saw last.
+  {
+    const plain = mergeCopy([], '- [ ] Buy milk\n- x\n', '- Buy milk\n- x\n');
+    assert.deepEqual([plain.text, plain.lost.copy], ['- [ ] Buy milk\n- x\n', ['- Buy milk']], 'a line made a task is one');
+    const S = '- [x] a\n- [ ] b\n- z\n', open = S.replace('[x] a', '[ ] a'), more = `${S}- c\n`;
+    for (const [file, copy] of [[open, more], [more, open]]) {
+      const r = mergeCopy(seen(S), file, copy);
+      assert.deepEqual([r.text, r.clash, r.lost], [`${open}- c\n`, false, { file: [], copy: [] }], 'opened again');
+    }
+    assert.equal(mergeCopy([], open, more).text, more, 'and ticked where that is not known');
+  }
+  // The file cannot be written: the texts of many copies are each kept once, however often it is tried.
+  {
+    const disk = new Disk(), user = { mdChanged() {}, mdMoved() {} }, files = new MdFiles(disk, { versions: new MemoryVersions() });
+    disk.process = async () => { throw new Error('locked'); };
+    for (let k = 0; k < 8; k++) disk.put(`Board.sync-conflict-20261225-13130${k}-ABCDEFG.md`, START.replace('Outline', `Outline for ${k}`).replace('Eggs\n', `Eggs\n- [ ] New ${k}\n`));
+    disk.put('Board.md', START.replace('Outline', 'Outline for Bob'));
+    const md = files.open('Board.md', user);
+    for (let k = 0; k < 4; k++) { await md.read(true); await files.idle(); await new Promise((ok) => { setTimeout(ok, 0); }); await files.idle(); }
+    const kept = disk.names().filter((p) => p.includes('(conflict')).length;
+    assert.ok(kept <= 8, `${kept} copies`);
+    assert.equal(disk.names().filter((p) => p.includes('sync-conflict')).length, 8);
+  }
   // Copies that cannot be read are tried again now and then, one try at a time, whatever else is done to the file.
   {
     const disk = new Disk(), read = disk.read.bind(disk), user = { mdChanged() {}, mdMoved() {} };

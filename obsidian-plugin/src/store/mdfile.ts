@@ -87,7 +87,7 @@ export class MdFile {
   private unread = 0;
   private looking = false;
   private tail: Promise<unknown> = Promise.resolve();
-  /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
+  /** The last texts kept in copies (the fingerprint of each), and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
   /** The conflict copies merged in here (the fingerprint of each text, fold.ts seenOf): no map need wait for that text any more. */
   readonly met: string[] = [];
@@ -271,12 +271,12 @@ export class MdFile {
   keepCopy(text: string): Promise<string | null> { return this.queue(() => this.copy(text)); } // (two maps never take the same name)
 
   private async copy(text: string): Promise<string | null> {
-    const before = this.copied.get(text);
+    const before = this.copied.get(seenOf(text));
     return before !== undefined && (await this.files.exists(before)) ? null : this.newCopy(text);
   }
 
   /** The same, and where it is, also when it was made before. */
-  private async copyAt(text: string): Promise<string> { return (await this.copy(text)) ?? this.copied.get(text)!; }
+  private async copyAt(text: string): Promise<string> { return (await this.copy(text)) ?? this.copied.get(seenOf(text))!; }
 
   private async newCopy(text: string): Promise<string> {
     const at = this.options.now?.() ?? new Date();
@@ -284,8 +284,8 @@ export class MdFile {
       const p = conflictPath(this.path, at, n);
       if (await this.files.exists(p)) continue;
       await this.files.writeBytes(p, new TextEncoder().encode(text));
-      this.copied.set(text, p);
-      if (this.copied.size > 5) this.copied.delete(this.copied.keys().next().value!);
+      this.copied.set(seenOf(text), p);
+      if (this.copied.size > 500) this.copied.delete(this.copied.keys().next().value!);
       return p;
     }
   }
