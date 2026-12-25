@@ -170,6 +170,7 @@ export class ScreenMenus {
   }
 
   private openMore(entries: MenuEntry[], e: MouseEvent): void {
+    if (entries.length === 0) return;
     this.isOpen = true;
     this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
   }

@@ -19,7 +19,7 @@ export interface MapTarget {
   speedReport(): string;
   moveTo(): void;
   openTags(): void;
-  /** Add note…: pick an .md of the vault to show in the space. */
+  /** Add Markdown file…: pick an .md of the vault to show in the space. */
   addNote(): void;
   /** A boundary round the selected Nodes. */
   addBoundary(): void;
@@ -147,7 +147,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
           (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
       },
     },
-    { id: 'add-note', name: 'Add note…', available: onMap, run: () => map()?.addNote() },
+    { id: 'add-note', name: 'Add Markdown file…', available: onMap, run: () => map()?.addNote() },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'boundary', name: 'Boundary around selected', available: onMap, run: () => map()?.addBoundary() },

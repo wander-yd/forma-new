@@ -59,7 +59,7 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
   });
   host.open(makeDoc(opts.note));
   draw();
-  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null, line: null as string | null, picking: false, pulling: false, grab: null as 'dot' | 'to' | null };
+  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null, line: null as string | null, picking: false, pulling: false, carrying: false, grab: null as 'dot' | 'to' | null };
   const surface: GesturesSurface = {
     host,
     viewport,
@@ -99,9 +99,10 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
       rename: () => { log.push('line words'); },
       grabAt: () => state.grab,
       get pulling() { return state.pulling; },
+      get carrying() { return state.carrying; },
       startPull: (g, p) => { state.pulling = true; log.push(`pull ${g} at ${p.x},${p.y}`); },
-      movePull: (p) => { log.push(`pulled ${p.x},${p.y}`); },
-      endPull: (commit) => { state.pulling = false; log.push(commit ? 'connected' : 'pull back'); },
+      movePull: (p) => { state.carrying = true; log.push(`pulled ${p.x},${p.y}`); },
+      endPull: (commit) => { state.pulling = state.carrying = false; log.push(commit ? 'connected' : 'pull back'); },
       get picking() { return state.picking; },
       pickAt: (p) => { log.push(`picked ${p.x},${p.y}`); },
       hoverPick: () => {},
@@ -903,6 +904,16 @@ console.log('space gestures ok');
   assert.equal(v.gestures.escape(), true);
   v.up(240, 210);
   assert.deepEqual(quiet(v), ['pull dot at 200,200', 'pulled 240,210', 'pull back']);
+  // Near an edge the map runs only once the hand has moved: not under a press that is held.
+  let tx = v.viewport.tx;
+  v.down(795, 200); v.frame();
+  assert.equal(v.viewport.tx, tx, 'held');
+  v.move(796, 210); v.frame();
+  assert.notEqual(v.viewport.tx, tx, 'pulled');
+  v.up(796, 210);
+  tx = v.viewport.tx; v.frame();
+  assert.equal(v.viewport.tx, tx, 'let go');
+  quiet(v);
   v.down(200, 200, { shift: true }); v.up(200, 200, { shift: true });
   assert.ok(!quiet(v).some((l) => l.startsWith('pull')), 'with Shift a press adds to the selection');
   v.state.grab = null;

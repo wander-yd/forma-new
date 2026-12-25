@@ -14,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -38,6 +38,12 @@ export class ScreenCommands {
       case 'title-link': this.s.editing.linkTitle(); break;
       case 'search': this.s.places.search(); break;
       case 'recentre': this.s.fitting.recentre(); break;
+      case 'fit-all': this.s.fitting.all(); break;
+      case 'new-note': {
+        const at = this.s.gestures.floatingPoint;
+        if (at) this.s.editing.newNoteAt(this.s.viewport.toScreen(at));
+        break;
+      }
       case 'fit-selection': this.s.fitting.selection(); break;
       case 'keys': this.s.menus.keys(); break;
       case 'turn': if (c.to === 'page') this.s.pageTurn.turnIntoPage(); else this.s.pageTurn.turnBack(); break;

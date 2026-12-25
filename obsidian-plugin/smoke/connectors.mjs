@@ -249,6 +249,19 @@ export async function connectorChecks({ part, open, ok, same }) {
     same([(await joined()).length, (await tools()).ends.length], [3, 0], 'both stay, no ends to pull');
     await page.mouse.click(l.mid.x, l.mid.y, { button: 'right' }); await settle();
     same((await m(() => map.menu())).map((e) => e.title), ['Go to other end'], 'its menu');
+    // The one from B to the Boundary, dashed to A: its end at B is not to be put on A, where it would have no length. Hidden, it is let go of.
+    await m(() => map.closeMenu());
+    const had = await joined(), own = (await lines()).find((x) => x.dashed && x.words === '');
+    await page.mouse.click(own.mid.x, own.mid.y); await settle();
+    const { ends } = await tools(), a = await at('A');
+    await pull(page, ends[0], a, false); await settle();
+    same((await tools()).target, null, 'A does not light up');
+    await page.mouse.up(); await settle();
+    same([await joined(), (await lines()).filter((x) => x.selected).length], [had, 1], 'the end goes back');
+    await m(() => { map.setStatus(['B'], 'done'); map.command('toggle-hide-done'); }); await settle();
+    await m(() => map.command('toggle-hide-done')); await settle();
+    same((await lines()).filter((x) => x.selected).length, 0, 'hidden and shown again: not selected');
+    await page.mouse.click(l.mid.x, l.mid.y, { button: 'right' }); await settle();
     await m(() => map.pick(['Go to other end'])); await settle();
     const [to] = await m(() => map.selected());
     ok(['A1', 'A2', 'note:Shopping'].includes(to), `gone to ${to}`);

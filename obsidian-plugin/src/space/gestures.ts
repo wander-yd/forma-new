@@ -129,7 +129,7 @@ export interface GesturesSurface {
   /** The boundaries (space/boundaries.ts): touched at their name or edge, never inside. Absent: there are none to touch. */
   readonly boundaries?: Pick<Boundaries, 'pick' | 'selected' | 'at' | 'select' | 'rename' | 'fold' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'carry'>;
   /** The lines between things (space/connectors.ts): made from the dot, touched where no Node is. Absent: there are none to touch. */
-  readonly connectors?: Pick<Connectors, 'selected' | 'at' | 'select' | 'rename' | 'grabAt' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'picking' | 'pickAt' | 'hoverPick'>;
+  readonly connectors?: Pick<Connectors, 'selected' | 'at' | 'select' | 'rename' | 'grabAt' | 'pulling' | 'carrying' | 'startPull' | 'movePull' | 'endPull' | 'picking' | 'pickAt' | 'hoverPick'>;
 }
 
 export class Gestures {
@@ -349,8 +349,6 @@ export class Gestures {
         this.downAt = null;
         host.finishEditing?.(true);
         v.connectors!.startPull(grab, p, finger);
-        this.dragPointer = { ...p };
-        this.scrollFrame = v.timers.requestAnimationFrame(() => this.edgeScrollFrame());
         return;
       }
       const onBound = main && !host.multiMode && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.boundaries?.at(w, finger) ?? null : null;
@@ -430,8 +428,10 @@ export class Gestures {
       return;
     }
     if (v.connectors?.pulling && this.pointers.size === 1) {
-      this.dragPointer = { ...p };
       v.connectors.movePull(p);
+      if (!v.connectors.carrying) return; // (a press that slips a little; near an edge the map must not run away under it)
+      if (!this.dragPointer) this.scrollFrame = v.timers.requestAnimationFrame(() => this.edgeScrollFrame());
+      this.dragPointer = { ...p };
       return;
     }
     if (this.pointers.size === 1 && this.press) {

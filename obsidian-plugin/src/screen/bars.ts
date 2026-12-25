@@ -268,7 +268,7 @@ export class ScreenBars {
     if (this.s.shell.platform.isPhone) {
       this.connectorMenu = new ConnectorMenu(host, () => this.s.connectors.spot(), () => this.s.connectors.count);
       register(() => this.connectorMenu?.destroy());
-      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true);
+      this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true, () => this.s.connectors.among() !== null);
       register(() => this.boundaryMenu?.destroy());
     }
   }

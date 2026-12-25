@@ -13,7 +13,7 @@ import { addLine, attachLine, endsIn, lineBetween, namedLines, removeLine, wordL
 import { randomId } from '../core/ids';
 import { MIN_ZOOM } from '../fold';
 import type { Box } from '../layout';
-import { boundariesOf } from '../spans';
+import { roundsOf } from '../spans';
 import type { Area, Pt } from '../treeframes';
 import type { ViewHost } from '../viewhost';
 import { type RawSheet, findTopic } from '../xmind';
@@ -314,9 +314,10 @@ export class Connectors {
     const from = this.touched ?? this.view.viewport.toWorld({ x: (size?.w ?? 0) / 2, y: (size?.h ?? 0) / 2 }), far = (p: Pt): number => Math.hypot(p.x - from.x, p.y - from.y);
     const id = (far(l.way.a) > far(l.way.b) ? line.end1Id : line.end2Id) as string, root = this.sheet!.rootTopic;
     if (findTopic(root, id)) { this.view.goTo(id); return; }
-    // A Boundary: to its first Node, and then it is selected.
-    const b = boundariesOf(root).find((x) => x.entry.id === id);
-    if (b && this.view.goTo(b.ids[0])) this.view.boundaries.select(b.key);
+    // A Boundary: to its first Node, and then it is selected. The bracket of a summary (a file of XMind): to the summary's Node.
+    const b = roundsOf(root).find((x) => x.entry.id === id);
+    if (b?.topic) this.view.goTo(b.topic.id);
+    else if (b && this.view.goTo(b.ids[0])) this.view.boundaries.select(b.key);
   }
 
   // ------------------------------------------------------------ pulled
@@ -346,6 +347,8 @@ export class Connectors {
 
   /** Is an end in the hand? */
   get pulling(): boolean { return this.pull !== null; }
+  /** Has it left where it was pressed? */
+  get carrying(): boolean { return !!this.pull?.moved; }
 
   /** A press at view point [p] on [grab]: the end follows the pointer. */
   startPull(grab: Grab, p: Pt, finger: boolean): void {
@@ -365,7 +368,9 @@ export class Connectors {
     if (first && Math.hypot(p.x - d.start.x, p.y - d.start.y) <= (d.finger ? SLIP.touch : SLIP.mouse)) return;
     d.moved = true;
     d.at = p;
-    d.target = this.targetAt(p, true);
+    // (What the end that stays is drawn to, folded away in there, is no other thing: the line would have no length.)
+    const t = this.targetAt(p, true);
+    d.target = t && t.id === d.end.id ? { id: d.fixed, end: t.end } : t;
     if (first && d.key !== null) this.view.render(true); // the line it was fades
     this.refresh();
   }
@@ -382,7 +387,7 @@ export class Connectors {
 
   private drop(d: NonNullable<typeof this.pull>): void {
     const id = d.target?.id, sheet = this.sheet;
-    if (!sheet) return;
+    if (!sheet || !endsIn([sheet.rootTopic]).has(d.fixed)) return; // (gone with a sync meanwhile)
     if (d.key === null) {
       if (id) this.connect(d.fixed, id);
       else if (!d.target && Math.hypot(d.at.x - d.start.x, d.at.y - d.start.y) >= SLIP.note) {
@@ -416,6 +421,8 @@ export class Connectors {
 
   /** The dot, the round ends, the line in the hand: drawn again when the map moved or something was selected (the bars' update). */
   refresh(): void {
+    // A line that is not there any more (folded away, hidden, undone) is let go of, or it would come back selected.
+    if (this.key !== null && !this.pull && !this.typing && !this.selected) this.key = null;
     if (this.pick && this.sheet && !endsIn([this.sheet.rootTopic]).has(this.pick.from)) { this.stop(); return; } // (undone, or gone with a sync)
     const { tx, ty, scale } = this.view.viewport;
     const hand = this.pull?.moved ? this.pull : this.pick?.at ? this.fromPick(this.pick.from, this.pick.at) : null;
