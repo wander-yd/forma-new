@@ -12,13 +12,15 @@ export interface Point { x: number; y: number }
  * [cmd] runs when it is pressed; [entries] open as a list under it; neither: the bar does it ('new-note', 'more').
  */
 export interface ContextItem {
-  id: 'new-note' | 'paste' | 'sibling' | 'child' | 'edit' | 'status' | 'priority' | 'tags' | 'branch' | 'more';
+  id: 'new-note' | 'paste' | 'sibling' | 'child' | 'edit' | 'status' | 'priority' | 'tags' | 'branch' | 'fit' | 'remove' | 'more' | `sw-${string}`;
   /** Buttons of one group sit together, a line between the groups. */
-  group: 'new' | 'add' | 'mark' | 'branch' | 'more';
+  group: 'new' | 'add' | 'mark' | 'branch' | 'box' | 'more';
   label: string;
   icon: string;
   cmd?: Command;
   entries?: MenuEntry[];
+  /** A switch that is on now (a box's Display panel open, the Gantt's scale): drawn pressed. */
+  on?: boolean;
 }
 
 /** The part of FormaPlatform the map modules use. */

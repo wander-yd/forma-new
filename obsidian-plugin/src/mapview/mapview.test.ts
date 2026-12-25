@@ -14,9 +14,9 @@ import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
 import { type MapHost, viewBottom } from './host';
 import { drawMenu, laneMenu } from '../viewmenu';
-import { copyPictureItem } from '../menuitems';
+import { REMOVE_VIEW, copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
-import { blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
 import { GANTT_KEY } from '../ganttkey';
 
 // ---------------------------------------------------------------- bus
@@ -279,7 +279,7 @@ assert.deepEqual(shape(frameMenu(null)), ['Boundary', COLOURS, '-', 'Cut', 'Copy
 {
   const r = map();
   (r.children!.detached as RawTopic[]).push({ id: 'fr', title: 'Trip', position: { x: 0, y: 900 }, formaFrame: { width: 300, height: 200 } });
-  assert.deepEqual(contextItems(r, boxes, ['fr'], null, () => false), [], 'no buttons for a frame alone');
+  assert.deepEqual(contextItems(r, boxes, ['fr'], null, () => false).map((i) => i.label), ['Fit', 'Remove boundary', 'More'], 'a frame alone has its own buttons');
   assert.deepEqual(contextItems(r, boxes, ['fr', 'a1'], null, () => false).map((i) => i.id), contextItems(r, boxes, ['a1'], null, () => false).map((i) => i.id), 'with a Node: the Node\'s');
   const all = (focused: string | null): string[] => { const c = item(topicMenu(r, boxes, ['a1'], box('a1'), null, false, null, null, null, focused), 'Select All')!; return c.do === 'select' ? c.ids : []; };
   assert.ok(all(null).includes('fr') && !all('a').includes('fr'), 'Select All takes the frames of the whole map');
@@ -460,7 +460,9 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.ok(ids(['note']).includes('branch'), 'but a floating note has Branch (show it alone)');
   assert.deepEqual(shape(contextItems(root, boxes, ['note'], null, () => false).find((i) => i.id === 'branch')!.entries!), ['Show this only'], 'with just that: no children to fold');
   assert.deepEqual(ids(['a1', 'a2']), ['status', 'priority', 'tags', 'more'], 'several selected: only what acts on all of them');
-  assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), [], 'a Sprint box offers nothing (the bar stays the format bar)');
+  assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), ['fit', 'remove', 'more'], 'a box (Sprint, Daywheel, a view) has its own buttons, not a grey bar');
+  assert.deepEqual(ids(['a1', 'a2'], null, () => true), ['fit', 'remove', 'more'], 'several boxes too');
+  assert.deepEqual(ids(['a1', 'a2'], null, (id) => id === 'a1'), ['fit', 'more'], 'a box with a Node: no Delete button, it would take the Node too');
   assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
   assert.ok(contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'edit'), 'but it can be opened');
   // The buttons are commands or the same lists as the right-click menu.
@@ -478,6 +480,17 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.ok(shape(contextItems(root, boxes, ['a'], 'a', () => false).find((i) => i.id === 'branch')!.entries!).includes('Show all branches'));
   assert.ok(ids(['b']).includes('more'), 'a Node drawn on the map has More');
   assert.ok(!contextItems(root, boxes, ['zz'], null, () => false).some((i) => i.id === 'more'), 'what the map does not draw has no More (its own menu opens on it)');
+}
+
+// The top bar's More (docs/design/ui-ux-review-2.md, item 2): only what the bar has no button for, one level.
+{
+  const items = contextItems(root, boxes, ['a'], null, () => false);
+  const more = barMore(topicMenu(root, boxes, ['a'], box('a')), items);
+  const titles = more.flatMap((e) => (e === '-' ? [] : [e.title]));
+  for (const no of ['More', 'Branch', 'Edit', 'Add child', 'Add sibling', 'Status', 'Priority', 'Tags…', 'Fold', 'Fold to level', 'Unfold all', 'Show this branch only']) assert.ok(!titles.includes(no), `More leaves out ${no}`);
+  for (const yes of ['Copy link', 'Copy as outline', 'Move to…', 'Select', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete']) assert.ok(titles.includes(yes), `More has ${yes}`);
+  assert.ok(more[0] !== '-' && more[more.length - 1] !== '-' && !more.some((e, i) => e === '-' && more[i + 1] === '-'), 'no stray separators');
+  assert.deepEqual(barMore([REMOVE_VIEW], [{ id: 'remove', group: 'box', label: 'Remove view', icon: 'x', cmd: REMOVE_VIEW.cmd }]), [], 'what the bar has is all of it');
 }
 
 // --------------------------------------------------- module boundaries

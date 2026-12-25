@@ -22,7 +22,7 @@ import { displayOf } from '../board/display';
 import { canTurnIntoGantt, frameScale, openGantt, openGantts, setFrameScale } from '../gantt/open';
 import { type Moved, ganttRows, isLarge, timeWith, rowColours, rowsDays } from '../gantt/rows';
 import { DAY_WIDTH, aroundToday, clampFrom, openAt, rescaled, showing, stepFrom } from '../gantt/axis';
-import { type GanttAct, type GanttDrawing, type GanttModel, type GanttRow, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize, metricsOf } from '../gantt/draw';
+import { type GanttAct, type GanttDrawing, type GanttModel, type GanttRow, TextWidths, barDays, chartWidth, drawGantt, ganttGhost, ganttSize, metricsOf, SCALE_WORDS } from '../gantt/draw';
 import { MOUSE_SLOP } from '../drag';
 import type { Grip } from '../gantt/bardrag';
 import { type Axis, BarDrag } from '../gantt/hold';
@@ -30,7 +30,7 @@ import { sameWhen, whenOf } from '../when';
 import { toggle } from '../selection';
 import { nameOf } from '../space/builtcache';
 import type { Ghost } from '../space/ghost';
-import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import type { BoxSwitch, ObjectKey, SpaceObject } from '../space/objects/object';
 import type { Command, MenuEntry, ViewHost } from '../viewhost';
 import { timeMarks } from '../whenmarks';
 import { type RawTopic, findTopic } from '../xmind';
@@ -590,7 +590,11 @@ export class Gantts implements SpaceObject {
     if (act === 'today') return this.showFrom(frame, aroundToday(l.model.scale, chartWidth(l.model.desktop), l.model.today));
     if (act === 'earlier' || act === 'later') return this.showFrom(frame, stepFrom(l.from, l.model.scale, act === 'later' ? 1 : -1));
     const scale = SCALES.find((s) => s === act);
-    if (!scale) return;
+    if (scale) this.setScale(frame, scale);
+  }
+
+  /** Weeks, Months or Quarters for Gantt [frame]: kept in the file, one undo step. */
+  private setScale(frame: string, scale: Scale): void {
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, frame) : null;
@@ -670,8 +674,19 @@ export class Gantts implements SpaceObject {
     return null;
   }
 
+  /** Weeks / Months / Quarters, the one shown pressed (a desktop's top bar). */
+  switches(id: string): BoxSwitch[] {
+    const l = this.fx.desktop ? this.laid.get(id) : undefined;
+    return l ? SCALES.map((s) => ({ key: `scale:${s}`, label: SCALE_WORDS[s], icon: 'calendar', on: l.model.scale === s })) : [];
+  }
+
   run(c: Command): boolean {
-    if (c.do === 'toggle-gantt') this.turn(c.id);
+    if (c.do === 'box-switch') {
+      const scale = SCALES.find((s) => c.key === `scale:${s}`);
+      if (!scale || !this.laid.has(c.id)) return false;
+      this.setScale(c.id, scale);
+    }
+    else if (c.do === 'toggle-gantt') this.turn(c.id);
     else if (c.do === 'board-open') return this.openBehind(c.id);
     else if (c.do === 'edit' || c.do === 'add-child' || c.do === 'add-sibling') return !!this.host.selected && this.readsOnly(this.host.selected) && !(c.do === 'add-child' && this.pressedCard);
     else return false;

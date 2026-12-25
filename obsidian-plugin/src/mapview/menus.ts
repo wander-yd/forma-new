@@ -1,6 +1,7 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
 import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { isFreeFrame } from '../framekey';
+import { isViewFrame } from '../viewkey';
 import { canBeBoard } from '../board/model';
 import { canAddView } from '../board/branchview';
 import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
@@ -32,7 +33,7 @@ import { isBalanced } from '../sides';
 import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 import {
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
-  PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
+  FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_BOUNDARY, colourItems, foldBoundaryItem,
 } from '../menuitems';
 
@@ -130,18 +131,63 @@ function button(id: ContextItem['id'], group: ContextItem['group'], e: MenuItem,
   return { id, group, label, icon: e.icon!, cmd: e.cmd };
 }
 
+/** A free frame's own switches on the top bar: Rename, Fold, Colour ▸ (Fit to contents and the clipboard are under More). */
+export function frameSwitches(f: FrameState): ContextItem[] {
+  const fold = foldBoundaryItem(f.id, f.folded);
+  return [button('sw-rename', 'box', RENAME_BOUNDARY), button('sw-fold', 'box', fold), { id: 'sw-colour', group: 'box', label: COLOUR_HEAD.title, icon: COLOUR_HEAD.icon, entries: colourItems(f.colour) }];
+}
+
+/**
+ * The top bar's buttons when only boxes are selected (a view beside a branch, a Sprint or Daywheel box, a free boundary):
+ * the box's own switches ([switches], for one box), Fit, taking them away (the box only: the Nodes it shows stay), and More
+ * (docs/design/ui-ux-review-2.md, items 1 and 2).
+ */
+function boxButtons(root: RawTopic, ids: string[], switches: (id: string) => ContextItem[]): ContextItem[] {
+  const t = ids.length === 1 ? findTopic(root, ids[0]) : null;
+  const away = isViewFrame(t) ? REMOVE_VIEW : isFreeFrame(t) ? REMOVE_BOUNDARY : DELETE;
+  return [...(ids.length === 1 ? switches(ids[0]) : []), button('fit', 'box', FIT), button('remove', 'box', away), moreButton()];
+}
+
+const moreButton = (): ContextItem => ({ id: 'more', group: 'more', label: MORE_HEAD.title, icon: MORE_HEAD.icon });
+
+/**
+ * What the top bar's More lists: the menu [entries] without what the bar [shown] has a button for, one level (More and
+ * Branch are opened up, so More never holds another More).
+ */
+export function barMore(entries: MenuEntry[], shown: readonly ContextItem[]): MenuEntry[] {
+  const cmds = new Set<string>(), heads = new Set<string>();
+  const take = (es: readonly MenuEntry[]): void => {
+    for (const e of es) {
+      if (e === '-') continue;
+      if ('sub' in e) { heads.add(e.title); take(e.sub); } else cmds.add(JSON.stringify(e.cmd));
+    }
+  };
+  for (const i of shown) {
+    if (i.cmd) cmds.add(JSON.stringify(i.cmd));
+    if (i.entries) { heads.add(i.label); take(i.entries); }
+  }
+  const open = (es: readonly MenuEntry[]): MenuEntry[] =>
+    es.flatMap((e) => (e !== '-' && 'sub' in e && (e.title === MORE_HEAD.title || e.title === BRANCH_HEAD.title) ? ['-' as const, ...open(e.sub), '-' as const] : [e]));
+  const groups: MenuEntry[][] = [[]];
+  for (const e of open(entries)) {
+    if (e === '-') groups.push([]);
+    else if ('sub' in e ? !heads.has(e.title) : !cmds.has(JSON.stringify(e.cmd))) groups[groups.length - 1].push(e);
+  }
+  return joined(...groups);
+}
+
 /**
  * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
- * [isBox]: is that id drawn as a box, such as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
+ * [isBox]: is that id drawn as a box, such as a Sprint box (no Node: only the box's own buttons, [boxButtons]); [freeFile]:
  * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not); [noText]: is it a row of a
- * Gantt, which is not typed in (no Edit either).
+ * Gantt, which is not typed in (no Edit either); [switches]: the switches of the box drawn for [id].
  */
-export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, noText: (id: string) => boolean = () => false): ContextItem[] {
-  // A free frame has its own menu; selected with others, the bar is for the others.
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, noText: (id: string) => boolean = () => false, switches: (id: string) => ContextItem[] = () => []): ContextItem[] {
+  // A free frame is a box too; selected with others, the bar is for the others.
   if (selectedIds.length > 0) {
     const frames = new Set(detachedOf(root).filter(isFreeFrame).map((t) => t.id)), rest = selectedIds.filter((id) => !frames.has(id));
-    if (rest.length === 0) return [];
+    if (rest.length === 0) return boxButtons(root, selectedIds, switches);
     selectedIds = rest;
   }
   if (selectedIds.length === 0) {
@@ -150,7 +196,9 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
       button('paste', 'new', PASTE),
     ];
   }
-  if (selectedIds.some(isBox)) return [];
+  const boxed = selectedIds.filter(isBox).length;
+  // Boxes with Nodes: no button takes them away, it would take the Nodes too.
+  if (boxed) return boxed === selectedIds.length ? boxButtons(root, selectedIds, switches) : [button('fit', 'box', FIT), moreButton()];
   if (onPageTitle(root, selectedIds)) return [button('edit', 'add', RENAME)];
   const one = selectedIds.length === 1 ? selectedIds[0] : null;
   const t = one ? findTopic(root, one) : null;
@@ -174,8 +222,10 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
     const entries = [...(!isRoot && hasChildren(t) ? [foldItem(t)] : []), ...branchItems(root, t, focused)];
     if (entries.length) out.push({ id: 'branch', group: 'branch', label: BRANCH_HEAD.title, icon: BRANCH_HEAD.icon, entries });
   }
-  // The whole right-click menu, for what is drawn on the map (a card of a board is not: its own menu opens on the card).
-  if (selectedIds.some((id) => boxes.some((b) => b.id === id))) out.push({ id: 'more', group: 'more', label: MORE_HEAD.title, icon: MORE_HEAD.icon });
+  // A board or a Gantt in place is a box too.
+  if (one && box?.panel) out.push(...switches(one), button('fit', 'box', FIT));
+  // The rest of the right-click menu, for what is drawn on the map (a card of a board is not: its own menu opens on the card).
+  if (selectedIds.some((id) => boxes.some((b) => b.id === id))) out.push(moreButton());
   return out;
 }
 

@@ -4,7 +4,8 @@
 import { plainTitle } from '../note/words';
 import { MAP_EXTENSIONS, newFormaPage } from '../forma';
 import type { MapHost, MapPlatform } from '../mapview/host';
-import { contextItems } from '../mapview/menus';
+import { contextItems, frameSwitches } from '../mapview/menus';
+import type { ContextItem } from '../mapview/host';
 import { Toolbar } from '../mapview/toolbar';
 import { NoteDrop } from '../mapview/notedrop';
 import { TopBar } from '../mapview/topbar';
@@ -127,13 +128,13 @@ export class ScreenBars {
         changed: () => this.update(),
         context: () => {
           const doc = this.s.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id), (id) => this.s.gantts.readsOnly(id)) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.objects.staysOut(id), (id) => this.s.freeFiles.has(id), (id) => this.s.gantts.readsOnly(id), (id) => this.switches(id)) : [];
         },
         newNote: () => {
           const size = this.s.viewSize();
           if (size) this.s.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
         },
-        more: (x, y) => this.s.menus.ofSelection(x, y),
+        more: (x, y, shown) => this.s.menus.ofSelection(x, y, shown),
       });
       register(() => this.topBar?.destroy());
     }
@@ -260,6 +261,13 @@ export class ScreenBars {
       this.boundaryMenu = new BoundaryMenu(host, () => this.s.boundaries.onScreen(this.s.viewSize()), () => this.s.boundaries.selected?.free === true);
       register(() => this.boundaryMenu?.destroy());
     }
+  }
+
+  /** The top bar's buttons for the switches of box [id]: a free frame's, or what its kind of space object has. */
+  private switches(id: string): ContextItem[] {
+    const free = this.s.freeFrames;
+    if (free.is(id)) return frameSwitches({ id, folded: free.folded(id), colour: free.tint(id), canFit: free.canFit(id) });
+    return this.s.objects.switches(id).map((s) => ({ id: `sw-${s.key}`, group: 'box', label: s.label, icon: s.icon, on: s.on, cmd: { do: 'box-switch', id, key: s.key } }));
   }
 
   /** Shows, hides, places and enables the bars for the current state. */
