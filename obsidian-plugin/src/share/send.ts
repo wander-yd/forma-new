@@ -12,7 +12,7 @@ import { deflateSync } from 'fflate';
 import type { CleanCopy } from './copy';
 import { type FileRef, type Head, errorOf, splitHead } from './receive';
 import { fileId, headName, newShareId, ownerKeys, ownerMark, ownerToken, pieceAt, pieceName, piecesOf, seal, toText, unseal } from './seal';
-import { HEAD_MAX, LIMITS, LIST, Lanes, MEANWHILE, SEAL, ShareError, WIRE, aboutPath, headPath, heldPath, jsonBytes, jsonOf, piecePath, placeOf, type About, type Answer, type Commit, type Held, type Refused, type Wire } from './wire';
+import { HEAD_MAX, LIMITS, LIST, Lanes, MEANWHILE, SEAL, ShareError, WIRE, aboutPath, headPath, heldPath, leftPath, jsonBytes, jsonOf, piecePath, placeOf, type About, type Answer, type Commit, type Held, type Refused, type Wire } from './wire';
 
 /** One shared space, as the sealed list on the server has it: how every device of the owner knows what is shared. */
 export interface Share {
@@ -128,7 +128,9 @@ export class Sharing {
       const held = jsonOf(this.good(await this.ask('GET', heldPath(id)), 'held')) as Held;
       if (held.version === 0 && (share.version > 0 || base)) throw new ShareError('gone', id);
       if (held.version !== (base ??= held.version)) throw new ShareError('changed', id);
-      const has = new Map(Object.entries(held.pieces).map(([f, list]) => [f, new Set(list)])), files: Record<string, number> = {};
+      const byFile = (h: Held): Map<string, Set<number>> => new Map(Object.entries(h.pieces).map(([f, list]) => [f, new Set(list)]));
+      let has = byFile(held), tidied = false;
+      const files: Record<string, number> = {};
       const lanes = new Lanes(4), left: string[] = [];
       let size = 0, done = 0, there = held.bytes;
       const put = async (bytes: Uint8Array, what: string): Promise<FileRef> => {
@@ -141,8 +143,16 @@ export class Sharing {
           for (let i = 0; i < pieces; i++) {
             const long = pieceAt(bytes, i).length + SEAL;
             if (here.has(i)) { done += long; continue; }
+            const over = (): boolean => there + long > MEANWHILE.space || others + there + long > MEANWHILE.all;
+            if (over() && !tidied) { // (what a sending that was cut off left there may go)
+              tidied = true;
+              await lanes.done();
+              const now = jsonOf(this.good(await this.ask('PUT', leftPath(id), jsonBytes(Object.keys(files))), 'left')) as Held;
+              has = byFile(now);
+              there = now.bytes;
+            }
+            if (over()) throw new ShareError('full', 'beside the version before');
             there += long;
-            if (there > MEANWHILE.space || others + there > MEANWHILE.all) throw new ShareError('full', 'beside the version before');
             await lanes.run(async () => {
               this.good(await this.ask('PUT', piecePath(id, file, i), await seal(keys, pieceName(file, i, pieces), pieceAt(bytes, i))), what);
               done += long;

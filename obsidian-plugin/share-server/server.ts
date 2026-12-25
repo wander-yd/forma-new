@@ -11,6 +11,7 @@
 //   GET    api/s/<id>/held        which pieces are there                            the owner's devices
 //   PUT    api/s/<id>/f/<file>/<n> a sealed piece, not shown to anyone yet          the owner's devices
 //   PUT    api/s/<id>/head        makes what was sent the new version               the owner's devices
+//   PUT    api/s/<id>/left        drops what an earlier sending left                the owner's devices
 //   DELETE api/s/<id>             stops the share                                   the owner's devices
 //   GET and PUT api/list/head     the sealed list                                   the owner's devices
 //
@@ -69,7 +70,7 @@ export const worker = (version: string): { fetch(request: Request, env: Env): Pr
     const url = new URL(request.url), { method } = request;
     if (url.pathname === '/api/about') return method === 'GET' ? json({ forma: 'share', wire: WIRE, version, owner: env.OWNER ?? null } satisfies About) : plain(405);
     // An id that cannot be one is turned away here: asking for a Durable Object costs a part of the free plan.
-    const m = /^\/api\/(?:(list)|s\/([^/]+))(?:\/(head|held|f\/[^/]+\/\d{1,4}))?$/.exec(url.pathname);
+    const m = /^\/api\/(?:(list)|s\/([^/]+))(?:\/(head|held|left|f\/[^/]+\/\d{1,4}))?$/.exec(url.pathname);
     if (!m || (m[2] !== undefined && !ID.test(m[2]))) return plain(404);
     const name = m[1] ? LIST : m[2], what = m[3] ?? '';
     if (name === LIST && (what !== 'head' || method === 'DELETE')) return plain(404);
@@ -109,6 +110,7 @@ export class SharedSpace {
         case 'GET held': return json(this.held());
         case 'GET f': return this.piece(piece![1], Number(piece![2]));
         case 'PUT f': return await this.keep(piece![1], Number(piece![2]), body);
+        case 'PUT left': return this.tidy(jsonOf(body));
         case 'PUT head': return await this.commit(jsonOf(body) as Commit | undefined);
         case 'DELETE ': return await this.stop();
         default: return plain(405);
@@ -187,6 +189,17 @@ export class SharedSpace {
     return plain(204);
   }
 
+  /** Drops the files that no version uses, but for those that the sending which asks is about to use. */
+  private tidy(keep: unknown): Response {
+    if (!Array.isArray(keep)) return plain(400);
+    const { sql } = this.state.storage, ids = JSON.stringify(keep);
+    if (this.made()) this.state.storage.transactionSync(() => {
+      sql.exec('DELETE FROM pieces WHERE file IN (SELECT id FROM files WHERE used = 0 AND id NOT IN (SELECT value FROM json_each(?)))', ids);
+      sql.exec('DELETE FROM files WHERE used = 0 AND id NOT IN (SELECT value FROM json_each(?))', ids);
+    });
+    return json(this.held());
+  }
+
   /** All of the new version, or nothing: whoever asks sees the old head with the old files or the new one with the new. */
   private async commit(c: Commit | undefined): Promise<Response> {
     const sealed = typeof c?.head === 'string' ? fromText(c.head) : null;
@@ -222,10 +235,20 @@ export class SharedSpace {
     return plain(204);
   }
 
-  /** Everything is deleted at once. All that stays is that it was stopped (a few KB): nothing can ever bring it back. */
+  /** Everything is deleted, and that it was stopped (a few KB) stays for good: nothing can ever bring it back. */
   private async stop(): Promise<Response> {
-    await this.empty();
-    this.state.storage.sql.exec('CREATE TABLE IF NOT EXISTS stopped (at INTEGER)');
+    const { sql } = this.state.storage;
+    const mark = (): void => { sql.exec('CREATE TABLE IF NOT EXISTS stopped (at INTEGER)'); };
+    // One step, so that trouble leaves all of it or a dead link, never a link that could come back.
+    this.state.storage.transactionSync(() => {
+      mark();
+      for (const table of ['head', 'pieces', 'files']) sql.exec(`DROP TABLE IF EXISTS ${table}`);
+    });
+    await this.state.storage.deleteAlarm();
+    // A dropped table's bytes stay in the database's file; only deleteAll takes them out, and the mark too. (Nothing waits in between.)
+    const emptied = this.state.storage.deleteAll();
+    mark();
+    await emptied;
     return plain(204);
   }
 }

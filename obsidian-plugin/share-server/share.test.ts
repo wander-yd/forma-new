@@ -331,12 +331,42 @@ async function roomForTwo(): Promise<void> {
   const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one', { 'a.png': picture(1) }));
   const holding = (bytes: number): Wire => async (m, p, body, t) => {
     const a = await s.ask(m, p, body, t);
-    return p === heldPath(share.id) ? { ...a, bytes: jsonBytes({ ...jsonOf(a.bytes) as Held, bytes }) } : a;
+    return p === heldPath(share.id) || p.endsWith('/left') ? { ...a, bytes: jsonBytes({ ...jsonOf(a.bytes) as Held, bytes }) } : a;
   };
   assert.equal((await heldBy(s, share.id)).bytes, share.size);
   await fails(device(holding(950e6)).send(share.id, ABOUT, out('two', { 'b.png': picture(2) })), 'full', 'no room for a second version');
   assert.equal((await friend(s, share.id)).version, 1);
   await device(holding(949e6)).send(share.id, ABOUT, out('two', { 'a.png': picture(1), 'b.png': picture(2) }));
+}
+
+/** Found by the review: a stop is marked and done in one step, so trouble in the middle leaves either all of it or a dead link. */
+async function stopIsOneStep(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one')), one = s.at(share.id);
+  const real = one.db.prepare.bind(one.db);
+  one.db.prepare = ((q: string) => { if (/stopped/.test(q) && /CREATE/.test(q)) throw new Error('Exceeded allowed rows written in Durable Objects free tier.'); return real(q); }) as typeof one.db.prepare;
+  await fails(pc.stop(share.id), 'quota', 'the day\'s rows are used up');
+  one.db.prepare = real;
+  assert.deepEqual((await pc.list()).map((x) => x.id), [share.id], 'not stopped, and it does not look so');
+  await pc.stop(share.id);
+  await fails(friend(s, share.id), 'gone', 'now it is');
+}
+
+/** Found by the review: what an update that was cut off left there does not keep the next one out. */
+async function leftOversMakeRoom(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one', { 'a.png': picture(1) })), id = share.id;
+  await fails(device(async (m, p, body, t) => { if (m === 'PUT' && p === headPath(id)) throw new Error('cut'); return s.ask(m, p, body, t); }).send(id, ABOUT, out('two', { 'b.png': picture(2), 'c.png': picture(3) })), 'offline', 'cut off before the last step');
+  // As if the pieces of that were very large: 940 MB there, and only the version friends see is not left over.
+  const large: Wire = async (m, p, body, t) => {
+    const a = await s.ask(m, p, body, t);
+    if (p !== heldPath(id)) return a;
+    const held = jsonOf(a.bytes) as Held;
+    return { ...a, bytes: jsonBytes({ ...held, bytes: Object.keys(held.pieces).length > 3 ? 950e6 : 480e6 }) };
+  };
+  const files = { 'a.png': picture(1), 'd.png': picture(4), 'c.png': picture(3), 'e.png': picture(5) };
+  await device(large).send(id, ABOUT, out('three', files));
+  const seen = await friend(s, id);
+  for (const [name, bytes] of Object.entries(files)) assert.deepEqual(await seen.file(name), bytes, name);
+  assert.equal(s.rows(id, 'files').length, 5);
 }
 
 /** Found by the review: what is too large is said before anything is read, sent or listed. */
@@ -464,6 +494,8 @@ void (async () => {
   await halfAStop();
   await tooLargeAtOnce();
   await roomForTwo();
+  await stopIsOneStep();
+  await leftOversMakeRoom();
   const runs = Number(process.env.N ?? 25);
   for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);
   console.log(`share: sending ok (${runs} random runs)`);

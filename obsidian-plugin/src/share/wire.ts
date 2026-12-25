@@ -20,8 +20,9 @@ export const ID = /^[A-Za-z0-9_-]{22}$/;
 
 /**
  * GET api/about, open to all: which Forma its page was built from, and the mark of its owner's token (share/seal.ts
- * ownerMark; null: it was not told). A device looks at the mark before it shows its token: another person's server
- * must not get it. (Nobody can make the token from its mark.)
+ * ownerMark; null: it was not told). A device looks at the mark before it shows its token, so that a mistyped address does
+ * not get it. (Nobody can make the token from its mark. Somebody who copies the mark on purpose and gets the owner to
+ * type that address would still get the token: it can stop shares, and read nothing.)
  */
 export interface About { forma: 'share'; wire: number; version: string; owner: string | null }
 /** GET …/held: the version friends see (0: none), the pieces that are there, by file, and how many bytes they are. */
@@ -44,6 +45,8 @@ export const LIST = 'list';
 export const placeOf = (id: string): string => (id === LIST ? 'api/list' : `api/s/${id}`);
 export const headPath = (id: string): string => `${placeOf(id)}/head`;
 export const heldPath = (id: string): string => `${placeOf(id)}/held`;
+/** PUT, with the ids of the files that a sending needs: drops what an earlier one left there; answers with [Held]. */
+export const leftPath = (id: string): string => `${placeOf(id)}/left`;
 export const piecePath = (id: string, file: string, piece: number): string => `${placeOf(id)}/f/${file}/${piece}`;
 
 /** What came back. */

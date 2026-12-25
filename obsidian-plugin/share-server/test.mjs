@@ -106,6 +106,7 @@ try {
   await stop();
   assert.ok(used() < 500_000, `nothing of it is left on the disk (${used()})`);
   await start();
+  assert.equal((await wire('GET', headPath(share.id))).status, 410, 'also after a restart it knows that this one was stopped');
   await assert.rejects(readShared(wire, share.id, key), /gone/);
   await assert.rejects(pc.send(share.id, about, out('three', {})), /gone/);
   console.log('share server in workerd ok');
