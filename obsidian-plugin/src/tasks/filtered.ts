@@ -24,30 +24,41 @@ const byTime = (a: Placed, b: Placed): number => {
   return x === y ? byPriority(a, b) : x < y ? -1 : 1;
 };
 
+/** Every task of every file, done ones too: worked out once, for all the lists and counts of one draw. */
+export const everyTask = (files: readonly TaskFile[]): Found[] => [...openTasks(files, { has: () => true })];
+
+/** What these lists can hold: not a note box (it is no task, though a Sprint may have it); a card folded into a note is one. */
+const listed = ({ task }: Found): boolean => task.takes.status || task.note !== undefined;
+
 /** No time: what has no time and a priority, or is WIP; not the done ones, but one ticked here. */
-export function noTimeRows(files: readonly TaskFile[], ticked: Ticked): TaskRow[] {
+export function noTimeRows(files: readonly TaskFile[], ticked: Ticked, every: readonly Found[] = everyTask(files)): TaskRow[] {
   const open = openSprintIds(files), out: Placed[] = [];
-  for (const found of openTasks(files, ticked)) {
+  for (const found of every) {
+    if (found.status === 'done' && !ticked.has(found.key)) continue;
     const t = found.task, status = ticked.get(found.key) ?? found.status;
-    if (t.when || !(t.priority > 0 || status === 'wip')) continue;
+    if (!listed(found) || t.when || !(t.priority > 0 || status === 'wip')) continue;
     out.push({ when: null, hour: NO_HOUR, order: out.length, row: rowOf(found, null, open) });
   }
   return rowsOf(out, byPriority);
 }
 
 /** The tasks that fit [chips] on day [today], done ones too unless a chip says otherwise. No chips: nothing. */
-export function filterSections(files: readonly TaskFile[], today: string, hours: TaskHours, ticked: Ticked, chips: readonly Chip[]): ListSection[] {
+export function fitting(every: readonly Found[], today: string, ticked: Ticked, chips: readonly Chip[]): Found[] {
   if (chips.length === 0) return [];
   const filter = { ...filterOf([...chips]), today };
+  return every.filter((found) => {
+    const t = found.task;
+    return listed(found) && fitsFilter({ keys: new Set(t.tags.map((x) => x.toLowerCase())), priority: t.priority, status: ticked.get(found.key) ?? found.status, when: t.when }, filter);
+  });
+}
+
+/** [fitting], as the page of a filter has them. */
+export function filterSections(files: readonly TaskFile[], today: string, hours: TaskHours, ticked: Ticked, chips: readonly Chip[], every: readonly Found[] = everyTask(files)): ListSection[] {
   const open = openSprintIds(files), hoursOfTask = hoursFor(files, hours);
   const lists = new Map<ListSection['key'], Placed[]>();
   let order = 0;
-  const every = { has: () => true };
-  for (const found of openTasks(files, every) as Generator<Found>) {
+  for (const found of fitting(every, today, ticked, chips)) {
     const t = found.task, status = ticked.get(found.key) ?? found.status;
-    const keys = new Set(t.tags.map((x) => x.toLowerCase()));
-    // (A card folded into a note takes nothing, but it is there to be looked at.)
-    if (!fitsFilter({ keys, priority: t.priority, status, when: t.when }, filter)) continue;
     const is = (k: 'overdue' | 'today' | 'week'): boolean => timeFits(t.when, k, today, status);
     const key: ListSection['key'] = status === 'done' ? 'done' : is('overdue') ? 'overdue' : is('today') ? 'today' : is('week') ? 'week' : t.when ? 'later' : 'none';
     const hour = key === 'today' ? hoursOfTask(found) : [];

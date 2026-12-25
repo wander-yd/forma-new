@@ -92,6 +92,17 @@ assert.deepEqual(said([{ kind: 'time', value: 'overdue', not: false }, { kind: '
 assert.deepEqual(said([{ kind: 'time', value: 'none', not: true }, waiting, notDone]).map((s) => s[0]), ['Overdue', 'Today', 'This week', 'Later']);
 assert.deepEqual(said([]), [], 'no chips, nothing');
 
+// A note box of a Sprint is no task: neither No time nor a filter lists it.
+{
+  const s = sheet([node('Card', { p: 1, sprint: 'sp' })]);
+  s.rootTopic.children!.detached = [{ id: 'box', title: '', formaNote: true, notes: { plain: { content: 'Box' } }, formaTask: { sprint: 'sp' }, markers: [{ markerId: 'priority-1' }] } as unknown as RawTopic];
+  Object.assign(s, { [SPRINTS_KEY]: [{ id: 'sp', name: 'W4', start: '2026-12-21', end: '2026-12-27' }] });
+  const has = [{ path: 'S.forma', tasks: tasksIn(s) }];
+  assert.equal(has[0].tasks.tasks.length, 2, 'Today lists both');
+  assert.deepEqual(titles(noTimeRows(has, new Map())), ['Card']);
+  assert.deepEqual(filterSections(has, TODAY, new Map(), new Map(), [{ kind: 'priority', value: 1, not: false }]).flatMap((x) => titles(x.rows)), ['Card']);
+}
+
 // The search box answers the same for the Time filter.
 {
   const entries = entriesIn(life.rootTopic);
@@ -115,7 +126,8 @@ assert.deepEqual(filtersOf(parseFilters('{"version":1,"filters":[]}')!), [], 'al
   assert.deepEqual(moved.map((f) => f.id), ['b', 'a']);
   assert.deepEqual(moved[1], raw[0]);
   assert.deepEqual(changed(raw, { do: 'move', id: 'a', by: -1 }), raw);
-  assert.equal(changed(raw, { do: 'put', id: 'a', name: 'New', chips: [notDone] })[0].icon, 'x');
+  const edited = changed(raw, { do: 'put', id: 'a', name: 'New', chips: [notDone] })[0];
+  assert.deepEqual([edited.icon, edited.chips], ['x', [notDone, { kind: 'place', value: 'home' }]], 'a chip of a newer Forma stays');
   assert.deepEqual(changed(changed(raw, { do: 'remove', id: 'a' }), { do: 'restore', filter: raw[0], at: 0 }), raw);
   assert.deepEqual(parseFilters(serializeFilters(raw)), raw);
 }

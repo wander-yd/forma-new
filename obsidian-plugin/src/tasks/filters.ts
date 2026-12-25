@@ -65,7 +65,10 @@ export function changed(raw: readonly Raw[], change: FilterChange): Raw[] {
   }
   const at = out.findIndex((f) => f.id === change.id);
   if (change.do === 'put') {
-    const next = { ...(at < 0 ? {} : out[at]), id: change.id, name: change.name, chips: change.chips.map((c) => ({ ...c })) };
+    // (A chip of a kind this Forma does not know was not in the window: it stays.)
+    const before = at < 0 ? [] : out[at].chips;
+    const unknown = Array.isArray(before) ? before.filter((c) => !chipOf(c)) : [];
+    const next = { ...(at < 0 ? {} : out[at]), id: change.id, name: change.name, chips: [...change.chips.map((c) => ({ ...c })), ...unknown] };
     if (at < 0) out.push(next);
     else out[at] = next;
   } else if (at >= 0 && change.do === 'remove') out.splice(at, 1);

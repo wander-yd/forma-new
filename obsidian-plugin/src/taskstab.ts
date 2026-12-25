@@ -30,7 +30,7 @@ import { tagRows } from './tagpick';
 import { type FileTasks, tasksIn } from './tasks/read';
 import { type TaskRow, type TodayPage, hoursOf, todayPage } from './tasks/today';
 import { type ListLook, type Page, type TasksDone, type TasksLook, type UpcomingLook, ROW, TICK, drawList, drawPages, drawStrip, drawTasks, drawUpcoming, filterId, filterPage, listLook, markPages, weekStart } from './tasks/draw';
-import { type ListSection, filterSections, noTimeRows } from './tasks/filtered';
+import { type ListSection, everyTask, filterSections, fitting, noTimeRows } from './tasks/filtered';
 import { type FilterChange, type FilterStore, type SavedFilter, newFilterId } from './tasks/filters';
 import { openFilterBox } from './mapview/filterbox';
 import { type UpcomingSection, upcomingPage } from './tasks/upcoming';
@@ -407,6 +407,8 @@ export class TasksTab {
       return;
     }
     this.waiting = false;
+    // (Which filter the page is of is not known before they are read: nothing else is drawn in its place.)
+    if (filterId(this.on) !== null && !this.filtersRead) return;
     const { today, start } = this.d.now();
     if (today !== this.day) {
       this.day = today;
@@ -423,19 +425,19 @@ export class TasksTab {
     if (filterId(this.on) !== null && this.filtersRead && !this.filter()) this.on = 'today';
     this.page = todayPage(files, today, hoursOn(today), this.ticked);
     this.coming = this.on === 'upcoming' ? upcomingPage(files, today, hoursOn, this.ticked, this.also) : [];
-    const noTime = noTimeRows(files, this.ticked);
-    const filtered = new Map(filters.map((f) => [f.id, filterSections(files, today, hoursOn(today), this.ticked, f.chips)]));
-    this.listed = this.on === 'none' ? [{ key: 'none', name: 'No time', rows: noTime }] : filtered.get(filterId(this.on) ?? '') ?? [];
+    const every = everyTask(files), noTime = noTimeRows(files, this.ticked, every), shown = this.filter();
+    this.listed = this.on === 'none' ? [{ key: 'none', name: 'No time', rows: noTime }] : shown ? filterSections(files, today, hoursOn(today), this.ticked, shown.chips, every) : [];
     for (const r of [...this.page.overdue, ...this.page.today, ...this.page.week, ...this.coming.flatMap((s) => s.rows), ...this.listed.flatMap((s) => s.rows)]) {
       // One ticked here that is open again (Undo, or changed in its map) is a row like any other.
       if (r.status !== 'done' && !this.asked.has(r.key)) this.ticked.delete(r.key);
       r.status = this.asked.get(r.key) ?? r.status;
     }
-    const open = (rows: readonly TaskRow[]): number => rows.filter((r) => (this.asked.get(r.key) ?? r.status) !== 'done').length;
+    const open = (rows: readonly { key: string; status: Status }[]): number => rows.filter((r) => (this.asked.get(r.key) ?? r.status) !== 'done').length;
     this.drawFilterPages(filters);
     markPages(this.pages, this.on, new Map<Page, number>([
       ['today', open([...this.page.overdue, ...this.page.today])], ['none', open(noTime)],
-      ...filters.map((f) => [filterPage(f.id), open(filtered.get(f.id)!.flatMap((s) => s.rows))] as const),
+      // (Only counted: the rows of a filter are made for the page shown.)
+      ...filters.map((f) => [filterPage(f.id), open(fitting(every, today, this.ticked, f.chips))] as const),
     ]));
     // The hours of the other days that have rows: asked once, and drawn when they are read (days.watch).
     for (const s of this.coming) {
