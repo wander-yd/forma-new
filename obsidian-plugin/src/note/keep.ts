@@ -490,7 +490,7 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1 && !blank(now[lineAt.get(h)!].topic.title)) take(i, lineAt.get(h)!);
   const placed: [number, number][] = [];
   inPlace((rs, ls) => rs.forEach((r, k) => placed.push([r, ls[k]])));
-  for (const [i, j] of byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : [])) take(i, j);
+  for (const [i, j] of byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : null)) take(i, j);
   for (const [i, j] of placed) if (!usedRec.has(i) && !usedNow.has(j)) take(i, j);
   const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
   const leftNow = now.filter((_, j) => !usedNow.has(j));
@@ -513,7 +513,8 @@ const before = (lined: [number, number][], at: number, side: 0 | 1): number => {
 
 /** Step 3 of match: the records and lines that are one card reworded, where neither could be another's. [taken]: the fingerprints of titles that are a record's. */
 function byWords(recs: KeptLine[], now: { topic: RawTopic; h: string }[], usedRec: ReadonlySet<number>, usedNow: ReadonlySet<number>,
-  taken: ReadonlySet<string>, lined: [number, number][]): [number, number][] {
+  taken: ReadonlySet<string>, aligned: [number, number][] | null): [number, number][] {
+  const lined = aligned ?? []; // (null: the lines were not lined up, so no line is known to be between the same two as before)
   const lines = now.flatMap((x, j) => (usedNow.has(j) || taken.has(x.h) ? [] : [{ j, words: wordsIn(firstLine(x.topic.title)), gap: before(lined, j, 1) }]));
   const found: [number, number][] = [], asked = new Map<number, number>();
   // A rival is a card whose record has no title. In a stretch (between two lined up lines) that has fewer lines than it had
@@ -527,7 +528,7 @@ function byWords(recs: KeptLine[], now: { topic: RawTopic; h: string }[], usedRe
     if (usedRec.has(i) || r.title === undefined) return;
     const was = wordsIn(firstLine(r.title)), gap = before(lined, i, 0);
     const rival = unnamed.has(gap), out = rival && more(gap);
-    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap, rival) && !(out && l.gap === gap));
+    const fits = lines.filter((l) => sameWords(was, l.words, aligned !== null && l.gap === gap, rival) && !(out && l.gap === gap));
     for (const l of fits) asked.set(l.j, (asked.get(l.j) ?? 0) + 1);
     if (fits.length === 1) found.push([i, fits[0].j]);
   });

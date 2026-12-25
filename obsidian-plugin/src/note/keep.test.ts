@@ -250,6 +250,15 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   assert.deepEqual(labels('- [Paper](https://arxiv.org/abs/2401.111)\n- End', '[Paper](https://arxiv.org/abs/2401.111)', '- [Paper](https://arxiv.org/abs/2405.999)\n- New one\n- End'), {});
   // A card moved away and reworded does not make equal numbers of what is left where it was.
   assert.deepEqual(labels('- Read the old papers\n- Call Ann\n- Keep\n- End', 'Call Ann', '- Buy milk\n- Keep\n- Read the old papers again\n- End'), {});
+  // No line stayed as it was, not the first either: the whole text is the one stretch.
+  {
+    const made = mapOf('Plan\n- Read papers');
+    byTitle(made.sheet, 'Read papers').labels = ['x'];
+    fold(made.sheet);
+    setNoteText(findTopic(made.sheet.rootTopic, made.id)!, 'Next plan\n- Call Ann\n- Read papers today');
+    turnIntoMap(made.sheet, made.id);
+    assert.deepEqual(byTitle(made.sheet, 'Read papers today').labels, ['x']);
+  }
   // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
   const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
   byTitle(sheet, 'Read papers today').labels = ['mine'];
