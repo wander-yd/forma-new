@@ -2,6 +2,8 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
+import { sharedPicture } from '../src/share/pictures';
+import type { PictureFrom } from '../src/share/copy';
 import { savesOf, setSaves } from '../src/store/saves';
 import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
@@ -2500,6 +2502,11 @@ const map = {
   scale: (): number => sc.scale as number,
   /** Makes the open file an .xmind (or a .forma again), to see what the view does with it. */
   setExtension(ext: string): void { v.file = new TFile(`Map.${ext}`) as never; },
+  /** What the file of a picture of a shared copy is made of (src/share/pictures.ts): its bytes, or null when it does not go. */
+  sharedPicture: async (name: string, path: string, crop: PictureFrom['crop'], bytes: number[]): Promise<number[] | null> => {
+    const out = await sharedPicture({ name, path, crop }, new Uint8Array(bytes));
+    return out && [...out];
+  },
   frames,
   wait,
 };
