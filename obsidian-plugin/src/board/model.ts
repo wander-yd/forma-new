@@ -367,3 +367,9 @@ export function setDoorStatus(t: RawTopic, status: Status | null, day: string): 
   const hand = setManual(t, status);
   return setStatus(t, status ?? 'backlog', day) || hand;
 }
+
+/** Gives [status] to a door, or a Node with one among its tasks, whose tasks make [auto] with the files behind doors: by hand only when it differs. */
+export function setStatusOver(t: RawTopic, status: Status, auto: Status, day: string): boolean {
+  const hand = status === auto ? null : status;
+  return isLeafDoor(t) ? setDoorStatus(t, hand, day) : setManual(t, hand);
+}

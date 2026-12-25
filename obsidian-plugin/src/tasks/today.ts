@@ -22,6 +22,8 @@ export interface TaskRow {
   /** What it shows, with the files behind doors (roll.ts). */
   status: Status;
   progress: Shown['progress'];
+  /** Set when files behind doors have a say: what its tasks make of it. */
+  auto?: Status;
   /** Where it lives: "Thesis › Methods". */
   where: string;
   /** Its hours today, or its time where the list does not say it. */
@@ -77,7 +79,7 @@ export function todayPage(files: readonly TaskFile[], today: string, hours: Task
   const overdue: Placed[] = [], own: Placed[] = [], any: Placed[] = [];
   let order = 0;
   for (const { path, tasks } of files) for (const t of tasks.tasks) {
-    const key = taskKey(path, t.id), { status, progress } = t.roll ? shown(t.roll, path) : t;
+    const key = taskKey(path, t.id), { status, progress, auto } = t.roll ? shown(t.roll, path) : { ...t, auto: null };
     if (status === 'done' && !ticked.has(key)) continue;
     const list = t.when && dayList(t.when, today);
     // (One folded into a note is no Node: its time cannot be changed from here, so it is not said to be late.)
@@ -91,7 +93,7 @@ export function todayPage(files: readonly TaskFile[], today: string, hours: Task
         : t.when && (to === any || t.late || dayText(t.when) !== null) ? { text: (to === own && dayText(t.when)) || whenLabel(t.when, today), late: t.late } : null;
     to.push({
       when: t.when, hour: hour[0] ?? NO_HOUR, order: order++,
-      row: { key, file: path, task: t, status, progress, where: [fileLabel(path), ...(t.path ? [t.path] : [])].join(' › '), time: said, pinned: t.pin !== null && open.has(t.pin) },
+      row: { key, file: path, task: t, status, progress, ...(auto ? { auto } : {}), where: [fileLabel(path), ...(t.path ? [t.path] : [])].join(' › '), time: said, pinned: t.pin !== null && open.has(t.pin) },
     });
   }
   const rows = (list: Placed[], by: (a: Placed, b: Placed) => number): TaskRow[] => list.sort(by).map((p) => p.row);

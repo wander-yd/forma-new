@@ -292,9 +292,11 @@ export class FormaIndex {
     const prior = this.cache.get(path);
     // The places are known (a read for links came first): only the extra is new, the rest is kept.
     const known = extra && prior?.version === version && prior.places !== null ? prior : null;
-    let c: Cached;
+    let c: Cached, there = false;
     try {
-      const doc = readMap(await this.src.read(path));
+      const bytes = await this.src.read(path);
+      there = true;
+      const doc = readMap(bytes);
       const root = doc.sheets[0].rootTopic;
       if (known) {
         // A failure of the extra alone leaves the places as they are.
@@ -315,7 +317,8 @@ export class FormaIndex {
         };
         Object.assign(c, made(extra, doc.sheets[0]));
       }
-    } catch { c = { version: own, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(extra ? { [extra]: null } : {}) }; }
+    // (A file held by another program for a moment is read again when it is asked for next; one that is no map is not.)
+    } catch { c = { version: there ? own : UNREAD, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], names: [], ...(extra ? { [extra]: null } : {}) }; }
     // A read for links and those for the extras of the same version can finish in any order: none takes away what another made.
     const now = this.cache.get(path);
     if (now?.version === version) c = { ...(now.entries === undefined ? {} : { entries: now.entries }), ...(now.tasks === undefined ? {} : { tasks: now.tasks }), ...c };

@@ -19,8 +19,8 @@ export interface Roll {
 /** What a door to a file hangs under it: the id of its central Node, and the tasks of its first level. */
 export interface Top { id: string; kids: (Status | Roll)[] }
 
-/** What a Node shows. */
-export interface Shown { status: Status; progress: { done: number; total: number } | null }
+/** What a Node shows; [auto]: what its tasks make, whatever was set by hand (null: it has none). */
+export interface Shown { status: Status; auto: Status | null; progress: { done: number; total: number } | null }
 
 /** How each Node with a door in it shows, over [files] (their paths and tops). */
 export function rolls(files: readonly { path: string; top: Top }[]): (roll: Roll, here: string) => Shown {
@@ -51,8 +51,9 @@ export function rolls(files: readonly { path: string; top: Top }[]): (roll: Roll
     const shown = (r: Roll, here: string): Shown => {
       const to = r.door ? fileOf(r.door, here) : null;
       const kids = [...r.kids.map((k) => (typeof k === 'string' ? k : shown(k, here).status)), ...((to !== null && topOf(to)) || [])];
-      if (kids.length === 0) return { status: r.own, progress: null };
-      return { status: r.hand ?? autoOf(kids), progress: { done: kids.filter((s) => s === 'done').length, total: kids.length } };
+      if (kids.length === 0) return { status: r.own, auto: null, progress: null };
+      const auto = autoOf(kids);
+      return { status: r.hand ?? auto, auto, progress: { done: kids.filter((s) => s === 'done').length, total: kids.length } };
     };
     return shown(roll, start);
   };

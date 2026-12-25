@@ -325,6 +325,10 @@ void (async () => {
     assert.deepEqual(await writes.each(['RA.forma'], (sheet) => statusOn(sheet.rootTopic, ['gone'], 'done', DAY), () => 'Done'), []);
     assert.deepEqual([w.told, w.wrote, w.v.map.get('RA.forma') === bytesNow], [['Forma: RA changed since it was read; nothing was changed. Try again.'], [], true]);
 
+    // Nothing to change is no news.
+    w.told.length = 0;
+    assert.deepEqual([await writes.each(['RA.forma'], () => 'same', () => 'P1'), w.told, w.v.map.get('RA.forma') === bytesNow], [[], [], true]);
+
     // A save that fails: taken back there, told, and the other file keeps its change.
     w.told.length = 0;
     const write = w.v.files.writeBytes;

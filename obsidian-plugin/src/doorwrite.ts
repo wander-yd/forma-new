@@ -107,17 +107,18 @@ export class DoorWrites {
 
   /**
    * Runs [edit] on each of the files [paths] as it is now, with no joined read (the Tasks tab lists the Nodes of all
-   * files, src/taskstab.ts): it says whether it changed anything. One undo step in each file. A file that cannot be written
+   * files, src/taskstab.ts): it says whether it changed anything ('same': there was nothing to change, which needs no
+   * words). One undo step in each file. A file that cannot be written
    * is named and the others go on; one notice says [what] was done and where, and its Undo takes it back in all of
    * them. Resolves to the files written.
    */
-  each(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean, what: () => string): Promise<string[]> {
+  each(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<string[]> {
     const run = this.queue.then(() => this.eachNow(paths, edit, what));
     this.queue = run.catch(() => {});
     return run;
   }
 
-  private async eachNow(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean, what: () => string): Promise<string[]> {
+  private async eachNow(paths: readonly string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<string[]> {
     const written: Written[] = [], not: string[] = [];
     for (const path of paths) {
       const name = fileLabel(path);
@@ -126,12 +127,13 @@ export class DoorWrites {
       try {
         if (store.readOnly) { not.push(`${name} is a read-only copy`); continue; }
         store.settle(null); // what a tab of it is typing goes in first
-        const make = (): Promise<Written | null | 'failed'> => this.inFile(path, store, (sheet) => edit(sheet, path));
+        let did: boolean | 'same' = false;
+        const make = (): Promise<Written | null | 'failed'> => this.inFile(path, store, (sheet) => (did = edit(sheet, path)) === true);
         let w = await make();
         if (w === null) { store.check(); await store.idle(); w = await make(); } // (as lookAt)
         if (w === 'failed') continue; // (told)
         if (w) { written.push(w); continue; }
-        not.push(store.saver.partial ? `${name} cannot be read whole just now` : `${name} changed since it was read`);
+        if ((did as boolean | 'same') !== 'same') not.push(store.saver.partial ? `${name} cannot be read whole just now` : `${name} changed since it was read`);
       } finally {
         this.d.stores.release(store);
       }

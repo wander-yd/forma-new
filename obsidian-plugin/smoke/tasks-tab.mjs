@@ -80,6 +80,21 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     await m(() => map.tasksLeft());
     same((await list(page))[1], ['Today 2', START[1][1], START[1][3]], 'what was ticked is gone once the page was left');
 
+    // A door goes by the tasks in its file, until it is given a status by hand; Backlog gives it back to them.
+    await m(([f, to]) => map.editFile(f, 'gym', { formaDoor: { file: to, id: `root-${to}` } }), [LIFE, THESIS]);
+    await page.waitForTimeout(500);
+    await settle(page, m);
+    const door = async () => { const r = row(page, 'gym'); return [await r.getAttribute('data-status'), await r.locator('.ftd-progress').textContent(), await r.locator('.ftd-tick').count(), (await m(([f]) => map.taskInFile(f, 'gym'), [LIFE])).manual ?? null]; };
+    const pick = async (words) => { await row(page, 'gym').locator('.ftd-title').click({ button: 'right' }); await m((w) => map.pick(['Status', w]), words); await settle(page, m); };
+    same(await door(), ['wip', '0/1', 0, null], 'a door: the status and the count of its file');
+    await pick('Done');
+    same(await door(), ['done', '0/1', 0, 'done'], 'Done by hand');
+    await pick('Backlog');
+    same(await door(), ['wip', '0/1', 0, null], 'Backlog: by its file again');
+    const told = (await m(() => map.notices())).length;
+    await pick('Backlog');
+    same((await m(() => map.notices())).slice(told), ['Forma: "Gym" goes by the tasks in its file.'], 'and once more says why it stays');
+
     // A click on the title goes to the Node; beside it, nothing happens.
     const asked = () => m(() => map.levelsTabAsked().slice());
     await row(page, 'dentist').locator('.ftd-title').click();

@@ -3,15 +3,17 @@
 // goes to the file its Node lives in, through that file's one document, as one undo step there, with Undo on a notice
 // (doorwrite.ts each). No Obsidian: what it needs of the app is given (obsidian/daywheel.ts).
 
-import { type RawSheet, findTopic } from './xmind';
+import { type RawSheet, type RawTopic, findTopic } from './xmind';
 import type { FormaIndex } from './note/linkindex';
 import { DoorWrites } from './doorwrite';
 import type { MapStore } from './store/mapstore';
 import { isConflictCopy } from './store/saves';
 import { priorityOn, statusOn, tagOn, timesOn } from './cardedits';
+import { takesPriority, takesStatus, takesTags } from './takes';
+import { takesWhen } from './whenmarks';
 import { PRIORITY_HEAD, STATUS_HEAD, TAGS, WHEN_PICK, openInMapItem } from './menuitems';
 import { PRIORITIES } from './board/priority';
-import { STATUSES, STATUS_TITLES, type Status, rolledStatus, today as dateNow } from './board/model';
+import { STATUSES, STATUS_TITLES, type Status, rolledStatus, setStatusOver, today as dateNow } from './board/model';
 import { type When, sameWhen, whenLabel, whenOf } from './when';
 import { missed } from './planner/levels';
 import { broughtTo } from './planner/moves';
@@ -327,7 +329,7 @@ export class TasksTab {
       ...(t.takes.when ? [{ title: WHEN_PICK.title, icon: WHEN_PICK.icon, onClick: () => this.pick(r) }] : []),
       ...(t.takes.priority ? [{
         ...PRIORITY_HEAD,
-        items: [...PRIORITIES, 0 as const].map((p) => ({ title: p ? `Priority ${p}` : 'No priority', checked: t.priority === p, onClick: () => this.write(r, (sheet) => priorityOn(sheet.rootTopic, [t.id], p), p ? `P${p}` : 'No priority') })),
+        items: [...PRIORITIES, 0 as const].map((p) => ({ title: p ? `Priority ${p}` : 'No priority', checked: t.priority === p, onClick: () => this.write(r, takesPriority, (sheet) => priorityOn(sheet.rootTopic, [t.id], p), p ? `P${p}` : 'No priority') })),
       }] : []),
       ...(t.takes.status ? [{ ...STATUS_HEAD, items: STATUSES.map((s) => ({ title: STATUS_TITLES[s], checked: r.status === s, onClick: () => this.setStatus(r, s) })) }] : []),
       ...(t.takes.tags ? [{ title: TAGS.title, icon: TAGS.icon, onClick: () => { void this.tagBox(r); } }] : []),
@@ -356,7 +358,7 @@ export class TasksTab {
         const root = store.doc.sheets[0].rootTopic, t = findTopic(root, r.task.id);
         return t ? tagRows(root, [t], others, query) : [];
       },
-      toggle: (name, on) => { void this.write(r, (sheet) => tagOn(sheet.rootTopic, [r.task.id], name, on), on ? `#${name}` : `without #${name}`).then(() => again()); },
+      toggle: (name, on) => { void this.write(r, takesTags, (sheet) => tagOn(sheet.rootTopic, [r.task.id], name, on), on ? `#${name}` : `without #${name}`).then(() => again()); },
       loaded: (refresh) => {
         again = refresh;
         void this.d.tags().then((names) => { others = names; refresh(); }, () => {});
@@ -367,32 +369,42 @@ export class TasksTab {
 
   // ------------------------------------------------------------ what is written
 
-  /** [edit] on the file of [r]; [what]: what became of it, for the notice. */
-  private write(r: TaskRow, edit: (sheet: RawSheet) => boolean, what: string): Promise<boolean> {
-    return this.each([r.file], edit, () => `"${r.task.title}" → ${what}`);
+  /** [edit] on the file of [r], whose Node [takes] it (else it changed meanwhile, and that is told); [what]: what became of it, for the notice. */
+  private write(r: TaskRow, takes: (root: RawTopic, t: RawTopic | null) => boolean, edit: (sheet: RawSheet) => boolean, what: string): Promise<boolean> {
+    return this.each([r.file], (sheet) => edit(sheet) || (takes(sheet.rootTopic, findTopic(sheet.rootTopic, r.task.id)) && 'same'), () => `"${r.task.title}" → ${what}`);
   }
 
-  private each(files: string[], edit: (sheet: RawSheet, path: string) => boolean, what: () => string): Promise<boolean> {
+  private each(files: string[], edit: (sheet: RawSheet, path: string) => boolean | 'same', what: () => string): Promise<boolean> {
     return this.writes.each(files, edit, what).then((done) => { if (done.length < files.length) this.changed(); return done.length > 0; }, (e: unknown) => { this.d.notice(`Forma: could not save: ${(e as Error).message}`); return false; });
   }
 
   /** A tick, or one taken back: a Node ticked here gets the status it had. */
   private tick(r: TaskRow): void { this.setStatus(r, r.status === 'done' ? this.ticked.get(r.key) ?? 'backlog' : 'done'); }
 
-  private setStatus(r: TaskRow, status: Status): void {
-    if (r.status === status) return;
+  private setStatus(r: TaskRow, to: Status): void {
+    const { auto, task: { id, title, roll } } = r;
+    // Backlog on a door is none by hand (board/model.ts): it goes by the tasks in its file again.
+    const status = to === 'backlog' && auto && roll?.door && roll.kids.length === 0 ? auto : to;
+    if (r.status === status) {
+      if (status !== to) this.d.notice(`Forma: "${title}" goes by the tasks in its file.`);
+      return;
+    }
     if (status === 'done') this.ticked.set(r.key, r.status);
     this.asked.set(r.key, status);
     // (The press that asked for it may still be down: drawn when it is over.)
     this.draw();
-    void this.write(r, (sheet) => statusOn(sheet.rootTopic, [r.task.id], status, dateNow()), STATUS_TITLES[status]).then(() => {
+    const edit = ({ rootTopic: root }: RawSheet): boolean => {
+      const t = auto ? findTopic(root, id) : null;
+      return auto && t && takesStatus(root, t) ? setStatusOver(t, status, auto, dateNow()) : statusOn(root, [id], status, dateNow());
+    };
+    void this.write(r, takesStatus, edit, STATUS_TITLES[status]).then(() => {
       if (this.asked.get(r.key) === status) this.asked.delete(r.key);
       this.draw();
     });
   }
 
   private setTime(r: TaskRow, when: When | null): void {
-    void this.write(r, (sheet) => timesOn(sheet.rootTopic, new Map([[r.task.id, when]])), when ? whenLabel(when, this.day) : 'No time');
+    void this.write(r, takesWhen, (sheet) => timesOn(sheet.rootTopic, new Map([[r.task.id, when]])), when ? whenLabel(when, this.day) : 'No time');
   }
 
   /** What is late goes to today, in all its files at once; days with an end stay as long. Looked at again as it is written: one done or moved meanwhile stays. */
