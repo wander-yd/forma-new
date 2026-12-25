@@ -90,7 +90,7 @@ export const worker = (version: string): { fetch(request: Request, env: Env): Pr
 
 // ---------------------------------------------------------------- one shared space
 
-/** Pieces that no version uses are dropped when they are this old: a sending that was given up. A stopped share is remembered as long. */
+/** Pieces that no version uses are dropped when they are this old: a sending that was given up. */
 const LEFT_OVER = 24 * 60 * 60 * 1000;
 
 /** One shared space: its head (one row), its files and their pieces. It asks nobody: the Worker did. */
@@ -103,7 +103,7 @@ export class SharedSpace {
       if (piece && !ID.test(piece[1])) return plain(404);
       // The bytes first: a share may be stopped while they are still on their way, and after them nothing here waits before it writes.
       const body = request.method === 'PUT' ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array(0);
-      if (request.method === 'PUT' && this.stopped()) return plain(410); // (another device was still sending it: it stays stopped)
+      if (request.method !== 'DELETE' && this.has('stopped')) return plain(410); // (another device may still be sending it: it stays stopped)
       switch (`${request.method} ${piece ? 'f' : what}`) {
         case 'GET head': return this.head(url.searchParams.get('not'));
         case 'GET held': return json(this.held());
@@ -116,9 +116,9 @@ export class SharedSpace {
     } catch (e) { return failed(e); }
   }
 
-  /** Cloudflare calls this at the time that was set: nobody finished that sending ([keep]), or nobody can still be sending ([stop]). */
+  /** Cloudflare calls this at the time that [keep] set: nobody finished that sending. */
   async alarm(): Promise<void> {
-    if (!this.made()) { await this.empty(); return; }
+    if (!this.made()) return;
     const { sql } = this.state.storage, before = Date.now() - LEFT_OVER;
     this.state.storage.transactionSync(() => {
       sql.exec('DELETE FROM pieces WHERE file IN (SELECT id FROM files WHERE used = 0 AND at <= ?)', before);
@@ -139,7 +139,6 @@ export class SharedSpace {
 
   /** Is there anything here? A question about a share that is not there must not make a database for it: that would take room for good. */
   private made(): boolean { return this.has('files'); }
-  private stopped(): boolean { return this.has('stopped'); }
   private has(table: string): boolean { return this.rows('SELECT 1 FROM sqlite_master WHERE name = ?', table).length > 0; }
 
   private make(): void {
@@ -164,8 +163,9 @@ export class SharedSpace {
 
   private held(): Held {
     const pieces: Record<string, number[]> = {};
-    if (this.made()) for (const r of this.rows('SELECT file, n FROM pieces ORDER BY file, n')) (pieces[r.file as string] ??= []).push(r.n as number);
-    return { version: this.version(), pieces };
+    let bytes = 0;
+    if (this.made()) for (const r of this.rows('SELECT file, n, length(sealed) AS size FROM pieces ORDER BY file, n')) { (pieces[r.file as string] ??= []).push(r.n as number); bytes += r.size as number; }
+    return { version: this.version(), pieces, bytes };
   }
 
   /** A piece of the version friends see. (What was sent but is no version yet is nobody's to see.) */
@@ -222,11 +222,10 @@ export class SharedSpace {
     return plain(204);
   }
 
-  /** Everything is deleted at once. For a day only this stays: that it was stopped. */
+  /** Everything is deleted at once. All that stays is that it was stopped (a few KB): nothing can ever bring it back. */
   private async stop(): Promise<Response> {
     await this.empty();
     this.state.storage.sql.exec('CREATE TABLE IF NOT EXISTS stopped (at INTEGER)');
-    await this.state.storage.setAlarm(Date.now() + LEFT_OVER);
     return plain(204);
   }
 }

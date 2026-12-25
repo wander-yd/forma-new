@@ -10,6 +10,8 @@ export const PIECE = 4 * 1024 * 1024;
 export const SEAL = 28;
 /** Forma's own limits, below those of Cloudflare's free plan (5 GB for everything): bytes of one file, one space, all spaces. */
 export const LIMITS = { file: 100e6, space: 500e6, all: 4.5e9 } as const;
+/** What may be on the server while an update is on its way: the version friends see is still there too. */
+export const MEANWHILE = { space: 950e6, all: 4.9e9 } as const;
 /** The head of a space is one row of the server's table. */
 export const HEAD_MAX = 4 * 1024 * 1024;
 
@@ -22,8 +24,8 @@ export const ID = /^[A-Za-z0-9_-]{22}$/;
  * must not get it. (Nobody can make the token from its mark.)
  */
 export interface About { forma: 'share'; wire: number; version: string; owner: string | null }
-/** GET …/held: the version friends see (0: none), and the pieces that are there, by file. */
-export interface Held { version: number; pieces: Record<string, number[]> }
+/** GET …/held: the version friends see (0: none), the pieces that are there, by file, and how many bytes they are. */
+export interface Held { version: number; pieces: Record<string, number[]>; bytes: number }
 /** PUT …/head: makes a new version of what was sent, all at once, if [base] is still the version that is there. */
 export interface Commit {
   base: number;

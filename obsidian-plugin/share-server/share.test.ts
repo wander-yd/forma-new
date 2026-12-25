@@ -77,7 +77,7 @@ async function basics(): Promise<void> {
   await fails(phone.send(id, ABOUT, out('three')), 'gone', 'a stopped share is not sent again');
   await pc.stop(id);
   await s.at(id).space.alarm();
-  assert.deepEqual([s.at(id).alarm, s.at(id).db.prepare('SELECT * FROM sqlite_master').all()], [null, []], 'a day later not even a table is left');
+  assert.deepEqual([s.at(id).alarm, s.at(id).db.prepare('SELECT name FROM sqlite_master').all().map((r) => r.name)], [null, ['stopped']], 'all that stays is that it was stopped');
   assert.equal((await friend(s, other.id)).copy.title, 'SECRET other', 'the other one is as it was');
 }
 
@@ -123,7 +123,7 @@ async function onlyTheOwner(): Promise<void> {
   assert.equal(quiet.spaces.size, 0);
   const none = newShareId();
   for (const path of [headPath(none), piecePath(none, file, 0)]) assert.equal((await quiet.ask('GET', path)).status, 404);
-  assert.deepEqual(jsonOf((await quiet.ask('GET', heldPath(none), undefined, t)).bytes), { version: 0, pieces: {} });
+  assert.deepEqual(jsonOf((await quiet.ask('GET', heldPath(none), undefined, t)).bytes), { version: 0, pieces: {}, bytes: 0 });
   assert.equal((await quiet.ask('PUT', headPath(none), jsonBytes({ base: 0, head: 'A'.repeat(80), files: { [file]: 1 } }), t)).status, 409);
   assert.deepEqual(quiet.at(none).db.prepare('SELECT * FROM sqlite_master').all(), [], 'and no question made a database');
   for (const bad of [{}, null, { base: 0, head: 'A'.repeat(80) }, { base: -1, head: 'A'.repeat(80), files: {} }, { base: 0, head: '', files: {} }, { base: 0, head: 'A'.repeat(80), files: { x: 1 } }, { base: 0, head: 'A'.repeat(80), files: { [file]: 0 } }]) assert.equal((await quiet.ask('PUT', headPath(none), jsonBytes(bad), t)).status, 400, JSON.stringify(bad));
@@ -303,32 +303,40 @@ async function missingThenOvertaken(): Promise<void> {
   assert.equal((await friend(s, share.id)).copy.title, 'SECRET phone');
 }
 
-/** Found by the review: a stop that is cut off is ended later; the link never works again, also when the server has forgotten it. */
+/** Found by the review: however a stop is cut off, the link never works again once the server has heard of it. */
 async function halfAStop(): Promise<void> {
-  const s = await server(), pc = device(wireTo(s)), t = await ownerToken(main);
-  for (const left of [1, 2, 3, 4, 5, 6]) {
+  const s = await server(), pc = device(wireTo(s)), noList: Wire = async (m, p, body, k) => (m === 'PUT' && p.startsWith('api/list') ? { status: 507, bytes: new Uint8Array(0) } : s.ask(m, p, body, k));
+  for (const how of ['cut', 'full'] as const) {
     // Its first sending was cut off at the very end: the list says version 0, and friends see it.
     let live = false;
     await fails(device(async (m, p, body, k) => { if (live) throw new Error('cut'); const a = await s.ask(m, p, body, k); if (m === 'PUT' && /^api\/s\/.*\/head$/.test(p)) live = true; return a; }).send(null, ABOUT, out('one')), 'offline', 'cut off');
     const [{ id }] = await pc.list();
-    let asked = 0;
-    const cut = device(async (m, p, body, k) => { if (asked >= left) throw new Error('cut'); asked++; return s.ask(m, p, body, k); });
-    await cut.stop(id).catch((e: unknown) => { assert.ok(e instanceof ShareError && e.why === 'offline'); });
-    if (s.rows(id, 'head').length > 0) { await pc.stop(id); continue; } // (cut off before anything was stopped, and said so)
-    await s.at(id).space.alarm(); // a day later
-    await fails(pc.send(id, ABOUT, out('back')), 'gone', `cut off after ${left} questions: it is not sent again`);
-    assert.deepEqual(await pc.list(), []);
-    assert.equal((await s.ask('GET', headPath(id), undefined, t)).status, 404);
+    let gone = false;
+    const cut: Wire = async (m, p, body, k) => { if (gone) throw new Error('cut'); if (m === 'DELETE') gone = true; return s.ask(m, p, body, k); };
+    await fails(device(how === 'cut' ? cut : noList).stop(id), how === 'cut' ? 'offline' : 'full', 'the server heard of it, the list did not');
+    assert.deepEqual([s.rows(id, 'head'), s.rows(id, 'pieces')], [[], []]);
+    assert.deepEqual(await pc.list(), [], 'it does not look like a sending to go on with');
+    await s.at(id).space.alarm();
+    await fails(pc.send(id, ABOUT, out('back')), 'gone', 'also on a later day');
+    await fails(friend(s, id), 'gone', 'the link is dead');
   }
-  // A stop that was marked and not done yet is done by whoever looks at the list next.
-  const { share } = await pc.send(null, ABOUT, out('one'));
-  await fails(device(async (m, p, body, k) => { if (m === 'DELETE') throw new Error('cut'); return s.ask(m, p, body, k); }).stop(share.id), 'offline', 'cut off before the server heard of it');
-  assert.deepEqual(await pc.list(), []);
-  await fails(friend(s, share.id), 'gone', 'stopped by the other device');
   // The list cannot be read: what can be stopped is stopped.
   const last = (await pc.send(null, ABOUT, out('one'))).share;
   await assert.rejects(device(async (m, p, body, k) => (p.startsWith('api/list') ? { status: 200, bytes: new Uint8Array(60) } : s.ask(m, p, body, k))).stop(last.id));
   await fails(friend(s, last.id), 'gone', 'stopped all the same');
+}
+
+/** Found by the review: an update has to fit beside the version that friends still see. */
+async function roomForTwo(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one', { 'a.png': picture(1) }));
+  const holding = (bytes: number): Wire => async (m, p, body, t) => {
+    const a = await s.ask(m, p, body, t);
+    return p === heldPath(share.id) ? { ...a, bytes: jsonBytes({ ...jsonOf(a.bytes) as Held, bytes }) } : a;
+  };
+  assert.equal((await heldBy(s, share.id)).bytes, share.size);
+  await fails(device(holding(950e6)).send(share.id, ABOUT, out('two', { 'b.png': picture(2) })), 'full', 'no room for a second version');
+  assert.equal((await friend(s, share.id)).version, 1);
+  await device(holding(949e6)).send(share.id, ABOUT, out('two', { 'a.png': picture(1), 'b.png': picture(2) }));
 }
 
 /** Found by the review: what is too large is said before anything is read, sent or listed. */
@@ -435,7 +443,7 @@ async function random(seed: number): Promise<void> {
       assert.equal(s.rows(id, 'files').length, Object.keys(filesOf(99)).length + 1, `seed ${seed}: nothing is left over`);
     }
   }
-  for (const id of stopped) { assert.equal(await whole(id), null); assert.ok(!(await heldBy(s, id)).version); }
+  for (const id of stopped) { assert.equal(await whole(id), null); assert.deepEqual(s.rows(id, 'pieces'), []); }
   for (const l of listed) { await calm.stop(l.id); assert.equal(await whole(l.id), null); }
   assert.deepEqual(await calm.list(), []);
 }
@@ -455,6 +463,7 @@ void (async () => {
   await missingThenOvertaken();
   await halfAStop();
   await tooLargeAtOnce();
+  await roomForTwo();
   const runs = Number(process.env.N ?? 25);
   for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);
   console.log(`share: sending ok (${runs} random runs)`);

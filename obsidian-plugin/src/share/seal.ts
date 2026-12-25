@@ -92,7 +92,7 @@ export const linkOf = (address: string, id: string, key: Uint8Array): string => 
 
 /** What a link says; null when a part of it is missing (some apps cut off what is after #). */
 export function readLink(link: string): { address: string; id: string; key: Uint8Array } | null {
-  const m = /^(https?:\/\/[^/?#]+)\/s\/([^/?#]+)\/?#([^#]*)$/.exec(link.trim()), key = m && fromText(m[3]);
+  const m = /^(https?:\/\/[^/?#]+)\/s\/([^/?#]+)\/?(?:\?[^#]*)?#([^#]*)$/.exec(link.trim()), key = m && fromText(m[3]);
   return m && ID.test(m[2]) && key?.length === 32 ? { address: m[1], id: m[2], key } : null;
 }
 

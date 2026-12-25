@@ -12,7 +12,7 @@ import { deflateSync } from 'fflate';
 import type { CleanCopy } from './copy';
 import { type FileRef, type Head, errorOf, splitHead } from './receive';
 import { fileId, headName, newShareId, ownerKeys, ownerMark, ownerToken, pieceAt, pieceName, piecesOf, seal, toText, unseal } from './seal';
-import { HEAD_MAX, LIMITS, LIST, Lanes, SEAL, ShareError, WIRE, aboutPath, headPath, heldPath, jsonBytes, jsonOf, piecePath, placeOf, type About, type Answer, type Commit, type Held, type Refused, type Wire } from './wire';
+import { HEAD_MAX, LIMITS, LIST, Lanes, MEANWHILE, SEAL, ShareError, WIRE, aboutPath, headPath, heldPath, jsonBytes, jsonOf, piecePath, placeOf, type About, type Answer, type Commit, type Held, type Refused, type Wire } from './wire';
 
 /** One shared space, as the sealed list on the server has it: how every device of the owner knows what is shared. */
 export interface Share {
@@ -28,8 +28,6 @@ export interface Share {
   size: number;
   /** The id of the copy that was sent last: the same Nodes and words have the same one (Sharing.printOf). */
   print: string;
-  /** The owner stopped it: it is never sent again, and whoever reads the list ends what is left to do ([Sharing.stop]). */
-  stopped?: true;
 }
 
 /** What goes out: the copy (share/copy.ts) and its pictures and files, each made when it is its turn. */
@@ -76,9 +74,7 @@ export class Sharing {
 
   /** What is shared, as friends see it now: each share is asked too, because a sending may have been cut off before its end got into the list. */
   async list(): Promise<Share[]> {
-    const { shares } = await this.readList();
-    for (const s of shares) if (s.stopped) await this.stop(s.id); // (cut off then, ended now)
-    return (await Promise.all(shares.filter((s) => !s.stopped).map((s) => this.settled(s)))).filter((s): s is Share => s !== null);
+    return (await Promise.all((await this.readList()).shares.map((s) => this.settled(s)))).filter((s): s is Share => s !== null);
   }
 
   /** Would [copy] be what friends of share [id] have already (its pictures aside)? Compare with [Share.print]. */
@@ -97,7 +93,7 @@ export class Sharing {
     fits(Math.max(0, ...known), known.reduce((n, x) => n + x, 0), others);
     await this.changeList((shares) => {
       const old = shares.find((s) => s.id === wanted);
-      if (id !== null && (!old || old.stopped)) throw new ShareError('gone', id);
+      if (id !== null && !old) throw new ShareError('gone', id);
       share = { ...(old ?? { id: wanted, version: 0, sent: '', size: 0, print: '' }), ...about };
       return !old ? [...shares, share] : JSON.stringify(old) === JSON.stringify(share) ? shares : shares.map((s) => (s === old ? share! : s));
     });
@@ -108,7 +104,7 @@ export class Sharing {
     const mine: Share = { id: wanted, ...about, ...done };
     let listed = false;
     await this.changeList((shares) => {
-      const now = shares.find((s) => s.id === wanted && !s.stopped);
+      const now = shares.find((s) => s.id === wanted);
       listed = now !== undefined;
       return !now || now.version >= mine.version ? shares : shares.map((s) => (s === now ? mine : s)); // (another device may have sent a newer one)
     });
@@ -117,15 +113,9 @@ export class Sharing {
     return { share: mine, left };
   }
 
-  /**
-   * Stops share [id]: what the server has of it is deleted, and the link never works again. The list is told first, so
-   * that a stop that is cut off does not leave a line that looks like a sending to go on with.
-   */
+  /** Stops share [id]: what the server has of it is deleted, and the link never works again (the server remembers that it was stopped). */
   async stop(id: string): Promise<void> {
-    let trouble: { e: unknown } | null = null;
-    await this.changeList((shares) => (shares.some((s) => s.id === id && !s.stopped) ? shares.map((s) => (s.id === id ? { ...s, stopped: true } : s)) : shares)).catch((e: unknown) => { trouble = { e }; });
-    await this.drop(id); // (also when the list cannot be read: stopping comes first)
-    if (trouble) throw (trouble as { e: unknown }).e;
+    await this.drop(id);
     await this.forget(id);
   }
 
@@ -138,19 +128,21 @@ export class Sharing {
       const held = jsonOf(this.good(await this.ask('GET', heldPath(id)), 'held')) as Held;
       if (held.version === 0 && (share.version > 0 || base)) throw new ShareError('gone', id);
       if (held.version !== (base ??= held.version)) throw new ShareError('changed', id);
-      const there = new Map(Object.entries(held.pieces).map(([f, list]) => [f, new Set(list)])), files: Record<string, number> = {};
+      const has = new Map(Object.entries(held.pieces).map(([f, list]) => [f, new Set(list)])), files: Record<string, number> = {};
       const lanes = new Lanes(4), left: string[] = [];
-      let size = 0, done = 0;
+      let size = 0, done = 0, there = held.bytes;
       const put = async (bytes: Uint8Array, what: string): Promise<FileRef> => {
-        const file = await fileId(keys, bytes), pieces = piecesOf(bytes.length), has = there.get(file) ?? new Set<number>();
-        there.set(file, has);
+        const file = await fileId(keys, bytes), pieces = piecesOf(bytes.length), here = has.get(file) ?? new Set<number>();
+        has.set(file, here);
         if (!(file in files)) size += bytes.length + pieces * SEAL;
         fits(bytes.length, size, others);
         if (!(file in files)) {
           files[file] = pieces;
           for (let i = 0; i < pieces; i++) {
             const long = pieceAt(bytes, i).length + SEAL;
-            if (has.has(i)) { done += long; continue; }
+            if (here.has(i)) { done += long; continue; }
+            there += long;
+            if (there > MEANWHILE.space || others + there > MEANWHILE.all) throw new ShareError('full', 'beside the version before');
             await lanes.run(async () => {
               this.good(await this.ask('PUT', piecePath(id, file, i), await seal(keys, pieceName(file, i, pieces), pieceAt(bytes, i))), what);
               done += long;
@@ -211,6 +203,7 @@ export class Sharing {
   private async asSeen(share: Share): Promise<Share | null> {
     const a = await this.ask('GET', `${headPath(share.id)}?not=${share.version}`);
     if (a.status === 204) return share;
+    if (a.status === 410) return null;
     if (a.status === 404) return share.version === 0 ? share : null; // (0: its first sending did not end)
     const { version, sealed } = splitHead(this.good(a, 'head')), head = jsonOf(await unseal(await ownerKeys(this.o.main, share.id), headName(version), sealed)) as Head;
     if (head?.v !== 1) throw new ShareError('old-forma', 'head');

@@ -50,7 +50,7 @@ async function ask(wire: Wire, path: string): Promise<Answer> {
 export async function lookAgain(wire: Wire, id: string, version: number): Promise<'same' | 'newer' | 'gone'> {
   const a = await ask(wire, `${headPath(id)}?not=${version}`);
   if (a.status === 204) return 'same';
-  if (a.status === 404) return 'gone';
+  if (a.status === 404 || a.status === 410) return 'gone';
   if (a.status !== 200) throw errorOf(a, 'head');
   return 'newer';
 }
