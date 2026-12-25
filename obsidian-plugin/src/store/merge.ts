@@ -22,7 +22,7 @@ import { FRAME_KEY, mergeAreas, sameArea, saveArea, savedArea } from '../frame';
 import type { Area } from '../treeframes';
 import { bracketsOn, endsIn, linesAgain } from '../connectors';
 import { IDS_KEY, comparable, dropTakenAway, holdCommon, joinTwins, matchSummaries, settleSpans, withoutLeft, withoutRounds } from '../spans';
-import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, retold, seenFor, withShown } from './mergekeep';
+import { type KeepClashes, type Place, docsKept, idsKept, joinLinks, mergeKept, mergeShown, noWords, retold, seenFor, withShown } from './mergekeep';
 import { type Has, type Side, canon, isObject, keyed, mergeById, mergeOrder, pick, pickDoc, pickField, unseen } from './threeway';
 
 export { type Side, canon } from './threeway';
@@ -78,24 +78,20 @@ interface Flat {
   kids: Record<string, string[]>;
   /** Anything in `children` that is not a list of Nodes. */
   other: Record<string, unknown>;
-  /** What the file has for the lines of its .md, where only their words changed since (Written). */
-  written?: unknown;
+  /** The words of the .md it shows came from the file as they are: that side typed none of them. */
+  came?: boolean;
 }
 type Tree = Map<string, Flat>;
 export interface Written {
-  /**
-   * What the .forma would have for the lines of the .md that a Node shows, by its id: a word changed in the .md alone is
-   * not written to the .forma (mapdocs.ts steady), and is no change of the Node.
-   */
-  kept: ReadonlyMap<string, unknown>;
-  /** The texts of .md files this device has had (dockey.ts `seen`): for the same reason the base may name an older one than both sides had long ago. */
+  /** The texts of .md files this device has had (dockey.ts `seen`): words changed outside Forma are in the .md alone, so the base may name an older one than both sides had long ago. */
   had: ReadonlySet<string>;
   /** Those of them that came from the file, with nothing in them typed here that the file had not. */
   came: ReadonlySet<string>;
   /** The lines nothing was kept for when this device read them. */
   read: ReadonlySet<string>;
 }
-const keepOf = (f: Flat): unknown => ('written' in f ? f.written : f.fields[KEEP_KEY]);
+/** What Node [f] keeps for the lines of its .md, to tell whether [side] changed it. */
+const keepOf = (f: Flat | undefined, side: Flat): unknown => (side.came ? noWords(f?.fields[KEEP_KEY]) : f?.fields[KEEP_KEY]);
 
 function flatten(root: RawTopic, written?: Written): Tree {
   const out: Tree = new Map();
@@ -110,7 +106,7 @@ function flatten(root: RawTopic, written?: Written): Tree {
         for (const c of v as RawTopic[]) walk(c, t.id, k);
       } else other[k] = v;
     }
-    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other, ...(written?.kept.has(t.id) ? { written: written.kept.get(t.id) } : {}) });
+    out.set(t.id, { fields, order: Object.keys(t), parent, list, kids, other, came: written?.came.has(docOf(t)?.seen ?? '') });
   };
   walk(root, null, '');
   return out;
@@ -156,7 +152,7 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]), [KEEP_KEY]: keepOf(f) } : f.fields, s.kids.attached ?? []));
+  const fields = (f: Flat): unknown => withoutRounds(withoutLeft(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]), [KEEP_KEY]: keepOf(f, s) } : f.fields, s.kids.attached ?? []));
   // (The Node of a summary with nothing left to sum up stands among the children, as Reference: spans.ts did that, no person.)
   const stood = stoodUp(b, s);
   const was: Flat = stood ? { ...b, fields: { ...b.fields } } : b;
@@ -365,7 +361,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         // (One that the other side made a note box meanwhile has a note's title there, not its own.)
         words = !one.tree || (!one.unfiled && canon(plain.fields[NOTE_FLAG]) !== canon(b?.fields[NOTE_FLAG])) ? WORDS : TREE_WORDS;
         const lists = one.tree ? [...TREE_LISTS, ...(one.unfiled ? [KEEP_KEY] : [])] : [];
-        const changedIn = (f: Flat, keys: readonly string[]): boolean => keys.some((k) => canon(k === KEEP_KEY ? keepOf(f) : f.fields[k]) !== canon(b?.fields[k]));
+        const changedIn = (f: Flat, keys: readonly string[]): boolean => keys.some((k) => canon(k === KEEP_KEY ? keepOf(f, f) : f.fields[k]) !== canon(k === KEEP_KEY ? keepOf(b, f) : b?.fields[k]));
         words = [...words, ...lists];
         for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
         const was = b?.fields[DOC_KEY], now = withFile.fields[DOC_KEY];
@@ -385,7 +381,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
         for (const k of words) if (from.fields[k] !== undefined) out[k] = from.fields[k];
         // What the other side did to them since has no place in that: it is kept in a copy. (Its own way of showing it changes them too.)
         const lost = from === m! ? t! : m!, side: Side = lost === m! ? 'mine' : 'theirs';
-        if (words.some((k) => canon(k === KEEP_KEY ? keepOf(lost) : lost.fields[k]) !== canon(b?.fields[k]))) {
+        if (words.some((k) => canon(k === KEEP_KEY ? keepOf(lost, lost) : lost.fields[k]) !== canon(k === KEEP_KEY ? keepOf(b, lost) : b?.fields[k]))) {
           left.sides.add(side);
           clashes.push({ id, title: String((docIn(lost)!.view === 'note' ? from : lost).fields.title ?? ''), what: 'shown', file: docIn(lost)!.file, side });
         }
@@ -653,14 +649,12 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
   return r;
 }
 
-/** [sheet] with what the .forma would have for the .md files it shows ([written]), whatever text it was that a side saw last. */
-function plainDocs(sheet: RawSheet, written?: Written): RawSheet {
+/** [sheet], whatever text of its .md files it was that a side saw last; without their words for the Nodes in [came]. */
+function plainDocs(sheet: RawSheet, came: ReadonlySet<string>): RawSheet {
   const holders = docHolders([sheet]);
   if (holders.length === 0) return sheet;
   const out = JSON.parse(JSON.stringify(sheet)) as RawSheet;
-  // (What is written for one has the ones in its file in it.)
-  for (const { id, holder } of docHolders([out])) if (written?.kept.has(id)) holder[KEEP_KEY] = JSON.parse(JSON.stringify(written.kept.get(id) ?? null)) ?? undefined;
-  for (const { holder } of docHolders([out])) setDoc(holder, { seen: undefined });
+  for (const { id, holder } of docHolders([out])) { setDoc(holder, { seen: undefined }); if (came.has(id) && KEEP_KEY in holder) holder[KEEP_KEY] = noWords(holder[KEEP_KEY]); }
   return out;
 }
 
@@ -690,7 +684,10 @@ function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, lat
     const m = mine.sheets.find((x) => x.id === s.id), t = theirs.sheets.find((x) => x.id === s.id);
     const b = base.sheets.find((x) => x.id === s.id);
     if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes, left, written));
-    else if (!b || canon(plainDocs(b)) !== canon(m ? plainDocs(m, written) : plainDocs(t!))) sheets.push((m ?? t)!); // new on one side, or deleted on one and changed on the other
+    else {
+      const one = (m ?? t)!, came = new Set(m && written ? docHolders([m]).filter(({ holder }) => written.came.has(docOf(holder)?.seen ?? '')).map((x) => x.id) : []);
+      if (!b || canon(plainDocs(b, came)) !== canon(plainDocs(one, came))) sheets.push(one); // new on one side, or deleted on one and changed on the other
+    }
   }
   // The other files in the zip (pictures Xmind kept inside, metadata): by name, three ways. forma.json is the saver's.
   const entries: Record<string, Uint8Array> = {};

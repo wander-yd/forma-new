@@ -129,6 +129,21 @@ function given(x: Json): Json {
   return out;
 }
 
+/**
+ * What a Node that shows an .md keeps for its lines, [kept], without their words: words changed in the file are no change of the Node
+ * (deleted on the other side, it stays deleted, and the file has them).
+ */
+export function noWords(kept: unknown): unknown {
+  if (!isObject(kept)) return kept;
+  const record = (r: unknown): unknown => {
+    if (!isObject(r)) return r;
+    const { h: _h, ...out } = bare(r);
+    return isObject(out.more) && KEEP_KEY in out.more ? { ...out, more: { ...out.more, [KEEP_KEY]: noWords(out.more[KEEP_KEY]) } } : out;
+  };
+  const list = (v: unknown): unknown => (Array.isArray(v) ? v.map(record) : v);
+  return { ...kept, lines: list(kept.lines), orphans: list(kept.orphans) };
+}
+
 const titleOf = (...rs: (Json | undefined)[]): string => {
   for (const r of rs) if (typeof r?.title === 'string' && r.title.trim() !== '') return r.title.split('\n')[0].trim();
   return '';
@@ -376,7 +391,9 @@ function sameLines(on: string, B: Read, M: Read, T: Read, words: Words, say: Kee
   for (const [S, O, side] of [[M, T, 'mine'], [T, M, 'theirs']] as const) {
     const at = new Map(S.ids.lines.map((id, i) => [id, i]));
     for (const [k, id] of O.ids.lines.entries()) {
-      if (S.at.get(id)?.list !== 'orphans' || !holds(rec(O, id))) continue;
+      // (Or one that has no record here, since it was put in there: only this device knows which of its lines were just read.)
+      const mine = S.at.get(id), waits = mine ? mine.list === 'orphans' : side === 'mine' && !B.at.has(id) && !out.has(id);
+      if (!waits || (!holds(rec(O, id)) && !(mine && holds(mine.r)))) continue;
       const near = (list: string[]): number | undefined => { const x = list.find((y) => at.has(y)); return x === undefined ? undefined : at.get(x); };
       const from = near(O.ids.lines.slice(0, k).reverse()) ?? -1, to = near(O.ids.lines.slice(k + 1)) ?? S.ids.lines.length;
       if (S.ids.lines.slice(from + 1, Math.max(to, from + 1)).some((x) => !B.at.has(x) && !O.at.has(x) && wasRead(rec(S, x), side))) return null;

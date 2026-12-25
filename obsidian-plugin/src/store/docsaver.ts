@@ -5,8 +5,7 @@
 
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { DOC_KEY, openOf } from '../dockey';
-import { KEEP_KEY } from '../note/keep';
-import { type FoldedDoc, docHolders, docTopics, placesOf, silentIn, titlesOf } from './fold';
+import { type FoldedDoc, docTopics, placesOf, silentIn, titlesOf } from './fold';
 import type { Kept } from './livesnap';
 import { copyDoc, copySheets, nameOf, sameBytes, sameDoc } from './mapcopy';
 import { MapDocs } from './mapdocs';
@@ -122,10 +121,10 @@ export class DocSaver {
         if (this.s.store) setSaves(this.s.store.doc, savesOf(this.s.store.doc).filter((x) => x !== s.id));
         this.file.unsaved = false;
         this.places = places;
-        const there = await this.file.read();
+        const at = await this.file.changedAt(), there = await this.file.read();
         if (there !== null && this.file.known !== null && !sameBytes(there, this.file.known)) {
           if (this.s.store?.typing) this.s.whenTypingEnds();
-          else await this.s.newer(there, this.s.queued > 0);
+          else await this.s.newer(there, this.s.queued > 0, at);
         }
         await this.sync(false);
         return true;
@@ -152,7 +151,7 @@ export class DocSaver {
       return;
     }
     await docs.remember();
-    const formaAt = (await this.file.files.modified?.(this.file.path).catch(() => null)) ?? 0;
+    const formaAt = await this.file.changedAt();
     if (store.typing || this.file.closed) { if (!this.file.closed) this.s.whenTypingEnds(); return; }
     const queued = this.s.queued;
     const r = docs.adopt(this.file.editedAt, read, formaAt);
@@ -218,22 +217,21 @@ export class DocSaver {
   /**
    * A copy of the map for a merge: the .md files folded away, and their texts as the map has them. What is kept for their lines
    * goes with those texts, not with the ones the .forma on disk was written for (steady): a merge asks whether they were changed here.
-   * [written]: what the .forma would have, and which texts were here, to tell whether the Nodes that show them were changed.
+   * [written]: which texts were here, to tell who changed them.
    */
   folded(doc: XmindDoc): { doc: XmindDoc; texts: Map<string, string>; written: Written } {
     const out = copyDoc(doc);
-    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { kept: new Map(), had: new Set(), came: new Set(), read: new Set() } };
-    const docs = this.docs.fold(out.sheets), disk = this.file.doc();
-    const kept = new Map(disk ? docHolders(this.docs.steady(out.sheets, docs, disk.sheets)).map(({ id, holder }) => [id, holder[KEEP_KEY]]) : []);
-    return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written: { kept, ...this.docs.known() } };
+    if (!this.docs?.any()) return { doc: out, texts: new Map(), written: { had: new Set(), came: new Set(), read: new Set() } };
+    const docs = this.docs.fold(out.sheets);
+    return { doc: out, texts: new Map(docs.map((d) => [d.id, d.text])), written: this.docs.known() };
   }
 
   /** The texts of the .md files as the map [doc] has them now. */
   texts(doc: XmindDoc): Map<string, string> { return this.docs?.any() ? this.folded(doc).texts : new Map<string, string>(); }
 
-  /** [doc] (as a file has it) replaces the map: the .md files it shows are unfolded ([texts]: as the map had them till now). Whether there was undo to lose. */
-  show(store: MapStore, doc: XmindDoc, texts: ReadonlyMap<string, string>): boolean {
-    this.docs?.fill(doc.sheets, texts, true);
+  /** [doc] (as a file has it) replaces the map: the .md files it shows are unfolded ([texts]: as the map had them till now; [at]: when the file it came in was changed, ms). Whether there was undo to lose. */
+  show(store: MapStore, doc: XmindDoc, texts: ReadonlyMap<string, string>, at: number): boolean {
+    this.docs?.fill(doc.sheets, texts, at);
     const had = store.reload(doc);
     if (this.docs?.any()) this.s.check(); // the ones not read yet
     return had;

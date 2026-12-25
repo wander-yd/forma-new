@@ -34,6 +34,9 @@ export class SavedFile {
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(readonly files: Files, public path: string, private readonly versions: Versions, private readonly now: () => Date) {}
 
+  /** When the file was last changed (ms); 0 when that is not known. */
+  async changedAt(): Promise<number> { return (await this.files.modified?.(this.path).catch(() => null)) ?? 0; }
+
   /** The file's bytes now, or null when it is not there (deleted or moved: the vault's events handle that). */
   async read(): Promise<Uint8Array | null> {
     const start = performance.now();

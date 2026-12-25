@@ -91,7 +91,7 @@ export class FileSaver implements Saver {
       idle: () => this.idle(),
       whenTypingEnds: () => { this.waiting = true; },
       look: () => this.look(),
-      newer: (disk, local) => this.incoming.newer(disk, local),
+      newer: (disk, local, at) => this.incoming.newer(disk, local, at),
       drop: () => this.drop(),
       send: (entries, content, id, put) => this.send(entries, content, id, put),
       writeNow: (doc, always) => this.writeNow(doc, always),
@@ -332,7 +332,7 @@ export class FileSaver implements Saver {
         this.waiting = true;
         return;
       }
-      await this.incoming.newer(disk, true);
+      await this.incoming.newer(disk, true, await this.file.changedAt());
       return;
     }
     await this.file.put(bytes, id);
@@ -351,12 +351,13 @@ export class FileSaver implements Saver {
       }
       return;
     }
+    const at = await this.file.changedAt(); // (nothing is waited for between the look at the typing and the new map)
     if (this.store?.typing) {
       this.waiting = true; // FS11: not under the typing
       return;
     }
     // Saves queued behind this check hold edits made here that the file does not have.
-    await this.incoming.newer(disk, this.count > 0);
+    await this.incoming.newer(disk, this.count > 0, at);
   }
 
   // ---- asked of a part from outside

@@ -206,9 +206,9 @@ export class MapDocs implements MdUser {
   /**
    * [sheets] were just read or merged and are about to be shown: every file whose text is known already is unfolded.
    * [live]: the texts as the map had them in memory till now (with what is not written yet). A file not read yet stays
-   * folded until adopt(). [outside]: they come from elsewhere.
+   * folded until adopt(). [outside]: they come from elsewhere, and were changed then (ms).
    */
-  fill(sheets: RawSheet[], live: ReadonlyMap<string, string> = new Map(), outside = false): void {
+  fill(sheets: RawSheet[], live: ReadonlyMap<string, string> = new Map(), outside: number | null = null): void {
     this.tidy(sheets);
     let any = false;
     for (const [sheet, t] of this.each(sheets)) {
@@ -226,7 +226,7 @@ export class MapDocs implements MdUser {
         text = e.base = e.md.text;
         e.known = true;
       }
-      this.expect(e, t, text, outside);
+      this.expect(e, t, text, outside !== null && e.md.at < outside);
       this.unfold(e, sheet, t, text, (e.rev = newRev(e.base)));
       any = true;
     }
@@ -424,6 +424,7 @@ export class MapDocs implements MdUser {
         }
         this.know(e, there);
         this.expect(e, t, there, e.md.at < formaAt);
+        if (docOf(t)!.seen !== seenOf(there)) e.came = seenOf(there); // (the .forma does not have these words)
         this.show(sheet, t, there, texts);
         out.changed = true;
         continue;
@@ -571,6 +572,10 @@ export class MapDocs implements MdUser {
         // A line that is new to the .forma gets its record now: the Node is known by it from here on, whatever its words become.
         const had = new Set(keptRecords(p).map((r) => r.id));
         if (keptRecords(t).some((r) => !had.has(r.id))) continue;
+        // Other words, or another order: the records say so at once. Else the .forma would name an old text, and the other device, which
+        // gets the .md on its own, could only guess which card a line is.
+        const lines = (x: RawTopic): string => canon((keptOf(x)?.lines ?? []).map((l) => [l.id, l.h]));
+        if (lines(p) !== lines(t)) continue;
         // (The status it showed goes with the one it has: another one would look like it was given by a person, store/mergekeep.ts mergeShown.)
         const shown = keptOf(t)?.shown;
         if (p[KEEP_KEY] === undefined) delete t[KEEP_KEY];

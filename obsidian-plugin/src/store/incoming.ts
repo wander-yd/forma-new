@@ -20,11 +20,11 @@ export class Incoming {
   constructor(private readonly s: Pick<SaverParts, 'file' | 'store' | 'docs' | 'title' | 'tell' | 'drop' | 'putNow'>) { this.file = s.file; }
 
   /**
-   * The file on disk is a newer version from elsewhere ([disk]). [local]: edits made here are not in the file. Nothing
+   * The file on disk is a newer version from elsewhere ([disk], changed at [theirsAt], ms). [local]: edits made here are not in the file. Nothing
    * here: the map shows the newer version (FS10). Edits here too: the two are merged into one map and saved (§7);
    * where both changed the same thing the later one is kept, and the other side's whole map goes into a copy.
    */
-  async newer(disk: Uint8Array, local: boolean): Promise<void> {
+  async newer(disk: Uint8Array, local: boolean, theirsAt: number): Promise<void> {
     const store = this.s.store;
     if (!store) return;
     let next: XmindDoc;
@@ -44,10 +44,9 @@ export class Incoming {
       this.file.outside = disk;
       this.file.keep(next, disk, true);
       this.s.title.saw(next);
-      if (this.s.docs.show(store, next, this.s.docs.texts(store.doc))) this.s.tell(this.file.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
+      if (this.s.docs.show(store, next, this.s.docs.texts(store.doc), theirsAt)) this.s.tell(this.file.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
       return;
     }
-    const theirsAt = (await this.file.files.modified?.(this.file.path)) ?? 0;
     const later = this.file.editedAt > theirsAt ? 'mine' : 'theirs';
     const base = await this.file.baseOf(next, store.doc, this.file.outside);
     this.file.outside = disk;
@@ -62,7 +61,7 @@ export class Incoming {
     this.s.drop();
     this.file.known = disk;
     this.file.unsaved = false;
-    this.s.docs.show(store, r.doc, texts);
+    this.s.docs.show(store, r.doc, texts, theirsAt);
     this.s.title.saw(r.doc);
     await this.s.putNow(store.doc);
     this.s.tell(this.file.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
@@ -98,7 +97,7 @@ export class Incoming {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
       this.s.drop();
-      this.s.docs.show(store, r.doc, texts);
+      this.s.docs.show(store, r.doc, texts, draft.at);
       this.s.title.saw(r.doc);
       await this.s.putNow(store.doc);
       this.s.tell(this.file.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
@@ -154,7 +153,7 @@ export class Incoming {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
       this.s.drop();
-      this.s.docs.show(store, r.doc, texts);
+      this.s.docs.show(store, r.doc, texts, copyAt);
       this.s.title.saw(r.doc);
       await this.s.putNow(store.doc);
     } else if (id) {
