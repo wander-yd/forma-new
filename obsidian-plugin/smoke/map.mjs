@@ -927,6 +927,35 @@ await part('quick capture day words (phone)', async () => {
   await page.keyboard.press('Control+Enter');
   await settle();
   same(await m(() => map.dated('Report due tomorrow')), { start: '2026-12-25' }, 'day words: the typed day counts');
+  // TD2: a typed hour goes into that hour of the Daywheel; the Node has the day. The notice's Undo takes both back.
+  await openPanel();
+  await page.keyboard.type('明天下午3点开会呀');
+  await settle();
+  same(await seen(), ['明天下午3点', 'Fri 25 Dec, 15:00 ×', '明天下午3点开会呀'], 'typed hour: day and hour marked in one, with a chip');
+  await save();
+  const hours = () => m(() => (map.dayFile('2026-12-25')?.hours ?? []).map((h) => [h.hour, h.label]));
+  same([await m(() => map.dated('开会呀')), await hours()], [{ start: '2026-12-25' }, [[15, '开会呀']]], 'typed hour: the Node has the day, the Daywheel 15:00 has its name');
+  ok((await m(() => map.notices())).some((n) => n.includes('Inbox, Fri 25 Dec, 15:00 – 16:00')), `typed hour: the notice says the hour (${await m(() => map.notices())})`);
+  // The hour has words now: not written over, until Put here.
+  await openPanel();
+  await page.keyboard.type('call Ann tomorrow 3:30pm');
+  await settle();
+  same((await panel()).when, 'Fri 25 Dec, 15:30 ×', 'typed hour: the chip keeps the minutes');
+  await save();
+  same([await m(() => map.dated('call Ann')), await hours()], [{ start: '2026-12-25' }, [[15, '开会呀']]], 'typed hour: an hour with words is left as it is');
+  ok(await m(() => map.noticeButton('Put here')), 'typed hour: …and Put here is offered');
+  await settle();
+  same(await hours(), [[15, 'call Ann']], 'typed hour: Put here puts it there');
+  await m(() => map.noticeButton('Undo'));
+  await settle();
+  same([await hours(), await m(() => map.tree().includes('call Ann'))], [[[15, '开会呀']], false], 'typed hour: Undo takes the Node out and gives the hour its words back');
+  // An hour alone: today, since 15:00 is still to come (it is 10:00 here).
+  await openPanel();
+  await page.keyboard.type('下午3点 喝茶');
+  await settle();
+  same((await panel()).when, 'Thu 24 Dec, 15:00 ×', 'typed hour: an hour alone is today');
+  await save();
+  same(await m(() => [map.dated('喝茶'), map.dayFile('2026-12-24').hours.map((h) => [h.hour, h.label])]), [{ start: '2026-12-24' }, [[15, '喝茶']]], 'typed hour: …and saved so');
   // A paste is not read, also after undo and redo. (A real paste event, with its clipboard data.)
   await openPanel();
   await page.evaluate(() => {

@@ -2,15 +2,18 @@
 // for the master map (Settings → Quick capture; asked for the first time). The text goes in through the map's
 // view when the map is open (one undo step there), or into the map's one shared document when it is not
 // (src/store/registry.ts), which saves the file. A notice says
-// where it went, with Undo and Open.
+// where it went, with Undo and Open. An hour typed in words goes into the Daywheel (src/planner/typedhour.ts).
 
 import { Notice, SuggestModal, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
-import { Captured, type Timed, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
+import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, titleNow, undoCapture } from '../capture';
 import { dayOf } from '../core/days';
 import { type Split, planNow } from '../planner/clock';
+import type { SharedDays } from '../planner/shareddays';
+import { type HourSaid, putTypedHour, slotOf } from '../planner/typedhour';
+import { hourName } from '../planner/hourput';
 import { captureLinks, restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import { stripOwnFile } from '../note/wikilink';
 import { ObsidianFiles } from './files';
@@ -34,6 +37,8 @@ export interface CaptureHost {
   captureMap: string;
   /** The Daywheel's split: with ☀ / ☾ its day, and so "today" in the text, starts at 06:00. */
   plannerSplit: Split;
+  /** The one copy of the days every Daywheel shows: a typed hour is written through it. */
+  days: SharedDays;
   stores: MapStores;
   saveCaptureMap(path: string): Promise<void>;
 }
@@ -76,20 +81,46 @@ export async function openAt(app: App, path: string, id: string): Promise<void> 
   for (let i = 0; i < 20 && v && !v.showTopic(id); i++) await new Promise((r) => window.setTimeout(r, 100));
 }
 
-/** "Added to Life › Health" with Undo and Open buttons. */
-function savedNotice(path: string, undo: () => Promise<boolean>, open: () => void): void {
+/** A notice of [text] with [buttons]; a press hides it. [ms]: how long it stays (0: until pressed). */
+function buttonNotice({ text, buttons, ms }: { text: string; buttons: { label: string; run(): void }[]; ms: number }): void {
   const frag = document.createDocumentFragment();
-  frag.appendChild(document.createElement('span')).textContent = `Added to ${path}`;
+  frag.appendChild(document.createElement('span')).textContent = text;
   let n: Notice | null = null;
-  const add = (label: string, run: () => void): void => {
+  for (const { label, run } of buttons) {
     const b = frag.appendChild(document.createElement('button'));
     b.textContent = label;
     b.style.marginLeft = '8px';
     b.addEventListener('click', (e) => { e.stopPropagation(); n?.hide(); run(); });
-  };
-  add('Undo', () => void undo().then((ok) => { new Notice(ok ? 'Capture undone' : 'The map changed since: nothing undone'); }));
-  add('Open', open);
-  n = new Notice(frag, 6000);
+  }
+  n = new Notice(frag, ms);
+}
+
+/** What a capture just saved: where it went, and how to take it back or go to it. */
+export interface Saved {
+  file: string;
+  capture: MapCapture;
+  /** "Life › Health". */
+  where: string;
+  /** The Node's title now; null: it is gone. */
+  titleNow(): Promise<string | null>;
+  undo(): Promise<boolean>;
+  open(): void;
+}
+
+/**
+ * Says where the capture went, with Undo and Open ("Added to Life › Health"); with an hour typed, puts it into that hour
+ * of the Daywheel first (TD2). Not for a Node that could take no day: it kept the words.
+ */
+export async function captureSaved(s: Saved, time: Timed | undefined, days: SharedDays, start: number, today: string): Promise<void> {
+  if (time?.hour && s.capture.dated && 'start' in time.when) {
+    const named = (title: string): string => hourName({ id: s.capture.id, title });
+    const nameNow = async (): Promise<string | null> => { const title = await s.titleNow(); return title === null ? null : named(title); };
+    const node = { file: s.file, id: s.capture.id, name: named(s.capture.title), nameNow, where: s.where, undo: s.undo, open: s.open };
+    const say = (said: HourSaid): void => buttonNotice(said);
+    return putTypedHour(days, node, { day: time.when.start, slot: slotOf(time.hour.hour, start), today }, say);
+  }
+  const undo = (): void => void s.undo().then((ok) => { new Notice(ok ? 'Capture undone' : 'The map changed since: nothing undone'); });
+  buttonNotice({ text: `Added to ${s.where}`, buttons: [{ label: 'Undo', run: undo }, { label: 'Open', run: s.open }], ms: 6000 });
 }
 
 /** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in. */
@@ -101,6 +132,11 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return;
   }
   const files = new ObsidianFiles(app.vault);
+  // "Today" is the Daywheel's: with ☀ / ☾ it starts at 06:00.
+  const now = () => planNow(host.plannerSplit, new Date());
+  const start = (): number => (host.plannerSplit === 'sunnight' ? 6 : 0);
+  const today = (): string => dayOf(now().day);
+  const said = (s: Omit<Saved, 'titleNow'>, time: Timed | undefined): Promise<void> => captureSaved({ ...s, titleNow: () => titleNow(host.stores, s.file, s.capture.id) }, time, host.days, start(), today());
   let items: BranchItem[];
   try {
     items = openView(app, path)?.branchItems() ?? await readBranches(host.stores, path);
@@ -113,7 +149,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     const target = branch?.file ?? path;
     // A link picked from the "[[" list names its file; one into the file the text lands in does without (it survives a rename).
     const t = stripOwnFile(typed, target);
-    const time = timed && { when: timed.when, typed: stripOwnFile(timed.typed, target) };
+    const time = timed && { ...timed, typed: stripOwnFile(timed.typed, target) };
     const view = openView(app, target);
     if (branch?.file && view?.branchItems() && !view.branchItems()?.some((i) => i.id === branch.id)) {
       new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
@@ -122,7 +158,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     const r = view?.captureHere(t, branch?.id ?? null, tags, priority, time);
     if (view && r) {
       if (branch) rememberBranch(path, branch.id);
-      savedNotice(branch?.file ? branch.path : r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, target, r.capture.id));
+      await said({ file: target, capture: r.capture, where: branch?.file ? branch.path : r.path, undo: async () => view.uncaptureHere(r.capture), open: () => void openAt(app, target, r.capture.id) }, time);
       return true;
     }
     // The map is open but has not loaded yet, or is closed: write the file.
@@ -137,7 +173,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (!c) return false;
     if (branch) rememberBranch(path, branch.id);
     const done = c;
-    savedNotice(branch?.file ? branch.path : done.path, () => undoCapture(host.stores, target, done), () => void openAt(app, target, done.id));
+    await said({ file: target, capture: done.capture, where: branch?.file ? branch.path : done.path, undo: () => undoCapture(host.stores, target, done), open: () => void openAt(app, target, done.id) }, time);
     return true;
   };
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
@@ -158,7 +194,8 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   const panel = new CapturePanel(app, {
     otherTags, links: captureLinks(vaultPlatform, index, path),
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
-    today: () => dayOf(planNow(host.plannerSplit, new Date()).day),
+    today,
+    clock: () => ({ now: now().hour, start: start() }),
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),
   });
   panel.open();

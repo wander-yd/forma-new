@@ -36,6 +36,8 @@ import { Daywheels } from '../src/obsidian/daywheel';
 import type { PlannerHost, PlannerPrefs } from '../src/planner/app';
 import { EMPTY_TEMPLATE } from '../src/planner/model';
 import { SharedDays } from '../src/planner/shareddays';
+import { captureSaved } from '../src/obsidian/capture';
+import { type MapCapture, type Timed, titleNow } from '../src/capture';
 import { isDaywheelBox } from '../src/planner/box';
 import type { Viewport } from '../src/space/viewport';
 import type { Boundaries } from '../src/space/boundaries';
@@ -195,12 +197,13 @@ const plannerHost: PlannerHost = {
   plannerTemplates: [{ id: 'default', name: 'Default', quarters: [...EMPTY_TEMPLATE] }], plannerWeekdays: Array(7).fill('default'), plannerFolder: 'My week',
   async savePlanner(patch: Partial<PlannerPrefs>) { Object.assign(plannerHost, patch); daywheels.redraw(); },
 };
-const daywheels: Daywheels = new Daywheels(plannerHost, new SharedDays({
+const sharedDays = new SharedDays({
   async exists(p) { return [...dayFiles.keys()].some((k) => k === p || k.startsWith(p + '/')); },
   async read(p) { const v = dayFiles.get(p); if (v === undefined) throw new Error(`${p} not found`); return v; },
   async write(p, d) { dayFiles.set(p, d); },
   async mkdir() {},
-}));
+});
+const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
 const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
@@ -749,8 +752,8 @@ const map = {
   openCapture(recent: string[] = [], withFiles = false, initial = ''): void {
     const xv = view as unknown as {
       branchItems(): never[];
-      captureHere(t: string, b: string | null, tags: string[], priority: number, time?: unknown): { capture: unknown; path: string } | null;
-      uncaptureHere(c: unknown): boolean;
+      captureHere(t: string, b: string | null, tags: string[], priority: number, time?: Timed): { capture: MapCapture; path: string } | null;
+      uncaptureHere(c: MapCapture): boolean;
     };
     // Files chosen in the panel are saved into the fake vault as the plugin saves them (attachment folder).
     const svc: AttachServices = {
@@ -764,18 +767,26 @@ const map = {
       key: 'smoke-map',
       initial,
       today: () => '2026-12-24', // a Thursday
+      clock: () => ({ now: 10, start: 0 }),
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       otherTags: async () => ['Waiting', 'Home'],
       links: captureLinks((sc as unknown as { vaultPlatform: VaultPlatform }).vaultPlatform, (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index, 'Map.forma'),
       onSave: async (t, b, tags, priority, time) => {
         const r = xv.captureHere(t, b?.id ?? null, tags, priority, time);
-        if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }
+        if (r) {
+          lastCapture = () => xv.uncaptureHere(r.capture);
+          if (!time?.hour) notices.push(`Added to ${r.path}`);
+          // With an hour, the plugin's own notice and the hour into the Daywheel.
+          else await captureSaved({ file: 'Map.forma', capture: r.capture, where: r.path, titleNow: () => titleNow(stores, 'Map.forma', r.capture.id), undo: async () => xv.uncaptureHere(r.capture), open: () => {} }, time, sharedDays, 0, '2026-12-24');
+        }
         return r !== null;
       },
     }).open();
   },
   /** Closes the open capture panel (what Escape does in Obsidian, whose modal keys the fake has none of). */
   closeCapture(): void { openModals[openModals.length - 1]?.close(); },
+  /** The Daywheel's file of [day] as it is written, or null. */
+  dayFile: (day: string): unknown => { const text = dayFiles.get(`planner/${day}.json`); return text === undefined ? null : JSON.parse(text); },
   /** The capture notice's Undo. */
   undoCapture(): boolean { return lastCapture ? lastCapture() : false; },
   /** The capture panel as it shows: the chip's text, the @ list rows (title + path), the tag chips, and whether it is open. */

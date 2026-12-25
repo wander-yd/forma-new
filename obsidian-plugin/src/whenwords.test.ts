@@ -1,14 +1,14 @@
 // Days and hours typed in words (src/whenwords.ts, docs/design/todoist-style.md sections 3 and 5). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { cutOf, readWhen, repeats } from './whenwords';
+import { type Clock, cutOf, readWhen, repeats } from './whenwords';
 
 /** A Thursday. */
 const TODAY = '2026-12-24';
 
 /** What a line says, as "start" or "start..end" or the period, then the hour; null when it says nothing. */
-const said = (line: string, today = TODAY): string | null => {
-  const r = readWhen(line, today);
+const said = (line: string, today = TODAY, clock?: Clock): string | null => {
+  const r = readWhen(line, today, [], clock);
   if (!r) return null;
   const when = 'in' in r.when ? r.when.in : r.when.start;
   return r.hour ? `${when} ${r.hour.hour}:${String(r.hour.minute).padStart(2, '0')}` : when;
@@ -61,7 +61,7 @@ each(TODAY, [
 each(TODAY, [
   ['明天下午 3 点开会', '2026-12-25 15:00'], ['明天下午3点开会', '2026-12-25 15:00'], ['周五晚上8点半吃饭', '2026-12-25 20:30'], ['明天 3 点开会', '2026-12-25 15:00'],
   ['明天9点开会', '2026-12-25 9:00'], ['明天12点吃饭', '2026-12-25 12:00'], ['明天 15:30 开会', '2026-12-25 15:30'], ['明天三点一刻', null],
-  ['明天三点一刻出门', '2026-12-25 15:15'], ['今晚看电影', '2026-12-24'], ['今晚8点看电影', '2026-12-24 20:00'],
+  ['明天三点一刻出门', '2026-12-25 15:15'], ['今晚看电影', '2026-12-24 20:00'], ['今晚8点看电影', '2026-12-24 20:00'],
   ['下午3点 明天 开会', '2026-12-25 15:00'], ['call Ann Fri 3pm', '2026-12-25 15:00'], ['Friday 3pm call Ann', '2026-12-25 15:00'],
   // Three letters count at the tail only.
   ['Fri 3pm call Ann', null], ['call Ann Friday at 3pm', '2026-12-25 15:00'],
@@ -71,7 +71,7 @@ each(TODAY, [
 ]);
 assert.equal(readWhen('明晚聚餐', TODAY)!.evening, true);
 assert.equal(readWhen('明天聚餐', TODAY)!.evening, false);
-// An hour with no day is TD2's (it goes into today's or tomorrow's Daywheel).
+// Without the clock an hour with no day says nothing.
 assert.equal(said('下午3点开会'), null);
 
 // ---- what looks like a time and is not (section 5) ----
@@ -143,5 +143,85 @@ for (const line of ['report before Friday', 'report by Friday', 'submit by tomor
   assert.ok(r && r.keep, line);
 }
 assert.equal(readWhen('周五交', TODAY)!.keep, false);
-assert.equal(readWhen('今晚看电影', TODAY)!.keep, true);
+// TD2: the hour goes into the Daywheel, so "今晚" leaves the title like any day.
+assert.equal(readWhen('今晚看电影', TODAY)!.keep, false);
 each(TODAY, [['since Monday', null], ['from Friday', null], ['从明天开始跑步', null], ['自周五起', null]]);
+
+// ================================================================ TD2: the hour goes into the Daywheel
+
+// ---- "今晚", "明晚" are 20:00, or the hour typed beside them ----
+each(TODAY, [['明晚聚餐', '2026-12-25 20:00'], ['今晚8点半看电影', '2026-12-24 20:30'], ['明晚10点看球', '2026-12-25 22:00']]);
+// An hour that cannot be made out, or one elsewhere in the line: no 20:00 is made up, and the words stay.
+for (const line of ['今晚12点看球', '今晚看电影 9点的那场']) {
+  const r = readWhen(line, TODAY)!;
+  assert.deepEqual([r.hour, r.keep], [null, true], line);
+}
+
+// ---- the words that say the time are the day's and the hour's, in one piece ----
+assert.equal(words('明天下午 3 点开会'), '明天下午 3 点');
+assert.equal(left('明天下午 3 点开会'), '开会');
+assert.equal(left('下午3点 明天 开会'), '开会');
+assert.equal(left('call Ann tomorrow at 3pm'), 'call Ann');
+assert.equal(left('Friday 3pm call Ann'), 'call Ann');
+assert.equal(left('今晚看电影'), '看电影');
+assert.equal(left('周五晚上8点半吃饭 #家'), '吃饭 #家');
+
+// ---- a deadline, a span of hours, a description, a week: no hour is taken, and its words stay ----
+for (const [line, rest] of [
+  ['周五下午3点前交', '周五下午3点前交'], ['report by tomorrow 3pm', 'report by tomorrow 3pm'],
+  ['明天下午3点到5点开会', '下午3点到5点开会'], ['meet tomorrow 3pm-5pm', 'meet 3pm-5pm'],
+  ['明天下午3点的会', '下午3点的会'], ['下周 3pm review', '3pm review'],
+]) {
+  const r = readWhen(line, TODAY)!;
+  assert.equal(r.hour, null, line);
+  if (!r.keep) assert.equal(left(line), rest, line);
+  else assert.equal(line, rest);
+}
+
+// ---- only an hour: today, or tomorrow when it is over ----
+const AT10: Clock = { now: 10, start: 0 };
+const eachAt = (clock: Clock, cases: [string, string | null][]): void => {
+  for (const [line, want] of cases) assert.equal(said(line, TODAY, clock), want, line);
+};
+eachAt(AT10, [
+  ['下午3点开会', '2026-12-24 15:00'], ['晚上8点半吃饭', '2026-12-24 20:30'], ['早上9点跑步', '2026-12-25 9:00'], ['上午11点看牙', '2026-12-24 11:00'],
+  ['call Ann 3pm', '2026-12-24 15:00'], ['3:30pm dentist', '2026-12-24 15:30'], ['standup at 9am', '2026-12-25 9:00'], ['call Ann 15:30', '2026-12-24 15:30'],
+  ['09:00 standup', '2026-12-25 9:00'], ['at 9:30 standup', '2026-12-25 9:30'],
+  // Not said clearly enough on its own.
+  ['3点开会', null], ['8点半开会', null], ['John 3:16', null], ['score 2:1', null], ['ratio 4:30', null], ['买两点心', null],
+  // A deadline, a span, a description, something that repeats, a start; in the middle of an English line.
+  ['下午3点前交', null], ['report by 3pm', null], ['下午3点到5点开会', null], ['meet 3pm-5pm', null], ['下午3点的会议纪要', null],
+  ['每天下午3点吃药', null], ['every day at 9am', null], ['从下午3点开始', null], ['watch 3pm to Yuma tonight', null], ['the 9am show notes', null],
+  // Another day than today or tomorrow is meant, though it is not read.
+  ['昨天下午3点开会记录', null], ['上周下午3点', null], ['每周五下午3点', null], ['到明天下午3点', null], ['yesterday 3pm notes', null], ['3/4 下午3点', null], ['the 5th at 3pm', null],
+  // Nothing but the hour: the Node would have no name.
+  ['下午3点', null], ['3pm', null], ['3pm #work', null],
+]);
+eachAt({ now: 15.5, start: 0 }, [['下午3点开会', '2026-12-25 15:00'], ['下午3点半开会', '2026-12-24 15:30']]);
+// With ☀ / ☾ the day starts at 06:00: the night's small hours are still today's, and at 1:30 (25.5) 15:00 is the next day's.
+eachAt({ now: 23, start: 6 }, [['凌晨1点看球', '2026-12-24 1:00']]);
+eachAt({ now: 25.5, start: 6 }, [['凌晨2点看球', '2026-12-24 2:00'], ['下午3点开会', '2026-12-25 15:00']]);
+eachAt({ now: 23, start: 0 }, [['凌晨1点看球', '2026-12-25 1:00']]);
+assert.equal(readWhen('下午3点开会', TODAY, [{ from: 0, to: 4 }], AT10), null);
+assert.equal(readWhen('明天下午3点开会', TODAY, [{ from: 0, to: 6 }], AT10), null);
+
+// ---- found in review: each of these booked a wrong hour or cut a title ----
+// A small hour of an evening or a night is not the afternoon: no hour is made up, and the words stay.
+for (const [line, rest] of [['今晚1点看球', '今晚1点看球'], ['明天晚上1点看球', '晚上1点看球'], ['明晚2点看球', '明晚2点看球'], ['明天夜里3点值班', '夜里3点值班']]) {
+  const r = readWhen(line, TODAY)!;
+  assert.equal(r.hour, null, line);
+  assert.equal(r.keep ? line : left(line), rest, line);
+}
+assert.equal(readWhen('晚上1点看球', TODAY, [], AT10), null);
+assert.equal(said('明天晚上5点吃饭'), '2026-12-25 17:00');
+// A span that ends in 中午, 凌晨 and the like, and "after", "until", "以后" beside a day: no hour.
+for (const [line, rest] of [
+  ['明天早上9点到中午12点上课', '早上9点到中午12点上课'], ['明天晚上11点到凌晨1点值班', '晚上11点到凌晨1点值班'],
+  ['明天下午3点以后打电话', '下午3点以后打电话'], ['明天下午3点之后打电话', '下午3点之后打电话'],
+  ['call Ann after 3pm tomorrow', 'call Ann after 3pm'], ['free until 3pm tomorrow', 'free until 3pm'],
+]) {
+  assert.equal(readWhen(line, TODAY)!.hour, null, line);
+  assert.equal(left(line), rest, line);
+}
+// "tonight" is not read as a day: a morning hour beside it says nothing, an evening one is today's.
+eachAt(AT10, [['lunch tonight at 9:00', null], ['this morning at 9am standup', null], ['dinner tonight 8pm', '2026-12-24 20:00'], ['8pm dinner tonight', '2026-12-24 20:00']]);
