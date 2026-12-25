@@ -5,6 +5,7 @@
 
 import type { Command, MenuEntry, MenuItem } from './viewhost';
 import type { PictureRef } from './attach/copyout';
+import type { Arrows } from './connectors';
 import { type ViewLook, LOOK_WORDS } from './board/branchview';
 
 const item = (title: string, icon: string, cmd: Command): MenuItem => ({ title, icon, cmd });
@@ -56,9 +57,9 @@ export const BOUNDARY_HERE = item('Boundary here', 'frame', { do: 'boundary', ac
 /** Colour ▸ Grey or one of the branch colours, in the order of core/colours.ts. */
 export const COLOUR_HEAD = { title: 'Colour', icon: 'palette' };
 const COLOUR_NAMES = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
-/** [now]: the one that is ticked; undefined when several frames are picked. */
-export const colourItems = (now: number | null | undefined): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
-  title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: 'boundary-colour', colour: n },
+/** [now]: the one that is ticked; undefined when several frames are picked. [of]: whose colour it is. */
+export const colourItems = (now: number | null | undefined, of: 'boundary-colour' | 'connector-colour' = 'boundary-colour'): MenuItem[] => [null, ...COLOUR_NAMES.keys()].map((n) => ({
+  title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: of, colour: n },
 }));
 
 /**
@@ -67,6 +68,12 @@ export const colourItems = (now: number | null | undefined): MenuItem[] => [null
  */
 export const connectItem = (ids: readonly string[]): MenuItem => item(ids.length === 1 ? 'Connect to…' : 'Connect', 'spline', { do: 'connect', ids });
 export const CONNECTOR_TEXT = item('Text', 'type', { do: 'connector', act: 'text' });
+/** Arrow ▸ none, one (at the end it was pulled to) or both. */
+export const ARROW_HEAD = { title: 'Arrow', icon: 'move-horizontal' };
+export const arrowItems = (now: Arrows | undefined): MenuItem[] => ([['none', 'None'], ['end', 'One end'], ['both', 'Both ends']] as const)
+  .map(([arrows, title]) => ({ title, checked: arrows === now, cmd: { do: 'connector-arrows', arrows } }));
+/** A line that was bent runs its own way again. */
+export const RESET_SHAPE = item('Reset shape', 'undo-2', { do: 'connector', act: 'reshape' });
 export const OTHER_END = item('Go to other end', 'arrow-right', { do: 'connector', act: 'other-end' });
 export const REMOVE_CONNECTOR = item('Remove connector', 'x', { do: 'connector', act: 'remove' });
 

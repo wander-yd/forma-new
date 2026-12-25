@@ -27,10 +27,12 @@ export class ScreenPlaces {
   search(): void {
     if (!this.s.host.doc) return;
     this.s.host.finishEditing?.(true);
-    const entries = this.entries.get(this.s.host.revision, this.s.host.doc.sheets[0].rootTopic);
+    const entries = this.entries.get(this.s.host.revision, this.s.host.doc.sheets[0]);
     openSearch(this.s.contentEl.ownerDocument, entries, () => this.s.linkFiles.searchEntries(), () => this.s.linkFiles.vaultTags(), (to) => {
-      // A note of another Forma file opens that file at the note, as a link to it does.
-      if (to.file !== undefined) this.s.links.open(wikiHref(`${to.file}#^${to.id}`));
+      // A note of another Forma file opens that file at the note, as a link to it does. (A link is not looked for among a
+      // file's connectors, so for one the file is opened at it.)
+      if (to.file !== undefined && to.line) this.s.links.openAt(to.file, to.id);
+      else if (to.file !== undefined) this.s.links.open(wikiHref(`${to.file}#^${to.id}`));
       else {
         if (!this.s.links.goTo(to.id)) this.s.shell.platform.notice('Forma: cannot find that');
         this.s.contentEl.focus(); // Alt+← goes back from here
@@ -72,7 +74,7 @@ export class ScreenPlaces {
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null {
     if (!this.s.host.doc) return null;
     this.s.host.finishEditing?.(true);
-    return { selected: this.s.host.selected, entries: this.entries.get(this.s.host.revision, this.s.host.doc.sheets[0].rootTopic) };
+    return { selected: this.s.host.selected, entries: this.entries.get(this.s.host.revision, this.s.host.doc.sheets[0]) };
   }
 
   /** Goes to the Node or note box [id] of the open space, as a link does (Quick switch; Alt+← goes back). */

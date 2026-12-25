@@ -25,7 +25,13 @@ export class ScreenCommands {
       case 'boundary-colour': this.s.boundaries.colour(c.colour); break;
       case 'summary': this.s.boundaries.makeSummary(); break;
       case 'connect': this.s.connectors.start(c.ids); break;
-      case 'connector': if (c.act === 'text') this.s.connectors.rename(); else if (c.act === 'remove') this.s.connectors.remove(); else this.s.connectors.goOther(); break;
+      case 'connector':
+        if (c.act === 'text') this.s.connectors.rename(); else if (c.act === 'remove') this.s.connectors.remove();
+        else if (c.act === 'reshape') this.s.connectors.reshape(); else this.s.connectors.goOther();
+        break;
+      case 'connector-arrows': this.s.connectors.arrows(c.arrows); break;
+      case 'connector-colour': this.s.connectors.colour(c.colour); break;
+      case 'connector-menu': this.s.menus.ofConnector(c.of, c.event); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
       case 'link-back': this.s.links.goBack(); break;

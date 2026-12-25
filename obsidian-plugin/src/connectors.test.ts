@@ -11,7 +11,7 @@ import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
-import { addLine, attachLine, endsIn, lineBetween, linesGone, linesOf, namedLines, putLinesBack, removeLine, wordLine } from './connectors';
+import { addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, linesGone, linesOf, lookOf, namedLines, putLinesBack, removeLine, wordLine } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
 import { turnIntoMap, turnIntoNote } from './note';
 import { keptOf } from './note/keep';
@@ -621,3 +621,48 @@ for (const lines of [[], [line('1', 'a', 'x')]]) {
   w.host.undo();
   assert.deepEqual(w.sheet(), before, 'one undo takes both');
 }
+
+// Its look (C4): `formaLine` holds only what was changed by hand, over XMind's own `style`, which is left as it is.
+{
+  const id = (): string => 'new';
+  const style = { properties: { 'line-color': '#E32C2D', 'arrow-begin-class': 'org.xmind.arrowShape.triangle', 'arrow-end-class': 'org.xmind.arrowShape.none' } };
+  const s = sheetOf(line('plain', 'a', 'b'), line('theirs', 'b', 'c', { style }));
+  const of = (key: string): Json => namedLines(s).get(key)!;
+  assert.deepEqual(chosenLook(of('plain')), { arrows: 'end', colour: null, bent: false });
+  assert.deepEqual(chosenLook(of('theirs')), { arrows: undefined, colour: undefined, bent: false }, 'none of the menu\'s');
+  // What a line shows anyway writes nothing.
+  assert.equal(arrowLine(s, 'plain', 'end', id), null);
+  assert.equal(colourLine(s, 'plain', null, id), null);
+  assert.equal(bendLine(s, 'plain', null, id), null);
+  assert.deepEqual(of('plain'), line('plain', 'a', 'b'));
+  assert.equal(arrowLine(s, 'plain', 'both', id), 'plain');
+  assert.equal(colourLine(s, 'plain', 3, id), 'plain');
+  bendLine(s, 'plain', { x: 10.123, y: -4 }, id);
+  assert.deepEqual(of('plain').formaLine, { arrow: 'both', color: 3, bend: { x: 10.1, y: -4 } });
+  assert.deepEqual(lookOf(of('plain')), { arrows: [true, true], colour: '#3d7fd6', bend: { x: 10.1, y: -4 } });
+  // Back to what it was: the field goes with its last value.
+  arrowLine(s, 'plain', 'end', id);
+  colourLine(s, 'plain', null, id);
+  bendLine(s, 'plain', null, id);
+  assert.deepEqual(of('plain'), line('plain', 'a', 'b'));
+  // Over XMind's: grey and one arrow have to be written there; XMind's own stays.
+  colourLine(s, 'theirs', null, id);
+  arrowLine(s, 'theirs', 'end', id);
+  assert.deepEqual(of('theirs'), line('theirs', 'b', 'c', { style, formaLine: { color: null, arrow: 'end' } }));
+  assert.deepEqual(chosenLook(of('theirs')), { arrows: 'end', colour: null, bent: false });
+  // Another end: the bend was for the two it was between.
+  bendLine(s, 'theirs', { x: 1, y: 2 }, id);
+  attachLine(s, 'theirs', 'to', 'x', id);
+  assert.deepEqual(of('theirs').formaLine, { color: null, arrow: 'end' });
+  // Values that are none of ours count as not there.
+  assert.deepEqual(lookOf(line('1', 'a', 'b', { formaLine: { arrow: 'toString', color: -1, bend: { x: 'far', y: 0 } } })), { arrows: [false, true], colour: null, bend: null });
+  assert.deepEqual(lookOf(line('1', 'a', 'b', { formaLine: 'no' })), { arrows: [false, true], colour: null, bend: null });
+  // A line with no id gets one with the first change.
+  const bare = sheetOf({ end1Id: 'a', end2Id: 'b' });
+  assert.equal(colourLine(bare, [...namedLines(bare).keys()][0], 1, id), 'new');
+  // It goes along with copies and comes back from a note box as it was.
+  const m = open(sheetOf(line('1', 'x', 'x1', { formaLine: { color: 2, bend: { x: 5, y: 6 } } })));
+  m.edit((s) => { duplicate(s, ['x']); });
+  assert.deepEqual(linesOf(m.sheet()).map((l) => l.formaLine), [{ color: 2, bend: { x: 5, y: 6 } }, { color: 2, bend: { x: 5, y: 6 } }]);
+}
+

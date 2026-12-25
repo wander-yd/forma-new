@@ -21,7 +21,7 @@ export interface SearchHit {
   rank: number;
   /** The Forma file it is in, when it is not the open one (searchAll). */
   file?: string;
-  kind: 'note' | 'node';
+  kind: 'note' | 'node' | 'line';
   title: string;
   /** Where in [title] the words were found. */
   titleMarks: Span[];
@@ -32,6 +32,8 @@ export interface SearchHit {
   snippet: string;
   /** Where in [snippet] the words were found. */
   snippetMarks: Span[];
+  /** Of a connector: what it is between. */
+  between?: string;
 }
 
 /** The words of [query], lower case; none for an empty query. */
@@ -187,7 +189,7 @@ export function search(entries: SearchEntry[], query: string, limit = 50, filter
   return ranked.slice(0, limit).map(({ e, score }) => {
     const titleHasAll = terms.every((w) => lower(e.title).includes(w));
     const s = snippetOf(e, terms, titleHasAll);
-    return { id: e.id, rank: score, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, tags: e.tags, snippet: s.snippet, snippetMarks: s.marks };
+    return { id: e.id, rank: score, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, tags: e.tags, snippet: s.snippet, snippetMarks: s.marks, ...(e.between === undefined ? {} : { between: e.between }) };
   });
 }
 

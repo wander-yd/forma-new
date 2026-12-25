@@ -1,8 +1,8 @@
 // What the search box made of the open map is kept until the map changes, so opening the box again (and typing in it)
 // does not read every Node a second time. Pure calculation. Q7, docs/design/speed-review.md.
 
-import type { RawTopic } from '../xmind';
-import { entriesIn, type SearchEntry } from './entries';
+import type { RawSheet, RawTopic } from '../xmind';
+import { entriesOf, type SearchEntry } from './entries';
 
 /**
  * The search entries of a document. [revision] is the count the document's store keeps (it moves with every edit, undo,
@@ -14,9 +14,10 @@ export class EntriesCache {
   private root: RawTopic | null = null;
   private made: SearchEntry[] = [];
 
-  get(revision: number, root: RawTopic): SearchEntry[] {
+  get(revision: number, sheet: RawSheet): SearchEntry[] {
+    const root = sheet.rootTopic;
     if (this.root !== root || this.rev !== revision) {
-      this.made = entriesIn(root);
+      this.made = entriesOf(sheet);
       this.root = root;
       this.rev = revision;
     }

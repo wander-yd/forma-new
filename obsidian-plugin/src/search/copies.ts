@@ -6,6 +6,7 @@
 import { readMap } from '../forma';
 import { SaveQueue, type Files } from '../core/files';
 import { COPY_FOLDER, conflictOfCopy, copyMarkdown, copyPathOf, hasCopy, inFolder, isCopyText, sourceOfCopy } from './copy';
+import { entriesIn, lineEntries } from './entries';
 
 /** What the copies need from the app. */
 export interface CopyHost {
@@ -145,7 +146,8 @@ export class SearchCopies {
   private async write(source: string, touch: boolean): Promise<'changed' | 'same' | 'failed'> {
     let text: string;
     try {
-      text = copyMarkdown(source, readMap(await this.host.files.readBytes(source)).sheets[0].rootTopic);
+      const sheet = readMap(await this.host.files.readBytes(source)).sheets[0];
+      text = copyMarkdown(source, sheet.rootTopic, lineEntries(sheet, entriesIn(sheet.rootTopic)));
     } catch {
       return 'failed';
     }

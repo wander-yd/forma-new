@@ -1,6 +1,7 @@
 // Lines between two things (docs/design/connectors.md, C2; src/space/connectorlayer.ts): drawn from what is in the file, dashed to the
 // Node in sight when an end is folded away, gone with what is hidden, following what is dragged, never in the way of a Node or a
-// finger; and by hand (C3; src/space/connectors.ts): pulled from the dot or made from a menu, worded, an end put elsewhere, taken away.
+// finger; and by hand (C3; src/space/connectors.ts): pulled from the dot or made from a menu, worded, an end put elsewhere, taken away;
+// arrows, colour and bend, and its words found by the search (C4).
 // Real mouse, keys and touch in the real view. How a line runs and what it ends at are unit tests.
 export async function connectorChecks({ part, open, ok, same }) {
   const by = (list, key) => list.find((l) => l.key === key);
@@ -211,7 +212,7 @@ export async function connectorChecks({ part, open, ok, same }) {
     // The menu of a line, and Go to other end.
     [l] = await lines();
     await page.mouse.click(l.mid.x, l.mid.y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).filter((e) => e.title).map((e) => e.title), ['Text', 'Go to other end', 'Remove connector']);
+    same((await m(() => map.menu())).filter((e) => e.title).map((e) => e.title), ['Text', 'Arrow', 'Colour', 'Go to other end', 'Remove connector']);
     await m(() => map.pick(['Go to other end'])); await settle();
     same((await m(() => map.selected())).length, 1, 'one of its ends is selected');
     [l] = await lines();
@@ -312,6 +313,101 @@ export async function connectorChecks({ part, open, ok, same }) {
     ok(near((await lines())[0].to, await rect('B')), 'drawn there');
     await m(() => map.clickButton('Remove')); await settle();
     same(await joined(), []);
+    await page.close();
+  });
+
+  /** How a line looks on the page, and what the file says about it. */
+  const looks = (m) => m(() => [...document.querySelectorAll('svg g[data-connector]')].map((g) => {
+    const [line, heads] = g.querySelectorAll('path:not([stroke-opacity])');
+    return { colour: line.getAttribute('stroke'), arrows: (heads?.getAttribute('d').match(/M/g) ?? []).length };
+  }));
+
+  await part('connectors: arrows, colour, bend, and found by search (desktop)', async () => {
+    const { page, m, settle, lines, rect } = await setup(false);
+    const tools = () => m(() => map.connectTools());
+    await m(() => { map.connect([{ from: 'A1', to: 'note:Shopping', words: 'buy first' }]); map.centreAt(200, 80, 1); map.select([]); }); await settle();
+    const menu = async (path) => {
+      const [l] = await lines();
+      await page.mouse.click(l.mid.x, l.mid.y, { button: 'right' }); await settle();
+      await m((p) => map.pick(p), path); await settle();
+    };
+    await menu(['Arrow', 'Both ends']);
+    same((await looks(m))[0].arrows, 2);
+    await menu(['Arrow', 'None']);
+    same((await looks(m))[0].arrows, 0);
+    await menu(['Colour', 'Red']);
+    same((await looks(m))[0].colour, '#e05a47');
+    await page.keyboard.press('Control+z'); await settle();
+    same((await looks(m))[0], { colour: 'var(--forma-text-muted, #6b7280)', arrows: 0 }, 'one undo takes the colour back');
+    // Bent by its middle: the middle goes as far as the mouse, the file keeps it, and the words are typed by a double-click all the same.
+    let [l] = await lines();
+    await page.mouse.click(l.mid.x, l.mid.y); await settle();
+    const was = l.mid, to = { x: was.x, y: was.y - 120 }; // (up: by the bottom edge the map would run under it)
+    await pull(page, was, to, false); await settle();
+    ok((await tools()).hand, 'it follows the mouse');
+    await page.mouse.up(); await settle();
+    [l] = await lines();
+    const through = await m(([x, y]) => map.farFrom(x, y), [to.x, to.y]);
+    ok(through < 3 && l.selected, `it goes through where it was pulled to: ${through}`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/bent.png` });
+    await page.mouse.dblclick(l.mid.x, l.mid.y); await settle();
+    same((await tools()).box, 'buy first', 'a double-click still types the words');
+    await page.keyboard.press('Escape'); await settle();
+    // It keeps its shape when a thing moves.
+    const off = async () => {
+      const [x] = await lines(), a = await rect('A1'), b = await rect('note:Shopping');
+      return { x: x.mid.x - (a.left + a.right + b.left + b.right) / 4, y: x.mid.y - (a.top + a.bottom + b.top + b.bottom) / 4 };
+    };
+    const before = await off();
+    await m(() => map.addLeaf(map.idOf('A'), 'More')); await settle();
+    const after = await off();
+    ok(Math.abs(after.x - before.x) < 15 && Math.abs(after.y - before.y) < 15, `the same bow: ${JSON.stringify([before, after])}`);
+    [l] = await lines();
+    await page.mouse.click(l.mid.x, l.mid.y, { button: 'right' }); await settle();
+    same((await m(() => map.menu())).filter((e) => e.title).map((e) => e.title), ['Text', 'Arrow', 'Colour', 'Reset shape', 'Go to other end', 'Remove connector']);
+    await m(() => map.pick(['Reset shape'])); await settle();
+    const straight = await off();
+    ok(Math.abs(straight.y) < 60, `its own way again: ${JSON.stringify(straight)}`);
+    // Search: its words find it, also with an end folded away; it is opened, in the middle and selected.
+    await m(() => { map.select(['A']); map.focus(); }); await page.keyboard.press('/'); await settle();
+    same((await lines())[0].dashed, true, 'folded away');
+    await m(() => map.centreAt(2000, 2000, 1)); await settle();
+    await page.keyboard.press('Control+f'); await page.keyboard.type('buy'); await settle();
+    const row = page.locator('.forma-search-row').first();
+    same(await row.locator('.forma-search-title').textContent(), 'buy first');
+    same(await row.locator('.forma-search-trail').textContent(), 'Connector: A1 → Shopping');
+    await page.keyboard.press('Enter'); await settle(); await page.waitForTimeout(100);
+    [l] = await lines();
+    const size = page.viewportSize();
+    same([l.dashed, l.selected, await m(() => map.selected())], [false, true, []], 'opened and selected');
+    ok(Math.abs(l.mid.x - size.width / 2) < 80 && Math.abs(l.mid.y - size.height / 2) < 80, `in the middle: ${JSON.stringify([l.mid, size])}`);
+    await page.close();
+  });
+
+  await part('connectors: arrows, colour and search with a finger (phone)', async () => {
+    const { page, m, settle, lines } = await setup(true);
+    const tools = () => m(() => map.connectTools()), tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    await m(() => { map.connect([{ from: 'A', to: 'note:Shopping', words: 'needs' }]); map.centreAt(120, 90, 0.75); }); await settle();
+    await tap((await lines())[0].mid);
+    await m(() => map.clickButton('Arrow')); await settle(); await m(() => map.pick(['Both ends'])); await settle();
+    await m(() => map.clickButton('Colour')); await settle(); await m(() => map.pick(['Blue'])); await settle();
+    same((await looks(m))[0], { colour: '#3d7fd6', arrows: 2 });
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-look.png` });
+    // A finger on the selected line moves the map: it bends on a desktop only.
+    const [was] = await lines(), from = { x: was.mid.x, y: was.mid.y };
+    await touch('touchStart', from); for (let i = 1; i <= 6; i++) await touch('touchMove', { x: from.x, y: from.y + 15 * i }); await touch('touchEnd'); await settle();
+    const [now] = await lines();
+    ok(Math.abs(now.mid.y - was.mid.y - 90) < 30, `the map moved: ${JSON.stringify([was.mid, now.mid])}`);
+    same(await m(() => map.lineLooks()), [{ arrow: 'both', color: 3 }]);
+    // Search from its button.
+    await tap({ x: 190, y: 560 });
+    await tap(await m(() => map.searchButton())); await page.keyboard.type('need'); await settle();
+    const found = await page.locator('.forma-search-row').first().boundingBox();
+    ok(found.height >= 44, `a row a finger tall: ${found.height}`);
+    await tap({ x: found.x + found.width / 2, y: found.y + found.height / 2 });
+    ok((await lines())[0].selected, 'found and selected');
     await page.close();
   });
 }

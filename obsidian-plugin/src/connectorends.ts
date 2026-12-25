@@ -5,7 +5,7 @@
 // how each runs src/connectorpath.ts. A pure calculation.
 
 import type { Box } from './layout';
-import { linesOf, namedLines } from './connectors';
+import { linesOf, lookOf, namedLines } from './connectors';
 import { FOLD_DISTANCE, UNFOLD_R } from './fold';
 import { heldBy } from './frame';
 import { type RawSheet, type RawTopic, indexTopics } from './xmind';
@@ -55,6 +55,8 @@ export interface Connector {
   arrows: [boolean, boolean];
   /** Its colour, when the file gives it one. */
   colour: string | null;
+  /** Its middle was pulled: how far it is from the middle between the two ends (not followed while it is dashed). */
+  bend: { x: number; y: number } | null;
   /** Lines between the same two things run beside each other: 0 alone, else -0.5 and 0.5, or -1, 0 and 1... */
   lane: number;
 }
@@ -116,14 +118,6 @@ export function finder(s: InSight): (id: string) => End | null {
     for (const x of r.ids) { const e = node(x); if (e) return { ...e, inside: true }; }
     return null;
   };
-}
-
-/** The look XMind wrote with a line: an arrow at an end or none, and its colour. What it means by the rest (a pattern, a shape, a curve bent by hand) is not drawn. */
-function lookOf(l: Record<string, unknown>): Pick<Connector, 'arrows' | 'colour'> {
-  const p = ((l.style as { properties?: unknown } | null | undefined)?.properties ?? {}) as Record<string, unknown>;
-  const arrow = (v: unknown, none: boolean): boolean => (typeof v === 'string' && v.startsWith('org.xmind.arrowShape.') ? v !== 'org.xmind.arrowShape.none' : none);
-  const c = p['line-color'];
-  return { arrows: [arrow(p['arrow-begin-class'], false), arrow(p['arrow-end-class'], true)], colour: typeof c === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? c : null };
 }
 
 /**

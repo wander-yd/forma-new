@@ -59,7 +59,7 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
   });
   host.open(makeDoc(opts.note));
   draw();
-  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null, line: null as string | null, picking: false, pulling: false, carrying: false, grab: null as 'dot' | 'to' | null };
+  const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null, line: null as string | null, picking: false, pulling: false, carrying: false, grab: null as 'dot' | 'to' | 'bend' | null };
   const surface: GesturesSurface = {
     host,
     viewport,
@@ -100,6 +100,7 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
       grabAt: () => state.grab,
       get pulling() { return state.pulling; },
       get carrying() { return state.carrying; },
+      get pressed() { return state.grab === 'bend' && state.pulling && !state.carrying; },
       startPull: (g, p) => { state.pulling = true; log.push(`pull ${g} at ${p.x},${p.y}`); },
       movePull: (p) => { state.carrying = true; log.push(`pulled ${p.x},${p.y}`); },
       endPull: (commit) => { state.pulling = state.carrying = false; log.push(commit ? 'connected' : 'pull back'); },
@@ -926,4 +927,20 @@ console.log('space gestures ok');
   v.down(b.x, b.y); v.move(b.x + 40, b.y); v.move(b.x + 80, b.y); v.up(b.x + 80, b.y);
   assert.deepEqual(quiet(v), []);
   assert.ok(v.viewport.tx > was + 30, 'the view moved');
+}
+
+// The selected line itself in the hand, to bend it (C4): pulled, it follows; let go where it was pressed, it was a click
+// on the line (a second one types its words).
+{
+  const quiet = (v: ReturnType<typeof make>): string[] => v.log.splice(0).filter((l) => !/^(apply|render|capture)/.test(l));
+  const v = make({ lines: true });
+  v.click(200, 450);
+  quiet(v);
+  v.state.grab = 'bend';
+  v.click(200, 450);
+  assert.deepEqual(quiet(v), ['pull bend at 200,450', 'connected', 'line line', 'line words']);
+  const tx = v.viewport.tx;
+  v.down(200, 450); v.move(240, 410); v.up(240, 410);
+  assert.deepEqual(quiet(v), ['pull bend at 200,450', 'pulled 240,410', 'connected']);
+  assert.equal(v.viewport.tx, tx, 'the map stayed');
 }

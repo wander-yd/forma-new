@@ -149,7 +149,8 @@ export class ConnectorLayer {
   /** Line [c] on the map. When all of it and round it moved by the same (or not at all), its way is the [old] one, moved. */
   private place(c: Connector, field: Field, old: Worked | undefined, news: News): Worked {
     const words = c.count > 1 ? `${c.count}` : fitted(c.words, this.widthOf, FRAME.nameMax), wide = words === '' ? 0 : Math.ceil(this.widthOf(words));
-    const kept = old && old.laid.wide === wide && old.laid.connector.lane === c.lane ? this.moved(c, old, news) : null;
+    const was = old?.laid.connector;
+    const kept = old && was && old.laid.wide === wide && was.lane === c.lane && was.dashed === c.dashed && was.bend?.x === c.bend?.x && was.bend?.y === c.bend?.y ? this.moved(c, old, news) : null;
     if (kept) return { laid: { connector: c, words, wide, way: kept.way, area: kept.area }, seen: kept.seen };
     field.takeSeen();
     const way = wayOf(c, wide, field);
@@ -182,7 +183,17 @@ export class ConnectorLayer {
   /** The way of a line from [from] to [to] that is not there yet (one end in the hand). */
   wayBetween(from: End, to: End): Way | null {
     const at = this.sight;
-    return at && wayOf({ from, to, lane: 0 }, 0, at.field ??= new Field(at.s.boxes.values(), edgeOf(at.s)));
+    return at && wayOf({ from, to, lane: 0, bend: null, dashed: false }, 0, this.field(at));
+  }
+
+  private field(at: NonNullable<ConnectorLayer['sight']>): Field { return at.field ??= new Field(at.s.boxes.values(), edgeOf(at.s)); }
+
+  /** Line [l] as it would be drawn with [bend] (its middle is being pulled). */
+  bent(l: LaidConnector, bend: Pt): ConnectorLook | null {
+    const at = this.sight;
+    if (!at) return null;
+    const way = wayOf({ ...l.connector, bend }, l.wide, this.field(at));
+    return { ...this.look({ ...l, way }, new Set(), false), selected: true };
   }
 
   /** The line at map point [p]: on its words or no further than [reach] from it; the nearest, and of two the one on top. */

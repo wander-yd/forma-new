@@ -129,7 +129,7 @@ export interface GesturesSurface {
   /** The boundaries (space/boundaries.ts): touched at their name or edge, never inside. Absent: there are none to touch. */
   readonly boundaries?: Pick<Boundaries, 'pick' | 'selected' | 'at' | 'select' | 'rename' | 'fold' | 'pulling' | 'startPull' | 'movePull' | 'endPull' | 'carry'>;
   /** The lines between things (space/connectors.ts): made from the dot, touched where no Node is. Absent: there are none to touch. */
-  readonly connectors?: Pick<Connectors, 'selected' | 'at' | 'select' | 'rename' | 'grabAt' | 'pulling' | 'carrying' | 'startPull' | 'movePull' | 'endPull' | 'picking' | 'pickAt' | 'hoverPick'>;
+  readonly connectors?: Pick<Connectors, 'selected' | 'at' | 'select' | 'rename' | 'grabAt' | 'pulling' | 'carrying' | 'pressed' | 'startPull' | 'movePull' | 'endPull' | 'picking' | 'pickAt' | 'hoverPick'>;
 }
 
 export class Gestures {
@@ -343,10 +343,15 @@ export class Gestures {
       // A selected boundary's round handle: its end follows, at once.
       const finger = e.pointerType === 'touch', main = finger || e.button === 0;
       const over = this.hit(p);
-      // The dot under the selected thing, or an end of the selected line: a line follows the pointer, at once.
+      // The dot under the selected thing, or an end of the selected line: a line follows the pointer, at once. So does the
+      // selected line itself, which bends; let go where it was pressed, that was a click on it.
       const grab = main && !e.ctrlKey && !e.metaKey && !e.shiftKey ? v.connectors?.grabAt(w, finger, over) : null;
       if (grab) {
-        this.downAt = null;
+        this.downAt = grab === 'bend' ? { ...p, t: e.timeStamp } : null;
+        this.downLink = null;
+        this.downPlay = null;
+        this.downObject = null;
+        this.downSwipe = null;
         host.finishEditing?.(true);
         v.connectors!.startPull(grab, p, finger);
         return;
@@ -534,9 +539,9 @@ export class Gestures {
         return;
       }
       if (v.connectors?.pulling) {
-        this.downAt = null;
+        const click = v.connectors.pressed;
         this.endConnect(!cancelled);
-        return;
+        if (!click) { this.downAt = null; return; }
       }
       if (v.lift.active) {
         this.downAt = null;
@@ -1036,9 +1041,9 @@ export class Gestures {
       this.hover = hover;
       if (was !== null || hover !== null) v.render(true);
     }
-    const w = v.viewport.toWorld(p), end = !edge && !!v.connectors?.grabAt(w, false, over), line = !edge && !over && !end && !!v.connectors?.at(w, false);
+    const w = v.viewport.toWorld(p), grab = edge ? null : v.connectors?.grabAt(w, false, over), end = !!grab && grab !== 'bend', line = !edge && !over && !end && !!v.connectors?.at(w, false);
     const bound = edge || over || line ? null : v.boundaries?.at(w, false);
-    v.cursor(edge ? 'ew-resize' : end ? 'crosshair' : line ? 'pointer' : bound ? (bound.handle ? pullCursor(bound.handle) : bound.frame.sum ? 'pointer' : 'grab')
+    v.cursor(edge ? 'ew-resize' : end ? 'crosshair' : grab === 'bend' ? 'move' : line ? 'pointer' : bound ? (bound.handle ? pullCursor(bound.handle) : bound.frame.sum ? 'pointer' : 'grab')
       : over?.noteLines ? (this.onGrip(over, p) ? 'grab' : 'text') : '');
   }
 }

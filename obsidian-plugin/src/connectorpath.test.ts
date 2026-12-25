@@ -1,13 +1,13 @@
 // How a line between two things runs (docs/design/connectors.md section 3, C2). Run with `npm test`.
 import assert from 'node:assert/strict';
 import type { End } from './connectorends';
-import { Field, LINE, type Way, areaOf, pointOn, wayOf, wordsArea } from './connectorpath';
+import { Field, LINE, type Way, areaOf, farFrom, pointOn, wayOf, wordsArea } from './connectorpath';
 import type { Area } from './treeframes';
 
 const box = (x: number, y: number, w = 100, h = 40): Area => ({ x, y, w, h });
 const end = (id: string, ...areas: Area[]): End => ({ id, areas, inside: false });
 const go = (a: End, b: End, others: Area[] = [], wide = 0, lane = 0, edge: { x: number; y: number } | null = null): Way =>
-  wayOf({ from: a, to: b, lane }, wide, new Field([...a.areas, ...b.areas, ...others], edge));
+  wayOf({ from: a, to: b, lane, bend: null, dashed: false }, wide, new Field([...a.areas, ...b.areas, ...others], edge));
 /** The side of [r] that point [p] is by. */
 const side = (r: Area, p: { x: number; y: number }): string => (p.x < r.x ? 'left' : p.x > r.x + r.w ? 'right' : p.y < r.y ? 'top' : p.y > r.y + r.h ? 'bottom' : 'in');
 const sides = (a: Area, b: Area, w: Way): string => `${side(a, w.a)} ${side(b, w.b)}`;
@@ -108,3 +108,26 @@ const crosses = (w: Way, r: Area): boolean => Array.from({ length: 101 }, (_, i)
     assert.equal(field.free(r), !things.some((t) => r.x < t.x + t.w && t.x < r.x + r.w && r.y < t.y + t.h && t.y < r.y + r.h));
   }
 }
+
+// Bent (C4): the middle of the line is where the bend says, measured from the middle between the two things, so it keeps
+// its shape when they move; it leaves the sides that face it. A line that ends at what a thing is put away in is not bent.
+{
+  const a = box(0, 0), b = box(400, 0), bent = (p: Area, q: Area, bend: { x: number; y: number } | null, dashed = false): Way =>
+    wayOf({ from: end('a', p), to: end('b', q), lane: 0, bend, dashed }, 0, new Field([p, q]));
+  const w = bent(a, b, { x: 0, y: 150 }), m = pointOn(w, 0.5);
+  assert.deepEqual([Math.round(m.x), Math.round(m.y)], [250, 170]);
+  assert.equal(sides(a, b, w), 'bottom bottom');
+  assert.ok(!crosses(w, a) && !crosses(w, b));
+  const moved = bent(box(100, 300), box(500, 300), { x: 0, y: 150 }), n = pointOn(moved, 0.5);
+  assert.deepEqual([Math.round(n.x), Math.round(n.y)], [350, 470]);
+  assert.equal(sides(a, b, bent(a, b, { x: 0, y: -150 })), 'top top');
+  assert.deepEqual(bent(a, b, { x: 0, y: 150 }, true), bent(a, b, null, true));
+  // One thing round the other: the short line between them bows too.
+  const outer = box(0, 0, 400, 300), inner = box(50, 50, 60, 30), r = bent(inner, outer, { x: -60, y: 40 });
+  assert.ok(farFrom(r, { x: 80, y: 147.5 }) < 1);
+  // Pulled towards an end, or onto the straight way: through the point all the same, without doubling back.
+  const w1 = bent(a, b, { x: 140, y: -20 }), w2 = bent(a, box(400, 300), { x: 60, y: 45 });
+  assert.ok(farFrom(w1, { x: 390, y: 0 }) < 1);
+  for (const x of [w1, w2]) for (let i = 1, last = x.a.x; i <= 40; i++) { const p = pointOn(x, i / 40); assert.ok(p.x >= last, `onwards: ${p.x} after ${last}`); last = p.x; }
+}
+
