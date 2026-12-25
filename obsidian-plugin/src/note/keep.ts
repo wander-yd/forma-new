@@ -12,7 +12,7 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { bracketsOn, endsIn } from '../connectors';
+import { bracketsOn, endsIn, lineKey } from '../connectors';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId, parentOf } from '../edit';
@@ -148,11 +148,12 @@ export function keptRecords(t: RawTopic): Json[] {
  * For a copy of [t] (copy and paste): every id its formaKeep holds becomes another one, through [fresh] (an id that
  * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` (the
  * connections it holds: remapKeptLinks). Two copies of one note then never share kept ids. Changes [t] (a copy) in
- * place; returns what each id became.
+ * place; returns what each id that is not in [tree] became.
  */
 export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh: () => string): Map<string, string> {
-  const records = keptRecords(t), to = new Map(tree);
-  if (!records.length) return to;
+  const records = keptRecords(t);
+  if (!records.length) return new Map();
+  const to = new Map(tree);
   for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
   // What a line keeps beside its words: the Nodes of its summaries, and the frames round the lines.
   const held = records.flatMap((r) => [r.more, r.round, isObject(r.fold) ? r.fold.more : undefined]).filter(isObject) as unknown as RawTopic[];
@@ -170,7 +171,7 @@ export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh:
     r.id = map(r.id);
     if (r.of !== undefined) r.of = map(r.of);
   }
-  return to;
+  return new Map([...to].filter(([was, id]) => tree.get(was) !== id));
 }
 
 /**
@@ -185,6 +186,19 @@ export function remapKeptLinks(t: RawTopic, own: ReadonlyMap<string, string>, al
     const a = at(l.end1Id), b = at(l.end2Id);
     return a && b ? [{ ...l, end1Id: a, end2Id: b, ...(typeof l.id === 'string' ? { id: fresh() } : {}) }] : [];
   }) });
+}
+
+/** The lines kept in the notes in and under [topics] that end at [from] end at [to] from now on (connectors.ts moveEnds). */
+export function moveKeptEnds(topics: readonly RawTopic[], from: string, to: string): void {
+  for (const t of topics) {
+    const kept = t[KEEP_KEY] !== undefined ? keptOf(t) : null;
+    if (kept?.links?.some((l) => l.end1Id === from || l.end2Id === from)) {
+      const at = (id: unknown): unknown => (id === from ? to : id);
+      const links = kept.links.map((l) => ({ ...l, end1Id: at(l.end1Id), end2Id: at(l.end2Id) }));
+      putKept(t, { ...kept, links: links.filter((l) => l.end1Id !== l.end2Id) });
+    }
+    moveKeptEnds(everyChild(t), from, to);
+  }
 }
 
 /** The titles of several lines that [t] keeps a record of: the note is read with them, so each stays one Node (parse.ts). */
@@ -688,14 +702,14 @@ function restoreLinks(sheet: RawSheet, links: Json[]): Json[] {
   if (links.length === 0) return [];
   const ids = endsIn([sheet.rootTopic]);
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
-  const have = new Set(rels.map((r) => r.id));
+  const have = new Set(rels.map(lineKey));
   const left: Json[] = [];
   let any = false;
   for (const l of links) {
     if (!ids.has(l.end1Id as string) || !ids.has(l.end2Id as string)) left.push(l);
-    else if (!have.has(l.id)) {
+    else if (!have.has(lineKey(l))) {
       rels.push(clone(l));
-      have.add(l.id);
+      have.add(lineKey(l));
       any = true;
     }
   }

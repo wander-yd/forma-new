@@ -21,6 +21,9 @@ export const linesOf = (sheet: RawSheet): Json[] => (Array.isArray(sheet.relatio
 /** The ids a line names as its ends. (One that names none there is no line of ours: it is left as it is.) */
 const ends = (l: Json): string[] => [l.end1Id, l.end2Id].filter((x): x is string => typeof x === 'string');
 
+/** What says that two lines are one line: its id, or all of it for one without (another tool's). */
+export const lineKey = (l: Json): string => (typeof l.id === 'string' ? l.id : JSON.stringify(l));
+
 /** The ids of the Boundaries and summary brackets kept on [t]. */
 export const bracketsOn = (t: RawTopic): string[] =>
   [t.boundaries, t.summaries].flatMap((list) => (Array.isArray(list) ? list.flatMap((e: unknown) => (isObject(e) && typeof e.id === 'string' ? [e.id] : [])) : []));
@@ -67,8 +70,7 @@ export function dropLines(sheet: RawSheet, was: ReadonlySet<string>): void {
 }
 
 /** The lines of [sheet] ([only]: just these of them) that end at [from] end at [to] from now on; one between the two would go from [to] to itself, and goes. */
-export function moveEnds(sheet: RawSheet, from: string, to: unknown, only?: readonly Json[]): void {
-  if (typeof to !== 'string') return;
+export function moveEnds(sheet: RawSheet, from: string, to: string, only?: readonly Json[]): void {
   const those = linesOf(sheet).filter((l) => ends(l).includes(from) && (!only || only.includes(l)));
   if (those.length === 0) return;
   keepLines(sheet, (l) => !(those.includes(l) && ends(l).includes(to)));
@@ -127,7 +129,7 @@ export interface GoneLine { line: Json; ends: string[] }
 
 /** The lines [before] has and [after] has not: what went with an edit. */
 export function linesGone(before: RawSheet, after: RawSheet): GoneLine[] {
-  const have = new Set(linesOf(after).map((l) => l.id)), went = linesOf(before).filter((l) => !have.has(l.id));
+  const have = new Set(linesOf(after).map(lineKey)), went = linesOf(before).filter((l) => !have.has(lineKey(l)));
   if (went.length === 0) return [];
   const was = endsIn([before.rootTopic]);
   return went.map((l) => ({ line: clone(l), ends: ends(l).filter((id) => was.has(id)) }));
@@ -136,8 +138,8 @@ export function linesGone(before: RawSheet, after: RawSheet): GoneLine[] {
 /** Puts [lines] into [sheet] again: those it does not have, whose ends that were there are there again. */
 export function putLinesBack(sheet: RawSheet, lines: readonly GoneLine[]): void {
   if (lines.length === 0) return;
-  const have = new Set(linesOf(sheet).map((l) => l.id)), now = endsIn([sheet.rootTopic]);
-  const come = lines.filter((g) => !have.has(g.line.id) && g.ends.every((id) => now.has(id)));
+  const have = new Set(linesOf(sheet).map(lineKey)), now = endsIn([sheet.rootTopic]);
+  const come = lines.filter((g) => !have.has(lineKey(g.line)) && g.ends.every((id) => now.has(id)));
   if (come.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...come.map((g) => clone(g.line))];
 }
 
@@ -147,17 +149,17 @@ export function putLinesBack(sheet: RawSheet, lines: readonly GoneLine[]): void 
  * that a side moved into a door's file is waited for. A line that was taken away by itself stays away.
  */
 export function linesAgain(sheet: RawSheet, base: RawSheet, mine: RawSheet, theirs: RawSheet): void {
-  const have = new Set(linesOf(sheet).map((l) => l.id)), lost = linesOf(base).filter((l) => !have.has(l.id));
+  const have = new Set(linesOf(sheet).map(lineKey)), lost = linesOf(base).filter((l) => !have.has(lineKey(l)));
   if (lost.length === 0) return;
   const had = endsIn([base.rootTopic]), now = endsIn([sheet.rootTopic]);
   const sides = [mine, theirs].map((s) => {
     const there = endsIn([s.rootTopic]), out = wentOut(base.rootTopic, s.rootTopic);
-    return { lines: new Map(linesOf(s).map((l) => [l.id, l])), gone: (id: string) => had.has(id) && !there.has(id), inFile: (id: string) => out.has(id) && !there.has(id) };
+    return { lines: new Map(linesOf(s).map((l) => [lineKey(l), l])), gone: (id: string) => had.has(id) && !there.has(id), inFile: (id: string) => out.has(id) && !there.has(id) };
   });
   const back = lost.flatMap((was) => {
-    const line = sides.map((s) => s.lines.get(was.id)).find((l) => l !== undefined) ?? was, at = ends(line);
+    const line = sides.map((s) => s.lines.get(lineKey(was))).find((l) => l !== undefined) ?? was, at = ends(line);
     // Each side without it lost it with an end; not into a door's file, where it is when none of its ends is left here.
-    const withEnd = sides.every((s) => s.lines.has(was.id) || (at.some(s.gone) && at.some((id) => had.has(id) && !s.inFile(id))));
+    const withEnd = sides.every((s) => s.lines.has(lineKey(was)) || (at.some(s.gone) && at.some((id) => had.has(id) && !s.inFile(id))));
     return withEnd && at.every((id) => now.has(id) || !had.has(id) || sides.some((s) => s.inFile(id))) ? [clone(line)] : [];
   });
   if (back.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...back];

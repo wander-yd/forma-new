@@ -340,6 +340,31 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   assert.deepEqual((m.sheet().relationships as Json[]).map((l) => [l.id, l.end2Id]), [['own', over('x')], ['in', over('a')]]);
 }
 
+// The same when the line to the Boundary is folded away in a note while its Boundary comes back as another one.
+{
+  const m = open(sheetOf(line('l', 'x', 'f')));
+  const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(m.sheet(), 'p')!)).sheets[0];
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.rootTopic.id }); });
+  m.edit((s) => { turnIntoNote(s, 'q'); });
+  assert.deepEqual(m.lines(), []);
+  const f = findTopic(page.rootTopic, 'f')!, area = f.formaFrame as { width: number; height: number }, at = f.position as { x: number; y: number };
+  page.rootTopic.children!.detached = [...detachedOf(page.rootTopic), { ...clone(f), id: 'f2', formaFrame: { width: area.width + 4, height: area.height + 4 }, position: { x: at.x - 2, y: at.y - 2 } }];
+  m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
+  m.edit((s) => { turnIntoMap(s, 'q', true); });
+  const [b, ...more] = boundariesOf(m.root());
+  assert.equal(more.length, 0);
+  assert.deepEqual(linesOf(m.sheet()).map((l) => [l.id, l.end2Id]), [['l', b.entry.id]]);
+}
+
+// ... and one of them that went with its Node is back with it.
+{
+  const m = open(sheetOf({ end1Id: 'a', end2Id: 'b' }, { end1Id: 'x', end2Id: 'c' })), was = clone(m.sheet());
+  m.edit((s) => { deleteTopics(s.rootTopic, ['x']); });
+  const again = { ...clone(was), relationships: clone(m.sheet().relationships) } as RawSheet;
+  putLinesBack(again, linesGone(was, m.sheet()));
+  assert.deepEqual(again.relationships, was.relationships);
+}
+
 // Lines without an id (of another tool) are lines of their own, there and back.
 {
   const m = open(sheetOf({ end1Id: 'a', end2Id: 'c' }, { end1Id: 'x', end2Id: 'y' }));

@@ -27,7 +27,7 @@ import { newId, parentOf, siblingsOf, takeOut } from './edit';
 import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
-import { remapKept, remapKeptLinks } from './note/keep';
+import { KEEP_KEY, remapKept, remapKeptLinks } from './note/keep';
 import { blocksToInner, withOwnText } from './note/tohtml';
 import { shareInline, shareText, shareTitle } from './note/share';
 import { stripCropMarks } from './note/syntax/crop';
@@ -194,7 +194,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
   // (All of them first here too: a line kept in one note can end at what another one keeps.)
   if (!keep) {
-    const kept = topics.flatMap((t) => [...walk(t)].map((d) => [d, remapKept(d, ids, newId)] as const));
+    const kept = topics.flatMap((t) => [...walk(t)].filter((d) => d[KEEP_KEY] !== undefined).map((d) => [d, remapKept(d, ids, newId)] as const));
     const all = new Map(ids);
     for (const [, to] of kept) for (const [was, id] of to) if (!all.has(was)) all.set(was, id);
     for (const [d, to] of kept) remapKeptLinks(d, to, all, newId);
