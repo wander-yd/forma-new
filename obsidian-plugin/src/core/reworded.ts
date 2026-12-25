@@ -9,14 +9,19 @@ const tokens = (line: string): string[] => said(line).toLowerCase().match(/\p{Sc
 /** What [line] says, as reworded asks it: made once for a line that is asked about many times. */
 export const wordsIn = (line: string): ReadonlySet<string> => new Set(tokens(line));
 
-/**
- * Does [now] say most of what [was] said, or all of it and more, or less? Then it is the same card reworded, else another
- * one. [most]: only the first counts; asked of a line that is somewhere else now, where one shared word is too little.
- */
-export function sameWords(a: ReadonlySet<string>, b: ReadonlySet<string>, most = false): boolean {
-  let both = 0;
-  for (const w of a) if (b.has(w)) both++;
-  return both > 0 && ((!most && both === Math.min(a.size, b.size)) || both * 2 > Math.max(a.size, b.size));
+/** Does [now] say most of what [was] said, or all of it and more, or less? Then it is the same card reworded, else another one. */
+export function reworded(was: string, now: string): boolean {
+  const [a, b] = [wordsIn(was), wordsIn(now)], both = shared(a, b);
+  return both > 0 && (both === Math.min(a.size, b.size) || both * 2 > Math.max(a.size, b.size));
 }
 
-export const reworded = (was: string, now: string): boolean => sameWords(wordsIn(was), wordsIn(now));
+const shared = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => [...a].filter((w) => b.has(w)).length;
+
+/**
+ * The same asked where the words are all there is to go by: most of them are the same. [half]: between the same two lines,
+ * all of the shorter one is enough where that is half of the longer one ("Report" is not "Report draft v2").
+ */
+export function sameWords(a: ReadonlySet<string>, b: ReadonlySet<string>, half: boolean): boolean {
+  const both = shared(a, b), [min, max] = [Math.min(a.size, b.size), Math.max(a.size, b.size)];
+  return both > 0 && (both * 2 > max || (half && both === min && both * 2 === max));
+}

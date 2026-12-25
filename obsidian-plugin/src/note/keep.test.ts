@@ -219,6 +219,29 @@ function edited(edit: (text: string) => string): { sheet: RawSheet; id: string }
   }
 }
 {
+  // A card that was deleted does not give its label to another one that only holds its words (code review of PR 515).
+  const labels = (before: string, label: string, after: string): Record<string, unknown> => {
+    const { sheet, id } = mapOf(`Plan\n${before}`);
+    byTitle(sheet, label).labels = ['x'];
+    fold(sheet);
+    setNoteText(findTopic(sheet.rootTopic, id)!, `Plan\n${after}`);
+    turnIntoMap(sheet, id);
+    return Object.fromEntries(attached(floating(sheet)[0]).flatMap((c) => (c.labels ? [[c.title, c.labels]] : [])));
+  };
+  assert.deepEqual(labels('- Report\n- Report draft\n- End', 'Report', '- Report draft v2\n- End'), {});
+  assert.deepEqual(labels('- Book\n- End', 'Book', '- Book flight to Tokyo\n- New one\n- End'), {});
+  // Half of the words is enough between the same two lines, in Chinese too.
+  assert.deepEqual(labels('- 买牛奶\n- End', '买牛奶', '- 新的\n- 买牛奶和面包\n- End'), { 买牛奶和面包: ['x'] });
+  // One that waits and is typed back is that one again, not the card with fewer words that is taken out meanwhile.
+  const { sheet, id } = mapOf('Plan\n- Read papers today\n- Read papers\n- End');
+  byTitle(sheet, 'Read papers today').labels = ['mine'];
+  byTitle(sheet, 'Read papers').labels = ['other'];
+  const retype = (text: string): void => { fold(sheet); setNoteText(findTopic(sheet.rootTopic, id)!, text); turnIntoMap(sheet, id); };
+  retype('Plan\n- Read papers\n- End');
+  retype('Plan\n- Read papers today\n- New one\n- End');
+  assert.deepEqual(byTitle(sheet, 'Read papers today').labels, ['mine']);
+}
+{
   // At random: one line gets a word more while others are added, taken out and moved, the reworded one too. Its label stays
   // on it, every line that is still there keeps its own, and no new line gets the reworded one's.
   let seed = 7;

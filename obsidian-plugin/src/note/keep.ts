@@ -451,8 +451,9 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
  * 2. a record and the line in its place that has most of its words (and is no other record's line); then a record and a
  *    line with one title that is there once among what is left of each: a line that was moved (before 3, or two moved lines
  *    would each be taken for the other, reworded; an empty one says nothing);
- * 3. a record and a line that are the same card reworded (core/reworded.ts), each the only such one for the other: also
- *    where lines were added, taken out or moved around it. Between other lines than it was, most words must be the same;
+ * 3. a record and a line that have most of their words (core/reworded.ts), each the only such one for the other: also where
+ *    lines were added, taken out or moved around it. Between the same two lines half is enough, when one says all the other
+ *    does. A line with the title of a record that waits is left for that one;
  * 4. between two lines that matched in 1 (or in 3), records and lines left over in equal number pair up in order: a line
  *    that was reworded where it stands;
  * 5. what is still left pairs up by title as in 2, also with [waiting], the records left over from earlier times: one that
@@ -488,7 +489,7 @@ function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h:
   const free = now.flatMap((x, j) => (usedNow.has(j) ? [] : [{ h: x.h, j }])), lines = count(free.map((x) => x.h)), lineAt = new Map(free.map((x) => [x.h, x.j]));
   const loose = recs.flatMap((r, i) => (usedRec.has(i) ? [] : [{ h: r.h, i }])), many = count(loose.map((r) => r.h));
   for (const { h, i } of loose) if (many.get(h) === 1 && lines.get(h) === 1 && !blank(now[lineAt.get(h)!].topic.title)) take(i, lineAt.get(h)!);
-  const moved = byWords(recs, now, usedRec, usedNow, known, whole ? lined : []);
+  const moved = byWords(recs, now, usedRec, usedNow, new Set([...known, ...waiting.map((r) => r.h)]), whole ? lined : []);
   for (const [i, j] of moved) take(i, j);
   // Those found between the same two lines cut that stretch, so that one deleted before and one typed after are not taken for each other.
   if (whole) stops = inOrder([...stops, ...moved.filter(([i, j]) => before(lined, i, 0) === before(lined, j, 1))]);
@@ -519,15 +520,15 @@ function inOrder(stops: [number, number][]): [number, number][] {
   return out;
 }
 
-/** Step 3 of match: the records and lines that are one card reworded, where neither could be another's. */
+/** Step 3 of match: the records and lines that are one card reworded, where neither could be another's. [taken]: the fingerprints of titles that are a record's. */
 function byWords(recs: KeptLine[], now: { topic: RawTopic; h: string }[], usedRec: ReadonlySet<number>, usedNow: ReadonlySet<number>,
-  known: ReadonlySet<string>, lined: [number, number][]): [number, number][] {
-  const lines = now.flatMap((x, j) => (usedNow.has(j) || known.has(x.h) ? [] : [{ j, words: wordsIn(firstLine(x.topic.title)), gap: before(lined, j, 1) }]));
+  taken: ReadonlySet<string>, lined: [number, number][]): [number, number][] {
+  const lines = now.flatMap((x, j) => (usedNow.has(j) || taken.has(x.h) ? [] : [{ j, words: wordsIn(firstLine(x.topic.title)), gap: before(lined, j, 1) }]));
   const found: [number, number][] = [], asked = new Map<number, number>();
   recs.forEach((r, i) => {
     if (usedRec.has(i) || r.title === undefined) return;
     const was = wordsIn(firstLine(r.title)), gap = before(lined, i, 0);
-    const fits = lines.filter((l) => sameWords(was, l.words, !lined.length || l.gap !== gap));
+    const fits = lines.filter((l) => sameWords(was, l.words, lined.length > 0 && l.gap === gap));
     for (const l of fits) asked.set(l.j, (asked.get(l.j) ?? 0) + 1);
     if (fits.length === 1) found.push([i, fits[0].j]);
   });
