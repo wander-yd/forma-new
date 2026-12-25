@@ -113,9 +113,11 @@ export class Sharing {
 
   private async push(share: Share, out: Outgoing, others: number, progress?: (done: number, of: number) => void): Promise<Pick<Share, 'version' | 'sent' | 'size' | 'print'> & { left: string[] }> {
     const { id } = share, keys = await ownerKeys(this.o.main, id);
+    let base: number | null = null;
     for (let tries = 0; ; tries++) {
       const held = jsonOf(this.good(await this.ask('GET', heldPath(id)), 'held')) as Held;
-      if (held.version === 0 && share.version > 0) throw new ShareError('gone', id);
+      if (held.version === 0 && (share.version > 0 || base)) throw new ShareError('gone', id);
+      if (held.version !== (base ??= held.version)) throw new ShareError('changed', id);
       const there = new Map(Object.entries(held.pieces).map(([f, list]) => [f, new Set(list)])), files: Record<string, number> = {};
       const lanes = new Lanes(4), left: string[] = [];
       let size = 0, done = 0;
@@ -180,8 +182,15 @@ export class Sharing {
     return { version, shares: list.shares };
   }
 
-  /** [share] as friends see it now; null when another device stopped it. */
+  /** [share] as friends see it now; null when another device stopped it. One that cannot be read stays as the list has it: it can still be stopped, and the others are not held up. */
   private async settled(share: Share): Promise<Share | null> {
+    try { return await this.asSeen(share); } catch (e) {
+      if (e instanceof ShareError && ['broken', 'old-forma', 'server'].includes(e.why)) return share;
+      throw e;
+    }
+  }
+
+  private async asSeen(share: Share): Promise<Share | null> {
     const a = await this.ask('GET', `${headPath(share.id)}?not=${share.version}`);
     if (a.status === 204) return share;
     if (a.status === 404) return share.version === 0 ? share : null; // (0: its first sending did not end)

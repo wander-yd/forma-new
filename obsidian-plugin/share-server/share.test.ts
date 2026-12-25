@@ -256,6 +256,51 @@ async function theListStaysTrue(): Promise<void> {
   assert.deepEqual(await shown(), [[4, ABOUT.title, real(id), await pc.printOf(id, copyOf('four'))]], 'the newer one stays in the list');
 }
 
+/** Found by the review: a commit that is asked twice leaves the tidying up of another device's pieces alone. */
+async function tidyingStaysSet(): Promise<void> {
+  const s = await server(), t = await ownerToken(main);
+  let id = '';
+  const again: Wire = async (m, p, body, k) => {
+    const a = await s.ask(m, p, body, k);
+    if (m !== 'PUT' || !p.startsWith('api/s/') || !p.endsWith('/head') || id !== '') return a;
+    id = p.split('/')[2];
+    await s.ask('PUT', piecePath(id, newShareId(), 0), new Uint8Array(100), t); // the other device begins; this one's answer is lost
+    throw new Error('lost');
+  };
+  await device(again).send(null, ABOUT, out('one'));
+  assert.equal(s.rows(id, 'files').length, 2);
+  assert.notEqual(s.at(id).alarm, null, 'the piece that nobody comes back for will go');
+}
+
+/** Found by the review: one share that this Forma cannot read does not stop the others. */
+async function oneIsUnreadable(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), a = (await pc.send(null, ABOUT, out('one'))).share, b = (await pc.send(null, { ...ABOUT, title: 'b' }, out('b'))).share;
+  const odd: Wire = async (m, p, body, t) => (p.startsWith(headPath(a.id)) && m === 'GET' ? { status: 200, bytes: new Uint8Array(60) } : s.ask(m, p, body, t));
+  assert.deepEqual(await device(odd).list(), [a, b], 'it is still listed, so it can be stopped');
+  await device(odd).send(b.id, ABOUT, out('b again'));
+  assert.equal((await friend(s, b.id)).copy.title, 'SECRET b again');
+  await fails(device(async (m, p, body, t) => { if (p.startsWith(headPath(a.id))) throw new Error('cut'); return s.ask(m, p, body, t); }).list(), 'offline', 'no network is said, not hidden');
+}
+
+/** Found by the review: sending again after a 'missing' does not go over what another device sent meanwhile. */
+async function missingThenOvertaken(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), { share } = await pc.send(null, ABOUT, out('one'));
+  let once = true;
+  const wire: Wire = async (m, p, body, t) => {
+    if (m === 'PUT' && p === headPath(share.id) && once) {
+      once = false;
+      s.at(share.id).db.exec('DELETE FROM pieces WHERE file IN (SELECT id FROM files WHERE used = 0)');
+      const a = await s.ask(m, p, body, t);
+      assert.equal(a.status, 409);
+      await pc.send(share.id, ABOUT, out('phone'));
+      return a;
+    }
+    return s.ask(m, p, body, t);
+  };
+  await fails(device(wire).send(share.id, ABOUT, out('late')), 'changed', 'the later device is told');
+  assert.equal((await friend(s, share.id)).copy.title, 'SECRET phone');
+}
+
 /** Found by the review: a piece whose bytes are still arriving when the share is stopped is not kept. */
 async function stoppedWhileArriving(): Promise<void> {
   const s = await server(), { share } = await device(wireTo(s)).send(null, ABOUT, out('one')), t = await ownerToken(main);
@@ -366,6 +411,9 @@ void (async () => {
   await lostAnswer();
   await theListStaysTrue();
   await stoppedWhileArriving();
+  await tidyingStaysSet();
+  await oneIsUnreadable();
+  await missingThenOvertaken();
   const runs = Number(process.env.N ?? 25);
   for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);
   console.log(`share: sending ok (${runs} random runs)`);

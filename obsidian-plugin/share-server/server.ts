@@ -194,12 +194,12 @@ export class SharedSpace {
     if (sealed.length > HEAD_MAX) return plain(413);
     const files = Object.entries(c.files), { storage } = this.state;
     if (!files.every(([id, n]) => ID.test(id) && Number.isInteger(n) && n > 0)) return plain(400);
-    const refused = storage.transactionSync((): Refused | null => {
+    const refused = storage.transactionSync((): Refused | 'done before' | null => {
       const version = this.version();
       if (version !== c.base) {
         // Its own answer got lost, and it asks again: done already. (Two heads are never the same: they are sealed with random bytes.)
         const now = version === c.base + 1 ? new Uint8Array(this.rows('SELECT sealed FROM head')[0].sealed as ArrayBuffer) : null;
-        return now?.length === sealed.length && now.every((b, i) => b === sealed[i]) ? null : { why: 'version', version };
+        return now?.length === sealed.length && now.every((b, i) => b === sealed[i]) ? 'done before' : { why: 'version', version };
       }
       const made = this.made();
       for (const [id, n] of files) {
@@ -216,6 +216,7 @@ export class SharedSpace {
       storage.sql.exec('DELETE FROM files WHERE used = 0');
       return null;
     });
+    if (refused === 'done before') return plain(204); // (what came since is another sending's: its alarm stays)
     if (refused) return json(refused, 409);
     await storage.deleteAlarm();
     return plain(204);
