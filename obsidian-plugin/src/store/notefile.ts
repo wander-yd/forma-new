@@ -10,7 +10,7 @@ import { wordsOf } from '../note/lines';
 import { docName } from '../dockey';
 import { isConflictCopy } from './saves';
 import { cleanName, fileNameFor } from './filename';
-import { seenOf } from './fold';
+import { seenOf, textSeen } from './fold';
 
 /** What a note box's files need from the plugin. */
 export interface NoteFilesDeps {
@@ -83,10 +83,11 @@ export class NoteFiles {
 
   /**
    * The file that [file], which is not there any more, is now: the one .md that holds the very text it had when the map
-   * was last saved ([seen], fold.ts seenOf). One of the same name first, else one of any name when the text is long
+   * was last saved ([last], fold.ts seenOf). One of the same name first, else one of any name when the text is long
    * enough to say which it is. Null when none is, or more than one. [not]: files the map shows already.
    */
-  async moved(file: string, seen: string, not: ReadonlySet<string>): Promise<string | null> {
+  async moved(file: string, last: string, not: ReadonlySet<string>): Promise<string | null> {
+    const seen = textSeen(last);
     const length = parseInt(seen.split('-')[0], 36);
     if (!(length >= 0)) return null;
     // (A letter takes one to three bytes; the mark in front three.)

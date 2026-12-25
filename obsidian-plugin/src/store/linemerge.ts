@@ -4,6 +4,7 @@
 // conflict copy. Every other line stays as it is, byte for byte. A pure calculation.
 
 import { align } from '../core/align';
+import { reworded, said } from '../core/reworded';
 import type { Side } from './merge';
 
 export interface LinesMerged {
@@ -12,8 +13,8 @@ export interface LinesMerged {
   lost: Side | null;
 }
 
-/** Lines [from]..[to) of the base are [lines] on one side. */
-interface Hunk { from: number; to: number; lines: string[] }
+/** Lines [from]..[to) of the base are [lines] on one side, where they begin at line [at]. */
+interface Hunk { from: number; to: number; lines: string[]; at: number }
 
 /** One line that says more about where it is outweighs all that say less (a table has at most 2,000 lines on its short side). */
 const MORE = 4096;
@@ -29,43 +30,121 @@ function sureness(base: string[], side: string[]): (line: string) => number {
   return (l) => (l.trim() === '' ? 1 : twice.has(l) ? MORE : MORE * MORE);
 }
 
+/** One side: its lines, what it changed, and which line of it each line of the base is (-1: none). */
+interface Changed { lines: string[]; hunks: Hunk[]; of: number[] }
+
 /** What changed from [base] to [side]. */
-function hunks(base: string[], side: string[]): Hunk[] {
-  const out: Hunk[] = [];
+function changes(base: string[], side: string[]): Changed {
+  const hunks: Hunk[] = [], of = new Array<number>(base.length).fill(-1);
   let i = 0, j = 0;
   for (const [a, b] of [...align(base, side, sureness(base, side)).pairs, [base.length, side.length]]) {
-    if (a > i || b > j) out.push({ from: i, to: a, lines: side.slice(j, b) });
+    if (a > i || b > j) hunks.push({ from: i, to: a, lines: side.slice(j, b), at: j });
+    if (a < base.length) of[a] = b;
     i = a + 1;
     j = b + 1;
   }
-  return out;
+  return { lines: side, hunks, of };
 }
 
+/** A line of the merged text, and which line of each side it is (-1: none). */
+interface Out { line: string; mine: number; theirs: number }
+
 /** Do two changes touch the same lines? Side by side is not the same; two insertions at one spot are not either. */
-const overlap = (a: Hunk, b: Hunk): boolean => a.from < b.to && b.from < a.to;
+const overlap = (a: Pick<Hunk, 'from' | 'to'>, b: Hunk): boolean => a.from < b.to && b.from < a.to;
+
+/** How far in [line] stands, a tab as four spaces. */
+const inset = (line: string): number => /^[ \t]*/.exec(line)![0].replace(/\t/g, '    ').length;
+/** The level of a heading; 0 for any other line. */
+const heading = (line: string): number => /^(#{1,6})\s/.exec(line)?.[1].length ?? 0;
+
+/** Does [line] belong to [above], when nothing between them does: is it further in, or under that heading? */
+const belongs = (line: string, above: string): boolean => {
+  const [l, a] = [heading(line), heading(above)];
+  return l > 0 ? a > 0 && a < l : a > 0 || inset(above) < inset(line);
+};
+
+/** The lines of [lines] that belong to none before them there: one of each level and inset (which is all that says what they belong to). */
+function tops(lines: string[]): string[] {
+  const out = new Map<string, string>();
+  let level = Infinity, far = Infinity; // the highest heading so far, and the line that is least far in
+  for (const line of lines) {
+    if (line.trim() === '') continue;
+    const h = heading(line), i = inset(line);
+    if (h > 0 ? level >= h : level === Infinity && far >= i) out.set(`${h} ${i}`, line);
+    if (h > 0) level = Math.min(level, h); else far = Math.min(far, i);
+  }
+  return [...out.values()];
+}
+
+/** Would lines of [lines], right below [above], belong to one of those? */
+const adopts = (above: string[], lines: string[]): boolean => tops(lines).some((line) => above.some((l) => l.trim() !== '' && belongs(line, l)));
+
+/** For the lines of a text: the line with words before each, and the one it belongs to; -1 for none. */
+function around(lines: string[]): { before(i: number): number; above(i: number): number } {
+  const last: number[] = []; // the last heading before each line
+  let h = -1;
+  lines.forEach((l, i) => { last.push(h); if (heading(l) > 0) h = i; });
+  const back = (i: number, is: (l: string) => boolean): number => { while (--i >= 0 && (lines[i].trim() === '' || !is(lines[i]))); return i; };
+  return {
+    before: (i) => back(i, () => true),
+    above: (i) => (heading(lines[i]) === 0 && inset(lines[i]) === 0 ? last[i] : back(i, (l) => belongs(lines[i], l))),
+  };
+}
+
+/**
+ * Does a line in [out] belong to another one than on each side that has it? One side took that one away or moved it, or put
+ * its own in between, and the line is a card in another card, or in none. (One that is still right below the same line, as far in as it was, goes with that.)
+ */
+function strayed(out: Out[], mine: Changed, theirs: Changed): boolean {
+  const lines = out.map((o) => o.line), now = around(lines);
+  const sides = ([['mine', mine, theirs, 'theirs'], ['theirs', theirs, mine, 'mine']] as const).map(([side, own, other, them]) => {
+    const was = around(own.lines), base = new Map(own.of.map((j, i): [number, number] => [j, i]));
+    // Is line [p] of this side line [q] of the merged text, or did the other side reword it into that?
+    const alike = (p: number, q: number): boolean => {
+      if (p < 0 || q < 0) return p === q;
+      if (out[q][side] === p) return true;
+      const i = base.get(p), j = out[q][them];
+      const h = i === undefined || j < 0 ? undefined : other.hunks.find((x) => x.from <= i && i < x.to && x.at <= j && j < x.at + x.lines.length);
+      if (!h) return false;
+      const [a, b] = [own.lines[p], lines[q]], level = heading(a);
+      return reworded(a, b) || (level > 0 && level === heading(b) && h.to - h.from === h.lines.length && i! - h.from === j - h.at);
+    };
+    const level = (p: number, q: number): boolean => p < 0 || (inset(own.lines[p]) === inset(lines[q]) && heading(own.lines[p]) === heading(lines[q]));
+    return (k: number): boolean => {
+      const j = out[k][side], [p, q] = j < 0 ? [-1, -1] : [was.before(j), now.before(k)];
+      return j >= 0 && ((alike(p, q) && level(p, q)) || alike(was.above(j), now.above(k)));
+    };
+  });
+  return lines.some((l, k) => l.trim() !== '' && !sides.some((fits) => fits(k)));
+}
 
 /** Puts [lines] at the end of [out] (one by one: as arguments of push() too many are too much for the stack). */
-function add(out: string[], lines: readonly string[]): string[] {
+function add<T>(out: T[], lines: readonly T[]): T[] {
   for (const l of lines) out.push(l);
   return out;
 }
 
-/** Lines [from]..[to) of the base as one side has them. */
-function applied(base: string[], from: number, to: number, side: Hunk[]): string[] {
-  const out: string[] = [];
+/** Lines [from]..[to) of the base ([lines]) as one side has them, with its [hunks] there. */
+function applied(lines: Out[], from: number, to: number, side: Side, hunks: Hunk[]): Out[] {
+  const out: Out[] = [];
   let i = from;
-  for (const h of side) {
-    add(out, base.slice(i, h.from));
-    add(out, h.lines);
+  for (const h of hunks) {
+    add(out, lines.slice(i, h.from));
+    h.lines.forEach((line, k) => out.push({ line, mine: -1, theirs: -1, [side]: h.at + k }));
     i = h.to;
   }
-  return add(out, base.slice(i, to));
+  return add(out, lines.slice(i, to));
 }
 
-/** Are all of [part] in [whole], in the same order? */
-const within = (part: string[], whole: string[]): boolean => align(part, whole).pairs.length === part.length;
+/** Are all of [part] in [whole], in the same order, with none that would belong to another line of it there? */
+function within(part: string[], whole: string[]): boolean {
+  const at = new Map(align(part, whole).pairs);
+  return at.size === part.length && tops(part).every((line) => !whole.slice(0, at.get(part.indexOf(line))).some((l) => l.trim() !== '' && belongs(line, l)));
+}
 
-const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+const same = (a: readonly Out[], b: readonly Out[]): boolean => a.length === b.length && a.every((x, i) => x.line === b[i].line);
+/** One line that both sides have, each at its own place. */
+const joined = (mine: Out, theirs: Out): Out => ({ line: mine.line, mine: mine.mine, theirs: theirs.theirs });
 
 /** The lines with words that are once in [list], and where. */
 function places(list: string[]): Map<string, number> {
@@ -73,6 +152,26 @@ function places(list: string[]): Map<string, number> {
   list.forEach((l, i) => { if (at.has(l)) twice.add(l); else if (l.trim() !== '') at.set(l, i); });
   for (const l of twice) at.delete(l);
   return at;
+}
+
+function counted(list: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const l of list) { const w = said(l); if (w !== '') out.set(w, (out.get(w) ?? 0) + 1); }
+  return out;
+}
+
+/**
+ * Is a line in [out] that one side took away and the other moved (it may be what is somewhere else in the map now), or one
+ * more often than on either side (both put it in, or each moved something past the other's, so it is at two places)?
+ */
+function twice(base: string[], mine: string[], theirs: string[], out: string[]): boolean {
+  const [b, m, t, o] = [base, mine, theirs, out].map(counted);
+  for (const [w, n] of o) {
+    const [was, inM, inT] = [b.get(w) ?? 0, m.get(w) ?? 0, t.get(w) ?? 0];
+    if (was === 1 && (inM === 0 || inT === 0)) return true;
+    if (n > Math.max(was, inM, inT)) return true;
+  }
+  return false;
 }
 
 /**
@@ -105,9 +204,11 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
   if (base === null) return { text: later === 'mine' ? mine : theirs, lost: loser };
 
   const b = base.split('\n');
-  const mineLines = mine.split('\n'), theirLines = theirs.split('\n');
-  const M = hunks(b, mineLines), T = hunks(b, theirLines);
-  const out: string[] = [];
+  const mineSide = changes(b, mine.split('\n')), theirSide = changes(b, theirs.split('\n'));
+  const M = mineSide.hunks, T = theirSide.hunks;
+  const lines = b.map((line, i): Out => ({ line, mine: mineSide.of[i], theirs: theirSide.of[i] }));
+  const out: Out[] = [];
+  const twins = new Map<number, number>(); // a line of mine that theirs put in too -> that one
   let at = 0, m = 0, t = 0;
   let clash = false;
   while (m < M.length || t < T.length) {
@@ -119,41 +220,51 @@ export function mergeLines(base: string | null, mine: string, theirs: string, la
     let from = first.from, to = first.to;
     for (let more = true; more;) {
       more = false;
-      const now: Hunk = { from, to, lines: [] };
-      if (m < M.length && overlap(now, M[m])) { to = Math.max(to, M[m].to); from = Math.min(from, M[m].from); ms.push(M[m++]); more = true; }
-      if (t < T.length && overlap({ from, to, lines: [] }, T[t])) { to = Math.max(to, T[t].to); from = Math.min(from, T[t].from); ts.push(T[t++]); more = true; }
+      if (m < M.length && overlap({ from, to }, M[m])) { to = Math.max(to, M[m].to); from = Math.min(from, M[m].from); ms.push(M[m++]); more = true; }
+      if (t < T.length && overlap({ from, to }, T[t])) { to = Math.max(to, T[t].to); from = Math.min(from, T[t].from); ts.push(T[t++]); more = true; }
     }
-    add(out, b.slice(at, from));
+    add(out, lines.slice(at, from));
     at = to;
-    const was = b.slice(from, to), x = applied(b, from, to, ms), y = applied(b, from, to, ts);
+    const was = lines.slice(from, to), x = applied(lines, from, to, 'mine', ms), y = applied(lines, from, to, 'theirs', ts);
     // Lines added at the same spot on both sides: those of one side once more in the other's are there once.
     if (!mineFirst && ms.length === 0 && from === to && m < M.length && M[m].from === from && M[m].to === to) {
-      const mineToo = M[m].lines;
-      if (within(mineToo, y)) m++;
-      else if (within(y, mineToo)) continue; // mine, next, has them all
+      const both = M[m], here = first.lines;
+      if (within(both.lines, here)) {
+        for (const [i, j] of align(both.lines, here).pairs) y[j].mine = both.at + i;
+        m++;
+      } else if (within(here, both.lines)) { // mine, next, has them all
+        for (const [j, i] of align(here, both.lines).pairs) twins.set(both.at + i, first.at + j);
+        continue;
+      }
     }
     if (ts.length === 0) add(out, x);
-    else if (ms.length === 0 || same(x, y)) add(out, y);
+    else if (ms.length === 0) add(out, y);
+    else if (same(x, y)) add(out, x.map((o, i) => joined(o, y[i])));
     else if (x.length === was.length && y.length === was.length) {
       // As many lines as before on both sides: line by line, so two neighbours changed apart are no clash.
-      x.forEach((line, i) => {
-        if (line === y[i] || y[i] === was[i]) out.push(line);
-        else if (line === was[i]) out.push(y[i]);
-        else { clash = true; out.push(later === 'mine' ? line : y[i]); }
+      x.forEach((o, i) => {
+        if (o.line === y[i].line || y[i].line === was[i].line) out.push(joined(o, y[i]));
+        else if (o.line === was[i].line) out.push({ ...joined(o, y[i]), line: y[i].line });
+        else { clash = true; out.push(later === 'mine' ? o : y[i]); }
       });
     } else {
       clash = true;
       add(out, later === 'mine' ? x : y);
     }
   }
-  add(out, b.slice(at));
-  clash ||= unsure(b, mineLines, theirLines, out);
-  return { text: out.join('\n'), lost: clash ? loser : null };
+  add(out, lines.slice(at));
+  for (const o of out) if (o.theirs < 0) o.theirs = twins.get(o.mine) ?? -1;
+  const text = out.map((o) => o.line);
+  clash ||= strayed(out, mineSide, theirSide) || unsure(b, mineSide.lines, theirSide.lines, text) || twice(b, mineSide.lines, theirSide.lines, text);
+  return { text: text.join('\n'), lost: clash ? loser : null };
 }
 
-/** Which of two changes comes first: the one higher up; at one spot an insertion before a change, and theirs (on disk already) before mine. */
+/**
+ * Which of two changes comes first: the one higher up; at one spot an insertion before a change, and theirs (on disk
+ * already) before mine, unless mine would then belong to theirs: a subtask under a card, before the card put below that one.
+ */
 function before(mine: Hunk, theirs: Hunk): boolean {
   if (mine.from !== theirs.from) return mine.from < theirs.from;
-  if (mine.from === mine.to && theirs.from === theirs.to) return false;
+  if (mine.from === mine.to && theirs.from === theirs.to) return adopts(theirs.lines, mine.lines) && !adopts(mine.lines, theirs.lines) && !within(theirs.lines, mine.lines) && !within(mine.lines, theirs.lines);
   return mine.from === mine.to;
 }

@@ -3,7 +3,7 @@
 // file again. Run with `npm test`.
 import assert from 'node:assert/strict';
 import { NoteFiles, type NoteFilesDeps } from './notefile';
-import { newDocText, seenOf, splitDoc } from './fold';
+import { newDocText, seenButFor, seenOf, splitDoc } from './fold';
 
 function vault(files: Record<string, string> = {}, over: Partial<NoteFilesDeps['files']> = {}) {
   const map = new Map(Object.entries(files));
@@ -70,6 +70,7 @@ void (async () => {
     const none = new Set<string>();
     assert.equal(await vault({ 'Old/Plan.md': text, 'X.md': 'x' }).nf.moved('Plan.md', seen, none), 'Old/Plan.md');
     assert.equal(await vault({ 'Summer.md': text }).nf.moved('Plan.md', seen, none), 'Summer.md', 'renamed: known by its words');
+    assert.equal(await vault({ 'Summer.md': text }).nf.moved('Plan.md', seenButFor(seenButFor(seen, 'x'), 'y'), none), 'Summer.md', 'also after two devices changed its cards');
     assert.equal(await vault({ 'A.md': text, 'B.md': text }).nf.moved('Plan.md', seen, none), null, 'two: neither');
     assert.equal(await vault({ 'A.md': text, 'Old/plan.md': text }).nf.moved('Plan.md', seen, none), 'Old/plan.md', 'the one of its name first');
     assert.equal(await vault({ 'A/Plan.md': text, 'B/Plan.md': text, 'C.md': text }).nf.moved('Plan.md', seen, none), null);

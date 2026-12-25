@@ -41,7 +41,7 @@ export interface SaverParts {
   /** A check: a newer file is read in. */
   look(): Promise<void>;
   /** The file has [disk], a newer version from elsewhere; [local]: edits made here are not in it. */
-  newer(disk: Uint8Array, local: boolean): Promise<void>;
+  newer(disk: Uint8Array, local: boolean, at: number): Promise<void>;
   /** The map as it is now is written by whoever calls this: the saves waiting from before are dropped. */
   drop(): void;
   /** Compresses and writes one version of the map ([put]: without looking at the disk first). Whether the file has it now. */
