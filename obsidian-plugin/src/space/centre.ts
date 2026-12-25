@@ -22,7 +22,7 @@ export const READABLE = 0.75;
 /**
  * Where a mind map with no kept position opens on a phone (owner, 2026-12-25): the whole map while its words can still be
  * read, else what Recentre shows, never under READABLE. Null: nothing to change (a desktop's width, the whole map can
- * be read, no central Node, no room), and the map is fitted as before. A central Node and first branches too big for the
+ * be read, no central Node or no branches on it, no room), and the map is fitted as before. A central Node and first branches too big for the
  * view even at READABLE have the central Node in the middle on that axis.
  */
 export function phoneStart(boxes: readonly Box[], content: Rect, view: Size): Pan | null {
@@ -30,7 +30,8 @@ export function phoneStart(boxes: readonly Box[], content: Rect, view: Size): Pa
   const whole = fitPan(content, view);
   if (!whole || whole.scale >= READABLE) return null;
   const near = centreRect(boxes), root = boxes.find((b) => b.depth === 0 && !b.parentId && !b.floating);
-  if (!near || !root) return null;
+  // (A central Node with no branches would be all there is to see: what else is on the map is shown by fitting it.)
+  if (!near || !root || !boxes.some((b) => b.parentId === root.id && !b.floating)) return null;
   const fit = fitPan(near, view);
   if (!fit || fit.scale >= READABLE) return fit;
   const scale = READABLE;

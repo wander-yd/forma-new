@@ -2929,7 +2929,8 @@ const keptBoards = async (mobile) => {
     const [first] = await m(() => map.seedSprints(20));
     await m(([id]) => map.pinTo(['b19s9l0', 'b19s9l1', 'b19s9l2', 'b19s9l3', 'b19s9l4', 'b19s9l5'], id), [first]); // so the two boxes differ in size
   }
-  await m(() => map.timeOpen()); // a first open: all built and measured (fitted, all on screen), and kept
+  await m(() => map.timeOpen()); // a first open: all built and measured, and kept
+  if (mobile) await m(() => map.fitAll()); // (fitted, all on screen)
   const first = await m(() => map.panelStats());
   ok(first.boards.measured >= nb, `${who}: the boards were measured (${JSON.stringify(first.boards)})`);
   const layout1 = await m(() => map.layoutKey());
@@ -3013,7 +3014,7 @@ await part('wrap: each word measured once breaks like measuring the line', async
 
 // Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
 // Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
-// Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
+// Opened, a big map fits the view (a phone is fitted by hand, after its first open is timed): it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
 // is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
 // faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
@@ -3037,6 +3038,8 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   let openMs;
   let openReads;
   try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
+  // A phone's first open shows the map's middle (timed above); the far numbers below are of the whole map.
+  if (mobile) await m(() => map.fitAll());
   // Opened, the map is fitted whole and too small to read: its plain Nodes are painted on one canvas (V4c), not one element each.
   const opened = await m(() => map.drawnCount());
   // A held pan of the whole map: the usual (middle) frame, from one to the next, the browser's drawing included.

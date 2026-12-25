@@ -78,4 +78,5 @@ console.log('centre ok');
   assert.equal(at.tx + 50 * at.scale, 411 / 2, 'the central Node in the middle across, when the first branches do not fit');
   assert.equal(at.ty + 20 * at.scale, 400, 'and in the middle down');
   assert.equal(phoneStart([big[3]], all(big), phone), null, 'no central Node: fitted');
+  assert.equal(phoneStart([root, box('note', 2000, 900, 80, 30, { parentId: null, floating: true })], all(big), phone), null, 'no branches: fitted, or the file would look empty');
 }
