@@ -95,10 +95,10 @@ void (async () => {
     assert.ok(await f.sameThere('Other.forma', framed));
     assert.ok(!(await f.sameThere('Other.forma', { topics: [{ id: 'n1', title: 'changed' }], relationships: [] })));
     assert.deepEqual((await f.readFrom('Other.forma', ['n1']))?.topics.map((t) => t.id), ['n1']);
-    assert.ok(await f.takeFrom('Other.forma', ['n1']));
+    assert.ok(await f.takeFrom('Other.forma', b));
     assert.ok(!readMap(v.map.get('Other.forma')!).sheets[0].rootTopic.children!.attached!.some((t) => t.id === 'n1'), 'taken out again');
     assert.equal(await f.putInto('Missing.forma', b), 'failed');
-    assert.equal(await f.takeFrom('Missing.forma', ['n1']), false);
+    assert.equal(await f.takeFrom('Missing.forma', b), false);
   }
   // A change made in another file is no undo step there: its undo starts again.
   {

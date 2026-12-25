@@ -161,8 +161,10 @@ function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
     t.children.attached = [...(t.children.attached ?? []), ...b.topics];
   }
   // (One that waited in both files is one line again, as the file it comes from has it: it can have been changed there.)
-  const come = new Map(b.relationships.map((l) => [l.id, l])), have = new Set(linesOf(sheet).map((l) => l.id));
-  if (come.size > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []).map((l) => come.get(l?.id) ?? l), ...b.relationships.filter((l) => !have.has(l.id))];
+  // (A line without an id is a line of its own.)
+  const named = (l: Json): boolean => typeof l.id === 'string';
+  const come = new Map(b.relationships.filter(named).map((l) => [l.id, l])), have = new Set(linesOf(sheet).filter(named).map((l) => l.id));
+  if (b.relationships.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []).map((l) => come.get(l?.id) ?? l), ...b.relationships.filter((l) => !have.has(l.id))];
 }
 
 /** Far from a page's edges, so that nothing is pushed away from them while it is measured. */
@@ -222,9 +224,10 @@ export function addBranches(sheet: RawSheet, b: Branches): void {
 
 /**
  * Takes the Nodes [ids] out of [sheet] wherever they are now (an undo of a move takes them back from the other file),
- * with the relationships inside them. Returns them in the order of [ids]; one that is gone is left out.
+ * with the relationships inside them; of [sent], the lines that went there with them, also those that wait for a door.
+ * Returns them in the order of [ids]; one that is gone is left out.
  */
-export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
+export function takeByIds(sheet: RawSheet, ids: readonly string[], sent: readonly Json[] = []): Branches {
   const topics: RawTopic[] = [];
   for (const id of ids) {
     const p = pathTo(sheet.rootTopic, id);
@@ -238,9 +241,11 @@ export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
     }
     topics.push(t);
   }
-  const inside = endsIn(topics);
+  const inside = endsIn(topics), there = endsIn([sheet.rootTopic]);
   const all = (sheet.relationships as Json[] | undefined) ?? [];
-  const relationships = linesWithin(sheet, inside);
+  const waited = new Set<unknown>(sent.map((l) => l.id).filter((x) => typeof x === 'string'));
+  const relationships = linesOf(sheet).filter((l) => (inside.has(l.end1Id as string) && inside.has(l.end2Id as string))
+    || (waited.has(l.id) && !there.has(l.end1Id as string) && !there.has(l.end2Id as string)));
   if (relationships.length > 0) sheet.relationships = all.filter((r) => !relationships.includes(r));
   return { topics, relationships };
 }
@@ -321,17 +326,19 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet, sizes: Size
   const frames = framesOver(fr, standing, sizes);
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
   moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
+  const had = endsIn([sheet.rootTopic]);
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
   // (A frame round trees only is a boundary round those branches now; one with a note in it, or with nothing, floats here.)
   // (Two round the same trees, one in the other, are one boundary: with both names.)
-  // (It keeps its id, so the lines to it find it; one that is there already takes them.)
+  // (It keeps its id, so the lines to it find it; one that is there already takes them. When this map has another one with
+  // its id, only the lines that came with it are meant.)
   for (const f of frames) {
     const keys = addBoundaries(sheet.rootTopic, f.ids, () => (f.stays ? newId() : idFor(sheet.rootTopic, f.frame.id)));
     for (const key of keys) {
-      const had = boundariesOf(sheet.rootTopic).find((b) => b.key === key)?.entry.title;
-      nameBoundary(sheet.rootTopic, key, [...new Set([typeof had === 'string' ? had : '', f.frame.title ?? ''])].filter((x) => x !== '').join(' / '));
+      const name = boundariesOf(sheet.rootTopic).find((b) => b.key === key)?.entry.title;
+      nameBoundary(sheet.rootTopic, key, [...new Set([typeof name === 'string' ? name : '', f.frame.title ?? ''])].filter((x) => x !== '').join(' / '));
     }
-    if (!f.stays && !keys.includes(f.frame.id)) moveEnds(sheet, f.frame.id, boundariesOf(sheet.rootTopic).find((b) => b.key === keys[0])?.entry.id);
+    if (!f.stays && !keys.includes(f.frame.id)) moveEnds(sheet, f.frame.id, boundariesOf(sheet.rootTopic).find((b) => b.key === keys[0])?.entry.id, had.has(f.frame.id) ? rels : undefined);
   }
   const floating = detachedOf(fr).filter((k) => !standing.includes(k) && !frames.some((f) => f.frame === k && !f.stays));
   followNode(floating, fr.id, t.id); // that file's central Node stays behind: its branches are under this Node now

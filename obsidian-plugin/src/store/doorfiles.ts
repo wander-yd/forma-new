@@ -124,7 +124,7 @@ export class DoorFiles {
       editOther(store, (doc) => { addBranches(doc.sheets[0], clone(b)); return true; });
       await store.idle();
       if (store.saver.failures > failed) {
-        editOther(store, (doc) => takeByIds(doc.sheets[0], b.topics.map((t) => t.id)).topics.length > 0);
+        editOther(store, (doc) => takeByIds(doc.sheets[0], b.topics.map((t) => t.id), b.relationships).topics.length > 0);
         this.d.notice(`Forma: could not save ${fileLabel(path)}; nothing was moved`);
         return 'failed';
       }
@@ -163,15 +163,15 @@ export class DoorFiles {
   }
 
   /**
-   * Takes the Nodes [ids] out of the map file [path] again (a door made to it changed nothing here after all) and waits
+   * Takes the branches [b] out of the map file [path] again (a door made to it changed nothing here after all) and waits
    * for the save. False when the file cannot be opened.
    */
-  async takeFrom(path: string, ids: string[]): Promise<boolean> {
+  async takeFrom(path: string, b: Branches): Promise<boolean> {
     if (!this.d.exists(path)) return false;
     let store: MapStore;
     try { store = await this.d.stores.open(path); } catch { return false; }
     try {
-      editOther(store, (doc) => takeByIds(doc.sheets[0], ids).topics.length > 0);
+      editOther(store, (doc) => takeByIds(doc.sheets[0], b.topics.map((t) => t.id), b.relationships).topics.length > 0);
       await store.idle();
     } finally {
       this.d.stores.release(store);
