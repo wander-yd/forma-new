@@ -90,6 +90,7 @@
     "src/note/htmltree.ts",
     "src/note/index.ts",
     "src/note/keep.ts",
+    "src/note/keepkey.ts",
     "src/note/levels.ts",
     "src/note/linemarks.ts",
     "src/note/lines.ts",

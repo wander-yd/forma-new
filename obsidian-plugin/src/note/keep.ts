@@ -12,7 +12,9 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { bracketsOn, endsIn, lineKey } from '../connectors';
+import { bracketsOn, endsIn, lineKey, placesOf } from '../connectors';
+import { KEEP_KEY } from './keepkey';
+import { ENDS_KEY } from '../doorkey';
 import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { reworded } from '../core/reworded';
@@ -24,7 +26,7 @@ import { closeSpans, copySpans, isSpanList, moveSpan, ownFrames, putSpansBack, r
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
-export const KEEP_KEY = 'formaKeep';
+export { KEEP_KEY };
 
 type Json = Record<string, unknown>;
 
@@ -165,8 +167,14 @@ export function remapKept(t: RawTopic, tree: ReadonlyMap<string, string>, fresh:
     everyChild(x).forEach(rename);
   };
   for (const m of held) everyChild(m).forEach(rename);
-  const spans = (x: RawTopic): void => { copySpans(x, to, fresh); everyChild(x).forEach(spans); };
-  held.forEach(spans);
+  // (The lines to what is behind a door stay with the original door: a copy says nothing of them. A line that is copied too goes to the copy.)
+  const spans = (x: RawTopic, at = x.id): void => {
+    copySpans(x, to, fresh);
+    if (Array.isArray(x[ENDS_KEY])) for (const id of x[ENDS_KEY] as string[]) if (!to.has(id)) to.set(id, at);
+    delete x[ENDS_KEY];
+    everyChild(x).forEach((c) => spans(c));
+  };
+  for (const r of records) for (const m of [r.more, r.round, isObject(r.fold) ? r.fold.more : undefined]) if (isObject(m)) spans(m as unknown as RawTopic, to.get(r.id as string));
   const map = (v: unknown): unknown => (typeof v === 'string' && to.has(v) ? to.get(v) : v);
   for (const r of records) {
     r.id = map(r.id);
@@ -403,7 +411,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
   for (const id of endsIn(parts)) if (id !== keep.id) gone.add(id);
   if (silent === undefined && parts.length === 1) for (const id of bracketsOn({ id: '', boundaries: ownFramesOf(keep) })) gone.delete(id);
 
-  for (const r of (sheet.relationships as Json[] | undefined) ?? []) {
+  // (In a note the lines stay on the map and are drawn to the note, connectors.ts; what an .md holds is kept with its text.)
+  if (silent !== undefined) for (const r of (sheet.relationships as Json[] | undefined) ?? []) {
     if (isObject(r) && (gone.has(r.end1Id as string) || gone.has(r.end2Id as string))) links.push(clone(r));
   }
   lines.sort((a, b) => a.n - b.n);
@@ -711,19 +720,23 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   for (const r of waiting) waitFor(spanIds((r.more ?? {}) as unknown as RawTopic).filter((id) => !there.has(id)));
   for (const topic of framed) closeSpans(topic);
   settleSpans(sheet.rootTopic, undefined, [...framed]); // the frames that came back, round what is still there of their lines
-  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? []) });
+  const rest: Kept = { v: 1, lines: inside.get(t) ?? [], orphans: waiting };
+  putKept(t, rest); // (first, so that a line of the text that is gone is not found in what was kept)
+  const links = restoreLinks(sheet, kept.links ?? []);
+  if (links.length > 0) putKept(t, { ...rest, links });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
 
-/** Puts back the relationships whose two ends are there again ([ids]: what is there); returns the ones that still miss an end. */
-function restoreLinks(sheet: RawSheet, links: Json[], ids: ReadonlySet<string> = links.length > 0 ? endsIn([sheet.rootTopic]) : new Set()): Json[] {
-  if (!links.some((l) => ids.has(l.end1Id as string) && ids.has(l.end2Id as string))) return links;
+/** Puts back the relationships whose two ends are on the map again, or put away in something there ([place]: connectors.ts placesOf); returns the ones that still miss an end. */
+function restoreLinks(sheet: RawSheet, links: Json[], place: (id: unknown) => string | null = placesOf(sheet)): Json[] {
+  const back = (l: Json): boolean => place(l.end1Id) !== null && place(l.end2Id) !== null;
+  if (!links.some(back)) return links;
   const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
   const have = new Set(rels.map(lineKey));
   const left: Json[] = [];
   let any = false;
   for (const l of links) {
-    if (!ids.has(l.end1Id as string) || !ids.has(l.end2Id as string)) left.push(l);
+    if (!back(l)) left.push(l);
     else if (!have.has(lineKey(l))) {
       rels.push(clone(l));
       have.add(lineKey(l));
@@ -735,18 +748,18 @@ function restoreLinks(sheet: RawSheet, links: Json[], ids: ReadonlySet<string> =
 }
 
 /** Tries again the connections [t] keeps because an end was not there: the text that end is in may have come since. */
-export function relink(sheet: RawSheet, t: RawTopic, ids?: ReadonlySet<string>): void {
+export function relink(sheet: RawSheet, t: RawTopic, place?: (id: unknown) => string | null): void {
   const kept = keptOf(t);
   if (!kept?.links?.length) return;
-  const links = restoreLinks(sheet, kept.links, ids);
+  const links = restoreLinks(sheet, kept.links, place);
   if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
 /** The same for every Node of [sheet], after every edit (as connectors.ts settleLines): an end of a line kept in one note can come back with another note, a file behind a door or a paste. */
 export function relinkAll(sheet: RawSheet): void {
-  let ids: Set<string> | undefined; // (read once, and only when a note keeps a line: this runs after every edit)
+  const place = placesOf(sheet); // (reads the map when it is first asked, and only when a note keeps a line: this runs after every edit)
   const walk = (t: RawTopic): void => {
-    if (isObject(t[KEEP_KEY]) && t[KEEP_KEY].links !== undefined) relink(sheet, t, ids ??= endsIn([sheet.rootTopic]));
+    if (isObject(t[KEEP_KEY]) && t[KEEP_KEY].links !== undefined) relink(sheet, t, place);
     everyChild(t).forEach(walk);
   };
   walk(sheet.rootTopic);

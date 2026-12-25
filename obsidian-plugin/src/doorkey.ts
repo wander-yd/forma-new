@@ -4,6 +4,9 @@ import type { RawTopic } from './xmind';
 
 export const DOOR_KEY = 'formaDoor';
 
+/** On a door: the ids of all that went to its file (connectors.ts, C5): a line to one of them is drawn to the door. */
+export const ENDS_KEY = 'formaEnds';
+
 /** Where a door leads: the file, and the id of its central Node. [seen]: the file's title last copied into the door's. */
 export interface DoorRef { file: string; id: string; seen?: string }
 

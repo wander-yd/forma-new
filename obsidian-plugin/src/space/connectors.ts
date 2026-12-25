@@ -11,7 +11,7 @@
 
 import { type End } from '../connectorends';
 import { LINE, type Way, bendAt, pointOn } from '../connectorpath';
-import { type Arrows, addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, namedLines, removeLine, wordLine } from '../connectors';
+import { type Arrows, addLine, arrowLine, attachLine, bendLine, chosenLook, colourLine, endsIn, lineBetween, namedLines, placesOf, removeLine, wordLine } from '../connectors';
 import { randomId } from '../core/ids';
 import { MIN_ZOOM } from '../fold';
 import type { Box } from '../layout';
@@ -123,10 +123,12 @@ export class Connectors {
     return key === null ? null : this.view.layer().laid.find((l) => l.connector.key === key) ?? null;
   }
 
-  /** What line [key] of the file is between; null when there is none. */
+  /** What line [key] of the file is between on the map (a note box or a door, for what is put away in it); null when there is none, or an end is not there. */
   endsOf(key: string): [string, string] | null {
     const l = this.sheet && namedLines(this.sheet).get(key);
-    return l ? [l.end1Id as string, l.end2Id as string] : null;
+    if (!l) return null;
+    const place = placesOf(this.sheet!), from = place(l.end1Id), to = place(l.end2Id);
+    return from !== null && to !== null ? [from, to] : null;
   }
 
   /** Selects line [key] where it is drawn and answers the middle of it; null when it is not drawn. */
@@ -361,10 +363,10 @@ export class Connectors {
 
   /** Goes to what is at the end of the selected line that is further from where it was touched (else from the middle of the view). */
   goOther(): void {
-    const l = this.selected, line = l && this.sheet && namedLines(this.sheet).get(l.connector.key), size = this.view.viewSize();
-    if (!l || !line) return;
+    const l = this.selected, between = l && this.endsOf(l.connector.key), size = this.view.viewSize();
+    if (!l || !between) return;
     const from = this.touched ?? this.view.viewport.toWorld({ x: (size?.w ?? 0) / 2, y: (size?.h ?? 0) / 2 }), far = (p: Pt): number => Math.hypot(p.x - from.x, p.y - from.y);
-    const id = (far(l.way.a) > far(l.way.b) ? line.end1Id : line.end2Id) as string, root = this.sheet!.rootTopic;
+    const id = between[far(l.way.a) > far(l.way.b) ? 0 : 1], root = this.sheet!.rootTopic;
     if (findTopic(root, id)) { this.view.goTo(id); return; }
     // A Boundary: to its first Node, and then it is selected. The bracket of a summary (a file of XMind): to the summary's Node.
     const b = roundsOf(root).find((x) => x.entry.id === id);
@@ -411,15 +413,15 @@ export class Connectors {
   /** A press at view point [p] on [grab]: the end follows the pointer. */
   startPull(grab: Grab, p: Pt, finger: boolean): void {
     const l = this.selected, d = grab === 'dot' ? this.dot() : null;
-    const line = l && this.sheet ? namedLines(this.sheet).get(l.connector.key) : undefined;
+    const between = l && this.endsOf(l.connector.key);
     const rest = { grab, start: p, at: p, moved: false, finger, target: null };
     if (grab === 'bend') {
-      if (l && line) this.pull = {
-        ...rest, key: l.connector.key, fixed: line.end1Id as string, end: l.connector.from,
+      if (l && between) this.pull = {
+        ...rest, key: l.connector.key, fixed: between[0], end: l.connector.from,
         bend: { pressed: this.view.viewport.toWorld(p), held: this.handleOf(l), between: bendAt(l.connector.from, l.connector.to, { x: 0, y: 0 }) },
       };
     } else if (d) this.pull = { ...rest, key: null, fixed: d.id, end: d.end };
-    else if (l && line) this.pull = { ...rest, key: l.connector.key, fixed: (grab === 'from' ? line.end2Id : line.end1Id) as string, end: grab === 'from' ? l.connector.to : l.connector.from };
+    else if (l && between) this.pull = { ...rest, key: l.connector.key, fixed: between[grab === 'from' ? 1 : 0], end: grab === 'from' ? l.connector.to : l.connector.from };
     this.view.updateChrome();
   }
 
