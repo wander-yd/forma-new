@@ -317,6 +317,13 @@ assert.deepEqual(followingDates({ start: '2026-12-28', end: '2027-01-03' }, '202
   endSprint(c, 'now', input({ startNext: true, bring: ['papers'] }), '2026-12-20', 'fresh');
   assert.deepEqual([sprintOf(topic(c, 'papers')), priorityOf(topic(c, 'papers'))], ['fresh', 1]);
 
+  // Ticked above a card that went on too: one card, the outer one, holds it (as when a Node is added above a card).
+  const e = p2s();
+  setPriority(topic(e, 'search'), 0);
+  setPriority(topic(e, 'research'), 2);
+  endSprint(e, 'now', input({ bring: ['research'] }), '2026-12-20');
+  assert.deepEqual(titles(pinnedCards(e, 'next')).filter((t) => t === 'Research' || t === 'Search papers'), ['Research']);
+
   // No next Sprint and none started: nowhere to go, so nothing changes.
   const d = p2s(false);
   endSprint(d, 'now', input({ bring: ['papers'] }), '2026-12-20');
