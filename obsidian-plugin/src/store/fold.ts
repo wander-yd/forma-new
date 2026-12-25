@@ -12,6 +12,7 @@ import { NOTE_FLAG, noteOf, noteText, setNote, setNoteText } from '../note/model
 import { leadEnd, textToTree } from '../note/parse';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, srcOf } from '../note/source';
 import { branchLines, lead, plainTitle } from '../note/write';
+import { dropLines, endsIn } from '../connectors';
 import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept, type wholeTitles } from '../note/keep';
 import { boxOf, readBoxes } from '../note/checkbox';
 import { markNumbered } from '../note/numbers';
@@ -540,8 +541,7 @@ export function foldDoc(sheet: RawSheet, t: RawTopic, box = false): { text: stri
     // Its own title is no line of the text: a rename changes nothing here (else it would clash with what another device did to a card).
     for (const r of kept.lines ?? []) if (r.id === t.id) { delete r.tl; delete r.title; r.h = ''; }
     const done = lastDone(t);
-    const gone = new Set<string>();
-    for (const list of ['attached', 'summary']) for (const c of (t.children?.[list] as RawTopic[] | undefined) ?? []) { gone.add(c.id); idsUnder(c, gone); }
+    const was = endsIn([t]);
     if (t.children) {
       delete t.children.attached;
       delete t.children.summary;
@@ -551,8 +551,7 @@ export function foldDoc(sheet: RawSheet, t: RawTopic, box = false): { text: stri
     delete t.branch;
     delete t.summaries;
     delete t.boundaries;
-    const rels = sheet.relationships as { end1Id?: string; end2Id?: string }[] | undefined;
-    if (rels?.some((r) => gone.has(r.end1Id ?? '') || gone.has(r.end2Id ?? ''))) sheet.relationships = rels.filter((r) => !gone.has(r.end1Id ?? '') && !gone.has(r.end2Id ?? ''));
+    dropLines(sheet, was);
     settleFolded(t, kept);
     if (taskOf(t).status === 'done' && done !== undefined) t[TASK_KEY] = { ...taskOf(t), done };
   }

@@ -18,26 +18,11 @@ import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { setGantt } from '../ganttkey';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
+import { dropLines, endsIn } from '../connectors';
 import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
 export const SPLIT_MAP_OFFSET = 160;
-
-/** Every topic id under [t], itself included (attached, detached and summary topics). */
-function ids(t: RawTopic, out = new Set<string>()): Set<string> {
-  out.add(t.id);
-  for (const list of Object.values(t.children ?? {})) {
-    if (Array.isArray(list)) for (const k of list as RawTopic[]) ids(k, out);
-  }
-  return out;
-}
-
-/** Relationships whose ends are gone go too. */
-function dropDanglingLines(sheet: RawSheet): void {
-  const left = ids(sheet.rootTopic);
-  const rels = sheet.relationships as Record<string, unknown>[] | undefined;
-  if (rels) sheet.relationships = rels.filter((r) => left.has(r.end1Id as string) && left.has(r.end2Id as string));
-}
 
 /** A topic whose text can become a map: it has more than a title, and no children yet. Not part of a summary (its Node stands alone in its bracket). */
 export function canTurnIntoMap(root: RawTopic, id: string): boolean {
@@ -247,6 +232,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   const picked = [...want].map((id) => findTopic(root, id)).filter((t): t is RawTopic => !!t && canTurnIntoNote(root, t.id));
   const parts = canvasOrder(picked.filter((t) => !picked.some((o) => o !== t && findTopic(o, t.id))));
   if (parts.length === 0 || parts.some((p) => docOf(p) || holdsDoc(p))) return [];
+  const was = endsIn([root]);
   // The topmost takes the note's place; if the topic that was the note itself is among them, it keeps its id.
   const keep = parts.find((p) => p.id === srcOf(p)?.from) ?? parts[0];
   // A cropped picture Node's line carries the crop in the note; what is kept of the Node then holds none of its own.
@@ -282,7 +268,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   // that is no note box stays a board, so Turn into mind map gives the board back as before.
   if (noteBox && displayOf(keep).open) closeBoard(keep);
   setGantt(keep, { open: false }); // nor a Gantt, a note box or not: there is nothing left to list (its scale stays)
-  dropDanglingLines(sheet);
+  dropLines(sheet, was); // the lines to what folded away go (keep.ts has them)
   return [keep.id];
 }
 

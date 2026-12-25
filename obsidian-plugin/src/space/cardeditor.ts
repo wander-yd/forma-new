@@ -11,6 +11,8 @@ import { linksInto } from '../note/linkindex';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import { findTopic } from '../xmind';
+import { takesWhen } from '../whenmarks';
+import type { Words } from '../whenwords';
 import { tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 
@@ -29,12 +31,12 @@ export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'ow
   otherTags?(): Promise<string[]>;
 }
 
-/** What "#waiting" and "!1" typed in the card need from the caller: what the card can take and the tags to offer. */
-export type CardTokens = Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'>;
+/** What "#waiting", "!1" and a time's words typed in the card need from the caller: what the card can take and the tags to offer. */
+export type CardTokens = Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has' | 'time'>;
 
 /**
- * What "#waiting" and "!1" typed in the card of Node [id] can do (a card being made has no Node yet: [id] null, which takes both).
- * Undefined when the card takes neither.
+ * What "#waiting", "!1" and a time's words typed in the card of Node [id] can do (a card being made has no Node yet: [id]
+ * null, which takes all). Undefined when the card takes none.
  */
 export function cardTokens(host: ViewHost, fx: CardEditorEffects, id: string | null): CardTokens | undefined {
   // Looked up again at each use: the file may be replaced while the card is typed in (an undo, a sync).
@@ -42,9 +44,11 @@ export function cardTokens(host: ViewHost, fx: CardEditorEffects, id: string | n
   const c = now();
   if (!c || (id !== null && !c.t)) return undefined;
   const can = c.t ? { tag: takesTags(c.root, c.t), priority: takesPriority(c.root, c.t) } : { tag: true, priority: true };
-  if (!can.tag && !can.priority) return undefined;
+  const timed = c.t ? takesWhen(c.root, c.t) : true;
+  if (!can.tag && !can.priority && !timed) return undefined;
   return {
     can,
+    ...(timed ? { time: (line: string, caret: number, plain?: readonly Words[]) => host.offerTime(line, caret, plain) } : {}),
     rows: (query, others) => { const n = now(); return n ? tagRows(n.root, n.t ? [n.t] : [], others, query) : []; },
     others: () => fx.otherTags?.() ?? Promise.resolve([]),
     has: (name) => { const t = now()?.t; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
@@ -58,7 +62,7 @@ export interface CardEditing {
   anchor(): HTMLElement | null;
   /**
    * The editor closed with text that differs from [initial] and is not blank (Escape and a click away both keep it).
-   * [picked]: the tags and priority picked from "#word" and "!1" typed in it, when [tokens] were given.
+   * [picked]: the tags, priority and time picked from "#word", "!1" and a time's words typed in it, when [tokens] were given.
    */
   save(text: string, picked?: Picked): void;
   /** "#waiting" and "!1" typed in the card tag it (design docs/design/typing-tags-priority.md, I3). Not given: nothing is offered. */
@@ -91,8 +95,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
     closed = true;
     editor.settle();
     const text = editor.text;
-    const p = editor.tokens;
-    const picked = p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
+    const picked = editor.tokens?.picked();
     host.finishEditing = null;
     fx.editor(null);
     stop();

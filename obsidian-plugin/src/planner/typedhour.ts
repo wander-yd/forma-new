@@ -9,7 +9,7 @@ import { oneDay, whenLabel } from '../when';
 import { type Hour, hourAt, restoreHour, setTask } from './model';
 import type { EditResult, SharedDays } from './shareddays';
 
-/** The Node quick capture just made. */
+/** The Node quick capture just made, or the one a title or card gave the time to (TD3). */
 export interface TypedNode {
   /** The Forma file it lives in, and its id. */
   file: string;
@@ -18,9 +18,11 @@ export interface TypedNode {
   name: string;
   /** What it would be given now (Put here comes later); null: the Node is gone. */
   nameNow(): Promise<string | null>;
-  /** Where it went, to say it ("Life › Health"). */
-  where: string;
-  /** Takes it out again; false (and nothing changes) when it was changed since. */
+  /** What the notice starts with, before the day ("Added to Life › Health", "“Call Ann”"). */
+  added: string;
+  /** What the notice says when only the Node was taken back. */
+  undone: string;
+  /** Takes it (or its time) back; false (and nothing changes) when it was changed since. */
   undo(): Promise<boolean>;
   /** Goes to it. */
   open(): void;
@@ -47,7 +49,7 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
   const { day, slot } = at, hour = clockHour(slot);
   let name = node.name;
   const span = `${hour} – ${clockHour(slot + 1)}`;
-  const added = `Added to ${node.where}, ${whenLabel(oneDay(day), at.today)}`;
+  const added = `${node.added}, ${whenLabel(oneDay(day), at.today)}`;
   const tell = (text: string): void => say({ text, buttons: [], ms: 6000 });
   const open = { label: 'Open' as const, run: () => node.open() };
 
@@ -58,7 +60,7 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
   };
 
   /** Only the Node goes: nothing was put into the hour. */
-  const undoNode = async (): Promise<void> => { tell((await node.undo()) ? 'Capture undone' : 'The map changed since: nothing undone'); };
+  const undoNode = async (): Promise<void> => { tell((await node.undo()) ? node.undone : 'The map changed since: nothing undone'); };
   const onlyNode = { label: 'Undo' as const, run: () => void undoNode() };
 
   const failed = (why: string, retry: boolean): void => say({
@@ -75,7 +77,7 @@ export async function putTypedHour(days: SharedDays, node: TypedNode, at: TypedS
       if (!h || h.node?.id !== node.id || h.label !== name.trim() || h.done) return tell(`${hour} in the Daywheel changed since: nothing undone`);
       if (!(await node.undo())) return tell('The map changed since: nothing undone');
       const r = await days.edit(day, restoreHour(days.joined(day), slot, was));
-      tell(saved(r) ? 'Capture undone' : `Capture undone, but ${hour} could not be cleared in the Daywheel`);
+      tell(saved(r) ? node.undone : `${node.undone}, but ${hour} could not be cleared in the Daywheel`);
     } catch {
       tell('Nothing undone: the day could not be read');
     }

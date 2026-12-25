@@ -9,7 +9,7 @@ import type { App } from 'obsidian';
 import { BranchItem, rankBranches } from '../branchpick';
 import { type Timed, branchQuery, captureTopic } from '../capture';
 import { dayOf } from '../core/days';
-import { whenLabel } from '../when';
+import { timeLabel } from '../whentake';
 import { WhenWords } from '../note/pm/whenmark';
 import { docFromText } from '../note/pm/convert';
 import type { Clock, Words } from '../whenwords';
@@ -256,8 +256,7 @@ export class CapturePanel extends Modal {
 
   /** What the day chip says: "Fri 25 Dec, 15:30". */
   private timeLabel(time: NonNullable<ReturnType<CapturePanel['timed']>>): string {
-    const two = (n: number): string => String(n).padStart(2, '0');
-    return `${whenLabel(time.when, this.today())}${time.hour ? `, ${two(time.hour.hour)}:${two(time.hour.minute)}` : ''}`;
+    return timeLabel(time, this.today());
   }
 
   /** The day the first line says, as it is now. */

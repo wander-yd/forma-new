@@ -8,7 +8,8 @@ import { Notice, SuggestModal, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
-import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, titleNow, undoCapture } from '../capture';
+import { Captured, type MapCapture, type Timed, captureToFile, readBranches, readDoorBranches, titleNow, undoCapture, undoTime } from '../capture';
+import type { ScreenShell } from '../screen/shell';
 import { dayOf } from '../core/days';
 import { type Split, planNow } from '../planner/clock';
 import type { SharedDays } from '../planner/shareddays';
@@ -115,12 +116,38 @@ export async function captureSaved(s: Saved, time: Timed | undefined, days: Shar
   if (time?.hour && s.capture.dated && 'start' in time.when) {
     const named = (title: string): string => hourName({ id: s.capture.id, title });
     const nameNow = async (): Promise<string | null> => { const title = await s.titleNow(); return title === null ? null : named(title); };
-    const node = { file: s.file, id: s.capture.id, name: named(s.capture.title), nameNow, where: s.where, undo: s.undo, open: s.open };
+    const node = { file: s.file, id: s.capture.id, name: named(s.capture.title), nameNow, added: `Added to ${s.where}`, undone: 'Capture undone', undo: s.undo, open: s.open };
     const say = (said: HourSaid): void => buttonNotice(said);
     return putTypedHour(days, node, { day: time.when.start, slot: slotOf(time.hour.hour, start), today }, say);
   }
   const undo = (): void => void s.undo().then((ok) => { new Notice(ok ? 'Capture undone' : 'The map changed since: nothing undone'); });
   buttonNotice({ text: `Added to ${s.where}`, buttons: [{ label: 'Undo', run: undo }, { label: 'Open', run: s.open }], ms: 6000 });
+}
+
+/**
+ * The Daywheel for a time typed in a title or card (TD3, ScreenShell.hours): its "today" and clock, and the hour put into
+ * it, with a notice whose Undo takes the Node's time and the hour back together.
+ */
+export function typedHours(app: App, stores: MapStores, days: SharedDays, split: () => Split): NonNullable<ScreenShell['hours']> {
+  const now = () => planNow(split(), new Date());
+  const start = (): number => (split() === 'sunnight' ? 6 : 0);
+  const today = (): string => dayOf(now().day);
+  return {
+    moment: () => ({ today: today(), clock: { now: now().hour, start: start() } }),
+    put: (file, written) => {
+      if (!written.hour || !('start' in written.when)) return;
+      const named = (title: string): string => hourName({ id: written.id, title });
+      const node = {
+        file, id: written.id, name: named(written.title),
+        nameNow: async (): Promise<string | null> => { const title = await titleNow(stores, file, written.id); return title === null ? null : named(title); },
+        added: `“${named(written.title)}”`, undone: 'Time taken back',
+        undo: () => undoTime(stores, file, written),
+        open: () => void openAt(app, file, written.id),
+      };
+      void putTypedHour(days, node, { day: written.when.start, slot: slotOf(written.hour.hour, start()), today: today() }, buttonNotice)
+        .catch((e) => { new Notice(`Forma: the Daywheel was not written: ${(e as Error).message}`); });
+    },
+  };
 }
 
 /** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in. */

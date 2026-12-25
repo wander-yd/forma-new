@@ -8,6 +8,8 @@ import type { KeyValue } from '../space/viewmemory';
 import type { LookOptions } from '../space/hide';
 import type { DaywheelMaker } from '../planner/platform';
 import type { OwnKey } from '../keysheet';
+import type { Clock } from '../whenwords';
+import type { WrittenTime } from '../whentake';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -54,6 +56,13 @@ export interface ScreenShell {
   readonly memory?: KeyValue;
   /** The Node or note box [id] of the file shown was gone to: kept among the places visited lately (Quick switch). Left out: not kept. */
   visited?(id: string, title: string): void;
+  /** The Daywheel, for a time typed in a title or card (TD3). Left out: words with an hour are not offered. */
+  readonly hours?: {
+    /** "Today" and the clock, as the Daywheel counts them. */
+    moment(): { today: string; clock: Clock };
+    /** A time with an hour was written on a Node of [file]: the hour goes into the Daywheel, and a notice says so. */
+    put(file: string, written: WrittenTime): void;
+  };
   /** Makes the Daywheel of a box in the space, sharing its days with every other Daywheel of the app. Left out: there are no Daywheel boxes. */
   readonly daywheel?: DaywheelMaker;
   /** The user's own keys on Forma's commands, for the "Keys" window. Left out: there are none (the web version). */

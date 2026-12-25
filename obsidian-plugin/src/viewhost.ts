@@ -1,6 +1,8 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
+import { type TimeOffer, type WrittenTime, offerAt } from './whentake';
+import type { Clock, Words } from './whenwords';
 import type { Crop } from './attach/crop';
 import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, detachedOf, findTopic, indexTopics } from './xmind';
 import { isFreeFrame, sizeOf } from './frame';
@@ -32,6 +34,8 @@ import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 import { settleSpans } from './spans';
+import { settleLines } from './connectors';
+import { relinkAll } from './note/keep';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
@@ -169,6 +173,10 @@ export interface ViewEffects {
   /** Saves the document: only for a host given a document with open() (tests); a file's MapStore saves itself. */
   save?(): void;
   cancelReveal(): void;
+  /** Today and, where a typed hour can go into the Daywheel, its clock; left out: the calendar's day and no hours. */
+  moment?(): { today: string; clock?: Clock };
+  /** A time taken in a title or card was written on a Node of [file] (left out: the open one). */
+  timeWritten?(written: WrittenTime, file?: string): void;
   edit(id: string): void;
   insertInEditor(id: string, text: string): boolean;
   /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
@@ -687,25 +695,38 @@ export class ViewHost implements StoreView {
     }, false, true);
   }
 
+  /** The time the words ending at [caret] of a title's [line] say (src/whentake.ts); null when they say none. */
+  offerTime(line: string, caret: number, plain?: readonly Words[]): TimeOffer | null {
+    const at = this.effects.moment?.() ?? { today: today() };
+    return offerAt(line, caret, at.today, at.clock, plain);
+  }
+
+  /** A time taken in a title or card was written on a Node of [file] (left out: the open one): its hour goes into the Daywheel. */
+  timeWritten(written: WrittenTime | null, file?: string): void {
+    if (written) this.effects.timeWritten?.(written, file);
+  }
+
   /**
-   * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("#waiting", "!1") when it takes
-   * them: one undo step.
+   * Gives Node [id] its new [title], with the tags, priority and time picked while it was typed ("#waiting", "!1", "fri" and
+   * Tab) when it takes them: one undo step.
    */
   setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
     let was = '';
+    let written = null as WrittenTime | null;
     const changed = this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       was = t.title ?? '';
       t.title = title;
-      applyPicked(root, t, picked);
+      written = applyPicked(root, t, picked);
       // [place]: a floating Node typed in keeps its top-left corner (space/editing.ts), worked out from the Node as it is
       // now (new title and tags), in the same undo step.
       place?.(t);
       return id;
     });
     if (changed) this.effects.titled?.(id, was);
+    this.timeWritten(written); // (also when the Node had that day already: the hour typed with it is new)
   }
 
   /**
@@ -745,6 +766,8 @@ export class ViewHost implements StoreView {
     const previous = reading(before);
     // Frames and summaries stay on their Nodes, whatever the edit did with them (first: a summary's words may become a Node).
     settleSpans(this.doc.sheets[0].rootTopic, previous[0].rootTopic);
+    relinkAll(this.doc.sheets[0]);
+    settleLines(this.doc.sheets[0], previous[0]); // a line goes with its end (after the Boundaries: one can be an end)
     const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote, this.effects.linkRules);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.

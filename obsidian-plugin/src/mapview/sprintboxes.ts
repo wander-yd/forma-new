@@ -20,6 +20,7 @@ import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
 import { type CardEditorEffects, cardTokens, openCardEditor } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
+import type { WrittenTime } from '../whentake';
 import { canDropOnSprintCard, canTakeOutSubtask, cardIdOf, dropOnSprintCard, takeOutSubtask } from '../sprint/subtasks';
 import { canMakeLane, canMoveIntoLane, canNestInBox, laneToCard, makeLane, moveIntoLane, nestInBox } from '../sprint/lanemoves';
 import { CardRest } from '../board/rest';
@@ -828,11 +829,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
         this.showWholeList(id);
-        // "#tag" and "!1" typed in it go on the new subtask.
+        // "#tag", "!1" and a time's words typed in it go on the new subtask; its hour into the Daywheel once it is written.
+        let written = null as WrittenTime | null;
+        const file = this.behindDoor(id) ? this.through!.home.get(id) : undefined;
         const add = (r: RawTopic): string | null => {
           const made = addSubtask(r, id, text);
           const t = made ? findTopic(r, made) : null;
-          if (t) applyPicked(r, t, picked);
+          if (t) written = applyPicked(r, t, picked);
           if (made) this.madeWhileFinding.add(made);
           return made;
         };
@@ -840,7 +843,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           let made: string | null = null;
           this.host.change(() => (made = add(root)));
           if (made) this.picked = made;
-        }, (sh) => add(sh.rootTopic), `Subtask added to ${this.named([id])}`);
+          this.host.timeWritten(written);
+        }, (sh) => add(sh.rootTopic), `Subtask added to ${this.named([id])}`, () => this.host.timeWritten(written, file));
       },
     });
     return true;
@@ -1347,16 +1351,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    * this map). Else [joined] runs on a copy of the joined read, and what it changed is written to the files the Nodes live
    * in (doorwrite.ts: a move between files is refused; a change in another file has Undo on its notice). [what] names it.
    */
-  private change(ids: readonly string[], onMap: () => unknown, joined: (sheet: RawSheet) => unknown, what: string): void {
+  private change(ids: readonly string[], onMap: () => unknown, joined: (sheet: RawSheet) => unknown, what: string, after?: () => void): void {
     const j = this.through, writes = this.fx.writes;
     if (!j || !writes || !ids.some((id) => this.behindDoor(id))) { onMap(); return; }
-    this.write(ids, joined, what);
+    this.write(ids, joined, what, after);
   }
 
   /** [joined] on a copy of the joined read, written to the files of the Nodes it changed (see change). */
-  private write(_ids: readonly string[], joined: (sheet: RawSheet) => unknown, what: string): void {
+  private write(_ids: readonly string[], joined: (sheet: RawSheet) => unknown, what: string, after?: () => void): void {
     const j = this.through, writes = this.fx.writes;
-    if (j && writes) void writes.write(j, joined, what);
+    if (j && writes) void writes.write(j, joined, what).then((ok) => { if (ok) after?.(); });
   }
 
   /** Cards [ids] get [status] (a tick, a drag to a column), in the files they live in. */

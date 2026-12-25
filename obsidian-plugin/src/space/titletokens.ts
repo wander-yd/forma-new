@@ -35,6 +35,8 @@ export class TitleTokens extends TokenPick {
       this.look(!kind || kind === 'insertText' || kind === 'insertCompositionText', !!(e as InputEvent).isComposing);
     }, { signal });
     input.addEventListener('compositionend', () => this.look(true), { signal });
+    // The caret moved without a word typed: see [TokenPick.follow].
+    for (const type of ['keyup', 'pointerup']) input.addEventListener(type, () => this.follow(), { signal });
     input.addEventListener('blur', () => this.hide(), { signal });
   }
 }

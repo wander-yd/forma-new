@@ -15,6 +15,7 @@ import { takesTags } from '../viewmenu';
 import { takesWhen } from '../whenmarks';
 import { type When, sameWhen, whenOf } from '../when';
 import { dayOf } from '../core/days';
+import type { WrittenTime } from '../whentake';
 import { plainTitle } from '../note/words';
 import { drawWhenPicker, type WhenPickerOptions, type WhenExtra } from '../ui/whenpicker';
 import { WhenSheet } from '../mapview/whensheet';
@@ -101,6 +102,12 @@ export class ScreenFiling {
   /** The phone's sheet goes when its file does. */
   closeWhen(): void {
     this.whenSheet?.close();
+  }
+
+  /** A time taken in a title or card was written on a Node of [file]: a typed hour with a day goes into the Daywheel. */
+  timeWritten(written: WrittenTime, file?: string): void {
+    const path = file ?? this.s.shell.file()?.path;
+    if (path && written.hour && 'start' in written.when) this.s.shell.hours?.put(path, written);
   }
 
   /** The tags of the other Forma files (the list after "#" offers them too). */
