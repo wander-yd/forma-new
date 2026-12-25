@@ -32,6 +32,7 @@ import { CARD_FIELDS, KANBAN_KEY, type Display, readDisplay, writeDisplay } from
 import { settleViews, viewLook, viewProblem, viewSource } from '../board/branchview';
 import { priorityOf } from '../board/priority';
 import { tagsOf } from '../tags';
+import { takesTags } from '../takes';
 import { DATE_KEY, setWhen, whenOf } from '../when';
 import { DOC_KEY, OPEN_KEY, type DocRef, docName, docOf, openOf } from '../dockey';
 import { DOOR_KEY, type DoorRef, doorOf } from '../doorkey';
@@ -150,7 +151,7 @@ export const FIELDS: Record<string, 'goes' | 'part' | 'stays'> = {
   // On a Node.
   [NOTE_FLAG]: 'goes', [NUMBERS_KEY]: 'goes', formaColour: 'goes', [SIDE_KEY]: 'goes', [BALANCE_KEY]: 'goes', [CENTRE_KEY]: 'goes', [PAGE_KEY]: 'goes',
   [DATE_KEY]: 'goes', [GANTT_KEY]: 'goes', [IDS_KEY]: 'goes',
-  [TASK_KEY]: 'part', // not the days it was done and how often it was carried on: no screen shows them
+  [TASK_KEY]: 'part', // not the day it was done and the week it was in: no screen shows them
   [KANBAN_KEY]: 'part', [VIEW_KEY]: 'part', [FRAME_KEY]: 'part', [SPRINT_BOX_KEY]: 'part', // no ids of what stays
   [FILE_KEY]: 'part', // the crop is cut from the picture
   [SRC_KEY]: 'part', // the marker of the line, never its words
@@ -166,7 +167,7 @@ export const FIELDS: Record<string, 'goes' | 'part' | 'stays'> = {
 
 const TASK = (sprints: ReadonlySet<string>): Decided<TaskInfo> => ({
   status: oneOf(...STATUSES), kind: oneOf('reference'), manual: oneOf(...STATUSES), rank: like(/^[0-9a-z]+$/i), hidden: yes, lane: either,
-  sprint: (v) => (sprints.has(v as string) ? v : undefined), done: null, carried: null, week: null,
+  sprint: (v) => (sprints.has(v as string) ? v : undefined), carried: whole, done: null, week: null,
 });
 
 const cardFields = listOf((x) => (CARD_FIELDS as readonly string[]).includes(x));
@@ -458,7 +459,8 @@ class Copier {
   private freeFile(t: RawTopic, out: RawTopic, file: string | null): void {
     out.title = cleanTitle(t.title ?? '', this.files.of(file, cropOf(t)));
     out[FILE_KEY] = {};
-    if (!freeFile(out, true)) delete out[FILE_KEY]; // (the vault has no such file: its name, as a Node)
+    // (The vault has no such file: its name. On the space that is a note box; under a Node it still is no task.)
+    if (detachedOf(this.root).includes(t) && !freeFile(out, true)) delete out[FILE_KEY];
   }
 
   private note(t: RawTopic, out: RawTopic, own: string | null): void {
@@ -483,13 +485,13 @@ class Copier {
     if (task) out[TASK_KEY] = task;
   }
 
-  /** Tags, priority, status and time, and that it is a door or shows an .md. */
+  /** Tags, priority, status and time, as far as they are drawn (a tag on a table or an open board is not), and that it is a door or shows an .md. */
   private marks(t: RawTopic, out: RawTopic, isRoot: boolean): void {
-    const tags = tagsOf(t), priority = priorityOf(t);
+    const plain = !isRoot && this.kindOf(t) !== 'note', tags = takesTags(this.root, t) ? tagsOf(t) : [], priority = plain ? priorityOf(t) : 0;
     if (tags.length > 0) out.labels = tags;
     if (priority) out.markers = [{ markerId: `priority-${priority}` }];
     if (!isRoot) this.task(t, out);
-    setWhen(out, whenOf(t));
+    if (plain) setWhen(out, whenOf(t));
     const src = srcOf(t), doc = docOf(t);
     if (src) out[SRC_KEY] = lineLook(src);
     if (doc) {

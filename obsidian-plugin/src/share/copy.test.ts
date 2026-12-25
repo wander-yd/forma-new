@@ -115,7 +115,7 @@ console.log('share/copy: nothing that is not on the screen comes along ok');
   assert.equal(p.title, 'Plan shown link');
   assert.equal(noteOf(p), 'shown note Other');
   assert.deepEqual([p.labels, p.markers, p.customWidth, p.branch], [['shown-tag'], [{ markerId: 'priority-1' }], 240, 'folded']);
-  assert.deepEqual(p.formaTask, { status: 'wip', rank: 'a0' });
+  assert.deepEqual(p.formaTask, { status: 'wip', rank: 'a0', carried: 3 });
   assert.deepEqual(p.formaDate, { start: '2026-12-24', end: '2026-12-26' });
   assert.deepEqual(kids.map((k) => k.id), ['plan1', 'plan2'], 'the ids stay');
   assert.deepEqual(roundsOf(out.copy.sheet.rootTopic).map((b) => [b.entry.id, b.ids, b.topic?.id ?? null]), [['bound', ['plan1', 'plan2'], null], ['brace', ['plan1'], 'sum']]);
@@ -244,6 +244,19 @@ for (const { name, text } of [...NOTE_SAMPLES, ...RICH_SAMPLES] as { name: strin
   assert.deepEqual([get(c, 'b2').title, get(c, 'b3').title, get(c, 'b2').formaSprintBox], ['Second words', 'Its Sprint is gone', undefined], 'a second box of a Sprint is drawn as a Node: it goes as one');
   assert.equal(isNoteBox(get(c, 'b2'), true), isNoteBox(detachedOf(root)[2], true));
   assert.deepEqual([c.report.endedSprints, c.report.folded], [0, 1], 'and what is folded away is counted');
+}
+// (Found by the fourth review of S1.)
+{
+  const task = node('t', 'Task', { formaTask: { status: 'done', carried: 3 } }, node('p', '![[gone.png|300x200]]', { formaFile: {} }));
+  const board = node('b', 'Board', { formaKanban: { open: true }, labels: ['SECRET'] }, node('c', 'C', { labels: ['x'], formaDate: { start: '2026-12-24' }, markers: [{ markerId: 'priority-2' }] }));
+  const root = node('r', 'R', { formaDate: { start: '1999-01-01' }, labels: ['y'] }, task, board, node('tab', '| a | b |\n| --- | --- |\n| c | d |', { labels: ['SECRET'] }));
+  root.children!.detached = [node('n', 'a note', { ...at(0, 300), formaNote: true, labels: ['z'], formaDate: { start: '1999-01-01' }, markers: [{ markerId: 'priority-1' }] })];
+  const c = copyOf({ id: 's', rootTopic: root });
+  assert.deepEqual([progressOf(get(c, 't')), statusOf(get(c, 't')), get(c, 'p').title], [null, 'done', 'gone.png'], 'a picture that is not in the vault is no task');
+  assert.equal((get(c, 't').formaTask as Json).carried, 3, 'a card in a Sprint box says how often it was carried');
+  assert.ok(!/SECRET|1999|priority-1/.test(JSON.stringify(c.copy)), 'a tag, time or priority that is drawn nowhere stays here');
+  assert.deepEqual(['r', 'n', 'c'].map((id) => get(c, id).labels), [['y'], ['z'], ['x']]);
+  assert.ok(get(c, 'c').formaDate && get(c, 'c').markers);
 }
 // Files: one card for the same file, also when a page of it is named; a number when two are called the same.
 {

@@ -134,6 +134,14 @@ for (const s of ['Plain words', 'a * b _ c', '1. first', '# heading', '**b** *i*
   assert.equal(inlineText(readInline(title(s))), inlineText(readInline(s)), s);
 }
 
+// ---- a very long word (a pasted key) takes no longer than its length says (the review of S1: 90,000 letters took 16 s)
+for (const s of ['a1b2'.repeat(22500), 'a-1.'.repeat(22500)]) {
+  const from = performance.now();
+  assert.equal(title(s), s);
+  note(s);
+  assert.ok(performance.now() - from < 3000, `${Math.round(performance.now() - from)} ms`);
+}
+
 // ---- random texts: no link but to the web, no comment, no secret word, whatever stands next to what
 {
   const bits = ['[[Zq/Zq|a]]', '![[Zq/Zq.png|300]]', '![[Zq/Zq]]', '[b](Zq/Zq.md)', '[b](https://e.com/x "Zq")', '<!--Zq-->', '<!--', '-->', '%%Zq%%', '%%', '**', '*', '`', '``', '==', '~~', '|', '\\', '!', '[', ']', '(', ')',

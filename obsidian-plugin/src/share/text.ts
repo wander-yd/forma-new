@@ -36,15 +36,22 @@ function wikiWords(target: string): string {
 }
 
 /** The name and password in any address: git, a database, a web page, or one inside another's (there it may be written %3A%2F%2F). */
-const LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/(?=[^\s/?#<>]*@)|\/\/(?=[^\s/?#<>@]*:[^\s/?#<>]*@))[^\s/?#<>]*@/gi, LOGIN_INSIDE = /(%3A%2F%2F)(?:(?!%2F|%3F|%23)[^\s/?#&<>])*?(?:%40|@)/gi;
-const noLogin = (text: string): string => text.replace(LOGIN, '$1').replace(LOGIN_INSIDE, '$1');
+const LOGIN = /(:\/\/)[^\s/?#<>]*@|(\/\/)[^\s/?#<>@:]*:[^\s/?#<>]*@/g, LOGIN_INSIDE = /(%3A%2F%2F)(?:(?!%2F|%3F|%23)[^\s/?#&<>])*?(?:%40|@)/gi;
+const noLogin = (text: string): string => text.replace(LOGIN, '$1$2').replace(LOGIN_INSIDE, '$1');
 
-/** An address of any app; those of the web are told apart by what is before the ://. In another address it may be written %3A%2F%2F. */
-const ADDRESS = /([a-z0-9+.-]*)(?::\/\/|%3A%2F%2F)|\bfile:(?:[/\\]|[a-z]:)|\bobsidian:[a-z-]+\?/gi;
+/** What an address of an app has: ://, written %3A%2F%2F in another address, or what Obsidian and files also have without. */
+const ADDRESS = /:\/\/|%3A%2F%2F|\bfile:(?:[/\\]|[a-z]:)|\bobsidian:[a-z-]+\?/gi;
 
 /** Where the first address of this vault, this computer or another app starts in [line]; -1 when there is none. */
 function privateAt(line: string): number {
-  for (const m of line.matchAll(ADDRESS)) if (m[1] === undefined || (/[a-z]/i.test(m[1]) && !/https?$/i.test(m[1]))) return m.index;
+  for (const m of line.matchAll(ADDRESS)) {
+    if (/^[a-z]/i.test(m[0])) return m.index;
+    // The app's name stands in front (read backwards: a pattern that starts with it takes minutes on a very long word).
+    let i = m.index;
+    while (i > 0 && /[a-z0-9+.-]/i.test(line[i - 1])) i--;
+    const app = line.slice(i, m.index);
+    if (/[a-z]/i.test(app) && !/https?$/i.test(app)) return i;
+  }
   return -1;
 }
 
