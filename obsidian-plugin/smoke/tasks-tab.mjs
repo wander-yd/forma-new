@@ -251,6 +251,132 @@ export async function tasksTabChecks({ part, open, same, ok }) {
     same(await date('Swim 3pm'), { in: '2026-W53' }, 'and stays words');
   });
 
+  // ------------------------------------------------------------ No time and saved filters (TD6)
+
+  /** The list of pages: "name count". */
+  const pages = (page) => page.locator(`${TAB} .ftd-page`).evaluateAll((all) => all.map((b) => [...b.children].map((x) => x.textContent).join(' ').trim()));
+  const pageNamed = (page, name) => page.locator(`${TAB} .ftd-page`, { hasText: name });
+  /** More with no time: what No time lists and what it does not. */
+  const undated = async (page, m) => {
+    await plan(page, m);
+    await m(([life]) => {
+      map.editFile(life, 'home', { children: { attached: [
+        { id: 'refund', title: 'Refund for the shoes', labels: ['waiting'] },
+        { id: 'quote', title: 'Quote for the desk', labels: ['waiting'], markers: [{ markerId: 'priority-2' }] },
+        { id: 'thesis', title: 'Write', formaTask: { status: 'wip' } },
+        { id: 'sent', title: 'Sent the form', labels: ['waiting'], formaTask: { status: 'done' } },
+        { id: 'lamp', title: 'Landlord about the lamp', labels: ['waiting'], formaDate: { in: '2026-W52' } },
+        { id: 'plain', title: 'Just a Node' },
+      ] } });
+    }, [LIFE]);
+  };
+  const filterRows = async (page) => (await list(page)).map(([head, ...rows]) => [head, ...rows.map((r) => r.split(' | ')[0])]);
+  const chips = (page) => page.locator(`${TAB} .ftd-chip`).allTextContents();
+  const boxButton = (page, words) => page.locator('.forma-filterbox button', { hasText: words });
+
+  await part('tasks tab: No time and saved filters (desktop)', async () => {
+    const { page, m } = await open(false);
+    await undated(page, m);
+    await m(() => map.openTasksTab(false));
+    await settle(page, m);
+    same(await pages(page), ['Today 4', 'Upcoming', 'No time 2', 'P1 not done 1'], 'the pages, and the filter a new list starts with');
+    await pageNamed(page, 'No time').click();
+    same(await page.locator(`${TAB} .ftd-title`).allTextContents(), ['Quote for the desk', 'Write'], 'no time: only what has a priority or is WIP');
+
+    // + makes a filter: a tag and "not Done", its name typed.
+    await page.locator(`${TAB} .ftd-newfilter`).click();
+    ok(await page.evaluate(() => document.activeElement.classList.contains('forma-filterbox-name')), 'the name has the keyboard');
+    ok(await boxButton(page, 'Save').isDisabled(), 'no chip yet: nothing to save');
+    await page.keyboard.type('等回复');
+    await boxButton(page, 'Tag').click();
+    await page.locator('.forma-filterbox-values [data-chip="tag:waiting"]').click();
+    await boxButton(page, 'Save').click();
+    await settle(page, m);
+    same((await m(() => map.filtersFile())).map((f) => f.name), ['P1 not done', '等回复'], 'written beside the days');
+    same([await page.locator(`${TAB} .ftd-name`).textContent(), await chips(page)], ['等回复', ['#waiting']], 'and shown');
+    same(await filterRows(page), [['This week 1', 'Landlord about the lamp'], ['No time 2', 'Quote for the desk', 'Refund for the shoes'], ['Done 0', '✓ Sent the form']], 'every task with the tag, by time');
+
+    // A chip on the page opens the window again: Done is left out.
+    await page.locator(`${TAB} .ftd-chip`).click();
+    await boxButton(page, 'Not').click();
+    await boxButton(page, 'Status').click();
+    await page.locator('.forma-filterbox-values [data-chip="status:done"]').click();
+    await boxButton(page, 'Save').click();
+    await settle(page, m);
+    same([await chips(page), (await filterRows(page)).map((s) => s[0]), (await pages(page)).at(-1)], [['#waiting', '-Done'], ['This week 1', 'No time 2'], '等回复 3'], 'the edited filter');
+    await page.screenshot({ path: '/tmp/filter-desktop.png' });
+    // A tick stays on the page until it is left.
+    await row(page, 'refund').locator('.ftd-tick').click();
+    await settle(page, m);
+    same([await status(m, LIFE, 'refund'), await row(page, 'refund').getAttribute('data-status'), (await pages(page)).at(-1)], ['done', 'done', '等回复 2'], 'ticked, struck through where it was');
+
+    // The menu of a filter: move, delete and Undo. The tasks stay.
+    const menu = async (name) => { await pageNamed(page, name).click({ button: 'right' }); return (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title); };
+    same(await menu('等回复'), ['Edit…', 'Move up', 'Delete filter'], 'right-click on a filter');
+    await m(() => map.pick(['Move up']));
+    await settle(page, m);
+    same((await pages(page)).slice(3), ['等回复 2', 'P1 not done 1'], 'moved up');
+    await menu('等回复');
+    await m(() => map.pick(['Delete filter']));
+    await settle(page, m);
+    same([(await pages(page)).slice(3), await page.locator(`${TAB} .ftd-name`).textContent()], [['P1 not done 1'], 'Today'], 'deleted: its page goes to Today');
+    await m(() => map.levelsTabUndo());
+    await settle(page, m);
+    same([(await pages(page)).slice(3), (await list(page)).length > 0, await status(m, LIFE, 'refund')], [['等回复 2', 'P1 not done 1'], true, 'done'], 'Undo brings the filter back to its place');
+  });
+
+  await part('tasks tab: saved filters on a phone', async () => {
+    const { page, m } = await open(true);
+    await undated(page, m);
+    await m(() => map.openTasksTab(true));
+    await settle(page, m);
+    const nav = await page.locator(`${TAB} .ftd-pages > *`).evaluateAll((all) => all.map((el) => [el.textContent, el.getBoundingClientRect().x]).sort((a, b) => a[1] - b[1]).map((x) => x[0].replace(/\d+$/, '')));
+    same(nav, ['Today', 'Upcoming', 'No time', 'P1 not done', 'Filters+'], 'one row, the + after the last filter');
+    await page.locator(`${TAB} .ftd-newfilter`).tap();
+    await boxButton(page, 'Time').tap();
+    await page.locator('.forma-filterbox-values [data-chip="time:week"]').tap();
+    const sizes = await page.locator('.forma-filterbox :is(input, button), .ftd-newfilter, .ftd-page').evaluateAll((all) => all.map((el) => { const b = el.getBoundingClientRect(); return [el.textContent, Math.round(b.width), Math.round(b.height)]; }));
+    ok(sizes.every(([, w, h]) => w >= 44 && h >= 44), `a finger can hit every button (${JSON.stringify(sizes.filter(([, w, h]) => w < 44 || h < 44))})`);
+    await page.screenshot({ path: '/tmp/filter-window-phone.png' });
+    await boxButton(page, 'Save').tap();
+    await settle(page, m);
+    same([await page.locator(`${TAB} .ftd-name`).textContent(), await chips(page), await page.locator(`${TAB} .ftd-body`).evaluate((el) => el.scrollWidth - el.clientWidth)], ['This week', ['This week'], 0], 'named by its chip when no name is typed');
+    const chipSizes = await page.locator(`${TAB} :is(.ftd-chip, .ftd-more)`).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)));
+    ok(chipSizes.every((h) => h >= 44), `the chips and ⋯ too (${chipSizes})`);
+    await page.screenshot({ path: '/tmp/filter-phone.png' });
+    // A finger held on a filter opens its menu, and does not open the page.
+    await pageNamed(page, 'P1 not done').evaluate((el) => el.scrollIntoView({ inline: 'nearest' }));
+    const cdp = await page.context().newCDPSession(page);
+    const b = await pageNamed(page, 'P1 not done').boundingBox();
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await page.waitForTimeout(450);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(200);
+    same([(await m(() => map.menu()))?.filter((i) => i !== '---').map((i) => i.title), await page.locator(`${TAB} .ftd-name`).textContent()], [['Edit…', 'Move down', 'Delete filter'], 'This week'], 'held: the menu');
+  });
+
+  await part('search: Save as filter', async () => {
+    const { page, m } = await open(false);
+    await page.clock.setSystemTime(new Date(2026, 11, 24, 10, 0));
+    await m(() => map.graft('root', { id: 'late', title: 'Late one', formaDate: { start: '2026-12-22' } }));
+    await m(() => map.focus());
+    await page.keyboard.press('Control+f');
+    const save = page.locator('.forma-search-save');
+    same(await save.count(), 0, 'no chip: no button');
+    await page.locator('.forma-search-filters button[data-field="time"]').click();
+    await page.locator('.forma-picker-row[data-chip="time:overdue"]').click();
+    same(await page.locator('.forma-picker-row[data-id]').evaluateAll((all) => all.map((r) => r.dataset.id)), ['late'], 'the Time filter in search');
+    await page.screenshot({ path: '/tmp/search-save.png' });
+    await save.click();
+    await page.keyboard.type('Late');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    same([(await m(() => map.filtersFile())).at(-1), await page.locator('.forma-filterbox').count(), await page.locator('.forma-picker-input').count()],
+      [{ id: (await m(() => map.filtersFile())).at(-1).id, name: 'Late', chips: [{ kind: 'time', value: 'overdue', not: false }] }, 0, 1], 'saved; the search box stays');
+    ok((await m(() => map.notices())).at(-1) === 'Forma: "Late" is in Tasks, under Filters.', 'and said where it is');
+  });
+
   await part('tasks tab: Today on a desktop', async () => {
     const { page, m } = await open(false);
     await plan(page, m);

@@ -16,6 +16,8 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Tasks | The tab that lists tasks from every Forma file; each row is the Node itself, not a copy. |
 | Today | In Tasks: what is overdue, what is for today, and what is for any day this week. |
 | Overdue | A task whose time is over and that is not Done. **Move to today** gives it today. |
+| No time | In Tasks: what has no time and has a priority or is WIP. Also a Time filter: no time set. |
+| Filter | A saved set of the search box's filters (tags, priority, status, time), listed in Tasks. |
 | Master map | The main map that Quick capture, Inbox and Sprints use. |
 | Inbox | The branch Quick capture adds to when no `#` branch is given. |
 

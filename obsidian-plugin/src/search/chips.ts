@@ -1,8 +1,9 @@
 // The filters of the search box as chips (design 2026-12-15, docs/design/search-filters-research.md, option B): `#` picks a
 // tag, `!` a priority (1 to 3 or none), the words wip, done and backlog a status, a `-` before any of them makes it a "not".
 // A symbol typed in the box is only a token: it becomes a chip when it is picked from the list, otherwise it stays words.
-// The same chips come from the Tag, Priority and Status buttons (a phone types no symbols). Several tags: all of them;
-// several values of priority or of status: any of them. Full-width symbols (＃ ！ －, １２３) count like the narrow ones.
+// The same chips come from the Tag, Priority, Status and Time buttons (a phone types no symbols). Several tags: all of them;
+// several values of priority, of status or of time: any of them. A time (Overdue, Today, This week, No time) has no symbol:
+// it is only picked. A saved filter of the Tasks tab is a list of these chips (src/tasks/filters.ts). Full-width symbols (＃ ！ －, １２３) count like the narrow ones.
 // Pure calculation: no page, no Obsidian.
 
 import { PRIORITIES, Priority } from '../board/priority';
@@ -10,12 +11,14 @@ import { STATUSES, STATUS_TITLES, Status } from '../board/model';
 import { TagUse, tagKey } from '../tags';
 import type { SearchEntry } from './entries';
 import type { SearchFilter } from './match';
+import { TIME_KEYS, TIME_TITLES, type TimeKey } from './time';
 
 /** One chosen filter. [not]: the Nodes that do NOT have it. */
 export type Chip =
   | { kind: 'tag'; name: string; not: boolean }
   | { kind: 'priority'; value: Priority; not: boolean }
-  | { kind: 'status'; value: Status; not: boolean };
+  | { kind: 'status'; value: Status; not: boolean }
+  | { kind: 'time'; value: TimeKey; not: boolean };
 
 export type ChipKind = Chip['kind'];
 
@@ -24,7 +27,7 @@ export const chipId = (c: Chip): string => (c.kind === 'tag' ? `tag:${tagKey(c.n
 
 /** The words on a chip: "#waiting", "!1", "!none", "WIP"; "-" first when it is a not. */
 export function chipText(c: Chip): string {
-  const base = c.kind === 'tag' ? `#${c.name}` : c.kind === 'priority' ? `!${c.value === 0 ? 'none' : c.value}` : STATUS_TITLES[c.value];
+  const base = c.kind === 'tag' ? `#${c.name}` : c.kind === 'priority' ? `!${c.value === 0 ? 'none' : c.value}` : c.kind === 'status' ? STATUS_TITLES[c.value] : TIME_TITLES[c.value];
   return c.not ? `-${base}` : base;
 }
 
@@ -36,13 +39,14 @@ export const removeChip = (chips: Chip[], id: string): Chip[] => chips.filter((c
 /** The search filter the chips make. */
 export function filterOf(chips: Chip[]): SearchFilter {
   const f: SearchFilter = {};
-  const push = <K extends keyof SearchFilter>(key: K, v: NonNullable<SearchFilter[K]>[number]): void => {
+  const push = <K extends Exclude<keyof SearchFilter, 'today'>>(key: K, v: NonNullable<SearchFilter[K]>[number]): void => {
     ((f[key] ??= []) as unknown[]).push(v);
   };
   for (const c of chips) {
     if (c.kind === 'tag') push(c.not ? 'notTags' : 'tags', c.name);
     else if (c.kind === 'priority') push(c.not ? 'notPriorities' : 'priorities', c.value);
-    else push(c.not ? 'notStatuses' : 'statuses', c.value);
+    else if (c.kind === 'status') push(c.not ? 'notStatuses' : 'statuses', c.value);
+    else push(c.not ? 'notTimes' : 'times', c.value);
   }
   return f;
 }
@@ -94,7 +98,8 @@ export const dropToken = (input: string, token: Token): string => input.slice(0,
 export function valuesOf(kind: ChipKind, tags: TagUse[], chips: Chip[], not: boolean): Chip[] {
   const all: Chip[] = kind === 'tag' ? tags.map((t) => ({ kind: 'tag' as const, name: t.name, not }))
     : kind === 'priority' ? ([...PRIORITIES, 0] as Priority[]).map((value) => ({ kind: 'priority' as const, value, not }))
-    : STATUSES.map((value) => ({ kind: 'status' as const, value, not }));
+    : kind === 'status' ? STATUSES.map((value) => ({ kind: 'status' as const, value, not }))
+    : TIME_KEYS.map((value) => ({ kind: 'time' as const, value, not }));
   const have = new Set(chips.map(chipId));
   return all.filter((c) => !have.has(chipId(c)));
 }

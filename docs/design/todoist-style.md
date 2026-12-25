@@ -1,6 +1,6 @@
 # 像 Todoist 那样打字，像 Todoist 那样看任务
 
-**状态（2026-12-25）：设计已定，TD1 做好了（`src/whenwords.ts`、`src/note/pm/whenmark.ts`），TD2 做好了（`src/planner/typedhour.ts`：打的几点放进 Daywheel），TD3 做好了（`src/whentake.ts`：Node 标题和卡片里按 Tab 拿时间），TD4 做好了（`src/tasks/`、`src/taskstab.ts`：Tasks 标签页的 Today），TD5 做好了（`src/tasks/upcoming.ts`、`drag.ts`：Upcoming）。第 9 节的两个用法问题 Andrew 都选好了；他 2026-12-24 同意了 TD1 到 TD6 全部，按顺序做，不用每步 go；合并卡照第 10 节。**
+**状态（2026-12-25）：设计已定，TD1 做好了（`src/whenwords.ts`、`src/note/pm/whenmark.ts`），TD2 做好了（`src/planner/typedhour.ts`：打的几点放进 Daywheel），TD3 做好了（`src/whentake.ts`：Node 标题和卡片里按 Tab 拿时间），TD4 做好了（`src/tasks/`、`src/taskstab.ts`：Tasks 标签页的 Today），TD5 做好了（`src/tasks/upcoming.ts`、`drag.ts`：Upcoming），TD6 做好了（`src/tasks/filtered.ts`、`filters.ts`：No time、时间筛选条、存下来的 Filters）。第 9 节的两个用法问题 Andrew 都选好了；他 2026-12-24 同意了 TD1 到 TD6 全部，按顺序做，不用每步 go；合并卡照第 10 节。**
 
 > 仓库里的这份是正本。相关：[typing-tags-priority.md](typing-tags-priority.md)（打 `#` 和 `!1`）、[planner-levels.md](planner-levels.md)（When、五层时间、任务放进小时）、[priority-as-time.md](priority-as-time.md)（PP4：速记里打 `!1`）、[search.md](search.md)（筛选条）、`google-calendar.md`（另一条线在写，约会怎样显示由它决定）。读的代码：`main` 9c8c989。图在 [todoist-style/](todoist-style/)：速记那两张是真的窗口加上这次要做的；Tasks 的图是示意图。
 
@@ -201,7 +201,8 @@
 - TD4 做了：Tasks 标签页（左边栏图标、命令 Open Tasks）和它的 Today，电脑和手机竖屏。左边那一栏（手机上一排按钮）等 TD5 有第二页时才画；**No time 没有排在哪一步，建议放进 TD6**，它和筛选用同一种条件。Add task 先打开空的速记，填好日子在 TD5。
 - 给 TD5、TD6：`tasks/read.ts` 的 `Task` 已经有时间、tag、priority、status、在不在 Sprint；`tasks/today.ts` 只是把它们分段，Upcoming 另写一个这样的函数，画行用 `tasks/draw.ts`。No time 要的“没有时间、有 priority 或 WIP”现在不读，要在 `read.ts` 里加。
 - TD5 做了：左边的页（手机上一排按钮）Today、Upcoming，记住上次看哪一页（只在这台设备）。Upcoming 按第 4 节：`tasks/upcoming.ts` 分段（天的规则和 Today 共用 `today.ts` 的 `openTasks`、`rowOf`），电脑上鼠标拖一行到另一天、星期条上的某天或“随便哪天”（`tasks/drag.ts`，时间用 `planner/moves.ts` 的 `movedTo`），手机不拖。Add task 带着日子打开速记（`quickCapture` 的 `when`）：Today 和手机的 + 是今天，Upcoming 是那一天或那一段。
-- 给 TD6：页的列表在 `tasks/draw.ts` 的 `PAGES`，存下来的 Filters 接在它下面；画行仍用 `draw.ts` 的 `row`。
+- TD6 做了：**No time** 页（没有时间、有 priority 或是 WIP 的，没做完的）；搜索框多了 **Time** 按钮（Overdue、Today、This week、No time，`search/time.ts`），和 **Save as filter**；Tasks 左边（手机上那一排的后面）是存下来的 Filters，+ 开一个新的，右键或长按（或清单上的 ⋯）有 Edit…、Move up、Move down、Delete filter（Delete 有 Undo）。筛选的清单按 Overdue、Today、This week、Later、No time、Done 分段。一开始就有 P1 not done。
+- TD6 盲点检查：两台设备同时加筛选（每次改之前先读文件，只改那一个；Syncthing 的冲突副本不合并，留在原处）；文件读不出来（不写它）；几千个普通 Node（只读有时间、priority、tag、status 或在 Sprint 里的）；打勾后行不见（留到离开这一页）。
 - 先等 PP4（速记里的 `!1`）做完，它和 TD1 改同一个窗口。TD1 → TD2 → TD3 是打字，TD4 → TD5 → TD6 是看；两条互不挡。
 - TD1 先写测试（第 3、5 节的表）。手机要在真的 Gboard 和中文输入法上试，模拟的键盘试不出来。
 - 做的时候词表加：Tasks、Today、Upcoming、Overdue、Filter。
