@@ -1867,7 +1867,17 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await head.locator('.fsp-waittext').textContent(), '1 P1 not in this Sprint', 'the line');
       ok((await head.boundingBox()).height >= 44, 'a 44 px touch area');
       same(await box().locator('.fsb-waitadd').count(), 0, 'no Add on a phone');
+      // TEMPORARY PROBE (to be removed): where does a tap on the line land?
+      console.log('PROBE', JSON.stringify(await page.evaluate(() => {
+        const el = document.querySelector('.fsp-waithead'), r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y);
+        window.probe = [];
+        for (const type of ['pointerdown', 'pointerup', 'click']) document.addEventListener(type, (e) => window.probe.push([type, e.target.getAttribute?.('class'), Math.round(e.clientX), Math.round(e.clientY), e.defaultPrevented]), false);
+        const at = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b && [b.x, b.y, b.width, b.height].map(Math.round); };
+        return { head: at('.fsp-waithead'), fsb: at('.fsb'), fo: at('.fsb') && (() => { const b = document.querySelector('.fsb').parentElement.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round); })(), find: at('.fsb-find'), position: getComputedStyle(document.querySelector('.fsb')).position, hit: hit?.getAttribute('class'), hits: [-100, -60, -30, 0, 30, 60, 100].map((d) => [d, document.elementFromPoint(x, y + d)?.getAttribute('class')]) };
+      })));
       await tap(head);
+      console.log('PROBE after', JSON.stringify(await page.evaluate(() => ({ seen: window.probe, expanded: document.querySelector('.fsp-waithead')?.getAttribute('aria-expanded') }))));
       const name = box().locator('.fsp-waitname');
       same(await name.locator('.fsp-waittitle').allTextContents(), ['A1'], 'a tap opens the names');
       ok((await name.boundingBox()).height >= 44, 'a name is a 44 px touch area');
