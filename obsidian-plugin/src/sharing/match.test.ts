@@ -8,24 +8,24 @@ const share = (id: string, over: Partial<Share> = {}): Share => ({ id, file: 'Tr
 const has = (n: string): boolean => n === 'r' || n === 'x';
 const at = (...paths: string[]) => (p: string): boolean => paths.includes(p);
 
-test('its own path and its Node', () => {
+void test('its own path and its Node', () => {
   assert.equal(shareOf([share('a')], 'Trips/Japan.forma', has, at('Trips/Japan.forma'))?.id, 'a');
   assert.equal(shareOf([], 'Trips/Japan.forma', has, at('Trips/Japan.forma')), null);
 });
 
-test('renamed or moved: known by the central Node', () => {
+void test('renamed or moved: known by the central Node', () => {
   assert.equal(shareOf([share('a')], 'Old/Japan 2026.forma', has, at('Old/Japan 2026.forma'))?.id, 'a');
 });
 
-test('a copy beside the first one is not the shared one', () => {
+void test('a copy beside the first one is not the shared one', () => {
   assert.equal(shareOf([share('a')], 'Trips/Japan copy.forma', has, at('Trips/Japan.forma', 'Trips/Japan copy.forma')), null);
 });
 
-test('another file at the same path is not the shared one', () => {
+void test('another file at the same path is not the shared one', () => {
   assert.equal(shareOf([share('a', { space: 'someone else' })], 'Trips/Japan.forma', has, at('Trips/Japan.forma')), null);
 });
 
-test('of two, the one at this path, then a finished one, then the last sent', () => {
+void test('of two, the one at this path, then a finished one, then the last sent', () => {
   const here = 'Trips/Japan.forma', only = at(here);
   assert.equal(shareOf([share('moved', { file: 'gone.forma', sent: '2026-12-25T10:00:00Z' }), share('here')], here, has, only)?.id, 'here');
   assert.equal(shareOf([share('cut off', { version: 0, sent: '' }), share('done')], here, has, only)?.id, 'done');

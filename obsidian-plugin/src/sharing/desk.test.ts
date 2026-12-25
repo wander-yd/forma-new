@@ -76,7 +76,7 @@ const friend = async (server: FakeServer, link: string): Promise<{ titles: strin
   return { titles, pictures: (await Promise.all(s.names.map((n) => s.file(n)))).filter(Boolean).length };
 };
 
-test('nobody is asked anything while sharing is not set up, or nothing was pressed', async () => {
+void test('nobody is asked anything while sharing is not set up, or nothing was pressed', async () => {
   const { vault } = await start(), d = device(vault, null);
   d.desk.follow(JAPAN);
   await d.desk.make(JAPAN);
@@ -91,7 +91,7 @@ test('nobody is asked anything while sharing is not set up, or nothing was press
   assert.deepEqual([d.asked, d.desk.shares, d.desk.markOf(JAPAN)], [[], [], null]);
 });
 
-test('Create link, look, Update, Stop sharing', async () => {
+void test('Create link, look, Update, Stop sharing', async () => {
   const { vault, server, pc } = await start(), { desk } = pc;
   assert.deepEqual(await desk.look(await desk.make(JAPAN)), { share: null, changes: null });
   const { share, left } = await desk.send(JAPAN), link = await desk.linkOf(share);
@@ -110,7 +110,7 @@ test('Create link, look, Update, Stop sharing', async () => {
   assert.equal(vault.held, 0, 'every document was given back');
 });
 
-test('what goes over the wire has no word of the space, its file or the setup code', async () => {
+void test('what goes over the wire has no word of the space, its file or the setup code', async () => {
   const { server, pc, code } = await start();
   await pc.desk.send(JAPAN);
   const all = server.seen.map((s) => `${s.url} ${Buffer.from(s.body).toString('latin1')} ${Buffer.from(s.body).toString('utf8')}`).join('\n');
@@ -118,7 +118,7 @@ test('what goes over the wire has no word of the space, its file or the setup co
   assert.ok(!JSON.stringify([...pc.kept].filter(([k]) => k !== 'forma-share-setup')).includes(code.replace('forma-setup-', '')));
 });
 
-test('a mistyped address: another person’s server never gets the token', async () => {
+void test('a mistyped address: another person’s server never gets the token', async () => {
   const { vault, code } = await start(), other = new FakeServer('someone else'), d = device(vault, other);
   d.desk.takeCode(code);
   d.desk.setAddress(ADDRESS);
@@ -126,7 +126,7 @@ test('a mistyped address: another person’s server never gets the token', async
   assert.ok(d.tokens.every((t) => t === undefined));
 });
 
-test('a picture this device cannot read is said, the rest goes', async () => {
+void test('a picture this device cannot read is said, the rest goes', async () => {
   const { vault, server, pc } = await start();
   vault.files.set('odd.png', utf8('no picture'));
   node(vault).children!.attached!.push({ id: 'o', title: '![[odd.png]]' });
@@ -134,7 +134,7 @@ test('a picture this device cannot read is said, the rest goes', async () => {
   assert.deepEqual([left, (await friend(server, await pc.desk.linkOf(share))).pictures], [['odd.png'], 1]);
 });
 
-test('the other device: the same link, what friends have not seen, and a stop here ends it there', async () => {
+void test('the other device: the same link, what friends have not seen, and a stop here ends it there', async () => {
   const { vault, pc, set } = await start(), phone = set();
   const { share } = await pc.desk.send(JAPAN);
   node(vault).children!.attached![0].title = 'Tokyo first';
@@ -147,7 +147,7 @@ test('the other device: the same link, what friends have not seen, and a stop he
   assert.deepEqual([await pc.desk.look(await pc.desk.make(JAPAN)), pc.desk.shares], [{ share: null, changes: null }, []]);
 });
 
-test('Create link pressed while the other device has just shared it: one share, not two', async () => {
+void test('Create link pressed while the other device has just shared it: one share, not two', async () => {
   const { pc, set } = await start(), phone = set();
   await pc.desk.look(await pc.desk.make(JAPAN));
   await phone.desk.send(JAPAN);
@@ -155,7 +155,7 @@ test('Create link pressed while the other device has just shared it: one share, 
   assert.deepEqual((await pc.desk.refresh()).map((s) => s.version), [2]);
 });
 
-test('a copy of the file is not sent under the first one’s link, a renamed file is', async () => {
+void test('a copy of the file is not sent under the first one’s link, a renamed file is', async () => {
   const { vault, pc } = await start(), { desk } = pc, { share } = await desk.send(JAPAN);
   vault.map('Trips/Copy.forma', trip());
   assert.equal((await desk.look(await desk.make('Trips/Copy.forma'))).share, null);
@@ -167,14 +167,14 @@ test('a copy of the file is not sent under the first one’s link, a renamed fil
   assert.deepEqual([moved.share.id, moved.share.file, desk.shares.length], [share.id, 'Trips/Japan 2027.forma', 2]);
 });
 
-test('no network: an update leaves what friends see, a stop did not happen', async () => {
+void test('no network: an update leaves what friends see, a stop did not happen', async () => {
   const { server, pc, line } = await start(), { share } = await pc.desk.send(JAPAN), link = await pc.desk.linkOf(share);
   line.cut = true;
   assert.deepEqual([await why(pc.desk.send(JAPAN)), await why(pc.desk.stop(share)), pc.desk.jobOf(JAPAN)], ['offline', 'offline', null]);
   assert.deepEqual([pc.desk.shares.length, (await friend(server, link)).titles.length], [1, 3]);
 });
 
-test('a first sending that was cut off goes on with a link that works', async () => {
+void test('a first sending that was cut off goes on with a link that works', async () => {
   const { server, pc } = await start(), ask = server.ask.bind(server);
   server.ask = async (method, path, ...rest) => { if (/^api\/s\//.test(path) && method === 'PUT') throw new Error('cut'); return ask(method, path, ...rest); };
   assert.equal(await why(pc.desk.send(JAPAN)), 'offline');
@@ -185,7 +185,7 @@ test('a first sending that was cut off goes on with a link that works', async ()
   assert.deepEqual([share.version, (await pc.desk.refresh()).length, (await friend(server, await pc.desk.linkOf(share))).titles.length], [1, 1, 3]);
 });
 
-test('this file twice at once is refused, and the first goes on', async () => {
+void test('this file twice at once is refused, and the first goes on', async () => {
   const { pc } = await start(), jobs: number[] = [];
   pc.desk.watch(() => { const j = pc.desk.jobOf(JAPAN); if (j) jobs.push(j.done); });
   const one = pc.desk.send(JAPAN);
@@ -194,7 +194,7 @@ test('this file twice at once is refused, and the first goes on', async () => {
   assert.ok(jobs.some((n) => n > 0), 'it says how far it is');
 });
 
-test('the mark: only of a shared space, counted from what is on this device', async () => {
+void test('the mark: only of a shared space, counted from what is on this device', async () => {
   const { vault, pc } = await start(), { desk } = pc;
   const off = desk.follow(JAPAN);
   await settle();
@@ -218,7 +218,7 @@ test('the mark: only of a shared space, counted from what is on this device', as
   assert.equal(desk.markOf(JAPAN), null);
 });
 
-test('the mark after a restart, and when another device sent the last version', async () => {
+void test('the mark after a restart, and when another device sent the last version', async () => {
   const { vault, pc, set, code } = await start();
   await pc.desk.send(JAPAN);
   const again = device(vault, null);
@@ -236,7 +236,7 @@ test('the mark after a restart, and when another device sent the last version', 
   assert.deepEqual([again.desk.shares, again.desk.hasCode, again.desk.takeCode('forma-lock-x'), again.desk.takeCode(code), again.desk.shares.length], [[], false, false, true, 1]);
 });
 
-test('a setup code that is there is not replaced by a new one or another', async () => {
+void test('a setup code that is there is not replaced by a new one or another', async () => {
   const { pc, code } = await start(), other = device(new Vault(), null);
   other.desk.makeCode();
   pc.desk.makeCode();
@@ -244,7 +244,7 @@ test('a setup code that is there is not replaced by a new one or another', async
   assert.match((await pc.desk.lock())!, /^forma-lock-[A-Za-z0-9_-]{43}$/);
 });
 
-test('an older page at the server: nothing is sent', async () => {
+void test('an older page at the server: nothing is sent', async () => {
   const { set } = await start(), d = set(undefined, '1.0.1');
   assert.equal(await why(d.desk.send(JAPAN)), 'old-page');
   assert.ok(!d.asked.some((a) => a.startsWith('PUT')));

@@ -104,6 +104,13 @@ Two ideas hold it together. **The data does not depend on the screen:** the map 
 
 </details>
 
+## Network use
+
+Forma works without a network. It connects in two cases:
+
+- **Pasted web addresses**: it reads the page at that address for its title (Settings, on by default).
+- **Share…** (off until you set it up): it sends an encrypted copy of one Forma space to a small server on **your own** Cloudflare account, only when you press **Create link** or **Update**. Opening the Share window, and Check, Refresh and Stop sharing in the settings, also ask that server. The server cannot read the copy; the key is in the link. How to set it up: [docs/share-setup.md](docs/share-setup.md) (Chinese).
+
 ## Contributing, and AI assistants
 
 All live code is in [`obsidian-plugin/`](obsidian-plugin/) (TypeScript). Read [CLAUDE.md](CLAUDE.md) first: it has the rules, commands, code map and design documents. Current status is in [docs/progress.md](docs/progress.md).

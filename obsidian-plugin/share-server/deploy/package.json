@@ -1,0 +1,8 @@
+{
+  "name": "forma-share-deploy",
+  "private": true,
+  "description": "Cloudflare's own program for putting a Worker there (share-server/deploy.mjs). Only the workflow that does it installs this.",
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

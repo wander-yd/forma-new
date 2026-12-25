@@ -20,7 +20,7 @@ const sheet = (): RawSheet => ({
 } as unknown as RawSheet);
 const made = () => makeCopy({ sheet: sheet(), file: 'a.forma', look: (link) => ({ path: link, size: 5 * 1024 * 1024 }) });
 
-test('what goes and what stays', () => {
+void test('what goes and what stays', () => {
   const t = toldOf(made(), { hidden: new Set(), elsewhere: 0 });
   assert.deepEqual(t.goes, [{ name: 'Nodes and notes', detail: '8' }, { name: 'Pictures', detail: '1, without the place they were taken' }]);
   assert.deepEqual(t.stays, [
@@ -31,7 +31,7 @@ test('what goes and what stays', () => {
   assert.ok(!JSON.stringify(t).includes('Diary') && !JSON.stringify(t).includes('private'));
 });
 
-test('what is not in sight is counted once, whatever hides it', () => {
+void test('what is not in sight is counted once, whatever hides it', () => {
   const say = (...ids: string[]) => toldOf(made(), { hidden: new Set(ids), elsewhere: 3 });
   assert.equal(say().hidden, 'Friends will also see 2 Nodes that you have folded or hidden.');
   assert.equal(say('a2', 'b', 'not in the copy').hidden, 'Friends will also see 3 Nodes that you have folded or hidden.');
@@ -40,7 +40,7 @@ test('what is not in sight is counted once, whatever hides it', () => {
   assert.equal(toldOf(plain, { hidden: new Set(), elsewhere: 0 }).hidden, '');
 });
 
-test('changes in words', () => {
+void test('changes in words', () => {
   const c = { added: 0, changed: 0, removed: 0, other: false };
   assert.equal(changeWords(c), '');
   assert.equal(changeWords({ ...c, added: 1, changed: 2 }), '1 new Node, 2 changed');
@@ -48,12 +48,12 @@ test('changes in words', () => {
   assert.equal(changeWords({ ...c, other: true }), 'the order or a line');
 });
 
-test('when it was sent', () => {
+void test('when it was sent', () => {
   const now = new Date(2026, 11, 25, 9, 5), at = (...a: [number, number, number, number, number]) => whenWords(new Date(...a).toISOString(), now);
   assert.deepEqual([at(2026, 11, 25, 8, 4), at(2026, 11, 24, 21, 40), at(2026, 10, 3, 7, 0), whenWords('', now)], ['today, 08:04', 'yesterday, 21:40', '3 Nov 2026, 07:00', '']);
 });
 
-test('every reason has its words, and a failed stop says that friends can still look', () => {
+void test('every reason has its words, and a failed stop says that friends can still look', () => {
   const all: Why[] = ['offline', 'server', 'quota', 'full', 'too-big', 'denied', 'not-set-up', 'old-page', 'old-forma', 'changed', 'newer', 'gone', 'empty', 'broken'];
   for (const why of all) {
     assert.ok(troubleWords(why, 'look').endsWith('.'), why);

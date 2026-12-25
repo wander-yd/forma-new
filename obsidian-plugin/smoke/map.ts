@@ -17,10 +17,13 @@ import type { ScreenShell } from '../src/screen/shell';
 import { quickSwitch } from '../src/obsidian/quickswitch';
 import { FormaKeys } from '../src/obsidian/keys';
 import { drawKeySettings } from '../src/obsidian/keysettings';
+import { ShareDesk } from '../src/sharing/desk';
+import { CopyMaker } from '../src/sharing/make';
+import { drawShareSettings } from '../src/sharing/settings';
 import { formaCommands, type CommandHost } from '../src/commands';
 import { keyText } from '../src/formakeys';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
-import { obsidianVault } from '../src/obsidian/vault';
+import { obsidianLinks, obsidianVault } from '../src/obsidian/vault';
 import { RecentPlaces } from '../src/search/recent';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -220,7 +223,29 @@ const sharedDays = new SharedDays(dayText);
 /** The saved filters of the Tasks tab, beside the days (main.ts). */
 const filters = new FilterStore(dayText);
 const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters);
+/** Shared spaces, as main.ts makes them; the server is asked through the test (smoke/sharing.mjs puts `shareAsk` on the page). */
+const inPage = window as unknown as { shareAsk?(method: string, path: string, body: string | null, token: string | null): Promise<{ status: number; body: string }> };
+const sharing = new ShareDesk({
+  kept: localStore(leaf.app as never),
+  maker: new CopyMaker({
+    stores: { openWhole: (path) => stores.openWhole(path), release: (store) => stores.release(store as MapStore) },
+    files: new ObsidianFiles(vault as never), vault: obsidianVault(leaf.app as never), links: obsidianLinks(leaf.app as never, () => null),
+  }),
+  readBytes: (path) => new ObsidianFiles(vault as never).readBytes(path),
+  picture: sharedPicture,
+  exists: (path) => vault.files.has(path),
+  wire: () => async (method, path, body, token) => {
+    if (!inPage.shareAsk) throw new Error('no server');
+    const r = await inPage.shareAsk(method, path, body ? btoa(Array.from(body, (b) => String.fromCharCode(b)).join('')) : null, token ?? null);
+    return { status: r.status, bytes: Uint8Array.from(atob(r.body), (c) => c.charCodeAt(0)) };
+  },
+  version: '1.0.0',
+  wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
+});
+for (const event of ['modify', 'create', 'delete'] as const) vault.on(event, ((f: TFile) => { sharing.changed(f.path); }) as never);
+vault.on('rename', (() => { sharing.renamed(); }) as never);
+let shareSettings: { el: HTMLElement; stop(): void } | null = null;
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() });
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -1807,6 +1832,7 @@ const map = {
     else if (id === 'summary') v.addSummary();
     else if (id === 'connect-to') v.connectTo();
     else if (id === 'connect') v.connectSelected();
+    else if (id === 'share') v.share();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */
@@ -1887,6 +1913,22 @@ const map = {
     }, formaKeys, () => [{ id: 'app:quit', name: 'Quit', combo: { mods: ['Mod'], key: 'Q' } }], { all: false });
     keysPage = { el, stop: () => section.stop() };
   },
+  /** The Sharing part of the settings, on a page of its own; false: away again. */
+  shareSettings(on = true): void {
+    shareSettings?.stop();
+    shareSettings?.el.remove();
+    shareSettings = null;
+    if (!on) return;
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'share-page';
+    el.style.cssText = 'position:fixed;inset:0;z-index:40;overflow:auto;background:white;padding:12px';
+    const section = drawShareSettings(el, { Setting: Setting as never, dialogs: plainDialogs_(document), notice: (m) => { notices.push(m); } }, sharing);
+    shareSettings = { el, stop: () => section.stop() };
+  },
+  /** The setup a device has, for a second device in a test. */
+  shareCode: (): string | null => sharing.code(),
+  shareLock: (): Promise<string | null> => sharing.lock(),
+  shareSetUp(code: string, address: string): boolean { return sharing.takeCode(code) && sharing.setAddress(address); },
   /** How many scopes are pushed over the tab's (a key being recorded), and the key of a command. */
   pushedScopes(): number { return pushed.length; },
   keyOf(id: string): string | null { const c = formaKeys.keyOf(id); return c ? keyText(c, false) : null; },

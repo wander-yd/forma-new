@@ -79,6 +79,13 @@ assert.equal(by('name-tab').name, 'Name this tab…');
 by('name-tab').run();
 assert.deepEqual(log.splice(0), ['nametab']);
 
+// Share…: where the space can be shared
+active = target({ canShare: false });
+assert.equal(by('share').available!(), false);
+active = target();
+by('share').run();
+assert.deepEqual(log.splice(0), ['share']);
+
 // Show Sprint
 active = target();
 assert.equal(by('show-sprint').available!(), false);

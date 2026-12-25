@@ -12,42 +12,42 @@ const print = (root: RawTopic, over: Partial<RawSheet> = {}) => printOf(makeCopy
 const trip = () => node('r', 'Japan trip', node('a', 'Tokyo', node('a1', 'Ueno park')), node('b', 'Kyoto'));
 const none = { added: 0, changed: 0, removed: 0, other: false };
 
-test('the same space has no changes', () => {
+void test('the same space has no changes', () => {
   assert.deepEqual(changesOf(print(trip()), print(trip())), none);
   assert.equal(countOf(none), 0);
 });
 
-test('a new, a changed and a deleted Node, each counted once', () => {
+void test('a new, a changed and a deleted Node, each counted once', () => {
   const now = node('r', 'Japan trip', node('a', 'Tokyo!', node('a2', 'Asakusa')), node('b', 'Kyoto'));
   assert.deepEqual(changesOf(print(trip()), print(now)), { added: 1, changed: 1, removed: 1, other: false });
 });
 
-test('a Node moved under another one is one change; another order is one too', () => {
+void test('a Node moved under another one is one change; another order is one too', () => {
   assert.deepEqual(changesOf(print(trip()), print(node('r', 'Japan trip', node('a', 'Tokyo'), node('b', 'Kyoto', node('a1', 'Ueno park'))))), { ...none, changed: 1 });
   const turned = changesOf(print(trip()), print(node('r', 'Japan trip', node('b', 'Kyoto'), node('a', 'Tokyo', node('a1', 'Ueno park')))));
   assert.deepEqual([turned, countOf(turned)], [{ ...none, other: true }, 1]);
 });
 
-test('folding a branch is no change', () => {
+void test('folding a branch is no change', () => {
   const folded = trip();
   folded.children!.attached![0].branch = 'folded';
   assert.deepEqual(changesOf(print(trip()), print(folded)), none);
 });
 
-test('a picture put before others changes one Node, not all with a picture', () => {
+void test('a picture put before others changes one Node, not all with a picture', () => {
   const was = node('r', 'Trip', node('a', 'one'), node('p', '![[b.png]]'), node('q', 'text ![[c.jpg]]'));
   const now = node('r', 'Trip', node('a', '![[a.png]]'), node('p', '![[b.png]]'), node('q', 'text ![[c.jpg]]'));
   assert.deepEqual(changesOf(print(was), print(now)), { ...none, changed: 1 });
 });
 
-test('what never leaves the device changes nothing', () => {
+void test('what never leaves the device changes nothing', () => {
   const now = trip();
   (now as Record<string, unknown>).formaKeep = { secret: true };
   now.children!.attached![1].title = 'Kyoto';
   assert.deepEqual(changesOf(print(trip()), print(now)), none);
 });
 
-test('the print has no words in it, and is told from other things', () => {
+void test('the print has no words in it, and is told from other things', () => {
   const p = print(trip());
   assert.ok(!/Tokyo|Ueno|Japan/.test(JSON.stringify(p)) && isPrint(JSON.parse(JSON.stringify(p))));
   for (const no of [null, 5, {}, { all: 'x' }]) assert.ok(!isPrint(no));

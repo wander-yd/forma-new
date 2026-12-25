@@ -51,6 +51,7 @@ import { quickSwitch } from './src/obsidian/quickswitch';
 import { obsidianPutBackHost } from './src/obsidian/putback';
 
 const PAD_KEY = 'forma-page-pad';
+const later = (ms: number): Promise<void> => new Promise((done) => { window.setTimeout(done, ms); });
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
@@ -121,7 +122,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       oldRootTitle,
       follow: () => this.fileFollowsRoot,
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
-      wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }), // before an .md write that did not land is tried again
+      wait: later, // before an .md write that did not land is tried again
     },
   );
 
@@ -151,9 +152,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     readBytes: (path) => new ObsidianFiles(this.app.vault).readBytes(path),
     picture: sharedPicture,
     exists: (path) => this.app.vault.getAbstractFileByPath(path) !== null,
-    wire: (address) => shareWire(address, requestUrl),
+    wire: (address) => shareWire(address, requestUrl, later),
     version: this.manifest.version,
-    wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
+    wait: later,
   });
 
   private async store(patch: Record<string, unknown>): Promise<void> {

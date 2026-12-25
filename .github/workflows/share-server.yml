@@ -1,0 +1,51 @@
+# Puts the share server and the page for friends (docs/design/share-link.md) on the owner's own Cloudflare account, again with
+# every release: the page must not be older than the plugin that sends. It does nothing until the owner has entered three
+# repository secrets (docs/share-setup.md): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, SHARE_OWNER.
+# After entering them: Actions > Share server > the newest run > Re-run all jobs.
+name: Share server
+
+on:
+  push:
+    branches: [main]
+    paths: ['obsidian-plugin/manifest.json', '.github/workflows/share-server.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: share-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: obsidian-plugin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Is it set up?
+        id: setup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHARE_OWNER: ${{ secrets.SHARE_OWNER }}
+        run: node share-server/deploy.mjs --check
+      - if: steps.setup.outputs.ready == 'true'
+        run: npm ci && npm run build:share-server && npm ci --prefix share-server/deploy --ignore-scripts
+      # Only this step has the key: nothing is installed or built with it.
+      - name: Put it on Cloudflare
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHARE_OWNER: ${{ secrets.SHARE_OWNER }}
+        run: node share-server/deploy.mjs

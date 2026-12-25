@@ -145,6 +145,18 @@ export class Setting {
     cb(b);
     return this;
   }
+  addText(cb: (t: never) => void): this {
+    const inputEl = this.control.appendChild(document.createElement('input'));
+    inputEl.type = 'text';
+    const t = {
+      inputEl,
+      setPlaceholder: (p: string) => { inputEl.placeholder = p; return t; },
+      setValue: (v: string) => { inputEl.value = v; return t; },
+      onChange: (f: (v: string) => void) => { inputEl.addEventListener('input', () => f(inputEl.value)); return t; },
+    };
+    (cb as (t: unknown) => void)(t);
+    return this;
+  }
   addButton(cb: (b: never) => void): this { return this.button('mod-button', cb as (b: unknown) => void); }
   addExtraButton(cb: (b: never) => void): this { return this.button('clickable-icon', cb as (b: unknown) => void); }
 }

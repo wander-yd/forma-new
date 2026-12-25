@@ -44,6 +44,7 @@ import { pictureChecks } from './pictures.mjs';
 import { pictureRowChecks } from './picture-row.mjs';
 import { shareChecks } from './share.mjs';
 import { friendChecks } from './friend.mjs';
+import { sharingChecks } from './sharing.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { touchSizeChecks } from './touch-size.mjs';
@@ -291,7 +292,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -709,7 +710,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Share…'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1438,7 +1439,7 @@ await part('new note by double-tap (phone)', async () => {
 
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Share…'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');
@@ -3471,6 +3472,7 @@ await pictureChecks({ part, open, ok, same, makePng });
 await pictureRowChecks({ part, open, ok, same, makePng });
 await viewOnlyChecks({ part, open, same, ok, makePng });
 await shareChecks({ part, open, same });
+await sharingChecks({ part, open, same, ok, makePng, out });
 await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });

@@ -10,18 +10,17 @@ export type Request = (param: { url: string; method: string; body?: ArrayBuffer;
 const PATIENCE = 120_000;
 
 /** A [Wire] to the server at [address] ("https://forma-share.name.workers.dev"). */
-export function shareWire(address: string, request: Request, patience = PATIENCE): Wire {
+export function shareWire(address: string, request: Request, wait: (ms: number) => Promise<void>): Wire {
   return async (method, path, body, token) => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('no answer')), patience); });
-    try {
-      const a = await Promise.race([late, request({
+    const a = await Promise.race([
+      wait(PATIENCE).then(() => { throw new Error('no answer'); }),
+      request({
         url: `${address}/${path}`, method, throw: false,
         // (Its own bytes only: [body] may be a part of something larger.)
         ...(body ? { body: body.slice().buffer as ArrayBuffer, contentType: 'application/octet-stream' } : {}),
         ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
-      })]);
-      return { status: a.status, bytes: new Uint8Array(a.arrayBuffer) };
-    } finally { clearTimeout(timer); }
+      }),
+    ]);
+    return { status: a.status, bytes: new Uint8Array(a.arrayBuffer) };
   };
 }

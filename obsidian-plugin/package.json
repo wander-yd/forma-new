@@ -7,7 +7,7 @@
     "build": "node esbuild.config.mjs",
     "build:web": "node web/build.mjs",
     "build:share-server": "node share-server/build.mjs",
-    "test:share-server": "npm ci --prefix share-server --no-audit --no-fund --loglevel=error && npm run build:share-server && node share-server/test.mjs",
+    "test:share-server": "npm ci --prefix share-server --no-audit --no-fund --loglevel=error && npm run build:share-server && node --test share-server/deploy-check.mjs && node share-server/test.mjs",
     "test": "node esbuild.config.mjs test && node build/test.cjs",
     "typecheck": "tsc --noEmit",
     "smoke": "node smoke/run-all.mjs",
