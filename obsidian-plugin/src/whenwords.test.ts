@@ -121,3 +121,27 @@ each(TODAY, [['明天1.2点', '2026-12-25'], ['明天第3点', '2026-12-25'], ['
 // Words not read are still words of the title.
 assert.ok(readWhen('Report due 周五', TODAY, [{ from: 0, to: 10 }]));
 assert.equal(said('《明天》 周五'), '2026-12-25');
+
+// ---- the month or the year said before a day goes with it ----
+each('2026-12-10', [
+  ['下个月15号交租', '2027-01-15'], ['下个月15日交租', '2027-01-15'], ['下月5号交', '2027-01-05'], ['下个月的15号交', '2027-01-15'],
+  ['这个月15号交租', '2026-12-15'], ['本月15日交', '2026-12-15'], ['这个月5号的事', null], ['这个月5号交', null],
+  ['明年3月2日交', '2027-03-02'], ['后年3月2日交', '2028-03-02'], ['今年12月31日交', '2026-12-31'], ['今年3月2日交', null], ['去年12月31日交的', null],
+]);
+each('2027-01-10', [['明年3月2日交', '2028-03-02']]);
+assert.equal(left('下个月15号交租'), '交租');
+
+// ---- "the day after tomorrow", "last Friday": the word before changes the day ----
+each(TODAY, [
+  ['pay the day after tomorrow', '2026-12-26'], ['day after tomorrow: pay', '2026-12-26'],
+  ['notes from last Friday', null], ['past Monday', null], ['the week after next week', null], ['next next week', null], ['after Friday', null],
+]);
+
+// ---- a deadline ("by Friday", "周五前") keeps its words; "since", "from" are not read ----
+for (const line of ['report before Friday', 'report by Friday', 'submit by tomorrow', '周五前交', '周五之前交', '明天以前做完']) {
+  const r = readWhen(line, TODAY);
+  assert.ok(r && r.keep, line);
+}
+assert.equal(readWhen('周五交', TODAY)!.keep, false);
+assert.equal(readWhen('今晚看电影', TODAY)!.keep, true);
+each(TODAY, [['since Monday', null], ['from Friday', null], ['从明天开始跑步', null], ['自周五起', null]]);

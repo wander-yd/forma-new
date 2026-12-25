@@ -17,6 +17,8 @@ export interface ReadWhen {
   words: Words;
   /** "今晚", "明晚": the word of the day says an hour too (20:00). */
   evening: boolean;
+  /** The words stay in the title: they say more than the day (the evening; "by Friday", "周五前": a deadline). */
+  keep: boolean;
   /** The hour typed beside the day, and its words; null when none was. */
   hour: { hour: number; minute: number; words: Words } | null;
 }
@@ -156,12 +158,22 @@ const RULES: Rule[] = [
     const y = Number(t.slice(0, 4)), end = lastDay(y, month);
     return at(day(end >= t ? end : lastDay(y + 1, month)));
   }],
-  [new RegExp(`(?:(\\d{4}) ?年 ?)?(${NUM}) ?月 ?(${NUM}) ?[日号號]`, 'g'), (m, t) => {
-    const month = num(m[2]), d = num(m[3]);
+  [new RegExp(`(?:(\\d{4}) ?年 ?|(今年|明年|后年|後年|去年) ?)?(${NUM}) ?月 ?(${NUM}) ?[日号號]`, 'g'), (m, t) => {
+    const month = num(m[3]), d = num(m[4]);
     if (!(month >= 1 && month <= 12 && d >= 1 && d <= 31) || before(m, '线線楼樓')) return null;
-    if (!m[1]) return at(day(coming(t, month, d)));
-    const typed = dayText(Number(m[1]), month, d);
+    if (!m[1] && !m[2]) return at(day(coming(t, month, d)));
+    const year = m[1] ? Number(m[1]) : Number(t.slice(0, 4)) + (m[2] === '去年' ? -1 : m[2] === '今年' ? 0 : m[2] === '明年' ? 1 : 2);
+    const typed = dayText(year, month, d);
     return at(day(typed >= t ? typed : null));
+  }],
+  // "下个月15号", "本月15日": the day of that month.
+  [new RegExp(`(?:(下[个個]?)|这[个個]?|這[个個]?|本)月的? ?(${NUM}) ?[日号號]`, 'g'), (m, t) => {
+    const d = num(m[2]);
+    if (!(d >= 1 && d <= 31) || before(m, '线線楼樓')) return null;
+    let y = Number(t.slice(0, 4)), month = Number(t.slice(5, 7)) + (m[1] ? 1 : 0);
+    if (month > 12) { month = 1; y++; }
+    const found = dayText(y, month, d);
+    return at(day(found >= t ? found : null));
   }],
   [new RegExp(`(${NUM}) ?[号號]`, 'g'), (m, t) => {
     const d = num(m[1]);
@@ -178,6 +190,7 @@ const RULES: Rule[] = [
   [/(\d{4})-(\d{2})-(\d{2})(?![\d-])/g, (m, t) => (after(m, '0123456789-') ? null : at(day(m[0] >= t ? m[0] : null)))],
   [english('(?:today)'), (_, t) => at(day(t), { english: true })],
   [english('(?:tomorrow|tmr)'), (_, t) => at(day(addDays(t, 1)), { english: true })],
+  [english('(?:the +)?day after (?:tomorrow|tmr)'), (_, t) => at(day(addDays(t, 2)), { english: true })],
   [/\bin +(\d{1,3}) +days?(?![\w-])/gi, (m, t) => at(day(addDays(t, Number(m[1]))), { english: true })],
   [english(`(next +)?${WEEKDAY}`), (m, t) => {
     const name = m[2].toLowerCase(), short = name in WEEKDAY_SHORT;
@@ -287,7 +300,11 @@ function stands(text: string, f: Found, all: readonly Found[], times: readonly W
   // "今天的报纸", "Friday's notes": words that describe a thing. "Dec 1-3": a span, which is not read.
   if (/^(?:的|['’]s\b)/.test(rest) || /^ ?[-–—~～到至] ?\d/.test(rest)) return false;
   if (all.some((o) => o !== f && (o.from >= f.to ? RANGE.test(text.slice(f.to, o.from)) : RANGE.test(text.slice(o.to, f.from))))) return false;
+  // "since Monday", "从明天开始": when something starts or started, not when to do it.
+  if (/[从從自] *$/.test(lead)) return false;
   if (!f.english) return true;
+  // "last Friday", "after tomorrow", "next next week": another day than the words that were read.
+  if (/\b(?:after|last|past|previous|next|since|from) +$/i.test(lead)) return false;
   // An English day stands at the line's head or tail ("watch Friday Night Lights" does not); "fri", "sat", "sun" at the tail only.
   const around = blank(text, times.filter((t) => t.to <= f.from || t.from >= f.to));
   const head = NOTHING.test(around.slice(0, f.from)), tail = NOTHING.test(around.slice(f.to));
@@ -312,8 +329,9 @@ export function readWhen(line: string, today: string, plain: readonly Words[] = 
     const h = gap !== null && GAP.test(gap) ? clock(t, evening) : null;
     if (h !== null) { hour = { hour: h, minute: t.minute, words: { from: t.from, to: t.to } }; break; }
   }
+  const keep = evening || /^ ?(?:之前|以前|前)/.test(text.slice(found.to)) || /\b(?:by|before) +$/i.test(text.slice(0, found.from));
   if (!WORDS.test(blank(signless(line), hour ? [found, hour.words] : [found]))) return null;
-  return { when: found.when, words: { from: found.from, to: found.to }, evening, hour };
+  return { when: found.when, words: { from: found.from, to: found.to }, evening, keep, hour };
 }
 
 /** What to take out of [line] with [words]: one space or comma beside them goes too, so none is left doubled or dangling. */

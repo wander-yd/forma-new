@@ -11,6 +11,7 @@ import { type Timed, branchQuery, captureTopic } from '../capture';
 import { dayOf } from '../core/days';
 import { whenLabel } from '../when';
 import { WhenWords } from '../note/pm/whenmark';
+import { docFromText } from '../note/pm/convert';
 import type { Words } from '../whenwords';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
@@ -127,8 +128,10 @@ export class CapturePanel extends Modal {
     if (this.branch) this.draftBranch = null;
     // Keys go to the @ list and to Ctrl+Enter before the editor sees them.
     this.holder.addEventListener('keydown', (e) => this.key(e), true);
-    // A text that came with the panel (shared, a link's) is not read for a day: only what is typed.
-    this.mount([draft?.text ?? '', this.opts.initial ?? ''].filter((t) => t !== '').join('\n'), draft?.text ? draft.plain : this.opts.initial ? 'all' : []);
+    // A text that came with the panel (shared, a link's) is not read for a day: only what is typed. It stands after the draft.
+    const kept = draft?.text ?? '';
+    const shared = this.opts.initial ? (kept === '' ? 0 : docFromText(kept).doc.content.size) : undefined;
+    this.mount([kept, this.opts.initial ?? ''].filter((t) => t !== '').join('\n'), draft?.plain ?? [], shared);
     const buttons = el.appendChild(document.createElement('div'));
     buttons.className = 'forma-capture-buttons';
     const button = (label: string, cta: boolean, next: boolean): void => {
@@ -163,10 +166,10 @@ export class CapturePanel extends Modal {
     this.contentEl.empty?.();
   }
 
-  /** The editor (and its format buttons) with [text] in it, the cursor at its end. [plain]: what of it is not read for a day. */
-  private mount(text: string, plain: Words[] | 'all' = []): void {
+  /** The editor (and its format buttons) with [text] in it, the cursor at its end. [plain], [shared]: what of it is not read for a day. */
+  private mount(text: string, plain: Words[] = [], shared?: number): void {
     const doc = this.contentEl.ownerDocument;
-    const words = new WhenWords(() => this.today(), () => this.drawWhen(), plain);
+    const words = new WhenWords(() => this.today(), () => this.drawWhen(), plain, shared);
     this.words = words;
     const editor = new NoteEditor(doc, text, {
       changed: () => undefined,

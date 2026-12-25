@@ -13,7 +13,7 @@ export interface TitleWhen {
   when: ReadWhen['when'];
   /** Where the words are in the document. */
   words: Words;
-  /** What leaves the text when it is saved; null when the words stay ("今晚" says the evening too). */
+  /** What leaves the text when it is saved; null when the words stay ("今晚" says the evening too, "周五前" a deadline). */
   cut: Words | null;
 }
 
@@ -61,23 +61,31 @@ const key = new PluginKey<Words[]>('formaWhen');
 
 /**
  * The words of a day in the title line. [today] tells the day; [changed]: they were tapped back to plain words.
- * [plain]: the stretches not to read from the start (a draft's), or 'all' of the text that is there (a shared one).
+ * [plain]: the stretches not to read from the start (a draft's). [shared]: from here on the text came with the panel
+ * and is not read either.
  */
 export class WhenWords {
   readonly plugin: Plugin<Words[]>;
 
-  constructor(private readonly today: () => string, changed: () => void, plain: Words[] | 'all' = []) {
+  constructor(private readonly today: () => string, changed: () => void, plain: Words[] = [], shared?: number) {
     let view: EditorView | null = null;
     // While an input method or a phone keyboard is building a word, the ground is left as it was: drawing it anew
     // around that word can end the composing.
     let drawn = DecorationSet.empty;
+    // Redo brings back a paste with no word that it was one: in a text that had one, what history puts back is not read.
+    let pasted = plain.length > 0 || shared !== undefined;
     this.plugin = new Plugin<Words[]>({
       key,
       state: {
-        init: (_, state) => (plain === 'all' ? textIn(state.doc, 0, state.doc.content.size) : plain),
+        init: (_, state) => (shared === undefined ? plain : [...plain, ...textIn(state.doc, shared, state.doc.content.size)]),
         apply: (tr, old) => {
           let next = tr.docChanged ? old.map((p) => ({ from: tr.mapping.map(p.from, 1), to: tr.mapping.map(p.to, -1) })).filter((p) => p.to > p.from) : old;
-          if (tr.docChanged && (tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste' || tr.getMeta('uiEvent') === 'drop')) next = [...next, ...inserted(tr)];
+          if (tr.docChanged) {
+            drawn = drawn.map(tr.mapping, tr.doc);
+            const paste = !!tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste' || tr.getMeta('uiEvent') === 'drop';
+            pasted ||= paste;
+            if (paste || (pasted && tr.getMeta('history$'))) next = [...next, ...inserted(tr)];
+          }
           const back = tr.getMeta(key) as Words | undefined;
           return back ? [...next, back] : next;
         },
@@ -114,7 +122,7 @@ export class WhenWords {
     const found = readWhen(line.text, this.today(), plain);
     if (!found) return null;
     const inDoc = (w: Words): Words => ({ from: w.from + line.from, to: w.to + line.from });
-    return { when: found.when, words: inDoc(found.words), cut: found.evening ? null : inDoc(cutOf(line.text, found.words)) };
+    return { when: found.when, words: inDoc(found.words), cut: found.keep ? null : inDoc(cutOf(line.text, found.words)) };
   }
 
   /** Does the title line ask for something again and again ("每周五")? */

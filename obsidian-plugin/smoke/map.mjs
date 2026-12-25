@@ -926,6 +926,29 @@ await part('quick capture day words (phone)', async () => {
   await page.keyboard.press('Control+Enter');
   await settle();
   same(await m(() => map.dated('Report due tomorrow')), { start: '2026-12-25' }, 'day words: the typed day counts');
+  // A paste is not read, also after undo and redo. (A real paste event, with its clipboard data.)
+  await openPanel();
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Ship it tomorrow');
+    document.querySelector('.forma-capture-editor .fn-editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: a paste is not read');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+z');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['Ship it tomorrow', ''], 'day words: nor after undo and redo');
+  // A shared text put after a draft is not read either, also when the draft's line is then deleted.
+  await m(() => map.closeCapture());
+  await openPanel('call tomorrow');
+  await page.locator('.forma-capture-editor .fn-editor > *').first().click({ position: { x: 1, y: 5 } });
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Delete');
+  await settle();
+  same([(await panel()).text, (await panel()).when], ['call tomorrow', ''], 'day words: nor a text shared onto a draft');
   await page.close();
 });
 
