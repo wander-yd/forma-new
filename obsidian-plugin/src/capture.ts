@@ -1,4 +1,4 @@
-// Quick capture: typed text becomes a topic under a branch of the master map, picked by typing @, or in Inbox; #word tags it.
+// Quick capture: typed text becomes a topic under a branch of the master map, picked by typing @, or in Inbox; #word tags it, !1 to !3 sets its priority.
 // Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
@@ -9,6 +9,7 @@ import { floatKind } from './floating';
 import { belowPage } from './placement';
 import { newId } from './edit';
 import { setTags } from './tags';
+import { type Priority, setPriority } from './board/priority';
 import { mayStart } from './tokens';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
@@ -95,12 +96,13 @@ export interface MapCapture {
 /**
  * Puts [text] under branch [branchId] (Inbox when null or no longer there; on a page never the title) as its last child; the
  * branches above it unfold. Null when nothing was typed. [at]: where a new Inbox goes on a page (map units, its middle).
- * [tags]: the ones picked with # while it was typed.
+ * [tags]: the ones picked with # while it was typed; [priority]: the one picked with !1 to !3 (0: none).
  */
-export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }, tags: string[] = []): MapCapture | null {
+export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }, tags: string[] = [], priority: Priority = 0): MapCapture | null {
   const t = captureTopic(text);
   if (!t) return null;
   setTags(t, tags);
+  setPriority(t, priority);
   let target = branchId !== null && !(isPage(root) && branchId === root.id) ? findTopic(root, branchId) : null;
   let made: string | null = null;
   if (!target) {
@@ -215,7 +217,7 @@ export interface Captured {
  * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
  * FS4), and waits for the save. Null when nothing was typed. [mustFind]: a branch that is gone is an error, not the Inbox.
  */
-export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = []): Promise<Captured | null> {
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false, tags: string[] = [], priority: Priority = 0): Promise<Captured | null> {
   let r: MapCapture | null = null;
   const store = await stores.openWhole(path);
   try {
@@ -225,7 +227,7 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
     const failed = store.saver.failures;
     store.edit((doc) => {
       const root = doc.sheets[0].rootTopic;
-      r = capture(root, text, branchId, undefined, tags);
+      r = capture(root, text, branchId, undefined, tags, priority);
       // Into an .md that the map shows: written for there.
       const t = r && fileWith(root, r.branchId) !== null ? findTopic(root, r.id) : null;
       if (r && t) { namesMap(t, path); r.snapshot = asCaptured(t); }

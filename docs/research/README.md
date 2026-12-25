@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 界面和操作第二次检查：选中东西时的工具栏、几种视图的头部、缩放数字、手机上新建 | 2026-12-25 | OneNote（Format a table、缩放的帮助页）、Notion（Views, filters, sorts & groups；Workspaces on mobile）、XMind（Zoom 说明；手机版只找到 2018 年的官方博客） | OneNote 点进表格就多出表格的标签页；Notion 每种视图顶上是同一排控件和一个设置菜单；XMind 和 OneNote 都显示缩放百分比；Notion 手机底栏一直有新建。没查到：XMind 现在手机工具栏的官方说明、Notion 空白页提示的官方说明 | [../design/ui-ux-review-2.md](../design/ui-ux-review-2.md) 第 5 节 |
 | 打字认出时间（“明天下午 3 点”），Today、Upcoming、存下来的筛选 | 2026-12-24 | Todoist（认日子、日期写法、Today、Upcoming、Filters 五页帮助）；chrono-node（在本地跑过中文和英文） | Todoist 自动认，有底色，点一下变回字；Today 把过期的单独一段；chrono-node 的中文会把“两点心”“一点都不难”认成几点，也没有“整个星期” | [../design/todoist-style.md](../design/todoist-style.md) |
 | 优先级和 Sprint 的关系，Someday（以后再说）放哪里 | 2026-12-24 | Todoist（优先级帮助页）、Linear（cycle 帮助页）、Things 3（Today、Anytime、Upcoming、Someday 帮助页） | 三家都不把优先级当成 Sprint：Todoist 只排序，Linear 自动加进来的看“开始做了没有”；Things 的 Someday 单独一张清单，不混进平常的 | [priority-as-time](../design/priority-as-time.md) 第 3 节 |
 | 把图一段一段全屏放出来（Pitch、幻灯片） | 2026-12-24 | XMind（Pitch Mode 说明、三帖用户请求）、SimpleMind（slideshow 问答）、iThoughts（说明）、Obsidian Advanced Canvas（README）；WebKit、Android、web.dev 关于全屏和屏幕不关 | XMind 从图直接变成一步一步，不用另外做；用户抱怨不能换次序、样子变了、动画慢；iPhone 网页不能真的全屏 | [pitch-mode](../design/pitch-mode.md) 第 6、7 节 |
@@ -78,8 +79,8 @@
 | Obsidian Tasks、Dataview 插件 | 查询结果里打勾写回原文件、按文字找行、不能撤销 | [../design/master-behind-doors.md](../design/master-behind-doors.md) |
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down、Boundary、Summary、Zone | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels、planner-levels、boundary-summary |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels、picture-tools、read-pdf |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down、Boundary、Summary、Zone、缩放控件在右下角并显示百分比、手机版右上角的插入和样式 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels、planner-levels、boundary-summary、ui-ux-review-2 |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序、选中表格时多出的 Table 标签页、View 里的缩放 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels、picture-tools、read-pdf、ui-ux-review-2 |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
@@ -105,7 +106,7 @@
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签、Display 面板、认日子、Today、Upcoming | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display、planner-levels、todoist-style |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
-| Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |
+| Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页、每种数据库视图同一排顶部控件、手机底栏的新建按钮 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree、ui-ux-review-2 |
 | Trello | 看板、标签、悬停按键、看板里打字过滤 | search、kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up（只复制、不写回） | outline-view、map-levels、master-behind-doors |

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { noteOf } from './note';
+import { priorityOf } from './board/priority';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
 import { MapStores } from './store/registry';
@@ -320,4 +321,14 @@ export const captureDoorDone = doorFileTests();
   assert.equal(uncapture(root, c), true, 'the Node with its tags is taken back');
   const d = capture(root, 'Plain', null)!;
   assert.equal(findTopic(root, d.id)!.labels, undefined, 'no tags: no field');
+}
+
+// ---- a priority picked with !1 goes on the captured Node ----
+{
+  const root: RawTopic = { id: 'r', title: 'Life', children: { attached: [] } };
+  const c = capture(root, 'Buy milk', null, undefined, ['Home'], 2)!;
+  assert.equal(priorityOf(findTopic(root, c.id)!), 2);
+  assert.equal(uncapture(root, c), true, 'the Node with its priority is taken back');
+  const d = capture(root, 'Plain', null)!;
+  assert.equal(findTopic(root, d.id)!.markers, undefined, 'no priority: no field');
 }

@@ -19,6 +19,7 @@ import { obsidianLinks, obsidianVault } from './vault';
 import { plainDialogs } from '../ui/dialogs';
 import { askLargeFiles } from '../ui/largefiles';
 import { vaultNames } from '../tags';
+import type { Priority } from '../board/priority';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
@@ -104,7 +105,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return;
   }
   // A branch behind a door lives in its own file (LV4e, docs/design/master-behind-doors.md §4.5): the text goes there, the notice says the path from the master map.
-  const save = async (typed: string, branch: BranchItem | null, tags: string[]): Promise<boolean> => {
+  const save = async (typed: string, branch: BranchItem | null, tags: string[], priority: Priority): Promise<boolean> => {
     const target = branch?.file ?? path;
     // A link picked from the "[[" list names its file; one into the file the text lands in does without (it survives a rename).
     const t = stripOwnFile(typed, target);
@@ -113,7 +114,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
       new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
       return false;
     }
-    const r = view?.captureHere(t, branch?.id ?? null, tags);
+    const r = view?.captureHere(t, branch?.id ?? null, tags, priority);
     if (view && r) {
       if (branch) rememberBranch(path, branch.id);
       savedNotice(branch?.file ? branch.path : r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, target, r.capture.id));
@@ -123,7 +124,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file, tags);
+      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file, tags, priority);
     } catch (e) {
       new Notice(`Forma: could not save to ${target}: ${(e as Error).message}`);
       return false;
