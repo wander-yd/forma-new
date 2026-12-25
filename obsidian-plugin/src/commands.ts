@@ -25,6 +25,10 @@ export interface MapTarget {
   addBoundary(): void;
   /** A summary of the selected Nodes. */
   addSummary(): void;
+  /** Connect to…: the next press on a thing is what the selected one is connected to. */
+  connectTo(): void;
+  /** Connects the two selected things. */
+  connectSelected(): void;
   openWhen(): void;
   searchSpace(): void;
   /** The "Keys" window: every key and mouse action of a space. */
@@ -148,6 +152,8 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'boundary', name: 'Boundary around selected', available: onMap, run: () => map()?.addBoundary() },
     { id: 'summary', name: 'Summary of selected', available: onMap, run: () => map()?.addSummary() },
+    { id: 'connect-to', name: 'Connect to…', available: onMap, run: () => map()?.connectTo() },
+    { id: 'connect', name: 'Connect the two selected', available: onMap, run: () => map()?.connectSelected() },
     { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'show-keys', name: 'Show all keys', available: onMap, run: () => map()?.showKeys() },

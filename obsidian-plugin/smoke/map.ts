@@ -657,14 +657,25 @@ const map = {
     });
   },
   /** The lines between things on the page: their ends on screen, dashed or not, words, how many arrows, pale (one end is being dragged). */
-  connectors: (where = 'svg'): { key: string; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
+  connectors: (where = 'svg'): { key: string; mid: { x: number; y: number }; selected: boolean; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
     [...document.querySelectorAll<SVGGElement>(`${where} g[data-connector]`)].map((g) => {
-      const line = g.querySelector('path')!, spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
+      const line = g.querySelector('path:not([stroke-opacity])') as SVGPathElement, selected = !!g.querySelector('path[stroke-opacity]'), spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
       return {
-        key: g.dataset.connector!, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
-        arrows: (g.querySelectorAll('path')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
+        key: g.dataset.connector!, mid: spot(line.getTotalLength() / 2), selected, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
+        arrows: (g.querySelectorAll('path:not([stroke-opacity])')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
       };
     }),
+  /** The lines between things in the file: what each is from and to, and its words. */
+  joined: (): string[] => ((host.doc!.sheets[0].relationships ?? []) as { end1Id: string; end2Id: string; title?: string }[]).map((l) => `${titleOf(l.end1Id) || l.end1Id} > ${titleOf(l.end2Id) || l.end2Id}${l.title ? `: ${l.title}` : ''}`),
+  /** What lies over the map for the connectors: the dot, the ends to pull, what would be connected to, the line in the hand (middles on screen). */
+  connectTools: (): { dot: { x: number; y: number; r: number } | null; ends: { x: number; y: number }[]; target: { left: number; top: number; right: number; bottom: number } | null; hand: boolean; strip: string | null; box: string | null } => {
+    const mid = (e: Element): { x: number; y: number; r: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; }, one = (c: string): Element | null => document.querySelector(c);
+    const dot = one('.forma-connect-dot'), t = one('.forma-connect-target')?.getBoundingClientRect(), strip = one('.forma-connect-strip') as HTMLElement | null;
+    return {
+      dot: dot && mid(dot), ends: [...document.querySelectorAll('.forma-connector-end')].map(mid), target: t ? { left: t.left, top: t.top, right: t.right, bottom: t.bottom } : null, hand: !!one('.forma-connector-tools g[data-connector]'),
+      strip: strip && strip.offsetWidth > 0 ? strip.textContent : null, box: (one('.forma-connector-words') as HTMLInputElement | null)?.value ?? null,
+    };
+  },
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
   /** The first boundary's name put in the file as another app may have written it. */
@@ -1756,6 +1767,8 @@ const map = {
     else if (id === 'toggle-hide-done') v.toggleHideDone();
     else if (id === 'boundary') v.addBoundary();
     else if (id === 'summary') v.addSummary();
+    else if (id === 'connect-to') v.connectTo();
+    else if (id === 'connect') v.connectSelected();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

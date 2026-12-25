@@ -88,3 +88,25 @@ const plain = (l: readonly LaidConnector[]): unknown => JSON.parse(JSON.stringif
   assert.equal(sum.length, 1);
   assert.ok(sum[0].way.a.x < 470 && sum[0].way.a.x > 390, `from a Node that is carried: ${JSON.stringify(sum[0].way.a)}`);
 }
+
+// What a press is on (C3): the nearest line within reach, its words as well; and the end of a line at a thing.
+{
+  const layer = new ConnectorLayer(widthOf);
+  layer.lay(sheetOf([{ id: 'up', from: 'a', to: 'b', title: 'some words' }, { id: 'down', from: 'c', to: 'd', title: '' }]),
+    sight([{ id: 'a', x: 0, y: 0, w: 100, h: 30 }, { id: 'b', x: 400, y: 0, w: 100, h: 30 }, { id: 'c', x: 0, y: 40, w: 100, h: 30 }, { id: 'd', x: 400, y: 40, w: 100, h: 30 }, { id: 'title', x: 0, y: -90, w: 80, h: 30, page: true }]));
+  const key = (p: { x: number; y: number }, reach: number): string | null => layer.at(p, reach)?.connector.key ?? null, [up, down] = layer.laid;
+  for (let i = 0; i <= 20; i++) for (const l of layer.laid) assert.equal(key(pointOn(l.way, i / 20), 0.5), l.connector.key);
+  const q = pointOn(up.way, 0.25);
+  assert.equal(key({ x: q.x, y: q.y - 5 }, 6), 'up');
+  assert.equal(key({ x: q.x, y: q.y - 7 }, 6), null);
+  assert.equal(key({ x: up.way.words.x + up.wide / 2 - 2, y: up.way.words.y + 7 }, 1), 'up', 'on its words');
+  const r = pointOn(down.way, 0.25);
+  assert.equal(key({ x: r.x, y: r.y - 10 }, 22), 'down', 'of two in reach the nearer one');
+  assert.equal(layer.end('a')!.box!.id, 'a');
+  assert.equal(layer.end('nothing'), null);
+  assert.equal(layer.end('title'), null, 'no line ends at the title of a page');
+  assert.ok(layer.wayBetween(layer.end('a')!, layer.end('d')!)!.b.x <= 400);
+  // The selected look is part of what an element is drawn from.
+  const look = (mark: 'selected' | 'typed' | 'lifted' | null) => layer.look(up, new Set(), false, mark);
+  assert.deepEqual([look(null).selected, look('selected').selected, look('typed').words, look('lifted').faded], [false, true, '', true]);
+}

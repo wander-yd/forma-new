@@ -11,7 +11,7 @@ import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
 import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
-import { endsIn, linesGone, linesOf, putLinesBack } from './connectors';
+import { addLine, attachLine, endsIn, lineBetween, linesGone, linesOf, namedLines, putLinesBack, removeLine, wordLine } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
 import { turnIntoMap, turnIntoNote } from './note';
 import { keptOf } from './note/keep';
@@ -576,3 +576,48 @@ for (const both of [true, false]) {
 }
 
 console.log('connectors: ok');
+
+// ---------------------------------------------------------------- one line, by hand (C3)
+
+{
+  let made = 0;
+  const id = (): string => `new${++made}`;
+  // A damaged file: two lines of one id, one with none, one that ends nowhere.
+  const s = sheetOf(line('1', 'a', 'x'), line('1', 'b', 'x'), { end1Id: 'c', end2Id: 'y' }, { id: 'z', end1Id: 'c' });
+  const [one, two, none, ...rest] = [...namedLines(s).keys()];
+  assert.deepEqual([one, two, rest], ['1', "1'", []], 'each has a name of its own; one without two ends has none');
+  assert.equal(lineBetween(s, 'x', 'a'), '1', 'whichever way it runs');
+  assert.equal(lineBetween(s, 'x', 'a', '1'), null);
+  assert.equal(lineBetween(s, 'a', 'b'), null);
+  assert.equal(wordLine(s, two, 'why', id), two);
+  assert.equal(wordLine(s, two, 'why', id), null, 'the same words: nothing changed');
+  assert.deepEqual(linesOf(s).map((l) => l.title), [undefined, 'why', undefined, undefined], 'only the second');
+  assert.equal(attachLine(s, two, 'to', 'b', id), null, 'not to itself');
+  assert.equal(attachLine(s, two, 'from', 'y', id), two);
+  assert.deepEqual([linesOf(s)[1].end1Id, linesOf(s)[1].end2Id, linesOf(s)[1].title], ['y', 'x', 'why']);
+  assert.equal(attachLine(s, none, 'to', 'a', id), 'new1', 'one without an id gets one, or its name would change with it');
+  assert.equal(namedLines(s).get('new1')!.end2Id, 'a');
+  assert.equal(wordLine(s, two, '', id), two);
+  assert.ok(!('title' in linesOf(s)[1]), 'no words: no title left');
+  assert.equal(removeLine(s, two), true);
+  assert.equal(removeLine(s, two), false);
+  assert.deepEqual(linesOf(s).map((l) => l.id), ['1', 'new1', 'z']);
+  addLine(s, 'n', 'f', 'last');
+  assert.deepEqual(linesOf(s)[3], { id: 'last', end1Id: 'n', end2Id: 'f' });
+}
+
+// A new note with a line to it (the dot let go on empty space): left empty it is gone without a trace, typed in it is one undo step with its line.
+for (const lines of [[], [line('1', 'a', 'x')]]) {
+  const start = sheetOf(...lines);
+  if (lines.length === 0) delete start.relationships;
+  const w = open(start), before = clone(w.sheet());
+  const begin = () => w.host.beginNewNote((s) => { (s.rootTopic.children!.detached as RawTopic[]).push({ id: 'new', title: '' }); addLine(s, 'q', 'new', 'l'); return 'new'; })!;
+  w.host.dropNewNote(begin());
+  assert.deepEqual(w.sheet(), before, 'nothing is left of it, no empty list either');
+  const pending = begin();
+  findTopic(w.root(), 'new')!.title = 'words';
+  w.host.commitNewNote(pending);
+  assert.ok(w.lines().includes('l') && findTopic(w.root(), 'new'));
+  w.host.undo();
+  assert.deepEqual(w.sheet(), before, 'one undo takes both');
+}
