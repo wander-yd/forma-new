@@ -53,8 +53,10 @@ export interface MapHost {
   readonly pageOpen: boolean;
   /** A Node's title is typed where the typing bar's B, I and link work (a phone, a picture Node) (A3). */
   readonly titleTyped: boolean;
-  /** The name of a boundary is typed (space/boundaries.ts): the typing bar's buttons add Nodes, so it stays away. */
+  /** The name of a boundary is typed (space/boundaries.ts), or the words of a connector: the typing bar's buttons add Nodes, so it stays away. */
   readonly boundaryTyped: boolean;
+  /** Connect to… waits for a tap on what to connect to (space/connectors.ts): the dark menu of the selected Node stays away. */
+  readonly connecting: boolean;
   /** For the Node [id] of a summary: from where to where its bracket goes on the map, whose ends a finger pulls. Null for any other Node. */
   bracketOf(id: string): { y: number; h: number } | null;
   /** Is Node [id] drawn as a box (a Sprint box)? A box is no topic to edit, cut or add to (the phone's bars skip it). */

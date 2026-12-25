@@ -13,7 +13,8 @@ import { ownText } from '../note/pasted';
 import { Box, MeasureNote, NOTE, NOTE_MARK, centreFor, endRoom, positionOf, textLeft, whenRoom } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
-import { deleteTopics } from '../edit';
+import { deleteTopics, newId } from '../edit';
+import { addLine } from '../connectors';
 import { addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
@@ -470,9 +471,10 @@ export class Editing {
   /**
    * A double tap on empty space at [p] (map-view coordinates): an empty floating note whose text starts there,
    * open for typing. Nothing is recorded until something is typed: an empty note goes away without a trace, and one
-   * with text is a single undo step that makes the note (see finish in start).
+   * with text is a single undo step that makes the note (see finish in start). [from]: a line comes to it from this thing,
+   * in the same step, and goes with it.
    */
-  newNoteAt(p: { x: number; y: number }): void {
+  newNoteAt(p: { x: number; y: number }, from?: string): void {
     const host = this.view.host;
     if (!host.doc) return;
     host.finishEditing?.(true);
@@ -483,7 +485,11 @@ export class Editing {
     const k = this.view.viewport.scale, slack = 4;
     const corner = this.view.viewport.toWorld({ x: p.x - (NOTE.padX * k + slack), y: p.y - (NOTE.padY * k + slack) });
     // (the host keeps the map from before the note: the undo step, if the note is typed in)
-    const pending = host.beginNewNote((sheet) => addNoteAt(sheet, corner, this.view.plainNote('', undefined)));
+    const pending = host.beginNewNote((sheet) => {
+      const id = addNoteAt(sheet, corner, this.view.plainNote('', undefined));
+      if (from !== undefined) addLine(sheet, from, id, newId());
+      return id;
+    });
     if (!pending) return;
     const id = pending.id;
     this.pendingNote = pending;

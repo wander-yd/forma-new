@@ -19,6 +19,7 @@ import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabna
 import { FOCUS_KEY, readFocus } from './space/focus';
 import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
 import { LOOK_KEY, readLook } from './space/display';
+import type { FilterStore } from './tasks/filters';
 import { localStore } from './obsidian/localstore';
 import { RecentPlaces } from './search/recent';
 import type { SearchEntry } from './search/entries';
@@ -40,7 +41,7 @@ export class XmindView extends FileView {
   private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels) {
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
@@ -79,6 +80,7 @@ export class XmindView extends FileView {
         else m.showAtPosition(at);
       },
       hours: daywheels?.hours(this.app, stores),
+      filters,
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
       // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.
       daywheel: Platform.isIosApp ? undefined : daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, levels: o.levels, isMobile: false, inMap: true })),
@@ -221,6 +223,8 @@ export class XmindView extends FileView {
   addNote(): void { this.screen.send({ do: 'add-note' }); }
   addBoundary(): void { this.screen.boundaries.make(); }
   addSummary(): void { this.screen.boundaries.makeSummary(); }
+  connectTo(): void { this.screen.connectors.start(); }
+  connectSelected(): void { this.screen.connectors.startPair(); }
   // (Sent as the menu's Pick… is, so cards behind doors in a Sprint box take it too.)
   openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }

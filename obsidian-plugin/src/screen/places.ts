@@ -6,6 +6,10 @@ import { isNoteAt } from '../note';
 import { wikiHref } from '../note/wikilink';
 import { plainTitle } from '../note/words';
 import { openSearch } from '../mapview/searchbox';
+import { openFilterBox } from '../mapview/filterbox';
+import type { Chip } from '../search/chips';
+import { newFilterId } from '../tasks/filters';
+import { dayOf } from '../core/days';
 import { EntriesCache } from '../search/cache';
 import type { SearchEntry } from '../search/entries';
 import { linkTitle } from '../note/linkcopy';
@@ -31,6 +35,26 @@ export class ScreenPlaces {
         if (!this.s.links.goTo(to.id)) this.s.shell.platform.notice('Forma: cannot find that');
         this.s.contentEl.focus(); // Alt+← goes back from here
       }
+    }, {
+      today: this.s.shell.hours?.moment().today ?? dayOf(),
+      ...(this.s.shell.filters ? { save: (chips: Chip[]) => this.saveFilter(chips) } : {}),
+    });
+  }
+
+  /** Save as filter in the search box: the chips get a name and stand in the Tasks tab (the search box stays). */
+  private saveFilter(chips: Chip[]): void {
+    const { filters, platform } = this.s.shell;
+    openFilterBox(this.s.contentEl.ownerDocument, {
+      title: 'Save as filter',
+      name: '',
+      chips,
+      tags: () => this.s.linkFiles.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...this.s.linkFiles.vaultTags()]),
+      save: (name, kept) => {
+        void filters!.change({ do: 'put', id: newFilterId(), name, chips: kept }).then(
+          () => platform.notice(`Forma: "${name}" is in Tasks, under Filters.`),
+          (e: unknown) => platform.notice(`Forma: could not save: ${(e as Error).message}`),
+        );
+      },
     });
   }
 

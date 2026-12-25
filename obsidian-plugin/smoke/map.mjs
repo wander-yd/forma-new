@@ -244,29 +244,29 @@ await part('desktop', async () => {
   const WHEN = ['When', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month', 'This quarter', '---', 'Pick…', 'No time']];
   const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
   const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
-  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---',
+  same(titles(await menuOn('Central')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---',
     ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
     ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['link', 'link', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'spline', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac). (When's rows say their days there instead.)
   same(Object.fromEntries(rows((await m(() => map.menu())).filter((i) => i.title !== 'When')).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
+  same(titles(await menuOn('A1')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Copy link', '---', 'Copy as outline', 'Move to…',
+  same(titles(await menuOn('note:Shopping')), ['Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…',
     ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
     ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
@@ -664,7 +664,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Summary', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Back to note', 'Turn into Markdown file', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), [['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Tags…', '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Move to…', ['Turn into', ['Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', 'Summary', '---', 'Reference', '---', 'Copy as outline', 'Add link…', 'Copy link', 'Connect to…', '---', 'Move to its own file', 'Make it a door to a file…']]], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -674,13 +674,13 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Turn into Gantt', ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Turn into', ['Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Multi-select', ['More', ['Copy as outline', 'Add link…', 'Copy link', 'Connect to…']]], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Boundary', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Show this only', '---', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '---', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', '---', 'Copy as outline', 'Copy link', 'Connect to…']]], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons

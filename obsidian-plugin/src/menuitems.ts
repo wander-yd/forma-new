@@ -61,6 +61,15 @@ export const colourItems = (now: number | null | undefined): MenuItem[] => [null
   title: n === null ? 'Grey' : COLOUR_NAMES[n], checked: n === now, cmd: { do: 'boundary-colour', colour: n },
 }));
 
+/**
+ * A connector (docs/design/connectors.md, C3) from the one thing [ids] to what is pressed next, or between the two. (Not
+ * "line": that is a line of a note.)
+ */
+export const connectItem = (ids: readonly string[]): MenuItem => item(ids.length === 1 ? 'Connect to…' : 'Connect', 'spline', { do: 'connect', ids });
+export const CONNECTOR_TEXT = item('Text', 'type', { do: 'connector', act: 'text' });
+export const OTHER_END = item('Go to other end', 'arrow-right', { do: 'connector', act: 'other-end' });
+export const REMOVE_CONNECTOR = item('Remove connector', 'x', { do: 'connector', act: 'remove' });
+
 /** A door (map-levels.md): a Node [id] that stands for another Forma file. */
 export const openDoorItem = (id: string): MenuItem => item('Open its file', 'arrow-down-right', { do: 'door', act: 'open', id });
 export const removeDoorItem = (id: string): MenuItem => item('Remove door', 'x', { do: 'door', act: 'remove', id });

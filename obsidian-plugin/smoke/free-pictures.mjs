@@ -237,7 +237,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
       return m(() => map.menu());
     };
     const titles = (items) => items.map((i) => (i === '---' ? i : i.title));
-    same(titles(await menuOn(one)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Boundary', '---', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'the picture\'s own menu');
+    same(titles(await menuOn(one)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Connect to…', 'Boundary', '---', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'the picture\'s own menu');
     same(await m(() => map.selectedIds()), [one], 'a right-click selects it');
     // Reset size from the menu
     await m(() => map.pick(['Reset size'])); await settle();
@@ -442,7 +442,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await tap(await mid(one));
     await tapPill('⋮');
     const items = (await m(() => map.menu())).map((i) => i.title ?? i);
-    same(items, ['Crop', 'Duplicate', 'Open in Obsidian', 'Reset size', 'Put into note box', 'Boundary', 'Multi-select'], 'phone: ⋮ on a picture has Crop first, and no Status or Move to');
+    same(items, ['Crop', 'Duplicate', 'Open in Obsidian', 'Reset size', 'Put into note box', 'Connect to…', 'Boundary', 'Multi-select'], 'phone: ⋮ on a picture has Crop first, and no Status or Move to');
     await m(() => map.pick(['Crop'])); await settle();
 
     // Crop mode: the four bars have a 44 px touch area, Done shows, the round handle and the dark menu step aside.
@@ -1014,7 +1014,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.mouse.move(p2.x, p2.y, { steps: 2 });
     await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
     await m(([x, y]) => map.contextMenu(x, y), [p2.x, p2.y]);
-    same((await m(() => map.menu())).map((i) => (i === '---' ? i : i.title)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Boundary', '---', 'Open in Obsidian', 'Put into note box'], "a PDF card's menu: no Reset size, no Status, but it can go into a note");
+    same((await m(() => map.menu())).map((i) => (i === '---' ? i : i.title)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Connect to…', 'Boundary', '---', 'Open in Obsidian', 'Put into note box'], "a PDF card's menu: no Reset size, no Status, but it can go into a note");
     await m(() => map.pick(['Open in Obsidian'])); await settle();
     same((await m(() => map.vaultLinks())).at(-1), 'Report.pdf', '…Open in Obsidian opens the file');
 
@@ -1413,7 +1413,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.touchscreen.tap((await mid(vid)).x, (await mid(vid)).y); await settle();
     await m((l) => map.clickButton(l), '⋮'); await page.waitForTimeout(50); await settle();
     const items = (await m(() => map.menu())).map((i) => i.title ?? i);
-    same(items, ['Duplicate', 'Open in Obsidian', 'Share', 'Reset size', 'Put into note box', 'Boundary', 'Multi-select'], 'phone: ⋮ on a video card has Share');
+    same(items, ['Duplicate', 'Open in Obsidian', 'Share', 'Reset size', 'Put into note box', 'Connect to…', 'Boundary', 'Multi-select'], 'phone: ⋮ on a video card has Share');
     await m(() => map.pick(['Share'])); await settle();
     same(await m(() => window.__out), [['share', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024]], 'Share hands the file to the share sheet');
     await page.close();

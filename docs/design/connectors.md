@@ -1,6 +1,6 @@
 # 自由连线：从一样东西拉一条线到另一样
 
-**状态（2026-12-25）：C1（规则和两个旧问题）和 C2（把线画出来）做好了；下一步 C3（自己拉线）。** 你的两个选择在第 7 节；步骤在第 11 节：你说了五步全部做，按顺序；动到存档的三步要合并卡。C1 怎样做的在第 12 节，C2 在第 13 节。
+**状态（2026-12-25）：C1（规则和两个旧问题）、C2（把线画出来）和 C3（自己拉线、写字、改接、删除）做好了；下一步 C4（箭头、颜色、拉弯、搜索）。** 你的两个选择在第 7 节；步骤在第 11 节：你说了五步全部做，按顺序；动到存档的三步要合并卡。C1 怎样做的在第 12 节，C2 在第 13 节，C3 在第 14 节。
 
 > 仓库里的这份是正本。相关：[boundary-summary.md](boundary-summary.md)（框，很多规则照它的）、[internal-links.md](internal-links.md)（文字里的链接）、[map-levels.md](map-levels.md)（门）、[draw-visible.md](draw-visible.md)（只画屏幕上的）。读的代码：`main` ea743b6。图是真的 Forma 画面加上画上去的线，源文件在 `connectors/source/`。
 
@@ -226,3 +226,38 @@
 7. 小地图不画线。
 8. 速度目标没有完全做到，见上面的表。
 9. 缩得很小、Node 画成灰条时，线在它们上面，不在下面（Node 这时画在下面那层画布上；Boundary 也这样）。
+
+## 14. C3 做成了什么（2026-12-25）
+
+第 3 节和第 6 节里除了 Arrow、Colour、拉弯和 Reset shape（C4）以外的都能用了。`.forma` 不改：新的线是 XMind 已有的写法（`id`、`end1Id`、`end2Id`、`title`），没有新字段。
+
+| 文件（`obsidian-plugin/src/`） | 管什么 |
+|---|---|
+| `connectors.ts`（只计算） | 一条线怎样加、写字、改接、去掉（`addLine`、`wordLine`、`attachLine`、`removeLine`），两样之间有没有线（`lineBetween`） |
+| `space/connectors.ts`（`Connectors`） | 用手做的：选中哪一条、圆点、两头的圆点、手里的线、等着点对方、字的输入框。画在地图上面的那一层（圆点、亮框、手里的线）不经过整页重画 |
+| `space/connectorlayer.ts` | 加了：按到哪一条（`at`）、一样东西现在能不能当一头（`end`）、手里的线怎么弯（`wayBetween`） |
+| `space/gestures.ts` | 什么时候按到圆点、按到线；等着点对方时，手指和鼠标只移动画面 |
+| `mapview/connectormenu.ts` | 手机的深色条，和上面的 “Tap what to connect to” |
+
+**盲点检查（动手前想到的）和结果：**
+
+1. 点线会不会抢走点东西：先是东西，再是 Boundary 的名字和圆点，再是线，最后才是 Boundary 的边。
+2. 一条虚线代表好几条时，写字和删除会动到哪一条：都不动，提示先打开折起的地方。Go to other end 可以用。
+3. 选中的线要跟别的选中互斥，撤销或同步后它可能不在了：不在就是没有选中。
+4. 拖到空白处的 note 没打字就离开：note 和线都不留，也不留空的列表；打了字是一步 Ctrl+Z。
+5. 等着点对方时，点到看板的卡片、note 里的链接会触发它们自己的动作：上面盖一层透明的，只算点到那个看板或 note。
+6. 等的时候起点被删（撤销、同步）：自动结束。
+7. 圆点碰到 “✓ N”、图片下面的按钮：圆点让开 “✓ N”，图片的按钮往下移一点。
+8. 手机打字时键盘盖住：和 Boundary 的名字一样，画面移上来。
+
+**C3 的 Deviations（保守的做法）：**
+
+1. 改接到一样已经和另一头连着的东西：不接，回到原处，写 “They are connected already.”，免得多出一条或悄悄并掉有字的线。
+2. 点到看板里的卡片等于点到那个看板；卡片自己不能当一头。
+3. 圆点只在刚好选中一样、缩放 50 % 以上时出现。正在 note 里打字也有（点 note 就是点进字里），在 Node 标题里打字时没有。
+4. 只看一支时，拖到空白处不建 note（建了也看不见），提示先显示全部。
+5. 手机上没有 ⋮ 的东西（Sprint 框、Daywheel 框）只能当后一头，不能从它开始。
+6. 拖到 Summary 的括号上，接的是 Summary 的那个 Node。
+7. 右键菜单里写 **Remove connector**，和 Remove boundary、Remove view 一样写法；手机的条上是 Remove。
+
+**给 C4：** 选中的样子在 `connectorKey` 里；右键菜单在 `mapview/menus.ts` 的 `connectorMenu`；拉弯时的手势照 `grabAt`、`startPull` 加一种。

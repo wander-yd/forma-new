@@ -2371,7 +2371,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
 
     // The box deleted: its Nodes stay. It is not copied either.
     await board('boxv').click({ button: 'right', position: { x: 8, y: 8 } });
-    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Boundary'], 'a right-click beside the cards: the box');
+    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], 'a right-click beside the cards: the box');
     await m(() => map.pick(['Remove view']));
     same([await topic('boxv'), (await topic('project')).children.attached.length], [null, 3], 'the box is gone, the branch is as it was');
     same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
@@ -2428,7 +2428,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
       same(await m(() => map.selectedIds()), ['project'], 'and goes to the branch');
       await m(([box]) => { map.send({ do: 'multi-select' }); map.selectIds(['project', box]); map.clickButton('⋮'); }, [id]);
       await page.waitForTimeout(100);
-      same((await m(() => map.menu())).map(i => i.title ?? i), ['Done selecting', '---', 'Boundary'], 'several picked, the box last: ⋮ has no Remove view, which would delete them all');
+      same((await m(() => map.menu())).map(i => i.title ?? i), ['Done selecting', '---', 'Connect', 'Boundary'], 'several picked, the box last: ⋮ has no Remove view, which would delete them all');
       await m(() => { map.pick(['Done selecting']); map.selectIds(['project']); });
       await m(([x, y]) => { map.send({ do: 'delete' }); map.look(x - 20, y - 80, 1); }, await find2(id).then(t => [t.position.x, t.position.y]));
       await page.waitForTimeout(100);

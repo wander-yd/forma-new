@@ -1027,6 +1027,15 @@ body {
 .ftd-tab button.ftd-page:hover { background: var(--forma-background-modifier-hover); }
 .ftd-tab button.ftd-page[data-on] { background: var(--forma-text-selection); color: var(--forma-text-accent); font-weight: 600; }
 .ftd-page .ftd-count { font-weight: 400; }
+.ftd-pagename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftd-filtershead { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 16px; padding: 0 10px; color: var(--forma-text-muted); font-size: 13px; font-weight: 600; }
+.ftd-tab button.ftd-newfilter { height: auto; min-width: 28px; min-height: 28px; margin-left: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-muted); font-size: 18px; cursor: pointer; }
+/* A saved filter's page: its name, ⋯ for its menu, and its chips. */
+.ftd-head > .ftd-name { min-width: 0; overflow-wrap: anywhere; }
+.ftd-tab button.ftd-more { flex: none; height: auto; min-width: 32px; min-height: 32px; margin-left: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--forma-text-accent); font-size: 18px; font-weight: 700; cursor: pointer; }
+.ftd-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ftd-tab button.ftd-chip { height: auto; min-height: 30px; padding: 2px 14px; border: 0; border-radius: 999px; background: var(--forma-text-selection); box-shadow: none; color: var(--forma-text-accent); cursor: pointer; }
+.ftd-section.is-none > .ftd-row:first-child { border-top: 1px solid var(--forma-background-modifier-border); }
 /* Upcoming: the strip stays on top; the list scrolls under it. */
 .ftd-body.is-upcoming { padding-top: 0; padding-bottom: 0; }
 .ftd-top { position: sticky; top: 0; z-index: 3; padding: 20px 0 8px; background: var(--forma-background-primary); }
@@ -1087,7 +1096,14 @@ body {
 .view-content.ftd-tab.ftd-phone, .ftd-tab.ftd-phone { flex-direction: column; }
 .ftd-phone > .ftd-body { min-height: 0; padding: 12px 16px calc(var(--ftd-room, 0px) + 96px); font-size: 16px; -webkit-touch-callout: none; }
 .ftd-phone > .ftd-pages { flex-direction: row; gap: 8px; width: auto; padding: 8px 12px; border-right: 0; overflow-x: auto; overflow-y: hidden; font-size: 16px; scrollbar-width: none; }
-.ftd-phone button.ftd-page { min-height: 44px; padding: 0 18px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; }
+.ftd-phone button.ftd-page { min-height: 44px; padding: 0 18px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; -webkit-touch-callout: none; }
+.ftd-phone .ftd-pagename { max-width: 60vw; }
+/* On a phone the list of pages is one row: the heading is not said, and + comes after the last filter. */
+.ftd-phone .ftd-filtershead { order: 1; margin: 0; padding: 0; }
+.ftd-phone .ftd-filtersname { display: none; }
+.ftd-phone button.ftd-newfilter { width: 44px; height: 44px; border: 1px solid var(--forma-background-modifier-border-hover); border-radius: 999px; }
+.ftd-phone button.ftd-more { min-width: 44px; min-height: 44px; }
+.ftd-phone button.ftd-chip { min-height: 44px; }
 .ftd-phone > .ftd-body.is-upcoming { padding-top: 0; padding-bottom: var(--ftd-room, 0px); }
 .ftd-phone .ftd-top { padding-top: 8px; }
 .ftd-phone .ftd-week { gap: 3px; }
@@ -1281,6 +1297,14 @@ body {
 .forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-search-filters button.forma-search-save { margin-left: auto; font-weight: 600; }
+/* The window of a saved filter (src/mapview/filterbox.ts). */
+.forma-filterbox h3 { margin-top: 0; }
+.forma-filterbox-name { width: 100%; min-height: 44px; margin-bottom: 10px; box-sizing: border-box; font-size: 16px; }
+.forma-filterbox-values { display: flex; flex-wrap: wrap; gap: 6px; max-height: 35vh; margin-top: 10px; overflow-y: auto; }
+.forma-filterbox-values button { min-height: 44px; padding: 0 14px; border-radius: 8px; }
+.forma-filterbox-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.forma-filterbox-foot button { min-height: 44px; padding: 0 18px; }
 /* (Quick switch has nothing between its box and its list) */
 .forma-quick .forma-picker-extras { display: none; }
 .forma-picker-list.is-busy { opacity: 0.5; }

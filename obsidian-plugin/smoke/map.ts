@@ -30,6 +30,8 @@ import { installDomHelpers } from '../src/planner/dom';
 import { masterMapPath, setMasterMap } from '../src/sprint/master';
 import { DaywheelTabLevels } from '../src/daywheeltab';
 import { TasksTab } from '../src/taskstab';
+import { FilterStore } from '../src/tasks/filters';
+import type { TextFiles } from '../src/core/files';
 import { BRANCH_COLOURS } from '../src/core/colours';
 import { fillMenu } from '../src/obsidian/platform';
 import { plainDialogs as plainDialogs_ } from '../src/ui/dialogs';
@@ -203,14 +205,17 @@ const plannerHost: PlannerHost = {
   plannerTemplates: [{ id: 'default', name: 'Default', quarters: [...EMPTY_TEMPLATE] }], plannerWeekdays: Array(7).fill('default'), plannerFolder: 'My week',
   async savePlanner(patch: Partial<PlannerPrefs>) { Object.assign(plannerHost, patch); daywheels.redraw(); },
 };
-const sharedDays = new SharedDays({
+const dayText: TextFiles = {
   async exists(p) { return [...dayFiles.keys()].some((k) => k === p || k.startsWith(p + '/')); },
   async read(p) { const v = dayFiles.get(p); if (v === undefined) throw new Error(`${p} not found`); return v; },
   async write(p, d) { dayFiles.set(p, d); },
   async mkdir() {},
-});
+};
+const sharedDays = new SharedDays(dayText);
+/** The saved filters of the Tasks tab, beside the days (main.ts). */
+const filters = new FilterStore(dayText);
 const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels);
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -652,14 +657,25 @@ const map = {
     });
   },
   /** The lines between things on the page: their ends on screen, dashed or not, words, how many arrows, pale (one end is being dragged). */
-  connectors: (where = 'svg'): { key: string; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
+  connectors: (where = 'svg'): { key: string; mid: { x: number; y: number }; selected: boolean; from: { x: number; y: number }; to: { x: number; y: number }; dashed: boolean; words: string; arrows: number; pale: boolean }[] =>
     [...document.querySelectorAll<SVGGElement>(`${where} g[data-connector]`)].map((g) => {
-      const line = g.querySelector('path')!, spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
+      const line = g.querySelector('path:not([stroke-opacity])') as SVGPathElement, selected = !!g.querySelector('path[stroke-opacity]'), spot = (at: number): { x: number; y: number } => { const p = line.getPointAtLength(at).matrixTransform(line.getScreenCTM()!); return { x: p.x, y: p.y }; };
       return {
-        key: g.dataset.connector!, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
-        arrows: (g.querySelectorAll('path')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
+        key: g.dataset.connector!, mid: spot(line.getTotalLength() / 2), selected, from: spot(0), to: spot(line.getTotalLength()), dashed: line.hasAttribute('stroke-dasharray'), words: g.querySelector('text')?.textContent ?? '',
+        arrows: (g.querySelectorAll('path:not([stroke-opacity])')[1]?.getAttribute('d')?.match(/M/g) ?? []).length, pale: g.style.opacity !== '',
       };
     }),
+  /** The lines between things in the file: what each is from and to, and its words. */
+  joined: (): string[] => ((host.doc!.sheets[0].relationships ?? []) as { end1Id: string; end2Id: string; title?: string }[]).map((l) => `${titleOf(l.end1Id) || l.end1Id} > ${titleOf(l.end2Id) || l.end2Id}${l.title ? `: ${l.title}` : ''}`),
+  /** What lies over the map for the connectors: the dot, the ends to pull, what would be connected to, the line in the hand (middles on screen). */
+  connectTools: (): { dot: { x: number; y: number; r: number } | null; ends: { x: number; y: number }[]; target: { left: number; top: number; right: number; bottom: number } | null; hand: boolean; strip: string | null; box: string | null } => {
+    const mid = (e: Element): { x: number; y: number; r: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; }, one = (c: string): Element | null => document.querySelector(c);
+    const dot = one('.forma-connect-dot'), t = one('.forma-connect-target')?.getBoundingClientRect(), strip = one('.forma-connect-strip') as HTMLElement | null;
+    return {
+      dot: dot && mid(dot), ends: [...document.querySelectorAll('.forma-connector-end')].map(mid), target: t ? { left: t.left, top: t.top, right: t.right, bottom: t.bottom } : null, hand: !!one('.forma-connector-tools g[data-connector]'),
+      strip: strip && strip.offsetWidth > 0 ? strip.textContent : null, box: (one('.forma-connector-words') as HTMLInputElement | null)?.value ?? null,
+    };
+  },
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
   /** The first boundary's name put in the file as another app may have written it. */
@@ -1139,7 +1155,7 @@ const map = {
   },
   /**
    * Clicks the open menu's item at [path] (a submenu's title, then the item), then the menu hides. A first title that is
-   * not on the menu itself is looked for under More and Branch, where what has a key and what folds are (where each item
+   * not on the menu itself is looked for under More, Branch and Turn into, where what has a key, what folds and the other forms are (where each item
    * sits is checked on its own, smoke/map.mjs).
    */
   pick(path: string[]): void {
@@ -1149,7 +1165,7 @@ const map = {
     let item: MenuItem | undefined;
     for (const t of path) {
       const named = (i: MenuItem | null): i is MenuItem => !!i && i.title === t;
-      if (!item && !items.find(named)) items = m.items.flatMap((i) => (i && (i.title === 'More' || i.title === 'Branch') ? i.submenu?.items ?? [] : []));
+      if (!item && !items.find(named)) items = m.items.flatMap((i) => (i && ['More', 'Branch', 'Turn into'].includes(i.title ?? '') ? i.submenu?.items ?? [] : []));
       item = items.find(named);
       if (!item) throw new Error(`no menu item "${t}" in ${JSON.stringify(menuData(m))}`);
       if (item.submenu) items = item.submenu.items;
@@ -1676,6 +1692,7 @@ const map = {
       index,
       stores: { open: (path) => stores.openWhole(path), release: (store) => stores.release(store) },
       days: sharedDays,
+      filters,
       now: () => ({ today: dayOf(), start: 0 }),
       tags: () => index.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
       notice: (message) => { notices.push(message); },
@@ -1702,6 +1719,8 @@ const map = {
     }
     if (held) heldFiles.add(path); else heldFiles.delete(path);
   },
+  /** The saved filters as their file has them (undefined: none written). */
+  filtersFile: (): { name: string; chips: unknown[] }[] | undefined => { const text = dayFiles.get('planner/filters.json'); return text === undefined ? undefined : (JSON.parse(text) as { filters: { name: string; chips: unknown[] }[] }).filters; },
   /** The Tasks tab's look at the clock. */
   tasksLook(): void { tasks!.look(); },
   /** The Tasks tab goes out of sight. */
@@ -1748,6 +1767,8 @@ const map = {
     else if (id === 'toggle-hide-done') v.toggleHideDone();
     else if (id === 'boundary') v.addBoundary();
     else if (id === 'summary') v.addSummary();
+    else if (id === 'connect-to') v.connectTo();
+    else if (id === 'connect') v.connectSelected();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

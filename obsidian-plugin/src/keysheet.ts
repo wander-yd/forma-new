@@ -15,7 +15,7 @@ export interface SheetRow {
 }
 
 export interface SheetSection {
-  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
+  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'connector' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
   title: string;
   /** Words are being typed there: a key of one's own that edits text waits (formakeys.ts isTextKey). */
   typing?: boolean;
@@ -90,6 +90,14 @@ export const SHEET: readonly SheetSection[] = [
     ],
   },
   {
+    id: 'connector', title: 'A connector (a line between two things) is selected',
+    rows: [
+      on('Type its text', 'F2', ' '),
+      on('Remove it', 'Delete', 'Backspace'),
+      on('Select nothing', 'Escape'),
+    ],
+  },
+  {
     id: 'title', title: 'While typing a title', typing: true,
     rows: [
       on('Finish', 'Enter'),
@@ -144,6 +152,7 @@ export const SHEET: readonly SheetSection[] = [
       mouse('New note', 'Double-click empty space'),
       mouse('Edit a title', 'Double-click a Node'),
       mouse('Move a Node or note', 'Drag it'),
+      mouse('Connect two things', 'Drag the dot under the selected one to the other'),
       mouse('Select several', 'Drag empty space'),
       mouse('Add to the selection', 'Ctrl / Shift + click'),
       mouse('Move the view', 'Wheel, or drag with the right or middle button'),

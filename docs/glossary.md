@@ -16,6 +16,8 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Tasks | The tab that lists tasks from every Forma file; each row is the Node itself, not a copy. |
 | Today | In Tasks: what is overdue, what is for today, and what is for any day this week. |
 | Overdue | A task whose time is over and that is not Done. **Move to today** gives it today. |
+| No time | In Tasks: what has no time and has a priority or is WIP. Also a Time filter: no time set. |
+| Filter | A saved set of the search box's filters (tags, priority, status, time), listed in Tasks. |
 | Master map | The main map that Quick capture, Inbox and Sprints use. |
 | Inbox | The branch Quick capture adds to when no `#` branch is given. |
 
@@ -42,7 +44,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Branch | A Node and everything under it. A branch of the master map is an area of life or work. |
 | Fold / Unfold | Hide or show a Node's children. |
 | Boundary | A frame with a name around things that belong together: it hugs neighbouring Nodes of a tree, and has its own size around note boxes, pictures, boards and whole trees. Not "Group" (decided 2026-12-23; round Nodes of a tree built, the free one not yet). |
-| Connector | A line from one thing in the Forma space to another, with words on it if wanted; made with **Connect to…**. Only for looking: it changes no status, date or Gantt order. XMind and the file say "relationship". Not "line" (a line of a note) and not "link" (text that jumps). Designed 2026-12-24, not built. |
+| Connector | A line from one thing in the Forma space to another, with words on it if wanted; made with **Connect to…**. Only for looking: it changes no status, date or Gantt order. XMind and the file say "relationship". Not "line" (a line of a note) and not "link" (text that jumps). On desktop it is also pulled from the dot under the selected thing. |
 | Summary | A bracket beside neighbouring Nodes with a Node that holds their conclusion; not a task (decided 2026-12-23, built). |
 | Tag | A trait that crosses branches, such as "urgent". Not a category. |
 

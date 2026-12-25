@@ -36,6 +36,7 @@ import type { Edge, RevealReason, Viewport } from '../space/viewport';
 import type { Where } from '../space/where';
 import type { FreeFrames } from '../space/freeframes';
 import type { Boundaries } from '../space/boundaries';
+import type { Connectors } from '../space/connectors';
 import type { WidthDrag } from '../space/widthdrag';
 import type { OutsideSprints } from '../sprint/outside';
 import type { MapStore } from '../store/mapstore';
@@ -134,6 +135,7 @@ export interface ScreenParts {
   readonly widthDrag: WidthDrag;
   /** The boundaries round Nodes: the selected one, making one, its name. */
   readonly boundaries: Boundaries;
+  readonly connectors: Connectors;
   /** The free frames round things on the space: where they are and what is in them. */
   readonly freeFrames: FreeFrames;
   readonly editing: Editing;

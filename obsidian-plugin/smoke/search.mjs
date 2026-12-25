@@ -432,9 +432,9 @@ export async function searchChecks({ part, open, ok, same }) {
     const btn = await m(() => map.searchButton());
     await page.touchscreen.tap(btn.x, btn.y); await settle(page);
 
-    // Tag / Priority / Status / Not buttons are fingers tall; no symbol is typed.
+    // Tag / Priority / Status / Time / Not buttons are fingers tall; no symbol is typed.
     const heights = await m(() => [...document.querySelectorAll('.forma-search-filters button')].map((b) => [b.textContent, b.getBoundingClientRect().height]));
-    same(heights.map((h) => h[0]), ['Tag', 'Priority', 'Status', 'Not'], 'the filter buttons');
+    same(heights.map((h) => h[0]), ['Tag', 'Priority', 'Status', 'Time', 'Not'], 'the filter buttons');
     ok(heights.every((h) => h[1] >= 44), `each is 44 px or more (${JSON.stringify(heights)})`);
 
     // Tag lists every tag; a tap on one makes the chip.
