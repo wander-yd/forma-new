@@ -30,6 +30,7 @@ import type { Dialogs, VaultPlatform } from './core/platform';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
 import { openOf } from './dockey';
+import { dayOf } from './core/days';
 import { docTopics } from './store/fold';
 import { PlayerLayer } from './mapview/playerlayer';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -283,6 +284,8 @@ export class MapScreen {
     docsLeft: (files) => this.otherFiles.noteFiles.left(files),
     titled: (id, was) => { void this.otherFiles.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),
+    moment: () => this.shell.hours?.moment() ?? { today: dayOf() },
+    timeWritten: (written, file) => this.filing.timeWritten(written, file),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     // (With free frames everything as it is seen: what is copied with one keeps its place in it.)

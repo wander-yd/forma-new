@@ -35,6 +35,8 @@ import { TAG } from '../tagrow';
 import { addTag, tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
+import { takesWhen } from '../whenmarks';
+import type { When } from '../when';
 import type { Priority } from '../board/priority';
 import { TitleLinks, TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
@@ -58,6 +60,8 @@ export interface EditPreview {
   asNote?: true;
   /** A note's (or a floating Node's) top-left corner when the edit began: it stays there while it grows right and down. */
   anchor?: { x: number; y: number };
+  /** A time taken from the words typed (TD3; only set once one was): the map shows its label at once. */
+  when?: When;
   /** The Node's tags with the ones picked while typing "#word" (only set once one was picked): the map shows them at once. */
   tags?: string[];
   /** The priority picked while typing "!1" (only set once one was picked). */
@@ -647,6 +651,8 @@ export class Editing {
       else delete this.editingPreview.tags;
       if (picks?.priority !== undefined) this.editingPreview.priority = picks.priority;
       else delete this.editingPreview.priority;
+      if (picks?.time) this.editingPreview.when = picks.time.when;
+      else delete this.editingPreview.when;
       this.view.render(); // ends with the view's applyTransform, which calls place
     };
     const insertNewline = (): void => {
@@ -699,12 +705,15 @@ export class Editing {
       input.inputMode = '';
     }, { signal: listeners.signal });
     if (!reused) container.appendChild(input);
-    // "#word" and "!1" in the title (docs/design/typing-tags-priority.md, I2): not in a title that cannot take either.
+    // "#word", "!1" (docs/design/typing-tags-priority.md, I2) and a time's words (todoist-style.md, TD3) in the title: not
+    // in a title that can take none of them.
     const can = topicRoot && topic && !box.page ? { tag: takesTags(topicRoot, topic), priority: takesPriority(topicRoot, topic) } : null;
-    if (can && (can.tag || can.priority)) {
+    const timed = !!(topicRoot && topic && !box.page && takesWhen(topicRoot, topic));
+    if (can && (can.tag || can.priority || timed)) {
       tokens = new TitleTokens(input, {
         parent: container,
         can,
+        ...(timed ? { time: (line: string, caret: number) => host.offerTime(line, caret) } : {}),
         rows: (query, others) => tagRows(host.doc!.sheets[0].rootTopic, [topic!], others, query),
         others: () => this.view.otherTags(),
         has: (name) => tagsOf(topic!).some((x) => x.toLowerCase() === name.toLowerCase()),
@@ -748,7 +757,7 @@ export class Editing {
       if (this.placeEditor === place || this.placeEditor === placeAll) this.placeEditor = null;
       // A page's title is one line: words pasted on several lines are joined.
       const text = box.page ? input.value.replace(/\s*\n\s*/g, ' ') : input.value;
-      const picked = tokens?.any ? { tags: [...tokens.picks.tags], priority: tokens.picks.priority } : undefined;
+      const picked = tokens?.picked();
       tokens?.destroy();
       linking?.destroy();
       if (this.handoffInput !== input) {
@@ -830,9 +839,12 @@ export class Editing {
     const can = !first || !firstTopic || mode === 'table' ? null
       : look ? { tag: takesTags(first, firstTopic), priority: takesPriority(first, firstTopic) }
       : takesTags(first, firstTopic) ? { tag: true, priority: false } : null;
-    const tokens = can && (can.tag || can.priority) ? {
+    // A time's words, in a Node's title only (a note box has no time).
+    const timed = look && !!(first && firstTopic && takesWhen(first, firstTopic));
+    const tokens = can && (can.tag || can.priority || timed) ? {
       parent: container,
       can,
+      ...(timed ? { time: (line: string, caret: number, plain?: readonly { from: number; to: number }[]) => host.offerTime(line, caret, plain) } : {}),
       rows: (query: string, others: string[]) => { const c = now(); return c?.topic ? tagRows(c.root, [c.topic], others, query) : []; },
       others: () => this.view.otherTags(),
       has: (name: string) => { const t = now()?.topic; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
@@ -848,6 +860,8 @@ export class Editing {
       else delete this.editingPreview.tags;
       if (p?.priority !== undefined) this.editingPreview.priority = p.priority;
       else delete this.editingPreview.priority;
+      if (p?.time) this.editingPreview.when = p.time.when;
+      else delete this.editingPreview.when;
     };
     // [asTitle]: a Node's table title; closing writes the title (not a note), and only when something was changed, so
     // a table written another way is not rewritten by looking at it.
@@ -1011,7 +1025,7 @@ export class Editing {
         t.position = now;
         this.view.unpin(t.id); // the corner was taken as drawn, with that shift in it: it must not be added again
       } : undefined;
-      const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
+      const picked = editor.tokens?.picked();
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
       this.editorNewline = null;

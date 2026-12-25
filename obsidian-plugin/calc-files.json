@@ -260,6 +260,7 @@
     "src/viewbox.ts",
     "src/viewkey.ts",
     "src/when.ts",
+    "src/whentake.ts",
     "src/whenwords.ts",
     "src/wrap.ts",
     "src/xmind.sample.ts",

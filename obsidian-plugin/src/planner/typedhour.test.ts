@@ -26,7 +26,7 @@ function setUp(before?: (files: FakeFiles) => void) {
   const said: HourSaid[] = [];
   const node = { there: true, changed: false, opened: 0, name: 'Call Ann' };
   const captured: TypedNode = {
-    file: 'Master.forma', id: 'n1', name: 'Call Ann', where: 'Inbox',
+    file: 'Master.forma', id: 'n1', name: 'Call Ann', added: 'Added to Inbox', undone: 'Capture undone',
     nameNow: async () => (node.there ? node.name : null),
     undo: async () => { if (node.changed) return false; node.there = false; return true; },
     open: () => { node.opened++; },

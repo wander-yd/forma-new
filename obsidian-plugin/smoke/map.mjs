@@ -53,6 +53,7 @@ import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
 import { cardTitleChecks } from './card-titles.mjs';
 import { greyBoardChecks } from './grey-boards.mjs';
+import { timeWordChecks } from './time-words.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -3441,6 +3442,7 @@ await touchSizeChecks({ part, open, ok, same });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
+await timeWordChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await cardTitleChecks({ part, open, ok, same });
 await titleFileChecks({ part, open, ok, same, makePng });

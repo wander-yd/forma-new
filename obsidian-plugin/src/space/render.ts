@@ -27,6 +27,7 @@
 // there as its grey outline and not built (G3, docs/design/grey-boards.md). The look changes with the zoom ([refill]),
 // never under a held finger or button.
 
+import { DATE_KEY, setWhen } from '../when';
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { CHILD_LISTS, type RawTopic, childrenIn, findTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, hangsFrom, textLeft, PAGE, WHEN_MARK, type Box, type MeasureNote, PROPS_ROW } from '../layout';
@@ -240,9 +241,9 @@ interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; id
 /** What the last layout measured for the note being typed in (MapRender.typedNote). */
 type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
 
-/** The tags and priority picked while typing (they add a row of chips to the box), as one string to compare. */
+/** The tags, priority and time picked while typing (they add chips or a label to the box), as one string to compare. */
 function picksOf(ed: NonNullable<Editing['preview']>): string {
-  return JSON.stringify([ed.tags ?? null, ed.priority ?? null]);
+  return JSON.stringify([ed.tags ?? null, ed.priority ?? null, ed.when ?? null]);
 }
 
 export class MapRender {
@@ -853,14 +854,16 @@ export class MapRender {
     const oldNotes = edTopic?.notes;
     const oldFlag = edTopic?.[NOTE_FLAG];
     const oldLabels = edTopic?.['labels'];
+    const oldDate = edTopic?.[DATE_KEY];
     // The tags picked from "#word" while the title is typed show at once (docs/design/typing-tags-priority.md).
     if (edTopic && ed?.tags) setTags(edTopic, ed.tags);
+    if (edTopic && ed?.when) setWhen(edTopic, ed.when); // and the label of a time taken with Tab
     if (edTopic && ed) {
       if (ed.note) setNoteText(edTopic, ed.text);
       else edTopic.title = ed.text;
     }
     const outer = this.typing;
-    if (edTopic) this.typing = { id: edTopic.id, saved: { title: oldTitle, notes: oldNotes, [NOTE_FLAG]: oldFlag, labels: oldLabels } };
+    if (edTopic) this.typing = { id: edTopic.id, saved: { title: oldTitle, notes: oldNotes, [NOTE_FLAG]: oldFlag, labels: oldLabels, [DATE_KEY]: oldDate } };
     try {
       return f(edTopic);
     } finally {
@@ -868,6 +871,8 @@ export class MapRender {
       if (edTopic) {
         if (oldLabels === undefined) delete edTopic['labels'];
         else edTopic['labels'] = oldLabels;
+        if (oldDate === undefined) delete edTopic[DATE_KEY];
+        else edTopic[DATE_KEY] = oldDate;
         if (oldTitle === undefined) delete edTopic.title;
         else edTopic.title = oldTitle;
         if (ed?.note) {

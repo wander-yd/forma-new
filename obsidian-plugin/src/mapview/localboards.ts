@@ -15,6 +15,7 @@ import { canTurnIntoBoard, isNoteAt, noteOf, noteText, restoreKept, splitBoard, 
 import { isViewBox } from '../viewbox';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
+import type { WrittenTime } from '../whentake';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard } from '../board/display';
 import { multiSelectItem } from '../menuitems';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, setStatusFollowingTasks, statusOf, today } from '../board/model';
@@ -1064,14 +1065,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * each file, Undo on the notice; a move from one file to another is refused, with a notice). [what] names it for the
    * notice. Board [frame] keeps its top-left corner.
    */
-  private inFiles(j: Joined, frame: string | undefined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): void {
+  private inFiles(j: Joined, frame: string | undefined, edit: (sheet: RawSheet) => unknown, what: string | (() => string), after?: () => void): void {
     const writes = this.fx.writes?.();
     if (!writes) return;
     // What is being typed goes in first; the joined read is then taken when the write runs, as the map and the files are
     // then (the one of the last layout may be older, and a write before it may still be waiting).
     this.host.finishEditing?.(true);
     const was = frame ? this.fx.corner(frame) : null;
-    void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null, edit, what).then((ok) => { if (ok && frame && was) this.fx.pin(frame, was.x, was.y); });
+    void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null, edit, what).then((ok) => { if (ok && frame && was) this.fx.pin(frame, was.x, was.y); if (ok) after?.(); });
   }
 
   /** The file a card made under Node [id] is written to, when that is one behind a door; undefined: this file. */
@@ -1829,31 +1830,38 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;
-        // What was picked from "#tag" and "!1" goes on the card with its text, in the same undo step.
-        const tagged = (id: string | null): string | null => {
-          const t = id ? findTopic(now, id) : null;
-          if (t) applyPicked(now, t, picked);
-          return id;
+        // What was picked from "#tag", "!1" and a time's words goes on the card with its text, in the same undo step.
+        let written = null as WrittenTime | null;
+        const pick = (r: RawTopic, id: string | null): void => {
+          const t = id ? findTopic(r, id) : null;
+          if (t) written = applyPicked(r, t, picked);
         };
+        const tagged = (id: string | null): string | null => { pick(now, id); return id; };
+        // The hour of a time typed here goes into the Daywheel once the card is written.
+        const timed = (file?: string): void => this.host.timeWritten(written, file);
         // A new subtask of a card behind a door, or a new card in a row there, is made in that file (LV4e part 2).
         const j = 'parent' in place ? this.through(place.parent) : 'row' in place ? this.through(place.row) : null;
         if (j && 'parent' in place) {
-          return this.inFiles(j, this.boardOf(place.parent, place.frame), (sh) => { const r = sh.rootTopic; const id = addSubtask(r, place.parent, text); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Subtask added to ${this.named(place.parent)}`);
+          const file = j.home.get(place.parent);
+          return this.inFiles(j, this.boardOf(place.parent, place.frame), (sh) => { const r = sh.rootTopic; pick(r, addSubtask(r, place.parent, text)); }, `Subtask added to ${this.named(place.parent)}`, () => timed(file));
         }
         if (j && 'row' in place) {
           const b = this.board(place.frame);
           if (!b) return;
           const { display } = b, source = b.source.id;
-          return this.inFiles(j, place.frame, (sh) => { const r = sh.rootTopic; const id = addObjectCard(r, source, display.grouping, place.row, place.status, text, display.subtasks); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Card added to ${this.named(place.row)}`);
+          const file = j.home.get(place.row);
+          return this.inFiles(j, place.frame, (sh) => { const r = sh.rootTopic; pick(r, addObjectCard(r, source, display.grouping, place.row, place.status, text, display.subtasks)); }, `Card added to ${this.named(place.row)}`, () => timed(file));
         }
         // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
-        if ('id' in place) return this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text, shown))));
-        if ('parent' in place) return this.keeping(this.boardOf(place.parent, place.frame), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));
-        const b = this.board(place.frame);
-        if (b) {
+        if ('id' in place) this.keeping(this.boardOf(place.id, place.frame), () => this.host.change(() => tagged(writeCard(now, place.id, text, shown))));
+        else if ('parent' in place) this.keeping(this.boardOf(place.parent, place.frame), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));
+        else {
+          const b = this.board(place.frame);
+          if (!b) return;
           const { display } = b, source = b.source.id;
           this.keeping(place.frame, () => this.host.change(() => tagged(addObjectCard(now, source, display.grouping, place.row, place.status, text, display.subtasks))));
         }
+        timed();
       },
     });
   }
