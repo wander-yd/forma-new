@@ -8,7 +8,9 @@ import { Notice, SuggestModal, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
-import { Captured, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
+import { Captured, type Timed, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
+import { dayOf } from '../core/days';
+import { type Split, planNow } from '../planner/clock';
 import { captureLinks, restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import { stripOwnFile } from '../note/wikilink';
 import { ObsidianFiles } from './files';
@@ -30,6 +32,8 @@ import { viewsOf } from '../core/leaves';
 /** What quick capture needs from the plugin: the master map's path, and saving it; the open maps' documents. */
 export interface CaptureHost {
   captureMap: string;
+  /** The Daywheel's split: with ☀ / ☾ its day, and so "today" in the text, starts at 06:00. */
+  plannerSplit: Split;
   stores: MapStores;
   saveCaptureMap(path: string): Promise<void>;
 }
@@ -105,16 +109,17 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return;
   }
   // A branch behind a door lives in its own file (LV4e, docs/design/master-behind-doors.md §4.5): the text goes there, the notice says the path from the master map.
-  const save = async (typed: string, branch: BranchItem | null, tags: string[], priority: Priority): Promise<boolean> => {
+  const save = async (typed: string, branch: BranchItem | null, tags: string[], priority: Priority, timed?: Timed): Promise<boolean> => {
     const target = branch?.file ?? path;
     // A link picked from the "[[" list names its file; one into the file the text lands in does without (it survives a rename).
     const t = stripOwnFile(typed, target);
+    const time = timed && { when: timed.when, typed: stripOwnFile(timed.typed, target) };
     const view = openView(app, target);
     if (branch?.file && view?.branchItems() && !view.branchItems()?.some((i) => i.id === branch.id)) {
       new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
       return false;
     }
-    const r = view?.captureHere(t, branch?.id ?? null, tags, priority);
+    const r = view?.captureHere(t, branch?.id ?? null, tags, priority, time);
     if (view && r) {
       if (branch) rememberBranch(path, branch.id);
       savedNotice(branch?.file ? branch.path : r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, target, r.capture.id));
@@ -124,7 +129,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file, tags, priority);
+      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file, tags, priority, time);
     } catch (e) {
       new Notice(`Forma: could not save to ${target}: ${(e as Error).message}`);
       return false;
@@ -153,6 +158,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   const panel = new CapturePanel(app, {
     otherTags, links: captureLinks(vaultPlatform, index, path),
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
+    today: () => dayOf(planNow(host.plannerSplit, new Date()).day),
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),
   });
   panel.open();
