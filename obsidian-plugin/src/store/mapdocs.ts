@@ -136,7 +136,7 @@ export class MapDocs implements MdUser {
     let any = false;
     for (const e of this.entries.values()) {
       if (e.md !== from) continue;
-      if (to !== from) { this.mds.close(from, this); e.md = this.mds.open(to.path, this); }
+      if (to !== from) { this.mds.close(from, this); e.md = this.mds.open(to.path, this); e.met = e.md.met.length; }
       any = true;
     }
     if (!any) return;

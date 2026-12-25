@@ -11,7 +11,7 @@ import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
 import { nameOf } from './mapcopy';
 import { type SeenText, mergeCopy } from './mdcopy';
-import { MERGED, type Versions, conflictPath, movedPath, syncOriginal } from './saves';
+import { MERGED, type Versions, conflictPath, mdVersion, movedPath, syncOriginal } from './saves';
 import { copyNote } from './savewords';
 
 /** A map that shows the file. */
@@ -93,6 +93,8 @@ export class MdFile {
   readonly met: string[] = [];
   /** The conflict copies beside the file were looked for, and none waits to be merged in. */
   private searched = false;
+  /** The names the file had while a map showed it. */
+  readonly names: string[] = [];
   /** How often in a row one could not be merged in. */
   private stuck = 0;
   /** It is tried again after a while (once, however many copies there are and whatever is done to the file meanwhile). */
@@ -139,9 +141,13 @@ export class MdFile {
   /** Looks for the conflict copies that came while no map showed the file, or that could not be merged in: each is, next. */
   private async search(): Promise<void> {
     this.searched = true;
-    const dir = this.path.includes('/') ? this.path.slice(0, this.path.lastIndexOf('/')) : '';
-    const beside = (await this.files.list?.(dir).catch(() => [])) ?? [];
-    for (const p of beside.filter((x) => syncOriginal(x) === this.path).sort()) void this.takeIn(p);
+    // (A copy that came before the file was renamed here still has the old name.)
+    for (const path of new Set([this.path, ...this.names])) {
+      if (path !== this.path && (await this.files.exists(path).catch(() => true))) continue; // another file has that name now
+      const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      const beside = (await this.files.list?.(dir).catch(() => [])) ?? [];
+      for (const p of beside.filter((x) => syncOriginal(x) === path).sort()) void this.takeIn(p);
+    }
   }
 
   /**
@@ -238,7 +244,7 @@ export class MdFile {
     const { path, text, options: { versions } } = this;
     if (!versions || typeof text !== 'string' || text === this.last) return;
     this.last = text;
-    const id = `md:${path}:${seenOf(bare(text))}`;
+    const id = mdVersion(path, seenOf(bare(text)));
     this.keeping = this.keeping.then(async () => { if (!(await versions.again(id))) await versions.put(id, path, new TextEncoder().encode(text), outside); }).catch(() => {}); // (one that is not kept only makes a merge cruder)
   }
 
@@ -425,7 +431,10 @@ export class MdFiles {
   close(md: MdFile, user: MdUser): void {
     md.users.delete(user);
     md.forget(user);
-    if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path);
+    const drop = (): void => { if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path); };
+    // (While something is done to the file it is held: a map that opens it now goes behind that in the same queue.)
+    const rest = (): void => { if (md.pending === 0) drop(); else void md.idle().then(rest); };
+    rest();
   }
 
   /** Where the file once at [path] is now, when it was renamed while a map showed it; [path] itself otherwise. */
@@ -444,7 +453,7 @@ export class MdFiles {
     this.went.delete(path); // a file is there (again): that name means this one
     const md = this.byPath.get(path);
     if (md) void md.read(true);
-    const original = md ? null : syncOriginal(path), of = original === null ? undefined : this.byPath.get(original);
+    const original = md ? null : syncOriginal(path), of = original === null ? undefined : this.byPath.get(this.now(original));
     if (of) void of.takeIn(path);
     return !!md || !!of;
   }
@@ -465,6 +474,7 @@ export class MdFiles {
       this.went.delete(path);
       void this.options.versions?.move?.(old, path).catch(() => {});
       const there = this.byPath.get(path);
+      (there ?? md).names.push(old);
       if (!there) { md.path = path; this.byPath.set(path, md); }
       for (const u of [...md.users]) u.mdMoved(md, there ?? md, old);
     }

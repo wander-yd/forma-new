@@ -4,7 +4,7 @@
 // older than 30 days, at most 50 MB in all).
 // When IndexedDB cannot be opened, the versions are kept in memory for this session only.
 
-import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
+import { MemoryVersions, type VersionInfo, type Versions, movedId, movedPath, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = () => fail(t.error); t.onabort = () => fail(t.error); });
@@ -77,11 +77,19 @@ export class DeviceVersions implements Versions {
   async move(from: string, to: string): Promise<void> {
     const db = await this.db;
     if (!db) return this.memory.move(from, to);
-    const t = db.transaction('meta', 'readwrite');
-    const meta = t.objectStore('meta');
+    const t = db.transaction(['meta', 'bytes'], 'readwrite');
+    const meta = t.objectStore('meta'), store = t.objectStore('bytes');
     for (const v of (await done(meta.getAll())) as VersionInfo[]) {
       const moved = movedPath(v.path, from, to);
-      if (moved !== null) meta.put({ ...v, path: moved } satisfies VersionInfo);
+      if (moved === null) continue;
+      const id = movedId(v.id, v.path, moved);
+      if (id !== v.id) {
+        const bytes = await done(store.get(v.id)) as Uint8Array | undefined;
+        meta.delete(v.id);
+        store.delete(v.id);
+        if (bytes) store.put(bytes, id);
+      }
+      meta.put({ ...v, id, path: moved } satisfies VersionInfo);
     }
     await finished(t);
   }

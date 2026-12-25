@@ -297,6 +297,78 @@ async function run(): Promise<void> {
     assert.ok(!disk.names().includes(COPY));
     if (comes) assert.equal(disk.text('Board.md'), `${START.replace('Outline', 'Outline for Ann')}- [ ] Mine\n`);
   }
+  // One of two lines that say the same was deleted: it is back, and that is said.
+  {
+    const S = '# A\n- milk\n- p\n# B\n- milk\n', r = mergeCopy(seen(S), `${S.replace('- milk\n', '')}- new\n`, `${S}- q\n`);
+    assert.deepEqual([r.text, r.stays], [`${S}- q\n- new\n`, ['milk']]);
+  }
+  // Two blocks of code, one from each device, stay two.
+  {
+    const code = (l: string): string => `\n\`\`\`js\n${l}\n\`\`\`\n`;
+    for (const kept of [[], seen('s\n', 't\n')]) assert.equal(mergeCopy(kept, `t\n${code('A=1')}`, `t\n${code('B=2')}`).text.replace(/\n+/g, '\n'), 't\n```js\nB=2\n```\n```js\nA=1\n```\n');
+    assert.equal(mergeCopy([], `t\n${code('A=1')}x\n`, `t\n${code('A=1')}`).text, `t\n${code('A=1')}x\n`);
+  }
+  // Renamed: its texts go with it, and a new file of the old name with the same text has its own.
+  {
+    const versions = new MemoryVersions(), disk = new Disk(), files = new MdFiles(disk, { versions }), user = { mdChanged() {}, mdMoved() {} };
+    disk.put('A.md', START);
+    await files.open('A.md', user).read();
+    await files.idle();
+    disk.put('B.md', START);
+    disk.data.delete('A.md');
+    files.renamed('A.md', 'B.md');
+    await files.idle();
+    disk.put('A.md', START);
+    files.changed('A.md');
+    await files.open('A.md', user).read();
+    await files.idle();
+    await new Promise((ok) => { setTimeout(ok, 0); });
+    assert.deepEqual([(await versions.of('A.md')).length, (await versions.of('B.md')).length], [1, 1]);
+  }
+  // Renamed while a copy waits: it is still that file's.
+  {
+    const disk = new Disk(), user = { mdChanged() {}, mdMoved() {} }, told: string[] = [];
+    let at = 1_000_000, waits: (() => void)[] = [];
+    const files = new MdFiles(disk, { versions: new MemoryVersions(), now: () => new Date(at), tell: (_p, m) => told.push(m), wait: () => new Promise((ok) => { waits.push(ok); }) });
+    disk.put('Board.md', START);
+    await files.open('Board.md', user).read();
+    disk.put(COPY, `${START}- [ ] Theirs\n`);
+    files.changed(COPY);
+    await files.idle();
+    disk.data.set('Work/Plan.md', disk.data.get('Board.md')!);
+    disk.times.set('Work/Plan.md', disk.times.get('Board.md')!);
+    disk.data.delete('Board.md');
+    files.renamed('Board.md', 'Work/Plan.md');
+    at += 200_000;
+    waits.forEach((f) => f());
+    for (let k = 0; k < 3; k++) { await new Promise((ok) => { setTimeout(ok, 0); }); await files.idle(); }
+    assert.deepEqual([disk.names(), disk.text('Work/Plan.md'), told.length], [['Work/Plan.md'], `${START}- [ ] Theirs\n`, 1]);
+  }
+  // Closed and opened again while a copy is merged in: it is merged once.
+  {
+    const disk = new Disk(), user = { mdChanged() {}, mdMoved() {} }, told: string[] = [], list = disk.list.bind(disk);
+    const files = new MdFiles(disk, { versions: new MemoryVersions(), tell: (_p, m) => told.push(m) });
+    let go = (): void => {};
+    const process = disk.process.bind(disk), held = new Promise<void>((ok) => { go = ok; });
+    disk.process = async (p, change) => { await held; return process(p, change); };
+    disk.list = list;
+    disk.put(COPY, `${START}- [ ] Theirs\n`);
+    disk.put('Board.md', START);
+    const md = files.open('Board.md', user);
+    await md.read();
+    await new Promise((ok) => { setTimeout(ok, 0); });
+    files.close(md, user);
+    const again = files.open('Board.md', user), done = again.read();
+    go();
+    await done;
+    await files.idle();
+    await new Promise((ok) => { setTimeout(ok, 0); });
+    await files.idle();
+    assert.deepEqual([again === md, told.length, disk.text('Board.md')], [true, 1, `${START}- [ ] Theirs\n`]);
+    files.close(again, user);
+    await new Promise((ok) => { setTimeout(ok, 0); });
+    assert.equal(files.size, 0);
+  }
   // Copies that cannot be read are tried again now and then, one try at a time, whatever else is done to the file.
   {
     const disk = new Disk(), read = disk.read.bind(disk), user = { mdChanged() {}, mdMoved() {} };

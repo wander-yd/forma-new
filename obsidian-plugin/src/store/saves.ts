@@ -34,6 +34,11 @@ export interface VersionInfo {
 /** The id of a note that a conflict copy was merged in starts so: the copy could not be taken away, so it is kept for good (it holds nothing). */
 export const MERGED = 'merged:';
 
+/** The id of a text of the .md at [path] ([seen]: its fingerprint). */
+export const mdVersion = (path: string, seen: string): string => `md:${path}:${seen}`;
+/** The id a version has once the file at [from] is at [to]: that of an .md names it, so that another file of the old name has its own. */
+export const movedId = (id: string, from: string, to: string): string => (id.startsWith(`md:${from}:`) ? `md:${to}:${id.slice(from.length + 4)}` : id);
+
 /**
  * The versions to drop after one of the map at [path] was kept: of that map, all but the newest KEEP_RECENT, the newest
  * from outside, the newest of each hour of the last two days and the newest of each day; of every map, those older than
@@ -153,9 +158,13 @@ export class MemoryVersions implements Versions {
   }
 
   async move(from: string, to: string): Promise<void> {
-    for (const v of this.kept.values()) {
+    for (const v of [...this.kept.values()]) {
       const moved = movedPath(v.path, from, to);
-      if (moved !== null) v.path = moved;
+      if (moved === null) continue;
+      this.kept.delete(v.id);
+      v.id = movedId(v.id, v.path, moved);
+      v.path = moved;
+      this.kept.set(v.id, v);
     }
   }
 

@@ -240,16 +240,39 @@ function missing(side: string, text: string, exact: boolean): string[] {
   return out.filter((l) => { const i = more.findIndex((w) => holds(w, said(l))); if (i >= 0) more.splice(i, 1); return i < 0; });
 }
 
-/** The words of the lines the file once had: what came to this device, and what it took out itself. (Not all it wrote: a line may be new.) */
-function hadOnce(kept: readonly SeenText[], file: string, copy: string): Set<string> {
-  const out = new Set(kept.filter((k) => k.outside && k.text !== file && k.text !== copy).flatMap((k) => words(k.text)));
+/** How often each line is in [text], by what it says. */
+function counts(text: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of words(text)) out.set(w, (out.get(w) ?? 0) + 1);
+  return out;
+}
+
+/** The lines the file once had, and how often: what came to this device, and what it took out itself. (Not all it wrote: a line may be new.) */
+function hadOnce(kept: readonly SeenText[], file: string, copy: string): Map<string, number> {
+  const out = new Map<string, number>(), had = (w: string, n: number): void => { out.set(w, Math.max(n, out.get(w) ?? 0)); };
   kept.forEach((k, i) => {
+    if (k.outside && k.text !== file && k.text !== copy) counts(k.text).forEach((n, w) => had(w, n));
     if (i === 0 || k.outside) return;
-    const now = new Set(words(k.text));
-    for (const w of words(kept[i - 1].text)) if (!now.has(w)) out.add(w);
+    const now = counts(k.text);
+    counts(kept[i - 1].text).forEach((n, w) => { if (n > (now.get(w) ?? 0)) had(w, n); });
   });
   return out;
 }
+
+const FENCE = /^\s*(`{3,}|~{3,})/, INSIDE = '\u0001';
+/** [text] with each block of code as one line: it is one thing, so that two of them do not end up in one another. */
+function folded(text: string): string {
+  const list = text.split('\n'), out: string[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const mark = FENCE.exec(list[i])?.[1];
+    const end = mark === undefined ? -1 : list.findIndex((l, k) => k > i && l.trim().startsWith(mark) && l.trim().replace(new RegExp(`^\\${mark[0]}+`), '') === '');
+    if (end < 0) { out.push(list[i]); continue; }
+    out.push(list.slice(i, end + 1).join(INSIDE));
+    i = end;
+  }
+  return out.join('\n');
+}
+const unfolded = (text: string): string => text.split(INSIDE).join('\n');
 
 /**
  * [text], merged from both, with an empty line between a paragraph of one and that of the other that is right under it now: without one they
@@ -279,15 +302,17 @@ function mergeLinesOf(kept: readonly SeenText[], file: string, copy: string): Co
   if (file === copy || copy.trim() === '') return { text: file, clash: false, lost: { file: [], copy: [] }, sure: true, stays: [] };
   const start = startOf(kept, file, copy);
   const seen = kept.filter((k) => k.outside && k.text !== file && k.text !== copy).pop()?.text ?? null;
-  const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t)));
+  const [f, c, s, k] = [file, copy, start, seen].map((t) => (t === null ? null : props(t))).map((p) => p && { ...p, body: folded(p.body) });
   const from = s === null ? shared(f!.body, c!.body, k?.body ?? null) : { text: withBoth(s.body, f!.body, c!.body), moved: false };
   const head = mergeProps(f!, c!, s, k), body = mergeLines(from.text, f!.body, c!.body, 'mine');
-  const r = { text: head.text + paragraphs(body.text, f!.body, c!.body), clash: head.clash || body.lost !== null || from.moved };
+  const r = { text: head.text + unfolded(paragraphs(body.text, f!.body, c!.body)), clash: head.clash || body.lost !== null || from.moved };
   // (A tick that was taken for the later state is no loss.)
   const ticks = new Set(lines(r.text).filter((l) => !unticked(l)).map(said));
   const gone = missing(copy, r.text, start === null).filter((l) => start !== null || !(unticked(l) && ticks.has(said(l))));
-  const [inFile, inCopy, there] = [file, copy, r.text].map((t) => new Set(words(t)));
-  const known = new Set(words(start ?? ''));
-  const stays = [...hadOnce(kept, file, copy)].filter((w) => inFile.has(w) !== inCopy.has(w) && there.has(w) && !known.has(w));
+  const [inFile, inCopy, there, known] = [file, copy, r.text, start ?? ''].map(counts);
+  const stays = [...hadOnce(kept, file, copy)].filter(([w, n]) => {
+    const [x, y] = [inFile.get(w) ?? 0, inCopy.get(w) ?? 0], less = Math.min(x, y);
+    return x !== y && n > less && (there.get(w) ?? 0) > less && (known.get(w) ?? 0) <= less;
+  }).map(([w]) => w);
   return { text: r.text, clash: r.clash, lost: { file: missing(file, r.text, false), copy: gone }, sure: start !== null, stays };
 }
