@@ -1201,7 +1201,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     await seed(m);
     await convert('Research Project');
     const b = board('project');
-    same(await b.locator('.fk-bar button').evaluateAll(es => es.map(e => e.getAttribute('aria-label'))), ['Collapse all', 'Display', 'More'], 'the header has the name, Collapse all, Display and More: no unnamed switches');
+    same(await b.locator('.fk-bar button').evaluateAll(es => es.map(e => e.getAttribute('aria-label'))), ['Display', 'More'], 'the header has the name, Display and More: no unnamed switches');
     same(await b.locator('.fk-bar .fk-modes').count(), 0, 'and no groups of switches');
     same(await b.locator('.fk-choicename').count(), 0, 'the rows are not drawn until Display opens');
     await disp(b);
@@ -1813,23 +1813,25 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     await seed(m);
     await convert('Research Project');
     const b = board('project');
-    const all = b.locator('.fk-foldall');
+    // Collapse all is in the board's ⋯ (UI review 2, T2).
+    const titles = async () => { await b.locator('.fk-morebutton').click(); return (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title); };
+    const fold = async () => { const [first] = await titles(); await m((t) => map.pick([t]), first); };
     const subs = () => b.locator('.fk-sub').count();
-    same(await all.textContent(), 'Collapse all', 'the board has Collapse all in its header');
+    same([(await titles())[0], await b.locator('.fk-foldall').count(), await b.locator('.fk-viewkind').textContent()], ['Collapse all subtasks', 0, 'Kanban'], 'the board offers it under ⋯, not in its head, which says Kanban');
     const open = await subs();
     ok(open > 0, 'cards list their subtasks');
     const file = JSON.stringify((await saved('project')).formaKanban);
-    await all.click();
+    await fold();
     await page.waitForTimeout(450);
-    same([await subs(), await all.textContent()], [0, 'Expand all'], 'no card lists subtasks');
+    same([await subs(), (await titles())[0]], [0, 'Expand all subtasks'], 'no card lists subtasks');
     ok(await card('search').locator('.fk-progress').count() === 1, 'a folded card shows its progress');
     await card('search').getByRole('button', { name: /^Expand / }).click();
     await page.waitForTimeout(450);
     ok(await subs() > 0, 'a card still opens by itself');
-    same(await all.textContent(), 'Collapse all', 'then the button collapses again');
-    await all.click();
+    same((await titles())[0], 'Collapse all subtasks', 'then the entry collapses again');
+    await fold();
     await page.waitForTimeout(450);
-    await all.click();
+    await fold();
     await page.waitForTimeout(450);
     same(await subs(), open, 'Expand all opens every card');
     same(JSON.stringify((await saved('project')).formaKanban), file, 'nothing is written in the file');
@@ -2310,7 +2312,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     // Its head: the branch's name goes to the branch; Display and ⋯ are the box's own.
     same([await board(box.id).locator('.fk-home').innerText(), await board(box.id).locator('.fk-viewkind').innerText()], ['Research Project', '· Kanban view'], 'named after the branch, then what it is');
     await board(box.id).locator('.fk-morebutton').click();
-    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view'], 'the box has a menu of its own');
+    same((await m(() => map.menu())).map(i => i.title ?? i), ['Collapse all subtasks', '---', 'Open in map', '---', 'Remove view'], 'the box has a menu of its own, under Collapse all');
     await m(() => map.send({ do: 'undo' }));
     same(await m(() => map.mapText()), before, 'Add view is one undo step');
     await m(() => map.send({ do: 'redo' }));

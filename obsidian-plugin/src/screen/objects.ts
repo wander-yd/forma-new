@@ -58,7 +58,7 @@ export class ScreenObjects {
     forgetTap: () => this.s.gestures.forgetTap(),
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.s.pins.drop(id),
-    boardMenu: (id, x, y, own) => this.panelMenu(id, x, y, own),
+    boardMenu: (id, x, y, own, head) => this.panelMenu(id, x, y, own, head),
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4), on a column of the time levels it gets that time (planner B3).
     sprint: (id, x, y, drop) => [this.sprintBoxes.pinCard(id, x, y, drop), this.daywheelBoxes.timeCard(id, x, y, drop)].includes(true),
@@ -264,13 +264,13 @@ export class ScreenObjects {
   }
 
   /** The menu of the ⋯ button of board or Gantt [id], at [x], [y]: [own] (a box beside its branch), else its Node's right-click menu. */
-  private panelMenu(id: string, x: number, y: number, own: MenuEntry[] | null = null): void {
+  private panelMenu(id: string, x: number, y: number, own: MenuEntry[] | null = null, head: MenuEntry[] = []): void {
     const doc = this.s.host.doc, box = this.s.boxes.find((b) => b.id === id);
     if (!doc || !box) return;
     this.s.host.finishEditing?.(true);
     this.s.host.selected = id;
     this.s.render();
-    this.s.menus.show(own ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.daywheelBoxes.canView), { x, y });
+    this.s.menus.show([...head, ...(own ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.daywheelBoxes.canView))], { x, y });
   }
 
   /**

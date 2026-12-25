@@ -659,8 +659,11 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await bring(page, m, box(), { x: 500, y: 60 });
     const file = await m(() => map.saved());
     same([await ids(), await subs()], [['a', 'b'], ['a1']], 'both cards; A lists its open task, A2 is done and folded');
-    await box().locator('.fsb-find').click();
-    same(await typedIn(), [true, ''], 'the magnifier opens a text box with the keys in it');
+    // Find a card is in the box's ⋯ (UI review 2, T2).
+    const openFind = async () => { await box().locator('.fsb-more').click(); await m(() => map.pick(['Find a card'])); await settle(page); };
+    same(await box().locator('.fsb-find').count(), 0, 'no magnifier in the head of a desktop box');
+    await openFind();
+    same(await typedIn(), [true, ''], 'Find a card opens a text box with the keys in it');
     await covers(box().locator('.fsb-findwords'), 'opened at 1.5x');
     await page.keyboard.type('a2');
     await settle(page);
@@ -675,7 +678,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same([await ids(), await input.count(), await box().locator('.fsb-findline').count()], [['a', 'b'], 0, 0], 'Esc: every card is back, the line is gone');
     // Chinese: a word being composed is not cut by a redraw.
-    await box().locator('.fsb-find').click();
+    await openFind();
     if (!isWebkit) {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.imeSetComposition', { text: 'bi', selectionStart: 2, selectionEnd: 2 });
@@ -766,26 +769,24 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle(page);
     same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
-    // "Collapse all" in the box's title row: every card folds in one undo step; "Expand all" opens them.
-    const all = box().locator('.fsb-foldall');
-    same(await all.textContent(), 'Collapse all', 'the box has Collapse all');
-    const ab = await all.boundingBox(), bb = await box().boundingBox(), nb = await box().locator('.fs-name').boundingBox();
-    ok(ab.x + ab.width > bb.x + bb.width - 40 && ab.y < bb.y + 90, 'it sits at the top right of the box');
-    ok(nb.width > 40, `and the Sprint name keeps its room (${nb.width})`);
+    // "Collapse all" in the box's ⋯: every card folds in one undo step; "Expand all" opens them.
+    const offered = async () => { await box().locator('.fsb-more').click(); return (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title); };
+    const foldAll = async () => { const t = (await offered())[1]; await m((w) => map.pick([w]), t); };
+    same([(await offered()).slice(0, 2), await box().locator('.fsb-foldall').count()], [['Find a card', 'Collapse all subtasks'], 0], 'the box offers it under ⋯, not in its head');
     const spot = await spots(page, m);
-    await all.click();
+    await foldAll();
     await settle(page);
-    same([await card('a').locator('[data-sub]').count(), await field(), await all.textContent()], [0, ['a'], 'Expand all'], 'every card with tasks is folded, kept in the file');
+    same([await card('a').locator('[data-sub]').count(), await field(), (await offered())[1]], [0, ['a'], 'Expand all subtasks'], 'every card with tasks is folded, kept in the file');
     ok(await card('a').locator('.fs-foot').textContent().then((t) => /\d+\/\d+/.test(t)), 'a folded card shows its progress');
     still(spot, await spots(page, m), 'Collapse all');
-    await all.click();
+    await foldAll();
     await settle(page);
-    same([await card('a').locator('[data-sub]').count(), await field(), await all.textContent()], [2, undefined, 'Collapse all'], 'Expand all opens them again');
-    await all.click();
+    same([await card('a').locator('[data-sub]').count(), await field(), (await offered())[1]], [2, undefined, 'Collapse all subtasks'], 'Expand all opens them again');
+    await foldAll();
     await settle(page);
     await card('a').locator('.fs-cardfold').click();
     await settle(page);
-    same([await card('a').locator('[data-sub]').count(), await all.textContent()], [2, 'Collapse all'], 'a card still opens by itself');
+    same([await card('a').locator('[data-sub]').count(), (await offered())[1]], [2, 'Collapse all subtasks'], 'a card still opens by itself');
   });
 
   // NP1b (docs/design/note-preview.md): a Sprint card shows no note text, so a card whose Node has a note always wears the
@@ -1060,7 +1061,10 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const tops = [];
     for (const n of names) tops.push(Math.round((await box().locator(n).first().boundingBox()).y + (await box().locator(n).first().boundingBox()).height / 2));
     ok(Math.max(...tops) - Math.min(...tops) <= 12, 'one row: ' + tops.join(','));
-    same(await box().locator('.fsb-rows, .fsb-style').count(), 0, 'no Rows by area or Top bar button in the header');
+    same(await box().locator('.fsb-rows, .fsb-style, .fsb-find, .fsb-foldall').count(), 0, 'no Rows by area, Top bar, magnifier or Collapse all button in the head');
+    same(await box().locator('.fs-kind').count(), 0, '"Sprint 1" says what it is by its name');
+    const looks = await box().locator('.fs-titleline > button').evaluateAll((es) => es.map((e) => { const s = getComputedStyle(e); return s.height + ' ' + s.borderTopLeftRadius + ' ' + e.classList.contains('forma-boxbtn'); }));
+    same([...new Set(looks)], ['28px 6px true'], 'one look for every button in the head');
     await box().locator('.fsb-more').click();
     await settle(page);
     const menu = titles(await m(() => map.menu())).map((i) => (Array.isArray(i) ? i[0] : i));

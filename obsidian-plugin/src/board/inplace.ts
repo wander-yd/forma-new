@@ -34,13 +34,16 @@ export const laneWidth = (width: number): string => Math.round(LANE_COLUMN * wid
 
 export interface BoardHooks extends CardHooks {
   /** The board's own menu (the right-click menu of its Node), its corner at [x], [y] (px in the page). */
-  more(x: number, y: number): void;
+  more(x: number, y: number, fold: FoldAll | null): void;
   add(row: string, status: Status): void;
   /** A board beside its branch: goes to the branch on the map (its name pressed). */
   home(): void;
   /** Bring back as cards the statuses the note kept whose lines are gone (Back to note, PR 6a). */
   restore(): void;
 }
+
+/** "Collapse all" or "Expand all" of a board's subtask lists, as its ⋯ offers it: which of the two, and doing it. */
+export interface FoldAll { collapse: boolean; press(): void }
 
 /** The board that shows Node [scope], drawn for Node [frame] (itself, for a board in place: board/frame.ts). */
 export function buildBoard(doc: Document, frame: string, scope: RawTopic, state: BoardPreference, display: Display, hooks: BoardHooks): HTMLElement {
@@ -59,21 +62,16 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
     root.classList.add('fk-sized');
   }
   const header = div(root, 'bar');
-  drawBoardName(header, scope, frame, () => hooks.home());
-  // One press folds the subtask list of every card, the next opens them all again. Session only, like a card's own arrow.
+  drawBoardName(header, scope, frame, () => hooks.home(), true);
+  // One press folds the subtask list of every card, the next opens them all again: in the ⋯ menu. Session only, like a card's own arrow.
   const foldable = display.subtasks === 'inside' && fieldShown(display, 'subtasks') ? cardsWithSubtasks(data) : [];
-  if (foldable.length) {
+  const fold = (): FoldAll | null => {
+    if (!foldable.length) return null;
     const collapse = foldable.some(id => state.expanded.get(id) ?? true);
-    const all = button(header, collapse ? 'Collapse all' : 'Expand all', () => {
-      for (const id of foldable) state.expanded.set(id, !collapse);
-      act(false);
-    });
-    all.className = 'fk-foldall forma-boxbtn';
-    all.title = (collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
-    all.setAttribute('aria-label', all.textContent!);
-  }
-  // Name, then Display (Lanes, Lane style, Reference and what the cards show, each with its name) and ⋯ (the board's own
-  // menu: Turn into mind map, Back to note, Split by line, Delete). Owner choice 4 of the UI review.
+    return { collapse, press: () => { for (const id of foldable) state.expanded.set(id, !collapse); act(false); } };
+  };
+  // The head of a box (UI review 2, T2): name and kind on the left; on the right Display (Lanes, Lane style, Reference and
+  // what the cards show, each with its name) and ⋯ (Collapse all, then the board's own menu: Turn into mind map, Back to note, …).
   const displayButton = button(header, 'Display', () => {
     state.displayOpen = !state.displayOpen;
     act(false);
@@ -82,7 +80,7 @@ export function buildBoard(doc: Document, frame: string, scope: RawTopic, state:
   displayButton.setAttribute('aria-expanded', String(state.displayOpen));
   displayButton.title = 'What the board shows';
   displayButton.setAttribute('aria-label', 'Display');
-  const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2); });
+  const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2, fold()); });
   more.className = 'fk-morebutton forma-boxbtn';
   more.title = MORE_HEAD.title;
   more.setAttribute('aria-label', MORE_HEAD.title);

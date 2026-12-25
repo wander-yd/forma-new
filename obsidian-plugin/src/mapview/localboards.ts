@@ -37,7 +37,7 @@ import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
 import { type Frames, DrawnCards, frameDisplay, isInPlace, openFrames, setFrameDisplay } from '../board/frame';
 import { ViewBoxes, type ViewBoxEffects } from '../board/viewboxes';
-import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
+import { type BoardPreference, buildBoard, laneWidth, type FoldAll } from '../board/inplace';
 import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
 import type { SpaceObject } from '../space/objects/object';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
@@ -71,7 +71,7 @@ export interface LocalBoardEffects extends CardEditorEffects, Omit<ViewBoxEffect
   /** The screen shift that held board [id]'s corner (pin) goes: its corner is in the file now. */
   unpin(id: string): void;
   /** The board's own menu (its Node's right-click menu, or [own]) at [x], [y]: the board's ⋯ button. */
-  boardMenu(id: string, x: number, y: number, own: MenuEntry[] | null): void;
+  boardMenu(id: string, x: number, y: number, own: MenuEntry[] | null, head: MenuEntry[]): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
   /** The vault's pictures: a card behind a door shows those of its own file. */
@@ -497,11 +497,16 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return root && this.views.has(id) ? this.views.menu(root, id) : null;
   }
 
+  /** Collapse all / Expand all of the board whose ⋯ was pressed last, for its menu entry. */
+  private readonly folds = new Map<string, FoldAll>();
+
   /** The ⋯ of board [id]: a box beside a branch has its own menu, which is about that box alone. */
   private openMenu(id: string, x: number, y: number): void {
     const own = this.viewMenu(id);
     if (own) this.host.selected = id;
-    this.fx.boardMenu(id, x, y, own);
+    const fold = this.folds.get(id);
+    const head: MenuEntry[] = fold ? [{ title: fold.collapse ? 'Collapse all subtasks' : 'Expand all subtasks', icon: fold.collapse ? 'chevrons-down-up' : 'chevrons-up-down', cmd: { do: 'box-switch', id, key: 'fold-all' } }, '-'] : [];
+    this.fx.boardMenu(id, x, y, own, head);
   }
 
   /** A box beside a branch is another look, not a Node: it is not cut, copied or duplicated, and nothing goes under it. */
@@ -523,6 +528,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), Split by line, and Add view. */
   run(c: Command): boolean {
+    if (c.do === 'box-switch' && c.key === 'fold-all') {
+      const fold = this.folds.get(c.id);
+      if (!fold) return false;
+      fold.press();
+      return true;
+    }
     if (c.do === 'box-switch') {
       const p = c.key === 'display' && this.active.has(c.id) ? this.preferences.get(c.id) : undefined;
       if (!p) return false;
@@ -976,7 +987,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = buildBoard(this.fx.container.ownerDocument, id, source, this.preferences.get(id)!, display, {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
-      more: (x, y) => this.openMenu(id, x, y),
+      more: (x, y, fold) => {
+        if (fold) this.folds.set(id, fold); else this.folds.delete(id);
+        this.openMenu(id, x, y);
+      },
       home: () => this.host.send({ do: 'board-open', id: source.id }),
       add: (row, status) => this.add({ frame: id, row, status }),
       auto: nodeId => this.auto(nodeId, id),
