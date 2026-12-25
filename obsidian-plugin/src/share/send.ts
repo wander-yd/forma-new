@@ -61,11 +61,13 @@ const packed = (copy: CleanCopy): Uint8Array => deflateSync(jsonBytes(copy));
 
 export class Sharing {
   private token: Promise<string> | null = null;
+  /** The address is a share server: only then it gets the token. */
+  private known = false;
 
   constructor(private readonly o: SharingOptions) {}
 
-  /** What is shared. */
-  async list(): Promise<Share[]> { return (await this.readList()).shares; }
+  /** What is shared, as friends see it now: each share is asked too, because a sending may have been cut off before its end got into the list. */
+  async list(): Promise<Share[]> { return (await Promise.all((await this.readList()).shares.map((s) => this.settled(s)))).filter((s): s is Share => s !== null); }
 
   /** Would [copy] be what friends of share [id] have already (its pictures aside)? Compare with [Share.print]. */
   async printOf(id: string, copy: CleanCopy): Promise<string> { return fileId(await ownerKeys(this.o.main, id), packed(copy)); }
@@ -75,26 +77,30 @@ export class Sharing {
    * they saw before. [progress]: bytes that are there of those known so far.
    */
   async send(id: string | null, about: Pick<Share, 'file' | 'space' | 'title'>, out: Outgoing, progress?: (done: number, of: number) => void): Promise<Sent> {
-    await this.checkServer();
-    let share: Share | undefined, others = 0;
-    const wanted = id ?? newShareId();
+    const page = (await this.about()).version;
+    if (isOlder(page, this.o.version)) throw new ShareError('old-page', `${page} < ${this.o.version}`);
+    let share: Share | undefined;
+    const wanted = id ?? newShareId(), others = (await this.list()).reduce((n, s) => n + (s.id === wanted ? 0 : s.size), 0);
     await this.changeList((shares) => {
-      share = shares.find((s) => s.id === wanted);
-      others = shares.reduce((n, s) => n + (s.id === wanted ? 0 : s.size), 0);
-      if (share) return shares;
-      if (id !== null) throw new ShareError('gone', id);
-      share = { id: wanted, ...about, version: 0, sent: '', size: 0, print: '' };
-      return [...shares, share];
+      const old = shares.find((s) => s.id === wanted);
+      if (!old && id !== null) throw new ShareError('gone', id);
+      share = { ...(old ?? { id: wanted, version: 0, sent: '', size: 0, print: '' }), ...about };
+      return !old ? [...shares, share] : JSON.stringify(old) === JSON.stringify(share) ? shares : shares.map((s) => (s === old ? share! : s));
     });
     const { left, ...done } = await this.push(share!, out, others, progress).catch(async (e: unknown) => {
       if (e instanceof ShareError && e.why === 'gone') await this.forget(wanted); // (another device stopped it)
       throw e;
     });
-    let known = false;
-    await this.changeList((shares) => { known = shares.some((s) => s.id === wanted); return !known ? shares : shares.map((s) => (s.id === wanted ? { ...s, ...about, ...done } : s)); });
+    const mine: Share = { id: wanted, ...about, ...done };
+    let listed = false;
+    await this.changeList((shares) => {
+      const now = shares.find((s) => s.id === wanted);
+      listed = now !== undefined;
+      return !now || now.version >= mine.version ? shares : shares.map((s) => (s === now ? mine : s)); // (another device may have sent a newer one)
+    });
     // (Another device stopped it just now: it stays stopped.)
-    if (!known) { await this.drop(wanted); throw new ShareError('gone', wanted); }
-    return { share: { ...share!, ...about, ...done }, left };
+    if (!listed) { await this.drop(wanted); throw new ShareError('gone', wanted); }
+    return { share: mine, left };
   }
 
   /** Stops share [id]: what the server has of it is deleted, and the link never works again. */
@@ -174,6 +180,17 @@ export class Sharing {
     return { version, shares: list.shares };
   }
 
+  /** [share] as friends see it now; null when another device stopped it. */
+  private async settled(share: Share): Promise<Share | null> {
+    const a = await this.ask('GET', `${headPath(share.id)}?not=${share.version}`);
+    if (a.status === 204) return share;
+    if (a.status === 404) return share.version === 0 ? share : null; // (0: its first sending did not end)
+    const { version, sealed } = splitHead(this.good(a, 'head')), head = jsonOf(await unseal(await ownerKeys(this.o.main, share.id), headName(version), sealed)) as Head;
+    if (head?.v !== 1) throw new ShareError('old-forma', 'head');
+    const files = new Map([head.copy, ...Object.values(head.files)].map((f) => [f.id, f.size + f.pieces * SEAL]));
+    return { ...share, version, sent: head.sent, print: head.copy.id, size: [...files.values()].reduce((n, x) => n + x, 0) };
+  }
+
   /** Writes what [change] makes of the list; asks it again when another device wrote it in between. */
   private async changeList(change: (shares: Share[]) => Share[]): Promise<void> {
     for (let tries = 0; tries < 6; tries++) {
@@ -188,16 +205,19 @@ export class Sharing {
 
   // -------------------------------------------------- asking
 
-  /** Is it a share server that can show what this Forma sends? Asked before anything goes. */
-  private async checkServer(): Promise<void> {
-    const about = jsonOf((await this.ask('GET', aboutPath, undefined, false)).bytes) as About | undefined;
+  /** What the server says it is; throws when it is no share server, or one that speaks another language. */
+  private async about(): Promise<About> {
+    const a = await this.ask('GET', aboutPath, undefined, false), about = jsonOf(a.bytes) as About | undefined;
+    if (a.status !== 200 && a.status !== 404) throw errorOf(a, 'about');
     if (about?.forma !== 'share') throw new ShareError('not-set-up', 'about');
-    if (about.wire > WIRE) throw new ShareError('old-forma', 'about');
-    if (about.wire < WIRE || isOlder(about.version, this.o.version)) throw new ShareError('old-page', `${about.version} < ${this.o.version}`);
+    if (about.wire !== WIRE) throw new ShareError(about.wire > WIRE ? 'old-forma' : 'old-page', 'about');
+    this.known = true;
+    return about;
   }
 
   /** Asks up to four times when there is no answer or the server stumbled: everything it is asked can be asked twice. */
   private async ask(method: 'GET' | 'PUT' | 'DELETE', path: string, body?: Uint8Array, owner = true): Promise<Answer> {
+    if (owner && !this.known) await this.about();
     const token = owner ? await (this.token ??= ownerToken(this.o.main)) : undefined;
     for (let tries = 0; ; tries++) {
       let a: Answer | null = null;

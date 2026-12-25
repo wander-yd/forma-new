@@ -101,13 +101,15 @@ export class SharedSpace {
     const url = new URL(request.url), what = url.pathname.slice(1), piece = /^f\/([^/]+)\/(\d+)$/.exec(what);
     try {
       if (piece && !ID.test(piece[1])) return plain(404);
+      // The bytes first: a share may be stopped while they are still on their way, and after them nothing here waits before it writes.
+      const body = request.method === 'PUT' ? new Uint8Array(await request.arrayBuffer()) : new Uint8Array(0);
       if (request.method === 'PUT' && this.stopped()) return plain(410); // (another device was still sending it: it stays stopped)
       switch (`${request.method} ${piece ? 'f' : what}`) {
         case 'GET head': return this.head(url.searchParams.get('not'));
         case 'GET held': return json(this.held());
         case 'GET f': return this.piece(piece![1], Number(piece![2]));
-        case 'PUT f': return await this.keep(piece![1], Number(piece![2]), new Uint8Array(await request.arrayBuffer()));
-        case 'PUT head': return await this.commit(jsonOf(new Uint8Array(await request.arrayBuffer())) as Commit | undefined);
+        case 'PUT f': return await this.keep(piece![1], Number(piece![2]), body);
+        case 'PUT head': return await this.commit(jsonOf(body) as Commit | undefined);
         case 'DELETE ': return await this.stop();
         default: return plain(405);
       }

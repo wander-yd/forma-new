@@ -159,6 +159,12 @@ async function limitsAndTrouble(): Promise<void> {
   const full: Wire = async (m, p, body, t): Promise<Answer> => (m === 'PUT' && p.includes('/f/') ? { status: 507, bytes: new Uint8Array(0) } : s.ask(m, p, body, t));
   await fails(device(full).send(share.id, ABOUT, out('three')), 'full', 'no room on the server');
   await fails(device(async (m, p, b, t) => (m === 'PUT' && p.includes('/f/') ? { status: 429, bytes: new Uint8Array(0) } : s.ask(m, p, b, t))).send(share.id, ABOUT, out('three')), 'quota', 'the requests of today are used up');
+  await fails(device(async () => ({ status: 429, bytes: new TextEncoder().encode('<html>1027') })).send(share.id, ABOUT, out('three')), 'quota', 'used up before the first question');
+  for (const work of [(d: Sharing): Promise<unknown> => d.list(), (d: Sharing): Promise<unknown> => d.stop(share.id)]) {
+    const tokens: (string | undefined)[] = [];
+    await fails(work(device(async (_m, _p, _b, t) => { tokens.push(t); return { status: 200, bytes: new TextEncoder().encode('<html>') }; })), 'not-set-up', 'a wrong address');
+    assert.deepEqual(tokens, [undefined], 'and it never got the token');
+  }
   await fails(device(async () => { throw new Error('no network'); }).send(share.id, ABOUT, out('three')), 'offline', 'no network');
   await fails(device(async () => ({ status: 200, bytes: new TextEncoder().encode('<html>') })).send(null, ABOUT, out('x')), 'not-set-up', 'another web site');
   assert.equal((await friend(s, share.id)).copy.title, 'SECRET one');
@@ -222,6 +228,46 @@ async function cutOff(): Promise<void> {
   assert.deepEqual(t.at(lost.id).db.prepare('SELECT * FROM sqlite_master').all(), []);
   await device(wireTo(t)).send(lost.id, ABOUT, out('later', files));
   assert.equal((await friend(t, lost.id)).copy.title, 'SECRET later', 'and it can still be sent another day');
+}
+
+/** Found by the review: what the list says stays true when a sending is cut off or overtaken at its very end. */
+async function theListStaysTrue(): Promise<void> {
+  const s = await server(), pc = device(wireTo(s)), shown = async (): Promise<unknown[]> => (await pc.list()).map((x) => [x.version, x.title, x.size, x.print]);
+  const real = (id: string): number => s.rows(id, 'pieces').reduce((n, r) => n + (r.sealed as Uint8Array).length, 0);
+  // Friends see it already, but the network went before the list was told.
+  let live = false;
+  const dies: Wire = async (m, p, body, t) => { if (live) throw new Error('cut'); const a = await s.ask(m, p, body, t); if (m === 'PUT' && /^api\/s\/.*\/head$/.test(p)) live = true; return a; };
+  await fails(device(dies).send(null, ABOUT, out('one', { '1.png': picture(1), 'same.png': picture(1) })), 'offline', 'cut off after the last step');
+  const [{ id }] = await pc.list();
+  assert.equal((await friend(s, id)).version, 1);
+  assert.deepEqual(await shown(), [[1, ABOUT.title, real(id), await pc.printOf(id, copyOf('one'))]], 'the list says that friends see it');
+  live = false;
+  await fails(device(dies).send(id, { ...ABOUT, title: 'SECRET new title' }, out('two')), 'offline', 'the same for an update');
+  assert.deepEqual(await shown(), [[2, 'SECRET new title', real(id), await pc.printOf(id, copyOf('two'))]]);
+
+  // One device is slow to tell the list; another one has sent a newer version meanwhile.
+  let overtaken = false;
+  const slow: Wire = async (m, p, body, t) => {
+    const a = await s.ask(m, p, body, t);
+    if (m === 'PUT' && p === headPath(id) && !overtaken) { overtaken = true; await pc.send(id, ABOUT, out('four')); }
+    return a;
+  };
+  await device(slow).send(id, { ...ABOUT, title: 'SECRET three' }, out('three'));
+  assert.deepEqual(await shown(), [[4, ABOUT.title, real(id), await pc.printOf(id, copyOf('four'))]], 'the newer one stays in the list');
+}
+
+/** Found by the review: a piece whose bytes are still arriving when the share is stopped is not kept. */
+async function stoppedWhileArriving(): Promise<void> {
+  const s = await server(), { share } = await device(wireTo(s)).send(null, ABOUT, out('one')), t = await ownerToken(main);
+  for (const [path, body] of [[piecePath(share.id, newShareId(), 0), new Uint8Array(100)], [headPath(share.id), jsonBytes({ base: 0, head: 'A'.repeat(80), files: {} })]] as const) {
+    let arrive = (): void => {};
+    const slow = new ReadableStream<Uint8Array>({ start(c) { arrive = () => { c.enqueue(body); c.close(); }; } });
+    const answer = s.at(share.id).space.fetch(new Request(`https://space/${path.split(`${share.id}/`)[1]}`, { method: 'PUT', body: slow, duplex: 'half' } as RequestInit));
+    await s.ask('DELETE', placeOf(share.id), undefined, t);
+    arrive();
+    assert.equal((await answer).status, 410);
+    assert.deepEqual([s.rows(share.id, 'pieces'), s.rows(share.id, 'head')], [[], []]);
+  }
 }
 
 /** The answer to the last request got lost: it was done once, and is not done twice. */
@@ -318,7 +364,9 @@ void (async () => {
   await limitsAndTrouble();
   await cutOff();
   await lostAnswer();
+  await theListStaysTrue();
+  await stoppedWhileArriving();
   const runs = Number(process.env.N ?? 25);
-  for (let seed = 1; seed <= runs; seed++) await random(seed);
+  for (let seed = 1 + Number(process.env.FROM ?? 0), end = seed + runs; seed < end; seed++) await random(seed);
   console.log(`share: sending ok (${runs} random runs)`);
 })().catch((e: unknown) => { console.error(e); process.exit(1); });
