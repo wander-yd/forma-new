@@ -9,7 +9,7 @@ import type { Saver } from './store/saver';
 import { mergeMaps } from './store/merge';
 import { expandDoc, foldDoc } from './store/fold';
 import { keepDocs } from './store/docundo';
-import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic } from './xmind';
+import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
 import { deleteTopics, floatTopics, moveTopics } from './edit';
 import { endsIn } from './connectors';
 import { addBoundaries, boundariesOf, removeBoundary, roundsOf } from './spans';
@@ -192,6 +192,31 @@ for (const order of [['p', 'q'], ['q', 'p']]) {
   assert.deepEqual(m.lines(), ['across', 'inside']);
   m.edit((s) => { deleteTopics(s.rootTopic, ['y']); });
   assert.deepEqual(m.lines(), ['inside']);
+}
+
+// The Boundary over the branches is a free one on the page and one over them again after Bring back: the lines to it, from
+// inside and from outside, are right in all three.
+{
+  const m = open(sheetOf(line('across', 'x', 'f'), line('inside', 'c', 'f')));
+  const page = fileWith(readMap(newFormaPage()), 'P', clone(branchesOf(m.sheet(), 'p')!)).sheets[0];
+  assert.deepEqual(linesIn(page), ['inside']);
+  assert.ok(findTopic(page.rootTopic, 'f'), 'the free Boundary has the id');
+  m.edit((s) => { takeBranches(s, 'p'); setDoor(findTopic(s.rootTopic, 'p')!, { file: 'P.forma', id: page.rootTopic.id }); });
+  assert.deepEqual(m.lines(), ['across']);
+  // The door folded away in a note is still a door: it comes back with its branch.
+  m.edit((s) => { moveTopics(s.rootTopic, ['p'], 'y', 0); });
+  m.edit((s) => { turnIntoNote(s, 'y'); });
+  assert.deepEqual(m.lines(), ['across']);
+  m.edit((s) => { turnIntoMap(s, 'y', true); });
+  // A second Boundary round the same trees, made on the page: the two are one here, and its line ends at that one.
+  const f = findTopic(page.rootTopic, 'f')!, big = clone(f), area = big.formaFrame as { width: number; height: number };
+  Object.assign(big, { id: 'f2', formaFrame: { width: area.width + 4, height: area.height + 4 }, position: { x: (f.position as { x: number }).x - 2, y: (f.position as { y: number }).y - 2 } });
+  page.rootTopic.children!.detached = [...detachedOf(page.rootTopic), big];
+  page.relationships = [...(page.relationships as Json[]), line('second', 'c', 'f2')];
+  m.edit((s) => { assert.ok(bringIn(s, 'p', clone(page))); });
+  const [b, ...more] = boundariesOf(m.root());
+  assert.equal(more.length, 0);
+  assert.deepEqual((m.sheet().relationships as Json[]).map((l) => [l.id, l.end2Id === b.entry.id]).sort(), [['across', true], ['inside', true], ['second', true]]);
 }
 
 // ... until its other end is deleted, or the door is one no more.

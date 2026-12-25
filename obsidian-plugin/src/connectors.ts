@@ -9,7 +9,7 @@
 
 import type { RawSheet, RawTopic } from './xmind';
 import { clone } from './core/ids';
-import { doorOf } from './doorkey';
+import { DOOR_KEY, doorOf } from './doorkey';
 
 type Json = Record<string, unknown>;
 
@@ -55,6 +55,13 @@ export function dropLines(sheet: RawSheet, was: ReadonlySet<string>): void {
   keepLines(sheet, (l) => ends(l).every((id) => now.has(id) || !was.has(id)));
 }
 
+/** The lines of [sheet] that end at [from] end at [to] from now on. */
+export function moveEnds(sheet: RawSheet, from: string, to: unknown): void {
+  if (typeof to !== 'string' || !linesOf(sheet).some((l) => ends(l).includes(from))) return;
+  const at = (id: unknown): unknown => (id === from ? to : id);
+  sheet.relationships = (sheet.relationships as unknown[]).map((l) => (isObject(l) && ends(l).includes(from) ? { ...l, end1Id: at(l.end1Id), end2Id: at(l.end2Id) } : l));
+}
+
 /** What was under a Node of [before] that became a door since ([root]: the map now): it is in the door's file now, not gone. */
 function wentOut(before: RawTopic, root: RawTopic): Set<string> {
   const doors = new Set<string>(), out = new Set<string>();
@@ -69,7 +76,8 @@ function wentOut(before: RawTopic, root: RawTopic): Set<string> {
   return out;
 }
 
-const hasDoor = (t: RawTopic): boolean => doorOf(t) !== null || under(t).some(hasDoor);
+/** Is there a door in [v], also one that is folded away in a note (it comes back with its branch)? */
+const hasDoor = (v: unknown): boolean => (Array.isArray(v) ? v.some(hasDoor) : isObject(v) && (doorOf(v as RawTopic) !== null || Object.entries(v).some(([k, x]) => k !== DOOR_KEY && hasDoor(x))));
 
 /** Every `id` anywhere in [sheet] but in its lines: also of what is folded away in a note, and of things this build does not know. */
 function everyIdIn(sheet: RawSheet): Set<string> {
@@ -96,9 +104,8 @@ export function settleLines(sheet: RawSheet, before: RawSheet): void {
   const now = endsIn([sheet.rootTopic]);
   if (lines.every((l) => ends(l).every((id) => now.has(id)))) return;
   const was = endsIn([before.rootTopic]), out = wentOut(before.rootTopic, sheet.rootTopic);
-  const doors = hasDoor(sheet.rootTopic);
-  let known: Set<string> | undefined;
-  const gone = (id: string): boolean => !now.has(id) && (was.has(id) ? !out.has(id) : !doors && !(known ??= everyIdIn(sheet)).has(id));
+  let known: Set<string> | undefined, door: boolean | undefined;
+  const gone = (id: string): boolean => !now.has(id) && (was.has(id) ? !out.has(id) : !(door ??= hasDoor(sheet.rootTopic)) && !(known ??= everyIdIn(sheet)).has(id));
   keepLines(sheet, (l) => !ends(l).some(gone));
 }
 
