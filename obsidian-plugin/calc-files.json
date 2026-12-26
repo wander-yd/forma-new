@@ -192,6 +192,7 @@
     "src/selection.ts",
     "src/share/bare.ts",
     "src/share/copy.ts",
+    "src/share/diagram.ts",
     "src/share/receive.ts",
     "src/share/seal.ts",
     "src/share/send.ts",

@@ -32,7 +32,7 @@ export async function host(out, makePng) {
       return;
     }
     // (Every other address gets a file of the page, /s/<id> its index.html: wrangler.jsonc.)
-    const name = /^\/(share\.js|share\.css|web\.css|styles\.css)$/.exec(path)?.[1] ?? 'index.html';
+    const name = /^\/(share\.js|diagrams\.js|share\.css|web\.css|styles\.css)$/.exec(path)?.[1] ?? 'index.html';
     res.writeHead(200, { ...PAGE_HEADERS, 'Content-Type': TYPES[name.slice(name.lastIndexOf('.') + 1)] });
     res.end(readFileSync(join(out, 'public', name)));
   });
@@ -97,7 +97,17 @@ export async function host(out, makePng) {
       { copy: copy.copy, files: copy.files.map((f) => ({ name: f.name, read: async () => new Uint8Array(bytes[f.path]) })) });
     return s.linkOf(address, made.id, await s.linkKey(main, made.id));
   };
-  return { address, asked, share, shareMore, fake };
+  /** A note box with a flowchart, a comment and a click address written in it. */
+  const shareChart = async () => {
+    const code = '```mermaid\nflowchart LR\n  %% zzsecret comment\n  A[Start here] --> B[Finish]\n  click A "https://example.com/zzsecret"\n```';
+    const one = { id: 's', title: '', rootTopic: { id: 'r', title: 'Chart', children: { detached: [
+      { id: 'n', title: 'Flow', position: { x: -60, y: 160 }, notes: { plain: { content: code } }, formaNote: true },
+    ] } } };
+    const copy = s.makeCopy({ sheet: one, file: 'Chart.forma', look: () => null });
+    const { share: made } = await owner.send(null, { file: 'Chart.forma', space: 'r', title: 'Chart' }, { copy: copy.copy, files: [] });
+    return { link: s.linkOf(address, made.id, await s.linkKey(main, made.id)), copy: JSON.stringify(copy.copy) };
+  };
+  return { address, asked, share, shareMore, shareChart, fake };
 }
 
 export async function friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out }) {
@@ -280,6 +290,35 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
       await done();
     }
   });
+
+  for (const mobile of [false, true]) {
+    await part(`friend page: a flowchart is drawn${mobile ? ' (phone)' : ''}`, async () => {
+      hosted ??= await host(out, makePng);
+      const chart = await hosted.shareChart();
+      ok(!chart.copy.includes('zzsecret'), 'the comment and the click address are not in the copy');
+      const before = hosted.asked.length;
+      const { page, done } = await open(chart.link, mobile);
+      const drawn = page.locator('.fs-stage .fn-diagram > svg');
+      await drawn.waitFor({ timeout: 5000 });
+      ok(hosted.asked.slice(before).includes('GET /diagrams.js'), 'the drawer is fetched when a diagram is seen');
+      ok(await drawn.getByText('Start here').isVisible(), 'with the words of its steps');
+      if (mobile) {
+        // A tap picks the note box, a second one opens its page; a tap on the diagram shows it full screen, never to change it.
+        const b = await drawn.boundingBox(), tap = () => page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+        await tap();
+        await page.waitForTimeout(450);
+        await tap();
+        await page.locator('.fn-page .fn-diagram > svg').tap({ timeout: 4000 });
+        await page.locator('.fn-pview').waitFor({ timeout: 4000 });
+        same(await page.locator('.fn-flows').count(), 0, 'no screen to change it');
+        await page.goBack();
+        await page.locator('.fn-pview').waitFor({ state: 'detached', timeout: 4000 });
+        ok(await page.locator('.fn-page').isVisible(), 'Back closes the diagram and leaves the note page');
+      }
+      if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/friend-chart${mobile ? '-phone' : ''}.png` });
+      await done();
+    });
+  }
 
   await part('friend page on a phone', async () => {
     hosted ??= await host(out, makePng);

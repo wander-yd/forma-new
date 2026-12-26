@@ -30,6 +30,8 @@ export interface FlowScreenHost {
   icon?: IconFn;
   /** px the bottom must stay clear of (Obsidian's bottom bar); null: the default. */
   room(): number | null;
+  /** The screen came up or went away (a phone's Back closes it). */
+  changed?(open: boolean): void;
 }
 
 /** A finger that moves further than this (px) moves the chart: it is no tap. */
@@ -218,6 +220,7 @@ export class FlowScreen {
     if (!this.redraw(code)) { this.close(); return; }
     this.fit();
     this.show();
+    this.host.changed?.(true);
     const first = typeFirst ? flow.flow?.steps[0] : undefined;
     if (first) { flow.choose({ step: first.id }); flow.type(); }
   }
@@ -233,6 +236,7 @@ export class FlowScreen {
     o.flow.destroy();
     o.el.remove();
     this.host.contentEl.focus({ preventScroll: true });
+    this.host.changed?.(false);
   }
 
   /** Words being typed are written now (the screen stays). */
@@ -276,6 +280,7 @@ export class FlowScreen {
     o.off();
     o.el.remove();
     this.host.contentEl.focus({ preventScroll: true });
+    this.host.changed?.(false);
   }
 
   /** The next step. What was being typed is written first: each step with its words is its own undo step. */

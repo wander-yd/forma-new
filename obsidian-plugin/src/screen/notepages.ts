@@ -78,6 +78,7 @@ export class ScreenNotePages {
       notice: (message) => { this.s.shell.platform.notice(message); },
       icon: (el, name) => this.s.shell.platform.icon(el, name),
       room: () => bottomBarRoom(this.s.contentEl),
+      changed: (open) => { s.shell.pageChanged?.(open, 'flow'); },
     };
   }
 

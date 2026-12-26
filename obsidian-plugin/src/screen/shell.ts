@@ -98,7 +98,7 @@ export interface ScreenShell {
   /** The user's own keys on Forma's commands, for the "Keys" window. Left out: there are none (the web version). */
   ownKeys?(): { forma: OwnKey[]; obsidian: OwnKey[] };
   /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
-  pageChanged?(open: boolean): void;
+  pageChanged?(open: boolean, over?: 'flow'): void;
   /**
    * This screen's tab, for an app that has tabs (Obsidian). The name the user gave it is kept by the app with the tab
    * (never in the file), and the app is told when the automatic part of the title (the branch in view) changes.

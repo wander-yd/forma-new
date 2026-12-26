@@ -7,6 +7,7 @@
 // and written again from that alone, so whatever the reading does not know as shown is not in the result.
 
 import { baseName } from '../attach/embed';
+import { isDiagramLang } from '../note/diagram';
 import { safeHref } from '../note/href';
 import { type Block, type MdDoc, type Run, inlineText, readInline, readMarkdown, writeInline, writeMarkdown } from '../note/markdown';
 import { runsAround, standIn, titleEmbedsIn, titleRuns } from '../note/titletext';
@@ -17,6 +18,7 @@ import { readMarks } from '../note/syntax/marks';
 import { rowCells } from '../note/syntax/table';
 import { unescapeBars } from '../note/syntax/scan';
 import { parseWiki, wikiOf } from '../note/wikilink';
+import { cleanDiagram, cleanDiagramsIn, shapesKept } from './diagram';
 
 /** What a picture or file of a text is in the copy: another embed, or words when it is none there. */
 export type Embeds = (e: Embed) => Embed | string;
@@ -76,6 +78,9 @@ const plainWords = (text: string): string => noAddress(replaceEmbeds(text, (e) =
 
 /** `Code` is shown as it is typed, so its links keep their brackets, but no folder. ([[ -f a/b ]] of a shell is no link.) */
 const codeWords = (text: string): string => noAddress(retarget(text, (to) => (to.startsWith(' ') || !/[/^]/.test(to) ? null : baseName(to) || NO_WORDS)));
+
+/** The code of a diagram, as code. (In one, a step's doubled bracket is its shape and its words, not a link.) */
+const diagramWords = (code: string): string => shapesKept(cleanDiagram(code), codeWords);
 
 /** What [embeds] makes of [e], with its words cleaned as any are. */
 function asked(embeds: Embeds, e: Embed): Embed | string {
@@ -200,7 +205,7 @@ function cleanRow(line: string): string {
 
 /** A Node's title, line by line as the map draws it. */
 export const cleanTitle = (title: string, embeds: Embeds): string =>
-  stripHidden(title).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
+  cleanDiagramsIn(stripHidden(title)).split('\n').map((line) => cleanLine(line, embeds)).join('\n');
 
 /** A name or a few words that hold no picture: of a boundary, a line, a Sprint. */
 export const cleanWords = (text: string): string => cleanTitle(text, (e) => e.alias ?? wikiWords(e.target));
@@ -221,7 +226,9 @@ function cleanBlock(b: Block, embeds: Embeds): Block {
     case 'item': return { type: 'item', style: b.style, depth: b.depth, ...(b.checked === undefined ? {} : { checked: b.checked }), ...(b.wip ? { wip: true as const } : {}), content: cleanRuns(b.content), src };
     case 'table': return { type: 'table', align: b.align, rows: b.rows.map((r) => r.map(cleanRuns)), ...(b.fill ? { fill: b.fill } : {}), ...(b.widths ? { widths: b.widths } : {}), ...(b.heights ? { heights: b.heights } : {}) };
     // (The word after ``` is not shown; one word can only be the language.)
-    case 'code': return { type: 'code', lang: /^[\w+#.-]{1,20}$/.test(b.lang) ? b.lang : '', text: codeWords(b.text) };
+    case 'code':
+      if (isDiagramLang(b.lang)) return { type: 'code', lang: 'mermaid', text: diagramWords(b.text) };
+      return { type: 'code', lang: /^[\w+#.-]{1,20}$/.test(b.lang) ? b.lang : '', text: codeWords(b.text) };
     case 'embed': {
       const e = asked(embeds, { target: b.target, alias: b.alias, width: b.width, height: b.height, crop: b.crop });
       return typeof e === 'string' ? { type: 'paragraph', depth: b.depth, content: [{ text: e }], src } : { type: 'embed', depth: b.depth, ...e, src };
