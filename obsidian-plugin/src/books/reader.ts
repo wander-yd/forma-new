@@ -199,7 +199,7 @@ export class BookReader {
     if (this.gone) return;
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const own = this.own, mine = own?.finished === true || finishedThere(this.book.chapters, own, opening.place, readings ?? []);
+    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
     const offer = opening.went ? { ...opening.went, ended: mine } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;

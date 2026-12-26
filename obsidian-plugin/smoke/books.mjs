@@ -320,6 +320,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     ok(!(await page.locator('.fn-book-bar').isVisible()), '(the same place)');
     await chapter('References');
     same((await told()).at(-1).finished, true, 'what the phone finished stays finished');
+    // Finished on the phone, and here only started: Back leads to a book that is not finished.
+    await kept({ href: 'OPS/c1.xhtml', spine: 1, progression: 0.3, finished: false });
+    await page.evaluate(() => window.reading.read(false, 'sources'));
+    await page.locator('[data-book="back"]').click();
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => r.finished), [false, false], 'the place that Back leads to is not finished');
     // A search that leads to the last page is no reading.
     await page.evaluate(() => window.reading.read(true, 'sources'));
     await page.keyboard.press('ArrowRight');
