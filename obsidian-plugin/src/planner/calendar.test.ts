@@ -77,6 +77,11 @@ assert.deepEqual(bars(done).filter((b) => b.includes('open')), ['W2 open 1-3 lin
 // One branch only (Add view > Daywheel).
 assert.deepEqual(groups(calendarPage(map, '2027-08', TODAY, new Set(['Lamp']))), ['Any time in August: ']);
 
+// A small calendar lists every task of a day, those that go on over it first; its dots are the tasks of that day alone.
+const titles = (cards: CalendarPage['weeks'][number]['days'][number]['all']): string => cards.map((c) => c.card.title).join(', ');
+assert.deepEqual([titles(day(full, '08-11').all), titles(day(full, '08-11').own)], ['a, b, c, t1, t2, t3, t4', 't1, t2, t3, t4'], 'none left out, however full the cell');
+assert.deepEqual([titles(day(page, '08-10').all), titles(day(page, '08-10').own)], ['Interviews', '']);
+
 // Dragging. A bar moves by as far as the day it was taken hold of is carried, and stays as long.
 const root = map.rootTopic;
 const to = (id: string, column: string, any: boolean, grabbed?: string): unknown =>
