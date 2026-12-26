@@ -8,7 +8,7 @@ import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
-import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, finishedThere, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, whileOpen } from './follow';
+import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, finishedThere, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, trusted, whileOpen } from './follow';
 import { Pages } from './pages';
 import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
@@ -136,6 +136,8 @@ export class BookReader {
   /** A link to words of the book: asked for before the book showed; the place left for it, for the way back. */
   private asked: BookSpot | null = null;
   private left: Left | null = null;
+  /** The page that was read last before links of the book were followed. */
+  private from: Left | null = null;
   /** The place a link names is not in this copy of the book. */
   private missing = false;
   /** A page was turned since a link was followed: the next link's way back leads to where the reading is now. */
@@ -273,7 +275,8 @@ export class BookReader {
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
     if (own && own.at > 0) {
-      if (own.finished === undefined && !opening.went) { this.unasked = own; this.answer(); } else this.host.progress(own);
+      if (own.finished !== undefined) this.host.progress(own);
+      else if (!opening.went) { this.unasked = own; this.answer(); }
     }
     this.drawBar();
     // Opened by a link: its place is shown, and the way back leads to where the book would have opened.
@@ -291,8 +294,9 @@ export class BookReader {
     if (!this.started) return;
     const readings = await this.host.readings().catch(() => []);
     if (this.gone) return;
-    if (finishedThere(this.book.chapters, this.own, this.place, readings)) this.ended = true;
-    const offer = whileOpen(this.book.chapters, this.own, this.place, readings, this.told);
+    const own = this.own && trusted(this.own, this.host.now());
+    if (finishedThere(this.book.chapters, own, this.place, readings)) this.ended = true;
+    const offer = whileOpen(this.book.chapters, own, this.place, readings, this.told);
     if (!offer) return;
     this.told.add(offer.key);
     this.offer = { offer, back: null };
@@ -353,7 +357,7 @@ export class BookReader {
     const own = this.unasked;
     if (!own || !this.settled) return;
     this.unasked = null;
-    this.ended = this.lastPage && endsWith(this.book.chapters, this.chapter);
+    this.ended ||= this.lastPage && endsWith(this.book.chapters, this.chapter);
     if ((this.readOwn()?.at ?? 0) > own.at) return; // (read on in another tab)
     this.own = { ...own, finished: this.ended };
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
@@ -513,7 +517,11 @@ export class BookReader {
     if ('web' in link) { this.host.web(link.web); return; }
     const chapter = this.book.chapters.findIndex((c) => c.path === link.path);
     if (chapter < 0) return;
+    // (A note is looked at from the page that is read, and a link of the note leads back to it.)
+    const from = this.looked ? this.from : this.leave();
     this.go(chapter, { anchor: link.anchor });
+    if (from?.chapter === chapter && Math.floor(from.at * this.pages.count + 1e-6) === this.pages.page) { this.ended = from.ended; this.looked = from.looked; }
+    this.from = from;
     this.focus();
   }
 

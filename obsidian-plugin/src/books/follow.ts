@@ -19,9 +19,12 @@ export function parseOwn(kept: string | null | undefined, now: number): OwnPlace
     const v = JSON.parse(kept ?? '') as Partial<OwnPlace>;
     return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
       // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
-      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > now + CLOCK_SLACK ? 0 : v.at, ...(typeof v.finished === 'boolean' ? { finished: v.finished } : {}) } : null;
+      ? trusted({ href: v.href, spine: v.spine, progression: v.progression, at: v.at, ...(typeof v.finished === 'boolean' ? { finished: v.finished } : {}) }, now) : null;
   } catch { return null; }
 }
+
+/** [own] as far as its time can be true: one of a time to come is of a clock that was wrong. */
+export const trusted = (own: OwnPlace, now: number): OwnPlace => (own.at > now + CLOCK_SLACK ? { ...own, at: 0 } : own);
 
 /** A reading of another device, as a place in this copy of the book. */
 export interface Offer {

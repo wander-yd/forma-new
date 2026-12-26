@@ -47,8 +47,8 @@ function longBook(pictures: boolean | 'last' | 'closing' | 'sources' = false): U
     title: 'The Clocks',
     files: {
       'c1.xhtml': page(`<h1>One</h1><p><a href="c3.xhtml#n">a note</a> <a href="https://a.example/x">the web</a></p><img src="dot.png" alt="dot"/>${paragraphs(1)}${pictures === true || pictures === 'last' || pictures === 'closing' ? '<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p><p><img src="tall3.png" alt="c"/></p>' : ''}`),
-      'c2.xhtml': page(`<h1>Two</h1>${paragraphs(2)}`),
-      'c3.xhtml': page(pictures === 'last' || pictures === 'closing' ? `${pictures === 'last' ? '<p>The keeper.</p>' : ''}<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p>` : `<h1>${pictures === 'sources' ? 'References' : 'Three'}</h1>${paragraphs(3)}<aside id="n" hidden="">The hidden note.</aside>`),
+      'c2.xhtml': page(`<h1>Two</h1>${paragraphs(2)}${pictures === 'sources' ? '<p><a href="c3.xhtml">its source</a></p>' : ''}`),
+      'c3.xhtml': page(pictures === 'last' || pictures === 'closing' ? `${pictures === 'last' ? '<p>The keeper.</p>' : ''}<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p>` : `<h1>${pictures === 'sources' ? 'References' : 'Three'}</h1>${paragraphs(3)}<aside id="n" hidden="">The hidden note.</aside>${pictures === 'sources' ? '<p><a href="c2.xhtml#p59">back up</a></p>' : ''}`),
       'nav.xhtml': page(`<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li><li><a href="c2.xhtml">Two</a></li><li><a href="c3.xhtml">${pictures === 'sources' ? 'References' : 'Three'}</a></li></ol></nav>`),
       'dot.png': DOT,
       ...(pictures === true || pictures === 'last' || pictures === 'closing' ? { 'tall.png': tall(), 'tall2.png': tall(), 'tall3.png': tall() } : {}),
@@ -57,6 +57,7 @@ function longBook(pictures: boolean | 'last' | 'closing' | 'sources' = false): U
 }
 
 const kept = new Map<string, string>(), webs: string[] = [];
+const clock = { ahead: 0 };
 let readings: Progress[] = [], reader: BookReader | null = null, told: OwnReading[] = [];
 
 /** What the phone would write: chapter [spine] at [progression], read [ago] ms before now. */
@@ -81,7 +82,7 @@ async function read(forget = false, pictures: boolean | 'last' | 'closing' | 'so
     progress: (own) => { told.push(readingOf(book, 'm', own, 'file')); },
     icon: (el, name) => { el.textContent = name; },
     web: (url) => { webs.push(url); },
-    now: () => Date.now(),
+    now: () => Date.now() + clock.ahead,
   });
   await reader.start();
   reader.focus();
@@ -102,4 +103,4 @@ function seen(): { ids: string[]; cut: number } {
 }
 
 (window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page };
-(window as unknown as { reading: object }).reading = { read, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }) };
+(window as unknown as { reading: object }).reading = { read, clock, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }) };

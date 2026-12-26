@@ -321,11 +321,30 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       same((await told()).map((r) => r.finished), [true, true], `a book that was read stays so (${finished})`);
     }
     // As good as at the end here, and read to it on the phone since: there is nowhere to go, but it is read.
-    await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.95, finished: false });
-    await page.evaluate(() => { window.reading.phoneRead(2, 0.99, 0, true); return window.reading.read(false, 'sources'); });
-    ok(!(await page.locator('.fn-book-bar').isVisible()), '(the same place)');
-    await chapter('References');
-    same((await told()).at(-1).finished, true, 'what the phone finished stays finished');
+    for (const finished of [false, undefined]) {
+      await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.95, finished });
+      await page.evaluate(() => { window.reading.kept.set('forma-book-size', '2'); window.reading.phoneRead(2, 0.99, 0, true); return window.reading.read(false, 'sources'); });
+      ok(!(await page.locator('.fn-book-bar').isVisible()), '(the same place)');
+      await chapter('References');
+      same((await told()).at(-1).finished, true, `what the phone finished stays finished (${finished})`);
+    }
+    await page.evaluate(() => window.reading.kept.delete('forma-book-size'));
+    // Kept by an earlier Forma, and read elsewhere on the phone since: whether it was finished here is not known, and not said.
+    await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.99 });
+    await page.evaluate(() => { window.reading.phoneRead(1, 0.4); return window.reading.read(false, 'sources'); });
+    same(await told(), [], 'what is not known is not told');
+    // From the last page to a source and back by the links of the book, and on.
+    await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.99, finished: true });
+    await page.evaluate(() => { window.reading.phoneRead(1, 0.4, 2 * 86400000); return window.reading.read(false, 'sources'); });
+    await page.getByRole('link', { name: 'its source' }).click();
+    await page.getByRole('link', { name: 'back up' }).click();
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => [r.href, r.finished]), [['OPS/c2.xhtml', true], ['OPS/c3.xhtml', true]], 'a note looked at and left again does not take the end away');
+    // The clock was a day ahead and is set right while the book is open: what the phone read since is offered.
+    await page.evaluate(async () => { window.reading.clock.ahead = 86400000; await window.reading.read(true); });
+    await page.keyboard.press('ArrowRight');
+    await page.evaluate(async () => { window.reading.clock.ahead = 0; window.reading.phoneRead(3, 0.5); await window.reading.check(); });
+    ok((await page.locator('.fn-book-bar').textContent()).startsWith('On the phone:'), 'the phone is offered after the clock was set right');
     // Finished on the phone, and here only started: Back leads to a book that is not finished.
     await kept({ href: 'OPS/c1.xhtml', spine: 1, progression: 0.3, finished: false });
     await page.evaluate(() => window.reading.read(false, 'sources'));
