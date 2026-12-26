@@ -411,7 +411,9 @@ export async function tableChecks({ part, open, ok, same }) {
   await part('desktop a table total follows typed numbers', async () => {
     const md = (tea, sum) => `| Item | Cost |\n| --- | --- |\n| tea | ${tea} |\n| rice | 4 |\n| Total | <!--f:sum above-->${sum} |`;
     const { page, m, check } = await begin(md('', '4'), 1.5);
-    const { values } = tools(page);
+    const { grid } = tools(page);
+    // What is seen: a formula's cell also holds the hidden formula.
+    const values = () => grid.evaluate(t => Array.from(t.rows, r => Array.from(r.cells, c => c.innerText.trim())));
     await page.locator('.fn-editor td').nth(1).click();
     await page.keyboard.type('125');
     same((await values()).map((r) => r[1]), ['Cost', '125', '4', '129'], 'every digit in the same cell, and the total');
@@ -419,6 +421,95 @@ export async function tableChecks({ part, open, ok, same }) {
     await check('total');
     await page.keyboard.press('Control+z');
     same((await values()).map((r) => r[1]), ['Cost', '', '4', '4'], 'one undo takes both back');
+    await page.close();
+  });
+
+  // Typing a formula (design tables-and-excel.md, C2): "=sum" is the answer once the caret leaves, the formula again
+  // when it comes back, one undo gives the words; Σ types it.
+  await part('desktop type a table sum', async () => {
+    const md = (total) => `| Item | Cost |\n| --- | --- |\n| tea | RM 3 |\n| rice | RM 4.50 |\n| Total | ${total} |`;
+    const made = md('<!--f:sum above-->RM 7.50');
+    const { page, m, id, check } = await begin(md(''), 1.5);
+    const { bar, grid } = tools(page);
+    const cells = page.locator('.fn-editor td');
+    const total = cells.nth(5);
+    const tag = bar.locator('.fn-top-calc');
+    // What the cell shows: the words drawn, a formula's answer in place of the formula.
+    const shows = () => total.evaluate((td) => td.innerText.trim());
+    await total.click();
+    await page.keyboard.type('=sum');
+    same(await shows(), '=sum', 'typed words stay while the caret is there');
+    same(await tag.innerText(), '2 counted', 'how many it adds up, by the table buttons');
+    await cells.first().click();
+    same(await shows(), 'RM 7.50', 'leaving the cell shows the sum');
+    ok(!(await tag.isVisible()), 'the count goes with the caret');
+    same(await m(() => map.editing()), made, 'the note holds the formula and its answer');
+    await page.keyboard.press('Control+z');
+    same(await shows(), '=sum', 'one undo gives back the words typed');
+    same(await m(() => map.editing()), md('=sum'), 'plain words again');
+    await page.keyboard.press('Control+y');
+    same(await shows(), 'RM 7.50', 'redo');
+    await total.click();
+    same(await shows(), '=sum', 'clicking back shows the formula');
+    same(await tag.innerText(), '2 counted', 'and the count');
+    await page.keyboard.type(' left');
+    await cells.first().click();
+    same(await shows(), '0', 'the formula was edited: words to its left are not numbers');
+    await total.click();
+    await page.keyboard.press('Control+a');
+    await check('sum');
+    // Σ in the emptied cell, from the bar.
+    await total.click();
+    for (let i = 0; i < '=sum left'.length; i++) await page.keyboard.press('Backspace');
+    const sigma = bar.locator('[data-top="tbl-sum"]');
+    same(await sigma.getAttribute('aria-disabled'), 'false', 'Σ is offered in an empty cell');
+    await sigma.click();
+    same(await shows(), '=sum', 'Σ types =sum');
+    ok(await page.locator('.fn-editor:focus').count() === 1, 'the note keeps the focus');
+    await page.keyboard.press('Escape');
+    same((await m((i) => map.note(i), id)).text?.includes('RM 7.50'), true, 'saved and drawn as the sum');
+    // Opened again: the answer shows, a press in the cell the formula.
+    const r = await page.locator('g[data-id="' + id + '"] th').first().boundingBox();
+    await page.mouse.click(r.x + 8, r.y + 8);
+    same(await m(() => map.editing()), made, 'reopen keeps the formula');
+    same(await shows(), 'RM 7.50', 'and shows the answer');
+    ok((await grid.boundingBox()) !== null, 'the table is there');
+    await page.close();
+  });
+
+  await part('phone type a table sum', async () => {
+    const { page, m, at } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const [id] = await m(() => map.addNotes([{ text: 'Sums\n| Item | Cost |\n| --- | --- |\n| tea | 3 |\n| rice | 4 |\n| Total | |', x: 0, y: 1000, width: 260 }]));
+    await m(() => map.look(-10, 950, 0.7));
+    await settle();
+    await tap(await at('note:Sums'));
+    await tap(await at('note:Sums'));
+    ok((await m(() => map.notePage()))?.id === id, 'the page is open');
+    await tap(await m(() => map.pagePoint('.fn-p', 0, 'Sums')));
+    const total = page.locator('[data-note-page] .fn-editor td').nth(5);
+    const press = async () => { const b = await total.boundingBox(); await tap({ x: b.x + b.width / 2, y: b.y + b.height / 2 }); };
+    await press();
+    // The table button's list has Σ.
+    await page.locator('[data-note-page] .fn-fmt[data-format="table"]').evaluate((b) => b.scrollIntoView({ inline: 'center' }));
+    const tableButton = await page.locator('[data-note-page] .fn-fmt[data-format="table"]').boundingBox();
+    await tap({ x: tableButton.x + tableButton.width / 2, y: tableButton.y + tableButton.height / 2 });
+    const sigma = page.locator('[data-note-page] .fn-ctx').getByRole('button', { name: 'Σ Sum', exact: true });
+    await sigma.evaluate((b) => b.scrollIntoView({ block: 'center' }));
+    const s = await sigma.boundingBox();
+    ok(s.height >= 44, 'a 44 px button (' + s.height + ')');
+    await tap({ x: s.x + s.width / 2, y: s.y + s.height / 2 });
+    same(await total.evaluate((td) => td.innerText.trim()), '=sum', 'Σ types =sum');
+    const tag = page.locator('[data-note-page] .fn-page-calc span');
+    same(await tag.innerText(), '2 counted', 'the count shows over the format bar');
+    const [t, bar] = [await tag.boundingBox(), await page.locator('[data-note-page] .fn-page-fmt').boundingBox()];
+    ok(t.y + t.height <= bar.y && t.x + t.width <= 411, 'above the bar, on screen');
+    await tap(await m(() => map.pagePoint('.fn-p', 0, 'Sums')));
+    same(await total.evaluate((td) => td.innerText.trim()), '7', 'leaving the cell shows the sum');
+    ok(await page.locator('.fn-page-calc').count() === 0, 'the count goes');
+    await tap(await m(() => map.pagePoint('.fn-page-done', 0)));
+    ok((await m((i) => map.noteTextOf(i), id)).includes('<!--f:sum above-->7'), 'saved with its formula');
     await page.close();
   });
 

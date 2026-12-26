@@ -7,6 +7,7 @@ import { type Embed, parseEmbedLine, writeEmbedLine } from '../syntax/embed';
 import { isTitleFile, marked, shownIn, standIn } from '../titletext';
 import { Fill } from '../fill';
 import { calcTable, runsText, withResult } from '../calc';
+import { formulaSource, isSourceOf } from '../syntax/formula';
 import { marks, nodes, schema } from './schema';
 import { sizesOf } from './sizes';
 
@@ -45,10 +46,11 @@ function blockNode(b: Block): Node {
     case 'table': {
       const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) => {
         const formula = b.formulas?.[ri]?.[ci] ?? null;
+        // A formula's cell holds the formula as typed; what it comes to is shown over it (formulas.ts).
         return (ri === 0 ? nodes.table_header : nodes.table_cell).create({
           align: b.align[ci] ?? null, fill: b.fill?.[ri]?.[ci] ?? null, colwidth: widthAttr(b.widths?.[ci]),
           formula, shown: formula === null ? null : runsText(c),
-        }, inlineNodes(c));
+        }, inlineNodes(formula === null ? c : withResult(c, formulaSource(formula))));
       })));
       return nodes.table.create({ src }, rows);
     }
@@ -215,9 +217,12 @@ export interface FormulaCell {
   /** Where it starts, from the table's start. */
   offset: number;
   runs: Run[];
-  /** Null: no formula, or words typed over its answer, which end it. */
+  /** Null: no formula, or other words than it typed there, which end it. */
   formula: string | null;
   answer: string | null;
+  /** For the five words: the numbers that went in, and the cells with something else in them. */
+  counted: number;
+  skipped: number;
 }
 
 /** The cells of [table], each formula worked out from the words there now. */
@@ -226,21 +231,36 @@ export function formulaCells(table: Node): FormulaCell[][] {
   table.forEach((row, rowOffset, r) => {
     const cells: FormulaCell[] = [];
     row.forEach((c, offset, col) => {
-      const runs = runsOf(c), formula = c.attrs.formula as string | null, shown = c.attrs.shown as string | null;
-      cells.push({ row: r, col, offset: rowOffset + offset + 2, runs, formula: formula !== null && shown !== null && runsText(runs) !== shown ? null : formula, answer: null });
+      const runs = runsOf(c), formula = c.attrs.formula as string | null;
+      cells.push({ row: r, col, offset: rowOffset + offset + 2, runs, formula: formula !== null && isSourceOf(runsText(runs), formula) ? formula : null, answer: null, counted: 0, skipped: 0 });
     });
     rows.push(cells);
   });
   if (rows.some((r) => r.some((c) => c.formula !== null))) {
-    const results = calcTable(rows.map((r) => r.map((c) => runsText(c.runs))), rows.map((r) => r.map((c) => c.formula)));
+    // A formula's cell has no words of its own to add up or to keep: its answer goes there.
+    const results = calcTable(rows.map((r) => r.map((c) => (c.formula === null ? runsText(c.runs) : ''))), rows.map((r) => r.map((c) => c.formula)));
     for (const row of rows) {
       for (const c of row) {
-        c.answer = results[c.row][c.col]?.text ?? null;
-        if (c.answer === null) c.formula = null;
+        const result = results[c.row][c.col];
+        if (result) Object.assign(c, { answer: result.text, counted: result.counted, skipped: result.skipped });
+        else c.formula = null;
       }
     }
   }
   return rows;
+}
+
+/** The same nodes, every formula's cell holding the answer it shows and no formula: what goes to other places. */
+export function answered(content: Fragment): Fragment {
+  const out: Node[] = [];
+  content.forEach((n) => {
+    if (n.type === nodes.table_cell || n.type === nodes.table_header) {
+      const shown = n.attrs.shown as string | null;
+      out.push(n.attrs.formula === null || shown === null ? n
+        : n.type.create({ ...n.attrs, formula: null, shown: null }, inlineNodes(withResult(runsOf(n), shown)), n.marks));
+    } else out.push(n.isTextblock || n.isLeaf ? n : n.copy(answered(n.content)));
+  });
+  return Fragment.fromArray(out);
 }
 
 const srcOf = (n: Node): BlockSrc | undefined => (n.attrs.src as BlockSrc | null) ?? undefined;
@@ -347,16 +367,6 @@ export function sliceFromText(text: string, inCell: boolean): Slice {
 
 const same = (markdown: string): string => markdown;
 
-/** The same nodes, every table cell no formula any more. */
-function valuesOnly(content: Fragment): Fragment {
-  const out: Node[] = [];
-  content.forEach((n) => {
-    if (n.type === nodes.table_cell || n.type === nodes.table_header) out.push(n.type.create({ ...n.attrs, formula: null, shown: null }, n.content, n.marks));
-    else out.push(n.isTextblock || n.isLeaf ? n : n.copy(valuesOnly(n.content)));
-  });
-  return Fragment.fromArray(out);
-}
-
 /**
  * A copied part of a note as Markdown (the editor's own paste reads it back with its formatting). A part of one line
  * (or of one table cell) is only its words; whole lines keep their markers, headings and tables. [keepIds]: a cut.
@@ -370,7 +380,7 @@ export function textFromSlice(slice: Slice, keepIds = false, asInline = same, as
   // up other cells there than here. (A drag over every cell is the table itself, opened 1 deep; a text selection that
   // starts inside one is opened 3 deep.)
   const top = content.firstChild;
-  if (top && (top.type === nodes.table_cell || top.type === nodes.table_header || top.type === nodes.table_row || (top.type === nodes.table && openStart > 1))) content = valuesOnly(content);
+  if (top && (top.type === nodes.table_cell || top.type === nodes.table_header || top.type === nodes.table_row || (top.type === nodes.table && openStart > 1))) content = answered(content);
   // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
   while (content.childCount === 1 && openStart > 0 && openEnd > 0 && !content.firstChild!.isTextblock) {
     content = content.firstChild!.content;

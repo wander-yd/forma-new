@@ -23,7 +23,7 @@ import { boxClass, shownMarker, todoMarked } from './html';
 import { DEPTH_PX } from './htree';
 import type { Pictures } from '../attach/shown';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
-import { tableFormulas } from './pm/formulas';
+import { settled, tableFormulas } from './pm/formulas';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter, pastAttachment, selectedFile, writeSource } from './pm/pictures';
@@ -291,20 +291,23 @@ export class NoteEditor {
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         const inDiagram = diagramAt(this.view.state);
+        const before = this.view.state.doc;
         this.view.updateState(this.view.state.apply(tr));
+        // A plugin can change the note after a move of the caret alone (a cell's formula, taken when the caret leaves it).
+        const changed = this.view.state.doc !== before;
         // A diagram's code opened or closed with the caret alone: what holds the editor takes its new height.
-        if (!tr.docChanged && inDiagram !== diagramAt(this.view.state)) this.host.resized?.();
-        if (tr.docChanged) this.pictureTools?.dropCrop(); // the note changed from elsewhere under the crop frame
-        if (tr.docChanged || tr.selectionSet) this.tableBar.update();
-        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {
+        if (!changed && inDiagram !== diagramAt(this.view.state)) this.host.resized?.();
+        if (changed) this.pictureTools?.dropCrop(); // the note changed from elsewhere under the crop frame
+        if (changed || tr.selectionSet) this.tableBar.update();
+        if (changed || tr.selectionSet || tr.storedMarksSet) {
           this.selectionBar.update();
           for (const f of this.watchers) f();
         }
-        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
-        if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
+        if (changed || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
+        if (changed) this.host.changed(this.text, !isResize(tr));
         this.tokens?.after(tr); // after the map was laid out again: the list hangs at the caret as it is now
         this.linking?.after(tr);
-        if (tr.docChanged || tr.selectionSet) this.pictureTools?.update(); // after the layout too: the picture is where it is now
+        if (changed || tr.selectionSet) this.pictureTools?.update(); // after the layout too: the picture is where it is now
       },
       handleKeyDown: (_, e) => this.key(e),
       handleDOMEvents: {
@@ -656,12 +659,12 @@ export class NoteEditor {
   /** The note's text now: the text it opened with, unless something was edited. */
   get text(): string {
     if (this.view.state.doc.eq(this.initial)) return this.md.source ?? '';
-    return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(this.view.state.doc, this.md);
+    return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(settled(this.view.state).doc, this.md);
   }
 
   /** The text as it would be without [from, to) of the document (the editor itself is not changed). */
   textWithout(from: number, to: number): string {
-    return textOf(this.view.state.tr.delete(from, to).doc, this.md);
+    return textOf(settled(this.view.state).delete(from, to).doc, this.md);
   }
 
   /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */

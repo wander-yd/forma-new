@@ -1,6 +1,6 @@
 {
   "name": "forma",
-  "version": "0.5.94",
+  "version": "0.5.96",
   "private": true,
   "description": "Mind map, canvas and Daywheel day planner.",
   "scripts": {
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "docx-preview": "0.4.1",
+    "ical.js": "2.2.1",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1",

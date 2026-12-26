@@ -103,6 +103,9 @@ const rules: Rule[] = [
   { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize', 'ui/readlayout', 'core/days'] },
   // Word files (docs/design/read-books.md §4): drawn from their bytes alone, unzipped and picture-checked as books are.
   { dir: 'word', noObsidian: true, forbid: [], only: ['word', 'books/zip', 'books/markup', 'books/picture', 'books/find', 'books/book.samples', 'core/platform'] },
+  // Events of Google Calendar (docs/design/google-calendar.md): never in a map, a day file or a shared copy, so it knows none
+  // of them; days are counted in core/ only.
+  { dir: 'calendar', noObsidian: true, forbid: [], only: ['calendar', 'core/days'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).
@@ -303,7 +306,7 @@ const OBSIDIAN_RUNTIME = [
 // nothing in src/ or web/ knows of it. That the disk is reached by the Rust side alone is said in app/files.ts.
 {
   const app = sources('app');
-  assert.deepEqual(app.sort(), ['app/files.ts', 'app/main.ts', 'app/places.ts'], 'the app is a shell: what it needs more belongs in web/ or src/, unless only an app can do it');
+  assert.deepEqual(app.sort(), ['app/files.ts', 'app/main.ts', 'app/menu.ts', 'app/places.ts'], 'the app is a shell: what it needs more belongs in web/ or src/, unless only an app can do it');
   for (const f of [...all, ...sources('web')]) for (const d of deps(f)) assert.ok(!inDir(resolve(f, d.spec), 'app'), `${f} imports ${d.spec}: nothing but the app knows the app`);
   for (const f of app) for (const d of deps(f)) {
     assert.ok(d.spec !== 'obsidian', `${f} imports Obsidian`);

@@ -65,15 +65,23 @@ async function start() {
 }
 /**
  * Closes the window as its X does (a word to that window), or [end]s the program, which tells every window of it, those that
- * nobody sees too, so that it can be gone before the page has saved. How long it took (ms); -1 when it did not end by itself.
+ * nobody sees too, so that it can be gone before the page has saved. How long it took (ms) from when the window was
+ * asked; -1 when it did not end by itself.
  */
 async function close(end = false, ms = 9000) {
-  const from = Date.now();
+  let from = Date.now();
   if (end) await run('taskkill', ['/PID', String(child.pid)]);
-  else await run('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`]);
-  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]);
+  else {
+    // (It says when it asks: PowerShell itself has taken from 1 to 8 seconds to start on GitHub's computers.)
+    const { stdout } = await run('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${child.pid}; [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); if (-not $p.CloseMainWindow()) { exit 1 }`]);
+    const asked = Number(stdout.trim());
+    if (!(asked >= from)) throw new Error(`when the window was asked to close: ${stdout}`);
+    console.log(`  PowerShell took ${asked - from} ms to start`);
+    from = asked;
+  }
+  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]), gone = Date.now();
   await browser.close().catch(() => {});
-  return ended ? Date.now() - from : -1;
+  return ended ? gone - from : -1;
 }
 const drawn = () => page.evaluate(() => [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''));
 const click = async (title) => {
@@ -91,8 +99,21 @@ try {
   await start();
   await part('open and edit', async () => {
     await until(() => page.evaluate(() => document.querySelectorAll('.fw-row').length >= 5), 'the list shows the folder of last time');
+    // (28: the lowest title bar there is.)
+    const [w, h, sw, sh] = await page.evaluate(() => [innerWidth, innerHeight, screen.availWidth, screen.availHeight]);
+    console.log(`  the page is ${w} x ${h}, the screen without the taskbar ${sw} x ${sh}`);
+    ok(w <= sw && h + 28 <= sh, `the window fits on the screen beside the taskbar (${w} x ${h} on ${sw} x ${sh})`);
+    // The browser's own menu has Refresh in it, which would load the page anew in the middle of a word.
+    await page.evaluate(() => { window.menus = []; window.addEventListener('contextmenu', (e) => queueMicrotask(() => window.menus.push(e.defaultPrevented)), true); });
+    await page.locator('.fw-aside').click({ button: 'right', position: { x: 60, y: 300 } });
+    await page.locator('.fw-row.fw-file').first().click({ button: 'right' });
+    ok(await page.evaluate(() => window.menus.length === 2 && window.menus.every(Boolean)), 'a right-click outside the map does not open the menu of the browser');
     await page.getByText('Home.forma').first().click();
     await until(async () => (await drawn()).includes('A'), 'a space opens');
+    // (The map's bar keeps every press to itself.)
+    await page.locator('.fw-screen').getByText('New note').first().click({ button: 'right' });
+    ok(await page.evaluate(() => window.menus.length === 3 && window.menus.every(Boolean)), 'nor does one on the bar of the map');
+    await page.keyboard.press('Escape');
     await child_('A', 'Child');
     const box = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
     ok(box.h < 60, `the title being typed is on one line (${box.w} x ${box.h})`);
