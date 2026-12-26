@@ -3,7 +3,9 @@
 
 import { branchColour, colourIndexes } from '../core/colours';
 import type { Box } from '../layout';
-import { CHILD_LISTS, type RawTopic, childrenIn } from '../xmind';
+import { isFreeFrame } from '../frame';
+import { spansOf } from '../spans';
+import { CHILD_LISTS, type RawTopic, attached, childrenIn, detachedOf, indexTopics } from '../xmind';
 import type { RenderSurface } from './rendersurface';
 
 /** The map as laid out for one draw. */
@@ -51,5 +53,33 @@ export function branchColours(m: ColouredMap): (b: Box) => string {
       groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
     }
     return branchColour(group.colours[group.ids.indexOf(p.id)]);
+  };
+}
+
+/**
+ * The same colours for a part of the map laid out by itself (a step of a Pitch), told by the tree [whole] it is a part of,
+ * so that each branch keeps the colour it has among all of them.
+ */
+export function coloursAmong(whole: RawTopic): (id: string) => string {
+  const { topics, parents } = indexTopics(whole), groups = new Map<string, Map<string, number>>();
+  const among = (key: string, siblings: () => RawTopic[], id: string): string => {
+    let group = groups.get(key);
+    if (!group) {
+      const all = siblings(), colours = colourIndexes(all);
+      groups.set(key, group = new Map(all.map((t, i) => [t.id, colours[i]])));
+    }
+    return branchColour(group.get(id) ?? 0);
+  };
+  return (id) => {
+    for (let at = id; ;) {
+      const up = parents.get(at);
+      if (!up || up.parent === whole) {
+        if (up?.list === 'detached') return among('/floating', () => detachedOf(whole).filter((t) => !isFreeFrame(t)), at);
+        if (up?.list !== 'summary') return among('/main', () => attached(whole), at);
+      } else if (up.list === 'attached' && parents.get(up.parent.id)?.list === 'detached') return among(up.parent.id, () => attached(up.parent), at);
+      // (A summary has the colour of the first Node it is about.)
+      const first = up!.list === 'summary' ? spansOf(up!.parent).find((s) => s.topic?.id === at)?.ids[0] : undefined;
+      at = first !== undefined && topics.has(first) ? first : up!.parent.id;
+    }
   };
 }

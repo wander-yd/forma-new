@@ -61,7 +61,9 @@ import type { ScreenMenus } from './menus';
 import type { ScreenNotePages } from './notepages';
 import type { ScreenOutline } from './outline';
 import type { ScreenPageTurn } from './pageturn';
+import type { ScreenPitch } from './pitch';
 import type { ScreenSharing } from './sharing';
+import type { ScreenStage } from './stage';
 import type { ScreenPlaces } from './places';
 import type { ScreenReveal } from './reveal';
 import type { ScreenRoom } from './room';
@@ -195,5 +197,7 @@ export interface ScreenParts {
   readonly room: ScreenRoom;
   readonly screenPictures: ScreenPictures;
   readonly pdfBar: ScreenPdfBar;
+  readonly pitch: ScreenPitch;
   readonly sharing: ScreenSharing;
+  readonly stage: ScreenStage;
 }

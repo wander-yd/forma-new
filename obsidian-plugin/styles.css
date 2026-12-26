@@ -1572,3 +1572,19 @@ body {
 .fdt-bar button { border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: var(--forma-text-normal); }
 .fdt-bar button[aria-pressed="true"] { background: var(--forma-text-selection); }
 .fdt-bar button.fdt-done { color: var(--forma-text-accent); font-weight: 600; }
+
+/* A Pitch (src/pitch/screen.ts): the space full screen, part by part. Under Obsidian's menus, dialogs and notices (its layers from 50 up). */
+.forma-pitch { position: fixed; inset: 0; z-index: 45; overflow: hidden; background: var(--forma-background-primary); color: var(--forma-text-normal); font-family: var(--forma-font-interface); user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; }
+.forma-pitch:focus { outline: none; }
+/* The buttons of a board, Sprint box or Gantt do nothing here (hidden, not gone: the box was measured with them). */
+.forma-pitch-map :is(.forma-boxbtn, .fg-button, .fk-restore) { visibility: hidden; }
+.forma-pitch-map, .forma-pitch-cover { position: absolute !important; inset: 0; }
+.forma-pitch-path { position: absolute; left: 24px; top: 18px; max-width: calc(100% - 110px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--forma-text-muted); font-size: 16px; line-height: 24px; pointer-events: none; }
+.forma-pitch-path b { color: var(--forma-text-normal); font-weight: 600; }
+.forma-pitch > button, .forma-pitch-bar > button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: none; border-radius: 22px; background: transparent; box-shadow: none; color: var(--forma-text-muted); font-size: 24px; line-height: 1; cursor: pointer; }
+.forma-pitch > button:hover, .forma-pitch-bar > button:hover { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
+.forma-pitch-bar > button.is-off { opacity: 0.35; cursor: default; }
+.forma-pitch-end svg { width: 20px; height: 20px; }
+.forma-pitch .forma-pitch-end { position: absolute; right: 12px; top: 8px; }
+.forma-pitch-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 0 2px; border: 1px solid var(--forma-background-modifier-border); border-radius: 24px; background: var(--forma-background-primary); }
+.forma-pitch-count { min-width: 64px; text-align: center; color: var(--forma-text-muted); font-size: 15px; font-variant-numeric: tabular-nums; }

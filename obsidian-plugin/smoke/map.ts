@@ -189,6 +189,16 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
+/** Obsidian's keymap (app.keymap): the scope put on last gets every key of the page, before anything on it. */
+const scopes: Scope[] = [];
+(leaf.app as unknown as { keymap: unknown }).keymap = {
+  pushScope: (s: Scope) => { scopes.push(s); },
+  popScope: (s: Scope) => { const i = scopes.indexOf(s); if (i >= 0) scopes.splice(i, 1); },
+};
+window.addEventListener('keydown', (e) => {
+  const k = scopes[scopes.length - 1]?.keys.find((x) => x.key === null || x.key.toLowerCase() === e.key.toLowerCase());
+  if (k?.run(e) === false) { e.preventDefault(); e.stopPropagation(); }
+}, true);
 const vault = leaf.app.vault as Vault;
 /** What a drag from Obsidian's own file list carries (app.dragManager): set while one of map.listFile's lines is dragged. */
 const dragManager: { draggable: { type: string; file: TFile } | null } = { draggable: null };
@@ -387,6 +397,16 @@ const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display
 let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
 const pushed: Scope[] = [];
+/** The map screen of the Pitch that runs (or ran last), and what its draw check found. */
+let pitchScreen: MapScreen | null = null;
+const pitchFound: string[] = [];
+const openScreen = MapScreen.prototype.open;
+MapScreen.prototype.open = function (this: MapScreen): void {
+  openScreen.call(this);
+  if (!this.stage.on) return;
+  pitchScreen = this;
+  if (drawCheckOn) ((this as unknown as Record<string, unknown>).drawing as Checked).check = (problem) => { pitchFound.push(problem); };
+};
 let keysPage: { el: HTMLElement; stop(): void } | null = null;
 const map = {
   /**
@@ -762,6 +782,8 @@ const map = {
     };
   },
   /** The boundaries of the map: name, the titles of the Nodes each is round (space/boundaries.ts). */
+  /** What the boundaries are asked for by (Command `pitch`). */
+  boundaryKeys: (): string[] => boundariesOf(root()).map((b) => b.key),
   boundaries: (): { name: string; nodes: string[] }[] => boundariesOf(root()).map((b) => ({ name: (b.entry.title as string | undefined) ?? '', nodes: b.ids.map(titleOf) })),
   /** The first boundary's name put in the file as another app may have written it. */
   boundaryTitle: (title: string): void => { boundariesOf(root())[0].entry.title = title; sc.render(); },
@@ -1868,6 +1890,7 @@ const map = {
     else if (id === 'connect-to') v.connectTo();
     else if (id === 'connect') v.connectSelected();
     else if (id === 'share') v.share();
+    else if (id === 'pitch') (view as unknown as { pitch(): void }).pitch();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */
@@ -2425,6 +2448,33 @@ const map = {
   fileText: (p: string): string => { const b = vault.files.get(p); return b ? Array.from(b, (x) => String.fromCharCode(x)).join('') : ''; },
   /** The aria-label of the Recentre button in sight (Back to top on a page). */
   recentreLabel: (): string => ([...v.contentEl.querySelectorAll<HTMLElement>('[data-fn-recentre]')].find((b) => b.offsetParent !== null) ?? null)?.getAttribute('aria-label') ?? '',
+  /** A Forma file at [path] whose central Node is [root], as it is to be in the file. */
+  putRoot(path: string, root: RawTopic): void {
+    const doc = readMap(newForma());
+    doc.sheets[0].rootTopic = root;
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /**
+   * The Pitch over the page (null: none): its path and count, the titles of the Nodes and things in sight with how high
+   * their words are, how far everything drawn is from the edges, and the colour of each Node's border.
+   */
+  pitch() {
+    const el = document.querySelector<HTMLElement>('.forma-pitch');
+    if (!el || !pitchScreen) return null;
+    const p = pitchScreen as unknown as Record<string, unknown>, ids = [...el.querySelectorAll<SVGGElement>('g[data-id]')];
+    const world = (p.world as SVGGElement).getBoundingClientRect(), all = (p.host as ViewHost).doc!.sheets[0].rootTopic, r = (n: number): number => Math.round(n);
+    return {
+      path: el.querySelector('.forma-pitch-path')!.textContent, count: el.querySelector('.forma-pitch-count')!.textContent,
+      shown: ids.map((g) => { const t = findTopic(all, g.dataset.id!); return t ? (noteText(t) || (t.title ?? '')).split('\n')[0] || t.id : g.dataset.id!; }),
+      scale: (p.viewport as Viewport).scale,
+      room: { left: r(world.left), top: r(world.top), right: r(innerWidth - world.right), bottom: r(innerHeight - world.bottom) },
+      full: document.fullscreenElement === document.documentElement,
+      // px on the screen of the smallest words (the small number of a Node whose own come later is left out)
+      words: Math.min(...ids.flatMap((g) => [...g.querySelectorAll('text')]).filter((t) => !/^\d+$/.test(t.textContent ?? '')).map((t) => parseFloat(getComputedStyle(t).fontSize) * (p.viewport as Viewport).scale)),
+    };
+  },
+  /** Every way the Pitch's own page differed from a full draw of its step. */
+  pitchProblems: (): string[] => pitchFound,
   /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
   putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
     const doc = readMap(newForma());

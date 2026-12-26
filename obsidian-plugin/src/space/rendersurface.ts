@@ -17,6 +17,7 @@ import type { HideResult } from './hide';
 import type { Measuring } from './measure';
 import type { SpaceObjects } from './objects/registry';
 import type { CornerPins } from './pins';
+import type { ShownStep } from './pitchlayout';
 import type { Pan, Viewport } from './viewport';
 
 /** Notes, and titles with something to draw, drawn with their formatting and kept between redraws (mapview/noterender.ts). */
@@ -124,6 +125,8 @@ export interface RenderSurface {
   mainBranches?: (root: RawTopic) => RawTopic[] | null;
   /** With a look at some of the floating objects, all of the floating Nodes of the whole map: one keeps the colour it has among them. */
   floatingTops?: (root: RawTopic) => RawTopic[] | null;
+  /** The step of a Pitch that is shown instead of the map (screen/stage.ts), or null; absent: never. */
+  step?: () => ShownStep | null;
   /** The view's size on screen (px), or null while it has none (a background tab): then everything is drawn. */
   viewSize: () => { w: number; h: number } | null;
   /** The Nodes being dragged (space/nodedrag.ts): they and their branches are drawn faded, wherever they are. */

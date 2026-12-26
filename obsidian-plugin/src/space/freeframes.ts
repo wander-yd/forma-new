@@ -57,6 +57,28 @@ function framesAt(root: RawTopic): FrameAt[] {
   return detachedOf(root).flatMap((t, i) => (isFreeFrame(t) ? [{ id: t.id, at: savedArea(t, i), holds: held.get(t.id) }] : []));
 }
 
+/** The free frames of [root] and what is in each, as [laid], with nothing known from before (a step of a Pitch). */
+export const framesOn = (root: RawTopic, laid: Laid): FramesNow => layFrames(framesAt(root), thingsIn(laid), null);
+
+/** [topics], the free frames of a space that are in sight, as drawn in [now], the larger ones first. [naming]: the one whose name is being typed. */
+export function framesDrawn(topics: readonly RawTopic[], now: FramesNow, widthOf: (name: string) => number, naming: { key: string; text: string } | null = null): TreeFrame[] {
+  const size = (a: Area): number => a.w * a.h;
+  return topics.map((t) => {
+    const folded = foldedOf(t) ? [...now.things.values()].filter((x) => x.home === t.id).length : undefined;
+    const full = now.drawn.get(t.id)!, at = folded === undefined ? full : barOf(full), typed = naming?.key === t.id;
+    // (The arrow is before the name, and of a folded one the count after it.)
+    const room = at.w - 2 * FRAME.nameX - FRAME.fold - (folded === undefined ? 0 : FRAME.count);
+    const words = fitted(typed ? naming.text : t.title ?? '', widthOf, Math.max(40, Math.min(FRAME.nameMax, room)));
+    const tint = tintOf(t);
+    const frame: TreeFrame = {
+      key: t.id, parent: null, ids: [], words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(widthOf(words)),
+      free: true, pieces: [{ ...at, side: 1, ids: [], named: true }],
+      ...(folded === undefined ? {} : { folded }), ...(tint === null ? {} : { tint }),
+    };
+    return { frame, size: size(now.at.get(t.id)!) };
+  }).sort((a, b) => size(b.frame.pieces[0]) - size(a.frame.pieces[0]) || b.size - a.size).map((x) => x.frame);
+}
+
 /** Saves frames [ids] as large as they are drawn in [now]. */
 function saveAll(root: RawTopic, now: FramesNow, ids: ReadonlySet<string>): void {
   for (const id of ids) { const t = findTopic(root, id); if (t && isFreeFrame(t)) saveArea(t, now.drawn.get(id)!); }
@@ -95,29 +117,14 @@ export class FreeFrames {
    * has the boxes that are out of sight in one too. [naming]: the one whose name is being typed.
    */
   lay(shown: RawTopic, laid: Laid, naming: { key: string; text: string } | null): TreeFrame[] {
-    const held = heldBy(shown);
-    const topics = detachedOf(shown).flatMap((t, i) => (isFreeFrame(t) ? [{ t, id: t.id, at: savedArea(t, i), holds: held.get(t.id) }] : []));
+    const held = heldBy(shown), frames = framesAt(shown);
     this.before = { boxes: this.boxes, now: this.now, last: this.last };
     this.boxes = laid.boxes;
     this.away = new Set([...held.values()].flatMap((s) => [...s]));
-    if (topics.length === 0) { this.now = NONE; this.things = []; if (!this.root || !this.any(this.root)) this.last = NONE; return []; }
+    if (frames.length === 0) { this.now = NONE; this.things = []; if (!this.root || !this.any(this.root)) this.last = NONE; return []; }
     this.things = thingsIn(laid);
-    this.relay(topics);
-    const size = (a: Area): number => a.w * a.h;
-    return topics.filter((f) => !this.away.has(f.id)).map((f) => {
-      const folded = f.holds ? [...this.now!.things.values()].filter((t) => t.home === f.id).length : undefined;
-      const full = this.now!.drawn.get(f.id)!, at = folded === undefined ? full : barOf(full), typed = naming?.key === f.id;
-      // (The arrow is before the name, and of a folded one the count after it.)
-      const room = at.w - 2 * FRAME.nameX - FRAME.fold - (folded === undefined ? 0 : FRAME.count);
-      const words = fitted(typed ? naming.text : f.t.title ?? '', this.view.widthOf, Math.max(40, Math.min(FRAME.nameMax, room)));
-      const tint = tintOf(f.t);
-      const frame: TreeFrame = {
-        key: f.id, parent: null, ids: [], words, line: typed || words !== '', nameW: words === '' ? 0 : Math.ceil(this.view.widthOf(words)),
-        free: true, pieces: [{ ...at, side: 1, ids: [], named: true }],
-        ...(folded === undefined ? {} : { folded }), ...(tint === null ? {} : { tint }),
-      };
-      return { frame, size: size(f.at) };
-    }).sort((a, b) => size(b.frame.pieces[0]) - size(a.frame.pieces[0]) || b.size - a.size).map((x) => x.frame);
+    this.relay(frames);
+    return framesDrawn(detachedOf(shown).filter((t) => isFreeFrame(t) && !this.away.has(t.id)), this.now!, (name) => this.view.widthOf(name), naming);
   }
 
   /**

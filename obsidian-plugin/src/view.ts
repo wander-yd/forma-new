@@ -31,6 +31,7 @@ import { viewsOf } from './core/leaves';
 import type { Daywheels } from './obsidian/daywheel';
 import type { ShareDesk } from './sharing/desk';
 import { openShareWindow } from './sharing/window';
+import { openPitch } from './pitch/screen';
 import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
@@ -115,6 +116,16 @@ export class XmindView extends FileView {
         markOf: (path) => sharing.desk.markOf(path),
         watch: (f) => sharing.desk.watch(f),
       },
+      pitch: (ask) => openPitch(ask, {
+        over: this.contentEl, platform: shell.platform, index: shell.index, onRestyle: (f) => shell.onRestyle(f),
+        // (Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane.)
+        holdKeys: (press) => {
+          const { keymap } = this.app, scope = new Scope();
+          scope.register(null, null, (e) => { press(e); return false; });
+          keymap.pushScope(scope);
+          return () => keymap.popScope(scope);
+        },
+      }),
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
       // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.
       daywheel: Platform.isIosApp ? undefined : daywheels && ((root, o) => daywheels.make(root, { isActive: o.active, onShow: o.onShow, levels: o.levels, isMobile: false, inMap: true })),
@@ -263,6 +274,8 @@ export class XmindView extends FileView {
   openWhen(): void { this.screen.send({ do: 'when-pick' }); }
   searchSpace(): void { this.screen.places.search(); }
   showKeys(): void { this.screen.send({ do: 'keys' }); }
+  get canPitch(): boolean { return this.screen.pitch.can; }
+  pitch(): void { this.screen.pitch.open(); }
   get canShare(): boolean { return this.screen.sharing.can; }
   share(): void { this.screen.sharing.open(); }
   quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }

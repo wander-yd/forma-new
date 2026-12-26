@@ -14,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pitch' | 'pins' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -58,6 +58,7 @@ export class ScreenCommands {
       case 'fit-selection': this.s.fitting.selection(); break;
       case 'keys': this.s.menus.keys(); break;
       case 'share': this.s.sharing.open(); break;
+      case 'pitch': this.s.pitch.open(c.id); break;
       case 'turn': if (c.to === 'page') this.s.pageTurn.turnIntoPage(); else this.s.pageTurn.turnBack(); break;
       case 'backlinks': this.s.backlinks.show(c.id); break;
       case 'door': this.door(c.act, c.id ?? this.s.host.selected); break;
