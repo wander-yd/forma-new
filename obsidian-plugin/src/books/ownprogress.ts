@@ -63,12 +63,11 @@ export function withReading(now: string | null, r: OwnReading, device: string | 
     ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at > clock + CLOCK_SLACK ? clock : r.at).toISOString(),
     finished: r.finished, href: r.href, spine: r.spine, progression: r.progression,
   };
-  const rest = books.filter((b) => !isFor(b, r.md5)).map((b) => (timeOf(b) > clock + CLOCK_SLACK ? { ...b, lastRead: new Date(clock).toISOString() } : b));
+  const rest = books.filter((b) => !isFor(b, r.md5)); // (with their times, also odd ones: it may be the clock of now that is wrong)
   const { device: _was, books: _books, ...more } = data ?? { format: 'reading-app-progress', version: 1 };
   const text = `${JSON.stringify({ ...more, ...(device === null ? {} : { device }), books: [entry, ...rest] }, null, 1)}\n`;
   // (The order of the books says nothing.)
-  const same = mine.length === 1 && books.length === rest.length + 1 && (data?.device ?? null) === device
-    && JSON.stringify([entry, ...rest]) === JSON.stringify([mine[0], ...books.filter((b) => !isFor(b, r.md5))]);
+  const same = mine.length === 1 && (data?.device ?? null) === device && JSON.stringify(entry) === JSON.stringify(mine[0]);
   return same ? null : { text, aside };
 }
 
@@ -141,7 +140,9 @@ export class OwnProgress {
   /** Resolves when all is written, or could not be. */
   settled(): Promise<void> {
     this.flush(true);
-    return Promise.race([this.tail, new Promise<void>((done) => { this.host.later(done, LAST); })]);
+    // (What was being written already and could not be is tried once more.)
+    const all = this.tail.then(() => { this.flush(true); return this.tail; });
+    return Promise.race([all, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
 
   private arm(ms: number): void {

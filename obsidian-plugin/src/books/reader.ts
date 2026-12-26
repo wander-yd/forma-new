@@ -243,19 +243,19 @@ export class BookReader {
   /** A page was turned here: this is where this device is now. */
   private remember(): void {
     this.counted = true;
-    this.keep(this.host.now());
+    this.keep(this.host.now(), this.atEnd());
   }
 
-  private keep(at: number): void {
-    this.own = { ...ownAt(this.book.chapters, this.place, at), finished: this.atEnd() };
+  private keep(at: number, finished: boolean): void {
+    this.own = { ...ownAt(this.book.chapters, this.place, at), finished };
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
     this.host.progress(this.own);
   }
 
-  /** The last page of the book itself is shown, or something after it. */
+  /** The last page of the book itself is shown, or what comes after it once that was (a look at the notes from the middle of the book is no end of it). */
   private atEnd(): boolean {
     const all = this.book.chapters;
-    if (this.chapter >= bodyEnd(all)) return true;
+    if (this.chapter >= bodyEnd(all)) return this.own?.finished === true;
     // (Pictures that have not loaded take no room yet: there may be more pages.)
     return this.pages.page >= this.pages.count - 1 && endsWith(all, this.chapter) && [...this.flow.querySelectorAll('img')].every((i) => i.complete);
   }
@@ -311,8 +311,12 @@ export class BookReader {
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
     if (!('at' in target)) this.at = pages.page / pages.count;
-    // (Not over a later place that another tab of this book has kept meanwhile.)
-    if (this.counted && this.own && (this.at !== this.own.progression || this.atEnd() !== this.own.finished) && (this.readOwn()?.at ?? 0) <= this.own.at) this.keep(this.own.at);
+    if (this.counted && this.own) {
+      // (A last page that was read stays so when larger text makes more pages.)
+      const own = this.own, finished = own.finished === true || this.atEnd();
+      // (Not over a later place that another tab of this book has kept meanwhile.)
+      if ((this.at !== own.progression || finished !== own.finished) && (this.readOwn()?.at ?? 0) <= own.at) this.keep(own.at, finished);
+    }
     this.status();
   }
 

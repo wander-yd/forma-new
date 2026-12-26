@@ -225,14 +225,24 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same((await told()).at(-1).finished, false, 'and a page back it is not');
 
     // The same book in another tab was read on since: a window that changes size does not put the older place back.
+    const height = (px) => page.evaluate((h) => { document.body.firstElementChild.style.height = `${h}px`; }, px);
+    const others = (n) => page.waitForFunction((was) => !document.querySelector('.fn-book-where').textContent.includes(`/ ${was} `), n);
     await page.keyboard.press('ArrowRight');
+    await height(350);
+    await others(pages);
+    same((await told()).at(-1).finished, true, 'more pages in a smaller window do not take that back');
+    await height(600);
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    same((await told()).at(-1).finished, false, 'going back does');
     const newer = await page.evaluate(() => {
       const s = JSON.stringify({ ...JSON.parse(window.reading.kept.get('forma-book:m')), href: 'OPS/c2.xhtml', spine: 2, at: Date.now() + 1000 });
       window.reading.kept.set('forma-book:m', s);
-      document.body.firstElementChild.style.height = '350px';
       return s;
     });
-    await page.waitForFunction((n) => !document.querySelector('.fn-book-where').textContent.includes(`/ ${n} `), pages);
+    await height(1700);
+    await others(pages);
+    ok(await page.locator('[data-book="next"]').isDisabled(), '(its last page is in sight now)');
     same(await page.evaluate(() => window.reading.kept.get('forma-book:m')), newer, 'the later place of another tab stays');
 
     // A last chapter that is only pictures has one page until they have come.

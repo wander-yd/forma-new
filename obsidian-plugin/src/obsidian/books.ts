@@ -46,21 +46,22 @@ export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: n
   const disk = fs, path = `${folder}/${ownFileName(id)}`;
   // Neither of these is called progress-…: nobody takes them for a device's file.
   const half = `${folder}/forma-${id}.tmp`, damaged = `${folder}/forma-${id}-damaged.txt`;
-  const move = async (from: string, to: string): Promise<void> => {
+  const patient = async <T>(work: () => Promise<T>): Promise<T> => {
     for (let i = 0; ; i++) {
-      try { await disk.rename(from, to); return; } catch (e) {
+      try { return await work(); } catch (e) {
         if (i >= BUSY.length || !['EACCES', 'EBUSY', 'EPERM'].includes((e as { code?: string }).code ?? '')) throw e;
         await wait(BUSY[i]);
       }
     }
   };
+  const move = (from: string, to: string): Promise<void> => patient(() => disk.rename(from, to));
   return {
-    read: () => disk.readFile(path, 'utf8').catch((e: { code?: string }) => { if (e.code === 'ENOENT') return null; throw e; }),
+    read: () => patient(() => disk.readFile(path, 'utf8')).catch((e: { code?: string }) => { if (e.code === 'ENOENT') return null; throw e; }),
     async write(text) {
       try {
         const f = await disk.open(half, 'w');
-        // (On the disk before it gets its name, or a computer that loses its power now has an empty file.)
-        try { await f.writeFile(text, 'utf8'); await f.sync(); } finally { await f.close(); }
+        // (On the disk before it gets its name, or a computer that loses its power now has an empty file. Not every drive can say so.)
+        try { await f.writeFile(text, 'utf8'); await f.sync().catch(() => {}); } finally { await f.close(); }
         await move(half, path);
       } catch (e) {
         await disk.unlink(half).catch(() => {});

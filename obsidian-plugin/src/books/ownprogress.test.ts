@@ -47,9 +47,9 @@ void (async () => {
   for (const bad of ['', '{"format":"reading-app-pro', '\0\0\0\0', 'null', '[]', '{"format":"other","version":1,"books":[]}']) {
     assert.deepEqual(withReading(bad, reading(), 'PC', NOW), { text: first, aside: true }, `not one of ours: ${JSON.stringify(bad)}`);
   }
-  { // written while the clock was years ahead: the next reading counts, and the other book is no longer read "later than everything"
+  { // written while the clock was years ahead: the next reading counts; the other book's time is left as it is (it may be the clock of now that is wrong)
     const ahead = written(written(null, reading({ at: NOW + 900 * DAY }), 'PC', NOW + 900 * DAY), reading({ md5: B, at: NOW + 900 * DAY }), 'PC', NOW + 900 * DAY);
-    assert.deepEqual(json(written(ahead, reading({ at: NOW }))).books.map((b) => [b.md5, b.lastRead]), [[A, '2026-12-26T12:00:00.000Z'], [B, '2026-12-26T12:00:00.000Z']]);
+    assert.deepEqual(json(written(ahead, reading({ at: NOW }))).books.map((b) => [b.md5, b.lastRead]), [[A, '2026-12-26T12:00:00.000Z'], [B, new Date(NOW + 900 * DAY).toISOString()]]);
   }
 
   // …and one that was a few minutes ahead
@@ -155,6 +155,12 @@ void (async () => {
     await own.settled();
     assert.equal(json(text!).books[0].percent, 55, 'the clock is set right while something waits');
 
+    broken = 1;
+    own.save('b', reading({ at: NOW, percent: 59 }));
+    own.flush();
+    await own.settled();
+    assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 59, 'it was being written as Forma closed, and failed: once more');
+
     writes = 5;
     own.save('nowhere', reading({ at: NOW }));
     await own.settled();
@@ -203,6 +209,13 @@ void (async () => {
     await assert.rejects(ownFile({ req: () => held(99, 'EBUSY'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /EBUSY/);
     await assert.rejects(ownFile({ req: () => held(99, 'ENOSPC'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /ENOSPC/);
     assert.deepEqual([await file.read(), fs.existsSync(`${folder}/forma-some-id-1.tmp`)], ['three', false], 'the old one is whole');
+    let busy = 1;
+    const slow = { promises: { ...fs.promises, readFile: async (p: string, as: 'utf8') => { if (busy-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return fs.promises.readFile(p, as); },
+      open: async (p: string, how: string) => { const f = await fs.promises.open(p, how); f.sync = async () => { throw new Error('EINVAL'); }; return f; } } };
+    const share = ownFile({ req: () => slow, os: 'win32' }, folder, 'some-id-1', wait)!;
+    assert.equal(await share.read(), 'three', 'held for a moment while it is read');
+    await share.write('five');
+    assert.equal(await share.read(), 'five', 'a drive that cannot say when it is written');
     fs.unlinkSync(`${folder}/${ownFileName('some-id-1')}`);
     assert.equal(ownFile({ req: null, os: null }, folder, 'x', wait), null, 'a phone writes none');
 
