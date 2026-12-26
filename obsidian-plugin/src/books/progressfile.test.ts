@@ -72,6 +72,9 @@ void (async () => {
   assert.deepEqual(place({ href: 'OPS/c2 x.xhtml', spine: 4, progression: 0.4 }), [1, 0.4], 'the path wins');
   assert.deepEqual(place({ href: 'gone', spine: 4, progression: 0.4 }), [2, 0.4], 'then the number, files that are missing counted');
   assert.deepEqual([place({ fraction: 0.5 }), place({ percent: 50 }), place({ spine: 3, progression: 0, percent: 100 })], [[1, 0.5], [1, 0.5], [2, 1]], 'then how much is read');
+  const twice = ['a', 'b', 'a', 'C# 1'].map((path, i): Chapter => ({ path, spine: i + 1, linear: true, chars: 100, heading: '' }));
+  const at = (more: object): number => placeOf(twice, { ...one({})!, ...more }).chapter;
+  assert.deepEqual([at({ href: 'a', spine: 3 }), at({ href: 'a', spine: 2 }), at({ href: 'a' }), at({ href: 'C# 1' })], [2, 0, 0, 3], 'a file that is in the order twice, and one with # in its name');
   assert.deepEqual([place({ href: 'OPS/c2 x.xhtml', fraction: 0.6 }), place({ spine: 2, fraction: 0.6 }), place({ href: 'OPS/c2 x.xhtml', fraction: 0.9 })], [[1, 0.8], [1, 0.8], [1, 0]], 'a chapter without how far in it: by how much is read, if that is in it');
   assert.deepEqual(['/OPS/c2%20x.xhtml#a', 'ops/C2 X.xhtml', 'c2 x.xhtml', '%'].map((h) => chapterAt(chapters, h)), [1, 1, -1, -1]);
 

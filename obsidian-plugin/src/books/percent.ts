@@ -12,6 +12,7 @@ export interface Chapter {
   /** false for what is not read in passing, such as notes that pop up. */
   linear: boolean;
   chars: number;
+  /** As the log reads it (epub.ts has the name to show). */
   heading: string;
 }
 
@@ -43,7 +44,7 @@ const within = (n: number): number => Math.min(1, Math.max(0, n));
 
 /** How much of the book is read at [place], from 0 to 1; null when the book has no words to count. */
 export function readTo(chapters: Chapter[], place: Place): number | null {
-  if (!chapters[place.chapter]) return null;
+  if (!chapters[place.chapter] || chapters.every((c) => c.chars === 0)) return null;
   const end = bodyEnd(chapters);
   if (place.chapter >= end) return 1;
   const total = chapters.slice(0, end).reduce((sum, c) => sum + sizeOf(c), 0);

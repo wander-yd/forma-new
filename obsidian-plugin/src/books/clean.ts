@@ -4,7 +4,7 @@
 // tree, and from nothing else. So a script, a style, a frame, a form, an event (onclick=) or an address that loads
 // something has no way through, also one nobody thought of.
 
-import { type El, readMarkup, wordsOf } from './markup';
+import { type El, first, readMarkup, wordsOf } from './markup';
 
 /** Where a link goes: a place in this book ([path] as the zip has it, [anchor] '' for its start), or outside. */
 export type BookLink = { path: string; anchor: string } | { web: string };
@@ -17,7 +17,7 @@ export const TAGS: ReadonlySet<string> = new Set(('a abbr aside b bdi bdo blockq
   + 'h1 h2 h3 h4 h5 h6 header hr i img ins kbd li mark ol p pre q rb rp rt rtc ruby s samp section small span strong sub sup table tbody td tfoot th thead tr u ul var wbr').split(' '));
 /** The attributes that are copied, and what their value has to look like. Links, pictures and names of places are not attributes here. */
 export const ATTRS: ReadonlyMap<string, RegExp> = new Map([
-  ['alt', /^[^]*$/], ['lang', /^[a-z0-9-]{1,35}$/i], ['dir', /^(?:ltr|rtl|auto)$/], ['colspan', /^[1-9]\d?$/], ['rowspan', /^[1-9]\d?$/],
+  ['alt', /^[^]*$/], ['lang', /^[a-z0-9-]{1,35}$/i], ['dir', /^(?:ltr|rtl|auto)$/], ['colspan', /^[1-9]\d?$/], ['rowspan', /^[1-9]\d{0,3}$/],
   ['start', /^-?\d{1,6}$/], ['value', /^-?\d{1,6}$/], ['reversed', /^$/], ['type', /^[1aAiI]$/],
 ]);
 /** The element an attribute belongs to; the others go with any. */
@@ -99,16 +99,23 @@ function attrsOf(from: El, tag: string): Record<string, string> {
 const pictureAt = (href: string | undefined, files: BookFiles): string | null =>
   href === undefined || /^\s*(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href) ? null : atHref(files.path, href.trim(), (p) => files.picture(p));
 
+/** Nothing to see, only a place that links go to. */
+const spot = (anchor: string): CleanEl => ({ tag: 'span', attrs: {}, anchor, kids: [] });
+
 /** Copies what is in [from] to the end of [to]. */
 function copy(from: El, to: Clean[], files: BookFiles): void {
   for (const k of from.kids) {
     if (typeof k === 'string') { to.push(k); continue; }
     if (GONE.has(k.tag)) continue;
     const anchor = k.attrs.get('id') || (k.tag === 'a' ? k.attrs.get('name') : '') || '';
-    if (k.tag === 'svg' || k.tag === 'image') { drawing(k, anchor, to, files); continue; }
+    if (k.tag === 'svg' || k.tag === 'image') { drawing(k, to, files); continue; }
+    if (k.attrs.has('hidden')) { if (anchor) to.push(spot(anchor)); continue; }
+    if (k.tag === 'switch') { const other = first(k, 'default'); if (other) copy(other, to, files); continue; } // (its cases are for what is not drawn here)
+    const photo = k.tag === 'object' ? pictureAt(k.attrs.get('data'), files) : null;
+    if (photo !== null) { if (anchor) to.push(spot(anchor)); to.push({ tag: 'img', attrs: {}, picture: photo, kids: [] }); continue; }
     const tag = Object.keys(NOW).includes(k.tag) ? NOW[k.tag] : BLOCK.has(k.tag) ? 'div' : k.tag;
     if (!TAGS.has(tag)) {
-      if (anchor) to.push({ tag: 'span', attrs: {}, anchor, kids: [] });
+      if (anchor) to.push(spot(anchor));
       copy(k, to, files);
       continue;
     }
@@ -127,22 +134,25 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
 }
 
 /** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown; else the words in it, or its title. */
-function drawing(svg: El, anchor: string, to: Clean[], files: BookFiles): void {
-  const photos: string[] = [], words: string[] = [];
+function drawing(svg: El, to: Clean[], files: BookFiles): void {
+  const photos: CleanEl[] = [], words: CleanEl[] = [];
   let title = svg.attrs.get('aria-label') ?? '';
-  const look = (e: El): void => {
-    const p = e.tag === 'image' ? pictureAt(e.attrs.get('href') ?? e.attrs.get('xlink:href'), files) : null;
-    if (p !== null) photos.push(p);
+  const look = (e: El, link: BookLink | null): void => {
+    const anchor = e.attrs.get('id');
+    if (anchor) to.push(spot(anchor));
+    const linked = (el: CleanEl): CleanEl => (link ? { tag: 'a', attrs: {}, link, kids: [el] } : el);
+    const href = e.attrs.get('href') ?? e.attrs.get('xlink:href');
+    const picture = e.tag === 'image' ? pictureAt(href, files) : null;
+    if (picture !== null) photos.push(linked({ tag: 'img', attrs: {}, picture, kids: [] }));
     if (e.tag === 'title' && !title) title = wordsOf(e);
-    if (e.tag === 'text') { words.push(wordsOf(e)); return; }
-    for (const k of e.kids) if (typeof k !== 'string') look(k);
+    if (e.tag === 'text') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
+    const goes = e.tag === 'a' && href !== undefined ? linkOf(href, files) : link;
+    for (const k of e.kids) if (typeof k !== 'string' && k.tag !== 'defs') look(k, goes);
   };
-  look(svg);
-  const alt: Record<string, string> = title ? { alt: title.slice(0, ALT) } : {};
-  if (anchor) to.push({ tag: 'span', attrs: {}, anchor, kids: [] });
-  for (const picture of photos) to.push({ tag: 'img', attrs: alt, picture, kids: [] });
-  if (photos.length > 0) return;
-  const said = words.filter(Boolean).join(' ');
-  if (said) to.push({ tag: 'span', attrs: {}, kids: [said] });
-  else if (title) to.push({ tag: 'img', attrs: alt, kids: [] });
+  look(svg, null);
+  const alt = title ? { alt: title.slice(0, ALT) } : null;
+  if (photos.length > 0) {
+    for (const p of photos) { if (alt) Object.assign(p.link ? (p.kids[0] as CleanEl).attrs : p.attrs, alt); to.push(p); }
+  } else if (words.length > 0) words.forEach((w, i) => { if (i > 0) to.push(' '); to.push(w); });
+  else if (alt) to.push({ tag: 'img', attrs: alt, kids: [] });
 }

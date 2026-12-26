@@ -188,14 +188,26 @@ export function first(el: El, ...tags: string[]): El | null {
   return null;
 }
 
-/** The words in [el], with one space where there are several, or a line end. */
+/** The words in [el], with one space where there are several, or a line end; how a character is said (rt) is not one of them. */
 export function wordsOf(el: El | null): string {
   if (!el) return '';
   const out: string[] = [];
-  const look = (e: El): void => { for (const k of e.kids) { if (typeof k === 'string') out.push(k); else look(k); } };
+  const look = (e: El): void => {
+    for (const k of e.kids) {
+      if (typeof k === 'string') { out.push(k); continue; }
+      if (k.tag === 'rt' || k.tag === 'rp') continue;
+      const apart = k.tag === 'br' || ENDS_P.has(k.tag) || ENDS.has(k.tag);
+      if (apart) out.push(' ');
+      look(k);
+      if (apart) out.push(' ');
+    }
+  };
   look(el);
   return out.join('').replace(/\s+/g, ' ').trim();
 }
+
+/** All characters in [el], nothing put between them. */
+export const lettersOf = (el: El): string => el.kids.map((k) => (typeof k === 'string' ? k : lettersOf(k))).join('');
 
 /** The text of a file in a book: UTF-8, unless it says something else that is known here. */
 export function decodeText(b: Uint8Array): string {

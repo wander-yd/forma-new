@@ -257,7 +257,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 
 | 檔案（`src/books/`） | 做什麼 |
 |---|---|
-| `epub.ts` | `openBook(bytes, phone)`：書名、作者、章（`chapters`，有路徑、`spine`、字數、標題）、目錄（`toc`，有層次）、封面的路徑、是不是固定版面。`chapter(i)` 給清乾淨的一章，`picture(path)` 給一張圖的內容。開不了會丟 `BookError`，`bookTroubleText` 是那句話 |
+| `epub.ts` | `openBook(bytes, phone)`：書名、作者、章（`chapters`，有路徑、`spine`、字數；給人看的章名是 `name`，`heading` 只給算百分比用）、目錄（`toc`，有層次）、封面的路徑、是不是固定版面。`chapter(i)` 給清乾淨的一章，`picture(path)` 給一張圖的內容。開不了會丟 `BookError`，`bookTroubleText` 是那句話 |
 | `draw.ts` | `drawChapter(doc, chapter, { picture, follow })`：把清乾淨的一章變成畫面。圖的網址由閱讀器用 `URL.createObjectURL` 做，用完要自己收；按連結會叫 `follow` |
 | `percent.ts` | `percentAt`、`readTo`（沒有取整數的）、`placeAt`（反過來，從百分比找位置） |
 | `progressfile.ts` | `findReading`、`readProgress`（一本書一串，最新的在前面）、`placeOf`（進度檔說的地方在書的哪裡） |

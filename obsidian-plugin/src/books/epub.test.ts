@@ -67,6 +67,7 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
 {
   const lock = (algorithm: string, uri: string): Record<string, string> => ({ 'META-INF/encryption.xml': `<encryption><enc:EncryptedData xmlns:enc="x"><enc:EncryptionMethod Algorithm="${algorithm}"/><enc:CipherData><enc:CipherReference URI="${uri}"/></enc:CipherData></enc:EncryptedData></encryption>` });
   assert.equal(why(() => openBook(makeBook({ files: three, top: lock('http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OPS/text/c1.xhtml') }), false)), 'locked');
+  assert.equal(why(() => openBook(makeBook({ files: three, top: lock('http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'ops/Text/C1.xhtml') }), false)), 'locked', 'in other capitals');
   assert.equal(why(() => openBook(makeBook({ files: three, top: lock('http://www.idpf.org/2008/embedding', 'OPS/f.otf') }), false)), 'opened', 'a scrambled font is no lock');
 }
 { // Only the table of contents is damaged: the headings are taken instead
@@ -111,6 +112,16 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.deepEqual([b.chapters.length, b.chapters[1999].chars, b.chapters[1999].spine], [2000, 999_999, 2000]);
   assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
 }
+{ // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
+  const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
+  const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);
+  assert.deepEqual([own.toc[0].label, own.chapters[0].name, own.chapters[0].heading], ['CHAPTER ONE The 海', 'CHAPTER ONE The 海', 'CHAPTER ONEThe 海うみ']);
+  assert.deepEqual([line.toc[0].label, line.chapters[0].name, line.chapters[0].heading], ['1 The sea', '1 The sea', '1The sea']);
+}
+{ // A picture without a picture's name, that the package says is one
+  const b = openBook(makeBook({ files: { 'a.xhtml': page('<img src="cover" alt="c"/>') }, top: { 'OPS/cover': DOT }, manifest: '<item id="c" href="cover" media-type="image/png" properties="cover-image"/>' }), false);
+  assert.deepEqual([b.cover, b.chapter(0).kids.map((k) => typeof k !== 'string' && k.picture)], ['OPS/cover', ['OPS/cover']]);
+}
 { // A picture that is small as a file and huge once shown; one that is something else
   const huge = DOT.slice();
   new DataView(huge.buffer).setUint32(16, 60_000); new DataView(huge.buffer).setUint32(20, 60_000);
@@ -131,6 +142,7 @@ const c = (heading: string, chars: number, linear = true): Chapter => ({ path: h
   const book = [c('第1章', 400), c('第2章', 400), c('致谢', 200)];
   assert.deepEqual([bodyEnd(book), percentAt(book, { chapter: 0, at: 0 }), percentAt(book, { chapter: 1, at: 0.5 }), percentAt(book, { chapter: 1, at: 1 }), percentAt(book, { chapter: 2, at: 0 })], [2, 0, 75, 100, 100]);
   assert.deepEqual([percentAt(book, { chapter: 9, at: 0 }), percentAt(book, { chapter: -1, at: 0 }), percentAt([c('', 0)], { chapter: 0, at: 0 }), percentAt(book, { chapter: 0, at: 7 })], [null, null, null, 50]);
+  assert.equal(percentAt([c('Cover', 0), c('Copyright', 0), c('Story', 0)], { chapter: 2, at: 0 }), null, 'a book of pictures is not read to its end on its second page');
   assert.equal(bodyEnd([c('Acknowledgements', 100), c('Chapter 1', 400), c('Notes:', 100), c('Chapter 2', 400), c('Also by the author', 50)]), 4, 'only after the last numbered chapter');
   assert.equal(percentAt([c('1', 100), c('note', 900, false), c('2', 100)], { chapter: 2, at: 0 }), 50, 'what is not read in passing does not count');
   assert.deepEqual([placeAt(book, 0), placeAt(book, 0.75), placeAt(book, 1), placeAt([c('', 0)], 0.5)], [{ chapter: 0, at: 0 }, { chapter: 1, at: 0.5 }, { chapter: 1, at: 1 }, { chapter: 0, at: 0 }]);

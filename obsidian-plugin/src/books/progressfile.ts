@@ -96,16 +96,20 @@ export async function readProgress(files: ReadingFolder, folder: string, now: nu
 
 /** The place in the book [p] means: by its path, else by its number, else by how much is read. */
 export function placeOf(chapters: Chapter[], p: Progress): Place {
+  const numbered = p.spine === null ? -1 : chapters.findIndex((c) => c.spine === p.spine);
   let chapter = p.href === null ? -1 : chapterAt(chapters, p.href);
-  if (chapter < 0 && p.spine !== null) chapter = chapters.findIndex((c) => c.spine === p.spine);
+  // (A file can be in the order more than once: then its number says which.)
+  if (chapter < 0 || chapters[numbered]?.path === chapters[chapter].path) chapter = numbered;
   if (chapter >= 0 && p.progression !== null) return { chapter, at: p.progression };
   // How far in the chapter is not said: how much of the book is read says it, if that is in this chapter.
   const byShare = placeAt(chapters, p.fraction ?? p.percent / 100);
   return chapter < 0 || byShare.chapter === chapter ? byShare : { chapter, at: 0 };
 }
 
-/** The chapter [href] names, or -1. */
+/** The chapter [href] names, or -1. (It has no #… part, so a # is one in the name; only where there is no such name it is taken for one.) */
 export function chapterAt(chapters: Chapter[], href: string): number {
+  const whole = chapters.findIndex((c) => c.path === href);
+  if (whole >= 0) return whole;
   const path = href.split('#')[0].replace(/^\/+/, '');
   let plain = path;
   try { plain = decodeURIComponent(path); } catch { /* as it is written */ }

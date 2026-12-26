@@ -43,12 +43,19 @@ assert.equal(clean('<main><article>a</article><font color="red">b</font><tt>c</t
 assert.equal(clean('<foo id="here">x</foo><a id="old"></a>'), '<span #here></span>x<span #old></span>', 'a place that links go to stays, whatever it was');
 assert.equal(clean('<img src="dot.png" alt="a dot"/><img src="../img/a%20b.png"/><img src="gone.png" alt="gone"/>'), '<img alt=a dot @OPS/text/dot.png></img><img @OPS/img/a b.png></img><img alt=gone></img>');
 assert.equal(clean('<svg viewBox="0 0 1 1"><title>Cover</title><image width="1" xlink:href="dot.png"/></svg><svg><title>A map</title><path d="M0 0"/></svg><svg><path/></svg>'), '<img alt=Cover @OPS/text/dot.png></img><img alt=A map></img>', 'a photo in a drawing is shown, a drawing gives its title');
-assert.equal(clean('<svg><g><text>Hello <tspan>words</tspan></text><text>two</text></g></svg>'), '<span>Hello words two</span>', 'or the words in it');
+assert.equal(clean('<svg><g><text>Hello <tspan>words</tspan></text><text>two</text></g></svg>'), '<span>Hello words</span> <span>two</span>', 'or the words in it');
 {
   const el = cleanChapter('<html xml:lang="ar"><body dir="rtl" id="all"><p>x</p></body></html>', files);
   assert.deepEqual([el.tag, el.attrs, el.anchor], ['div', { lang: 'ar', dir: 'rtl' }, 'all'], 'the language and direction of the whole');
 }
 assert.equal(cleanChapter('no markup at all & no body', files).kids.map(show).join(''), 'no markup at all & no body');
+
+assert.equal(clean('<svg><a xlink:href="c2.xhtml"><g id="here"><image xlink:href="dot.png"/></g><text>go</text></a><a href="javascript:x"><text>no</text></a></svg>'), '<span #here></span><a >OPS/text/c2.xhtml#><img @OPS/text/dot.png></img></a>', 'a link round a photo in a drawing, and its places');
+assert.equal(clean('<svg><a xlink:href="c2.xhtml"><text>go</text></a><a href="javascript:x"><text>no</text></a></svg>'), '<a >OPS/text/c2.xhtml#><span>go</span></a> <span>no</span>');
+assert.equal(clean('<object data="dot.png" title="x"><p>else</p></object><object data="gone.png"><p>else</p></object>'), '<img @OPS/text/dot.png></img><p>else</p>', 'a picture as an object');
+assert.equal(clean('<epub:switch><epub:case><math><mi>x</mi></math></epub:case><epub:default><p>x</p></epub:default></epub:switch>'), '<p>x</p>', 'of a switch only what is for everybody');
+assert.equal(clean('<p hidden="">no</p><nav hidden="hidden" id="pages"><a href="#1">1</a></nav>y'), '<span #pages></span>y', 'what the book hides stays hidden');
+assert.equal(clean('<table><tr><td rowspan="120">x</td></tr></table>'), '<table><tr><td rowspan=120>x</td></tr></table>');
 
 // Links.
 const to = (href: string): string | null => { const l = linkOf(href, files); return l && ('web' in l ? l.web : `${l.path}#${l.anchor}`); };

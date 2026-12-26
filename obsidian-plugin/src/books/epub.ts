@@ -3,12 +3,15 @@
 
 import { imageSize, type Size } from '../attach/imagesize';
 import { type CleanEl, atHref, cleanChapter, resolvePath } from './clean';
-import { type El, all, decodeText, first, plain, readMarkup, wordsOf } from './markup';
+import { type El, all, decodeText, first, lettersOf, plain, readMarkup, wordsOf } from './markup';
 import { type Chapter, countedText, headingMarkup } from './percent';
 import { BookError, Zip } from './zip';
 
 /** A line of the table of contents: [level] from 0, [chapter] null for a heading that leads nowhere. */
 export interface TocLine { label: string; level: number; chapter: number | null; anchor: string }
+
+/** [name]: its heading, or its line in the table of contents, to show; '' when it has neither. */
+export interface BookChapter extends Chapter { name: string }
 
 /** A picture of a book, safe to put in an img: what it is was read from its first bytes, not from its name. */
 export interface BookPicture { bytes: Uint8Array; type: string; size: Size }
@@ -18,7 +21,7 @@ export interface Book {
   /** Several with 、 between them, as Reading Log writes them; '' when the book does not say. */
   author: string;
   /** The files in the reading order that are there. */
-  chapters: Chapter[];
+  chapters: BookChapter[];
   /** As the book has it; else the chapters that have a heading. */
   toc: TocLine[];
   /** The path of the picture on its cover. */
@@ -35,8 +38,10 @@ export interface Book {
 const MAX_PIXELS = 50_000_000;
 const HEADING = 300;
 const PICTURE = /\.(?:png|jpe?g|jfif|gif|webp|bmp)$/i;
-/** A page that is only a picture has no words for the count, nor a heading (Reading Log passes over it). */
-const WORDLESS = /\.(?:png|jpe?g|jfif|gif|webp|bmp|svg)$/i;
+/** A page that is only a picture or a drawing has no words for the count, nor a heading (Reading Log passes over it). */
+const SVG = /\.svg$/i;
+/** One space where there are several. */
+const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, HEADING);
 /** How a file is locked that is only a font, which is not read anyway. */
 const FONT_LOCKS = ['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC'];
 
@@ -75,19 +80,21 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   const spine = first(pkg, 'spine') ?? pkg;
   const order = all(spine, 'itemref').flatMap((r) => { const item = items.get(r.attrs.get('idref') ?? ''); return item ? [{ item, linear: r.attrs.get('linear') !== 'no' }] : []; });
 
-  const locked = lockedFiles(xml('META-INF/encryption.xml'));
+  const locked = new Set(lockedFiles(xml('META-INF/encryption.xml')).map((uri) => located('', uri)));
+  const drawn = new Set([...items.values()].filter((i) => /^image\/(?!svg)/i.test(i.type)).map((i) => i.path));
+  const isPicture = (path: string): boolean => PICTURE.test(path) || drawn.has(path);
   if (order.some((o) => locked.has(o.item.path))) throw new BookError('locked');
 
   // The chapters are counted now, all of them: a percent needs them. Their text is not kept.
   // (A file can be in the order many times: it is counted once, or a small book could take minutes.)
-  const chapters: Chapter[] = [], counted = new Map<string, Pick<Chapter, 'chars' | 'heading'>>();
+  const chapters: BookChapter[] = [], counted = new Map<string, Pick<BookChapter, 'chars' | 'heading' | 'name'>>();
   order.forEach(({ item, linear }, i) => {
     const path = zip.find(item.path);
     if (path === null) return;
     let c = counted.get(path);
     if (!c) {
-      const html = WORDLESS.test(path) ? '' : text(path) ?? '';
-      c = { chars: countedText(html).length, heading: plain(headingMarkup(html).replace(/<[^<>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, HEADING) };
+      const html = isPicture(path) || SVG.test(path) ? '' : text(path) ?? '', h = headingMarkup(html);
+      c = { chars: countedText(html).length, heading: tidy(plain(h.replace(/<[^<>]*>/g, ''))), name: wordsOf(readMarkup(h, true)).slice(0, HEADING) };
       counted.set(path, c);
     }
     chapters.push({ path, spine: i + 1, linear, ...c });
@@ -116,17 +123,23 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   for (const nav of [true, false]) for (const [path, t] of tables) if (toc.length === 0 && t.nav === nav) toc = (nav ? navLines : ncxLines)(t.tree, (href) => from(path, href));
   // A chapter's own heading counts first (a table of contents is often wrong), then the first link to its file: the log
   // takes every link of both kinds of table, in the order of the package, and what is the end of a book hangs on it.
-  const labels = new Map<string, string>();
+  const labels = new Map<string, { heading: string; name: string }>();
   for (const [path, t] of tables) {
-    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: wordsOf(a), ...from(path, a.attrs.get('href')) })) : ncxLines(t.tree, (src) => from(path, src));
-    for (const l of links) if (l.chapter !== null && l.label && !labels.has(chapters[l.chapter].path)) labels.set(chapters[l.chapter].path, l.label);
+    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: wordsOf(a), letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
+      : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: l.label }));
+    for (const l of links) if (l.chapter !== null && l.label && !labels.has(chapters[l.chapter].path)) labels.set(chapters[l.chapter].path, { heading: l.letters, name: l.label.slice(0, HEADING) });
   }
-  for (const c of chapters) if (!c.heading && !WORDLESS.test(c.path)) c.heading = (labels.get(c.path) ?? '').slice(0, HEADING);
-  if (toc.length === 0) toc = chapters.flatMap((c, i) => (c.heading ? [{ label: c.heading, level: 0, chapter: i, anchor: '' }] : []));
+  for (const c of chapters) {
+    const label = labels.get(c.path);
+    if (!label) continue;
+    if (!c.name) c.name = label.name;
+    if (!c.heading && !isPicture(c.path) && !SVG.test(c.path)) c.heading = label.heading.slice(0, HEADING);
+  }
+  if (toc.length === 0) toc = chapters.flatMap((c, i) => (c.name ? [{ label: c.name, level: 0, chapter: i, anchor: '' }] : []));
 
   const pictures = new Map<string, BookPicture | null>();
   const picture = (path: string): BookPicture | null => {
-    if (!PICTURE.test(path)) return null;
+    if (!isPicture(path)) return null;
     let b: Uint8Array | null = null;
     try { b = zip.read(path); } catch { /* one damaged picture is no damaged book */ }
     const type = b && typeOf(b), size = b && imageSize(b);
@@ -144,7 +157,7 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   const chapter = (i: number): CleanEl => {
     const c = chapters[i];
     if (!c) throw new RangeError(`no chapter ${i}`);
-    if (PICTURE.test(c.path)) return { tag: 'div', attrs: {}, kids: shown(c.path) === null ? [] : [{ tag: 'img', attrs: {}, picture: c.path, kids: [] }] };
+    if (isPicture(c.path)) return { tag: 'div', attrs: {}, kids: shown(c.path) === null ? [] : [{ tag: 'img', attrs: {}, picture: c.path, kids: [] }] };
     return cleanChapter(text(c.path) ?? '', { path: c.path, picture: shown, chapter: (p) => { const name = zip.find(p); return name !== null && at.has(name) ? name : null; } });
   };
 
@@ -176,12 +189,12 @@ function pictureIn(el: CleanEl): string | null {
 }
 
 /** The files a shop has locked (DRM), from META-INF/encryption.xml. Fonts that are only scrambled are none. */
-function lockedFiles(encryption: El | null): Set<string> {
-  const out = new Set<string>();
+function lockedFiles(encryption: El | null): string[] {
+  const out: string[] = [];
   for (const e of encryption ? all(encryption, 'encrypteddata') : []) {
     if (FONT_LOCKS.includes(first(e, 'encryptionmethod')?.attrs.get('algorithm') ?? '')) continue;
     const uri = first(e, 'cipherreference')?.attrs.get('uri');
-    if (uri) out.add(resolvePath('', uri));
+    if (uri) out.push(uri);
   }
   return out;
 }
