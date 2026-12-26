@@ -45,12 +45,17 @@ const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input'
 const RAW = new Set(['script', 'style']);
 /** These end a paragraph that was not closed. */
 const ENDS_P = new Set(['p', 'div', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'figure', 'hr']);
+/** What can only be in the body, so it ends a head that was not closed. */
+const ENDS_HEAD = new Set([...ENDS_P, ...'a article aside b br center em footer header i img main nav span strong svg'.split(' ')]);
 /** Others that need no closing tag: [what a new one ends, how far up it looks]. */
 const ENDS = new Map<string, [string[], string[]]>([
   ['body', [['head'], []]],
   ['li', [['li'], ['ul', 'ol']]], ['dt', [['dt', 'dd'], ['dl']]], ['dd', [['dt', 'dd'], ['dl']]],
   ['tr', [['tr'], ['table']]], ['td', [['td', 'th'], ['tr', 'table']]], ['th', [['td', 'th'], ['tr', 'table']]],
 ]);
+
+/** A page has one of each, and they end where the text ends: as in a browser, what is written after `</body>` still belongs to it. */
+const WHOLE = new Set(['html', 'body']);
 
 const space = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
 const letter = (c: number): boolean => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
@@ -71,6 +76,7 @@ export function readMarkup(text: string, html: boolean): El {
   };
   const say = (s: string): void => {
     if (s === '') return;
+    if (html && open[open.length - 1].tag === 'head' && s.trim() !== '') open.pop();
     const kids = open[open.length - 1].kids, last = kids.length - 1;
     if (typeof kids[last] === 'string') kids[last] = (kids[last] as string) + s;
     else kids.push(s);
@@ -106,10 +112,11 @@ export function readMarkup(text: string, html: boolean): El {
       const gt = seek('>', lt);
       if (gt < 0) break;
       at = gt + 1;
-      if (over > 0) { over--; continue; }
       let to = lt + 2;
       while (to < gt && !space(text.charCodeAt(to)) && text[to] !== '/') to++;
       const tag = local(text.slice(lt + 2, to));
+      if (html && WHOLE.has(tag)) continue;
+      if (over > 0) { over--; continue; }
       end([tag], []);
     } else if (letter(next)) {
       let i = lt + 1;
@@ -150,9 +157,11 @@ export function readMarkup(text: string, html: boolean): El {
         if (m) { const gt = seek('>', at); at = gt < 0 ? text.length : gt + 1; }
         continue;
       }
+      if (html && WHOLE.has(tag) && (open.length > MAX_DEPTH || open.some((o) => o.tag === tag))) continue;
       if (open.length > MAX_DEPTH || count >= MAX_ELEMENTS) { if (!shut) over++; continue; }
       if (html) {
         if (ENDS_P.has(tag) && open[open.length - 1].tag === 'p') open.pop();
+        if (open[open.length - 1].tag === 'head' && ENDS_HEAD.has(tag)) open.pop();
         const ends = ENDS.get(tag);
         if (ends) end(...ends);
       }

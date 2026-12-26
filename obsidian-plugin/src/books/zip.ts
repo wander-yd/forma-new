@@ -96,6 +96,9 @@ export class Zip {
   }
 }
 
+/** A block that is only copied is given out when all of it is there: 64 KB, so 4 steps can pass with nothing. */
+const IDLE = 8;
+
 /** [packed] unpacked, [size] bytes at most. */
 function unpack(packed: Uint8Array, size: number): Uint8Array {
   if (packed.length <= STEP) { // small enough to take whole, which is quicker; one byte more tells when it is more than it says
@@ -112,7 +115,12 @@ function unpack(packed: Uint8Array, size: number): Uint8Array {
     n += part.length;
   });
   try {
-    for (let i = 0; i < packed.length; i += STEP) inflate.push(packed.subarray(i, i + STEP), i + STEP >= packed.length);
+    // What comes after the end of the packed words is not pushed: fflate piles it up and copies the pile each time.
+    for (let i = 0, idle = 0; i < packed.length && idle < IDLE; i += STEP) {
+      const before = n;
+      inflate.push(packed.subarray(i, i + STEP), i + STEP >= packed.length);
+      idle = n > before ? 0 : idle + 1;
+    }
   } catch (e) {
     throw e instanceof BookError ? e : new BookError('damaged');
   }

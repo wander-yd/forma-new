@@ -2,7 +2,7 @@
 // ones made to do harm. Run with `npm test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { strToU8, zipSync } from 'fflate';
+import { deflateSync, strFromU8, strToU8, zipSync } from 'fflate';
 import { openBook } from './epub';
 import { md5 } from './md5';
 import { bookPicture } from './picture';
@@ -98,6 +98,17 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.ok(Date.now() - t < 3000);
   assert.equal(why(() => openBook(lying(good, 'OPS/text/c1.xhtml', 5), false)), 'damaged', 'a small file that says it is smaller');
   // Many files that are each not too big: they count together (the sizes are only written, that is what is added up).
+  // A file whose packed words end at once, with a lot of nothing after them: unpacking stops
+  const filled = new Uint8Array(24 * MB), t2 = Date.now();
+  filled.set(deflateSync(strToU8('12345')));
+  const stuffed = zipSync({ 'a.xhtml': filled }, { level: 0 }), view = new DataView(stuffed.buffer, stuffed.byteOffset), central = stuffed.length - 22 - 46 - 7;
+  assert.equal(view.getUint32(central, true), 0x02014b50);
+  view.setUint16(central + 10, 8, true);
+  for (const size of [5, 5000]) {
+    view.setUint32(central + 24, size, true);
+    assert.equal(strFromU8(new Zip(stuffed, false).read('a.xhtml')!), '12345');
+  }
+  assert.ok(Date.now() - t2 < 3000, `took ${Date.now() - t2} ms`);
   const many = zipSync(Object.fromEntries(Array.from({ length: 160 }, (_, i) => [`${100 + i}.xhtml`, strToU8('x')])));
   assert.equal(why(() => new Zip(lying(many, '1', MB), false)), 'opened', '100 of them');
   assert.equal(why(() => new Zip(lying(lying(many, '1', MB), '2', MB), false)), 'toobig', '160');

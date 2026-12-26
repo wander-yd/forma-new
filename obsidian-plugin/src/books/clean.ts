@@ -80,7 +80,9 @@ export function cleanChapter(text: string, files: BookFiles): CleanEl {
   const body = html.kids.find((k): k is El => typeof k !== 'string' && k.tag === 'body') ?? html;
   const out: CleanEl = { tag: 'div', attrs: { ...attrsOf(html, 'div'), ...attrsOf(body, 'div') }, kids: [] };
   if (body.attrs.get('id')) out.anchor = body.attrs.get('id');
-  copy(body, out.kids, files);
+  // (What is written before the body is part of it too.)
+  const inside = (e: El): El['kids'] => e.kids.flatMap((k) => (k === html || k === body ? inside(k) : typeof k === 'string' && e !== body && k.trim() === '' ? [] : [k]));
+  copy({ tag: '', attrs: new Map(), kids: inside(root) }, out.kids, files);
   return out;
 }
 

@@ -2,6 +2,7 @@
 // attacks are drawn in a real browser in smoke/books.mjs. Run with `npm test`.
 import assert from 'node:assert/strict';
 import { ATTRS, type BookFiles, type Clean, type CleanEl, TAGS, cleanChapter, linkOf, resolvePath } from './clean';
+import { drawChapter } from './draw';
 import { type El, all, decodeText, plain, readMarkup, wordsOf } from './markup';
 import { attacks, page } from './book.samples';
 
@@ -55,6 +56,20 @@ assert.equal(clean('<svg><a xlink:href="c2.xhtml"><text>go</text></a><a href="ja
 assert.equal(clean('<object data="dot.png" title="x"><p>else</p></object><object data="gone.png"><p>else</p></object>'), '<img @OPS/text/dot.png></img><p>else</p>', 'a picture as an object');
 assert.equal(clean('<epub:switch><epub:case><math><mi>x</mi></math></epub:case><epub:default><p>x</p></epub:default></epub:switch>'), '<p>x</p>', 'of a switch only what is for everybody');
 assert.equal(clean('<p hidden="">note</p><nav hidden="hidden" id="pages"><i id="p1">1</i></nav><foo hidden="until-found">z</foo>y'), '<p hidden=>note</p><div hidden= #pages><i #p1>1</i></div><span hidden=>z</span>y', 'what the book hides stays hidden, and can be found by a link');
+for (const [written, seen] of [
+  ['<html><body><p>a</p></body></html><html><head><title>T</title></head><body><p>b</p></body></html>', '<p>a</p><p>b</p>'],
+  ['<body><p>a</p></body><p>b</p>', '<p>a</p><p>b</p>'],
+  ['<html><p>a</p><body><p>b</p></body></html>', '<p>a</p><p>b</p>'],
+  ['<html><head><title>T</title><p>text</p></html>', '<p>text</p>'],
+  ['<html>\n<head>\n<title>T</title>\nWords <i>too</i></html>', '\n\nWords <i>too</i>'],
+  ['<i>a</i> <b>b</b>', '<i>a</i> <b>b</b>'],
+]) assert.equal(show(cleanChapter(written, files)), `<div>${seen}</div>`, 'nothing of a page written wrongly is lost');
+{ // A picture that a chapter has many times is asked for once
+  const asked: string[] = [], made: string[] = [];
+  const doc = { createElement: () => ({ setAttribute: (n: string, v: string) => { if (n === 'src') made.push(v); }, append: () => { /* not looked at */ } }) } as unknown as Document;
+  drawChapter(doc, cleanChapter('<img src="dot.png"/><p><img src="dot.png"/></p>', files), { picture: (p) => { asked.push(p); return `blob:${p}`; }, follow: () => { /* none */ } });
+  assert.deepEqual([asked, made], [['OPS/text/dot.png'], ['blob:OPS/text/dot.png', 'blob:OPS/text/dot.png']]);
+}
 assert.equal(clean('<svg hidden="" id="s"><text>Answer</text></svg><object hidden="" data="dot.png"></object><switch hidden=""><default><b>c</b></default></switch>'), '<span hidden=><span #s></span><span>Answer</span></span><span hidden=><img @OPS/text/dot.png></img></span><span hidden=><b>c</b></span>', 'a hidden drawing, picture and choice too');
 assert.equal(clean('<svg><image href="dot.png"/><text>Words</text></svg><svg><foreignObject><p>More<br/>words</p></foreignObject></svg>'), '<img @OPS/text/dot.png></img><span>Words</span><div><p>More<br></br>words</p></div>', 'words beside a photo, and a page in a drawing');
 assert.equal(clean('<svg><switch><g requiredFeatures="x"/><foreignObject><p>Start</p></foreignObject><text>Start</text></switch></svg>'), '<div><p>Start</p></div>', 'one of the ways a drawing says the same thing');
