@@ -230,6 +230,41 @@ assert.deepEqual(about(steps(page([at(note('tall 40', 40), 200, 800), at(note('s
   assert.deepEqual(steps(shut, { from: 'f' }).map((s) => [short(s), s.path.join()]), [['f: f n 4 t t1 t2', 'f']]);
 }
 
+// ---------------------------------------------------------------- found in review
+const failed: string[] = [];
+const check = (what: string, f: () => void): void => { try { f(); } catch (e) { failed.push(`${what}: ${(e as Error).message.split('\n')[0]}`); } };
+check('a floating board marked Reference is drawn as branches', () => {
+  assert.deepEqual(steps(page([at({ ...board(N('ref', N('k1'), N('k2'))), formaTask: { kind: 'reference' } }, 300, 300)])).map(short), ['root: ', 'ref: k1 | k2']);
+});
+check('a very low window still gives steps, and ends', () => {
+  const long = page([at(note('long 80', 80), 300, 900)]);
+  for (const h of [0, 143, 144, 146, 160]) for (const screen of [deskScreen(1280, h), phoneScreen(20, h)]) {
+    assert.ok(screen.w >= 100 && screen.h >= 100);
+    const n = steps(long, {}, screen).length;
+    assert.ok(n > 1 && n < 60, `${n} steps at ${h}`);
+  }
+});
+check('a summary in a pitched boundary has the way from there', () => {
+  const p: RawTopic = { ...N('p', ...names(3, 'x').map((t) => N(t.id, ...names(9, t.id)))), boundaries: [{ id: 'g', range: '(0,1)' }], summaries: [{ id: 's', range: '(0,1)', topicId: 'sum' }] };
+  p.children!.summary = [N('sum', N('s1'))];
+  const list = steps(space([p]), { from: 'g' });
+  assert.deepEqual(list.map((s) => s.path.join('>')), ['g', 'g>x0', 'g>x1', 'g>sum']);
+  assert.equal(stepUp(list, 3), 0);
+});
+check('on a phone every step grows right, whatever the file says', () => {
+  const root = { ...space([N('a', N('a1')), N('b', N('b1'))]), extensions: [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '0' }] }] };
+  for (const s of steps(root, { right: true }, PHONE)) assert.ok(layout(root, s.view).every((b) => b.side === 1), s.at);
+});
+check('a boundary round a board is no part of its screens', () => {
+  const root = space([{ ...board(N('k', N('task'))), size: { w: 1500, h: 900 }, boundaries: [{ id: 'own', range: 'master', title: 'Mine' }] }]);
+  const parts = steps(root, { from: 'k' }).map((s) => s.part!);
+  assert.deepEqual([parts[0].w, Math.round(parts[parts.length - 1].y + parts[parts.length - 1].h)], [1500, 900]);
+});
+check('a board that is a door says so in its own step', () => {
+  assert.deepEqual(steps(page([at({ ...board(N('k', N('task'))), formaDoor: { file: 'R.forma', id: 'r' } }, 500, 300)]))[1].stops, [{ id: 'k', kind: 'door', count: null }]);
+});
+assert.deepEqual(failed, []);
+
 // ---------------------------------------------------------------- random spaces
 let seed = 7;
 const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };

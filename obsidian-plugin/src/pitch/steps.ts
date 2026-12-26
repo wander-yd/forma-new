@@ -38,11 +38,15 @@ export interface PitchScreen {
   most: number;
 }
 
+/** A window dragged smaller than this (px), or one that is not on the page yet, is taken to be this large: steps for no room at all would have no end. */
+const LOW = 160;
+const room = (w: number, h: number): { w: number; h: number } => ({ w: Math.max(LOW, w), h: Math.max(LOW, h) });
+
 /** The screen of a computer, or of a projector: words from 1/40 of its height, so that the last row can read them. The margins are for the path and the buttons. */
-export const deskScreen = (w: number, h: number): PitchScreen => ({ w: w - 140, h: h - 144, least: h / 40, bold: h / 40, most: (h / 40) * 2.2 });
+export const deskScreen = (w: number, h: number): PitchScreen => { const least = Math.max(LOW, h) / 40; return { ...room(w - 140, h - 144), least, bold: least, most: least * 2.2 }; };
 
 /** A phone held upright. */
-export const phoneScreen = (w: number, h: number): PitchScreen => ({ w: w - 32, h: h - 156, least: 15, bold: 12, most: 33 });
+export const phoneScreen = (w: number, h: number): PitchScreen => ({ ...room(w - 32, h - 156), least: 15, bold: 12, most: 33 });
 
 export interface PitchInput {
   /** The central Node of the file. */
@@ -153,6 +157,8 @@ class Planner {
   private readonly places = new Map<RawTopic, boolean>();
   /** The boundary the Pitch is about, when it is about one. */
   private round: Round | null = null;
+  /** The Nodes right in it: the ones it is round, and those of the summaries about only them. */
+  private inRound: readonly RawTopic[] = [];
 
   constructor(private readonly input: PitchInput, private readonly opened: readonly string[]) {
     const shown = input.tree ?? input.root, open = new Set([...opened, input.from ?? input.root.id]);
@@ -176,9 +182,16 @@ class Planner {
     if (target === null) return [...this.branch(this.tree), ...this.loose()];
     if (target === FLOATING_ID) return this.loose();
     this.round = boundariesOf(this.tree).find((b) => b.key === this.input.from) ?? null;
+    const holder = this.round && (this.round.own ? this.round.parent : this.round.t);
+    if (this.round && holder && attached(holder).some((k) => k.id === this.round!.ids[0])) {
+      const { ids } = this.round, about = new Map(spansOf(holder).flatMap((s) => (s.topic ? [[s.topic.id, s.ids] as const] : [])));
+      this.inRound = inReading(holder).filter((k) => (about.get(k.id) ?? [k.id]).every((id) => ids.includes(id)));
+    }
     const t = this.index.topics.get(target);
     if (t) return this.index.parents.get(target)?.list === 'detached' ? this.thing(t) : this.branch(t);
-    return this.round && target === this.round.key ? this.boundary(this.round) : [];
+    if (!this.round || target !== this.round.key) return [];
+    // (Round a floating Node: that Node.)
+    return holder && this.inRound.length > 0 ? this.boundary(this.round, holder, this.inRound) : this.branch(this.round.t);
   }
 
   // ------------------------------------------------------------ the tree
@@ -230,7 +243,7 @@ class Planner {
     for (let at = t; ;) {
       out.unshift(at.id);
       if (at.id === from) return out;
-      if (this.round?.ids.includes(at.id)) return [this.round.key, ...out];
+      if (this.round && this.inRound.includes(at)) return [this.round.key, ...out];
       const up = this.index.parents.get(at.id);
       if (!up) return out;
       if (up.list === 'detached') {
@@ -269,13 +282,19 @@ class Planner {
     return { ...t, children: { ...t.children, attached: of(attached(t)), summary: of(summariesOf(t)), detached: [] } };
   }
 
+  /** The central Node's copy [out], with every branch on the right when that is asked. */
+  private sided(out: RawTopic): RawTopic {
+    if (this.input.right && !isPage(out)) out.structureClass = 'org.xmind.ui.logic.right';
+    return out;
+  }
+
   /** The map with nothing but [part] in it, where Node [t] hangs, so that it is drawn as it is there. The Nodes above it are laid out and not shown. */
   private hang(t: RawTopic, part: RawTopic): RawTopic {
     const bare = (up: RawTopic, children: RawTopic['children']): RawTopic => {
       const { branch: _branch, boundaries: _boundaries, summaries: _summaries, ...rest } = up;
       const out = { ...rest, children } as RawTopic;
       if (this.apart(up)) closeBoard(out);
-      return out;
+      return up === this.tree ? this.sided(out) : out;
     };
     let cur = part;
     for (let at = this.index.parents.get(t.id); at; at = this.index.parents.get(at.parent.id)) {
@@ -298,7 +317,7 @@ class Planner {
       part.boundaries = (part.boundaries as { range?: unknown }[]).filter((e) => (within ? within.has(e as Record<string, unknown>) : e?.range !== 'master'));
     }
     if (t === this.tree) {
-      if (this.input.right && !isPage(t)) part.structureClass = 'org.xmind.ui.logic.right';
+      this.sided(part);
       // (How many go right was set for all of them.)
       if (kids.length < all && Array.isArray(part.extensions)) part.extensions = (part.extensions as { provider?: unknown }[]).filter((e) => e?.provider !== UNBALANCED);
     }
@@ -383,12 +402,8 @@ class Planner {
     return out;
   }
 
-  /** Only what is in boundary [b]: all of it, or a look at it and then each Node in it. */
-  private boundary(b: Round): Made[] {
-    const holder = b.own ? b.parent : b.t;
-    if (!holder || !attached(holder).some((k) => k.id === b.ids[0])) return this.branch(b.t);
-    const about = new Map(spansOf(holder).flatMap((s) => (s.topic ? [[s.topic.id, s.ids] as const] : [])));
-    const kids = inReading(holder).filter((k) => (about.get(k.id) ?? [k.id]).every((id) => b.ids.includes(id)));
+  /** Only what is in boundary [b], [kids] of [holder]: all of it, or a look at it and then each Node in it. */
+  private boundary(b: Round, holder: RawTopic, kids: readonly RawTopic[]): Made[] {
     return this.lookThen(this.make(this.draft(holder, kids, true, b)), () => kids.flatMap((k) => this.branch(k)), () => this.boards(kids));
   }
 
@@ -440,7 +455,7 @@ class Planner {
 
   private thing(t: RawTopic): Made[] {
     const kind = floatKind(t);
-    return kind === 'frame' ? this.frame(t) : kind === 'node' ? this.branch(t) : this.box(t, kind);
+    return kind === 'frame' ? this.frame(t) : kind === 'node' || kind === 'board' ? this.branch(t) : this.box(t, kind); // (a board marked Reference is drawn as branches)
   }
 
   private frame(f: RawTopic): Made[] {
@@ -465,7 +480,9 @@ class Planner {
 
   /** One thing with an outline of its own: all of it, or as many screens as it takes to read it. */
   private box(t: RawTopic, kind?: FloatKind): Made[] {
-    const all = this.make({ at: t.id, path: this.pathOf(t), view: this.hang(t, t), head: [], items: [[t.id]], stops: [], word: NOTE.size });
+    // (A boundary round it alone is no part of it.)
+    const own: RawTopic = Array.isArray(t.boundaries) ? { ...t, boundaries: (t.boundaries as { range?: unknown }[]).filter((e) => e?.range !== 'master') } : t;
+    const all = this.make({ at: t.id, path: this.pathOf(t), view: this.hang(t, own), head: [], items: [[t.id]], stops: doorOf(t) ? [{ id: t.id, kind: 'door', count: null }] : [], word: NOTE.size });
     // (Nothing to read on a picture or a file.)
     if (kind === 'picture') return [{ ...all, clear: 1 }];
     if (all.clear >= 1) return [{ ...all, box: true }];
