@@ -75,6 +75,10 @@ assert.deepEqual(sorted(ZA, ['a', 'b', '**Total**', '']), ['b', 'a', 'Total', ''
   assert.equal(text(press(ed(left, 3), tableActions[AZ])), table('N | V | S', 'a | 1 | =sum left', 'b | 2 | =sum left'));
 }
 
+// A line break in a cell is not glued together ("10<br>20" is words, not 1020), and Traditional labels are totals too.
+assert.equal(tableActions[AZ](ed(table('A', '2000', '10<br>20'), 1).state, undefined), false, 'the number stays above the two lines');
+for (const label of ['合計', '總計', '總和', '共計', '小計']) assert.deepEqual(sorted(ZA, ['a', 'b', label]), ['b', 'a', label]);
+
 // Greyed out when nothing would move, and outside a table.
 assert.equal(tableActions[AZ](ed(table('A', 'a', 'b'), 1).state, undefined), false, 'already in order');
 assert.equal(tableActions[AZ](ed(table('A', 'a'), 1).state, undefined), false, 'one row');

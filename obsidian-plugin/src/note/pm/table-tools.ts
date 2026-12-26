@@ -142,7 +142,10 @@ function sortRows(descending: boolean): Command {
     if (!at) return false;
     const table = state.doc.nodeAt(at.tablePos)!;
     const rows = Array.from({ length: table.childCount - 1 }, (_, i) => table.child(i + 1));
-    const words = rows.map((r) => Array.from({ length: r.childCount }, (_, c) => r.child(c).textContent));
+    const words = rows.map((r) => Array.from({ length: r.childCount }, (_, c) => {
+      const cell = r.child(c);
+      return cell.textBetween(0, cell.content.size, '', '\n'); // a line break stays one, so two numbers are not glued
+    }));
     const data = rows.slice(0, sortableRows(words));
     const order = sortOrder(data.map((_, i) => words[i][at.col] ?? ''), descending);
     if (order.every((from, to) => from === to)) return false;

@@ -44,7 +44,7 @@ export function sortOrder(cells: readonly string[], descending: boolean): number
 
 // A total of the column above ("=sum", not "=sum left", which totals its own row), or a hand-written total's label.
 const FORMULA = /^=(sum|avg|count|min|max)(\s+above)?$/i;
-const LABEL = /^(合计|总计|总和|合共|共计|小计|total|grand total|subtotal|sum)\s*[:：]?$/i;
+const LABEL = /^(合计|合計|总计|總計|总和|總和|合共|共计|共計|小计|小計|total|grand total|subtotal|sum)\s*[:：]?$/i;
 
 function isTotalRow(cells: readonly string[]): boolean {
   const trimmed = cells.map((c) => c.trim());
