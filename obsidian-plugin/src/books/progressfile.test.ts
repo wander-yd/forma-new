@@ -39,6 +39,7 @@ void (async () => {
   disk.set('Books/.reading/progress-locked.json', file([{ ...book, percent: 99, lastRead: '2026-12-26T11:00:00.000Z' }]));
   disk.set('Books/.reading/progress-huge.json', file([{ ...book, percent: 98, lastRead: '2026-12-26T11:00:00.000Z', title: 'x'.repeat(6_000_000) }]));
   disk.set('Books/.reading/.syncthing.progress-new.json.tmp', file([{ ...book, percent: 97 }]));
+  disk.set('Books/.reading/progress-phone.sync-conflict-20261226-100500-ABCDEFG.json', file([{ ...book, percent: 95, lastRead: '2026-12-26T11:00:00.000Z' }]));
   disk.set('Books/.reading/forma-new.tmp', file([{ ...book, percent: 96 }]));
   const all = await readProgress(files, 'Books/.reading', NOW);
   assert.deepEqual([...all].map(([k, v]) => [k[0], v.map((p) => [p.percent, p.file])]), [['a', [[50, 'progress-kindle.json'], [45, 'progress-phone.json']]], ['b', [[45, 'progress-phone.json']]]], 'the newest first; what cannot be read is passed over');

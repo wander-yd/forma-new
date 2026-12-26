@@ -37,6 +37,8 @@ function nameOf(b: Uint8Array): string {
   try { return utf8.decode(b); } catch { return latin.decode(b); }
 }
 
+const alike = (name: string): string => name.normalize('NFC').toLowerCase();
+
 export class Zip {
   private readonly entries = new Map<string, Entry>();
   private lower: Map<string, string> | null = null;
@@ -66,14 +68,14 @@ export class Zip {
 
   names(): string[] { return [...this.entries.keys()]; }
 
-  /** The name the file [path] has in the zip: some books write it in other capitals. Null when it is not there. */
+  /** The name the file [path] has in the zip: some books write it in other capitals, or é as e and an accent. Null when it is not there. */
   find(path: string): string | null {
     if (this.entries.has(path)) return path;
     if (!this.lower) {
       this.lower = new Map();
-      for (const n of this.entries.keys()) if (!this.lower.has(n.toLowerCase())) this.lower.set(n.toLowerCase(), n);
+      for (const n of this.entries.keys()) if (!this.lower.has(alike(n))) this.lower.set(alike(n), n);
     }
-    return this.lower.get(path.toLowerCase()) ?? null;
+    return this.lower.get(alike(path)) ?? null;
   }
 
   /** The file called [name] (as find gives it), or null when it is not there. Throws BookError when it cannot be unpacked. */

@@ -41,6 +41,7 @@
     "src/books/markup.ts",
     "src/books/md5.ts",
     "src/books/percent.ts",
+    "src/books/picture.ts",
     "src/books/progressfile.ts",
     "src/books/zip.ts",
     "src/branchpick.ts",

@@ -1,10 +1,10 @@
 // An EPUB taken apart (docs/design/read-books.md §6): its title, its reading order, its table of contents, and each chapter
 // cleaned (clean.ts). Only reads; the book is never changed. Nothing here is a page: reader and card draw from this.
 
-import { imageSize, type Size } from '../attach/imagesize';
 import { type CleanEl, atHref, cleanChapter, resolvePath } from './clean';
-import { type El, all, decodeText, first, lettersOf, plain, readMarkup, wordsOf } from './markup';
-import { type Chapter, countedText, headingMarkup } from './percent';
+import { type El, all, decodeText, first, lettersOf, readMarkup, titleOf, wordsOf } from './markup';
+import { type Chapter, countedText, headingMarkup, withoutComments } from './percent';
+import { type BookPicture, bookPicture } from './picture';
 import { BookError, Zip } from './zip';
 
 /** A line of the table of contents: [level] from 0, [chapter] null for a heading that leads nowhere. */
@@ -12,9 +12,6 @@ export interface TocLine { label: string; level: number; chapter: number | null;
 
 /** [name]: its heading, or its line in the table of contents, to show; '' when it has neither. */
 export interface BookChapter extends Chapter { name: string }
-
-/** A picture of a book, safe to put in an img: what it is was read from its first bytes, not from its name. */
-export interface BookPicture { bytes: Uint8Array; type: string; size: Size }
 
 export interface Book {
   title: string;
@@ -34,8 +31,6 @@ export interface Book {
   picture(path: string): BookPicture | null;
 }
 
-/** A picture with more pixels than this takes hundreds of MB once shown, however small its file is. */
-const MAX_PIXELS = 50_000_000;
 const HEADING = 300;
 const PICTURE = /\.(?:png|jpe?g|jfif|gif|webp|bmp)$/i;
 /** A page that is only a picture or a drawing has no words for the count, nor a heading (Reading Log passes over it). */
@@ -44,15 +39,6 @@ const SVG = /\.svg$/i;
 const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, HEADING);
 /** How a file is locked that is only a font, which is not read anyway. */
 const FONT_LOCKS = ['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC'];
-
-/** What a picture is, by its first bytes. */
-function typeOf(b: Uint8Array): string | null {
-  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
-  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
-  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif';
-  if (b[0] === 0x52 && b[1] === 0x49) return 'image/webp';
-  return b[0] === 0x42 && b[1] === 0x4d ? 'image/bmp' : null;
-}
 
 /** The book in [bytes]. Throws BookError when it cannot be shown. */
 export function openBook(bytes: Uint8Array, phone: boolean): Book {
@@ -93,8 +79,8 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
     if (path === null) return;
     let c = counted.get(path);
     if (!c) {
-      const html = isPicture(path) || SVG.test(path) ? '' : text(path) ?? '', h = headingMarkup(html);
-      c = { chars: countedText(html).length, heading: tidy(plain(h.replace(/<[^<>]*>/g, ''))), name: wordsOf(readMarkup(h, true)).slice(0, HEADING) };
+      const html = isPicture(path) || SVG.test(path) ? '' : text(path) ?? '';
+      c = { chars: countedText(html).length, heading: countedText(headingMarkup(html)).slice(0, HEADING), name: titleOf(readMarkup(headingMarkup(withoutComments(html)), true)).slice(0, HEADING) };
       counted.set(path, c);
     }
     chapters.push({ path, spine: i + 1, linear, ...c });
@@ -104,13 +90,14 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   chapters.forEach((c, i) => { if (!at.has(c.path)) at.set(c.path, i); });
 
   // The tables of contents, each file once. One that is damaged is as good as none: the book itself can be read.
-  const tables = new Map<string, { nav: boolean; tree: El }>();
+  // [log]: Reading Log takes it too.
+  const tables = new Map<string, { nav: boolean; log: boolean; tree: El }>(), named = items.get(spine.attrs.get('toc') ?? '');
   for (const i of items.values()) {
-    const nav = i.properties.includes('nav');
-    if (tables.has(i.path) || !(nav || i.type === 'application/x-dtbncx+xml')) continue;
+    const nav = i.properties.includes('nav'), log = nav || i.type === 'application/x-dtbncx+xml';
+    if (tables.has(i.path) || !(log || i === named || /\.ncx$/i.test(i.path))) continue;
     let t: string | null = null;
     try { t = text(i.path); } catch { /* damaged */ }
-    if (t !== null) tables.set(i.path, { nav, tree: readMarkup(t, nav) });
+    if (t !== null) tables.set(i.path, { nav, log, tree: readMarkup(t, nav) });
   }
   const from = (path: string, href: string | undefined): Pick<TocLine, 'chapter' | 'anchor'> => {
     if (!href) return { chapter: null, anchor: '' };
@@ -125,8 +112,8 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   // takes every link of both kinds of table, in the order of the package, and what is the end of a book hangs on it.
   const labels = new Map<string, { heading: string; name: string }>();
   for (const [path, t] of tables) {
-    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: wordsOf(a), letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
-      : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: l.label }));
+    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: titleOf(a), letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
+      : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: t.log ? l.label : '' }));
     for (const l of links) if (l.chapter !== null && l.label && !labels.has(chapters[l.chapter].path)) labels.set(chapters[l.chapter].path, { heading: l.letters, name: l.label.slice(0, HEADING) });
   }
   for (const c of chapters) {
@@ -142,8 +129,7 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
     if (!isPicture(path)) return null;
     let b: Uint8Array | null = null;
     try { b = zip.read(path); } catch { /* one damaged picture is no damaged book */ }
-    const type = b && typeOf(b), size = b && imageSize(b);
-    return b && type && size && size.w * size.h <= MAX_PIXELS ? { bytes: b, type, size } : null;
+    return b && bookPicture(b);
   };
   /** Whether it can be shown is asked once; the bytes are not kept. */
   const shown = (path: string): string | null => {
@@ -210,7 +196,7 @@ function navLines(root: El, goes: Goes): TocLine[] {
     for (const li of ol.kids) {
       if (typeof li === 'string' || li.tag !== 'li') continue;
       const inner = li.kids.find((k): k is El => typeof k !== 'string' && k.tag === 'ol');
-      const own: El = { ...li, kids: li.kids.filter((k) => k !== inner) }, a = first(own, 'a'), label = wordsOf(a ?? own);
+      const own: El = { ...li, kids: li.kids.filter((k) => k !== inner) }, a = first(own, 'a'), label = titleOf(a ?? own);
       if (label) out.push({ label, level, ...goes(a?.attrs.get('href')) });
       if (inner) list(inner, label ? level + 1 : level);
     }

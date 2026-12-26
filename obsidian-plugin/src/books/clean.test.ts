@@ -50,11 +50,12 @@ assert.equal(clean('<svg><g><text>Hello <tspan>words</tspan></text><text>two</te
 }
 assert.equal(cleanChapter('no markup at all & no body', files).kids.map(show).join(''), 'no markup at all & no body');
 
-assert.equal(clean('<svg><a xlink:href="c2.xhtml"><g id="here"><image xlink:href="dot.png"/></g><text>go</text></a><a href="javascript:x"><text>no</text></a></svg>'), '<span #here></span><a >OPS/text/c2.xhtml#><img @OPS/text/dot.png></img></a>', 'a link round a photo in a drawing, and its places');
+assert.equal(clean('<svg><a xlink:href="c2.xhtml"><g id="here"><image xlink:href="dot.png"/></g><text>go</text></a><a href="javascript:x"><text>no</text></a></svg>'), '<span #here></span><a >OPS/text/c2.xhtml#><img @OPS/text/dot.png></img></a><a >OPS/text/c2.xhtml#><span>go</span></a> <span>no</span>', 'a link round a photo in a drawing, and its places');
 assert.equal(clean('<svg><a xlink:href="c2.xhtml"><text>go</text></a><a href="javascript:x"><text>no</text></a></svg>'), '<a >OPS/text/c2.xhtml#><span>go</span></a> <span>no</span>');
 assert.equal(clean('<object data="dot.png" title="x"><p>else</p></object><object data="gone.png"><p>else</p></object>'), '<img @OPS/text/dot.png></img><p>else</p>', 'a picture as an object');
 assert.equal(clean('<epub:switch><epub:case><math><mi>x</mi></math></epub:case><epub:default><p>x</p></epub:default></epub:switch>'), '<p>x</p>', 'of a switch only what is for everybody');
-assert.equal(clean('<p hidden="">no</p><nav hidden="hidden" id="pages"><a href="#1">1</a></nav>y'), '<span #pages></span>y', 'what the book hides stays hidden');
+assert.equal(clean('<p hidden="">note</p><nav hidden="hidden" id="pages"><i id="p1">1</i></nav><foo hidden="until-found">z</foo>y'), '<p hidden=>note</p><div hidden= #pages><i #p1>1</i></div><span hidden=>z</span>y', 'what the book hides stays hidden, and can be found by a link');
+assert.equal(clean('<svg><image href="dot.png"/><text>Words</text></svg><svg><foreignObject><p>More<br/>words</p></foreignObject></svg>'), '<img @OPS/text/dot.png></img><span>Words</span><span>More words</span>', 'words beside a photo, and a page in a drawing');
 assert.equal(clean('<table><tr><td rowspan="120">x</td></tr></table>'), '<table><tr><td rowspan=120>x</td></tr></table>');
 
 // Links.

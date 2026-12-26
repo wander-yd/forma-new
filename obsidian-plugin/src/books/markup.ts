@@ -206,6 +206,9 @@ export function wordsOf(el: El | null): string {
   return out.join('').replace(/\s+/g, ' ').trim();
 }
 
+/** What to call [el] in a list: its words, else those of its pictures. */
+export const titleOf = (el: El): string => wordsOf(el) || all(el, 'img').map((i) => i.attrs.get('alt') ?? '').join(' ').replace(/\s+/g, ' ').trim() || (el.attrs.get('title') ?? '').trim();
+
 /** All characters in [el], nothing put between them. */
 export const lettersOf = (el: El): string => el.kids.map((k) => (typeof k === 'string' ? k : lettersOf(k))).join('');
 

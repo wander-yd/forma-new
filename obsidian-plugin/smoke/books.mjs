@@ -60,7 +60,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       same(hosted.asked, [], '…nor does anything reach the server');
       same(got.links, [], 'pictures are those of the book');
       same(got.tags.filter((t) => /script|style|iframe|object|embed|svg|math|link|meta|base|form|input|button|video|audio|template|x-/.test(t)), [], 'none of those elements');
-      same(got.attrs.filter((a) => !['alt', 'colspan', 'data-place', 'dir', 'lang', 'role', 'rowspan', 'src', 'start', 'tabindex', 'type', 'value'].includes(a)), [], 'no other attributes');
+      same(got.attrs.filter((a) => !['alt', 'colspan', 'data-place', 'dir', 'hidden', 'lang', 'role', 'rowspan', 'src', 'start', 'tabindex', 'type', 'value'].includes(a)), [], 'no other attributes');
       same([...new Set(got.followed)].sort(), [`${hosted.url}/ping`, 'OPS/c.xhtml'].sort(), 'only the ordinary links tell the reader');
       ok(got.same, 'names in a book hide nothing of the page');
       same(trouble, [], 'no errors on the page');

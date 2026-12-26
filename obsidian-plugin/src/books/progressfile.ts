@@ -37,8 +37,8 @@ export interface ReadingFolder {
 }
 
 const FOLDER = '.reading';
-/** A copy that Syncthing or a program is still writing has another name. */
-const NAME = /^progress-.*\.json$/i;
+/** A file that is still being written has another name. Syncthing's conflict copy of a file is no device of its own. */
+const NAME = /^progress-(?!.*\.sync-conflict-).*\.json$/i;
 const MAX_SIZE = 5 * 1024 * 1024;
 
 const num = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(least, v)) : null);

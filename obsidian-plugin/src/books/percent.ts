@@ -105,11 +105,12 @@ function withoutElements(text: string, tags: string[]): string {
   return out.length === 0 ? text : out.join('') + text.slice(from);
 }
 
-const SPACES: Record<string, string> = { nbsp: ' ' };
-/** The words of [html] as the log sees them; only their number has to be right (a character by name is one, whichever). */
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+export const withoutComments = (html: string): string => without(html, '<!--', '-->');
+/** The words of [html] as the log sees them: for counting and comparing, not to show (it writes ? for a character whose name it does not know). */
 export function countedText(html: string): string {
-  return without(withoutElements(without(html, '<!--', '-->'), ['head', 'script', 'style']), '<', '>').replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) => {
-    if (name[0] !== '#') return SPACES[name.toLowerCase()] ?? '?';
+  return without(withoutElements(withoutComments(html), ['head', 'script', 'style']), '<', '>').replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) => {
+    if (name[0] !== '#') return NAMED[name.toLowerCase()] ?? '?';
     const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
     return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
   }).replace(/\s+/g, ' ').trim();

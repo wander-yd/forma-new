@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { strToU8, zipSync } from 'fflate';
 import { openBook } from './epub';
 import { md5 } from './md5';
+import { bookPicture } from './picture';
 import { type Chapter, bodyEnd, countedText, headingMarkup, percentAt, placeAt, readTo } from './percent';
 import { BookError, Zip, bookTooBig } from './zip';
 import { DOT, makeBook, page } from './book.samples';
@@ -112,6 +113,20 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.deepEqual([b.chapters.length, b.chapters[1999].chars, b.chapters[1999].spine], [2000, 999_999, 2000]);
   assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
 }
+{ // A GIF that is small by its screen and huge by its frame: a browser makes it as large as the frame
+  const gif = (w: number, h: number): Uint8Array => Uint8Array.from([...strToU8('GIF89a'), 1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0, 2, 2, 0x44, 1, 0, 0x3b]);
+  assert.deepEqual([bookPicture(gif(1, 1))?.size, bookPicture(gif(20, 10))?.size, bookPicture(gif(12000, 12000)), bookPicture(gif(1, 1).subarray(0, 30))?.size], [{ w: 1, h: 1 }, { w: 20, h: 10 }, null, { w: 1, h: 1 }]);
+}
+{ // Headings and lines that are pictures, a heading in a comment, a table that does not say what it is, names composed otherwise
+  const b = openBook(makeBook({ files: { 'a.xhtml': page('<h1><img src="q.png" alt="Chapter One"/></h1>'), 'b.xhtml': page('<!-- <h1>Template</h1> --><h1>Real</h1>'), 'c.xhtml': page('<h2><!-- <b>x</b> -->Notes &amp; more</h2>') } }), false);
+  assert.deepEqual(b.toc.map((t) => t.label), ['Chapter One', 'Real', 'Notes & more']);
+  assert.deepEqual(b.chapters.map((k) => k.heading), ['', 'Template', 'Notes & more'], 'as the log has them');
+  const line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page('<nav epub:type="toc"><ol><li><a href="a.xhtml"><img src="q.png" alt="Pic"/></a></li></ol></nav>') } }), false);
+  assert.equal(line.toc[0].label, 'Pic');
+  const ncx = '<ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src="cafe\u0301.xhtml"/></navPoint></navMap></ncx>';
+  const old = openBook(zipSync({ 'book.opf': strToU8('<package><manifest><item id="a" href="caf\u00e9.xhtml"/><item id="t" href="toc.xml" media-type="text/xml"/></manifest><spine toc="t"><itemref idref="a"/></spine></package>'), 'cafe\u0301.xhtml': strToU8('x'), 'toc.xml': strToU8(ncx) }), false);
+  assert.deepEqual([old.toc.map((t) => [t.label, t.chapter]), old.chapters[0].name, old.chapters[0].heading], [[['One', 0]], 'One', '']);
+}
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
   const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);
@@ -161,7 +176,7 @@ const c = (heading: string, chars: number, linear = true): Chapter => ({ path: h
   const r = (n: number): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
   for (let n = 0; n < 20000; n++) {
     const s = Array.from({ length: r(16) }, () => bits[r(bits.length)]).join('');
-    assert.equal(countedText(s).length, log(s).length, s);
+    assert.equal(countedText(s), log(s), s);
     assert.equal(headingMarkup(s), /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(s)?.[1] ?? '', s);
   }
   for (const s of ['<', '<!--', '<head ', '<script>', '<h1 ', '<h1>', '&a', '&#']) {

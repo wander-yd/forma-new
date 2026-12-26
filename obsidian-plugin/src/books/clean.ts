@@ -18,7 +18,7 @@ export const TAGS: ReadonlySet<string> = new Set(('a abbr aside b bdi bdo blockq
 /** The attributes that are copied, and what their value has to look like. Links, pictures and names of places are not attributes here. */
 export const ATTRS: ReadonlyMap<string, RegExp> = new Map([
   ['alt', /^[^]*$/], ['lang', /^[a-z0-9-]{1,35}$/i], ['dir', /^(?:ltr|rtl|auto)$/], ['colspan', /^[1-9]\d?$/], ['rowspan', /^[1-9]\d{0,3}$/],
-  ['start', /^-?\d{1,6}$/], ['value', /^-?\d{1,6}$/], ['reversed', /^$/], ['type', /^[1aAiI]$/],
+  ['hidden', /^$/], ['start', /^-?\d{1,6}$/], ['value', /^-?\d{1,6}$/], ['reversed', /^$/], ['type', /^[1aAiI]$/],
 ]);
 /** The element an attribute belongs to; the others go with any. */
 const OWNER: Record<string, string[]> = { alt: ['img'], colspan: ['td', 'th'], rowspan: ['td', 'th'], start: ['ol'], reversed: ['ol'], type: ['ol'], value: ['li'] };
@@ -90,7 +90,7 @@ function attrsOf(from: El, tag: string): Record<string, string> {
     if (Object.keys(OWNER).includes(name) && !OWNER[name].includes(tag)) continue;
     const written = from.attrs.get(name) ?? (name === 'lang' ? from.attrs.get('xml:lang') : undefined);
     if (written === undefined) continue;
-    const value = name === 'alt' ? written.slice(0, ALT) : name === 'reversed' ? '' : written.trim();
+    const value = name === 'alt' ? written.slice(0, ALT) : name === 'reversed' || name === 'hidden' ? '' : written.trim();
     if (looks.test(value)) out[name] = value;
   }
   return out;
@@ -109,17 +109,17 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
     if (GONE.has(k.tag)) continue;
     const anchor = k.attrs.get('id') || (k.tag === 'a' ? k.attrs.get('name') : '') || '';
     if (k.tag === 'svg' || k.tag === 'image') { drawing(k, to, files); continue; }
-    if (k.attrs.has('hidden')) { if (anchor) to.push(spot(anchor)); continue; }
     if (k.tag === 'switch') { const other = first(k, 'default'); if (other) copy(other, to, files); continue; } // (its cases are for what is not drawn here)
     const photo = k.tag === 'object' ? pictureAt(k.attrs.get('data'), files) : null;
     if (photo !== null) { if (anchor) to.push(spot(anchor)); to.push({ tag: 'img', attrs: {}, picture: photo, kids: [] }); continue; }
     const tag = Object.keys(NOW).includes(k.tag) ? NOW[k.tag] : BLOCK.has(k.tag) ? 'div' : k.tag;
-    if (!TAGS.has(tag)) {
+    // (What a book hides is drawn hidden, not left out: it can be a note that a link shows.)
+    if (!TAGS.has(tag) && !k.attrs.has('hidden')) {
       if (anchor) to.push(spot(anchor));
       copy(k, to, files);
       continue;
     }
-    const el: CleanEl = { tag, attrs: attrsOf(k, tag), kids: [] };
+    const el: CleanEl = { tag: TAGS.has(tag) ? tag : 'span', attrs: attrsOf(k, tag), kids: [] };
     if (anchor) el.anchor = anchor;
     if (tag === 'a') {
       const link = linkOf(k.attrs.get('href') ?? '', files);
@@ -133,7 +133,7 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
   }
 }
 
-/** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown; else the words in it, or its title. */
+/** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown, and the words in it; else its title. */
 function drawing(svg: El, to: Clean[], files: BookFiles): void {
   const photos: CleanEl[] = [], words: CleanEl[] = [];
   let title = svg.attrs.get('aria-label') ?? '';
@@ -145,7 +145,7 @@ function drawing(svg: El, to: Clean[], files: BookFiles): void {
     const picture = e.tag === 'image' ? pictureAt(href, files) : null;
     if (picture !== null) photos.push(linked({ tag: 'img', attrs: {}, picture, kids: [] }));
     if (e.tag === 'title' && !title) title = wordsOf(e);
-    if (e.tag === 'text') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
+    if (e.tag === 'text' || e.tag === 'foreignobject') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
     const goes = e.tag === 'a' && href !== undefined ? linkOf(href, files) : link;
     for (const k of e.kids) if (typeof k !== 'string' && k.tag !== 'defs') look(k, goes);
   };
@@ -153,6 +153,7 @@ function drawing(svg: El, to: Clean[], files: BookFiles): void {
   const alt = title ? { alt: title.slice(0, ALT) } : null;
   if (photos.length > 0) {
     for (const p of photos) { if (alt) Object.assign(p.link ? (p.kids[0] as CleanEl).attrs : p.attrs, alt); to.push(p); }
-  } else if (words.length > 0) words.forEach((w, i) => { if (i > 0) to.push(' '); to.push(w); });
-  else if (alt) to.push({ tag: 'img', attrs: alt, kids: [] });
+  }
+  words.forEach((w, i) => { if (i > 0) to.push(' '); to.push(w); });
+  if (photos.length === 0 && words.length === 0 && alt) to.push({ tag: 'img', attrs: alt, kids: [] });
 }
