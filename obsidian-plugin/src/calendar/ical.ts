@@ -111,6 +111,9 @@ const inZone = (m: Moment, zone: string): Moment => (m.zone || m.day || !zone ? 
 /** How long the longest of its repeats is. */
 export const longestOf = (e: Entry): number => (e.also ?? []).reduce((most, m) => Math.max(most, m.length ?? 0), e.length + (e.days ?? 0));
 
+/** So much text the days taken out and added may be: about 15,000 of them. */
+const DATES = 300_000;
+
 /** One event; [of]: the one of the repeats of its uid that it takes the place of. Throws when it cannot be read. */
 function entryOf(event: Lines, zones: Zones, of?: Moment): Entry {
   const [start] = moments(event.get('DTSTART')?.slice(0, 1));
@@ -134,6 +137,7 @@ function entryOf(event: Lines, zones: Zones, of?: Moment): Entry {
       if (until) entry.until = here(until);
       if (last !== null) entry.until = { at: last, zone: start.zone, ...(start.day ? { day: true as const } : {}) };
     }
+    if ([...(event.get('RDATE') ?? []), ...(event.get('EXDATE') ?? [])].reduce((n, l) => n + l.length, 0) > DATES) throw new Error('too many days');
     const also = moments(event.get('RDATE')).map((m) => {
       // (A day for an event with a time: at its time.)
       const { end, ...one }: Moment = m.day && !start.day ? { at: m.at + start.at - startOfDay(start.at), zone: start.zone } : here(m);
@@ -166,7 +170,8 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
       // Noted first: when the change cannot be read, the old time is still not right.
       if (of) add(changed, words(event.get('UID')), of);
       const entry = entryOf(event, zones, of);
-      version.set(entry, Number(words(event.get('SEQUENCE'))) || 0);
+      // (Without a uid nobody can say that two are the same.)
+      if (event.has('UID')) version.set(entry, Math.max(0, Number(words(event.get('SEQUENCE'))) || 0));
       if (/^CANCELLED$/i.test(words(event.get('STATUS')))) gone.add(entry);
       if (!of) add(whole, entry.uid, entry);
       data.entries.push(entry);
@@ -179,7 +184,7 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
   const newest = new Map<string, number>();
   const which = (e: Entry): string => `${e.uid} ${e.of ? (e.of.day ? e.of.at : zones.toMoment(e.of.at, e.of.zone)) : ''}`;
   for (const [entry, nr] of version) newest.set(which(entry), Math.max(nr, newest.get(which(entry)) ?? 0));
-  data.entries = data.entries.filter((e) => !gone.has(e) && version.get(e) === newest.get(which(e)));
+  data.entries = data.entries.filter((e) => !gone.has(e) && (!version.has(e) || version.get(e) === newest.get(which(e))));
   return data;
 }
 

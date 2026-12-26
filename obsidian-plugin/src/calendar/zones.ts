@@ -58,8 +58,8 @@ class KnownZone extends Zone {
 /** One change of the clocks and how it comes back: from which offset to which, first at [start] on the old clock. */
 interface Change { from: number; to: number; start: number; rule?: string; /** the last one, on the old clock */ until: number; also: number[] }
 
-/** So many lines a zone may have, and so many changes that come back: a real one with all its history has fewer. */
-const LINES = 5_000, RULES = 40;
+/** So long a zone's text may be, and so many changes in it that come back: a real one with all its history has less. */
+const SIZE = 100_000, RULES = 40;
 
 /** A zone from its rules in the file. Throws when they cannot be used. */
 class FileZone extends Zone {
@@ -67,8 +67,8 @@ class FileZone extends Zone {
 
   constructor(rules: string) {
     super();
+    if (rules.length > SIZE) throw new Error('no zone');
     const all = rules.split(/\r?\n/), parts: string[][] = [];
-    if (all.length > LINES) throw new Error('no zone');
     for (const line of all) if (/^BEGIN:(?:STANDARD|DAYLIGHT)\s*$/i.test(line)) parts.push([]); else parts[parts.length - 1]?.push(line);
     this.changes = parts.map((lines) => {
       const of = (name: string): string[] => lines.filter((l) => new RegExp(`^${name}[;:]`, 'i').test(l));

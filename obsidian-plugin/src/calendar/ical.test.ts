@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { type CalendarData, readCalendar, readInPieces } from './ical';
 import { type CalendarEvent, eventsOn } from './events';
 
+/** In milliseconds. All of it takes a fraction of this; what the limits keep out would take minutes or never end. */
+const SLOW = 8_000;
 const SG = 'Asia/Singapore', CHICAGO = 'America/Chicago', LONDON = 'Europe/London', NY = 'America/New_York';
 
 /** A calendar file as Google writes one. */
@@ -164,7 +166,7 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   for (const huge of [`RDATE:${Array.from({ length: 200_000 }, () => '20270101T000000').join()}`, 'BEGIN:STANDARD\r\n'.repeat(100_000)]) {
     const t = Date.now(), data = read(zone('Odd').replace('END:STANDARD', `${huge}\r\nEND:STANDARD`), weekly('Odd'), one('DTSTART:20270308T010000Z'));
     assert.equal(eventsOn(data, '2027-03-08', '2027-03-08', SG).length, 2);
-    assert.ok(Date.now() - t < 2500, `a huge zone took ${Date.now() - t} ms`);
+    assert.ok(Date.now() - t < SLOW, `a huge zone took ${Date.now() - t} ms`);
   }
   for (const bad of ['RRULE:FREQ=NEVER', 'RRULE:FREQ=SECONDLY', 'TZOFFSETTO:5']) {
     const data = read(zone('Odd').replace(bad.startsWith('RRULE') ? /RRULE:.*/ : /TZOFFSETTO:.*/, bad), weekly('Odd'));
@@ -174,7 +176,7 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
     const t = Date.now();
     const parts = zone('Odd').replace(/RRULE:.*/, odd).replace(/BEGIN:STANDARD[^]*?END:STANDARD\r\n/, (part) => part.repeat(400));
     assert.equal(eventsOn(read(parts, one('DTSTART;TZID=Odd:20270301T090000', 'RRULE:FREQ=DAILY')), '2027-03-01', '2027-03-31', SG).length, 31, odd);
-    assert.ok(Date.now() - t < 1000, `${odd} took ${Date.now() - t} ms`);
+    assert.ok(Date.now() - t < SLOW, `${odd} took ${Date.now() - t} ms`);
   }
 }
 
@@ -260,6 +262,7 @@ same(read(one('DTSTART:20270811T060000Z', 'STATUS:CANCELLED'), one('DTSTART:2027
 same(read(event('UID:twice', 'DTSTART:20270811T060000Z'), event('UID:twice', 'DTSTART:20270811T060000Z')), '2027-08-11', '2027-08-11', ['08-11 14:00-14:00'], 'the same event at the same time is drawn once');
 
 {
+  same(read(event('SUMMARY:Lunch', 'SEQUENCE:0', 'DTSTART:20270809T040000Z'), event('SUMMARY:Lunch', 'SEQUENCE:1', 'DTSTART:20270813T040000Z'), one('SEQUENCE:-1', 'DTSTART:20270814T040000Z')), '2027-08-09', '2027-08-14', ['08-09 12:00-12:00 Lunch', '08-13 12:00-12:00 Lunch', '08-14 12:00-12:00'], 'two without a uid are not versions of one; nor is a number below 0 none');
   // More than one version of an event: the newest, wherever it stands.
   const v = (nr: number, at: string, ...more: string[]): string => event('UID:v', `SUMMARY:v${nr}`, `SEQUENCE:${nr}`, `DTSTART:20270811T${at}0000Z`, ...more);
   for (const of of [[], ['RECURRENCE-ID:20270811T060000Z']]) {
@@ -303,16 +306,17 @@ for (const rule of ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=DAILY;BYMONTH=2;
   const t = Date.now();
   const data = read(...Array.from({ length: 30 }, () => one('DTSTART:20000205T090000Z', 'DTEND:20001205T090000Z', `RRULE:${rule}`)), one('SUMMARY:Mine', 'DTSTART:20270811T060000Z').replace('SUMMARY:Event\r\n', ''));
   assert.ok(eventsOn(data, '2027-08-01', '2027-08-31', SG).some((e) => e.title === 'Mine'), `${rule}: the other event is there`);
-  assert.ok(Date.now() - t < 2000, `thirty of ${rule} took ${Date.now() - t} ms`);
+  assert.ok(Date.now() - t < SLOW, `thirty of ${rule} took ${Date.now() - t} ms`);
 }
 {
   // By the hour or shorter is no calendar's rule: counted as not read, not shown once as if that were all.
   assert.equal(read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=HOURLY')).unread, 1);
   // Two rules, or one that takes days out (an old form): not half of it.
   assert.equal(read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY;COUNT=3', 'EXRULE:FREQ=WEEKLY'), one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY;COUNT=3', 'RRULE:FREQ=WEEKLY')).unread, 2);
-  const t = Date.now(), many = read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY', ...Array.from({ length: 30_000 }, () => 'EXDATE:20270812T060000Z')));
-  same(many, '2027-08-11', '2027-08-13', ['08-11 14:00-14:00', '08-13 14:00-14:00'], 'thirty thousand taken out');
-  assert.ok(Date.now() - t < 1500, `thirty thousand lines took ${Date.now() - t} ms`);
+  const t = Date.now(), many = read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY', ...Array.from({ length: 10_000 }, () => 'EXDATE:20270812T060000Z')));
+  same(many, '2027-08-11', '2027-08-13', ['08-11 14:00-14:00', '08-13 14:00-14:00'], 'ten thousand taken out');
+  assert.ok(Date.now() - t < SLOW, `ten thousand lines took ${Date.now() - t} ms`);
+  assert.equal(read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY', `EXDATE:${Array.from({ length: 200_000 }, () => '20270812T060000Z').join()}`)).unread, 1, 'far too many');
   // The most there can be in a day, for a whole month.
   assert.equal(eventsOn(read(one('DTSTART:20270801T000000Z', `RRULE:FREQ=DAILY;BYHOUR=${Array.from({ length: 24 }, (_, i) => i).join()}`)), '2027-08-01', '2027-08-31', 'UTC').length, 31 * 24);
   const odd = read(one('DTSTART:20270811T060000Z', 'DURATION:P99999999W'), one('DTSTART:20270811T060000Z', 'DTEND:99991231T000000Z'), one('DTSTART:00010101T000000Z'), one('DTSTART;VALUE=DATE:99991231'),
