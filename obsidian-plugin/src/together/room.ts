@@ -12,7 +12,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { bracketsOn, endsAlong, lineKey, linesOf, putAwayIn } from '../connectors';
-import { type Change, type Json, type List, type Numbered, type Op, type Place, DEEPEST, LISTS, MEMBERS, NO_FIELD, ROUNDS, fieldsOf, isObject, isOp, isRound, alike, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
+import { type Change, type Json, type List, type Numbered, type Op, type Place, DEEPEST, LISTS, MEMBERS, NO_FIELD, ROUNDS, fieldsOf, isObject, isOp, isRound, alike, kidsOf, listed, nameOf, same, shapeOf, tall, withOne } from './change';
 
 /** Who changed something last, with which number. */
 export interface Mark { n: number; by: string }
@@ -49,6 +49,8 @@ export class Room {
   private readonly heads = new Set<string>();
   /** Also in it: Boundaries and summaries put on a Node, with that Node. */
   private readonly claims = new Map<string, string>();
+  /** In the change being done: Nodes that would have gone too deep, and stayed where they were: what they are in is not deleted then. */
+  private readonly stayed = new Set<string>();
   /** Which Nodes each Boundary and summary is on; null: to be looked up again. */
   private held: Map<string, RawTopic[]> | null = null;
   /** Deleted Nodes that the last change brought back to where they were. */
@@ -146,6 +148,7 @@ export class Room {
       if (other) this.onlyOn(!Array.isArray(e[MEMBERS]) || kidsOf(t, 'attached').some((x) => (e[MEMBERS] as unknown[]).includes(x.id)) ? t : other, id);
     }
     this.claims.clear();
+    this.stayed.clear();
     if (this.heads.size > 0) this.settle();
     if (!this.swept) this.sweep();
   }
@@ -191,7 +194,8 @@ export class Room {
         if ((!this.has(op.id) && !this.unseen(op.id, c)) || !this.fits(op, c)) return;
         // Taken out of a branch that was deleted meanwhile: it is there again, the rest of the branch is not (unless it was put in that).
         if (!this.has(op.id)) { this.revive(op.id, c, op); return; }
-        if (this.at.get(op.id)!.p === null || this.within(op.p, op.id) || this.depth(op.p) + tall(this.topic(op.id)!) > DEEPEST) return;
+        if (this.at.get(op.id)!.p === null || this.within(op.p, op.id)) return;
+        if (this.depth(op.p) + tall(this.topic(op.id)!) > DEEPEST) { this.stayed.add(op.id); return; }
         const { t } = this.at.get(op.id)!;
         if (this.at.get(op.id)!.p !== op.p || this.at.get(op.id)!.l !== op.l) { this.leaveRounds(op.id); this.swept = false; }
         this.unhang(op.id);
@@ -203,7 +207,7 @@ export class Room {
         const w = this.at.get(op.id);
         if (!w || w.p === null) return;
         const all = this.under(op.id);
-        if (all.some((t) => this.newer(t.id, c.by, c.seen))) return;
+        if (all.some((t) => this.stayed.has(t.id) || this.newer(t.id, c.by, c.seen))) return;
         for (const t of all) {
           const { p, l } = this.at.get(t.id)!, beside = kidsOf(this.topic(p!)!, l), i = beside.indexOf(t), { id } = t;
           // (Told again when it was deleted before: the later one counts, after its parent.)
@@ -261,7 +265,8 @@ export class Room {
     const put = (x: unknown): void => { if (x === undefined) delete t[key]; else t[key] = x; };
     if (isRound(key)) this.held = null;
     const now = t[key], list = Array.isArray(now) ? (now as unknown[]) : [], some = (x: unknown[]): unknown[] | undefined => (x.length > 0 ? x : undefined);
-    if (at.length === 1) put(v);
+    // (Two people each gave it its first settings, one not knowing of the other: both are there.)
+    if (at.length === 1) put(shape === 'parts' && isObject(now) && isObject(v) && this.unknown(id, key, c) ? { ...now, ...v } : v);
     else if (shape === 'words') {
       if (v === undefined) { if (list.includes(part)) put(some(list.filter((x) => x !== part))); } else if (!list.includes(part)) put(placed(list, part, after, (x) => x));
     } else if (shape === 'items') {
@@ -289,6 +294,12 @@ export class Room {
     const rounds = (g.rounds ?? []).filter((r) => r.e.id !== part);
     const e = !there ? undefined : (Array.isArray(t[of]) ? (t[of] as unknown[]) : []).find((x): x is Json => isObject(x) && x.id === part) ?? this.emptied.get(`${id} ${of} ${part}`);
     this.gone.set(one, { ...g, rounds: e ? [...rounds, { of, e }] : rounds });
+  }
+
+  /** Did somebody else say anything of field [key] of [id] that the one who made [c] did not know? */
+  private unknown(id: string, key: string, c: Numbered): boolean {
+    for (const [k, m] of this.marks.get(id) ?? []) if (m.by !== c.by && m.n > c.seen && k.split('\u0000')[0] === key) return true;
+    return false;
   }
 
   /** The Boundary or summary [e] as somebody puts it on a Node, with what others said of it where it was: that [by] did not know at number [seen]. */
@@ -556,9 +567,6 @@ function stillIn(e: Json, t: RawTopic): Json {
   const kids = new Set<unknown>(kidsOf(t, 'attached').map((x) => x.id));
   return Array.isArray(e[MEMBERS]) ? { ...e, [MEMBERS]: (e[MEMBERS] as unknown[]).filter((x) => kids.has(x)) } : e;
 }
-
-/** How many Nodes hang under each other in [t], with itself. */
-const tall = (t: RawTopic): number => 1 + LISTS.reduce((n, l) => kidsOf(t, l).reduce((m, x) => Math.max(m, tall(x)), n), 0);
 
 function withPart(o: Json, k: string, v: unknown): Json {
   const out = { ...o };

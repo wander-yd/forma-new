@@ -877,6 +877,35 @@ for (const words of [true, false]) {
   assert.equal(room.topic('x0')?.title, 'back');
   whole(room.copy().sheet, 'deleted out of each other');
 }
+{ // Deeper than a room takes: an edit that does it is not done at all, and when only two of them together would, what is moved stays, with what it is in.
+  const s = withFloats(), chain = (n: number, id: string): RawTopic => { let t = node(`${id}${n}`); for (let i = n - 1; i >= 0; i--) t = node(`${id}${i}`, 'x', {}, t); return t; };
+  s.rootTopic.children!.attached!.push(chain(150, 'p'), chain(40, 'q'), chain(30, 'o'));
+  const ann = new Mine(new Room(s), 'ann'), was = ann.sheet, x = clone(was);
+  get(x, 'p150').children = { attached: [chain(60, 'n')] };
+  assert.equal(ann.edit(x), null);
+  assert.equal(ann.sheet, was);
+  const room = new Room(s), at = { l: 'attached', after: null, before: null } as const;
+  room.do({ by: 'x', c: 1, seen: 0, n: 1, ops: [{ k: 'move', id: 'q0', p: 'p150', ...at }] });
+  room.do({ by: 'y', c: 1, seen: 0, n: 2, ops: [{ k: 'move', id: 'o1', p: 'q40', ...at }, { k: 'del', id: 'o0' }] });
+  assert.equal(room.placeOf('o1')?.p, 'o0');
+}
+{ // A plain Node: its title and its note are two things, also for an undo.
+  const t = table();
+  t.edit(0, (s) => { Object.assign(get(s, 'a1'), { title: 'ann', ...note('hers') }); }); t.settle();
+  t.edit(1, title('a1', 'ben')); t.settle();
+  assert.equal(t.who(0).undo().left, 1);
+  const a1 = get(t.settle(), 'a1');
+  assert.deepEqual([a1.title, a1.notes], ['ben', undefined]);
+}
+// Each gives a Node its first board settings: both are there. Who knew of the other's and says all anew, means it.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, (s) => { get(s, 'a').formaKanban = { open: true }; }); t.edit(1, (s) => { get(s, 'a').formaKanban = { style: 'left' }; });
+  t.send(first); t.send(1 - first);
+  assert.deepEqual(get(t.settle(), 'a').formaKanban, { open: true, style: 'left' });
+  t.edit(0, (s) => { delete get(s, 'a').formaKanban; }); t.settle(); t.edit(1, (s) => { get(s, 'a').formaKanban = { open: false }; });
+  assert.deepEqual(get(t.settle(), 'a').formaKanban, { open: false });
+}
 { // Very many Boundaries at once do not stop the page.
   const s = withFloats(), room = new Room(s), many = 3000, from = Date.now();
   room.do({ by: 'eve', c: 1, seen: 0, n: 1, ops: Array.from({ length: many }, (_, i) => ({ k: 'put', id: `m${i}`, f: { boundaries: [{ id: `g${i}`, range: 'master' }] }, p: 'c', l: 'attached', after: null, before: null } as Op)) });

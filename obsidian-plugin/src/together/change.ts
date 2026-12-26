@@ -135,6 +135,8 @@ export function wordsIn(v: unknown): Set<string> | null {
 
 /** So many Nodes can hang under each other, and so deep can a value be: more than anybody makes, and few enough for every walk along them, also on a phone. */
 export const DEEPEST = 200;
+/** How many Nodes hang under each other in [t], with itself. */
+export const tall = (t: RawTopic): number => 1 + LISTS.reduce((n, l) => kidsOf(t, l).reduce((m, x) => Math.max(m, tall(x)), n), 0);
 const shallow = (v: unknown, left = DEEPEST): boolean => typeof v !== 'object' || v === null || (left > 0 && Object.values(v).every((x) => shallow(x, left - 1)));
 
 /** Can [op] be read? What comes in from somebody else can be anything. */

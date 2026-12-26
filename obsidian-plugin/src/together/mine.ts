@@ -6,8 +6,9 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { linesOf } from '../connectors';
+import { isNoteBox } from '../note/model';
 import { type Frozen, Hints, share } from '../store/snapshot';
-import { type Change, type Json, type Numbered, type Op, LISTS, ROUNDS, alike, fieldsOf, isObject, isRound, kidsOf, partOf } from './change';
+import { type Change, type Json, type Numbered, type Op, DEEPEST, LISTS, ROUNDS, alike, fieldsOf, isObject, isRound, kidsOf, partOf, tall } from './change';
 import { WORDS, diff } from './diff';
 import { type Mark, ORDER, Room } from './room';
 
@@ -52,8 +53,10 @@ export class Mine {
   get canUndo(): boolean { return this.undos.some(says); }
   get canRedo(): boolean { return this.redos.some(says); }
 
-  /** The person changed the map into [after]: the change it is (to be sent: ready); null when nothing changed. One undo step. */
+  /** The person changed the map into [after]: the change it is (to be sent: ready); null when nothing changed. One undo step.
+   * Also null, and nothing is done, when it hangs Nodes under each other deeper than a room takes (DEEPEST): not the half of it. */
   edit(after: RawSheet): Change | null {
+    if (tall(after.rootTopic) > DEEPEST && tall(after.rootTopic) > tall(this.sheet.rootTopic)) return null;
     const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
     if (!c) return null;
     this.undos.push({ c: c.c, n: this.room.n, made: madeBy(c), before, after: this.sheet });
@@ -200,11 +203,13 @@ export class Mine {
       return out;
     };
     const texts = new Map<string, boolean>();
+    let old: typeof was | undefined;
+    const isBox = (id: string): boolean => [was, old ??= placesIn(before)].some((m) => { const x = m.get(id); return x !== undefined && isNoteBox(x.t, x.l === 'detached' && x.p === after.rootTopic.id); });
     const ok = (op: Op): boolean => {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': {
-          if (!WORDS.includes(op.at[0])) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at) && !(op.v === undefined && op.at.length === 2 && isRound(op.at[0]) && lined(op.at[1]));
+          if (!WORDS.includes(op.at[0]) || !isBox(op.id)) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at) && !(op.v === undefined && op.at.length === 2 && isRound(op.at[0]) && lined(op.at[1]));
           // (The title and the text of a note box are one text: both, or none.)
           const all = texts.get(op.id) ?? ops.every((o) => o.k !== 'set' || o.id !== op.id || !WORDS.includes(o.at[0]) || asLeft(o.id, o.at));
           texts.set(op.id, all);
