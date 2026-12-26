@@ -204,8 +204,8 @@ export class PdfPages {
     this.files.set(key, { pages: null, sizes: new Map(), trouble: new Map(), wasSlow: false });
     if (ask.bytes > this.limit.file) this.blame(key, 0, 'toobig', false);
     const wanted = new Set([...this.places].map((p) => p.ask && keyOf(p.ask)));
-    // (Not while there are pictures of it: the file may go back to that version, and they need their count and sizes.)
-    for (const p of this.kept.values()) wanted.add(p.key);
+    // (Not while there are pictures of it, or one is being made: the file may go back to that version, and they need their count and sizes.)
+    for (const p of [...this.kept.values(), ...this.jobs]) wanted.add(p.key);
     for (const old of [...this.files.keys()]) if (old !== key && old.startsWith(`${ask.path}\0`) && !wanted.has(old)) this.files.delete(old);
   }
 
@@ -255,7 +255,10 @@ export class PdfPages {
     else if (got) place.shows = got;
     else if (place.shows?.path !== ask.path) place.shows = null;
     const pic = place.shows;
-    if (pic && this.kept.delete(this.nameOf(pic))) this.kept.set(this.nameOf(pic), pic);
+    if (pic && this.kept.get(this.nameOf(pic)) === pic) { // now the one looked at last
+      this.kept.delete(this.nameOf(pic));
+      this.kept.set(this.nameOf(pic), pic);
+    }
     return {
       picture: pic && { url: pic.url, w: pic.w, h: pic.h, page: pic.page },
       page, pages: known?.pages ?? null, size: known?.sizes.get(page) ?? null, trouble,
@@ -375,7 +378,12 @@ export class PdfPages {
   private whileWanted<T>(job: Job, p: Promise<T>, grace: number): Promise<T> {
     return new Promise((done, fail) => {
       let callOff = (): void => undefined;
-      job.cancel = () => { callOff = this.paper.later(grace, () => fail(new Left())); };
+      job.cancel = () => {
+        callOff = this.paper.later(grace, () => {
+          if (this.wantsFile(job.key)) job.cancelled = false; // back in sight meanwhile
+          else fail(new Left());
+        });
+      };
       const over = (): void => { callOff(); job.cancel = null; job.cancelled = false; }; // (before what comes next sets its own)
       p.then((v) => { over(); done(v); }, (e: unknown) => { over(); fail(e as Error); });
     });
@@ -435,6 +443,7 @@ export class PdfPages {
     const made: Kept = { url, ...px, page: job.page, path: job.ask.path, key: job.key, sharp: job.sharp, printed };
     const old = this.kept.get(this.nameOf(made));
     if (old) this.paper.drop(old.url);
+    for (const p of this.places) if (old && p.shows === old) p.shows = made;
     this.kept.set(this.nameOf(made), made);
     if (printed && this.awake) {
       this.awake = false;

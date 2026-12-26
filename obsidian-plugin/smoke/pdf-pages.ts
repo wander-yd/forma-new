@@ -23,11 +23,11 @@ const load = async (): Promise<Lib> => {
 };
 
 const log = { open: 0, most: 0, opened: 0 };
-const made = (o: { phone?: boolean; tables?: boolean }): PdfPages => new PdfPages({
+const made = (o: { phone?: boolean; tables?: boolean; opts?: Record<string, unknown> }): PdfPages => new PdfPages({
   source: async () => {
     const real = await load();
     const counted: PdfJs = { getDocument: (from) => {
-      const task = real.getDocument(from);
+      const task = real.getDocument({ ...from, ...o.opts });
       log.opened++;
       log.most = Math.max(log.most, ++log.open);
       return { promise: task.promise, destroy: () => { log.open--; return task.destroy(); } };
@@ -60,12 +60,15 @@ async function look(p: PdfPicture): Promise<{ w: number; h: number; left: number
   };
 }
 
-/** Does this machine have a font for Chinese? (CI has none: PDF.js leaves the text to the system's fonts, and none is drawn.) */
+/** Does this machine have a font for Chinese? Without one (CI) two words look the same, and PDF.js, which leaves such text to the system's fonts, draws none. */
 function writesChinese(): boolean {
-  const c = document.createElement('canvas'), g = c.getContext('2d')!;
-  g.font = '20px sans-serif';
-  g.fillText('睡眠', 0, 25);
-  return g.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0);
+  const word = (w: string): string => {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!;
+    g.font = '40px sans-serif';
+    g.fillText(w, 0, 50);
+    return c.toDataURL();
+  };
+  return word('睡') !== word('眠');
 }
 
 const ask = (path: string, page = 1, more: Partial<PdfAsk> = {}): PdfAsk => ({ path, stamp: '1', bytes: 1000, page, ...more });

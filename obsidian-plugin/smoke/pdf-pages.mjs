@@ -66,23 +66,16 @@ export async function pdfPageChecks({ part, browser, same, ok, phoneOptions, out
         res.writes = window.pdf.writesChinese();
         return res;
       }, phone);
-      if (process.env.SMOKE_BROWSER === 'webkit') console.log('DIAG', JSON.stringify(await page.evaluate(async () => { // TEMPORARY
-        const lib = await window.pdf.load(), out = { oc: typeof OffscreenCanvas, id: typeof ImageDecoder, vendor: navigator.vendor };
-        for (const [name, o, how] of [['plain', {}, ''], ['again', {}, ''], ['noOffscreen', { isOffscreenCanvasSupported: false }, ''], ['noDecoder', { isImageDecoderSupported: false }, ''], ['soft', {}, 'soft'], ['wait', {}, 'wait'], ['print', {}, 'print']]) {
-          const task = lib.getDocument({ data: new Uint8Array(await (await fetch('/files/scan.pdf')).arrayBuffer()), useWorkerFetch: false, wasmUrl: location.origin + '/pdfjs/wasm/', ...o });
-          const p = await (await task.promise).getPage(1), c = document.createElement('canvas'); c.width = 800; c.height = 1131;
-          const g = c.getContext('2d', how === 'soft' ? { willReadFrequently: true } : undefined), t0 = performance.now();
-          await p.render({ canvas: c, canvasContext: g, viewport: p.getViewport({ scale: 800 / 595.28 }), intent: how === 'print' ? 'print' : 'display' }).promise;
-          const ms = Math.round(performance.now() - t0);
-          if (how === 'wait') await new Promise((r) => setTimeout(r, 500));
-          const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)), px = [...g.getImageData(400, 900, 1, 1).data];
-          const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode();
-          const d = document.createElement('canvas'); d.width = 800; d.height = 1131; const h = d.getContext('2d'); h.drawImage(i, 0, 0);
-          out[name] = [ms, px, [...h.getImageData(400, 900, 1, 1).data], [...h.getImageData(400, 100, 1, 1).data]];
-          await task.destroy();
-        }
-        return out;
-      })));
+      if (process.env.SMOKE_BROWSER === 'webkit') for (const [name, opts, first] of [['plain', {}, []], ['plain2', {}, []], ['noDecoder', { isImageDecoderSupported: false }, []], ['noOffscreen', { isOffscreenCanvasSupported: false }, []], ['afterText', {}, ['text.pdf']], ['afterShapes', {}, ['shapes.pdf']]]) { // TEMPORARY
+        const d = await open(phone);
+        console.log('DIAG', name, JSON.stringify(await d.page.evaluate(async ([opts, first]) => {
+          const { made, look, ask, settled } = window.pdf, pages = made({ phone: true, opts }), out = [];
+          for (const f of first) await settled(pages, ask(f));
+          for (const [n, stamp] of [[1, '1'], [2, '1'], [1, '2'], [1, '3']]) { const s = await settled(pages, ask('scan.pdf', n, { stamp })), l = await look(s.picture), m = await look(s.picture); out.push([s.trouble, l.lower, l.ink, l.corner, m.lower, (await (await fetch(s.picture.url)).blob()).size]); }
+          return out;
+        }, [opts, first])));
+        await d.page.close();
+      }
       same([got.third.w, got.third.h, got.third.pages, got.third.trouble, got.third.corner], [800, 1131, 12, null, [255, 255, 255, 255]], 'a page of text, 800 wide on white');
       near(got.third.left, 3 / 12, 'it is the third page');
       ok(got.third.ink > 0.03, `with its text (${got.third.ink})`);

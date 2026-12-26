@@ -17,6 +17,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
   const urls = new Set<string>();
   const w = {
     log, urls, open: new Set<string>(), most: 0, given: [] as Record<string, unknown>[], intents: new Set<unknown>(),
+    /** How often a file was read. */ reads: 0, slowRead: null as Promise<void> | null,
     /** Set to make something go wrong or wait: by file, or by file and page. */
     bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false as boolean | string, frames: true, held: null as Promise<void> | null, heldJpeg: null as Promise<void> | null, wake: [] as (() => void)[],
     pass: async (ms: number): Promise<void> => {
@@ -46,7 +47,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
   };
   const pdf = new PdfPages({
     phone, paper,
-    read: async (path) => { if (w.noRead === path) await new Promise(() => undefined); if (w.noRead === true) throw new Error('gone'); return new TextEncoder().encode(path); },
+    read: async (path) => { w.reads++; if (w.slowRead) await w.slowRead; if (w.noRead === path) await new Promise(() => undefined); if (w.noRead === true) throw new Error('gone'); return new TextEncoder().encode(path); },
     source: async () => {
       if (w.noKit) throw new Error('no PDF.js');
       return { data: 'app://x/lib/pdfjs/', lib: { getDocument: (from) => {
@@ -295,6 +296,68 @@ const tests: Record<string, () => Promise<void>> = {
     const n = t.log.length;
     await t.pass(4000);
     assert.equal(t.log.length, n, 'once');
+  },
+
+  'drawn again while a place turns on: no place is left with a picture that was given back': async () => {
+    const t = setup();
+    t.w.frames = false;
+    const a = t.spot(ask('a')), b = t.spot(ask('a'));
+    await rest();
+    let go = (): void => undefined;
+    t.w.heldJpeg = new Promise((r) => { go = r; });
+    t.w.frames = true;
+    for (const f of t.w.wake.splice(0)) f();
+    await rest();
+    b.want(ask('a', 2));
+    t.w.held = new Promise(() => undefined); // page 2 takes its time
+    t.w.heldJpeg = null;
+    go();
+    await rest();
+    for (const s of [a, b]) assert.ok(s.now.picture && t.urls.has(s.now.picture.url), drawn(s) ?? 'none');
+    assert.equal(t.urls.size, 1);
+    t.pdf.close();
+    assert.equal(t.urls.size, 0);
+  },
+
+  'out of sight and straight back while it is read: it is read once': async () => {
+    const t = setup({ phone: true }), a = t.spot(null);
+    let go = (): void => undefined;
+    t.w.slowRead = new Promise((r) => { go = r; });
+    a.want(ask('a'));
+    await t.pass(500);
+    a.want(null);
+    await t.pass(200);
+    a.want(ask('a'));
+    await t.pass(4000);
+    go();
+    await rest();
+    assert.deepEqual([t.w.reads, drawn(a)], [1, 'a1']);
+    // Out of sight for good after that: it is still given up.
+    t.w.slowRead = new Promise(() => undefined);
+    a.want(ask('b'));
+    await rest();
+    a.want(null); a.want(ask('b')); a.want(null);
+    await t.pass(2500);
+    a.want(null); a.want(ask('b'));
+    await rest();
+    a.want(null);
+    t.w.slowRead = null;
+    a.want(ask('c'));
+    await t.pass(2500);
+    assert.equal(drawn(a), 'c1');
+  },
+
+  'the version before comes back while its page is drawn': async () => {
+    const t = setup(), a = t.spot(ask('a'));
+    let go = (): void => undefined;
+    t.w.heldJpeg = new Promise((r) => { go = r; });
+    await rest();
+    a.want(ask('a', 1, { stamp: '2' }));
+    a.want(ask('a'));
+    t.w.heldJpeg = null;
+    go();
+    await rest();
+    assert.deepEqual([drawn(a), a.now.pages, a.now.size], ['a1', 9, { w: 600, h: 800 }]);
   },
 
   'a password, a damaged file, one that is too big: said once, not tried again': async () => {
