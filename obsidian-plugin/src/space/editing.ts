@@ -136,6 +136,8 @@ export interface EditingSurface {
   readonly pictures: PicturesOf;
   /** A picture full screen, over the whole view (ui/pictureview.ts). */
   showPicture(src: string, alt: string, crop?: Crop): void;
+  /** A diagram's drawing full screen, in the same viewer. */
+  showDiagram(svg: Element): void;
   /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
   takeOutNote(id: string): void;
   /**
@@ -931,6 +933,10 @@ export class Editing {
         takeOut: (pos: number) => this.takeOutOfNote(box.id, pos),
         open: (target: string) => this.view.openLink(target, true, this.editingPreview?.id),
       } }),
+      showDiagram: (svg) => {
+        finish(true); // the viewer has the keys: nothing is typed under it
+        this.view.showDiagram(svg);
+      },
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
     }, home === null ? this.view.pictures : this.view.pictures.of(home));

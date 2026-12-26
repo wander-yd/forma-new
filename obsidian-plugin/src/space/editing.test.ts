@@ -128,6 +128,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     lineMenu: () => undefined,
     otherLineIds: () => new Set<string>(),
     showPicture: () => {},
+    showDiagram: () => {},
     takeOutNote: () => {},
     placePicture: () => {},
     topInset: () => 0,

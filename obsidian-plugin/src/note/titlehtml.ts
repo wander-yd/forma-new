@@ -11,6 +11,7 @@
 import { fileKind } from '../attach/embed';
 import { embedNode } from '../attach/markup';
 import { type Attached, type Pictures, shownKey } from '../attach/shown';
+import { diagramKey } from './diagram';
 import { lineKids, noteTree } from './html';
 import { type HNode, el } from './htree';
 import { type Run, inlineText, tidyRuns } from './markdown';
@@ -66,7 +67,7 @@ export const hasFiles = (text: string): boolean => text.includes('![[') && text.
 
 /** What besides its text decides how a title is drawn: which of its files the vault has, and the picture sizes learned (html.ts pictureKey). */
 export function titleKey(text: string, pics: Pictures | undefined): string {
-  return pics && text.includes('![[') ? shownKey(titleEmbeds(text), pics) : '';
+  return diagramKey(text) + (pics && text.includes('![[') ? shownKey(titleEmbeds(text), pics) : '');
 }
 
 /** How a title is told from the page: its pictures are numbered in this order (titletext.ts titlePictureCount). */

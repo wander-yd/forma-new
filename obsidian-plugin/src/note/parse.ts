@@ -29,6 +29,7 @@ import { LineSrc, ROOT_TITLE, SRC_KEY, Style, ordinalOf, srcOf } from './source'
 import { CHECKBOX, EMPTY_ITEM, HEADING, indentOf, itemMarker } from './markers';
 import { picturesOnly } from './syntax/embed';
 import { splitLineId } from './syntax/lineid';
+import { diagramName, wholeDiagram } from './diagram';
 
 interface Line {
   kind: 'blank' | 'heading' | 'item' | 'text';
@@ -222,6 +223,21 @@ function holdWhole(lines: Line[], wholes: Whole[]): boolean {
 }
 
 /**
+ * A note that is one diagram and nothing else becomes one topic named for it, the whole block its note. The name is no
+ * line of the note (its source has an empty one), so Back to note leaves it out (write.ts).
+ */
+function diagramTopic(lines: Line[], code: string): RawTopic {
+  const from = lines.findIndex((l) => l.kind !== 'blank');
+  const last = lines.length - 1 - [...lines].reverse().findIndex((l) => l.kind !== 'blank');
+  const own = lines.slice(from, last + 1).map((l) => l.raw);
+  const title = diagramName(code), note = own.join('\n');
+  const t: RawTopic = { id: newId(), title };
+  setNote(t, note);
+  t[SRC_KEY] = tidy({ n: from, up: -1, k: 0, gap: lines.slice(0, from).map((l) => l.raw), line: '', title, indent: '', head: '', note, notes: own.map((line) => ({ line })) });
+  return t;
+}
+
+/**
  * Text into topics (fresh ids). Structured text gives one topic per heading
  * and list item, nested; text with no structure gives one topic with a note. [split] (Kanban 6c, "Split by line"):
  * the headings nest as before and stay the lanes, but every other line is a topic of its own, flat under the
@@ -235,6 +251,10 @@ export function textToTree(text: string, keepBlocks = false, split = false, whol
   const lines = keepBlocks ? blocks(scanned) : scanned;
   if (keepBlocks) for (const l of lines) if (!l.block && l.kind !== 'blank' && l.text.includes(' ^')) { const s = splitLineId(l.text); if (s.lid) { l.text = s.text; l.lid = s.lid; } }
   if (lines.every((l) => l.kind === 'blank')) return [];
+  if (keepBlocks) {
+    const code = wholeDiagram(text);
+    if (code !== null) return [diagramTopic(lines, code)];
+  }
   const held = holdWhole(lines, wholes);
   if (!split && !held && unstructured(lines) && !hasBlankBetween(lines)) {
     // One paragraph: one topic: no indent on its title, no blank lines atop its note.
@@ -430,6 +450,7 @@ function flatItems(roots: RawTopic[]): RawTopic[] {
  */
 export function textToMap(text: string, wholes: Whole[] = []): RawTopic[] {
   const roots = textToTree(text, true, false, wholes);
+  if (wholeDiagram(text) !== null) return roots; // a diagram's lines are no Nodes
   if (roots.length !== 1 || attached(roots[0]).length > 0 || noteOf(roots[0]) === '') return flatItems(roots);
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const first = lines.findIndex((l) => l.trim() !== '');

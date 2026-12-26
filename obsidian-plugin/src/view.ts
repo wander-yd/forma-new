@@ -3,7 +3,7 @@
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
 import type { Priority } from './board/priority';
-import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, requestUrl, setIcon } from 'obsidian';
+import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, apiVersion, loadMermaid, requestUrl, requireApiVersion, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import type { DeviceSizes } from './store/devicesizes';
@@ -11,6 +11,7 @@ import { restAWhile, sharedVaultIndex } from './vault/linkfiles';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu, obsidianFetch } from './obsidian/platform';
+import { type DiagramLoader, provideDiagrams } from './note/diagram';
 import { draggedNotes } from './obsidian/dragged';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen } from './mapscreen';
@@ -39,6 +40,20 @@ export const VIEW_TYPE = 'xmind-trial-view';
 /** Sharing, once for the whole plugin (main.ts), and the way to Forma's own page in Obsidian's settings. */
 export interface SharingOf { desk: ShareDesk; openSettings(): void }
 
+interface Pele { render(code: string, options: Record<string, unknown>): { svg: string } }
+
+/**
+ * Obsidian's own diagram drawer (note/diagram.ts). Since 1.15 Obsidian draws Mermaid with Pele (synchronous, SVG,
+ * window.pele once loadMermaid() resolves); before that it had Mermaid itself, which draws another way, so there the
+ * code shows with a line that says to update. Nothing is bundled into the plugin.
+ */
+const obsidianDiagrams: DiagramLoader = async () => {
+  if (!requireApiVersion('1.15.0')) return 'old';
+  await loadMermaid();
+  const pele = (window as unknown as { pele?: Pele }).pele;
+  return pele?.render ? { render: (code, options) => pele.render(code, options), stamp: apiVersion } : 'old';
+};
+
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
   readonly screen: MapScreen;
@@ -50,6 +65,7 @@ export class XmindView extends FileView {
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. [pdfs]: its one for PDF pages. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf, pdfs?: PdfService) {
     super(leaf);
+    provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
     const shell: ScreenShell = {

@@ -3,7 +3,8 @@
 // is always text, never markup.
 
 /** An element: tag, attributes, children; or a piece of text. */
-export type HNode = { tag: string; attrs?: Record<string, string>; kids: HNode[] } | string;
+/** [svg]: a drawing's own SVG text, after the kids (a diagram, diagram.ts: from the app's drawer, never typed text). */
+export type HNode = { tag: string; attrs?: Record<string, string>; kids: HNode[]; svg?: string } | string;
 
 export const el = (tag: string, kids: HNode[], attrs?: Record<string, string>): HNode => (attrs ? { tag, attrs, kids } : { tag, kids });
 
@@ -20,7 +21,7 @@ const VOID = new Set(['br', 'img', 'col']);
 export function htmlOf(n: HNode): string {
   if (typeof n === 'string') return esc(n);
   const attrs = Object.entries(n.attrs ?? {}).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
-  return VOID.has(n.tag) ? `<${n.tag}${attrs}>` : `<${n.tag}${attrs}>${n.kids.map(htmlOf).join('')}</${n.tag}>`;
+  return VOID.has(n.tag) ? `<${n.tag}${attrs}>` : `<${n.tag}${attrs}>${n.kids.map(htmlOf).join('')}${n.svg ?? ''}</${n.tag}>`;
 }
 
 /** The words the tree shows. */
@@ -34,5 +35,16 @@ export function toDom(n: HNode, doc: Document): Node {
   const e = doc.createElement(n.tag);
   for (const [k, v] of Object.entries(n.attrs ?? {})) e.setAttribute(k, v);
   for (const k of n.kids) e.appendChild(toDom(k, doc));
+  if (n.svg !== undefined) {
+    const svg = svgDom(n.svg, doc);
+    if (svg) e.appendChild(svg);
+  }
   return e;
+}
+
+/** [text] as an SVG element of document [doc]; null when it is not one. Read as XML, so nothing in it runs. */
+export function svgDom(text: string, doc: Document): Element | null {
+  const Parser = doc.defaultView!.DOMParser;
+  const root = new Parser().parseFromString(text, 'image/svg+xml').documentElement;
+  return root.localName === 'svg' ? doc.importNode(root, true) : null;
 }

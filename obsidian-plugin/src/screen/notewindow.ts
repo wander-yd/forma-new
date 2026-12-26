@@ -58,6 +58,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     otherLineIds: (id) => s.otherLineIds(id),
     pastePictures: (files, id) => s.bars.attachTool?.pastedLines(files, fileOf(id) ?? undefined) ?? Promise.resolve([]),
     notice: (m) => s.shell.platform.notice(m),
+    showDiagram: (svg) => s.viewer.openDiagram(svg),
     topInset: () => s.bars.topCover,
     icon: (el, name) => s.shell.platform.icon(el, name),
     pictureTools: (id) => {
