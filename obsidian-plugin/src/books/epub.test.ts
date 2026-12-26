@@ -160,6 +160,18 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   const other = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'b.xhtml': page('y'), 'nav.xhtml': page('<nav epub:type="landmarks"><ol><li><a href="a.xhtml">Begin Reading</a></li></ol></nav><nav epub:type="toc"><ol><li><a href="a.xhtml">One</a></li></ol></nav><nav epub:type="page-list"><ol><li><a href="b.xhtml">37</a></li></ol></nav>') } }), false);
   assert.deepEqual(other.chapters.map((c) => [c.name, c.heading]), [['One', 'Begin Reading'], ['', '37']], 'the heading as the log has it');
 }
+{ // A package with spaces and line ends around what it names, and with Windows' paths
+  const b = openBook(zipSync({ 'META-INF/container.xml': strToU8('<container><rootfiles><rootfile full-path=" O/book.opf "/></rootfiles></container>'), 'O/book.opf': strToU8('<package><manifest><item id="a " href=" text\\\\a.xhtml"/><item id="b" href="text/b.xhtml\n"/><item id="t" href=" toc.xml" media-type="text/xml"/></manifest><spine toc=" t"><itemref idref=" a"/><itemref idref="b\n"/></spine></package>'), 'O\\text\\a.xhtml': strToU8('x'), 'O/text/b.xhtml': strToU8('y'), 'O/toc.xml': strToU8('<ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src=" text/a.xhtml "/></navPoint></navMap></ncx>') }), false);
+  assert.deepEqual(b.chapters.map((c) => [c.path, c.name]), [['O/text/a.xhtml', 'One'], ['O/text/b.xhtml', '']]);
+}
+{ // A book that is not in UTF-8 is shown as it means, and counted as the log counts it: as if it were
+  const words = [0xd6, 0xd0], xml = '<?xml version="1.0" encoding="gb2312"?>', text = (before: string, after: string): Uint8Array => Uint8Array.from([...strToU8(xml + before), ...words, ...strToU8(after)]);
+  const files = { 'a.xhtml': text('<h1>', '</h1><p>x</p>'), 'b.xhtml': text('<p>', '</p>'), 'toc.ncx': text('<ncx><navMap><navPoint><navLabel><text>', '</text></navLabel><content src="b.xhtml"/></navPoint></navMap></ncx>') };
+  const b = openBook(makeBook({ files, spine: ['a.xhtml', 'b.xhtml'] }), false), log = (f: Uint8Array): string => countedText(new TextDecoder().decode(f));
+  assert.deepEqual(b.chapters.map((c) => [c.name, c.chars]), [['中', log(files['a.xhtml']).length], ['中', log(files['b.xhtml']).length]]);
+  assert.deepEqual(b.chapters.map((c) => c.heading), Array(2).fill(new TextDecoder().decode(Uint8Array.from(words))));
+  assert.ok(JSON.stringify(b.chapter(1)).includes('中'));
+}
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
   const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);

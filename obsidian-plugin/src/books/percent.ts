@@ -107,6 +107,9 @@ function withoutElements(text: string, tags: string[]): string {
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 export const withoutComments = (html: string): string => without(html, '<!--', '-->');
+/** The text of a file as the log reads it: always as UTF-8, also when the book says it is something else. */
+export const asLogged = (b: Uint8Array): string => utf8.decode(b);
+const utf8 = new TextDecoder();
 /** The words of [html] as the log sees them: for counting and comparing, not to show (it writes ? for a character whose name it does not know). */
 export function countedText(html: string): string {
   return without(withoutElements(withoutComments(html), ['head', 'script', 'style']), '<', '>').replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) => {

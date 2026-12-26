@@ -50,7 +50,7 @@ const ENDS_HEAD = new Set([...ENDS_P, ...'a article aside b br center em footer 
 /** Others that need no closing tag: [what a new one ends, how far up it looks]. */
 const ENDS = new Map<string, [string[], string[]]>([
   ['body', [['head'], []]],
-  ['li', [['li'], ['ul', 'ol']]], ['dt', [['dt', 'dd'], ['dl']]], ['dd', [['dt', 'dd'], ['dl']]],
+  ['li', [['li'], ['ul', 'ol', 'menu', 'dir']]], ['dt', [['dt', 'dd'], ['dl']]], ['dd', [['dt', 'dd'], ['dl']]],
   ['tr', [['tr'], ['table']]], ['td', [['td', 'th'], ['tr', 'table']]], ['th', [['td', 'th'], ['tr', 'table']]],
 ]);
 

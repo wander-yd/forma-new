@@ -46,6 +46,7 @@ export interface BookFiles {
 export function resolvePath(base: string, href: string, asWritten = false): string {
   let path = href.split(/[?#]/)[0];
   if (!asWritten) { try { path = decodeURIComponent(path); } catch { /* a % that is only a %: as it is written */ } }
+  path = path.replace(/\\/g, '/'); // (zip.ts does the same with the names in the zip)
   const parts = path.startsWith('/') ? [] : base.split('/').slice(0, -1);
   for (const p of path.split('/')) { if (p === '..') parts.pop(); else if (p !== '.' && p !== '') parts.push(p); }
   return parts.join('/');
@@ -141,6 +142,9 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
 const shows = (el: CleanEl): boolean => el.tag === 'img' || el.kids.some((k) => (typeof k === 'string' ? k.trim() !== '' : shows(k)));
 const links = (el: CleanEl): boolean => el.link !== undefined || el.kids.some((k) => typeof k !== 'string' && links(k));
 
+/** What a drawing only defines, to be used elsewhere in it. */
+const DEFINED = new Set(['defs', 'clippath', 'mask', 'pattern', 'symbol', 'marker']);
+
 /** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown, and the words in it; else its title. */
 function drawing(svg: El, to: Clean[], files: BookFiles): void {
   const photos: CleanEl[] = [], words: CleanEl[] = [];
@@ -161,7 +165,7 @@ function drawing(svg: El, to: Clean[], files: BookFiles): void {
     }
     const goes = e.tag === 'a' && href !== undefined ? linkOf(href, files) : link;
     for (const k of e.kids) {
-      if (typeof k === 'string' || k.tag === 'defs') continue;
+      if (typeof k === 'string' || DEFINED.has(k.tag)) continue;
       const before = photos.length + words.length;
       look(k, goes);
       if (e.tag === 'switch' && photos.length + words.length > before) break; // the same thing in other ways: only one is shown

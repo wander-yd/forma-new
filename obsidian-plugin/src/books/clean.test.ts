@@ -76,6 +76,9 @@ assert.equal(clean('<svg><text>Go <a xlink:href="c2.xhtml"><tspan id="t">there</
   assert.ok(rest.endsWith('<p>one</p><img @OPS/text/dot.png></img><p>two <a >OPS/text/c2.xhtml#>go</a></p></span>'), rest.slice(-200));
   assert.ok(clean(`${'<i>'.repeat(210)}<img src="dot.png"/>`).includes('@OPS/text/dot.png'), 'a picture too deep down is still there');
 }
+assert.equal(clean('<svg><pattern><image href="dot.png"/></pattern><clipPath id="c"><text>clip</text></clipPath><symbol><text>s</text></symbol><mask><text>m</text></mask><marker><text>k</text></marker><text>a</text></svg>'), '<span>a</span>', 'what a drawing only defines');
+assert.equal(clean('<ul><li>File<menu><li>Open</li><li>Save</li></menu> tail</li><li>Edit</li></ul>'), '<ul><li>File<div><li>Open</li><li>Save</li></div> tail</li><li>Edit</li></ul>', 'a menu is a list too');
+assert.equal(clean('<img src="..\\img\\a%20b.png"/><a href="..\\text\\c2.xhtml">x</a>'), '<img @OPS/img/a b.png></img><a >OPS/text/c2.xhtml#>x</a>', "Windows' way of writing a path");
 assert.equal(clean('<svg hidden="" id="s"><text>Answer</text></svg><object hidden="" data="dot.png"></object><switch hidden=""><default><b>c</b></default></switch>'), '<span hidden=><span #s></span><span>Answer</span></span><span hidden=><img @OPS/text/dot.png></img></span><span hidden=><b>c</b></span>', 'a hidden drawing, picture and choice too');
 assert.equal(clean('<svg><image href="dot.png"/><text>Words</text></svg><svg><foreignObject><p>More<br/>words</p></foreignObject></svg>'), '<img @OPS/text/dot.png></img><span>Words</span><div><p>More<br></br>words</p></div>', 'words beside a photo, and a page in a drawing');
 assert.equal(clean('<svg><switch><g requiredFeatures="x"/><foreignObject><p>Start</p></foreignObject><text>Start</text></switch></svg>'), '<div><p>Start</p></div>', 'one of the ways a drawing says the same thing');
