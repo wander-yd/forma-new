@@ -161,14 +161,13 @@ export class NoteFilesFlow {
   /** The boxes whose long text is shown whole (this tab only, till another map is opened). */
   private readonly whole = new Set<string>();
 
-  /** Which ones, for a second screen over the same space ([showWhole]). */
-  get shownWhole(): readonly string[] { return [...this.whole]; }
-  showWhole(ids: readonly string[]): void { for (const id of ids) this.whole.add(id); }
+  /** Every long text is shown whole (a Pitch, which has no Show all). */
+  allWhole = false;
 
   /** What the drawing asks about box [id]: its file is known not to be there; all of a long text is shown. */
   box(id: string): { gone: boolean; all: boolean } {
     const t = this.topic(id);
-    return { gone: !!t && this.d.gone(t), all: this.whole.has(id) };
+    return { gone: !!t && this.d.gone(t), all: this.allWhole || this.whole.has(id) };
   }
 
   /** Show all, or Show less, of the long text of box [id]. */
