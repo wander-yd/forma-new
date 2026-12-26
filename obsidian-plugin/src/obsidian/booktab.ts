@@ -12,7 +12,7 @@ import { quoteNote } from '../bookquote';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
-import { ownMarksName, readMarks } from '../books/marks';
+import { type Mark, ownMarksName, readMarks } from '../books/marks';
 import { type MarksRead, OwnMarks } from '../books/ownmarks';
 import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
@@ -186,21 +186,40 @@ export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path
   return theirs([...first, ...second]);
 }
 
+/** The `.reading` folders that highlights were written in for a Books folder, the last first: another may be set since. */
+const WROTE_KEY = 'forma-marks-folders', WROTE_MOST = 4;
+type Wrote = Pick<ReadingPlace, 'folder' | 'disk'>;
+function wroteIn(kept: KeyValue): Wrote[] {
+  try { return (JSON.parse(kept.get(WROTE_KEY) ?? '[]') as Wrote[]).filter((w) => typeof w.folder === 'string' && typeof w.disk === 'boolean'); } catch { return []; }
+}
+function wrote(kept: KeyValue, { folder, disk }: Wrote): void {
+  const had = wroteIn(kept);
+  if (had[0]?.folder === folder && had[0].disk === disk) return;
+  // (Only a help: not when the device can keep nothing more.)
+  try { kept.set(WROTE_KEY, JSON.stringify([{ folder, disk }, ...had.filter((w) => w.folder !== folder || w.disk !== disk)].slice(0, WROTE_MOST))); } catch { /* full */ }
+}
+
 /**
  * The highlights of the book [md5] at [path]. They are the person's own work, so every folder is looked in where this computer
- * may have written some: those of the book, at every level, and the Books folder's. [file]: this computer's.
+ * may have written some: those of the book, at every level, the Books folder's, and that of one that was set before.
+ * [file]: this computer's. [early] hears what the vault has.
  */
-async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, file: string | null): Promise<MarksRead> {
-  const read = (p: ReadingPlace): ReturnType<typeof readMarks> => readMarks(p.files, p.folder, md5);
-  const set = cleanFolder(books), near = await bookPlaces(app, path);
-  const other = set === '' ? null : within(booksPlace(app, node, set).then((at) => at?.reading && read(at.reading)), PATIENT);
-  const [second, ...all] = await Promise.all([other, ...near.map(read)]);
+async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, before: Wrote[], md5: string, file: string | null, early: (marks: Mark[]) => void): Promise<MarksRead> {
+  const read = async (p: ReadingPlace): Promise<{ at: ReadingPlace } & Awaited<ReturnType<typeof readMarks>>> => ({ at: p, ...await readMarks(p.files, p.folder, md5) });
+  const set = cleanFolder(books), near = await bookPlaces(app, path), disk = diskReading(node), vault = vaultReading(app.vault.adapter);
+  // (To find the folder and to read what is in it: each has its time.)
+  const other = set === '' ? null : within(booksPlace(app, node, set), PATIENT).then((at) => (at?.reading ? within(read(at.reading), SLOW) : null));
+  const old = before.flatMap((w) => (w.disk ? (disk ? [{ ...w, files: disk }] : []) : [{ ...w, files: vault }])).map((p) => within(read(p), PATIENT));
+  const all = await Promise.all(near.map(read));
+  early(all.flatMap((r) => r.marks));
+  const [second, ...olds] = await Promise.all([other, ...old]);
   // (Where it writes now: see `place`.)
-  const ours = near.length > 0 && (set === '' || !atTop(near[0])) ? all[0] : second;
+  const ours = near.length > 0 && (set === '' || !atTop(near[0])) ? all[0] : second, folder = ours && wholePath(app, ours.at);
   return {
-    marks: [...all, second].flatMap((r) => r?.marks ?? []),
+    marks: [...all, second, ...olds].flatMap((r) => r?.marks ?? []),
     // (Only the very file: a copy that Syncthing made of it can be all that has a highlight, and people delete those.)
     own: file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file),
+    file: file === null || !folder ? null : `${folder}/${file}`,
   };
 }
 
@@ -228,7 +247,10 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     if (setup.folderNew?.()) throw new Away();
     if (own && set === '') return known(own);
     const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
-    if (at?.reading) return known(at.reading);
+    if (at?.reading) {
+      if (make) wrote(setup.kept, at.reading);
+      return known(at.reading);
+    }
     if (set !== '' && !at) throw new Away();
     if (own && !make) return own;
     const was = found.get(key), above = was?.folder.replace(/\/?[^/]*$/, '');
@@ -237,7 +259,9 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     if (was && (above === '' || await was.files.exists(above!).catch(() => false))) return was;
     if (!at) return make ? { files: vaultReading(app.vault.adapter), folder: '.reading', disk: false } : null;
     if (!make) throw new Away();
-    return { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
+    const made = { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
+    wrote(setup.kept, made);
+    return made;
   };
   return {
     id,
@@ -255,9 +279,9 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       kept: setup.kept,
       id,
       device: computer || null,
-      async read(path, md5) {
+      async read(path, md5, early) {
         const own = id();
-        return bookMarks(app, node, path, setup.folder(), md5, own === null ? null : ownMarksName(own));
+        return bookMarks(app, node, path, setup.folder(), wroteIn(setup.kept), md5, own === null ? null : ownMarksName(own), early);
       },
       async file(path) {
         const own = id();

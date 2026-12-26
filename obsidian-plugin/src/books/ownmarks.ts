@@ -13,6 +13,8 @@ export interface MarksRead {
   marks: Mark[];
   /** Those of this device in the file it writes; null when that could not be read now, or its folder is not there. */
   own: Mark[] | null;
+  /** That file, by its whole path; null when it is not known. */
+  file: string | null;
 }
 
 export interface OwnMarksHost {
@@ -21,7 +23,8 @@ export interface OwnMarksHost {
   /** The id in the name of this device's file; null when it can have none. */
   id(): string | null;
   device: string | null;
-  read(path: string, md5: string): Promise<MarksRead>;
+  /** [early] hears what the vault has, while another folder is still asked. */
+  read(path: string, md5: string, early: (marks: Mark[]) => void): Promise<MarksRead>;
   /** The file for the book at [path] (in the vault); a folder is made when there is none. Throws [Away] when there is one that is not there now. */
   file(path: string): Promise<OwnFile>;
   now(): number;
@@ -33,7 +36,7 @@ export interface OwnMarksHost {
 }
 
 const WAITING_KEY = 'forma-marks-waiting';
-/** What was in a file that was found damaged or gone, until it is in the file again: [its path, its text]. */
+/** What was in each file that was found damaged or gone, by its path, until it is in the file again. */
 const RESCUE_KEY = 'forma-marks-rescue';
 /** Written so long after a change (ms), so that several at once are one write. */
 const QUIET = 1000;
@@ -43,6 +46,9 @@ const AGAIN = 30_000, AGAIN_MOST = 5 * 60_000;
 const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
+
+/** One file, however its path is written. */
+const fileKey = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 
 /** The changes to the highlights of a book that are not in the file yet. */
 interface Waiting { path: string; book: MarkedBook; marks: Map<string, Mark> }
@@ -61,8 +67,8 @@ export class OwnMarks {
   private readonly here = new Map<string, Map<string, Mark>>();
   /** Whether the device keeps what waits; [why]: what stood in the way of the last write. */
   private keeps = true;
-  /** This device's highlights as its file last had them, by book (md5): some help when that is found damaged or gone. */
-  private readonly seen = new Map<string, { book: MarkedBook; marks: Mark[] }>();
+  /** This device's highlights as its file last had them, by file and book: some help when that is found damaged or gone. (Never for another file: its folder may be shared with others.) */
+  private readonly seen = new Map<string, { file: string; book: MarkedBook; marks: Mark[] }>();
   private why: string | null = null;
   private told = false;
   private toldLost = false;
@@ -96,11 +102,13 @@ export class OwnMarks {
   start(): void { for (const key of this.waiting.keys()) this.arm(key, QUIET); }
 
   /** What is known of [book] now: the files, and what still waits to be written. */
-  async read(path: string, book: MarkedBook): Promise<MarksRead> {
+  async read(path: string, book: MarkedBook, early: (marks: Mark[]) => void = () => {}): Promise<MarksRead> {
     const waits = (): Mark[] => [...this.waiting.values()].filter((w) => w.book.md5 === book.md5).flatMap((w) => [...w.marks.values()]);
     // (Also before: what is written while the files are read could be missed in both.)
-    const before = waits(), read = await this.host.read(path, book.md5);
-    if (read.own && read.own.length > 0) this.seen.set(book.md5, { book, marks: read.own });
+    const before = waits();
+    early(before);
+    const read = await this.host.read(path, book.md5, early), file = read.file === null ? null : fileKey(read.file);
+    if (file !== null && read.own && read.own.length > 0) this.seen.set(`${file} ${book.md5}`, { file, book, marks: read.own });
     return { ...read, marks: [...read.marks, ...before, ...waits()] };
   }
 
@@ -202,30 +210,28 @@ export class OwnMarks {
     return done;
   }
 
-  private rescued(): [string, string] | null {
-    try {
-      const r = JSON.parse(this.host.kept.get(RESCUE_KEY) ?? 'null') as unknown;
-      return Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' ? [r[0], r[1]] : null;
-    } catch { return null; }
+  private rescued(): Map<string, string> {
+    try { return new Map((JSON.parse(this.host.kept.get(RESCUE_KEY) ?? '[]') as [string, string][]).filter(([key, text]) => typeof key === 'string' && typeof text === 'string')); } catch { return new Map(); }
   }
   private forget(key: string): void {
-    if (this.rescued()?.[0] !== key) return;
-    try { this.host.kept.set(RESCUE_KEY, 'null'); } catch { /* it is only old */ }
+    const all = this.rescued();
+    if (!all.delete(key)) return;
+    try { this.host.kept.set(RESCUE_KEY, JSON.stringify([...all])); } catch { /* it is only old */ }
   }
 
   private async write(w: Waiting, marks: Mark[]): Promise<void> {
-    const file = await this.host.file(w.path), key = file.path.replace(/\\/g, '/').toLowerCase();
+    const file = await this.host.file(w.path), key = fileKey(file.path);
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
-      const now = await file.read(), rescue = this.rescued(), good = this.good.get(key) ?? (rescue?.[0] === key ? rescue[1] : null);
+      const now = await file.read(), rescue = this.rescued(), good = this.good.get(key) ?? rescue.get(key) ?? null;
       let change = withMarks(now, w.book, marks, this.host.device);
       // (Gone or damaged since it was last seen here: what was in it then is not lost.)
       let safe = true;
       if (good !== null && (now === null || change?.aside)) {
         change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
-        try { this.host.kept.set(RESCUE_KEY, JSON.stringify([key, good])); } catch { safe = false; }
+        try { this.host.kept.set(RESCUE_KEY, JSON.stringify([...rescue.set(key, good)])); } catch { safe = false; }
       }
       // (Not written here yet, only read: what shows is put in the new one.)
-      if (good === null && change && (now === null || change.aside)) for (const s of this.seen.values()) change.text = withMarks(change.text, s.book, s.marks, this.host.device)?.text ?? change.text;
+      if (good === null && change && (now === null || change.aside)) for (const s of this.seen.values()) if (s.file === key) change.text = withMarks(change.text, s.book, s.marks, this.host.device)?.text ?? change.text;
       if (change?.aside) { await file.putAside(); if (good === null) this.host.damaged(); }
       try { if (change) await file.write(change.text); } catch (e) {
         // (Forma may close before it can be written.)
@@ -247,9 +253,11 @@ export class BookMarks {
 
   constructor(private readonly own: OwnMarks, private readonly path: string, private readonly book: MarkedBook, private readonly finder: MarkFinder, private readonly makeId: () => string) {}
 
-  /** Looks at the files again. What was known stays, also when a file is gone or cannot be read now. Whether anything is new. */
-  async refresh(): Promise<boolean> {
-    const read = await this.own.read(this.path, this.book), news = takeIn(this.all, read.marks);
+  /** Looks at the files again. What was known stays, also when a file is gone or cannot be read now. Whether anything is new. [early]: something new is known, and a slow folder is still asked. */
+  async refresh(early?: () => void): Promise<boolean> {
+    let news = false;
+    const read = await this.own.read(this.path, this.book, (marks) => { if (takeIn(this.all, marks)) { news = true; early?.(); } });
+    news = takeIn(this.all, read.marks) || news;
     if (read.own) {
       // Made on this device, and not in the file it writes now (another folder is set, the file is gone, or only Syncthing's copy of it has it): put in it.
       const has = new Map<string, Mark>();

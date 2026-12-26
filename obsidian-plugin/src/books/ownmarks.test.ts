@@ -42,7 +42,7 @@ function bench(kept = new Map<string, string>()): { host: OwnMarksHost; state: {
     host: {
       kept: { get: (k) => kept.get(k) ?? null, set: (k, v) => { if (state.full) throw new Error('full'); kept.set(k, v); } },
       id: () => ID, device: 'PC', now: () => NOW,
-      read: async () => { const all = state.text === null ? [] : parseMarks(state.text, ownMarksName(ID), A); return { marks: all ?? [], own: all }; },
+      read: async () => { const all = state.text === null ? [] : parseMarks(state.text, ownMarksName(ID), A); return { marks: all ?? [], own: all, file: 'own' }; },
       file: async (path) => { if (state.away) throw new Away(); if (path === 'locked') throw new Error('read only'); return file; },
       later: (run, ms) => { const t = { run, at: clock + ms }; waits.push(ms); timers.add(t); return () => { timers.delete(t); }; },
       failed: (why, safe) => { told.push(`${why} ${safe}`); }, damaged: () => { told.push('damaged'); },
@@ -201,7 +201,13 @@ void (async () => {
     const c = bench(kept), next = new OwnMarks(c.host);
     next.start();
     await c.pass(1000);
-    assert.deepEqual([idsIn(c.state.text), kept.get('forma-marks-rescue')], [['1', '2', '3'], 'null']);
+    assert.deepEqual([idsIn(c.state.text), kept.get('forma-marks-rescue')], [['1', '2', '3'], '[]']);
+    // two files at once: each keeps its own
+    kept.set('forma-marks-rescue', JSON.stringify([['another', 'x']]));
+    c.state.text = null;
+    next.save('b', book, [mark(5)]);
+    await c.pass(1000);
+    assert.deepEqual([idsIn(c.state.text), kept.get('forma-marks-rescue')], [['1', '2', '3', '5'], '[["another","x"]]']);
     // nor can it be kept on the device: said so
     c.state.text = '{"half';
     c.state.broken = 9;
@@ -268,7 +274,7 @@ void (async () => {
     b.state.text = null;
     await open.refresh();
     assert.equal(open.list().length, 4, 'the file is gone: what shows stays');
-    b.host.read = async () => ({ marks: [], own: [] });
+    b.host.read = async () => ({ marks: [], own: [], file: null });
     await open.refresh();
     await b.pass(1000);
     assert.equal(idsIn(b.state.text).length, 4, 'and is written again');
@@ -278,7 +284,7 @@ void (async () => {
     const b = bench(), own = new OwnMarks(b.host), one = new BookMarks(own, 'b', book, finder(), id), two = new BookMarks(own, 'b', book, finder(), id);
     const phone = (at: number, more: object): Mark => parseMarks(JSON.stringify({ format: 'reading-app-marks', version: 1, device: 'Pixel', books: [{ md5: A, marks: [{ id: 'from-the-phone', text: 'tide', href: 'OPS/c1.xhtml', changed: new Date(at).toISOString(), ...more }] }] }), 'marks-phone.json', A)![0];
     let says = [phone(NOW + 300_000, {})];
-    b.host.read = async () => ({ marks: says, own: [] });
+    b.host.read = async () => ({ marks: says, own: [], file: null });
     await one.refresh();
     await two.refresh();
     const listed = one.list()[0], inTwo = two.list()[0];
@@ -413,6 +419,37 @@ void (async () => {
     await again.marks.close();
     await again.progress.close();
     assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
+
+    // Two books in two folders: nothing of the one gets into the file of the other, also when that has none yet or it is damaged.
+    set.folder = '';
+    const two = computer(), other = { ...book, md5: 'b'.repeat(32) };
+    for (const f of ['Private', 'Shared']) fs.mkdirSync(`${vaultAt}/${f}/.reading`, { recursive: true });
+    tab(two, 'Private/a.epub').add(place(1, 'sea'), { ...plain, note: 'secret' });
+    await two.marks.settled();
+    await tab(two, 'Private/a.epub').refresh();
+    const shared = new BookMarks(two.marks, 'Shared/b.epub', other, finder(), id), sharedFile = `${vaultAt}/Shared/.reading/${ownMarksName(two.id()!)}`;
+    shared.add(place(1, 'tide'), plain);
+    await two.marks.settled();
+    assert.ok(!fs.readFileSync(sharedFile, 'utf8').includes('secret'));
+    await two.marks.close();
+    for (const f of ['Private', 'Shared']) fs.rmSync(`${vaultAt}/${f}`, { recursive: true });
+
+    // Another Books folder is set: what was made for the first is there still.
+    for (const f of ['Old', 'New']) { fs.mkdirSync(`${top}/${f}`); fs.writeFileSync(`${top}/${f}/b.epub`, ''); }
+    set.folder = `${top}/Old`;
+    const mover = computer();
+    tab(mover).add(place(1, 'sea'), plain);
+    await mover.marks.settled();
+    await mover.marks.close();
+    set.folder = `${top}/New`;
+    fs.mkdirSync(`${top}/New/.reading`);
+    const after = computer(node, memoryOf.get(mover)), there = tab(after), shows: string[][] = [];
+    await there.refresh(() => { shows.push(say(there)); });
+    assert.deepEqual([say(there), shows], [['sea yellow'], []]);
+    await after.marks.settled();
+    assert.equal(parseMarks(fs.readFileSync(`${top}/New/.reading/${ownMarksName(after.id()!)}`, 'utf8'), 'f', A)!.length, 1);
+    await after.marks.close();
+    for (const f of ['Old', 'New']) fs.rmSync(`${top}/${f}`, { recursive: true });
 
     // An empty folder in the vault is no drive, by whatever path it is set.
     fs.mkdirSync(`${vaultAt}/Empty`);
