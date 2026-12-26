@@ -278,6 +278,20 @@ const OBSIDIAN_RUNTIME = [
   }
 }
 
+// ---------------------------------------------------------------- Forma's own app (app/, docs/design/standalone-app.md)
+// The web version's page with other files. It may not grow a map, a saver or a vault of its own: only its few files here, and
+// nothing in src/ or web/ knows of it. That the disk is reached by the Rust side alone is said in app/files.ts.
+{
+  const app = sources('app');
+  assert.deepEqual(app.sort(), ['app/files.ts', 'app/main.ts', 'app/places.ts'], 'the app is a shell: what it needs more belongs in web/ or src/, unless only an app can do it');
+  for (const f of [...all, ...sources('web')]) for (const d of deps(f)) assert.ok(!inDir(resolve(f, d.spec), 'app'), `${f} imports ${d.spec}: nothing but the app knows the app`);
+  for (const f of app) for (const d of deps(f)) {
+    assert.ok(d.spec !== 'obsidian', `${f} imports Obsidian`);
+    const to = resolve(f, d.spec);
+    assert.ok(inDir(to, 'app') || inDir(to, 'web') || (d.typeOnly && to === 'src/core/files'), `${f} imports ${d.spec}: the app is made of the web version's page`);
+  }
+}
+
 // ---------------------------------------------------------------- the share server (share-server/, docs/design/share-link.md §9.3)
 // It runs at Cloudflare and knows nothing of maps: of src/ it has only what both sides say to each other and the hash of the
 // token. The plugin does not carry it. The friend's page reads a share and must not carry the code that sends one.

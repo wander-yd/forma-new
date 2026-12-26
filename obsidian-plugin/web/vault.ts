@@ -9,7 +9,7 @@ import { fileKind } from '../src/attach/embed';
 import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
-import type { BrowserFiles } from './files';
+import type { ShellFiles } from './places';
 
 /** Files bigger than this are not loaded as a picture or video address (the page would hold the whole file). */
 export const MAX_BLOB = 80 * 1024 * 1024;
@@ -26,6 +26,9 @@ const MIME: Record<string, string> = {
 
 /** A file the page loads by address (a picture, video, sound or PDF): it needs a blob address before it is "there". */
 const needsAddress = (name: string): boolean => fileKind(name) !== 'file';
+
+/** Does a change of the file or folder [path] change what is in [folder]? A folder that was renamed or moved away is told of by its own name only. */
+export const touches = (path: string, folder: string): boolean => dirOf(path) === folder || folder === path || folder.startsWith(`${path}/`);
 
 /** Normalises "a//b/./c" and "../" in a vault path; null when it climbs out of the top. */
 export function cleanPath(path: string): string | null {
@@ -56,7 +59,7 @@ export class WebVault implements Vault {
   /** The read of Obsidian's attachment folder setting, started on the first use. */
   private attachment: Promise<unknown> | undefined;
 
-  constructor(private readonly files: BrowserFiles) {}
+  constructor(private readonly files: ShellFiles) {}
 
   // ------------------------------------------------------------ the Vault the screen uses
 
@@ -119,6 +122,12 @@ export class WebVault implements Vault {
       // A file that could not be read for a moment (replaced by a sync as we looked) is not a file that went: ask again.
       if (dirOf(path) === folder && !seen.has(path) && !(await this.files.stat(path))) this.forget(path);
     }
+  }
+
+  /** The folders with a file in the list that a change of [paths] (files or folders; 'all': of anything) touches. */
+  touched(paths: string[] | 'all'): string[] {
+    const known = [...new Set([...this.index.keys()].map(dirOf))];
+    return paths === 'all' ? known : known.filter((folder) => paths.some((p) => touches(p, folder)));
   }
 
   /** A file was written here (saved by the map, or a new attachment; [mtime]: the file's own time after the write): its entry and address follow at once. */

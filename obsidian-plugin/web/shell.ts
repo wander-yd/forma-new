@@ -1,4 +1,5 @@
-// The web version (trial, docs/design/web-shell.md, W1): a page that opens one folder of .forma files, lists them, and shows
+// The web version (trial, docs/design/web-shell.md, W1), and the inside of Forma's own app (app/, docs/design/standalone-app.md,
+// A1), which gives it other files and another way to pick a folder (web/places.ts): a page that opens one folder of .forma files, lists them, and shows
 // one on the same map screen the Obsidian plugin uses (src/mapscreen.ts), saving through the same stores
 // (src/store/). It gives the screen what Obsidian gives it: files (web/files.ts), the vault and links (web/vault.ts), a menu
 // (web/menu.ts), icons (web/icons.ts), notices, the keys. No Obsidian, and nothing here is used by the plugin.
@@ -24,18 +25,18 @@ import { DeviceSizeStore, pageClock } from '../src/obsidian/devicesizes';
 import { DeviceSizes } from '../src/store/devicesizes';
 import { DrawnFrame } from '../src/obsidian/framegate';
 import { installDomHelpers } from '../src/planner/dom';
-import { BrowserFiles, type DirLike } from './files';
+import type { DirLike } from './files';
+import { BrowserPlaces, type Place, type Places, type ShellFiles } from './places';
 import { setIcon } from './icons';
 import { pressed } from './keys';
 import { isPhoneScreen, visibleHeight } from './device';
 import { deviceMemory, type Memory } from './kv';
 import { Layers } from './layers';
 import { showMenu } from './menu';
-import { watchFolder, type ObserverClass } from './observer';
 import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
 import { DeviceDrafts } from './drafts';
-import { WebVault, webLinks } from './vault';
+import { touches, WebVault, webLinks } from './vault';
 
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
@@ -56,9 +57,9 @@ function localStorageStore(win: Window): TimingStore {
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
-interface Remembered { handle: DirLike; id: string }
-
 export interface WebAppOptions {
+  /** How the folder is had. The browser's own way when left out. */
+  places?: Places;
   /** Asks the person for a folder (the browser's picker). Tests give their own. */
   pick?: () => Promise<DirLike>;
   /** A phone: touch and a narrow page. Decided from the page when left out. */
@@ -67,6 +68,10 @@ export interface WebAppOptions {
   memory?: Memory;
   /** Where the timings are kept. This device's localStorage when left out. */
   timings?: TimingStore;
+  /** What the word Trial in the bar says when the mouse rests on it. */
+  about?: string;
+  /** How long ago what the person started was started (ms). When left out: since the page began to load. */
+  sinceStart?: () => Promise<number>;
 }
 
 export class WebApp {
@@ -81,9 +86,9 @@ export class WebApp {
   private toast: HTMLElement | null = null;
   private toastTimer = 0;
 
-  private dir: DirLike | null = null;
+  private place: Place | null = null;
   private folderId = '';
-  private files: BrowserFiles | null = null;
+  private files: ShellFiles | null = null;
   private vault: WebVault | null = null;
   private stores: MapStores | null = null;
   private screen: MapScreen | null = null;
@@ -97,11 +102,15 @@ export class WebApp {
   private openSeq = 0;
   private pollTimer = 0;
   private polling = false;
+  /** What was told to have changed since the last look ('all': too much to be named). */
+  private changedPaths: string[] | 'all' = [];
+  private listSeq = 0;
   private sizes: DeviceSizes | undefined;
   private stopChanges: (() => void) | null = null;
   private readonly front = new Set<() => void>();
   private readonly restyle = new Set<() => void>();
   private readonly memory: Memory;
+  private readonly places: Places;
   /** The back gesture of a phone: what is open on top of the map closes first (web/layers.ts). */
   private readonly layers: Layers;
   readonly timings: Timings;
@@ -115,6 +124,7 @@ export class WebApp {
     installDomHelpers();
     provideDiagrams(scriptDiagrams('diagrams.js', root.ownerDocument));
     this.memory = options.memory ?? deviceMemory;
+    this.places = options.places ?? new BrowserPlaces(this.memory, options.pick);
     this.doc = root.ownerDocument;
     const win = this.doc.defaultView ?? window;
     this.phone = options.phone ?? isPhoneScreen(win.matchMedia('(pointer: coarse)').matches, win.innerWidth, win.innerHeight);
@@ -179,7 +189,7 @@ export class WebApp {
     const version = this.doc.createElement('div');
     version.className = 'fw-version';
     version.textContent = `Trial ${WEB_VERSION}`;
-    version.title = 'Forma on the web is a trial. It reads and writes the folder you gave it, on this device only; nothing is sent anywhere.';
+    version.title = this.options.about ?? 'Forma on the web is a trial. It reads and writes the folder you gave it, on this device only; nothing is sent anywhere.';
     this.bar.appendChild(version);
     return title;
   }
@@ -208,15 +218,18 @@ export class WebApp {
   /** Opens the folder and file this device remembers, if the browser still lets the page use it. */
   async start(): Promise<void> {
     const t0 = performance.now();
-    const saved = await this.memory.get<Remembered>('folder');
+    const saved = await this.places.saved();
     if (!saved) return;
-    const h = saved.handle as DirLike & { queryPermission?(o: { mode: string }): Promise<string> };
-    const state = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt') : 'granted';
-    if (state === 'granted') {
-      await this.useFolder(saved.handle, saved.id);
+    const { place, allow } = saved;
+    const last = async (): Promise<string | null> => {
+      const path = await this.memory.get<string>('last:' + place.id);
+      return path && (await this.files?.stat(path).catch(() => null)) ? path : null;
+    };
+    if (!allow) {
+      await this.useFolder(place);
       this.timings.add('folder', performance.now() - t0, `${this.listed} names listed`);
-      const last = await this.memory.get<string>('last:' + saved.id);
-      if (last && (await this.files?.stat(last))) { this.cold = true; await this.openFile(last); this.cold = false; }
+      const path = await last();
+      if (path) { this.cold = true; await this.openFile(path); this.cold = false; }
       return;
     }
     // The browser asks again once per visit unless the page is installed: one button, which is a tap the browser accepts.
@@ -224,14 +237,13 @@ export class WebApp {
     const b = this.doc.createElement('button');
     b.className = 'fw-btn fw-allow-btn';
     b.type = 'button';
-    b.textContent = `Allow Forma to use the folder "${saved.handle.name}"`;
+    b.textContent = `Allow Forma to use the folder "${place.name}"`;
     b.addEventListener('click', () => {
       void (async () => {
-        const granted = h.queryPermission ? await (h as unknown as { requestPermission(o: { mode: string }): Promise<string> }).requestPermission({ mode: 'readwrite' }).catch(() => 'denied') : 'granted';
-        if (granted !== 'granted') { this.notice('The folder was not allowed.'); return; }
-        await this.useFolder(saved.handle, saved.id);
-        const last = await this.memory.get<string>('last:' + saved.id);
-        if (last && (await this.files?.stat(last))) await this.openFile(last);
+        if (!(await allow())) { this.notice('The folder was not allowed.'); return; }
+        await this.useFolder(place);
+        const path = await last();
+        if (path) await this.openFile(path);
       })();
     });
     this.screenEl.firstElementChild?.appendChild(b);
@@ -239,32 +251,28 @@ export class WebApp {
 
   /** The person picks a folder. */
   async chooseFolder(): Promise<void> {
-    let dir: DirLike;
+    let place: Place | null;
     try {
-      const pick = this.options.pick ?? (() => (window as unknown as { showDirectoryPicker(o: { mode: string }): Promise<DirLike> }).showDirectoryPicker({ mode: 'readwrite' }));
-      dir = await pick();
+      place = await this.places.pick();
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') this.notice(`Could not open a folder: ${(e as Error).message}`);
+      this.notice(`Could not open a folder: ${(e as Error).message}`);
       return;
     }
-    // The same folder picked again keeps its id (the versions this device kept and the view positions are filed under it).
-    const saved = await this.memory.get<Remembered>('folder');
-    const same = saved ? await (dir as DirLike & { isSameEntry?(o: unknown): Promise<boolean> }).isSameEntry?.(saved.handle).catch(() => false) : false;
-    const id = same && saved ? saved.id : Math.random().toString(36).slice(2, 10);
-    await this.memory.set('folder', { handle: dir, id } satisfies Remembered);
-    await this.useFolder(dir, id);
+    if (place) await this.useFolder(place);
   }
 
-  private async useFolder(dir: DirLike, id: string): Promise<void> {
+  private async useFolder(place: Place): Promise<void> {
+    const { id } = place;
+    await this.settled(); // (what was changed in the folder left behind is written there first)
     this.closeScreen();
     this.stopChanges?.();
     this.stopWatching?.();
     this.stopWatching = null;
-    this.dir = dir;
+    this.place = place;
     this.folderId = id;
     // The vault and the files know each other: a write tells the vault (its list and picture addresses follow).
     let vault!: WebVault;
-    const files = new BrowserFiles(dir, (p, b, m) => vault.written(p, b, m));
+    const files = place.files((p, b, m) => vault.written(p, b, m));
     vault = new WebVault(files);
     this.files = files;
     this.vault = vault;
@@ -285,7 +293,7 @@ export class WebApp {
       else this.stores?.changedOutside(path);
     });
     this.shown = null;
-    this.title.textContent = dir.name;
+    this.title.textContent = place.name;
     this.listing = '';
     await this.renderList();
     this.setList(true);
@@ -309,7 +317,13 @@ export class WebApp {
   private async renderList(): Promise<void> {
     const files = this.files;
     if (!files) return;
-    const all = await files.names(this.listing);
+    const seq = ++this.listSeq;
+    let all: Awaited<ReturnType<typeof files.names>>;
+    try { all = await files.names(this.listing); } catch (e) {
+      if (seq === this.listSeq) this.notice(`Could not look in the folder: ${(e as Error).message}`);
+      return;
+    }
+    if (seq !== this.listSeq) return; // asked for again meanwhile: another folder, or a newer look
     this.listed = all.length;
     const entries = all.filter((e) => e.kind === 'directory' || MAP_EXTENSIONS.includes(e.name.slice(e.name.lastIndexOf('.') + 1).toLowerCase()));
     this.list.replaceChildren();
@@ -365,12 +379,12 @@ export class WebApp {
       return;
     }
     const shown: ShownFile = { path, name: nameOf(path), extension: nameOf(path).slice(nameOf(path).lastIndexOf('.') + 1).toLowerCase() };
-    await vault.refresh(dirOf(path)); // the small list: what is next to the file (blind spot 5)
+    await vault.refresh(dirOf(path)).catch(() => {}); // the small list: what is next to the file (blind spot 5)
     if (seq !== this.openSeq) return;
     this.screen?.unload();
     if (this.screen && !this.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
     this.shown = shown;
-    this.title.textContent = `${this.dir?.name ?? ''} / ${path}`;
+    this.title.textContent = `${this.place?.name ?? ''} / ${path}`;
     this.listing = dirOf(path);
     this.screenEl.classList.add('fw-has-map');
     if (!this.screen) this.makeScreen();
@@ -382,7 +396,8 @@ export class WebApp {
     await this.renderList();
     this.startPolling();
     this.watchOpenFolder(dirOf(path));
-    if (await this.painted()) this.timings.add(cold ? 'load' : 'open', cold ? performance.now() : performance.now() - t0, cold ? `script ready at ${Math.round(this.scriptReady)} ms, ${path}` : path);
+    const drawn = await this.painted(), since = cold && drawn ? await (this.options.sinceStart?.().catch(() => null) ?? null) : null;
+    if (drawn) this.timings.add(cold ? 'load' : 'open', cold ? since ?? performance.now() : performance.now() - t0, cold ? `script ready at ${Math.round(this.scriptReady)} ms, ${path}` : path);
   }
 
   /** Resolves true when the page has drawn two frames (what is on the screen is what was asked for); false when it is in the background (no frames come). */
@@ -400,14 +415,15 @@ export class WebApp {
     if (this.shown && (await this.painted())) this.timings.add(kind, performance.now() - t0);
   }
 
-  /** Where Chrome tells of changes in a folder (a computer), the open file's folder is looked at when it does, besides the look every few seconds. */
+  /** Where the system tells of changes in a folder (a computer), it is looked at when it does, besides the look every few seconds. */
   private watchOpenFolder(folder: string): void {
     this.stopWatching?.();
     this.stopWatching = null;
-    const files = this.files;
-    if (!files) return;
-    const Observer = (window as unknown as { FileSystemObserver?: ObserverClass }).FileSystemObserver;
-    void files.handle(folder).then((h) => { if (this.files === files) this.stopWatching = watchFolder(h, () => void this.poll(), Observer); }, () => {});
+    const place = this.place, seq = this.openSeq;
+    if (!place) return;
+    void place.watch(folder, (paths) => void this.poll(paths)).then((stop) => {
+      if (this.place === place && this.openSeq === seq) this.stopWatching = stop; else stop?.(); // (another file was opened meanwhile)
+    }, () => {});
   }
 
   // ------------------------------------------------------------ the timing panel
@@ -534,18 +550,32 @@ export class WebApp {
   /**
    * Looks at the open file's folder: a file that changed, came (Syncthing's conflict copies too) or went is told to the stores,
    * which read, merge and trash as they do in the plugin. No change events for folders on Android, so this is a look.
+   * [paths]: what the system says changed, in any folder ('all': too much to name).
    */
-  async poll(): Promise<void> {
+  async poll(paths: string[] | 'all' = []): Promise<void> {
+    this.changedPaths = paths === 'all' || this.changedPaths === 'all' ? 'all' : [...this.changedPaths, ...paths];
     if (this.polling || !this.vault || !this.shown) return;
     this.polling = true;
     try {
-      await this.vault.refresh(dirOf(this.shown.path));
+      const here = dirOf(this.shown.path);
+      await this.vault.refresh(here);
+      // The others that were told of: a note or picture the space shows from there. (One nobody has asked for is left alone.)
+      const changed = this.changedPaths;
+      this.changedPaths = [];
+      for (const f of this.vault.touched(changed)) if (f !== here) await this.vault.refresh(f);
+      if (changed === 'all' || changed.some((p) => touches(p, this.listing))) await this.renderList();
       // A conflict copy that was there before the file was opened: the store takes it in when it is opened (registry.ts); one
       // that is still not merged is told again here, so a copy that arrives while the map is open is not missed.
       for (const f of this.vault.list(MAP_EXTENSIONS)) if (syncOriginal(f.path) === this.shown.path) this.stores?.changedOutside(f.path);
     } catch { /* the folder was not readable this time: the next look */ } finally {
       this.polling = false;
     }
+  }
+
+  /** The window is about to close: resolves when the words being typed and every save asked for are in the files (or could not be written: they are kept on this device). */
+  async settled(): Promise<void> {
+    this.screen?.settle();
+    await this.stores?.settled();
   }
 
   private fireFront(): void {

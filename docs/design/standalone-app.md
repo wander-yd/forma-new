@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：只有设计，app 还没写代码；A0（保存）已经在插件里（PR 550）。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
+**状态（2026-12-26）：A0（保存）在插件里（PR 550）；A1（Windows 试用版）写好了，等 Andrew 试（第 14 节）。A2 以后都还没开始，看过 A1 再决定。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
 
@@ -238,7 +238,7 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 | 步 | 做什么 | 看得到吗 | 合并卡 | 模型和 effort |
 |---|---|---|---|---|
 | **A0**（做好了） | 保存编号检查，加电脑上的锁。先写会失败的测试（第 5 节的三种，加 `.md` 和日程文件） | 不 | **要**（动保存） | Opus 5.6 high |
-| **A1** | 试做 Windows 版：选文件夹、打开、改、存。在真的电脑上看：装不装得上、中文输入法、打开多快、和 Obsidian 同时开着改同一个文件。只用一个复制出来的测试文件夹 | 只有试用的安装包 | **要**（写文件） | Opus 5.6 high |
+| **A1**（写好了，第 14 节） | 试做 Windows 版：选文件夹、打开、改、存。在真的电脑上看：装不装得上、中文输入法、打开多快、和 Obsidian 同时开着改同一个文件。只用一个复制出来的测试文件夹 | 只有试用的安装包 | **要**（写文件） | Opus 5.6 high |
 | | **停下来看：好用才往下做。** 不好用就换 Electron，或者留在插件 | | | |
 | **A2** | 窗口：列表（全部文件、Display、选几个）、分页、Quick switch、大纲、快捷键、浅色和深色 | app | 不用 | Sonnet 5.6 high |
 | **A3** | 文件：新建、改名、移动和删除（一次几个）、撤销、回收站、拖进来、Show in folder、网址标题；改名和移动时链接跟着改，插件认得外面的改名，写 `.md` 时 Obsidian 正开着它的测试 | app，插件一点点 | **要**（会移动和删除文件） | Opus 5.6 high |
@@ -374,6 +374,39 @@ Obsidian 的 Automatically update internal links 关着的话，app 也先问，
 - **选几个和搬**：社区插件 [Explorer Multi-Select](https://community.obsidian.md/plugins/explorer-multi-select)（免费、MIT、2026-10 出的，1.4.0），手机上长按就能选，下面有 Move、Delete。搬是 Obsidian 自己搬，所以链接照旧会跟。要 Obsidian 1.15.1 以上。它只在 Obsidian 自己的 Files 列表里有用，不在 Notebook Navigator 里。**只读了说明，没有试过。**
 - **显示全部类型**：Obsidian 的 Settings → Files and links → Show all file types。Notebook Navigator 另外有自己的显示和隐藏设置。
 - **要 Forma 自己做的话**：在 space 的页面列表（手机的 📑）加 Select 和 Move，搬的程序已经有一半（现在一次搬一页和它的子页）。大约一个 PR，Sonnet 5.6 high，要合并卡（会搬文件）。但那里只有 Forma 文件，`.md` 和图片搬不了；要管全部文件就等于自己做一个文件列表，12-16 决定过在 Obsidian 里先不做。所以建议先试上面那个插件，不够用再说。
+
+## 14. A1：Windows 试用版（2026-12-26）
+
+Andrew 把它提到一起编辑前面做。它是网页版的画面，装进一个 Windows 窗口：选文件夹、打开、改、存、新建。**没有**：分页、移动和改名、笔记页、Tasks、Daywheel、设置、自动更新。这些是 A2 以后的。
+
+**代码**（`obsidian-plugin/app/`，怎么编译写在那里的 README）：
+
+| 哪里 | 做什么 |
+|---|---|
+| `web/shell.ts`、`web/places.ts` | 网页版的画面，现在“文件从哪里来、怎么选文件夹”可以换。没有第二份地图程序，边界测试守着 |
+| `app/files.ts`、`app/places.ts`、`app/main.ts` | app 的那一份：都去问 Rust 层 |
+| `app/files/` | Rust：一个文件夹里的读、写、回收站，和 file-sync.md 第 12 节的锁。不靠窗口，可以单独测试 |
+| `app/shell/` | Rust：窗口、选文件夹、变化通知、关闭 |
+| `.github/workflows/app.yml` | 在真的 Windows 上测试、打包、安装、打开、改、卸载。安装程序只放在那次运行里，不进 release |
+
+**先想到的问题，和怎么处理：**
+
+| 事 | 会怎样 | 做法 |
+|---|---|---|
+| 写到一半断电，或同时有人在读 | 半个文件 | 写进旁边的新文件（`.forma-….tmp`，点开头，Obsidian 不看），确定到了磁盘，再一次换上去。别的程序正拿着文件就等，最多约一秒，不行就报错，画面之后再存 |
+| 换文件夹时，上一个文件夹还有没存完的 | 存进新的文件夹 | 先存完才换；每个要求都写明是哪个文件夹的 |
+| 画面里混进坏东西 | 碰到别的文件 | 画面只能用十三条命令，路径必须在选的文件夹里，链接带出去也不行；不能写进 `.obsidian`、`.git` 这类点开头的文件夹（放进去的文件可能被 Obsidian 当程序跑）；画面连不上网 |
+| 打字到一半关窗 | 丢掉最后几个字 | 关窗先等存完，最多十秒 |
+| F5、Ctrl+F、Ctrl+P 是浏览器的键 | 打字到一半整页重来 | 关掉浏览器的键 |
+| 开了两次 | 两个窗口共用这台设备上的草稿 | 只有一个窗口，第二次只把它叫到前面 |
+| 真的笔记被选中 | 试用版改了真的笔记 | 有 `.stfolder` 的（Syncthing 在同步，或它的上级在同步）不给开；有 `.obsidian` 的先问是不是复制出来的 |
+| 正式版叫 Forma 的话，安装的位置正好是锁的文件夹的上一层（`%LOCALAPPDATA%\Forma`） | 卸载时可能动到锁 | 试用版叫 Forma Trial，不会撞。**A6 要先处理这一点** |
+
+**还不行的、没试过的：**
+
+- 放在 space 里的 `.md`：同一篇在 Obsidian 的分页里开着、又在 app 里改，app 的字可能被盖掉（file-sync.md 第 12 节“还剩的洞”，A3 和 N2 才修）。试的时候不要这样开。
+- 真的 Obsidian 和真的 Syncthing 旁边还没有试。GitHub 的 Windows 上，另一边用的是插件的存档程序，不是整个 Obsidian。有 `.stfolder` 的文件夹试用版不开，所以“临时文件会不会被 Syncthing 送出去”这次看不到。
+- 合并过的冲突副本进文件夹里的 `.trash`，还没有照 Obsidian 的设置分系统回收站（A3）。
 
 ## 来源
 

@@ -4,8 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const root = 'src';
-// The web version (web/) and the share server (share-server/) have their own tests beside their files; they run with the rest.
-const roots = [root, 'web', 'share-server'];
+// The web version (web/), Forma's own app (app/) and the share server (share-server/) have their own tests beside their files; they run with the rest.
+const roots = [root, 'web', 'app', 'share-server'];
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).filter((e) => e.name !== 'node_modules').flatMap((e) =>

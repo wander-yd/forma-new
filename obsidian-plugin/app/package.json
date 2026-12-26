@@ -1,0 +1,6 @@
+{
+  "name": "forma-app-tools",
+  "private": true,
+  "description": "Only the program that packs the app (app/shell/); the page is built with the plugin's own packages.",
+  "devDependencies": { "@tauri-apps/cli": "2.13.1" }
+}
