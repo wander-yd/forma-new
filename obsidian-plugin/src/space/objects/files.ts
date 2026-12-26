@@ -35,6 +35,7 @@ import { MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, isPdf, pageBox, pageEmbe
 import { troubleText } from '../../attach/pdfpages';
 import { writeEmbedLine } from '../../note/syntax/embed';
 import { type PdfSurface, PdfSpots } from './pdfspots';
+import type { Reading } from '../../ui/pdfview';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
@@ -82,6 +83,8 @@ export interface FreeFileSurface {
   show(src: string, alt: string, crop: Crop | undefined, id: string): void;
   /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
   play(card: HTMLElement): void;
+  /** Reads a PDF's pages full screen (ui/pdfview.ts). */
+  read(reading: Reading): void;
   /** Opens vault file [target] in Obsidian (a PDF or other file of a card). */
   openFile(target: string): void;
   /** The vault path of file [target] (a link text), null when the vault has no such file. */
@@ -462,7 +465,7 @@ export class FreeFiles implements SpaceObject {
 
   // ------------------------------------------------------------- what a person does with it
 
-  /** Opens Node [id]: a picture full screen, a video played where it is (audio over its card), a PDF or other file in Obsidian. */
+  /** Opens Node [id]: a picture or a PDF's page full screen, a video played where it is (audio over its card), a PDF's card or other file in Obsidian. */
   open(id: string): void {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
@@ -472,7 +475,8 @@ export class FreeFiles implements SpaceObject {
     if (!url && !unfetched) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
     if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url!, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
-    if (playKind(e.target) && card) this.s.play(card);
+    if (this.pageMode(id, e)) this.s.read({ name: baseName(e.target), book: (told, gone) => this.pdfs.book(id, e.target, told, gone), elsewhere: (page) => this.s.openFile(atPage(e.target, page)) });
+    else if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(this.linkOf(id, e));
   }
 

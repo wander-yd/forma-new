@@ -23,8 +23,8 @@ const WORDS: Record<PdfTrouble, string> = {
 /** The sentence that says so. */
 export const troubleText = (t: PdfTrouble): string => WORDS[t];
 
-/** Page [page] (from 1) of the PDF at [path]. [stamp] changes when the file does, [bytes] is its size; [sharp]: for a place that is zoomed in on. */
-export interface PdfAsk { path: string; stamp: string; bytes: number; page: number; sharp?: boolean }
+/** Page [page] (from 1) of the PDF at [path]. [stamp] changes when the file does, [bytes] is its size; [sharp]: for a place that is zoomed in on. [front]: it covers the screen (full screen), so it is drawn first and sharp whatever the others hold. */
+export interface PdfAsk { path: string; stamp: string; bytes: number; page: number; sharp?: boolean; front?: boolean }
 
 /** A drawn page: a JPEG's address and its size in pixels. */
 export interface PdfPicture { readonly url: string; readonly w: number; readonly h: number; readonly page: number }
@@ -287,6 +287,7 @@ export class PdfPages {
     const size = this.files.get(key)?.sizes.get(page);
     if (!ask.sharp || !size || this.standing(key, -page)) return null;
     if (pdfPixels(size, true).w <= pdfPixels(size, false).w) return null; // (a very long page is as sharp as it gets)
+    if (ask.front) return { key, ask, page, sharp: true };
     const others = new Set([...this.places].filter((p) => p !== place && p.shows).map((p) => p.shows!));
     let used = memory(pdfPixels(size, true));
     for (const p of others) used += memory(p);
@@ -313,11 +314,12 @@ export class PdfPages {
     this.passed = false;
     for (const job of this.jobs) if (!(job.painting ? this.wanted(job) : this.wantsFile(job.key))) this.cancel(job);
     while (!this.closed && this.jobs.size < this.limit.open) {
-      // A blank place before a sharper picture, a PDF that is open before another, the latest ask before older ones.
+      // What covers the screen first, then a blank place before a sharper picture, a PDF that is open before another, the
+      // latest ask before older ones.
       const best = [...this.places]
-        .map((p) => ({ since: p.since, lack: this.lacks(p) }))
+        .map((p) => ({ since: p.since, front: Number(!!p.ask?.front), lack: this.lacks(p) }))
         .filter((w) => w.lack && ![...this.jobs].some((j) => j.key === w.lack!.key))
-        .sort((a, b) => Number(a.lack!.sharp) - Number(b.lack!.sharp)
+        .sort((a, b) => b.front - a.front || Number(a.lack!.sharp) - Number(b.lack!.sharp)
           || Number(this.open.has(b.lack!.key)) - Number(this.open.has(a.lack!.key)) || b.since - a.since)[0]?.lack;
       if (!best) break;
       void this.run({ ...best, opened: false, painting: false, cancel: null, cancelled: false });

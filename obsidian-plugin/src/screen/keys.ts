@@ -80,15 +80,15 @@ export class ScreenKeys {
     // Ctrl+X must not cut what is selected under it. Over the "Keys" window they are the page's (Ctrl+C copies its words):
     // a key read there and tried must not change the map behind it.
     // So does a picture being cropped (the crop frame has the keys; Done writes it), and a phone's crop screen.
-    // A flowchart full screen: its box for words keeps the text clipboard (true: not ours); nothing changes the map under it.
-    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-flows') ? typingIn(this.s.contentEl.ownerDocument.activeElement)
+    // A flowchart or a PDF full screen: its box for words keeps the text clipboard (true: not ours); nothing changes the map under it.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-flows, .fn-reader') ? typingIn(this.s.contentEl.ownerDocument.activeElement)
       : this.s.screenPictures.row.cropping || this.s.contentEl.querySelector('.fn-pview, .fn-pcrop') ? false
       : this.s.contentEl.ownerDocument.querySelector('.forma-keysheet') ? true : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   press(e: KeyboardEvent): void {
-    if (this.s.contentEl.querySelector('.fn-flows')) return; // a flowchart full screen lies over the map (it has its own keys)
+    if (this.s.contentEl.querySelector('.fn-flows, .fn-reader')) return; // a flowchart or PDF full screen lies over the map (it has its own keys)
     // A picture being cropped on the map has every key (the frame hears them itself while it has the focus).
     if (this.s.screenPictures.row.cropping) { e.preventDefault(); this.s.screenPictures.row.key(e); return; }
     // Escape closes the ⋯ list over a picture first.

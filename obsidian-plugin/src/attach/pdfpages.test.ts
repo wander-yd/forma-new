@@ -161,6 +161,28 @@ const tests: Record<string, () => Promise<void>> = {
     assert.deepEqual(t.log, ['open a', 'a1']);
   },
 
+  'what covers the screen is drawn first, and sharp whatever the other places hold': async () => {
+    const t = setup({ phone: true });
+    // 16 pages of 800 px fill most of a phone's 60 MB: one more sharp one would not fit beside them.
+    const behind = Array.from({ length: 16 }, (_, i) => t.spot(ask('a', i + 1, { sharp: false })));
+    await t.pass(1000);
+    assert.equal(behind.filter((s) => s.now.picture).length, 9, 'the file has 9 pages: the rest are its last one');
+    const small = t.spot(ask('b', 1, { sharp: true }));
+    await t.pass(1000);
+    assert.ok(!t.log.includes('b1!') || t.log.includes('b1'), 'b is drawn');
+    let go = (): void => undefined;
+    t.w.held = new Promise((r) => { go = r; });
+    const waiting = [t.spot(ask('c', 1)), t.spot(ask('d', 1))];
+    const full = t.spot(ask('e', 1, { sharp: true, front: true }));
+    t.w.held = null;
+    go();
+    await rest();
+    const opened = t.log.filter((l) => l.startsWith('open')).slice(2);
+    assert.equal(opened[1], 'open e', `the one in front is next after the one already being opened (${opened})`);
+    assert.ok(t.log.indexOf('e1!') > 0 && t.log.indexOf('e1!') < t.log.indexOf('d1'), `sharp before the blank pages behind it (${t.log})`);
+    assert.ok(waiting.every((s) => s.now.picture) && full.now.picture && small.now.picture);
+  },
+
   'pages passed by are not drawn, and the page before stays in sight': async () => {
     const t = setup({ phone: true }), a = t.spot(ask('a'));
     await rest();

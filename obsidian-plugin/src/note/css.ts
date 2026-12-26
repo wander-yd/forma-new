@@ -210,6 +210,7 @@ ${fillCss()}
 .fn-page-bar > button[data-page="back"], .fn-page-bar > button[data-page="on"] { font-size: 20px; line-height: 1; min-width: 32px; }
 .fn-page-bar > button[data-page="where"] { min-width: 64px; }
 .fn-page-bar > button:disabled { opacity: .35; cursor: default; }
+.fn-page-line { align-self: stretch; width: 1px; margin: 4px 3px; background: var(--forma-background-modifier-border, #d8d8de); }
 .fn-page-bar > input { width: 64px; height: 28px; margin: 0; padding: 0 4px; text-align: center; font: inherit; }
 .fn-page-bar.fn-page-touch { font-size: 16px; }
 .fn-page-bar.fn-page-touch > button { height: 44px; min-width: 44px; }

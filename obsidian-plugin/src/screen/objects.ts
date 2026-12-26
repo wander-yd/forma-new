@@ -19,6 +19,8 @@ import { NoteBoxes } from '../space/objects/notes';
 import { FreeFiles } from '../space/objects/files';
 import { NotePictures } from '../mapview/notepictures';
 import { PictureViewer } from '../ui/pictureview';
+import { PdfView } from '../ui/pdfview';
+import { bottomBarRoom } from '../mapview/notepage';
 import { PdfPageMemory } from '../attach/pdfmemory';
 import { drawNote } from '../mapview/notebox';
 import { NOT_SHARED } from '../viewonly';
@@ -189,6 +191,13 @@ export class ScreenObjects {
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
   readonly viewer = new PictureViewer(this.s.contentEl);
 
+  /** A PDF's pages read full screen (ui/pdfview.ts). */
+  private readonly pdfView = new PdfView(this.s.contentEl, {
+    phone: () => this.s.shell.platform.isPhone,
+    icon: (el, name) => this.s.shell.platform.icon(el, name),
+    room: () => bottomBarRoom(this.s.contentEl),
+  });
+
   /** The free pictures on the space (space/objects/files.ts, docs/design/free-attachments.md). */
   readonly freeFiles = new FreeFiles({
     host: this.s.host,
@@ -201,6 +210,7 @@ export class ScreenObjects {
     // (A phone's full screen has Crop, Copy and Reset size under a picture.)
     show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
     play: (card) => { this.s.playCard(card); },
+    read: (reading) => this.pdfView.open(reading),
     openFile: (target) => this.s.openInVault(target, true),
     vaultPath: (target) => this.s.pictures.path(target),
     openPath: (path) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.vaultPlatform.links.open({ path }, true); },
