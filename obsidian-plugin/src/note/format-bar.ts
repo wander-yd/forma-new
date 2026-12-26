@@ -4,6 +4,7 @@
 
 import { EditorView } from 'prosemirror-view';
 import { FORMAT_BUTTONS, formatAt } from './pm/format';
+import { calcNote } from './pm/formulas';
 import { FILLS, Fill, fillLabel } from './fill';
 import { highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import type { PickKind } from '../ui/pick-files';
@@ -22,6 +23,8 @@ export class FormatBar {
   /** The colours (▾): a row above the bar, made when first opened. */
   private row: HTMLElement | null = null;
   private swatch: HTMLElement | null = null;
+  /** "3 counted, 1 skipped", over the bar while the caret is in a formula's cell (made when first needed). */
+  private calc: HTMLElement | null = null;
   private buttons: { el: HTMLButtonElement; on?: (f: ReturnType<typeof formatAt>) => boolean }[] = [];
 
   /** [ids]: only these buttons (the quick capture's short bar); all of them when left out. */
@@ -117,6 +120,8 @@ export class FormatBar {
 
   /** Takes the colour row away with the bar (the row sits beside the bar, not in it). */
   destroy(): void {
+    this.calc?.remove();
+    this.calc = null;
     this.row?.remove();
     this.row = null;
     this.dom.remove();
@@ -141,5 +146,20 @@ export class FormatBar {
     }
     const h = this.buttons.find((b) => b.el.dataset.format === 'heading');
     if (h) h.el.textContent = f.heading > 0 ? `H${f.heading}` : 'H';
+    this.showCalc();
+  }
+
+  /** How many cells the caret's formula counted and skipped (pm/formulas.ts), over the bar, taking no room of its own. */
+  private showCalc(): void {
+    const note = this.dom.parentElement ? calcNote(this.view.state) : null;
+    if (note === null) { this.calc?.remove(); return; }
+    if (!this.calc) {
+      this.calc = this.view.dom.ownerDocument.createElement('div');
+      this.calc.className = 'fn-page-calc';
+      this.calc.setAttribute('role', 'status');
+      this.calc.appendChild(this.view.dom.ownerDocument.createElement('span'));
+    }
+    this.calc.firstElementChild!.textContent = note;
+    if (!this.calc.isConnected) this.dom.before(this.calc);
   }
 }
