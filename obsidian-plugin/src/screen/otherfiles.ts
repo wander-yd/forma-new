@@ -13,17 +13,20 @@ import { askKeepFile } from '../ui/keepfile';
 import { NoteFiles } from '../store/notefile';
 import { DoorFiles, type Saves } from '../store/doorfiles';
 import { PageMarks } from '../store/pagemarks';
-import { masterMapPath } from '../sprint/master';
+import { isMasterMap, masterMapPath } from '../sprint/master';
 import { OutsideSprints } from '../sprint/outside';
 import { settleDocs } from '../docsettle';
 import { today as todayDay } from '../board/model';
-import type { MapStore } from '../store/mapstore';
+import type { MapStore, StoreView } from '../store/mapstore';
+import { type DoorLook, type DoorRef, doorsIn, lookOf } from '../door';
+import { LookMemory } from '../space/lookmemory';
+import type { RawSheet } from '../xmind';
 import type { ScreenParts } from './parts';
-import type { TabSpace } from './shell';
+import type { PitchedDoor, TabSpace } from './shell';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'drawing' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'pitch' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'drawing' | 'editing' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'mapLayout' | 'openForma' | 'pitch' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -130,8 +133,8 @@ export class ScreenOtherFiles {
 
   private readonly doorSource = openFirst(this.s.linkFiles.index, (path) => this.s.stores.sheetNow(path));
 
-  /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
-  readonly doorSheets = new DoorSheets(this.doorSource, () => this.s.render(), later);
+  /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. A Pitch has the tab's. */
+  readonly doorSheets = this.s.shell.staged?.sprintDoors ?? new DoorSheets(this.doorSource, () => this.redraw(), later);
 
   /**
    * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
@@ -144,7 +147,41 @@ export class ScreenOtherFiles {
   readonly doorJoin = new DoorJoin(this.s.shell.staged?.doors ?? this.joinSheets, () => (this.s.host.viewOnly && !this.s.shell.staged ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
 
   /** What is behind the doors, for a Pitch of this space. */
-  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks'> = { doors: this.joinSheets, doorLooks: () => this.doors.lookMap() };
+  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks' | 'sprintDoors'> = { doors: this.joinSheets, doorLooks: () => this.doors.lookMap(), sprintDoors: this.doorSheets };
+
+  /**
+   * The file behind [door] of the file at [here], for a Pitch that goes through it: read now and followed until it is let
+   * go. Null: it cannot be found or read. [stale]: what is behind its own doors changed.
+   */
+  async through(door: DoorRef, here: string, stale: () => void): Promise<PitchedDoor | null> {
+    const path = await this.doors.whereIs(door.file, door.id, here);
+    const store = path === null ? null : await this.stores.open(path).catch(() => null);
+    if (path === null || !store) return null;
+    const { index } = this.s.linkFiles, doors = new DoorSheets(this.doorSource, stale, later);
+    let looks: ReadonlyMap<string, DoorLook> = new Map(), over = false, reads = 0;
+    const look = async (): Promise<void> => {
+      const read = ++reads, found = new Map<string, DoorLook>();
+      for (const { id, door: d } of doorsIn(store.doc.sheets[0].rootTopic)) {
+        const at = await this.doors.whereIs(d.file, d.id, path);
+        found.set(id, lookOf(at ?? d.file, at === null ? null : await index.peekOf(at)));
+      }
+      if (read === reads) looks = found;
+    };
+    // (The words of the map come at once: its numbers of what is behind doors are read again after it.)
+    const follow: StoreView = { settle: () => {}, typing: false, changed: () => { void look().then(() => { if (!over) stale(); }); } };
+    store.attach(follow);
+    await look();
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    return {
+      store, file: { path, name, extension: name.slice(name.lastIndexOf('.') + 1) },
+      tab: {
+        doc: () => ({ sheets: JSON.parse(JSON.stringify(store.doc.sheets)) as RawSheet[], entries: {} }), docGone: (t) => store.saver.docGone?.(t) ?? false,
+        look: new LookMemory(this.s.kept).get(path), byHand: { opened: [], kept: [] }, shownAs: new Map(), alone: false,
+        doors, doorLooks: () => looks, sprintDoors: doors, master: isMasterMap(path), kept: this.s.kept,
+      },
+      release: () => { if (over) return; over = true; doors.close(); store.detach(follow); this.stores.release(store); },
+    };
+  }
 
   /** Something behind a door changed: it shows here, and in the Pitch that runs. */
   private redraw(): void {
@@ -182,7 +219,7 @@ export class ScreenOtherFiles {
 
   /** The screen goes for good: the other files are not followed any more. */
   close(): void {
-    this.doorSheets.close();
+    if (!this.s.shell.staged) this.doorSheets.close();
     this.joinSheets.close();
     this.outside.reset();
   }

@@ -1,6 +1,8 @@
 // Pitch on a computer (docs/design/pitch-mode.md): a space shown full screen, part by part, with a real mouse and real keys.
 // Which parts there are is checked in src/pitch/steps.test.ts; here: that each is drawn alone, large and in the middle, and
 // that the map under it is afterwards what it was. map.pitch() is what is on the screen (null: no Pitch).
+import { WEBM } from './webm.mjs';
+
 export async function pitchChecks({ part, open, ok, same }) {
   const N = (title, ...kids) => ({ id: title, title, ...(kids.length ? { children: { attached: kids } } : {}) });
   const japan = {
@@ -164,9 +166,9 @@ export async function pitchChecks({ part, open, ok, same }) {
       return got;
     };
     same(await all(null), [
-      ['', 'Everything, Plan, Folded, Dates, Framed'], ['Plan', 'Plan, Work, Leaf, Deeper'], ['Plan › Work', 'Work'], ['Dates', 'Dates'],
+      ['', 'Everything, Plan, Folded, Dates, Framed'], ['Plan', 'Plan, Work, Leaf, Deeper'], ['Plan › Work', 'Work'], ['Plan › Work', 'Work'], ['Dates', 'Dates'],
       ['Framed', 'Framed, f1, f2, f3, f4'], ['My frame', 'In frame, i1, A note'], ['Lost', 'Lost'],
-    ], 'a board is a Node on its branch, then a step of its own; a folded branch stays folded; a frame with what is in it');
+    ], 'a board is a Node on its branch, then steps of its own (too wide for this window: two); a folded branch stays folded; a frame with what is in it');
     const lost = (over) => page.locator(`${over} g[data-id="lost"]`).first().textContent();
     const was = await lost('body');
     await m(() => map.send({ do: 'pitch', id: 'lost' })); await seen();
@@ -199,8 +201,9 @@ export async function pitchChecks({ part, open, ok, same }) {
     const board = await words('body', 'board'), gantt = await words('body', 'gantt');
     ok(board[0].includes('Behind the door') && !board[0].includes('Sub a') && !gantt[0].includes('g11'), `the tab: ${board[0]} | ${gantt[0]}`);
     await m(() => map.command('pitch'));
-    for (const [name, was] of [['board', board], ['gantt', gantt]]) {
-      await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+    for (const [name, was, steps] of [['board', board, 1], ['gantt', gantt, 2]]) {
+      for (let i = 0; i < steps; i++) await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(250);
       same(await words('.forma-pitch', name), was, `the ${name} of the Pitch is the tab's`);
     }
     ok((await page.locator('.forma-pitch').textContent()).includes('Dates'), 'at the Gantt');
@@ -240,20 +243,27 @@ export async function pitchChecks({ part, open, ok, same }) {
     }, `Long\n${Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join('\n')}`);
     await m((id) => map.send({ do: 'doc', act: 'make', id }), long); await settle(); await m(() => map.noteFilesIdle());
     const count = async () => (await m(() => map.pitch())).count;
-    await m((id) => map.send({ do: 'pitch', id }), long); await settle();
-    const cut = await count();
-    await page.keyboard.press('Escape'); await settle();
-    // Show all, as in the tab.
-    await m((id) => { map.look(300, map.noteFile(id).h - 100, 1); }, long); await settle();
-    const more = await m((id) => map.noteFilePoint(id, 'more'), long);
-    await page.mouse.click(more.x, more.y); await settle();
-    await m(() => map.look(0, 0, 1)); await settle();
     const card = (await m((id) => map.cards(id), song))[0];
     await page.mouse.click(card.x, card.y); await settle();
     ok(await m(() => map.player()), 'the player of a sound is open');
     await m((id) => map.send({ do: 'pitch', id }), long); await settle();
     same(await m(() => map.player()), null, 'it closes: nothing could stop it under the Pitch');
-    same([cut, await count()], ['1 / 4', '1 / 8'], 'the long note whole, as in the tab');
+    same(await count(), '1 / 7', 'the long note whole, though the tab shows only its start');
+    // Every screen of it begins and ends between two lines.
+    for (let i = 0; i < 7; i++) {
+      const half = await page.evaluate(() => {
+        const map = document.querySelector('.forma-pitch-map'), svg = map.querySelector('svg'), [top, , bottom] = svg.style.clipPath.match(/[\d.]+(?=px)/g).map(Number);
+        const cut = [], walk = document.createTreeWalker(map.querySelector('.fn-note'), NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const range = document.createRange(); range.selectNodeContents(n);
+          for (const r of range.getClientRects()) if ([top, innerHeight - bottom].some((y) => r.top < y - 3 && r.bottom > y + 3)) cut.push(n.textContent);
+        }
+        return cut;
+      });
+      same(half, [], `screen ${i + 1} cuts no line in two`);
+      if (i < 6) await page.keyboard.press(' '); await page.waitForTimeout(60);
+    }
+    await page.keyboard.press('Home'); await settle();
     // The window is left and comes back while a dialog is open, or one opened while it was away: the keys are the dialog's.
     for (const away of ['a dialog open before', 'a dialog opened meanwhile']) {
       await m((first) => {
@@ -264,11 +274,181 @@ export async function pitchChecks({ part, open, ok, same }) {
         go('focus');
       }, away.endsWith('before'));
       await page.keyboard.type('a b');
-      same([await page.locator('.modal-container input').inputValue(), await count()], ['a b', '1 / 8'], `${away}: typed in it`);
+      same([await page.locator('.modal-container input').inputValue(), await count()], ['a b', '1 / 7'], `${away}: typed in it`);
       await page.keyboard.press('Escape'); await settle();
-      same([await page.locator('.modal-container').count(), await count()], [0, '1 / 8'], `${away}: Esc closes it alone`);
+      same([await page.locator('.modal-container').count(), await count()], [0, '1 / 7'], `${away}: Esc closes it alone`);
     }
     await page.keyboard.press('ArrowRight'); await settle();
-    same(await count(), '2 / 8', 'then the keys are the Pitch\'s again');
+    same(await count(), '2 / 7', 'then the keys are the Pitch\'s again');
+  });
+
+  /** A space with things to open, and the files behind its doors; [hit] presses what is found of a Node (map.pitchSpot). */
+  const opens = async (setup) => {
+    const { page, m } = await open(false), problems = [];
+    await m(() => { map.putRoot('Thesis.forma', { id: 'troot', title: 'Thesis', children: { attached: [
+      { id: 't1', title: 'Methods', children: { attached: [{ id: 't11', title: 'Survey' }] } }, { id: 't2', title: 'Results', children: { attached: [{ id: 't21', title: 'Table' }] } },
+    ] } }); });
+    await m(async (root) => { map.putRoot('Talk.forma', root); await map.openPath('Talk.forma'); }, setup);
+    await page.waitForTimeout(450);
+    const seen = async () => { await page.waitForTimeout(230); const s = await m(() => map.pitch()); return s && [s.path.split(' › ').slice(1).join(' › '), s.count, s.shown.join(', ')]; };
+    const hit = async (what, id) => {
+      const p = await m(([w, i]) => map.pitchSpot(w, i), [what, id]);
+      if (!p) { problems.push(`no ${what} on ${id}`); return seen(); }
+      await page.mouse.click(p.x, p.y);
+      return seen();
+    };
+    const press = async (key) => { await page.keyboard.press(key); return seen(); };
+    const go = async (what = {}) => { await m((w) => map.send({ do: 'pitch', ...w }), what); return seen(); };
+    const files = () => m(() => [map.everyFile(), map.writes(), map.canUndo()]);
+    const done = async () => { same([problems, await m(() => map.pitchProblems())], [[], []], 'all of it was found, and each step is drawn as a full draw would'); };
+    return { page, m, seen, hit, press, go, files, done };
+  };
+  const folded = (t) => ({ ...t, branch: 'folded' });
+
+  await part('desktop pitch: a click opens what is folded, and goes to what comes later', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      N('Start', N('s1')), folded(N('More', N('m1', N('m11')), folded(N('m2', N('deep'))))), N('End', N('e1')),
+    ] } }), { hit, press } = o;
+    const before = await o.files();
+    same(await o.go(), ['', '1 / 3', 'Talk, Start, More, End'], 'at the start');
+    same(await hit('later', 'End'), ['End', '3 / 3', 'End, e1'], 'the number of a branch that comes later: there at once');
+    same(await press('ArrowLeft'), ['', '1 / 3', 'Talk, Start, More, End'], '‹ comes back');
+    same(await hit('fold', 'More'), ['More', '2 / 4', 'More, m1, m11, m2'], 'the number of a folded one: it is opened, a step of its own');
+    same(await hit('fold', 'm2'), ['More › m2', '3 / 5', 'm2, deep'], 'what is folded in it too');
+    same(await press('ArrowRight'), ['Start', '4 / 5', 'Start, s1'], '› goes on after the step where it was clicked');
+    same((await press('ArrowLeft'))[0], 'More › m2', '‹ goes back');
+    same((await press('ArrowUp'))[0], 'More', '↑ to what it is in');
+    same(await press('End'), await press('End'), 'a key that does nothing');
+    await o.done();
+    await press('Escape');
+    same(await o.files(), before, 'nothing in the files changed');
+    same((await o.m(() => map.drawnNames())).includes('m1'), false, 'and the map did not unfold');
+  });
+
+  await part('desktop pitch: a folded boundary opens in place of its bar', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [N('Start', N('s1'))], detached: [
+      { id: 'fr', title: 'Extras', position: { x: -1500, y: 700 }, formaFrame: { width: 400, height: 300, folded: ['x1'] } },
+      { ...N('x1', N('x2')), position: { x: -1400, y: 800 } },
+    ] } });
+    await o.go();
+    let s = await o.press('ArrowRight');
+    for (let i = 0; i < 4 && s[0] !== 'Extras'; i++) s = await o.press('ArrowRight');
+    ok(s[0] === 'Extras' && !s[2].includes('x1'), `its bar alone (${s})`);
+    ok((await o.hit('fold', 'fr'))[2].includes('x1, x2'), 'then what is in it');
+    await o.done();
+  });
+
+  await part('desktop pitch: through a door and back', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      N('Start', N('s1')), { ...N('Work'), formaDoor: { file: 'Thesis.forma', id: 'troot' } }, { ...N('Lost'), formaDoor: { file: 'Gone.forma', id: 'x' } }, N('End', N('e1')),
+    ] } }), { page, m, hit, press } = o;
+    const before = await o.files();
+    const first = await o.go();
+    same(first[1], '1 / 3', 'what is behind a door is not counted before it is opened');
+    const inside = await hit('door', 'Work');
+    same([inside[0], inside[2]], ['Thesis', 'Thesis, Methods, Results'], 'the file behind it, the path goes on');
+    same([(await press('ArrowRight'))[0], (await press('ArrowRight'))[0], (await press('ArrowRight'))[0]], ['Thesis › Methods', 'Thesis › Results', 'Start'], 'its steps, then on in the first file');
+    same((await press('ArrowLeft'))[0], 'Thesis › Results', '‹ goes in again');
+    await m(() => { map.editFile('Thesis.forma', 't21', { title: 'Two tables' }); map.fileChanged('Thesis.forma'); });
+    for (let i = 0; i < 8 && !(await o.seen())[2].includes('Two'); i++);
+    same((await o.seen())[2], 'Results, Two tables', 'a change in that file shows');
+    same([(await press('ArrowUp'))[0], (await press('ArrowUp'))[0], (await press('ArrowUp'))[0]], ['Thesis', '', ''], '↑ comes out of it');
+    await m(() => map.takeNotices?.());
+    same((await hit('door', 'Lost'))[1], '1 / 6', 'a door to a file that is gone leads nowhere');
+    ok((await m(() => map.notices())).some((n) => n.includes('cannot find Gone')), 'and it says so');
+    await o.done();
+    // Pressed, and the Pitch ends before the file is read.
+    const at = await m(() => map.pitchSpot('door', 'Work'));
+    await press('Escape'); await o.go();
+    await page.mouse.click(at.x, at.y); await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    same([await m(() => map.pitch()), await page.locator('.forma-pitch-map').count()], [null, 0], 'ended at once: nothing stays');
+    const after = await o.files();
+    same([after[1], after[2]], [before[1], before[2]], 'nothing was saved or can be undone');
+  });
+
+  await part('desktop pitch: links and the mark of a note', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      { ...N('Start', N('s1')), notes: { plain: { content: 'Said about the start [web](https://example.com/in)' } } }, folded(N('More', N('m1'))),
+      { ...N('Work', N('Lane', N('Card'))), formaKanban: { open: true } },
+    ], detached: [
+      { id: 'see', title: 'See [web](https://example.com/out), [[#^m1|more]], [[#^Card|a card]], [[#^nowhere|none]] and [[Other]]', position: { x: 900, y: 900 }, formaNote: true },
+    ] } }), { page, m, hit, press } = o;
+    await o.go();
+    const note = page.locator('.forma-pitch .fn-preview');
+    await hit('note', 'Start');
+    ok((await note.textContent()).includes('Said about the start'), 'the mark of a note opens it');
+    await page.mouse.move(20, 700); await page.waitForTimeout(400);
+    ok(await note.isVisible(), 'it stays when the mouse goes');
+    await note.locator('a').first().click(); await page.waitForTimeout(100);
+    same(await m(() => map.opened()), ['https://example.com/in'], 'a web link in it goes to the browser');
+    await hit('note', 'Start');
+    ok(await note.locator('.fn-note').evaluate((e) => (parseFloat(getComputedStyle(e).fontSize) * e.getBoundingClientRect().width) / e.offsetWidth) >= 19.9, 'its words are as large as those of a step');
+    const box = await note.boundingBox();
+    ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 1200 && box.y + box.height <= 800, `it is all on the screen (${JSON.stringify(box)})`);
+    await page.mouse.click(60, 600); await page.waitForTimeout(100);
+    same([await note.isVisible(), (await o.seen())[1]], [false, '1 / 5'], 'the next click closes it, and that is all');
+    let s = await press('ArrowRight');
+    for (let i = 0; i < 5 && !s[2].startsWith('See'); i++) s = await press('ArrowRight');
+    same(s[2].startsWith('See'), true, `at the note box (${s})`);
+    same([(await hit('example.com/out', 'see'))[1], await m(() => map.opened())], [s[1], ['https://example.com/in', 'https://example.com/out']], 'a web link: the browser, and the same step');
+    same((await hit('Card', 'see'))[0], 'Work', 'a link to a card: its board');
+    same((await press('ArrowLeft'))[1], s[1], '‹ comes back to the link');
+    same((await hit('m1', 'see'))[0], 'More', 'a link into a folded branch opens it');
+    s = await press('ArrowLeft');
+    ok(s[2].startsWith('See'), '‹ comes back');
+    await m(() => { while (map.notices().length) map.notices().pop(); });
+    same([(await hit('nowhere', 'see'))[1], (await hit('Other', 'see'))[1]], [s[1], s[1]], 'nothing there, and another note: they stay closed');
+    await o.done();
+  });
+
+  await part('desktop pitch: a video plays where it is', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [{ ...N('Clip'), title: 'Clip\n![[film.webm]]' }, N('End', N('e1'))] } }), { page, m, hit, press } = o;
+    await m((b64) => map.vaultPut('Attachments/film.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), WEBM); await page.waitForTimeout(400);
+    const video = () => page.locator('.forma-pitch video');
+    const first = await o.go(); await page.waitForTimeout(300);
+    same((await hit('play', 'Clip'))[1], first[1], '▶ plays it, on the same step');
+    ok(await video().evaluate((v) => !v.paused || v.ended), 'it plays');
+    await video().click(); await page.waitForTimeout(100);
+    same([(await o.seen())[1], await page.evaluate(() => document.activeElement.className)], [first[1], 'forma-pitch'], 'a click in the player is the player\'s, the keys stay the Pitch\'s');
+    await press('ArrowRight');
+    same(await video().count(), 0, 'the next step stops it');
+    await o.done();
+  });
+
+  await part('desktop pitch: the menu of a Sprint box', async () => {
+    const { page, m } = await open(false);
+    await m(() => { map.setMaster(true); map.makeSprint([]); map.setPriority(['A1'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
+    await page.waitForTimeout(450);
+    const words = (over) => page.locator(`${over} [data-sprint-box]`).first().textContent(), was = await words('body');
+    const box = await page.locator('[data-sprint-box]').first().boundingBox();
+    await menuAt({ page, m }, box.x + box.width / 2, box.y + 5);
+    await m(() => map.pick(['Pitch'])); await page.waitForTimeout(400);
+    same([(await m(() => map.pitch()))?.count, await page.locator('.forma-pitch [data-sprint-box]').count(), await words('.forma-pitch')], ['1 / 1', 1, was], 'the Sprint alone, as the box it is');
+  });
+
+  await part('desktop pitch: the menu of a Daywheel, of the space and beside a branch', async () => {
+    const { page, m, at } = await open(false);
+    page.setDefaultTimeout(2800);
+    const settle = () => page.waitForTimeout(400);
+    await m(() => { map.setMaster(true); map.graft('a', { id: 'day', title: 'Wheel day', formaDate: { start: '2026-12-01', end: '2026-12-02' } }); });
+    await menuAt({ page, m }, 330, 300); await m(() => map.pick(['Daywheel here'])); await settle();
+    const wheel = async (name) => {
+      const box = page.locator('.fdw').last(), r = await box.boundingBox(), words = (el) => el.evaluate((e) => e.textContent.replace(/[⋯\s]+/g, ' ').trim()), was = await words(box);
+      await menuAt({ page, m }, r.x + r.width / 2, r.y + 8);
+      const files = await m(() => map.everyFile());
+      await m(() => map.pick(['Pitch'])); await settle();
+      const there = page.locator('.forma-pitch .fdw');
+      same([(await m(() => map.pitch()))?.count, await there.count(), await words(there)], ['1 / 1', 1, was], `${name}: alone, as it is`);
+      // (Its buttons are under the cover: a click there is the next step.)
+      const b = await there.boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle();
+      await page.keyboard.press('Escape'); await settle();
+      same([await m(() => map.pitch()), await m(() => map.everyFile())], [null, files], `${name}: nothing changed`);
+    };
+    await wheel('the Daywheel');
+    await m(() => map.look(0, 0, 1)); await settle();
+    const a = await at('A');
+    await menuAt({ page, m }, a.x, a.y); await m(() => map.pick(['Add view', 'Daywheel'])); await settle();
+    await wheel('the view of a branch');
   });
 }

@@ -34,7 +34,7 @@ import { VaultPictures } from './vault/pictures';
 import { openOf } from './dockey';
 import { dayOf } from './core/days';
 import { docTopics } from './store/fold';
-import { PlayerLayer } from './mapview/playerlayer';
+import { PlayerLayer, playUnder } from './mapview/playerlayer';
 import { Edge, Pan, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
 import { branchLabel } from './space/tabname';
@@ -89,16 +89,6 @@ import { lookOnlyShell } from './screen/lookshell';
 import { noteWindow } from './screen/notewindow';
 import type { ScreenParts } from './screen/parts';
 import type { ScreenKey, ScreenShell, ShownFile } from './screen/shell';
-
-/**
- * What a press that began on [target] would play: the audio (or, without a frame, video) card it is in (a drawn note or a
- * Node's title), or the video whose ▶ it is on (free, in a note or in a Node's title).
- */
-function playUnder(target: EventTarget | null): HTMLElement | null {
-  if (!(target instanceof Element)) return null;
-  const video = target.closest('[data-video-play]')?.closest<HTMLElement>('[data-play]');
-  return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
-}
 
 /** The copy of the map a look-only screen shows: read once, and whatever is done to it stays here. [docGone]: Saver.docGone. */
 function lookStore(doc: XmindDoc, docGone?: Saver['docGone']): MapStore {
@@ -250,6 +240,7 @@ export class MapScreen {
     get doors() { return screen.otherFiles.doors; },
     get doorSheets() { return screen.otherFiles.doorSheets; },
     get tabDoors() { return screen.otherFiles.tabDoors; },
+    throughDoor: (door, here, stale) => screen.otherFiles.through(door, here, stale),
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
     get noteFiles() { return screen.otherFiles.noteFiles; },
@@ -930,7 +921,7 @@ export class MapScreen {
   /** Plays the video or audio file of [card] with [play]: by the player over it, or where the note page has it. */
   private playCard(card: HTMLElement, play: () => void = () => this.players.open(card)): void {
     // (A player of the map is put over its card, one of the note page goes where the card is.)
-    if (!this.viewOnly) { play(); return; }
+    if (!this.viewOnly || this.stage.on) { play(); return; }
     this.takeFile(card.getAttribute('data-play') ?? '', () => { if (card.isConnected) play(); });
   }
 

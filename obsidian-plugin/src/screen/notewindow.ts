@@ -11,7 +11,7 @@ import { baseName } from '../attach/embed';
 import type { ScreenParts } from './parts';
 
 /** The note window over the map [s]. */
-export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'screenPictures' | 'shell' | 'viewer' | 'viewport' | 'widthDrag'>): NotePreview {
+export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'screenPictures' | 'shell' | 'stage' | 'viewer' | 'viewport' | 'widthDrag'>): NotePreview {
   /** The page icon of a card the mouse was last on (anchors the window). */
   let iconOver: HTMLElement | null = null;
   const fileOf = (id: string): string | null => s.noteFiles.fileOf(id);
@@ -51,7 +51,9 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     // of who links here is open, or a note page covers the map.
     busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menus.isOpen
       || s.backlinks.isOpen || s.notePages.page.isOpen || s.screenPictures.row.cropping,
-    openLink: (href, id) => s.links.open(href, false, id, true),
+    stays: s.stage.on,
+    scale: () => s.stage.enlarged,
+    openLink: (href, id) => { if (s.stage.on) s.stage.link(href, id, true); else s.links.open(href, false, id, true); },
     built: (note, id) => s.links.mark(note, id),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
     links: (id) => { const file = fileOf(id); return file === null ? s.linkFiles : s.linkFiles.of(file); },

@@ -62,6 +62,9 @@ export interface SpaceObject<Drop extends object = object> {
    */
   ghost?(id: string): Ghost | null;
 
+  /** Where the columns of box [id] begin, in map units from its left edge: too wide to be read at once, it can be cut there (a Pitch). */
+  columns?(id: string): readonly number[];
+
   /**
    * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.
    * Called once at the start of every layout: what it measured is what [draw] shows. A draw where only the selection

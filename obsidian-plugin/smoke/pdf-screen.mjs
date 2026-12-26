@@ -86,6 +86,22 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     return { ...ctx, id, settle, until, rect, mid, title, pdfPage, shows, bar, full, at, showPages, fullButton };
   };
 
+  await part('PDF pages turn in a Pitch, the map keeps its own (desktop)', async () => {
+    const { page, m, id, settle, showPages, shows, pdfPage } = await begin(false);
+    await showPages();
+    const kept = () => m(() => [map.everyFile(), map.writes(), map.pdfReads()]), before = await kept();
+    await m((i) => map.send({ do: 'pitch', id: i }), id); await settle();
+    const bar = page.locator('.forma-pitch .fn-page-bar'), where = () => bar.locator('[data-page="where"]').textContent();
+    same([await where(), await bar.locator('[data-page="full"]').count()], ['1 / 12', 0], 'the bar of its pages is there, without its own full screen');
+    await bar.locator('[data-page="on"]').click(); await bar.locator('[data-page="on"]').click(); await settle();
+    same([await where(), (await m(() => map.pitch())).count], ['3 / 12', '1 / 1'], 'a page further each time, on the same step');
+    await page.keyboard.press('ArrowRight'); await settle();
+    same(await where(), '3 / 12', 'an arrow key is the Pitch\'s');
+    await page.keyboard.press('Escape'); await settle();
+    await shows(1);
+    same([(await pdfPage()).left, await kept()], [1, before], 'on the map it is at the page it was, and nothing was kept');
+  });
+
   await part('PDF full screen (desktop)', async () => {
     const c = await begin(false);
     const { page, m, id, settle, mid, title, shows, bar, full, at, showPages, fullButton } = c;

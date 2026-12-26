@@ -205,4 +205,20 @@ void (async () => {
   gone.links.closed();
   assert.ok(!gone.log.some((l) => l.startsWith('select')), 'a note asked for is not shown in the next file');
 }
+{
+  // Where a link leads, for a Pitch, which opens nothing by itself.
+  const { links, log } = make();
+  assert.deepEqual(links.aim('https://example.com/x'), { web: 'https://example.com/x' });
+  assert.equal(links.aim('obsidian://open?file=x'), null, 'another note is not opened');
+  assert.equal(links.aim('javascript:alert(1)'), null);
+  assert.equal(links.aim('spec.pdf'), null);
+  assert.equal(links.aim(wikiHref('Other')), null);
+  assert.deepEqual(links.aim(wikiHref('#^deep')), { here: 'deep' }, 'also one that is folded away');
+  assert.deepEqual(links.aim(wikiHref('Own#^a')), { here: 'a' });
+  assert.deepEqual(links.aim(wikiHref('#^k3x9ab')), { here: 'n1' }, 'a line: the note box it is in');
+  assert.deepEqual(links.aim(wikiHref('#^pp22qq')), { here: 'card' }, 'a line that became a Node');
+  assert.deepEqual(links.aim(wikiHref('#^nowhere')), { here: null }, 'gone');
+  assert.equal(links.aim(wikiHref('Else#^nowhere')), null, 'in another file');
+  assert.deepEqual(log, [], 'and nothing happened');
+}
 })();

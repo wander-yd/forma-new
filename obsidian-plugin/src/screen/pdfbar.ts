@@ -7,13 +7,15 @@ import type { ScreenParts } from './parts';
 
 /** Px between the page and the bar, and between the bar and the pane's edges. */
 const GAP = 8, EDGE = 8;
+/** What a Pitch keeps free at its foot, for its own buttons (pitch/screen.ts CLEAR). */
+const PITCH_BAR = 68;
 
 export class ScreenPdfBar {
   private bar: PageBar | null = null;
   /** The Node the bar is for. */
   private at = '';
 
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'contentEl' | 'freeFiles' | 'host' | 'nodeDrag' | 'notePages' | 'pdfNotes' | 'screenPictures' | 'shell' | 'viewer' | 'viewport' | 'widthDrag'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'contentEl' | 'freeFiles' | 'host' | 'nodeDrag' | 'notePages' | 'pdfNotes' | 'screenPictures' | 'shell' | 'stage' | 'viewer' | 'viewport' | 'widthDrag'>) {}
 
   /** The pages the bar is about for Node [id]: a free PDF's, or one written in its note or title. */
   private pagesFor(id: string): Pick<ScreenParts['freeFiles'], 'pageBar' | 'turnTo' | 'open'> & { turnBy(id: string, by: 1 | -1): unknown } {
@@ -22,8 +24,8 @@ export class ScreenPdfBar {
 
   /** Shows, hides and moves the bar for the map as it is now. */
   update(): void {
-    const s = this.s, host = s.host;
-    const id = host.selectedIds.length === 1 ? host.selectedIds[0] : null;
+    const s = this.s, host = s.host, pitched = s.stage.on;
+    const id = pitched ? s.stage.page : host.selectedIds.length === 1 ? host.selectedIds[0] : null;
     const busy = !host.doc || host.typing || host.multiMode || s.screenPictures.row.dragging || s.nodeDrag.active || s.widthDrag.active
       || s.freeFiles.resizing || s.freeFiles.pdfs.reading || s.pdfNotes.reading || s.notePages.page.isOpen || s.viewer.isOpen;
     const info = id && !busy ? this.pagesFor(id).pageBar(id) : null;
@@ -36,17 +38,18 @@ export class ScreenPdfBar {
       step: (by) => { this.pagesFor(this.at).turnBy(this.at, by); },
       go: (n) => this.pagesFor(this.at).turnTo(this.at, n),
       done: () => pane.focus({ preventScroll: true }),
-      full: { run: () => this.pagesFor(this.at).open(this.at), icon: (el) => s.shell.platform.icon(el, 'maximize-2') },
+      full: pitched ? undefined : { run: () => this.pagesFor(this.at).open(this.at), icon: (el) => s.shell.platform.icon(el, 'maximize-2') },
     });
     const dom = this.bar.dom;
     if (dom.parentElement !== pane) pane.appendChild(dom);
     this.bar.show(info.page, info.pages);
+    if (pitched) this.bar.fixed();
     const box = s.viewport.rectToScreen(info.box), top = s.bars.topCover;
     // The page is out of the pane: no bar at the edge pointing at nothing. (Not while a number is typed in it: a phone's
     // keyboard makes the pane small, and the bar is then held inside it.)
     if (!this.bar.typing && (box.y + box.h < top || box.y > pane.clientHeight || box.x + box.w < 0 || box.x > pane.clientWidth)) { this.bar.hide(); return; }
     // (A phone's round buttons and the app's own bar are at the foot.)
-    const foot = phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
+    const foot = pitched ? PITCH_BAR : phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
     const w = dom.offsetWidth, h = dom.offsetHeight;
     const left = Math.max(EDGE, Math.min(box.x + box.w / 2 - w / 2, pane.clientWidth - (s.bars.pageList?.width ?? 0) - w - EDGE));
     // (Under the page's handles and the dot a connector is pulled from.)

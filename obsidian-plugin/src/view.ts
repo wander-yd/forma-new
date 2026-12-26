@@ -117,7 +117,7 @@ export class XmindView extends FileView {
         watch: (f) => sharing.desk.watch(f),
       },
       pitch: (ask) => openPitch(ask, {
-        over: this.contentEl, platform: shell.platform, index: shell.index, onRestyle: (f) => shell.onRestyle(f),
+        over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
         // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
         // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
         holdKeys: (press) => {

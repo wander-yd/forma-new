@@ -10,6 +10,16 @@
 import { playKind, playerSize } from '../attach/card';
 import { mediaPlayer } from '../attach/draw';
 
+/**
+ * What a press on [target] would play: the audio (or, without a frame, video) card it is in (a drawn note or a Node's
+ * title), or the video whose ▶ it is on (free, in a note or in a Node's title).
+ */
+export function playUnder(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const video = target.closest('[data-video-play]')?.closest<HTMLElement>('[data-play]');
+  return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
+}
+
 export class PlayerLayer {
   private box: HTMLElement | null = null;
   private card: HTMLElement | null = null;

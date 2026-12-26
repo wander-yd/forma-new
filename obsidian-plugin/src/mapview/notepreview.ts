@@ -36,6 +36,10 @@ export interface PreviewHost {
   contentEl: HTMLElement;
   /** A look-only screen (sharing, S2): the window is read; nothing is typed in it. */
   viewOnly?: boolean;
+  /** It is opened by a click only, and stays when the mouse leaves it (a Pitch). */
+  stays?: boolean;
+  /** How much larger than on the map it is (a Pitch: it is read from the back of the room). */
+  scale?(): number;
   /** The pictures and files as seen from the file that has the note of Node [id]. */
   pictures(id: string): Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
@@ -193,7 +197,7 @@ export class NotePreview {
     // Pointer and wheel events stay here; the window itself is the link between the Node and the pointer.
     for (const type of KEEP) el.addEventListener(type, (e) => e.stopPropagation());
     el.addEventListener('pointerenter', () => { this.win.clearTimeout(this.closeTimer); this.closeTimer = 0; });
-    el.addEventListener('pointerleave', () => { if (!this.closeTimer) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay); });
+    el.addEventListener('pointerleave', () => { if (!this.closeTimer && !this.host.stays) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay); });
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.editing) return; // the editor has its own presses
@@ -214,12 +218,14 @@ export class NotePreview {
       this.host.openLink(href, id);
     });
     const area = { w: host.clientWidth, h: host.clientHeight };
-    el.style.maxHeight = `${Math.max(80, Math.min(PREVIEW.maxH, area.h - 2 * PREVIEW.margin))}px`;
+    const scale = this.host.scale?.() ?? 1;
+    if (scale !== 1) { el.style.transform = `scale(${scale})`; el.style.transformOrigin = '0 0'; }
+    el.style.maxHeight = `${Math.max(80, Math.min(PREVIEW.maxH, (area.h - 2 * PREVIEW.margin) / scale))}px`;
     el.style.left = '0px';
     el.style.top = '0px';
     el.style.visibility = 'hidden';
     host.append(el);
-    const at = placePreview(n.rect, n.side, { w: el.offsetWidth, h: el.offsetHeight }, area);
+    const at = placePreview(n.rect, n.side, { w: el.offsetWidth * scale, h: el.offsetHeight * scale }, area);
     el.style.left = `${Math.round(at.x)}px`;
     el.style.top = `${Math.round(at.y)}px`;
     el.style.visibility = '';
