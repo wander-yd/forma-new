@@ -19,7 +19,7 @@ export class ScreenPdfBar {
     const s = this.s, host = s.host;
     const id = host.selectedIds.length === 1 ? host.selectedIds[0] : null;
     const busy = !host.doc || host.typing || host.multiMode || s.screenPictures.row.dragging || s.nodeDrag.active || s.widthDrag.active
-      || s.freeFiles.resizing || s.notePages.page.isOpen || s.viewer.isOpen;
+      || s.freeFiles.resizing || s.freeFiles.pdfs.reading || s.notePages.page.isOpen || s.viewer.isOpen;
     const info = id && !busy ? s.freeFiles.pageBar(id) : null;
     if (!id || !info) { this.bar?.hide(); return; }
     if (id !== this.at) this.bar?.hide(); // (a number half typed was for another page)
@@ -29,6 +29,7 @@ export class ScreenPdfBar {
       step: (by) => { s.freeFiles.turnBy(this.at, by); },
       go: (n) => s.freeFiles.turnTo(this.at, n),
       done: () => pane.focus({ preventScroll: true }),
+      full: { run: () => s.freeFiles.open(this.at), icon: (el) => s.shell.platform.icon(el, 'maximize-2') },
     });
     const dom = this.bar.dom;
     if (dom.parentElement !== pane) pane.appendChild(dom);

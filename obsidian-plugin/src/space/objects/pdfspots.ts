@@ -1,7 +1,8 @@
 // The pages of the PDFs on the space (docs/design/read-pdf.md, step R2), for the free files (files.ts): each Node that
 // shows a page has one spot here, which asks the plugin's PdfPages for the picture, puts it on the page as it comes and
 // knows which page this device left it at. Only pictures are on the space: PdfPages opens and closes the PDFs. A PDF out
-// of sight asks for nothing, and a sharper picture is asked for once the view is still.
+// of sight asks for nothing, and a sharper picture is asked for once the view is still. A PDF read full screen
+// (ui/pdfview.ts) has a place of its own here (book).
 
 import { decoded } from '../../attach/draw';
 import { fileOfTarget, startPage } from '../../attach/pdfline';
@@ -9,6 +10,7 @@ import { type PdfAsk, type PdfPlace, type PdfShown, type PdfTrouble, troubleText
 import type { PdfService } from '../../attach/pdfreads';
 import type { Size } from '../../attach/imagesize';
 import type { Rect } from '../../attach/resize';
+import type { ReadBook } from '../../ui/pdfview';
 import { drawRange, meets } from '../cull';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -61,10 +63,15 @@ export class PdfSpots {
   private still: (() => void) | null = null;
   /** Show pages is waiting for these PDFs' first page. */
   private readonly waiting = new Set<() => void>();
+  /** What ends each PDF open full screen. */
+  private readonly books = new Set<() => void>();
 
   constructor(private readonly s: PdfSurface) {}
 
   get supported(): boolean { return this.s.service !== null; }
+
+  /** Is one open full screen? */
+  get reading(): boolean { return this.books.size > 0; }
 
   private spot(id: string, target: string, box: Rect): Spot | null {
     const service = this.s.service;
@@ -103,6 +110,49 @@ export class PdfSpots {
   pageOf(id: string, target: string): number {
     const n = this.s.memory.get(this.s.mapPath(), id) ?? startPage(target);
     return Math.min(n, this.spots.get(id)?.pages ?? n);
+  }
+
+  /**
+   * Node [id]'s PDF to be read full screen, from the page it is at: a place of its own, drawn sharp and first. Opening it
+   * and turning it is reading it (section 6), and the page it is left at is the page the Node is at. [told] runs when
+   * there is something new, [gone] when the space goes. Null where there is no PDF.js.
+   */
+  book(id: string, target: string, told: () => void, gone: () => void): ReadBook | null {
+    const service = this.s.service;
+    if (!service) return null;
+    const place = service.pages.place(told);
+    let page = this.pageOf(id, target), pages: number | null = null, counted = false;
+    const close = (): void => {
+      if (!this.books.delete(end)) return;
+      place.close();
+      this.s.changed();
+    };
+    const end = (): void => { close(); gone(); };
+    this.books.add(end);
+    this.s.changed();
+    return {
+      now: () => {
+        const file = this.s.file(target);
+        const shown = place.want(file && { ...file, page, sharp: true, front: true });
+        if (!file) return { ...shown, page, pages, trouble: 'unread' };
+        if (shown.pages !== null) { pages = shown.pages; page = shown.page; }
+        if (!counted && pages !== null) { counted = true; service.read(file.path, page, pages); }
+        return { ...shown, page, pages };
+      },
+      turn: (n) => {
+        const file = this.s.file(target);
+        if (!file || pages === null || !Number.isFinite(n)) return false;
+        const to = Math.min(pages, Math.max(1, Math.round(n)));
+        if (to === page) return false;
+        page = to;
+        this.s.memory.set(this.s.mapPath(), id, page);
+        service.read(file.path, page, pages);
+        const spot = this.spots.get(id);
+        if (spot) this.refresh(spot);
+        return true;
+      },
+      close,
+    };
   }
 
   /** Turns Node [id] to page [n]; not a change to the file. Whether it moved. */
@@ -252,6 +302,7 @@ export class PdfSpots {
 
   /** Another file, or the screen goes: everything is given up. */
   reset(): void {
+    for (const end of [...this.books]) end();
     this.still?.();
     this.still = null;
     for (const cancel of [...this.waiting]) cancel();
