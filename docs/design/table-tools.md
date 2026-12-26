@@ -20,6 +20,7 @@
 | 行列 | Insert row above / below，Insert column left / right | Table 菜单、顶部条 ▦ 菜单、右键、手机长按 |
 | 删除 | Delete row，Delete column，Delete table | 同上（只剩一行或一列时那一项灰掉） |
 | 颜色 | 8 种格子颜色 + No colour；一个或拖选几个格子；Shading 按钮记住上次的颜色 | 笔记上方 Shading + ▾（只在表格里出现）、顶部条 ▦ 菜单、右键、手机长按 |
+| 排序 | Sort A→Z，Sort Z→A（[tables-and-excel.md](tables-and-excel.md) T1） | 同上 |
 | 大小 | Fit to note width，Distribute columns evenly，Fit to content，Reset widths and heights | 同上 |
 | 直接拖 | 拖列的右边线、行的下边线、右下角的小方块（整张表）；双击列边线 = 适合内容，双击行边线 = 自动 | 只在桌面，鼠标 |
 | 键盘 | Tab / Shift+Tab 下一格、上一格（最后一格再 Tab 加一行），格子里的列表缩进 | 键盘 |
@@ -51,6 +52,7 @@
 | 在上方插入行 / 在下方插入行 / 在左边插入列 / 在右边插入列 | 四个图标按钮 |
 | 🗑 ▾ | 删除行、删除列、删除表格（红字，只剩一行或一列时灰） |
 | 色块 ▾ | 点色块 = 用上次的颜色，▾ = 8 种颜色 + No colour（用顶部条已有的调色板）；拖选几个格子时给所有选中的格子上色 |
+| Sort ▾ | Sort A→Z、Sort Z→A |
 | 列宽 ▾ | Fit to note width、Distribute columns evenly、Fit to content、Reset widths and heights |
 
 - 光标离开表格，这一组就消失，条回到原样；没有别的东西挪位置（条还是一行 40 px）。

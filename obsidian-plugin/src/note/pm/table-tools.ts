@@ -9,6 +9,7 @@ import {
 } from 'prosemirror-tables';
 import { Fill } from '../fill';
 import { clampHeight, clampWidth } from '../tablesize';
+import { sortableRows, sortOrder } from '../tablesort';
 import { nodes } from './schema';
 import { applySizes, hasSizes, scaleWidths, sizesOf } from './sizes';
 import { fitWidth } from './sizing';
@@ -131,6 +132,38 @@ const fitToContent: Command = (state, dispatch, view) => {
   return !!m && setColumnWidths(m.drawn.map((_, c) => fitWidth(view, m.table, c)))(state, dispatch);
 };
 
+/**
+ * Sorts the rows under the header by the caret's column (design tables-and-excel.md section 2). A row moves whole, with
+ * its colours and height; the caret goes with its row. It says no when nothing would move. One undo step.
+ */
+function sortRows(descending: boolean): Command {
+  return (state, dispatch) => {
+    const at = caretCell(state);
+    if (!at) return false;
+    const table = state.doc.nodeAt(at.tablePos)!;
+    const rows = Array.from({ length: table.childCount - 1 }, (_, i) => table.child(i + 1));
+    const words = rows.map((r) => Array.from({ length: r.childCount }, (_, c) => r.child(c).textContent));
+    const data = rows.slice(0, sortableRows(words));
+    const order = sortOrder(data.map((_, i) => words[i][at.col] ?? ''), descending);
+    if (order.every((from, to) => from === to)) return false;
+    if (!dispatch) return true;
+    const start = at.tablePos + 1 + table.child(0).nodeSize;
+    const end = start + data.reduce((sum, r) => sum + r.nodeSize, 0);
+    const tr = state.tr.replaceWith(start, end, order.map((i) => data[i]));
+    // Where the caret's row is now (the header and the total rows stay where they are).
+    const { $anchor, $head } = state.selection;
+    const moved = (pos: number): number => {
+      if (pos < start || pos >= end) return pos;
+      let oldStart = start, i = 0;
+      while (pos >= oldStart + data[i].nodeSize) oldStart += data[i++].nodeSize;
+      const before = order.slice(0, order.indexOf(i)).reduce((sum, k) => sum + data[k].nodeSize, 0);
+      return start + before + (pos - oldStart);
+    };
+    dispatch(closeHistory(tr.setSelection(TextSelection.create(tr.doc, moved($anchor.pos), moved($head.pos)))));
+    return true;
+  };
+}
+
 const resetSizesCommand: Command = (state, dispatch) => resetSizes(state, dispatch);
 
 /** One table tool as the lists and the bar show it: its words, picture, place in the list and what it does. */
@@ -139,8 +172,8 @@ export interface TableAction {
   label: string;
   /** A picture of `note/tableicons.ts`. */
   glyph: string;
-  /** Rows, columns, size and delete sit together, in this order, with a line between groups. */
-  group: 'insert' | 'size' | 'delete';
+  /** Rows and columns, sorting, size and delete sit together, in this order, with a line between groups. */
+  group: 'insert' | 'sort' | 'size' | 'delete';
   command: Command;
   /** Takes something away (drawn red). */
   danger?: boolean;
@@ -152,6 +185,8 @@ export const TABLE_ACTIONS: readonly TableAction[] = [
   { label: 'Insert row below', glyph: 'row-below', group: 'insert', command: edit(addRowAfter) },
   { label: 'Insert column left', glyph: 'column-left', group: 'insert', command: edit(addColumnBefore) },
   { label: 'Insert column right', glyph: 'column-right', group: 'insert', command: edit(addColumnAfter) },
+  { label: 'Sort A→Z', glyph: 'sort-az', group: 'sort', command: sortRows(false) },
+  { label: 'Sort Z→A', glyph: 'sort-za', group: 'sort', command: sortRows(true) },
   { label: 'Fit to note width', glyph: 'widen', group: 'size', command: fitToNoteWidth },
   { label: 'Distribute columns evenly', glyph: 'even', group: 'size', command: distributeEvenly },
   { label: 'Fit to content', glyph: 'fit', group: 'size', command: fitToContent },
