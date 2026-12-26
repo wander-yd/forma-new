@@ -7,6 +7,17 @@ import { type Progress, placeOf } from './progressfile';
 
 /** Where this device was in a book when a page was last turned here ([at], ms). Kept on the device only. */
 export interface OwnPlace { href: string; spine: number; progression: number; at: number }
+/** Where the device keeps it: this, then the book's md5. */
+export const PLACE_KEY = 'forma-book:';
+
+/** The place as the device kept it; null when it kept none, or not one that can be read. */
+export function parseOwn(kept: string | null | undefined): OwnPlace | null {
+  try {
+    const v = JSON.parse(kept ?? '') as Partial<OwnPlace>;
+    return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
+      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at } : null;
+  } catch { return null; }
+}
 
 /** A reading of another device, as a place in this copy of the book. */
 export interface Offer {

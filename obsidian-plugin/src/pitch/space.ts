@@ -71,6 +71,7 @@ export class PitchedSpace implements PitchSource {
       memory: readOnly(space.tab.kept),
       // (What was read is told to nobody: it was shown, not read.)
       pdfs: host.pdfs && { pages: host.pdfs.pages, read: () => {} },
+      books: host.books,
       daywheel: host.daywheel,
       file: () => space.file,
       menu: () => {},

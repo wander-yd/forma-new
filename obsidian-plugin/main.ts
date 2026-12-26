@@ -12,7 +12,8 @@ import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/fo
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
-import { BOOK_VIEW } from './src/obsidian/booktab';
+import { BOOK_VIEW, bookShelf } from './src/obsidian/booktab';
+import { PLACE_KEY } from './src/books/follow';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
 import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
@@ -181,7 +182,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
   /** The folder the phone syncs books with: a path of this computer, so it is kept here and not in data.json. */
   get booksFolder(): string { return localStore(this.app).get(BOOKS_KEY) ?? ''; }
-  saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); }
+  saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); this.books.refresh(); }
+  /** What the cards of books say and show (books/shelf.ts). */
+  private readonly books = bookShelf(this.app, new ObsidianFiles(this.app.vault), { kept: localStore(this.app), folder: () => this.booksFolder }, Platform.isMobile);
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -309,12 +312,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
         setting?.open();
         setting?.openTabById(this.manifest.id);
       },
-    }, this.pdfs));
-    this.register(() => { this.pdfPages.close(); this.pdfReads.close(); });
+    }, this.pdfs, this.books));
+    this.register(() => { this.pdfPages.close(); this.pdfReads.close(); this.books.close(); });
     // Books (docs/design/read-books.md). The view is known everywhere, so a tab a layout brings back is not lost; .epub is
     // taken on a computer only, and only when no other plugin has it: asked once every plugin is loaded, as a plugin that
     // asks for a taken extension fails.
-    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
+    const kept = localStore(this.app);
+    // (A page turned: the book's card on a space says so at once.)
+    const turned = { get: (key: string) => kept.get(key), set: (key: string, value: string) => { kept.set(key, value); if (key.startsWith(PLACE_KEY)) this.books.turned(key.slice(PLACE_KEY.length)); } };
+    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: turned, folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
     if (!Platform.isMobile) {
       this.app.workspace.onLayoutReady(() => {
         try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }
