@@ -20,7 +20,7 @@ export class ScreenPictures {
   /** The crop screen of a phone. */
   private readonly cropper: CropScreen;
 
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'contentEl' | 'freeFiles' | 'host' | 'links' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'pictures' | 'shell' | 'titlePictures' | 'viewer' | 'viewport' | 'widthDrag'>) {
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boxes' | 'contentEl' | 'freeFiles' | 'host' | 'links' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'pdfBar' | 'pictures' | 'shell' | 'titlePictures' | 'viewer' | 'viewport' | 'widthDrag'>) {
     this.cropper = new CropScreen(s.contentEl);
     const icon = (el: HTMLElement, name: string): void => s.shell.platform.icon(el, name);
     this.row = new PictureRow({
@@ -31,6 +31,7 @@ export class ScreenPictures {
       inset: () => s.bars.topCover,
       icon,
       focus: () => s.contentEl.focus({ preventScroll: true }),
+      dragged: () => s.pdfBar.update(),
     });
   }
 

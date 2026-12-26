@@ -59,6 +59,7 @@ export const SHEET: readonly SheetSection[] = [
       on('Show this branch only, or all again', 'Mod+;'),
       on('Up one level', 'Alt+ArrowUp'),
       on('Go back', 'Alt+ArrowLeft'),
+      on('Turn the selected PDF page', 'PageUp', 'PageDown'),
       on('Show this list', '?'),
     ],
   },

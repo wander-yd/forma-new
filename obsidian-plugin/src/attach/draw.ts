@@ -335,3 +335,11 @@ export class SizeReader {
     });
   }
 }
+
+/** Done once the picture at [url] can be put on screen at once, so that swapping it in does not flash. */
+export function decoded(url: string): Promise<void> {
+  if (typeof Image === 'undefined') return Promise.resolve();
+  const img = new Image();
+  img.src = url;
+  return img.decode().catch(() => undefined);
+}

@@ -1,6 +1,10 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
-import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, requestUrl, type WorkspaceLeaf } from 'obsidian';
+import { loadPdfJs, normalizePath, Notice, Platform, Plugin, TFile, TFolder, requestUrl, type WorkspaceLeaf } from 'obsidian';
+import { PdfPages } from './src/attach/pdfpages';
+import { PdfPageMemory } from './src/attach/pdfmemory';
+import { PdfReads, type FormaApi, type PdfService } from './src/attach/pdfreads';
+import { obsidianPdf } from './src/obsidian/pdf';
 import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
 import { LookMemory } from './src/space/lookmemory';
 import { localStore } from './src/obsidian/localstore';
@@ -158,6 +162,21 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     wait: later,
   });
 
+  /** The pages of PDFs as pictures: one for the whole plugin, as its limits are the device's (docs/design/read-pdf.md). */
+  private readonly pdfPages = new PdfPages({
+    source: obsidianPdf(loadPdfJs, () => activeDocument.baseURI),
+    read: (path) => new ObsidianFiles(this.app.vault).readBytes(path),
+    phone: Platform.isMobile,
+  });
+  /** Which PDFs were read here, and how far: kept on this device. */
+  private readonly pdfReads = new PdfReads(localStore(this.app), (ms, f) => {
+    const t = window.setTimeout(f, ms);
+    return () => window.clearTimeout(t);
+  });
+  private readonly pdfs: PdfService = { pages: this.pdfPages, read: (path, page, pages) => this.pdfReads.read(path, page, pages) };
+  /** For other plugins (Reading Log): read only. */
+  readonly api: FormaApi = this.pdfReads.api();
+
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
   }
@@ -263,6 +282,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
     const looks = new LookMemory(localStore(this.app)); // each file's Display options, kept on this device
+    const pdfAt = new PdfPageMemory(localStore(this.app)); // and the page each PDF on it was left at
     const recent = new RecentPlaces(localStore(this.app)); // the places gone to, for Quick switch: on this device
     // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
     const flushOn = (win: Window): void => {
@@ -283,12 +303,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
         setting?.open();
         setting?.openTabById(this.manifest.id);
       },
-    }));
+    }, this.pdfs));
+    this.register(() => { this.pdfPages.close(); this.pdfReads.close(); });
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
       looks.renamed(old, file.path);
+      pdfAt.renamed(old, file.path);
+      this.pdfReads.renamed(old, file.path);
       recent.renamed(old, file.path);
       this.sharing.renamed(old, file.path);
       this.copies.renamed(old, file.path, file instanceof TFolder);
@@ -299,6 +322,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.vault.on('delete', (file) => {
       this.stores.deleted(file.path);
       looks.deleted(file.path);
+      pdfAt.deleted(file.path);
+      this.pdfReads.deleted(file.path);
       recent.deleted(file.path);
       this.sharing.changed(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);

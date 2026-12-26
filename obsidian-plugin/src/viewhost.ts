@@ -147,6 +147,8 @@ export type Command =
   | { do: 'daywheel-new' }
   /** Add Markdown file…: pick an .md of the vault and show it in a note box, where the space was last pressed (EM5). */
   | { do: 'add-note' }
+  /** Add files…: the system's picker; what is chosen goes on the space where it was last pressed (a phone). */
+  | { do: 'add-files' }
   /** New note on empty space: an empty note box where the space was last pressed, typed in at once. */
   | { do: 'new-note' }
   /** Fit whole map: every Node and object in view. */
@@ -164,7 +166,7 @@ export type Command =
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
    */
-  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share'; id: string }
+  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share' | 'show-pages' | 'show-card' | 'start-page'; id: string }
   /** The paste options chip: paste the same text again another way, or make [mode] the default. */
   | { do: 'paste-as'; mode: PasteMode }
   | { do: 'paste-default'; mode: TextPasteMode };

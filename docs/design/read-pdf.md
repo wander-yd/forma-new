@@ -1,6 +1,6 @@
 # 在 Forma space 里读 PDF
 
-**状态（2026-12-26）：R1 做好了（底层，画面上还看不到；第 10 节），下一步 R2。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），照顺序做（第 8 节）。
+**状态（2026-12-26）：R1、R2 做好了（space 上看得到页；第 11 节），下一步 R3：先等 Andrew 在手机上试。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），照顺序做（第 8 节）。
 
 > 仓库里的这份是正本。相关：[attachments.md](attachments.md)（附件，A7 的 “PDF 打印件” 由这份代替）、[free-attachments.md](free-attachments.md)（自由的图片和文件）、[web-shell.md](web-shell.md)（网页版）。读的代码：`main` ea743b6（0.5.44）。图是真的 Forma 画面加上画上去的按钮，源文件在 `read-pdf/source/`；图里的论文是编的。
 
@@ -168,7 +168,7 @@ Reading Log 那边怎么用还没设计，所以只给这两样。
 | 步 | 做什么 | 看得到吗 | 改 `.forma` 格式吗 | 模型和 effort |
 |---|---|---|---|---|
 | R1（做好了，第 10 节） | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
-| R2 | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…；给 Reading Log 读的 `api`（第 6 节）。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
+| R2（做好了，第 11 节） | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…；给 Reading Log 读的 `api`（第 6 节）。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
 | R3 | 全屏：电脑和手机，滑动翻页、放大。和图片的全屏共用手势 | 看得到 | 不 | Sonnet 5.6 high |
 | R4 | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
 | R5 | 网页版：自己带 PDF.js，用到才下载 | 只有网页版 | 不 | Sonnet 5.6 medium |
@@ -213,6 +213,22 @@ Reading Log 那边怎么用还没设计，所以只给这两样。
 **自己定的小事（Deviations）：** (1) 第 5 节的图片总量按解开后的像素算（一页 800 px 约 3.6 MB），不是 JPEG 的大小，因为手机吃紧的是前者；手机约留 16 页，电脑约 55 页。(2) 画面上同时看得到的页比上限还多时，照样全部画出来，只是不换清楚的，免得有几页一直空白。(3) “几秒没翻页” 是 5 秒；打开或画一页超过 30 秒算太慢；可能会好的问题 1 分钟后再问才重试。(4) 一页最长 8192 px（手机的画布更长会失败），很长的长条会比 800 px 窄。(5) 没有内嵌字表时中文是空白，分辨不出来，所以不会变回卡片。
 
 **测试：** `attach/pdfpages.test.ts`（假的 PDF.js：开几份、什么时候关、内存、出错）和 `smoke/pdf-pages.mjs`（真的 PDF.js 6.5，文件在 `smoke/pdf/`，都是编的）。同一套用 3.11 和 5.3 跑过，结果一样：`PDFJS=<那一版的文件夹>`。`pdfjs-dist` 只给测试用，不进插件；R5 会用它。
+
+## 11. R2 做好的（2026-12-26）
+
+space 上自由放的 PDF：右键（手机 ⋮）→ **Show pages** 变成一页；选中后下面有 `‹ 3 / 12 ›`；Page Up / Page Down 翻页；按页数打数字跳页；拖角（手机拖右边圆点）改大小；**Show as card**、**Start at this page**；Open in Obsidian 开在同一页；手机点空白处有 **Add files…**。全屏是 R3，note box 和 Node 里是 R4。
+
+代码：`attach/pdfline.ts`（那一行怎么读、怎么写）、`attach/pdfmemory.ts`（这台设备停在哪一页）、`attach/pdfreads.ts`（给 Reading Log 的 `api`）、`space/objects/pdfspots.ts`（页画在哪、什么时候向 `PdfPages` 要图）、`screen/pdfbar.ts` 和 `ui/pagebar.ts`（按钮条）。`main.ts` 做唯一的 `PdfPages`。测试：三个 `*.test.ts` 和 `smoke/pdf-screen.mjs`（电脑和手机，真的 PDF.js）。
+
+**Deviations（都选保守的做法）：**
+
+1. 按钮条没有全屏按钮（R3 才做）；双击和手机再点一下仍在 Obsidian 打开。
+2. 打不开的 PDF（有密码、坏了、太大）照卡片的大小画卡片，第二行写原因。只有某一页坏了，这份仍是页，只有那一页写看不到。
+3. `api` 只记翻页。全屏算读（第 6 节）等 R3 有全屏时加上。Show pages 和 Open in Obsidian 不记。
+4. 没有 PDF.js 的地方（网页版、朋友打开的分享链接）画卡片。
+5. **Add files…** 只加在手机点空白处；电脑照旧拖进来或 Ctrl+V。
+
+**还没在真机上看过的**（第 8 节）：翻一页多久、没有内嵌字体的中文、很长的和好几份 PDF。
 
 ## 来源
 

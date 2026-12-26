@@ -10,6 +10,8 @@
 // A card (F4) is the card of a note (attach/card.ts) in a foreignObject at the Node's size, for audio, PDF and other
 // files; a double click (or that tap) opens a PDF or other file in Obsidian and plays an audio file over the card. A
 // picture or video resizes; the cards have a fixed size. Only a picture is cropped.
+// A PDF starts as its card; Show pages makes its line show the page (attach/pdfline.ts, docs/design/read-pdf.md R2),
+// drawn and turned by pdfspots.ts: it then resizes like a picture, keeping the page's shape.
 
 import type { Box, BranchPanels } from '../../layout';
 import { type FrameReader, type MissingCard, SizeReader, putAt, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
@@ -25,10 +27,14 @@ import { type RawTopic, attached, detachedOf, findTopic, summariesOf } from '../
 import { baseName, fileKind } from '../../attach/embed';
 import { isCard, playKind } from '../../attach/card';
 import {
-  type Crop, type CropEdge, type Embed, FILE_KEY, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
+  type Crop, type CropEdge, type Embed, CARD_SIZE, FILE_KEY, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
   hasResetSize, isCropped, isFreeVideo, leastWidth, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { recrop } from '../../attach/crop';
+import { MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, isPdf, pageBox, pageEmbed, showsPage } from '../../attach/pdfline';
+import { troubleText } from '../../attach/pdfpages';
+import { writeEmbedLine } from '../../note/syntax/embed';
+import { type PdfSurface, PdfSpots } from './pdfspots';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
@@ -92,6 +98,8 @@ export interface FreeFileSurface {
   notice(message: string): void;
   /** The time now, for the double press on a handle. */
   now(): number;
+  /** What the pages of PDFs need (pdfspots.ts). */
+  readonly pdf: PdfSurface;
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
@@ -124,7 +132,10 @@ export class FreeFiles implements SpaceObject {
   private readonly drawn = new Map<string, Drawn>();
   /** Reads the own size of pictures whose line does not say it. */
   private readonly sizes: SizeReader;
-  /** Reads the first frame of videos. */
+  /** The pages of the PDFs that show one. */
+  readonly pdfs: PdfSpots;
+  /** Show pages is opening these Nodes' PDFs. */
+  private readonly opening = new Set<string>();
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
@@ -141,6 +152,22 @@ export class FreeFiles implements SpaceObject {
 
   constructor(private readonly s: FreeFileSurface) {
     this.sizes = new SizeReader(s.pictures, (target, size) => s.learned(target, size));
+    this.pdfs = new PdfSpots(s.pdf);
+  }
+
+  /** Is Node [id], whose line is [e], drawn as a page of its PDF? Not where there is no PDF.js, nor when it cannot be shown. */
+  private pageMode(id: string, e: Embed): boolean {
+    return this.pdfs.supported && showsPage(e) && !this.pdfs.troubleOf(id);
+  }
+
+  /** Can Node [id] be resized: a picture, a video, or a PDF's page. */
+  private resizes(id: string, e: Embed): boolean {
+    return canResize(e.target) || this.pageMode(id, e);
+  }
+
+  /** The least width a resize may give line [e]. */
+  private least(e: Embed): number | undefined {
+    return showsPage(e) ? MIN_PAGE_WIDTH : leastWidth(e.target);
   }
 
   /** Is Node [id] drawn as a free picture now? */
@@ -187,13 +214,16 @@ export class FreeFiles implements SpaceObject {
       else below(t);
     }
     if (this.cropping && !this.items.has(this.cropping)) this.cropping = null;
+    this.pdfs.keep(new Set([...this.items].filter(([, e]) => showsPage(e)).map(([id]) => id)));
     if (this.items.size === 0) return;
     return {
       right: null,
       measure: (t) => {
         const e = this.items.get(t.id);
         // A picture child takes no children: nothing is let go into it.
-        return e ? { ...fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)), anchor: CORNER, ...(this.floating.has(t.id) ? {} : { leaf: true }) } : undefined;
+        // (A page that cannot be shown here is its card, at a card's size.)
+        const size = e && (showsPage(e) && !this.pageMode(t.id, e) ? CARD_SIZE : fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)));
+        return e ? { ...size!, anchor: CORNER, ...(this.floating.has(t.id) ? {} : { leaf: true }) } : undefined;
       },
     };
   }
@@ -223,13 +253,17 @@ export class FreeFiles implements SpaceObject {
       video.dataset.video = '';
       face = video;
       card = video as unknown as HTMLElement;
+    } else if (shown.kind === 'card' && this.pageMode(b.id, e)) {
+      face = this.pdfs.draw(doc, b.id, e.target, shown.name, { x: b.x, y: b.y, w: b.w, h: b.h }, selected && s.host.selectedIds.length === 1);
     } else if (shown.kind === 'card') {
+      const trouble = showsPage(e) ? this.pdfs.troubleOf(b.id) : null;
+      if (trouble) this.pdfs.retry(b.id, e.target, { x: b.x, y: b.y, w: b.w, h: b.h });
       // The card of a note, without a link: its presses are the map's (this is the hit area's job), so it takes none.
       ensureNoteStyles(doc);
       const fo = el('foreignObject');
       fo.setAttribute('class', 'fn-fo');
       // The player (PlayerLayer) finds the file by data-play; only an audio file has one here.
-      card = toDom(hel('div', cardBody(shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
+      card = toDom(hel('div', cardBody(trouble ? { ...shown, detail: troubleText(trouble) } : shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
       const wrap = doc.createElement('div');
       wrap.className = 'fn-note fn-free';
       wrap.appendChild(card);
@@ -263,7 +297,7 @@ export class FreeFiles implements SpaceObject {
     const handles: Drawn['handles'] = [];
     // The handles show on a picture or video that is the only thing selected (the cards have a fixed size): edge bars
     // first (a corner wins where they meet). A phone's crop mode (startCrop) shows the bars, big enough for a finger, and Done.
-    const lone = selected && s.host.selectedIds.length === 1 && canResize(e.target);
+    const lone = selected && s.host.selectedIds.length === 1 && this.resizes(b.id, e);
     const phone = s.mobile();
     const cropMode = phone && lone && this.cropping === b.id && !!view;
     if (lone) {
@@ -332,7 +366,7 @@ export class FreeFiles implements SpaceObject {
   private groupIds(): string[] {
     const ids = this.s.host.selectedIds;
     if (ids.length < 2) return [];
-    const ok = ids.every((id) => this.floating.has(id) && canResize(this.items.get(id)!.target));
+    const ok = ids.every((id) => this.floating.has(id) && this.resizes(id, this.items.get(id)!));
     return ok ? [...ids] : [];
   }
 
@@ -412,6 +446,8 @@ export class FreeFiles implements SpaceObject {
   /** A new file, or none. */
   reset(): void {
     this.stop?.();
+    this.pdfs.reset();
+    this.opening.clear();
     this.items.clear();
     this.floating.clear();
     this.crops.clear();
@@ -437,7 +473,68 @@ export class FreeFiles implements SpaceObject {
     if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url!, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
     if (playKind(e.target) && card) this.s.play(card);
-    else this.s.openFile(e.target);
+    else this.s.openFile(this.linkOf(id, e));
+  }
+
+  /** The link Open in Obsidian follows for line [e] of Node [id]: a page shown opens at that page. */
+  private linkOf(id: string, e: Embed): string {
+    return this.pageMode(id, e) ? atPage(e.target, this.pdfs.pageOf(id, e.target)) : e.target;
+  }
+
+  // ------------------------------------------------------------- the pages of a PDF
+
+  /** The PDF items of Node [id]'s menus: 'card' offers Show pages, 'page' Start at this page and Show as card; else none. */
+  private pdfKind(id: string): 'card' | 'page' | undefined {
+    const e = this.items.get(id);
+    if (!e || !this.pdfs.supported || !isPdf(e.target) || this.s.vaultPath(e.target) === null) return;
+    return showsPage(e) ? 'page' : 'card';
+  }
+
+  /** What the bar under Node [id]'s page shows, null when [id] is no page that was opened. */
+  pageBar(id: string): { box: Rect; page: number; pages: number } | null {
+    const e = this.items.get(id), box = this.rects.get(id), pages = this.pdfs.pagesOf(id);
+    if (!e || !box || !pages || !this.pageMode(id, e) || this.s.vaultPath(e.target) === null) return null;
+    this.pdfs.catchUp(id);
+    return { box, page: this.pdfs.pageOf(id, e.target), pages };
+  }
+
+  /** Turns Node [id] to page [n] (not a change to the file). */
+  turnTo(id: string, n: number): void {
+    this.pdfs.turn(id, n);
+  }
+
+  /** Page Up or Page Down with Node [id] selected: one page on or back. False when it shows no page. */
+  turnBy(id: string, by: 1 | -1): boolean {
+    const bar = this.pageBar(id);
+    if (bar) this.turnTo(id, bar.page + by);
+    return !!bar;
+  }
+
+  /** Writes what [make] says of Node [id]'s line, as one undo step. */
+  private setLine(id: string, make: (e: Embed) => Embed): void {
+    this.s.host.change(() => {
+      const root = this.s.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, id) : null;
+      const e = freeFile(t, true);
+      if (!t || !e) return null;
+      const before = t.title;
+      t.title = writeEmbedLine(make(e));
+      return t.title === before ? null : id;
+    }, false, true);
+  }
+
+  /** Show pages: the PDF is opened for its page's shape first, and only then is the line written. */
+  private async showPages(id: string): Promise<void> {
+    const e = this.items.get(id);
+    if (!e || this.opening.has(id)) return;
+    this.opening.add(id);
+    const slow = this.s.pdf.later(800, () => this.s.notice('Forma: opening the PDF…'));
+    const got = await this.pdfs.shape(e.target, this.pdfs.pageOf(id, e.target));
+    slow();
+    this.opening.delete(id);
+    if (!got) return; // (another file is shown by now)
+    if ('trouble' in got) { this.s.notice(`Forma: ${troubleText(got.trouble)}`); return; }
+    this.setLine(id, (now) => (now.target === e.target && !showsPage(now) ? pageEmbed(now, got.size) : now));
   }
 
   /** Can picture [id] be cropped (the ⋮ menu's Crop on a phone)? A picture only: not a video or another card, nor a missing file. */
@@ -491,7 +588,7 @@ export class FreeFiles implements SpaceObject {
     this.s.host.finishEditing?.(true);
     if (!this.s.host.selectedIds.includes(b.id)) this.s.host.selected = b.id;
     const floating = detachedOf(root).some((x) => x.id === b.id);
-    return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating), this.outItems(b.id));
+    return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating), this.outItems(b.id), this.pdfKind(b.id));
   }
 
   /**
@@ -503,6 +600,9 @@ export class FreeFiles implements SpaceObject {
     const { key, id } = c;
     if (key === 'crop') this.startCrop(id);
     else if (key === 'reset-size') void this.resetSize(id);
+    else if (key === 'show-pages') void this.showPages(id);
+    else if (key === 'show-card') this.setLine(id, cardEmbed);
+    else if (key === 'start-page') this.setLine(id, (e) => ({ ...e, target: atPage(e.target, this.pdfs.pageOf(id, e.target)) }));
     else if (key === 'to-note') this.s.putIntoNote(id);
     else if (key === 'take-out') { this.s.host.finishEditing?.(true); this.s.takeOut(id); }
     else if (key === 'copy-file' || key === 'show-folder' || key === 'open-default' || key === 'share') void this.sendOut(key, id);
@@ -511,7 +611,7 @@ export class FreeFiles implements SpaceObject {
       const path = target ? this.s.vaultPath(target) : null;
       if (!target || !path) this.s.notice('Forma: the file is not in the vault.');
       // A picture or PDF opens as a file; any other (a document, a video Obsidian cannot play) as Obsidian's own link does.
-      else if (isCard(target)) this.s.openFile(target);
+      else if (isCard(target)) this.s.openFile(this.linkOf(id, this.items.get(id)!));
       else this.s.openPath(path);
     }
     return true;
@@ -525,7 +625,7 @@ export class FreeFiles implements SpaceObject {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!root || !t || !this.floats(id)) return null;
-    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)) }, this.outItems(id));
+    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)), pdf: this.s.host.selectedIds.length <= 1 ? this.pdfKind(id) : undefined }, this.outItems(id));
   }
 
   /** The items that take file [id] out of Forma, for its menu: only a file card gets them, and only what this device can do. */
@@ -585,7 +685,8 @@ export class FreeFiles implements SpaceObject {
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */
   resizable(id: string): boolean {
     const e = this.items.get(id);
-    return !!e && hasResetSize(e);
+    if (!e || !showsPage(e)) return !!e && hasResetSize(e);
+    return this.pageMode(id, e) && e.width !== PAGE_WIDTH;
   }
 
   /** The file picture [id] shows (Open in Obsidian), or null. */
@@ -599,7 +700,11 @@ export class FreeFiles implements SpaceObject {
    */
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
-    if (!e || !hasResetSize(e)) return false;
+    if (!e || !this.resizable(id)) return false;
+    if (showsPage(e)) {
+      const at = this.rects.get(id);
+      return !!at && this.write(id, { x: at.x, y: at.y, ...pageBox(at) });
+    }
     const video = isFreeVideo(e.target);
     const natural = video ? this.s.pictures.natural(e.target) : isCard(e.target) ? null : await this.sizes.ask(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
@@ -648,7 +753,7 @@ export class FreeFiles implements SpaceObject {
   /** A press on a handle of the group's box: every picture follows by the same ratio; the drop writes them all once. */
   private pressGroup(ev: PointerEvent, ids: string[], at: Grip): void {
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    const items = this.groupRects(ids).map(({ id, rect }) => ({ id, rect, least: leastWidth(this.items.get(id)!.target) }));
+    const items = this.groupRects(ids).map(({ id, rect }) => ({ id, rect, least: this.least(this.items.get(id)!) }));
     if (items.length !== ids.length) return;
     ev.preventDefault();
     this.stop?.();
@@ -710,7 +815,7 @@ export class FreeFiles implements SpaceObject {
       along: edge ? (dx, dy) => (sideways ? dx : dy) : undefined,
       move: ({ dx, dy }) => {
         if (edge) ({ rect: now, crop: nowCrop } = cropEdge(from, fromCrop, edge, sideways ? dx : dy));
-        else now = resizeRect(from, at as Grip, dx, dy, leastWidth(e.target));
+        else now = resizeRect(from, at as Grip, dx, dy, this.least(e));
         this.live = { id, rect: now, crop: nowCrop };
         const d = this.drawn.get(id);
         if (d) this.place(d, now, nowCrop);
