@@ -39,6 +39,7 @@ import { installDomHelpers } from '../src/planner/dom';
 import { masterMapPath, setMasterMap } from '../src/sprint/master';
 import { DaywheelTabLevels } from '../src/daywheeltab';
 import { TasksTab } from '../src/taskstab';
+import { DrawTry } from '../src/drawtry';
 import { FilterStore } from '../src/tasks/filters';
 import type { TextFiles } from '../src/core/files';
 import { BRANCH_COLOURS } from '../src/core/colours';
@@ -1793,6 +1794,17 @@ const map = {
     });
     for (const name of ['modify', 'create', 'delete', 'rename']) vault.on(name, () => tasks!.changed());
     await tasks.shown();
+  },
+  /** The Try drawing page (src/drawtry.ts) over the whole window; [phone]: as on a phone. Done and what it copied go to tabAsked. */
+  openDrawTry(phone: boolean): void {
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'smoke-draw-try view-content';
+    Object.assign(el.style, { position: 'fixed', inset: '0', zIndex: '50' });
+    const page = new DrawTry({
+      root: el, phone, notice: (message) => { notices.push(message); },
+      copyText: async (text) => { tabAsked.push(text); },
+      done: () => { page.close(); el.remove(); tabAsked.push('done'); },
+    });
   },
   /** What the Tasks tab wrote is on disk, and what changed is read. */
   tasksIdle: async (): Promise<void> => { await tasks!.idle(); await stores.settled(); await tasks!.refresh(); },

@@ -20,15 +20,15 @@ const host: CommandHost = {
   activeMap: () => active,
   newMap: async () => { log.push('new'); }, newCentreMap: async () => { log.push('new-centre'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
   dumpClipboard: async () => { log.push('dump'); }, copyText: async (t) => { log.push(`copy:${t}`); },
-  notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), quickSwitch: () => log.push('switch'), putBackMissing: (p) => log.push(`putback:${p}`), openDaywheel: async () => { log.push('wheel'); }, openTasks: async () => { log.push('tasks'); }, rebuildSearchCopies: () => log.push('rebuild'),
+  notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), quickSwitch: () => log.push('switch'), putBackMissing: (p) => log.push(`putback:${p}`), openDaywheel: async () => { log.push('wheel'); }, openTasks: async () => { log.push('tasks'); }, tryDrawing: async () => { log.push('draw'); }, rebuildSearchCopies: () => log.push('rebuild'),
   canOpenOutline: () => sidebar, openOutline: async () => { log.push('outline'); },
 };
 const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'add-note', 'move-to', 'tags', 'boundary', 'summary', 'connect-to', 'connect', 'when', 'search-space', 'show-keys', 'share', 'quick-switch', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'rebuild-search-copies', 'open-outline']);
-assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-switch', 'quick-capture', 'open-day-planner', 'open-tasks', 'rebuild-search-copies']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'add-note', 'move-to', 'tags', 'boundary', 'summary', 'connect-to', 'connect', 'when', 'search-space', 'show-keys', 'share', 'quick-switch', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'rebuild-search-copies', 'open-outline']);
+assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-switch', 'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'rebuild-search-copies']);
 
 // Quick switch works from anywhere (no map needed) and is the one command with a key of its own.
 by('quick-switch').run();
@@ -130,8 +130,8 @@ assert.equal(by('new-mind-map').name, 'New Forma space');
 active = target();
 
 // the rest
-by('move-to').run(); by('tags').run(); by('when').run(); by('search-space').run(); by('recentre').run(); by('fit-all').run(); by('fit-selection').run(); by('toggle-top-bar').run(); by('toggle-branch-tabs').run(); by('toggle-hide-done').run(); by('toggle-minimap').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('new-centre-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('open-tasks').run(); by('rebuild-search-copies').run();
-assert.deepEqual(log.splice(0), ['move', 'tags', 'when', 'search', 'recentre', 'fitall', 'fitsel', 'topbar', 'tabs', 'hidedone', 'minimap', 'paste', 'new', 'new-centre', 'capture', 'wheel', 'tasks', 'rebuild']);
+by('move-to').run(); by('tags').run(); by('when').run(); by('search-space').run(); by('recentre').run(); by('fit-all').run(); by('fit-selection').run(); by('toggle-top-bar').run(); by('toggle-branch-tabs').run(); by('toggle-hide-done').run(); by('toggle-minimap').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('new-centre-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('open-tasks').run(); by('try-drawing').run(); by('rebuild-search-copies').run();
+assert.deepEqual(log.splice(0), ['move', 'tags', 'when', 'search', 'recentre', 'fitall', 'fitsel', 'topbar', 'tabs', 'hidedone', 'minimap', 'paste', 'new', 'new-centre', 'capture', 'wheel', 'tasks', 'draw', 'rebuild']);
 by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);

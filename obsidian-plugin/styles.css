@@ -1555,3 +1555,20 @@ body {
 .forma-share-previewback[hidden] { display: none; }
 .forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 @media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }
+
+/* Try drawing (src/drawtry.ts): a sheet to feel the delay of the pen, nothing on it is kept. */
+.view-content.fdt, .fdt { position: relative; padding: 0; overflow: hidden; height: 100%; background: var(--forma-background-primary); }
+.fdt-paper { position: absolute; inset: 0; overflow: hidden; color: var(--forma-text-normal); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.fdt-paper svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fdt-paper path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.fdt-paper text { fill: var(--forma-text-muted); font-size: 18px; }
+.fdt-paper line { stroke: var(--forma-background-modifier-border); }
+.fdt-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px; pointer-events: none; }
+.fdt-numbers { flex: 1 1 0; min-width: 0; color: var(--forma-text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.fdt-top button { flex: none; pointer-events: auto; }
+.fdt-bar { position: absolute; left: 50%; bottom: calc(var(--fn-room, 0px) + 28px); transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; border: 1px solid var(--forma-background-modifier-border); border-radius: 14px; background: var(--forma-background-primary); box-shadow: 0 3px 12px rgba(0, 0, 0, .18); }
+.fdt button { min-height: 32px; padding: 0 12px; }
+.fdt-phone button { min-height: 44px; min-width: 44px; }
+.fdt-bar button { border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: var(--forma-text-normal); }
+.fdt-bar button[aria-pressed="true"] { background: var(--forma-text-selection); }
+.fdt-bar button.fdt-done { color: var(--forma-text-accent); font-weight: 600; }

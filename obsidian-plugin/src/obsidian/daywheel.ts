@@ -1,7 +1,7 @@
 // Obsidian's Daywheel tab: a thin wrapper that hosts the Obsidian-free Daywheel screen (src/planner/app.ts)
 // and gives it Obsidian's files, Notice, icons and "tab came back to front". The time levels of the tab (the year to the
 // day, src/daywheeltab.ts) read and write the Master map: what they need of Obsidian is here too. And the Tasks tab, which
-// shares its day and its hours (src/taskstab.ts).
+// shares its day and its hours (src/taskstab.ts). And, until Draw is there, the Try drawing tab (src/drawtry.ts).
 
 import { ItemView, Menu, Notice, Platform, WorkspaceLeaf, setIcon } from 'obsidian';
 import type { App } from 'obsidian';
@@ -23,6 +23,7 @@ import { type Split, planNow } from '../planner/clock';
 import { dayOf } from '../core/days';
 import { vaultNames } from '../tags';
 import { TasksTab } from '../taskstab';
+import { DrawTry } from '../drawtry';
 import { fillMenu } from './platform';
 import { ObsidianFiles } from './files';
 import { obsidianLinks, obsidianVault } from './vault';
@@ -33,6 +34,7 @@ import type { ScreenShell } from '../screen/shell';
 
 export const PLANNER_VIEW = 'day-planner-view';
 export const TASKS_VIEW = 'forma-tasks-view';
+export const DRAW_TRY_VIEW = 'forma-try-drawing';
 
 /**
  * Every Daywheel that is open, the tab's and the ones in the Forma spaces: made here, so that they share the days and
@@ -219,5 +221,39 @@ export class TasksView extends ItemView {
   async onClose(): Promise<void> {
     this.tab?.close();
     this.tab = null;
+  }
+}
+
+/** The sheet to feel the pen's delay on (docs/design/drawing.md, D1). */
+export class DrawTryView extends ItemView {
+  private page: DrawTry | null = null;
+
+  getViewType(): string { return DRAW_TRY_VIEW; }
+  getDisplayText(): string { return 'Try drawing'; }
+  getIcon(): string { return 'pencil'; }
+
+  /** The page for the window it is in now: its canvases and presses are of that window. */
+  private make(): void {
+    this.page?.close();
+    this.page = new DrawTry({
+      root: this.contentEl,
+      phone: Platform.isMobile,
+      copyText: (text) => navigator.clipboard.writeText(text),
+      notice: (message) => { new Notice(message); },
+      done: () => this.leaf.detach(),
+    });
+  }
+
+  async onOpen(): Promise<void> {
+    this.make();
+    this.register(this.contentEl.onWindowMigrated(() => this.make()));
+    const shown = (): void => { if (this.containerEl.isShown()) this.page?.shown(); };
+    this.registerEvent(this.app.workspace.on('active-leaf-change', shown));
+    this.registerEvent(this.app.workspace.on('layout-change', shown));
+  }
+
+  async onClose(): Promise<void> {
+    this.page?.close();
+    this.page = null;
   }
 }

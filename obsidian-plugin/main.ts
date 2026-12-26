@@ -24,7 +24,7 @@ import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import type { When } from './src/when';
-import { Daywheels, PLANNER_VIEW, PlannerView, TASKS_VIEW, TasksView } from './src/obsidian/daywheel';
+import { DRAW_TRY_VIEW, Daywheels, DrawTryView, PLANNER_VIEW, PlannerView, TASKS_VIEW, TasksView } from './src/obsidian/daywheel';
 import { SharedDays } from './src/planner/shareddays';
 import { FilterStore } from './src/tasks/filters';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
@@ -389,6 +389,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       putBackMissing: (path) => void this.putBack.opened(path, true),
       openDaywheel,
       openTasks,
+      tryDrawing: () => openTab(DRAW_TRY_VIEW),
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
       canOpenOutline: () => !Platform.isPhone,
       openOutline,
@@ -427,6 +428,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
     this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
+    this.registerView(DRAW_TRY_VIEW, (leaf) => new DrawTryView(leaf));
     this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, this.filters, () => this.plannerSplit, (when) => capture('', when)));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addRibbonIcon('list-checks', 'Open Tasks', () => void openTasks());
