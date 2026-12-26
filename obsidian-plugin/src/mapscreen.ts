@@ -643,7 +643,7 @@ export class MapScreen {
     // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
     this.register(this.shell.onFront(() => { this.store?.check(); this.bars.pageList?.refresh(); this.shell.books?.refresh(); }));
     // A book read, here or on the phone: its card says how far (books/shelf.ts).
-    if (this.shell.books) this.register(this.shell.books.watch(() => this.draw.soon()));
+    if (this.shell.books) this.register(this.shell.books.watch((paths) => { if (paths.some((p) => this.kinds.freeFiles.showsBook(p))) this.draw.soon(); }));
     const doc = this.contentEl.ownerDocument; // the screen's own window (a pop-out has its own document)
     listen(until, doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') { this.store?.check(); this.shell.books?.refresh(); } });
     // (Back to the window: Syncthing may have brought the phone's place in the meantime.)

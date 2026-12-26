@@ -65,21 +65,21 @@ interface Entry {
 
 export class BookShelf {
   private readonly entries = new Map<string, Entry>();
-  private readonly watchers = new Set<() => void>();
+  private readonly watchers = new Set<(paths: string[]) => void>();
   /** One book is read at a time: several large ones at once are a lot for a phone. */
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
   constructor(private readonly source: ShelfSource) {}
 
-  /** [changed] hears that a card may say or show something new. Returns how to stop. */
-  watch(changed: () => void): () => void {
+  /** [changed] hears the books whose cards may say or show something new. Returns how to stop. */
+  watch(changed: (paths: string[]) => void): () => void {
     this.watchers.add(changed);
     return () => { this.watchers.delete(changed); };
   }
 
-  private told(): void {
-    for (const f of this.watchers) f();
+  private told(paths: string[]): void {
+    for (const f of this.watchers) f(paths);
   }
 
   /** What is known of the book at [path] now; what is not is read, and the watchers hear when it has been. */
@@ -114,12 +114,13 @@ export class BookShelf {
   refresh(): void {
     if (this.entries.size === 0) return;
     for (const [path, e] of this.entries) { e.stale = true; this.entry(path); }
-    this.told(); // ("yesterday" may be another word by now)
+    this.told([...this.entries.keys()]); // ("yesterday" may be another word by now)
   }
 
   /** This device turned a page of the book [md5]. */
   turned(md5: string): void {
-    if ([...this.entries.values()].some((e) => e.book?.md5 === md5)) this.told();
+    const paths = [...this.entries].filter(([, e]) => e.book?.md5 === md5).map(([path]) => path);
+    if (paths.length > 0) this.told(paths);
   }
 
   close(): void {
@@ -136,8 +137,12 @@ export class BookShelf {
   /** The entry of [path], reading what it lacks; null when the vault has no such file. */
   private entry(path: string): Entry | null {
     const file = this.source.file(path);
-    if (!file || this.closed) return null;
     let e = this.entries.get(path);
+    if (!file || this.closed) {
+      // (Deleted or renamed: its cover is given back.)
+      if (e) { this.drop(e); this.entries.delete(path); }
+      return null;
+    }
     if (e && e.stamp !== file.stamp) { this.drop(e); e = undefined; }
     if (!e) {
       e = { stamp: file.stamp, book: null, trouble: null, others: [], stale: true, busy: null };
@@ -146,7 +151,11 @@ export class BookShelf {
     if (e.stale && !e.busy) {
       const mine = e, first = !mine.book && !mine.trouble;
       const run = first ? (this.queue = this.queue.then(() => this.read(path, mine, file.size))) : this.reread(path, mine);
-      mine.busy = run.finally(() => { mine.busy = null; });
+      mine.busy = run.finally(() => {
+        mine.busy = null;
+        // (Asked to look again while this one ran.)
+        if (mine.stale && this.current(path, mine)) this.entry(path);
+      });
     }
     return e;
   }
@@ -169,7 +178,7 @@ export class BookShelf {
       e.trouble = err instanceof BookError ? err.message.replace(/^Forma: /, '') : 'this book could not be opened.';
     }
     await this.reread(path, e);
-    if (this.current(path, e)) this.told();
+    if (this.current(path, e)) this.told([path]);
   }
 
   private async reread(path: string, e: Entry): Promise<void> {
@@ -178,6 +187,6 @@ export class BookShelf {
     const others = await this.source.readings(path, e.book.md5).catch(() => e.others);
     if (!this.current(path, e) || JSON.stringify(others) === JSON.stringify(e.others)) return;
     e.others = others;
-    this.told();
+    this.told([path]);
   }
 }

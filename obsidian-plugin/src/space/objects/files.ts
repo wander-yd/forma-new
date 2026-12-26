@@ -188,6 +188,11 @@ export class FreeFiles implements SpaceObject {
     return path === null ? null : this.s.books!.look(path);
   }
 
+  /** Does a card on this map show the book at [path]? */
+  showsBook(path: string): boolean {
+    return [...this.items.values()].some((e) => isEpub(e.target) && this.s.vaultPath(e.target) === path);
+  }
+
   /** Is Node [id] drawn as a free picture now? */
   has(id: string | null | undefined): boolean {
     return !!id && this.items.has(id);

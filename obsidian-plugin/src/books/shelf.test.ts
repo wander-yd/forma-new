@@ -40,7 +40,7 @@ assert.deepEqual(pageBox({ w: 600, h: 861 }, COVER_WIDTH), { w: 200, h: 287 });
 
 // ---------------------------------------------------------------- the shelf
 const files = new Map([['a.epub', bytes], ['plain.epub', plain], ['bad.epub', new Uint8Array([1, 2, 3])]]);
-let others: Progress[] = [], kept: OwnPlace | null = null, reads = 0, told = 0, stamp = '1';
+let others: Progress[] = [], kept: OwnPlace | null = null, reads = 0, told = 0, revoked = 0, stamp = '1';
 const source: ShelfSource = {
   phone: false,
   file: (path) => (files.has(path) ? { stamp, size: files.get(path)!.length } : null),
@@ -48,7 +48,7 @@ const source: ShelfSource = {
   readings: async (_path, m) => (m === id ? others : []),
   own: (m) => (m === id ? kept : null),
   url: () => 'blob:cover',
-  revoke: () => {},
+  revoke: () => { revoked++; },
   now: () => NOW,
 };
 const rest = (): Promise<void> => new Promise((done) => { setTimeout(done, 20); });
@@ -86,7 +86,29 @@ void (async () => {
   shelf.look('a.epub');
   await rest();
   assert.equal(reads, 4, 'a changed file is read again');
-  shelf.close();
+  // Asked to look again while a look is running: it looks once more when that one is done.
+  let release = (): void => {};
+  const held = new Promise<void>((r) => { release = r; }), late = [phone(2, 0.9, 95, NOW)];
+  kept = null;
+  const slow = source.readings;
+  source.readings = async () => { const seen = others; await held; return seen; };
+  shelf.refresh();
+  others = late;
+  source.readings = slow;
+  shelf.refresh();
+  release();
+  await rest();
+  assert.equal(shelf.look('a.epub')!.badge, '95% · just now', 'what arrived meanwhile is not missed');
+
+  const heard: string[] = [];
+  shelf.watch((paths) => { heard.push(...paths); });
+  shelf.turned(id);
+  assert.deepEqual(heard, ['a.epub'], 'a turned page names its book');
+
+  const before = revoked;
+  files.delete('a.epub');
   assert.equal(shelf.look('a.epub'), null);
+  assert.equal(revoked, before + 1, 'a deleted book gives its cover back');
+  shelf.close();
   done = true;
 })().catch((e) => { console.error('not ok - book shelf\n', e); process.exitCode = 1; done = true; });
