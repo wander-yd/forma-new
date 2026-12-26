@@ -10,7 +10,7 @@ import { RawTopic, type XmindDoc } from './xmind';
 import { MapStore } from './store/mapstore';
 import type { Saver } from './store/saver';
 import type { Files } from './core/files';
-import { type DoorLook, doorsIn } from './door';
+import { type DoorLook, doorsIn, lookOf } from './door';
 import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
 import { Box, NOTE } from './layout';
@@ -105,9 +105,9 @@ async function lookStore(files: Files, path: string): Promise<MapStore> {
   return new MapStore(readMap(await files.readBytes(path)), never);
 }
 
-/** How the doors of a look-only screen look: what is behind them is not there. */
-function notSharedDoors(doc: XmindDoc | null): ReadonlyMap<string, DoorLook> {
-  return new Map(doc ? doorsIn(doc.sheets[0].rootTopic).map((d) => [d.id, { count: null, lost: false, tip: NOT_SHARED }]) : []);
+/** How the doors of a look-only screen look: of most, what is behind them is not there; [has]: that one was sent along. */
+function lookOnlyDoors(doc: XmindDoc | null, has: (path: string) => boolean): ReadonlyMap<string, DoorLook> {
+  return new Map(doc ? doorsIn(doc.sheets[0].rootTopic).map((d) => [d.id, has(d.door.file) ? lookOf(d.door.file, undefined) : { count: null, lost: false, tip: NOT_SHARED }]) : []);
 }
 
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
@@ -185,7 +185,7 @@ export class MapScreen {
     },
     titleSoon: () => this.place.readBranchSoon(),
     revealSoon: () => this.revealSoon('navigate'),
-    fileUp: () => { void this.otherFiles.doors.up(); },
+    fileUp: () => { if (!this.viewOnly || !this.shell.back?.()) void this.otherFiles.doors.up(); },
     panel: (id) => this.boxes.some((b) => b.id === id && b.panel),
     label: (title) => branchLabel(plainTitle(title)),
     tabsOff: () => tabsOff() && !lookOn(this.display.options), // an option that is on keeps the bar, so that its way back is in sight
@@ -267,6 +267,7 @@ export class MapScreen {
     get sharing() { return screen.sharing; },
     drawSoon: () => screen.drawSoon(),
     openInVault: (link, newTab, from) => screen.openInVault(link, newTab, from),
+    playCard: (card, play) => screen.playCard(card, play),
     openForma: (path, id, newTab) => screen.openForma(path, id, newTab),
     otherLineIds: (id) => screen.otherLineIds(id),
     mapSpace: () => screen.mapSpace(),
@@ -559,7 +560,7 @@ export class MapScreen {
     toggleFold: () => this.commands.toggleFold(),
     showHidden: (id) => this.look.showHidden(id),
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
-    play: (card) => { if (this.viewOnly) this.notShared(); else this.players.open(card); },
+    play: (card) => { this.playCard(card); },
     notePage: this.notePages.page,
     openNotePage: (id) => this.notePages.open(id),
     editNodeNote: (id) => this.preview.edit(id),
@@ -718,7 +719,8 @@ export class MapScreen {
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size, from) => { if (this.pictures.of(from ?? null).learn(target, size)) this.drawSoon(); });
-    this.pictures.useFrames((target, pics) => this.frames.frame(target, pics));
+    // (A look-only screen has no bytes of a video until it is asked for: it is a card with its name and size.)
+    if (!this.viewOnly) this.pictures.useFrames((target, pics) => this.frames.frame(target, pics));
     this.notes.onBuilt = (note) => this.links.mark(note);
     this.register(() => window.clearTimeout(this.drawFrame));
     // Only an attachment going or moving can change what a note or a Node's title shows; a file coming or the link index catching up, one it missed.
@@ -1001,7 +1003,7 @@ export class MapScreen {
     notes: this.notes,
     parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
     linkCounts: () => this.backlinks.counts(),
-    doorLooks: () => (this.viewOnly ? notSharedDoors(this.host.doc) : this.otherFiles.doors.lookMap()),
+    doorLooks: () => (this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()),
     outsideSprints: () => this.otherFiles.outside.open,
     hungThrough: () => this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]),
     pins: this.pins,
@@ -1123,8 +1125,21 @@ export class MapScreen {
 
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   private openInVault(link: string, newTab: boolean, from: string | null = null): void {
-    if (this.viewOnly) { this.notShared(); return; }
+    if (this.viewOnly) { this.takeFile(link); return; }
     this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
+  }
+
+  /** A look-only screen was asked for a file: [then] plays it; left out, it is offered to be saved. */
+  private takeFile(link: string, then?: () => void): void {
+    const path = this.vaultPlatform.links.resolve(link, this.shell.file()?.path ?? '');
+    if (path === null || !this.shell.take?.(path, then)) this.notShared();
+  }
+
+  /** Plays the video or audio file of [card] with [play]: by the player over it, or where the note page has it. */
+  private playCard(card: HTMLElement, play: () => void = () => this.players.open(card)): void {
+    // (A player of the map is put over its card, one of the note page goes where the card is.)
+    if (!this.viewOnly) { play(); return; }
+    this.takeFile(card.getAttribute('data-play') ?? '', () => { if (card.isConnected) play(); });
   }
 
   /** A look-only screen was asked for something that is not in it: another file, or a file's own contents. */
@@ -1132,8 +1147,8 @@ export class MapScreen {
 
   /** Opens the Forma file [path] and shows its note [id] (in a new tab, or in this one). */
   private openForma(path: string, id: string, newTab: boolean): void {
-    if (this.viewOnly) { this.notShared(); return; }
-    if (!this.vaultPlatform.vault.get(path)) return;
+    // (A look-only screen has only the maps that were sent: a door's own, and nothing else.)
+    if (!this.vaultPlatform.vault.get(path)) { if (this.viewOnly) this.notShared(); return; }
     this.host.finishEditing?.(true);
     this.vaultPlatform.links.open({ path, anchor: id }, newTab);
   }

@@ -128,6 +128,55 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     await page.close();
   });
 
+  for (const mobile of [false, true]) {
+    await part(`sharing: tick a file behind a door, untick a file${mobile ? ' (phone)' : ''}`, async () => {
+      const { page, m, box, see, press, shot } = await start(mobile);
+      await m(() => {
+        map.putForma('Private/Money.forma', [{ id: 'm1', title: 'Yen rate' }]);
+        map.vaultPut('Report.pdf', [37, 80, 68, 70]);
+        map.addPictures([{ file: 'Report.pdf', x: 320, y: 420 }]);
+        map.makeDoor('a', 'Private/Money.forma', 'root-Private/Money.forma');
+      });
+      const code = 'forma-setup-' + 'A'.repeat(42) + 'E', settings = page.locator('.share-page');
+      await m(() => map.shareSettings());
+      await press('Paste one', settings);
+      await settings.locator('input').first().fill(code);
+      await settings.locator('input').fill(hosted.address); await settings.locator('input').press('Enter');
+      hosted.fake.env.OWNER = (await m(() => map.shareLock())).replace('forma-lock-', '');
+      await m(() => map.shareSettings(false));
+      await m(() => map.command('share'));
+      same(await see('Files and doors'), true, 'files and the files behind doors are listed');
+      const row = (name) => box.locator('.forma-share-tick', { hasText: name });
+      const ticked = () => box.locator('.forma-share-tick input').evaluateAll((all) => all.map((i) => i.checked));
+      same(await ticked(), [true, false], 'a file goes along; what is behind a door does not until ticked');
+      const press2 = async (at) => (mobile ? at.tap() : at.click());
+      if (mobile) ok((await row('Money').boundingBox()).height >= 44 && (await row('Report.pdf').boundingBox()).height >= 44, 'rows for a finger');
+      await press2(row('Money'));
+      await press2(row('Report.pdf'));
+      await page.waitForFunction(() => [...document.querySelectorAll('.forma-share-tick input')].map((i) => i.checked).join() === 'false,true', null, { timeout: 4000 });
+      await shot(mobile ? 'phone-ticks' : 'ticks');
+      // The Preview shows what friends get: the door leads on, and back.
+      await press('Preview');
+      const stage = page.locator('.forma-share-stage');
+      const mark = stage.locator('[data-forma="door-mark"]');
+      await mark.waitFor({ timeout: 5000 });
+      const onto = async (at) => { const b = await at.boundingBox({ timeout: 4000 }), spot = [b.x + b.width / 2, b.y + b.height / 2]; await (mobile ? page.touchscreen.tap(...spot) : page.mouse.click(...spot)); };
+      await onto(mark);
+      const inside = stage.locator('svg text', { hasText: 'Yen rate' }).first();
+      if (mobile && !(await inside.count())) { await page.waitForTimeout(450); await onto(mark); }
+      await inside.waitFor({ timeout: 4000 });
+      const back = page.locator('.forma-share-previewback');
+      if (mobile) ok((await back.boundingBox()).height >= 44, 'Back is large enough to tap');
+      await press2(back);
+      await mark.waitFor({ timeout: 4000 });
+      await page.keyboard.press('Escape');
+      await press2(box.getByRole('button', { name: 'Create link' }));
+      same(await see('Friends can look now'), true, 'sent');
+      same(await ticked(), [false, true], 'the window keeps what was ticked');
+      await page.close();
+    });
+  }
+
   await part('sharing on a phone: tap empty space, Share…, the link', async () => {
     const { page, m, box, see, press, chip, shot } = await start(true);
     // The code of the other device, pasted in Settings, and the address with Enter.

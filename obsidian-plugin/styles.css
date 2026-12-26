@@ -1519,6 +1519,8 @@ body {
 .forma-share-row { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--forma-background-modifier-border, #e3e3e3); }
 .forma-share-name { flex: 1 1 45%; min-width: 0; overflow-wrap: anywhere; }
 .forma-share-detail { flex: 1 1 55%; min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--forma-text-muted, #777); }
+.forma-share-tick { justify-content: flex-start; align-items: center; min-height: 36px; cursor: pointer; }
+.forma-share-tick input { flex: none; width: 18px; height: 18px; margin: 0; }
 .forma-share-link { display: flex; flex-wrap: wrap; gap: 8px; }
 .forma-share-link input { flex: 1 1 200px; min-width: 0; height: 36px; font-size: 14px; }
 .forma-share-more { margin-top: 10px; }
@@ -1534,9 +1536,12 @@ body {
 @media (pointer: coarse) {
   .forma-share-foot button, .forma-share-link button, .forma-share-link input { min-height: 44px; }
   .forma-share-more > summary { padding: 12px 0; }
+  .forma-share-tick { min-height: 44px; }
 }
 .modal.forma-share-previewbox { display: flex; flex-direction: column; width: min(1100px, 92vw); max-width: none; height: min(800px, 88vh); max-height: none; padding: 12px; overflow: hidden; }
 .modal-content.forma-share-preview { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; overflow: hidden; }
 .forma-share-previewhead { flex: none; margin-right: 32px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forma-share-previewback { margin-right: 10px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+@media (pointer: coarse) { .forma-share-previewback { min-height: 44px; } }
 .forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 @media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }

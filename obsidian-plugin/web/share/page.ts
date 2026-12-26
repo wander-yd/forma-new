@@ -2,11 +2,14 @@
 // (share/receive.ts), shows it on the same map screen, look only (ScreenShell.viewOnly), and looks now and then whether
 // the owner sent a newer version or stopped sharing. It keeps nothing on the friend's device and sends nothing but the
 // questions for the sealed bytes. No folder, no saving: what the web version (web/shell.ts) does with files is not here.
+// A file card's file is fetched when it is pressed (a video or sound then plays, and every file can be saved), and a
+// door whose file was sent along is gone through, with a button back (S6).
 
 import { MapScreen } from '../../src/mapscreen';
 import { installDomHelpers } from '../../src/planner/dom';
 import type { ScreenShell, ShownFile } from '../../src/screen/shell';
-import { lookAgain, readShared } from '../../src/share/receive';
+import { formatSize } from '../../src/attach/store';
+import { lookAgain, readShared, type SharedSpace } from '../../src/share/receive';
 import { ShareError, type Wire } from '../../src/share/wire';
 import type { TabView } from '../../src/space/viewmemory';
 import { MapStores } from '../../src/store/registry';
@@ -29,8 +32,8 @@ export const fetchWire = (origin: string): Wire => async (method, path) => {
   return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) };
 };
 
-/** Where the friend is looking: the one branch shown alone (null: all), and how far it is moved and zoomed. */
-interface Looking { branch: string | null; view: TabView | null }
+/** Where the friend is looking: the map (and those gone through to it), the one branch shown alone (null: all), and how far it is moved and zoomed. */
+interface Looking { path: string; trail: string[]; branch: string | null; view: TabView | null }
 
 const troubleOf = (e: unknown): Trouble => {
   if (e instanceof ShareError) return e.why;
@@ -38,7 +41,12 @@ const troubleOf = (e: unknown): Trouble => {
   return 'server';
 };
 
-interface Shown { screen: MapScreen; space: ShownSpace; over: MutationObserver }
+/** A version as it was read: [from] fetches its files. */
+interface Read { opened: Opened; from: SharedSpace }
+
+const mapAt = (path: string): ShownFile => ({ path, name: path, extension: 'forma' });
+
+interface Shown extends Read { screen: MapScreen; space: ShownSpace; over: MutationObserver; file: ShownFile; trail: string[] }
 
 /** What lies over the whole map, each with the button that closes it: on a phone Back presses it, and the link stays. */
 const OVER = [
@@ -61,6 +69,12 @@ export class FriendPage {
   private wire: Wire;
   private link: { id: string; key: Uint8Array } | null = null;
   private shown: Shown | null = null;
+  private readonly up: HTMLButtonElement;
+  /** The line of a file that was asked for: how far it is, then Save. */
+  private fileBar: HTMLElement | null = null;
+  private fetching = false;
+  /** The addresses made for saving files. */
+  private saves: string[] = [];
   private closeMenu: (() => void) | null = null;
   private newer: HTMLElement | null = null;
   private toast: HTMLElement | null = null;
@@ -81,6 +95,10 @@ export class FriendPage {
     root.classList.add('fw-app', 'fs-app');
     const el = (cls: string, parent: HTMLElement): HTMLElement => parent.createDiv({ cls });
     this.head = el('fs-head fs-chrome', root);
+    this.up = this.head.createEl('button', { cls: 'fs-back' });
+    this.up.type = 'button';
+    this.up.hidden = true;
+    this.up.addEventListener('click', () => void this.back());
     this.title = el('fs-title', this.head);
     this.date = el('fs-date', this.head);
     this.stage = el('fs-stage', root);
@@ -117,11 +135,12 @@ export class FriendPage {
   // ------------------------------------------------------------ reading
 
   /** The version there is now, with its pictures. Read again when another one comes while it is read. */
-  private async read(progress?: (done: number, of: number) => void): Promise<Opened> {
+  private async read(progress?: (done: number, of: number) => void): Promise<Read> {
     const { id, key } = this.link!;
     for (let tries = 0; ; tries++) {
       try {
-        return await openSpace(await readShared(this.wire, id, key), progress);
+        const from = await readShared(this.wire, id, key);
+        return { from, opened: await openSpace(from, progress) };
       } catch (e) {
         if (!(e instanceof ShareError) || e.why !== 'newer' || tries >= 3) throw e;
       }
@@ -151,6 +170,11 @@ export class FriendPage {
     this.version = 0;
     this.newer?.remove();
     this.newer = null;
+    this.dropFileBar();
+    for (const url of this.saves) URL.revokeObjectURL(url);
+    this.saves = [];
+    for (let i = 1; i <= (s?.trail.length ?? 0); i++) this.layers.closed(`door${i}`);
+    this.up.hidden = true;
     // The menu and the dialogs (Search lists the words of the space) are not inside the map: closed by name, while it is there.
     this.closeMenu?.();
     this.closeMenu = null;
@@ -163,18 +187,23 @@ export class FriendPage {
     this.doc.title = 'Forma';
   }
 
-  /** Shows [opened] in place of what is there; [at]: where the friend was looking. */
-  private async show(opened: Opened, at?: Looking): Promise<void> {
+  /** Shows [read] in place of what is there; [at]: where the friend was looking. */
+  private async show(read: Read, at?: Looking): Promise<void> {
     this.close();
-    const win = this.win;
-    const space = platformOf(opened, (bytes, type) => URL.createObjectURL(new Blob([bytes.slice()], { type })), (url) => URL.revokeObjectURL(url));
-    const file: ShownFile = { path: opened.path, name: opened.path, extension: 'forma' };
+    const win = this.win, { opened } = read;
+    const space = platformOf(opened, (bytes, type) => URL.createObjectURL(new Blob([bytes.slice()], { type })), (url) => URL.revokeObjectURL(url), (path) => this.go(path));
+    // (The map the friend was on may not be sent any more: the first one then.)
+    const stays = at !== undefined && opened.titles.has(at.path);
+    const trail = stays ? at.trail.filter((p) => opened.titles.has(p)) : [];
+    const file = mapAt(stays ? at.path : opened.path);
     const phone = isPhoneScreen(win.matchMedia('(pointer: coarse)').matches, win.innerWidth, win.innerHeight);
     this.root.classList.toggle('fw-phone', phone);
     const shell: ScreenShell = {
       viewOnly: true,
       platform: { files: space.files, vault: space.vault, links: space.links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
-      file: () => file,
+      file: () => this.shown?.file ?? file,
+      take: (path, then) => this.take(path, then),
+      back: () => this.back(),
       menu: (items, at, hidden) => { this.closeMenu = showMenu(this.doc, items, at, hidden); },
       liftBottom: '16px',
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
@@ -182,13 +211,12 @@ export class FriendPage {
       pageChanged: (open) => { if (phone) { if (open) this.layers.open('page', () => this.shown?.screen.closePage()); else this.layers.closed('page'); } },
       memory: { get: (k) => this.places.get(k) ?? null, set: (k, v) => { this.places.set(k, v); } },
     };
-    this.title.textContent = opened.title;
     this.date.textContent = dayOf(opened.sent);
-    this.doc.title = opened.title;
     this.head.hidden = false;
     const el = this.stage.createDiv({ cls: 'fw-screen fw-has-map' });
     const screen = new MapScreen(el, shell, new MapStores(space.files, (_path, message) => this.notice(message)));
-    this.shown = { screen, space, over: this.watchOver(el, phone) };
+    this.shown = { ...read, screen, space, over: this.watchOver(el, phone), file, trail };
+    this.named();
     screen.open();
     if (at) {
       screen.restoreFocus(at.branch, false);
@@ -197,6 +225,107 @@ export class FriendPage {
     }
     await screen.load(file);
     this.version = opened.version;
+  }
+
+  // ------------------------------------------------------------ through a door, and back
+
+  /** The head says which map is shown, and offers the way back when a door led to it. */
+  private named(): void {
+    const s = this.shown;
+    if (!s) return;
+    const title = s.opened.titles.get(s.file.path) ?? s.opened.title, before = s.trail[s.trail.length - 1];
+    this.title.textContent = title;
+    this.doc.title = title;
+    this.up.hidden = before === undefined;
+    if (before !== undefined) this.up.textContent = `‹ ${s.opened.titles.get(before) ?? ''}`;
+    // (A phone's Back goes back through the doors before it leaves the link.)
+    if (this.root.classList.contains('fw-phone')) for (let i = 1; i <= s.trail.length; i++) this.layers.open(`door${i}`, () => void this.back());
+  }
+
+  private turn(path: string): void {
+    const s = this.shown!;
+    this.closeMenu?.();
+    this.closeMenu = null;
+    closeDialogs(this.doc);
+    s.screen.closePage();
+    s.file = mapAt(path);
+    this.named();
+    void s.screen.load(s.file);
+  }
+
+  private go(path: string): void {
+    const s = this.shown;
+    if (!s || s.file.path === path) return;
+    s.trail.push(s.file.path);
+    this.turn(path);
+  }
+
+  private back(): boolean {
+    const s = this.shown, before = s?.trail.pop();
+    if (!s || before === undefined) return false;
+    this.layers.closed(`door${s.trail.length + 1}`);
+    this.turn(before);
+    return true;
+  }
+
+  // ------------------------------------------------------------ a file
+
+  private take(path: string, then?: () => void): boolean {
+    const s = this.shown, got = s?.opened.files.get(path);
+    if (!s || !got || !s.opened.cards.has(path)) return false;
+    if (got.bytes) {
+      this.offerSave(path, got.bytes);
+      then?.();
+    } else void this.fetchFile(path, then);
+    return true;
+  }
+
+  private async fetchFile(path: string, then?: () => void): Promise<void> {
+    const s = this.shown!, got = s.opened.files.get(path)!;
+    if (this.fetching) { this.notice('One file at a time: wait for the other one.'); return; }
+    this.fetching = true;
+    const words = this.newFileBar(), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
+    say(formatSize(got.size));
+    try {
+      const bytes = await s.from.file(path, (done, of) => { if (of > 1) say(`${Math.floor((done / of) * 100)}%`); });
+      if (this.shown !== s) return; // (another version took its place)
+      if (!bytes) { this.dropFileBar(); this.notice('Not shared'); return; }
+      got.bytes = bytes;
+      this.offerSave(path, bytes);
+      then?.();
+    } catch (e) {
+      if (this.shown !== s) return;
+      this.dropFileBar();
+      const why = troubleOf(e);
+      if (why === 'gone' || why === 'broken') this.say(why);
+      else if (why === 'newer') { this.offerNewer(); this.notice('This changed. Press Show first.'); }
+      else this.notice(messageOf(why).head);
+    } finally {
+      this.fetching = false;
+    }
+  }
+
+  private dropFileBar(): void { this.fileBar?.remove(); this.fileBar = null; }
+
+  private newFileBar(): HTMLElement {
+    this.dropFileBar();
+    const bar = this.fileBar = this.root.createDiv({ cls: 'fs-file fs-chrome' });
+    bar.setAttribute('role', 'status');
+    return bar.createSpan();
+  }
+
+  /** The file is here: the friend keeps it with a press of their own (a browser may refuse a download that no press asked for). */
+  private offerSave(path: string, bytes: Uint8Array): void {
+    this.newFileBar().textContent = `${path} · ${formatSize(bytes.length)}`;
+    const save = this.fileBar!.createEl('a', { text: 'Save' });
+    const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/octet-stream' }));
+    this.saves.push(url);
+    save.href = url;
+    save.download = path;
+    const shut = this.fileBar!.createEl('button', { text: '×' });
+    shut.type = 'button';
+    shut.setAttribute('aria-label', 'Close');
+    shut.addEventListener('click', () => this.dropFileBar());
   }
 
   /** Tells the Back gesture of a phone what has been laid over the map (in [screen] or on the page), and what has gone. */
@@ -273,9 +402,9 @@ export class FriendPage {
     this.busy = true;
     button.textContent = 'Loading…';
     try {
-      const opened = await this.read();
-      const screen = this.shown?.screen;
-      await this.show(opened, screen && { branch: screen.focus, view: screen.place.view() });
+      const read = await this.read();
+      const s = this.shown;
+      await this.show(read, s ? { path: s.file.path, trail: [...s.trail], branch: s.screen.focus, view: s.screen.place.view() } : undefined);
     } catch (e) {
       const why = troubleOf(e);
       if (why === 'gone' || why === 'old-forma' || why === 'broken') this.say(why);

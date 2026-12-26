@@ -21,6 +21,7 @@ import { ShareDesk } from '../src/sharing/desk';
 import { CopyMaker } from '../src/sharing/make';
 import { drawShareSettings } from '../src/sharing/settings';
 import { formaCommands, type CommandHost } from '../src/commands';
+import { newVaultIndex } from '../src/vault/linkfiles';
 import { keyText } from '../src/formakeys';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { obsidianLinks, obsidianVault } from '../src/obsidian/vault';
@@ -230,6 +231,7 @@ const sharing = new ShareDesk({
   maker: new CopyMaker({
     stores: { openWhole: (path) => stores.openWhole(path), release: (store) => stores.release(store as MapStore) },
     files: new ObsidianFiles(vault as never), vault: obsidianVault(leaf.app as never), links: obsidianLinks(leaf.app as never, () => null),
+    index: { fileOf: (file, id, here) => newVaultIndex(new ObsidianFiles(vault as never), obsidianVault(leaf.app as never)).fileOf(file, id, here) },
   }),
   readBytes: (path) => new ObsidianFiles(vault as never).readBytes(path),
   picture: sharedPicture,

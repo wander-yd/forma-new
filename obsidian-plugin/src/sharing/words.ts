@@ -7,9 +7,8 @@ import { foldedOf } from '../frame';
 import type { ShareCopy } from '../share/copy';
 import { LIMITS, type Why } from '../share/wire';
 import { CHILD_LISTS, type RawTopic, childrenIn } from '../xmind';
-import { doorOf } from '../doorkey';
-import { plainOneLine } from '../note/words';
 import type { Changes } from './changes';
+import { type Choice, type Made, tooLarge } from './make';
 
 export interface Line { name: string; detail: string }
 export interface Told { goes: Line[]; stays: Line[]; /** Goes along, and is not in sight here; '' when there is none. */ hidden: string }
@@ -19,28 +18,43 @@ const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 /** What only the screen knows of the space: [hidden]: the Nodes that Hide Done and the filters hide in this tab; [elsewhere]: the Sprint cards that live in files behind doors. */
 export interface Seen { hidden: ReadonlySet<string>; elsewhere: number }
 
-/** What the window lists for [made]. */
+/** A row of the window with a box to tick. [can]: it can be changed. */
+export interface Ticked extends Choice { name: string; detail: string; on: boolean; can: boolean }
+
+/** The files and the files behind doors of [made], each with whether it goes; [over]: said when together they are too much. */
+export function ticksOf(made: Pick<Made, 'files' | 'picks'>): { rows: Ticked[]; over: string } {
+  const files = new Map<string, Ticked>();
+  let sum = 0;
+  for (const f of made.files) {
+    if (files.has(f.path)) continue;
+    const can = !tooLarge(f.size), on = !f.off;
+    if (on) sum += f.size;
+    files.set(f.path, { kind: 'file', key: f.path, size: f.size, name: f.name, on, can, detail: can ? formatSize(f.size) : `${formatSize(f.size)}, too big to send (${mb(LIMITS.file)} at most): only its name and size go` });
+  }
+  const doors = made.picks.map((d): Ticked => ({
+    kind: 'door', key: d.id, name: d.title, on: d.on, can: d.found,
+    detail: !d.found ? 'its file is not found: only its name goes' : d.on ? 'the file behind this door goes, all of it' : 'a door: only its name goes',
+  }));
+  return { rows: [...files.values(), ...doors], over: sum > LIMITS.space ? `The files are more than ${mb(LIMITS.space)} together, which is too much to share. Untick some.` : '' };
+}
+
+/** What the window lists for [made], beside the boxes to tick. */
 export function toldOf(made: Pick<ShareCopy, 'copy' | 'pictures' | 'report'>, seen: Seen): Told {
-  const r = made.report, doors: string[] = [], out = new Set<string>();
+  const r = made.report, out = new Set<string>();
   let nodes = 0;
   const walk = (t: RawTopic, away: boolean, shut: ReadonlySet<string>): void => {
     nodes++;
     if (away || seen.hidden.has(t.id)) out.add(t.id);
-    if (doorOf(t)) doors.push(plainOneLine(t.title ?? '') || 'Untitled');
     for (const list of CHILD_LISTS) for (const c of childrenIn(t, list)) walk(c, away || t.branch === 'folded' || shut.has(c.id), shut);
   };
   const { rootTopic } = made.copy.sheet;
   // (A folded boundary puts away floating things only: they hang from the central Node.)
-  walk(rootTopic, false, new Set(childrenIn(rootTopic, 'detached').flatMap((t) => foldedOf(t) ?? [])));
+  for (const root of [rootTopic, ...(made.copy.behind ?? []).map((b) => b.sheet.rootTopic)]) walk(root, false, new Set(childrenIn(root, 'detached').flatMap((t) => foldedOf(t) ?? [])));
   const goes: Line[] = [{ name: 'Nodes and notes', detail: String(nodes) }];
   if (made.pictures.length > 0) goes.push({ name: 'Pictures', detail: `${made.pictures.length}, without the place they were taken` });
   if (r.notes.length > 0) goes.push({ name: 'Markdown files shown here', detail: r.notes.join(', ') });
   const stays: Line[] = [];
   const say = (n: number, name: string, detail: string): void => { if (n > 0) stays.push({ name, detail: n === 1 ? detail : `${n}, ${detail}` }); };
-  for (const d of doors.slice(0, 5)) stays.push({ name: d, detail: 'another Forma file: only its name goes' });
-  if (doors.length > 5) stays.push({ name: `${doors.length - 5} more doors`, detail: 'only their names go' });
-  for (const f of made.copy.files.slice(0, 5)) stays.push({ name: f.name, detail: `${formatSize(f.size)}: only its name and size go` });
-  if (made.copy.files.length > 5) stays.push({ name: many(made.copy.files.length - 5, 'more file'), detail: 'only their names and sizes go' });
   say(seen.elsewhere, 'Sprint cards from other files', 'not shown');
   say(r.daywheels, 'Daywheel', 'a grey box is shown');
   say(r.links, 'Links to your notes and files', 'only their words go');
@@ -55,7 +69,7 @@ export function toldOf(made: Pick<ShareCopy, 'copy' | 'pictures' | 'report'>, se
 
 /** "1 new Node, 2 changed"; '' for none. */
 export function changeWords(c: Changes): string {
-  if (c.other) return 'the order or a line';
+  if (c.other) return 'the order, a line or a file';
   const out: string[] = [];
   if (c.added > 0) out.push(`${c.added} new`);
   if (c.changed > 0) out.push(`${c.changed} changed`);
@@ -82,7 +96,7 @@ export function troubleWords(why: Why, doing: 'look' | 'send' | 'stop'): string 
       case 'offline': return 'No connection to the server.';
       case 'quota': return 'The free server takes no more today. Try again tomorrow.';
       case 'full': return `There is no room left for it (${mb(LIMITS.all)} for all shared spaces). Stop sharing one first.`;
-      case 'too-big': return `It is too big to share: ${mb(LIMITS.file)} for one picture, ${mb(LIMITS.space)} for a space.`;
+      case 'too-big': return `It is too big to share: ${mb(LIMITS.file)} for one picture or file, ${mb(LIMITS.space)} for a space. Untick a file.`;
       case 'denied': return 'The server belongs to another setup code. Check the address and the code in Settings.';
       case 'not-set-up': return 'There is no share server at this address, or it does not know your server lock yet. Check Settings.';
       case 'old-page': return 'The page your friends open is still an older Forma. It is renewed a few minutes after each release: try again then.';

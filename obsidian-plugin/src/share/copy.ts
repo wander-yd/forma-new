@@ -54,6 +54,9 @@ import { type Embeds, cleanNote, cleanTitle, cleanWords, nameOf } from './text';
 
 // ---------------------------------------------------------------- what goes in and what comes out
 
+/** A space behind a door that goes along (the owner's tick), read like the one that is shared. */
+export interface Behind { file: string; sheet: RawSheet; otherSheets?: number }
+
 /** What the vault has for a link. [natural]: the picture's own size, when it is known (it is drawn at that when its line says none). */
 export interface FoundFile { path: string; size: number; natural?: Size | null }
 
@@ -66,6 +69,12 @@ export interface ShareSource {
   otherSheets?: number;
   /** The file that [link] means, written in a text of the file at [from] (null: the .forma itself); null when there is none. */
   look(link: string, from: string | null): FoundFile | null;
+  /** The files behind doors that go along (the owner's tick). */
+  behind?: readonly Behind[];
+  /** Which of [file] and [behind] the door [door] leads to; null or left out: none of them, and only its name goes. */
+  opens?(door: DoorRef): string | null;
+  /** Does the card file [found] go? Left out: every one does. */
+  sends?(found: FoundFile): boolean;
 }
 
 /** What goes out. */
@@ -74,8 +83,10 @@ export interface CleanCopy {
   rules: 1;
   title: string;
   sheet: RawSheet;
-  /** The files that are shown as a card (a video, a sound, a PDF, any other): their names in the copy, and how large they are. */
-  files: { name: string; size: number }[];
+  /** The files that are shown as a card (a video, a sound, a PDF, any other): their names in the copy, and how large they are. [off]: only that goes. */
+  files: { name: string; size: number; off?: true }[];
+  /** The spaces behind doors that go along. [name]: the map's name in the copy, which its doors lead to. */
+  behind?: { name: string; title: string; sheet: RawSheet }[];
 }
 
 /** A picture of the copy, and what it is made from (share/pictures.ts). */
@@ -107,7 +118,9 @@ export interface Report {
 export interface ShareCopy {
   copy: CleanCopy;
   pictures: PictureFrom[];
-  files: (FoundFile & { name: string })[];
+  files: (FoundFile & { name: string; off?: true })[];
+  /** The doors that are in the copy, wherever they lead: as they are here, with the file each is written in (null: the .forma). It stays on this device. */
+  doors: { door: DoorRef; title: string }[];
   report: Report;
   /** What [report.missing] counts, by its link or path as the space has it. It stays on this device. */
   absent: string[];
@@ -219,13 +232,13 @@ function lineLook(s: LineSrc): Json {
 /** Gives the pictures and files of the texts their names in the copy. */
 class Files {
   readonly pictures: PictureFrom[] = [];
-  readonly cards: (FoundFile & { name: string })[] = [];
+  readonly cards: (FoundFile & { name: string; off?: true })[] = [];
   readonly absent: string[] = [];
   private readonly numbered = new Map<string, string>();
   private readonly carded = new Map<string, string>();
   private readonly names = new Set<string>();
 
-  constructor(private readonly look: ShareSource['look']) {}
+  constructor(private readonly look: ShareSource['look'], private readonly sends: ShareSource['sends']) {}
 
   /** What the attachments of a text of the file [from] are in the copy. [free]: of a picture straight on the space, with its crop. */
   of(from: string | null, free?: Crop): Embeds {
@@ -263,7 +276,7 @@ class Files {
     let name = this.carded.get(key);
     if (name === undefined) {
       this.carded.set(key, name = this.free(e.alias === undefined ? own : `File${end}`));
-      this.cards.push({ ...found, name });
+      this.cards.push({ ...found, name, ...(this.sends && !this.sends(found) ? { off: true as const } : {}) });
     }
     return { target: name, ...(e.alias === undefined ? {} : { alias: e.alias }), ...(e.width === undefined ? {} : { width: e.width }), ...(e.height === undefined ? {} : { height: e.height }) };
   }
@@ -287,11 +300,56 @@ const hasTable = (text: string): boolean => text.includes('\n') && text.includes
 
 // ---------------------------------------------------------------- the space
 
-/** What the copy has of [source]. The source is only read. */
-export function makeCopy(source: ShareSource): ShareCopy {
-  return new Copier(source).copy();
+/** What the spaces of one copy are made into together: the pictures and files are numbered across all of them. */
+interface Shared {
+  files: Files;
+  report: Report;
+  withheld: Record<string, string[]>;
+  doors: ShareCopy['doors'];
+  /** The doors of the copy that lead into it: their file's name is put in when every space has one. */
+  leading: { ref: DoorRef; to: string }[];
 }
 
+/** What the copy has of [source]. The source is only read. */
+export function makeCopy(source: ShareSource): ShareCopy {
+  const all: Shared = {
+    files: new Files(source.look, source.sends), withheld: {}, doors: [], leading: [],
+    report: { doors: 0, daywheels: 0, links: 0, lines: 0, endedSprints: 0, views: 0, missing: 0, otherSheets: 0, folded: 0, notes: [], hiddenReference: 0 },
+  };
+  const main = new Copier(source, { file: source.file, sheet: source.sheet, otherSheets: source.otherSheets }, null, all).space();
+  // (A link written in a text of a file behind a door is looked for from that file.)
+  const behind = (source.behind ?? []).map((b) => ({ file: b.file, ...new Copier(source, b, b.file, all).space() }));
+
+  // No folder and no file name: a map of the copy goes by its title.
+  const names = new Map<string, string>(), taken = new Set<string>();
+  for (const [file, title] of [[source.file, main.title], ...behind.map((b) => [b.file, b.title])]) {
+    const name = mapName(title), stem = name.slice(0, -'.forma'.length);
+    let out = name;
+    for (let n = 2; taken.has(out.toLowerCase()); n++) out = `${stem} ${n}.forma`;
+    taken.add(out.toLowerCase());
+    names.set(file, out);
+  }
+  for (const d of all.leading) d.ref.file = names.get(d.to)!;
+
+  const { files } = all;
+  return {
+    copy: {
+      rules: 1, title: main.title, sheet: main.sheet,
+      files: files.cards.map(({ name, size, off }) => ({ name, size, ...(off ? { off } : {}) })),
+      ...(behind.length > 0 ? { behind: behind.map((b) => ({ name: names.get(b.file)!, title: b.title, sheet: b.sheet })) } : {}),
+    },
+    pictures: files.pictures, files: files.cards, doors: all.doors,
+    report: { ...all.report, missing: files.absent.length }, absent: files.absent, withheld: all.withheld,
+  };
+}
+
+/** The file name a map of the copy goes by: a page space shows it as its title. */
+export function mapName(title: string): string {
+  const name = title.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 120).trim();
+  return `${name || 'Shared'}.forma`;
+}
+
+/** Copies one space. */
 class Copier {
   private readonly root: RawTopic;
   private readonly files: Files;
@@ -306,26 +364,29 @@ class Copier {
   private readonly ids = new Set<string>();
   /** What a connector of the copy can end at: a Node, a boundary, a bracket. */
   private readonly ends = new Set<string>();
-  private readonly withheld: Record<string, string[]> = {};
+  private readonly withheld: Record<string, string[]>;
   private readonly report: Report;
 
-  constructor(private readonly source: ShareSource) {
-    const { sheet } = source;
+  /** [base]: the file the words of [of] are written in; null: the .forma that is shared. */
+  constructor(private readonly source: ShareSource, private readonly of: Behind, private readonly base: string | null, private readonly all: Shared) {
+    const { sheet } = of;
     this.root = sheet.rootTopic;
-    this.files = new Files(source.look);
+    this.files = all.files;
+    this.report = all.report;
+    this.withheld = all.withheld;
+    this.report.otherSheets += of.otherSheets ?? 0;
     for (const b of roundsOf(this.root)) this.rounds.set(b.t, [...(this.rounds.get(b.t) ?? []), b]);
     const boxes = sprintBoxes(sheet), open = boxes.filter((b) => !b.sprint.ended);
     this.drawnBoxes = new Set(boxes.map((b) => b.topic));
     this.sprints = open.map((b) => b.sprint);
     this.sprintIds = new Set(this.sprints.map((s) => s.id));
     this.boxes = new Set(open.map((b) => b.topic));
-    this.report = { doors: 0, daywheels: 0, links: 0, lines: 0, endedSprints: 0, views: 0, missing: 0, otherSheets: source.otherSheets ?? 0, folded: 0, notes: [], hiddenReference: 0 };
   }
 
-  copy(): ShareCopy {
-    const { sheet, file } = this.source, { root } = this;
+  space(): { title: string; sheet: RawSheet } {
+    const { sheet, file } = this.of, { root } = this;
     this.gather(root, true);
-    const top = this.topic(root, null, true, false);
+    const top = this.topic(root, this.base, true, false);
     if (isPage(root) && (top.title ?? '').trim() === '') top.title = pageHint(file); // (what stands there in grey)
     settleViews(top);
     const out: RawSheet = { id: sheet.id, title: '', rootTopic: top };
@@ -333,11 +394,8 @@ class Copier {
     if (lines.length > 0) out.relationships = lines;
     const sprints = this.sprints.flatMap((s) => taken<Sprint>(s, SPRINT) ?? []);
     if (sprints.length > 0) out[SPRINTS_KEY] = sprints;
-    this.hold('', sheet, out);
-    return {
-      copy: { rules: 1, title: plainOneLine(top.title ?? '') || pageHint(file), sheet: out, files: this.files.cards.map(({ name, size }) => ({ name, size })) },
-      pictures: this.files.pictures, files: this.files.cards, report: { ...this.report, missing: this.files.absent.length }, absent: this.files.absent, withheld: this.withheld,
-    };
+    this.hold(this.base === null ? '' : `/${root.id}`, sheet, out);
+    return { title: plainOneLine(top.title ?? '') || pageHint(file), sheet: out };
   }
 
   // -------------------------------------------------- which things go
@@ -432,7 +490,7 @@ class Copier {
   }
 
   private sprintBox(t: RawTopic, out: RawTopic): void {
-    out.title = cleanWords(sprintBoxes(this.source.sheet).find((b) => b.topic === t)!.sprint.name);
+    out.title = cleanWords(sprintBoxes(this.of.sheet).find((b) => b.topic === t)!.sprint.name);
     out[SPRINT_BOX_KEY] = taken<BoxInfo>(t[SPRINT_BOX_KEY], SPRINT_BOX(this.has));
   }
 
@@ -501,7 +559,18 @@ class Copier {
       out[DOC_KEY] = taken<DocRef>({ ...doc, file: name }, DOC);
       if (here) { out[OPEN_KEY] = { rev: 0 }; this.report.notes.push(docName(doc.file)); } else this.files.absent.push(doc.file);
     }
-    if (doorOf(t)) { out[DOOR_KEY] = { ...taken<DoorRef>(doorOf(t), DOOR), ...NOT_SHARED }; this.report.doors++; }
+    const door = doorOf(t);
+    if (door) this.door(door, t, out);
+  }
+
+  /** A door leads into the copy when the file behind it goes along; else it says that it is one, and no more. */
+  private door(door: DoorRef, t: RawTopic, out: RawTopic): void {
+    this.all.doors.push({ door, title: plainOneLine(t.title ?? '') || 'Untitled' });
+    const to = this.source.opens?.(door) ?? null;
+    const ref: DoorRef = { ...taken<DoorRef>(door, DOOR), ...(to === null ? NOT_SHARED : { file: '', id: door.id }) };
+    out[DOOR_KEY] = ref;
+    if (to === null) this.report.doors++;
+    else this.all.leading.push({ ref, to });
   }
 
   /** Is it a board or a Gantt, and how does that look? A door's own is empty here: its cards are in the other file. */
@@ -566,8 +635,8 @@ class Copier {
 
   /** The connectors that are drawn: each end is at something of the copy (what is put away in a note box or behind a door is at that). */
   private lines(): Json[] {
-    const place = placesOf(this.source.sheet), out: Json[] = [];
-    for (const l of namedLines(this.source.sheet).values()) {
+    const place = placesOf(this.of.sheet), out: Json[] = [];
+    for (const l of namedLines(this.of.sheet).values()) {
       const from = place(l.end1Id), to = place(l.end2Id);
       if (from === null || to === null || from === to) continue; // (not drawn here either)
       if (!this.ends.has(from) || !this.ends.has(to)) { this.report.lines++; continue; }

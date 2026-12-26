@@ -338,3 +338,54 @@ console.log('share/copy: it looks as it does here ok');
   for (const field of used) assert.ok(FIELDS[field] !== 'stays' && FIELDS[field], `${field} is in the copy: the list says it stays`);
 }
 console.log('share/copy: every field is decided ok');
+
+// ---------------------------------------------------------------- S6: files behind doors, and files that stay
+
+const home: RawSheet = {
+  id: 's', title: '', rootTopic: node('home', 'Trip', {}, ...[
+    node('d1', 'Money', { formaDoor: { file: 'SECRET-dir/Money.forma', id: 'money', seen: 'SECRET-seen' } }),
+    node('d2', 'Diary', { formaDoor: { file: 'SECRET-dir/Diary.forma', id: 'diary' } }),
+    node('v', '![[SECRET-dir/talk.mp4]] ![[SECRET-dir/plan.pdf]]'),
+  ]),
+};
+const money: RawSheet = {
+  id: 'm', title: 'SECRET-sheet', rootTopic: node('money', 'Money', { formaKeep: { v: 1, orphans: [{ title: 'SECRET-orphan' }] } }, ...[
+    node('yen', 'yen ![[SECRET-dir/coins.png]] [[SECRET-dir/Bank|the bank]]', note('<!-- SECRET-comment -->paid %%SECRET-percent%%')),
+    node('back', 'Trip', { formaDoor: { file: 'SECRET-dir/Trip.forma', id: 'home' } }),
+    node('d3', 'Diary', { formaDoor: { file: 'SECRET-dir/Diary.forma', id: 'diary' } }),
+  ]),
+};
+const opened = (o: { behind?: boolean; sends?: (f: FoundFile) => boolean } = {}) => makeCopy({
+  sheet: home, file: 'SECRET-folder/Trip.forma', look, ...(o.sends ? { sends: o.sends } : {}),
+  ...(o.behind ? { behind: [{ file: 'SECRET-dir/Money.forma', sheet: money }], opens: (d: { id: string }) => ({ money: 'SECRET-dir/Money.forma', home: 'SECRET-folder/Trip.forma' })[d.id] ?? null } : {}),
+});
+
+{
+  const c = opened({ behind: true }), behind = c.copy.behind!;
+  assert.deepEqual(behind.map((b) => [b.name, b.title]), [['Money.forma', 'Money']]);
+  const inside = (id: string): RawTopic => all(behind[0].sheet.rootTopic).find((t) => t.id === id)!;
+  assert.deepEqual(doorOf(get(c, 'd1')), { file: 'Money.forma', id: 'money' });
+  assert.deepEqual(doorOf(inside('back')), { file: 'Trip.forma', id: 'home' });
+  assert.deepEqual([doorOf(get(c, 'd2')), doorOf(inside('d3'))], [{ file: 'Not shared', id: 'not-shared' }, { file: 'Not shared', id: 'not-shared' }]);
+  // (Every door of the copy is said, as it is here: the window lists the files behind them.)
+  assert.deepEqual(c.doors.map((d) => [d.title, d.door.id]), [['Money', 'money'], ['Diary', 'diary'], ['Trip', 'home'], ['Diary', 'diary']]);
+  assert.equal(c.report.doors, 2);
+  // The space behind the door is copied by the same list: nothing of its private parts, its pictures numbered with the rest.
+  assert.ok(!JSON.stringify(c.copy).includes('SECRET'), JSON.stringify(c.copy));
+  assert.deepEqual(c.pictures.map((p) => p.name), ['1.png']);
+  assert.ok(inside('yen').title!.startsWith('yen ![[1.png'));
+}
+console.log('share/copy: a door whose file goes along leads into the copy, and back; the others are only doors ok');
+{
+  const c = opened();
+  assert.equal(c.copy.behind, undefined);
+  assert.deepEqual(doorOf(get(c, 'd1')), { file: 'Not shared', id: 'not-shared' });
+  assert.equal(c.report.doors, 2);
+}
+console.log('share/copy: with nothing ticked a door brings nothing of its file ok');
+{
+  const c = opened({ sends: (f) => !f.path.endsWith('.mp4') });
+  assert.deepEqual(c.copy.files, [{ name: 'talk.mp4', size: 1234, off: true }, { name: 'plan.pdf', size: 1234 }]);
+  assert.deepEqual(c.files.map((f) => [f.name, f.off ?? false]), [['talk.mp4', true], ['plan.pdf', false]]);
+}
+console.log('share/copy: a file that stays here goes by its name and size only ok');

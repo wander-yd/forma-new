@@ -21,6 +21,10 @@ class Vault {
   files = new Map<string, Uint8Array>();
   held = 0;
   found = (_link: string, _from: string): string | null => null;
+  async fileOf(file: string, id: string): Promise<string | null> {
+    if (this.docs.get(file)?.sheets[0].rootTopic.id === id) return file;
+    return [...this.docs].find(([, d]) => d.sheets[0].rootTopic.id === id)?.[0] ?? null;
+  }
   map(path: string, root: RawTopic): void { this.docs.set(path, { sheets: [{ id: 's', title: '', rootTopic: root } as RawSheet], entries: {} } as XmindDoc); }
   move(from: string, to: string): void { this.docs.set(to, this.docs.get(from)!); this.docs.delete(from); }
   exists = (p: string): boolean => this.docs.has(p) || this.files.has(p);
@@ -44,6 +48,7 @@ function device(vault: Vault, server: FakeServer | null, o: { version?: string; 
       files: { readBytes: async (p) => { const b = vault.files.get(p); if (!b) throw new Error('gone'); return b; } },
       vault: { get: (p) => { const b = vault.files.get(p); return b ? { path: p, name: p, basename: p, extension: p.split('.').pop()!, mtime: b.length, size: b.length } : null; } },
       links: { resolve: (link, from) => vault.found(link, from) },
+      index: { fileOf: (file, id) => vault.fileOf(file, id) },
     }),
     readBytes: async (p) => { const b = vault.files.get(p); if (!b) throw new Error('gone'); return b; },
     picture: async (from, bytes) => (from.path.startsWith('odd') ? null : bytes),
@@ -383,4 +388,92 @@ void test('an older page at the server: nothing is sent', async () => {
   const { set } = await start(), d = set(undefined, '1.0.1');
   assert.equal(await why(d.desk.send(JAPAN)), 'old-page');
   assert.ok(!d.asked.some((a) => a.startsWith('PUT')));
+});
+
+// ---------------------------------------------------------------- S6: files and the files behind doors
+
+const MONEY = 'Private/Money.forma';
+/** A space with a video, a PDF, and a door to a file that has a picture and a door of its own. */
+async function withDoors() {
+  const all = await start(), { vault } = all;
+  vault.files.set('talk.mp4', utf8('the whole talk'));
+  vault.files.set('plan.pdf', utf8('%PDF the plan'));
+  node(vault).children!.attached!.push({ id: 'v', title: '![[talk.mp4]]' }, { id: 'f', title: '![[plan.pdf]]' }, { id: 'd', title: 'Money', formaDoor: { file: MONEY, id: 'money' } });
+  vault.map(MONEY, { id: 'money', title: 'Money', children: { attached: [{ id: 'm1', title: 'yen ![[temple.png]]' }, { id: 'd2', title: 'Bank', formaDoor: { file: 'Private/Bank.forma', id: 'bank' } }] } });
+  vault.map('Private/Bank.forma', { id: 'bank', title: 'Bank', children: { attached: [{ id: 'b1', title: 'account' }] } });
+  return all;
+}
+/** What a friend with [link] can have: the maps by name, and the bytes of each file card. */
+const all6 = async (server: FakeServer, link: string): Promise<{ maps: string[]; files: Record<string, string | null> }> => {
+  const l = readLink(link)!, s = await readShared((m, p) => server.ask(m, p), l.id, l.key), files: Record<string, string | null> = {};
+  for (const f of s.copy.files) { const b = await s.file(f.name); files[f.name] = b && new TextDecoder().decode(b); }
+  return { maps: (s.copy.behind ?? []).map((b) => b.name), files };
+};
+const WHOLE = { 'talk.mp4': 'the whole talk', 'plan.pdf': '%PDF the plan' };
+
+void test('videos and files go along; a file behind a door only when it is ticked', async () => {
+  const { server, pc, vault } = await withDoors(), { desk } = pc;
+  const made = await desk.make(JAPAN);
+  assert.deepEqual(made.picks, [{ id: 'money', title: 'Money', found: true, on: false }]);
+  const { share, left } = await desk.send(JAPAN), link = await desk.linkOf(share);
+  assert.deepEqual(left, []);
+  assert.deepEqual(await all6(server, link), { maps: [], files: WHOLE });
+  assert.equal(vault.held, 0, 'every document was given back');
+});
+
+void test('what was ticked is sent again by every device, and a change behind the door is counted', async () => {
+  const { server, pc, vault, set } = await withDoors(), { desk } = pc;
+  const choices = { with: ['money'], without: [{ path: 'talk.mp4', size: utf8('the whole talk').length }] };
+  const made = await desk.make(JAPAN, choices);
+  assert.deepEqual(made.picks, [{ id: 'money', title: 'Money', found: true, on: true }, { id: 'bank', title: 'Bank', found: true, on: false }]);
+  assert.deepEqual(made.behind, [MONEY]);
+  const { share } = await desk.send(JAPAN, undefined, choices), link = await desk.linkOf(share);
+  assert.deepEqual(await all6(server, link), { maps: ['Money.forma'], files: { 'talk.mp4': null, 'plan.pdf': '%PDF the plan' } });
+
+  const phone = set(), seen = await phone.desk.look(await phone.desk.make(JAPAN));
+  assert.deepEqual([seen.changes, seen.made?.behind], [{ added: 0, changed: 0, removed: 0, other: false }, [MONEY]]);
+  node(vault, MONEY).children!.attached![0].title = 'euro';
+  assert.deepEqual((await desk.look(await desk.make(JAPAN))).changes, { added: 0, changed: 1, removed: 0, other: false });
+  await phone.desk.send(JAPAN);
+  assert.deepEqual(await all6(server, link), { maps: ['Money.forma'], files: { 'talk.mp4': null, 'plan.pdf': '%PDF the plan' } });
+
+  // Renamed: it is still the file that stays here.
+  vault.files.set('talk 2.mp4', vault.files.get('talk.mp4')!);
+  vault.files.delete('talk.mp4');
+  node(vault).children!.attached!.find((t) => t.id === 'v')!.title = '![[talk 2.mp4]]';
+  await desk.send(JAPAN);
+  assert.equal((await all6(server, link)).files['talk 2.mp4'], null);
+
+  // Unticked: it goes no more.
+  await desk.send(JAPAN, undefined, { with: [], without: [] });
+  assert.deepEqual(await all6(server, link), { maps: [], files: { 'talk 2.mp4': 'the whole talk', 'plan.pdf': '%PDF the plan' } });
+  assert.equal(vault.held, 0);
+});
+
+void test('a door in a file behind a door is ticked by itself', async () => {
+  const { server, pc } = await withDoors();
+  const { share } = await pc.desk.send(JAPAN, undefined, { with: ['money', 'bank'], without: [] });
+  assert.deepEqual((await all6(server, await pc.desk.linkOf(share))).maps, ['Money.forma', 'Bank.forma']);
+  // (The one it hangs behind no longer going, it does not go either.)
+  await pc.desk.send(JAPAN, undefined, { with: ['bank'], without: [] });
+  assert.deepEqual((await all6(server, await pc.desk.linkOf(share))).maps, []);
+});
+
+void test('a ticked file behind a door that is not on this device is asked about before friends lose it', async () => {
+  const { pc, vault, set } = await withDoors();
+  await pc.desk.send(JAPAN, undefined, { with: ['money'], without: [] });
+  vault.docs.delete(MONEY);
+  const got = await set().desk.look(await pc.desk.make(JAPAN));
+  assert.equal(got.lacks, true);
+  assert.deepEqual((got.made ?? (await pc.desk.make(JAPAN))).picks.map((p) => [p.found, p.on]), [[false, false]]);
+});
+
+void test('a file over the limit is never read or sent', async () => {
+  const { server, pc, vault } = await withDoors();
+  const big = new Uint8Array(100e6 + 1);
+  vault.files.set('talk.mp4', big);
+  const made = await pc.desk.make(JAPAN);
+  assert.deepEqual(made.copy.files.map((f) => [f.name, f.off ?? false]), [['talk.mp4', true], ['plan.pdf', false]]);
+  const { share } = await pc.desk.send(JAPAN);
+  assert.deepEqual((await all6(server, await pc.desk.linkOf(share))).files, { 'talk.mp4': null, 'plan.pdf': '%PDF the plan' });
 });
