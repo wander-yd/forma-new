@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { wikiHref } from '../note/wikilink';
 import type { Box } from '../layout';
 import type { RawTopic } from '../xmind';
-import { Links, LinksSurface } from './links';
+import { Links, LinksSurface, linkUnder, ownerUnder } from './links';
 import type { Pan } from './viewport';
 
 // The flash draws one SVG rect in the map's document: a stand-in that keeps what was set on it.
@@ -220,5 +220,10 @@ void (async () => {
   assert.deepEqual(links.aim(wikiHref('#^nowhere')), { here: null }, 'gone');
   assert.equal(links.aim(wikiHref('Else#^nowhere')), null, 'in another file');
   assert.deepEqual(log, [], 'and nothing happened');
+}
+{
+  // An element of a pop-out window is no Element of this one (here there is none at all): its link and its Node are found.
+  const el = { closest: (what: string) => ({ getAttribute: () => what }) } as unknown as EventTarget;
+  assert.deepEqual([linkUnder(el), ownerUnder(el), linkUnder(null), ownerUnder({} as EventTarget)], ['a.fn-a', 'g[data-id]', null, null]);
 }
 })();

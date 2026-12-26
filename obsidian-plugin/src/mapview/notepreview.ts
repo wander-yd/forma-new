@@ -135,7 +135,7 @@ export class NotePreview {
     this.win.clearTimeout(this.openTimer);
     this.pending = null;
     this.blocked = null;
-    if (this.shown && !this.closeTimer) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay);
+    if (this.shown && !this.host.stays && !this.closeTimer) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay);
   }
 
   /** Closes the window and cancels one that was about to open. True when one was open. */

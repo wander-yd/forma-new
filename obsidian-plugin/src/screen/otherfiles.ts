@@ -2,6 +2,7 @@
 // (docs/design/master-behind-doors.md), and what the page list writes. Another file is always opened through the app's
 // stores (store/registry.ts), here only. Part of the map screen (src/mapscreen.ts).
 import { DoorSheets, openFirst } from '../doorsheets';
+import { MAP_EXTENSIONS } from '../forma';
 import { later } from '../vault/linkfiles';
 import { DoorWrites } from '../doorwrite';
 import { DoorJoin } from '../doorjoin';
@@ -167,9 +168,23 @@ export class ScreenOtherFiles {
       }
       if (read === reads) looks = found;
     };
+    const looked = (): Promise<void> => look().then(() => { if (!over) stale(); });
     // (The words of the map come at once: its numbers of what is behind doors are read again after it.)
-    const follow: StoreView = { settle: () => {}, typing: false, changed: () => { void look().then(() => { if (!over) stale(); }); } };
+    const follow: StoreView = { settle: () => {}, typing: false, changed: () => { void looked(); } };
     store.attach(follow);
+    // Files behind its own doors: another device or window may save one while this is shown.
+    let soon = false;
+    const unwatch = this.s.vaultPlatform.vault.watch((event, f) => {
+      const at = f?.path, map = !!f && at !== path && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase());
+      if (soon || !(event === 'index' || map || (at !== undefined && index.showing(at, path).length > 0))) return;
+      soon = true;
+      void later(600).then(() => {
+        soon = false;
+        if (over) return;
+        void doors.refresh({ path, sheet: store.doc.sheets[0] });
+        void looked();
+      });
+    });
     await look();
     const name = path.slice(path.lastIndexOf('/') + 1);
     return {
@@ -179,7 +194,7 @@ export class ScreenOtherFiles {
         look: new LookMemory(this.s.kept).get(path), byHand: { opened: [], kept: [] }, shownAs: new Map(), alone: false,
         doors, doorLooks: () => looks, sprintDoors: doors, master: isMasterMap(path), kept: this.s.kept,
       },
-      release: () => { if (over) return; over = true; doors.close(); store.detach(follow); this.stores.release(store); },
+      release: () => { if (over) return; over = true; unwatch(); doors.close(); store.detach(follow); this.stores.release(store); },
     };
   }
 

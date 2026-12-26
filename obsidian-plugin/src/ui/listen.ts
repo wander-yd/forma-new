@@ -8,3 +8,6 @@ export function listen(until: (off: () => void) => void, el: EventTarget, type: 
   el.addEventListener(type, run, opts);
   until(() => el.removeEventListener(type, run, opts));
 }
+
+/** [target] as an element, also one of a pop-out window (its Element is another one). */
+export const elementOf = (target: EventTarget | null): Element | null => (target && 'closest' in target ? target as Element : null);

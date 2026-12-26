@@ -6,6 +6,7 @@
 // and the Obsidian glue: opening a file, a Notice). It keeps the state of its own: the way back, the checked ids of the
 // last drawing and a note a link from another file asked for. The way the map moves is the viewport's (space/viewport.ts).
 
+import { elementOf } from '../ui/listen';
 import type { Box } from '../layout';
 import type { LinkFiles } from '../vault/linkfiles';
 import { OPEN_SCHEMES } from '../note/href';
@@ -36,13 +37,13 @@ const ARRIVAL_MS = 3000;
 
 /** The link (its target) that [target], an element a press began on, is in: a link in a drawn note, or in a Node's title (A3). */
 export function linkUnder(target: EventTarget | null): string | null {
-  const a = target instanceof Element ? target.closest('a.fn-a') : null;
+  const a = elementOf(target)?.closest('a.fn-a');
   return a?.getAttribute('data-href') ?? null;
 }
 
 /** The id of the drawn Node or note that [target] (an element a press began on) is in, if any. */
 export function ownerUnder(target: EventTarget | null): string | null {
-  return target instanceof Element ? target.closest('g[data-id]')?.getAttribute('data-id') ?? null : null;
+  return elementOf(target)?.closest('g[data-id]')?.getAttribute('data-id') ?? null;
 }
 
 /** What the links ask of the view. */

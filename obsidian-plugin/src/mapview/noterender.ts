@@ -64,7 +64,11 @@ export function styleSheetApplied(host: HTMLElement): boolean {
 }
 
 /** Where a block of a note is drawn: its source line, its top (px below the text's top), its first line's height and its whole height. */
-export interface LineSpan { line: number; y: number; h: number; full: number }
+/** [full]: the height of the whole block; [lines]: how many lines of words it is, 1 for a block that is or has something else (a picture, a table). */
+export interface LineSpan { line: number; y: number; h: number; full: number; lines: number }
+
+/** What of a note is not lines of words: a cut in the middle of one would show. */
+const NOT_WORDS = 'img, svg, video, table, pre, [data-embed]';
 
 /** Past this many kept sizes, start again (a long session of typing makes many). */
 const MAX_SIZES = 4000;
@@ -579,7 +583,9 @@ export class NoteRenderer {
         const el = note.children[i] as HTMLElement;
         const r = el.getBoundingClientRect();
         const lh = parseFloat(view.getComputedStyle(el).lineHeight);
-        out.push({ line, y: r.top - top, h: Math.min(r.height, Number.isFinite(lh) ? lh : NOTE.size * NOTE.lineH), full: r.height });
+        const h = Math.min(r.height, Number.isFinite(lh) ? lh : NOTE.size * NOTE.lineH), n = h > 0 ? r.height / h : 1;
+        const words = Math.abs(n - Math.round(n)) < 0.1 && !el.matches(NOT_WORDS) && !el.querySelector(NOT_WORDS);
+        out.push({ line, y: r.top - top, h, full: r.height, lines: words ? Math.round(n) : 1 });
       });
     }
     row.remove();

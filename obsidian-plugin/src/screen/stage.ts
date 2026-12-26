@@ -117,7 +117,7 @@ export class ScreenStage {
     const b = all.boxes.find((x) => x.id === id);
     if (b?.noteText === undefined) return [];
     return this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file).flatMap((s) =>
-      Array.from({ length: s.h > 0 ? Math.max(1, Math.round(s.full / s.h)) : 1 }, (_, i) => NOTE.padY + s.y + i * s.h));
+      Array.from({ length: s.lines }, (_, i) => NOTE.padY + s.y + i * s.h));
   }
 
   /** Shows [step], of the last [plan]: [place] says where the rectangle it takes up on the map goes on the screen, and what of the screen it is cut to ([clip], CSS). */

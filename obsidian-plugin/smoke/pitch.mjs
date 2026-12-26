@@ -264,6 +264,24 @@ export async function pitchChecks({ part, open, ok, same }) {
       if (i < 6) await page.keyboard.press(' '); await page.waitForTimeout(60);
     }
     await page.keyboard.press('Home'); await settle();
+    // A table that would be over the edge of a screen is whole on one.
+    const lines = (n) => Array.from({ length: n }, (_, i) => `row ${i + 1}`).join('\n');
+    const [mixed] = await m((text) => map.addNotes([{ text, x: 1300, y: 300 }]), `${lines(16)}\n\n| a | b |\n|---|---|\n${'| c | d |\n'.repeat(6)}\n${lines(30)}`);
+    await page.keyboard.press('Escape'); await settle();
+    await m((id) => map.send({ do: 'pitch', id }), mixed); await settle();
+    let whole = 0, over = 0;
+    for (let i = 0, n = +(await count()).split(' / ')[1]; i < n; i++) {
+      const [top, bottom, a, b] = await page.evaluate(() => {
+        const map = document.querySelector('.forma-pitch-map'), [t, , u] = map.querySelector('svg').style.clipPath.match(/[\d.]+(?=px)/g).map(Number), at = map.querySelector('table').getBoundingClientRect();
+        return [t, innerHeight - u, at.top, at.bottom];
+      });
+      if (a >= top - 1 && b <= bottom + 1) whole++;
+      if ((a < bottom - 3 && b > bottom + 3)) over++;
+      await page.keyboard.press(' '); await page.waitForTimeout(60);
+    }
+    ok(whole >= 1 && over === 0, `the table is whole on ${whole} screens and cut at the foot of ${over}`);
+    await page.keyboard.press('Escape'); await settle();
+    await m((id) => map.send({ do: 'pitch', id }), long); await settle();
     // The window is left and comes back while a dialog is open, or one opened while it was away: the keys are the dialog's.
     for (const away of ['a dialog open before', 'a dialog opened meanwhile']) {
       await m((first) => {
@@ -366,6 +384,21 @@ export async function pitchChecks({ part, open, ok, same }) {
     same([after[1], after[2]], [before[1], before[2]], 'nothing was saved or can be undone');
   });
 
+  await part('desktop pitch: a file behind a door of a file behind a door', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [{ ...N('Work'), formaDoor: { file: 'Mid.forma', id: 'mid' } }] } }), { page, m } = o;
+    await m(() => map.putRoot('Mid.forma', { id: 'mid', title: 'Mid', children: { attached: [{ id: 'on', title: 'On', formaDoor: { file: 'Thesis.forma', id: 'troot' } }] } }));
+    await page.waitForTimeout(700);
+    await o.go();
+    same((await o.hit('door', 'Work'))[0], 'Mid', 'through the first');
+    const mark = () => page.locator('.forma-pitch-map:not(.is-away) g[data-id="on"]').textContent();
+    ok((await mark()).includes('2'), `its door says how many there are (${await mark()})`);
+    await m(() => map.editFile('Thesis.forma', 'troot', { children: { attached: ['x', 'y', 'z'].map((id) => ({ id, title: id })) } }));
+    for (let i = 0; i < 8 && !(await mark()).includes('3'); i++) await page.waitForTimeout(250);
+    ok((await mark()).includes('3'), `and follows that file (${await mark()})`);
+    same((await o.hit('door', 'on'))[2], 'Thesis, x, y, z', 'through the second');
+    await o.done();
+  });
+
   await part('desktop pitch: links and the mark of a note', async () => {
     const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
       { ...N('Start', N('s1')), notes: { plain: { content: 'Said about the start [web](https://example.com/in)' } } }, folded(N('More', N('m1'))),
@@ -379,6 +412,8 @@ export async function pitchChecks({ part, open, ok, same }) {
     ok((await note.textContent()).includes('Said about the start'), 'the mark of a note opens it');
     await page.mouse.move(20, 700); await page.waitForTimeout(400);
     ok(await note.isVisible(), 'it stays when the mouse goes');
+    await page.mouse.move(600, 762); await page.waitForTimeout(400);
+    ok(await note.isVisible(), 'also to the buttons');
     await note.locator('a').first().click(); await page.waitForTimeout(100);
     same(await m(() => map.opened()), ['https://example.com/in'], 'a web link in it goes to the browser');
     await hit('note', 'Start');
