@@ -174,7 +174,8 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   const move = {
     next: () => go(at + 1),
     back: () => go(list!.back(at)),
-    up: () => { list!.forget(); go(list!.up(at)); },
+    // (At the top there is nowhere to go, and nothing is forgotten: a phone's title is easily pressed.)
+    up: () => { const to = list!.up(at); if (to >= 0) { list!.forget(); go(to); } },
     first: () => { list!.forget(); go(0); },
     end,
   };

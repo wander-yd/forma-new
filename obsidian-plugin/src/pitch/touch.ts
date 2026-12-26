@@ -5,6 +5,9 @@ import { listen } from '../ui/listen';
 import { swipeTurn, swipeWay } from '../ui/readlayout';
 import { type Zoom, pinched, settled } from './zoom';
 
+/** A finger that moved less than this (px) still tapped: the browser gives it its click. */
+const TAP = 15;
+
 export interface PitchTouchEnds {
   zoom(): Zoom;
   zoomTo(z: Zoom): void;
@@ -33,7 +36,7 @@ export function pitchTouch(el: HTMLElement, until: (f: () => void) => void, ends
     x += move.dx;
     y += move.dy;
     const zoom = ends.zoom();
-    if (!dragged && swipeWay(x, y) === null) return;
+    if (!dragged && Math.hypot(x, y) < TAP) return;
     // (The first move past a tap takes up what came before it.)
     const [dx, dy] = dragged ? [move.dx, move.dy] : [x, y];
     dragged = true;

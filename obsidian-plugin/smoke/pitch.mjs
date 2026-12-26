@@ -588,8 +588,8 @@ export async function pitchChecks({ part, open, ok, same }) {
     let s = await seen();
     same([s.path, s.count], ['Start', '1 / 1'], 'from a Node, by ⋮');
     const at = await m(() => map.pitchSpot('fold', 'More'));
-    s = await tap(at.x + 4, at.y + 19);
-    same([s.path, s.shown], ['Start › More', ['More', 'm1', 'm2']], 'a finger a little under the number opens the fold');
+    s = await drag([at.x + 4, at.y + 19], [at.x + 16, at.y + 19]);
+    same([s.path, s.shown], ['Start › More', ['More', 'm1', 'm2']], 'a finger a little under the number, and not quite still, opens the fold');
     s = await press('.forma-pitch-back');
     const was = s.scale, mid = [205, 450];
     await touch('touchStart', [mid[0] - 40, mid[1]], [mid[0] + 40, mid[1]]);

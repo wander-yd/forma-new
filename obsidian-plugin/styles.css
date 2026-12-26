@@ -1600,8 +1600,9 @@ body {
 .forma-pitch.is-phone { touch-action: none; border-style: solid; border-color: var(--forma-background-primary); border-width: var(--forma-safe-top) var(--forma-safe-right) var(--forma-safe-bottom) var(--forma-safe-left); }
 .forma-pitch.is-phone .fn-preview { touch-action: pan-x pan-y; }
 .forma-pitch.is-phone .forma-pitch-path { display: flex; left: 16px; top: 8px; max-width: calc(100% - 80px); height: 44px; line-height: 44px; white-space: pre; pointer-events: auto; cursor: pointer; }
-.forma-pitch.is-phone .forma-pitch-path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.forma-pitch.is-phone .forma-pitch-path > b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.forma-pitch.is-phone .forma-pitch-path > span { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* (The name of this level gives way last: after the ones above it.) */
+.forma-pitch.is-phone .forma-pitch-path > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The window of Obsidian's that only takes the phone's back button (src/view.ts). Not display:none: its opening animation
    has to finish, or the app keeps the caret hidden. */
 .modal-container.forma-pitch-catch, .modal-container.forma-pitch-catch * { visibility: hidden !important; pointer-events: none !important; }
