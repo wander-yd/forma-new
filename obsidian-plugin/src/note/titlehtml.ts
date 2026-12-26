@@ -77,8 +77,8 @@ export const TITLE_PICTURE = 'title-picture';
  * The tree of a title drawn as a note (model.ts drawnAsNote): the note box's own. Its pictures can be resized like a title's
  * only when every one of them stands on a line of its own (they are numbered by the text: titletext.ts).
  */
-export function noteTitleTree(text: string, pics?: Pictures): HNode {
-  const tree = noteTree(text, pics) as Exclude<HNode, string>;
+export function noteTitleTree(text: string, pics?: Pictures, pages?: boolean): HNode {
+  const tree = noteTree(text, pics, pages) as Exclude<HNode, string>;
   const shown = tree.kids.flatMap((k) => (typeof k !== 'string' && k.attrs?.class?.split(' ').includes('fn-pic') && typeof k.kids[0] !== 'string' && k.kids[0]
     && fileKind(k.kids[0].attrs?.['data-embed'] ?? '') === 'image' ? [k.kids[0]] : []));
   if (shown.length === titlePictureCount(text)) for (const p of shown) p.attrs = { ...p.attrs, 'data-forma': TITLE_PICTURE, draggable: 'false' };
@@ -87,10 +87,10 @@ export function noteTitleTree(text: string, pics?: Pictures): HNode {
 }
 
 /** The title as the tree the map draws. A picture is no wider than [room], the width the words wrap at. */
-export function titleTree(text: string, check: Check | undefined, room: number, pics?: Pictures): HNode {
+export function titleTree(text: string, check: Check | undefined, room: number, pics?: Pictures, pages?: boolean): HNode {
   return el('div', rowsOf(text, check, pics !== undefined).map((r) => {
     if ('runs' in r) return el('p', lineKids(r.runs), { class: 'fn-p' });
-    const line = embedNode({ ...r.embed, depth: 0 }, pics, room);
+    const line = embedNode({ ...r.embed, depth: 0 }, pics, room, pages);
     // A picture can be picked and resized (space/titlepictures.ts); the browser must not start a drag of its own with it.
     const inside = typeof line === 'string' ? null : line.kids[0];
     if (inside && typeof inside !== 'string' && fileKind(r.embed.target) === 'image') inside.attrs = { ...inside.attrs, 'data-forma': TITLE_PICTURE, draggable: 'false' };

@@ -77,7 +77,11 @@ export interface NotePageHost {
   /** Draws the icon of Lucide name [name] into [el] (the buttons under a full-screen picture). */
   icon?: IconFn;
   /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
-  lineMenu(id: string, index: number, at: { x: number; y: number }): void;
+  lineMenu(id: string, index: number, at: { x: number; y: number }, on?: HTMLElement): void;
+  /** Where PDF lines show their pages: the page's text was drawn with some (their pictures are put on them). */
+  readonly pdfShown?: () => void;
+  /** The page [el] of a PDF was tapped: full screen. */
+  openPdf?(el: HTMLElement): void;
   /** The line ids of the file's note boxes other than [id]. */
   otherLineIds(id: string): Set<string>;
   /** Who links to note [id] (note/backlinks.ts): listed at the bottom of its page. */
@@ -170,6 +174,7 @@ const PAGE_CSS = `
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
 .fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }
 .fn-page .fn-editor :is(.fn-pic, .fn-card, .fn-missing, .fn-media) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.fn-page-body .fn-card[data-embed$=".pdf" i], .fn-page-body .fn-pdf { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .fn-lifted { opacity: 0.45; }
 .fn-holding, .fn-holding * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
 .fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--forma-interactive-accent); }
@@ -372,7 +377,7 @@ export class NotePage {
       const doc = sheet.ownerDocument;
       this.shown = key;
       const keep = this.body.scrollTop;
-      const tree = toDom(noteTree(text, pics), doc) as HTMLElement;
+      const tree = toDom(noteTree(text, pics, !!this.host.pdfShown), doc) as HTMLElement;
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
       fillVideos(tree, pics);
       // Who links here, folded at the bottom of the page.
@@ -381,6 +386,7 @@ export class NotePage {
       const head = heading === null || heading === '' ? [] : [this.heading(doc, heading)];
       this.body.replaceChildren(...head, tree, ...more);
       this.body.scrollTop = keep;
+      if (tree.querySelector('.fn-pdf')) this.host.pdfShown?.();
     }
     this.label.textContent = pageLabel(this.host.filePath(id));
     const { prev, next } = neighbours(this.host.order(), id);
@@ -558,6 +564,7 @@ export class NotePage {
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
+      pdfShown: this.host.pdfShown,
       showDiagram: (svg, at) => { if (!at || !this.host.openDiagram?.(id, at.nth, at.code)) this.viewer.openDiagram(svg); },
       notice: (m) => this.host.notice(m),
       touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
@@ -728,14 +735,16 @@ export class NotePage {
       touch = e.pointerType === 'touch';
       held = false;
       endHold();
-      if (!down || !touch || this.typer || (e.target as HTMLElement).closest('a[data-href], .fn-box, .fn-page-linked')) return;
-      const index = this.blockAt(e.target as HTMLElement);
+      // (A PDF's card is a link, and holding it opens its line's menu all the same: Show pages is there.)
+      const link = (e.target as HTMLElement).closest('a[data-href]'), pdfCard = !!link && /\.pdf($|#)/i.test(link.getAttribute('data-embed') ?? '');
+      if (!down || !touch || this.typer || (link && !pdfCard) || (e.target as HTMLElement).closest('.fn-box, .fn-page-linked')) return;
+      const index = this.blockAt(e.target as HTMLElement), on = e.target as HTMLElement;
       const id = this.noteId;
       if (index < 0 || id === null) return;
       const win = sheet.ownerDocument.defaultView;
       if (!win) return;
       const at = { x: e.clientX, y: e.clientY };
-      hold = { x: e.clientX, y: e.clientY, timer: win.setTimeout(() => { hold = null; held = true; this.host.lineMenu(id, index, at); }, PAGE.hold) };
+      hold = { x: e.clientX, y: e.clientY, timer: win.setTimeout(() => { hold = null; held = true; this.host.lineMenu(id, index, at, on); }, PAGE.hold) };
     });
     sheet.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > PAGE.holdMove) endHold(); });
     for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, endHold);
@@ -765,6 +774,8 @@ export class NotePage {
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.host.playCard(card as HTMLElement, () => this.play(card as HTMLElement)); return; }
+      const pdf = t.closest<HTMLElement>('.fn-pdf');
+      if (pdf) { this.host.openPdf?.(pdf); return; }
       const diagram = t.closest<HTMLElement>('.fn-diagram'), drawing = diagram?.querySelector('svg');
       if (drawing) { this.showDrawing(id, diagram!, drawing); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;

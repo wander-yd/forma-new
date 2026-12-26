@@ -61,7 +61,8 @@ export class EmbedView implements NodeView {
   private field: HTMLTextAreaElement | null = null;
   private button: HTMLButtonElement | null = null;
 
-  constructor(private node: Node, private view: EditorView, private getPos: () => number | undefined, private pics: Pictures | undefined, private source?: SourceHost) {
+  /** [pdfShown]: PDF lines show their pages, and this is called when one is drawn (screen/pdfnotes.ts puts its picture on it). */
+  constructor(private node: Node, private view: EditorView, private getPos: () => number | undefined, private pics: Pictures | undefined, private source?: SourceHost, private pdfShown?: () => void) {
     this.dom = this.draw(node);
     views.set(this.dom, this);
   }
@@ -69,11 +70,12 @@ export class EmbedView implements NodeView {
   /** [live]: the element that stays on screen (its pictures get the error card); false for one only read for its size. */
   private draw(node: Node, live = true): HTMLElement {
     const inline = node.isInline;
-    const el = toDom(embedNode({ ...embedOf(node), depth: inline ? 0 : node.attrs.depth as number }, this.pics), this.view.dom.ownerDocument) as HTMLElement;
+    const el = toDom(embedNode({ ...embedOf(node), depth: inline ? 0 : node.attrs.depth as number }, this.pics, undefined, !!this.pdfShown), this.view.dom.ownerDocument) as HTMLElement;
     // Among a title's words it stands on a row of its own, as on the map.
     if (inline) el.classList.add('fn-title-file');
     el.contentEditable = 'false';
     if (live) fillVideos(el, this.pics);
+    if (live && this.pdfShown && el.querySelector('.fn-pdf')) queueMicrotask(this.pdfShown); // (once it is in the page)
     for (const img of Array.from(el.querySelectorAll('img'))) {
       img.draggable = false; // a picture dragged out would arrive as a new file
       if (live) {

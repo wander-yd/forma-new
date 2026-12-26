@@ -20,7 +20,7 @@ import type { ScreenParts } from './parts';
 
 /** The note page over the map: opening it, typing in it, and keeping it on the note the map shows. */
 export class ScreenNotePages {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'noteFiles' | 'otherLineIds' | 'pictures' | 'playCard' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'noteFiles' | 'otherLineIds' | 'pdfNotes' | 'pictures' | 'playCard' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
 
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   page = this.make();
@@ -141,11 +141,14 @@ export class ScreenNotePages {
       },
       get viewOnly() { return host().viewOnly; }, // (asked later: the page is made before the host is)
       playCard: (card, play) => this.s.playCard(card, play),
-      lineMenu: (id, index, at) => {
+      lineMenu: (id, index, at, on) => {
         const root = this.s.host.doc?.sheets[0].rootTopic;
         const item = root ? copyLineLinkItem(root, id, index) : null;
-        if (item) this.s.menus.show([item], at);
+        const items = [...(on ? this.s.pdfNotes.items(id, on) : []), ...(item ? [item] : [])];
+        if (items.length > 0) this.s.menus.show(items, at);
       },
+      pdfShown: this.s.shell.pdfs ? () => this.s.pdfNotes.soon() : undefined, // (the page is made before the PDF pages are)
+      openPdf: (el) => this.s.pdfNotes.openPage(el),
       otherLineIds: (id) => this.s.otherLineIds(id),
       linked: (id) => this.s.backlinks.map().get(id) ?? [],
       openLinked: (b) => { this.page.close(); this.s.backlinks.open(b); },

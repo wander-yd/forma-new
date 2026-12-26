@@ -1,6 +1,6 @@
 # 在 Forma space 里读 PDF
 
-**状态（2026-12-26）：R1、R2、R3 做好了（space 上看得到页，可以全屏读；第 11、12 节），下一步 R4。** Andrew 说不用等手机试完 R2 就做 R3（2026-12-26），所以 R2 在手机上的情况还没有人看过。 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），照顺序做（第 8 节）。
+**状态（2026-12-26）：R1 到 R4 做好了（space 上、note box 和 Node 里都看得到页，可以全屏读；第 11–13 节），下一步 R5（网页版）。** Andrew 说不用等手机试完 R2 就做 R3（2026-12-26），所以 R2 在手机上的情况还没有人看过。 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），照顺序做（第 8 节）。
 
 > 仓库里的这份是正本。相关：[attachments.md](attachments.md)（附件，A7 的 “PDF 打印件” 由这份代替）、[free-attachments.md](free-attachments.md)（自由的图片和文件）、[web-shell.md](web-shell.md)（网页版）。读的代码：`main` ea743b6（0.5.44）。图是真的 Forma 画面加上画上去的按钮，源文件在 `read-pdf/source/`；图里的论文是编的。
 
@@ -170,7 +170,7 @@ Reading Log 那边怎么用还没设计，所以只给这两样。
 | R1（做好了，第 10 节） | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
 | R2（做好了，第 11 节） | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…；给 Reading Log 读的 `api`（第 6 节）。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
 | R3（做好了，第 12 节） | 全屏：电脑和手机，滑动翻页、放大。和图片的全屏共用手势 | 看得到 | 不 | Sonnet 5.6 high |
-| R4 | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
+| R4（做好了，第 13 节） | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
 | R5 | 网页版：自己带 PDF.js，用到才下载 | 只有网页版 | 不 | Sonnet 5.6 medium |
 
 - R2 之前，双击还是去 Obsidian；R3 之后才是 Forma 全屏。
@@ -257,6 +257,32 @@ space 上自由放的 PDF：右键（手机 ⋮）→ **Show pages** 变成一�
 6. 放得很大（超过约 2 倍）字会有点糊：只有 800 和 1600 两种清楚程度（第 5 节）。
 
 **还没在真机上看过的：** 手机上的滑动和两指，Obsidian 的侧栏手势会不会抢走左右滑；中文、扫描、很长的 PDF。
+
+## 13. R4 做好的（2026-12-26）
+
+写在 note box 和 Node 里的 PDF（`![[a.pdf]]` 独占一行）也能 **Show pages** 了。文件里只改那一行（加上大小，和自由的页一样），没有新字段。
+
+| | 电脑 | 手机 |
+|---|---|---|
+| Show pages | 在 PDF 上右键 | 选中后 ⋮；或在 note 页里长按那张卡片 |
+| 翻页 | 选中 box / Node，下面的按钮条；Page Up / Down | 地图上一样；note 页里每一页下面自带按钮条 |
+| 全屏 | ⤢，或在页上双击 | 地图上：选中后再点一下页；note 页里：点一下页 |
+| Show as card、Start at this page、Open in Obsidian | 在页上右键 | ⋮，或在 note 页里长按那一页 |
+
+- 页宽最多 300 px，box 窄就跟着窄。同一篇里有几份 PDF，按钮条管最后按过的那一份；同一份写两次，各记各的页。
+- 打字时页还在原位、同样大小，不会跳。
+- 看板卡片、Sprint box、Quick capture、悬停预览、网页版和朋友看的页面，仍然是卡片。
+- 代码：`screen/pdfnotes.ts`（哪一页、按钮条、菜单）、`note/pdflines.ts`（改哪一行，只计算），画面还是 `space/objects/pdfspots.ts`。
+- 测试：`note/pdflines.test.ts`；`smoke/pdf-screen.mjs` 的 “PDF pages in …” 三部分（note box、Node、手机 note 页）。
+
+**Deviations（都选保守的做法）：**
+
+1. 在页上单击只选中 box / Node，不开始打字；双击是全屏（要打字就点页外面的字，或用 F2）。
+2. note box 和 Node 里的页不能单独拖大小（那里的图片拖角是另一套，这次不接）。
+3. PDF 后来打不开了（换成有密码的、坏的），页的位置写出原因，大小不变，不自动变回卡片。
+4. 在有两份以上 PDF 的 box 上右键 PDF 外面的地方，不给 PDF 菜单（不知道指哪一份）。
+
+**还没在真机上看过的：** iPhone 上页在地图里的位置（自动测试的 iPhone 引擎只跑 note 页那部分）。
 
 ## 来源
 

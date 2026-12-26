@@ -388,6 +388,21 @@ let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
 const pushed: Scope[] = [];
 let keysPage: { el: HTMLElement; stop(): void } | null = null;
+/** How much of the left edge of the picture at [src] is dark, in twelfths: it says which page of smoke/pdf/text.pdf it is. */
+async function darkTwelfths(src: string): Promise<number> {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(Math.floor(c.width / 100), 0, 1, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++;
+  return Math.round((n / c.height) * 12);
+}
+
 const map = {
   /**
    * The tab's screen is swapped for a look-only one over the same files (sharing, S2), made as the friend's page will make it
@@ -1975,6 +1990,20 @@ const map = {
   vaultLinks: (): string[] => [...vaultLinks],
   /** What another plugin can ask about the PDFs read, and what it was told. */
   pdfReads: (): { list: PdfRead[]; heard: PdfRead[] } => ({ list: pdfReads.all(), heard: [...pdfHeard] }),
+  /** The PDF cards and pages written in text, in [scope]: what each shows ([left] as pdfPage says it), and where it is. */
+  async textPdfs(scope: string): Promise<{ card: boolean; left: number; words: string; label: string | null; x: number; y: number; w: number; h: number }[]> {
+    const all = [...document.querySelectorAll<HTMLElement>(`${scope} [data-embed*=".pdf"]`)];
+    return Promise.all(all.map(async (el) => {
+      const src = /url\("(.*)"\)/.exec(el.style.backgroundImage)?.[1];
+      const count = el.querySelector<HTMLElement>('.fn-pdfn');
+      const r = el.getBoundingClientRect();
+      return {
+        card: !el.classList.contains('fn-pdf'), left: src ? await darkTwelfths(src) : -1, words: el.querySelector('.fn-pdfname')?.textContent ?? '',
+        label: count && count.offsetParent !== null && getComputedStyle(count).display !== 'none' ? count.textContent || null : null,
+        x: r.left, y: r.top, w: r.width, h: r.height,
+      };
+    }));
+  },
   /** The PDF page drawn on Node [id]: its picture (how much of the left edge is dark says which page of text.pdf it is), its words and its "3 / 12". */
   async pdfPage(id: string): Promise<{ left: number; words: string; label: string | null } | null> {
     const face = document.querySelector(`g[data-id="${id}"] [data-pdf]`);
@@ -1982,20 +2011,7 @@ const map = {
     const href = face.querySelector('image')!.getAttribute('href');
     const texts = [...face.querySelectorAll('text')];
     const label = texts[1].closest('svg') as SVGSVGElement;
-    let left = -1;
-    if (href) {
-      const img = new Image();
-      img.src = href;
-      await img.decode();
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth; c.height = img.naturalHeight;
-      const g = c.getContext('2d', { willReadFrequently: true })!;
-      g.drawImage(img, 0, 0);
-      const d = g.getImageData(Math.floor(c.width / 100), 0, 1, c.height).data;
-      let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++;
-      left = Math.round((n / c.height) * 12);
-    }
+    const left = href ? await darkTwelfths(href) : -1;
     return { left, words: texts[0].textContent ?? '', label: label.style.display === 'none' ? null : texts[1].textContent };
   },
   /**

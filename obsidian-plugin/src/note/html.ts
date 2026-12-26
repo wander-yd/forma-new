@@ -87,13 +87,13 @@ export function diagramNode(code: string): HNode {
   return d.message === undefined ? pre : el('div', [pre, el('div', [d.message], { class: 'fn-diagram-why' })], { class: 'fn-diagram-bad' });
 }
 
-function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictures): HNode {
+function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictures, pages?: boolean): HNode {
   const b = blocks[i];
   switch (b.type) {
     case 'paragraph': return el('p', lineKids(b.content), { class: 'fn-p', ...pad(b.depth) });
     case 'heading': return el(`h${b.level}`, lineKids(b.content), { class: 'fn-h' });
     case 'blank': return el('p', [el('br', [])], { class: 'fn-p' });
-    case 'embed': return embedNode(b, pics);
+    case 'embed': return embedNode(b, pics, undefined, pages);
     case 'code': return isDiagramLang(b.lang) ? diagramNode(b.text) : el('pre', [el('code', b.text === '' ? [] : [b.text])], { class: 'fn-code' });
     case 'item': {
       // A to-do shows its box alone (OneNote), unless it is numbered or has a bullet of its own.
@@ -121,11 +121,11 @@ function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictu
   }
 }
 
-/** Note text (title first) as the tree the canvas draws. */
-export function noteTree(text: string, pics?: Pictures): HNode {
+/** Note text (title first) as the tree the canvas draws. [pages]: PDF lines may show their pages (attach/markup.ts). */
+export function noteTree(text: string, pics?: Pictures, pages?: boolean): HNode {
   const { blocks } = readMarkdown(text);
   const nums = numberItems(blocks);
-  const kids = blocks.map((_, i) => block(blocks, i, nums, pics));
+  const kids = blocks.map((_, i) => block(blocks, i, nums, pics, pages));
   return el('div', kids.length ? kids : [el('p', [el('br', [])], { class: 'fn-p' })], { class: 'fn-note' });
 }
 
