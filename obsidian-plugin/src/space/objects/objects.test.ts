@@ -401,7 +401,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).
   const KIND = /\b(?:isSprintBox|isDaywheelBox|daywheelBoxes|DaywheelBoxes|DAYWHEEL_BOX_KEY|formaDaywheel|inBoard|inSprintBox|drawPanel|localBoards|sprintBoxes|LocalBoards|SprintBoxes|gantts|Gantts|GANTT_KEY|formaGantt|KANBAN_KEY|SPRINT_BOX_KEY|formaKanban|formaSprintBox)\b|data-local-board|data-local-gantt|data-sprint-box|data-daywheel-box|\.dropCell\(/;
-  for (const p of ['src/space/render.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
+  for (const p of ['src/space/render.ts', 'src/space/drawbox.ts', 'src/space/keptelements.ts', 'src/space/maplayout.ts', 'src/space/pagecheck.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
     assert.ok(!KIND.test(code(p)), `${p} names a kind of space object (${code(p).match(KIND)?.[0]}): ask src/space/objects/registry.ts`);
   }
 }

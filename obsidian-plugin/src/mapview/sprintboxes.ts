@@ -47,7 +47,7 @@ import { drawPhoneWaiting, drawWaitingLine } from '../cards/waitline';
 import type { BoxSwitch, ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
-import type { Typing } from '../space/render';
+import type { Typing } from '../space/maplayout';
 import type { Ghost } from '../space/ghost';
 import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';

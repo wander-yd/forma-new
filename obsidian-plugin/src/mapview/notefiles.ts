@@ -23,7 +23,7 @@ import { docHolders, docText, docTopics, fileWith, hasProperties, newDocText, ti
 import { canMakeDoc, fileText, makeDoc, takeDoc } from '../store/makedoc';
 import { revOf, showDoc } from '../store/mapdocs';
 import { type NoteFiles, sameText } from '../store/notefile';
-import { conflictOriginal, syncOriginal } from '../store/saves';
+import { conflictOriginal } from '../store/saves';
 import { type RawTopic, type XmindDoc, detachedOf, findTopic } from '../xmind';
 import { parentOf } from '../edit';
 
@@ -80,9 +80,6 @@ export interface NoteFilesFlowDeps {
   /** Where Add Markdown file… puts its box: the empty spot pressed last, else a place in view. */
   spot(): Point;
 }
-
-/** Conflict copies the person was told about (by any tab). */
-const told = new Set<string>();
 
 const RESTART_NOTE = 'Undo starts again here';
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -474,24 +471,13 @@ export class NoteFilesFlow {
     });
   }
 
-  /** An .md came or was renamed: the missing files may be found now. A conflict copy of a file shown here is said once. */
-  noteCame(path: string): void {
-    this.looked.clear();
-    this.tellCopy(path);
-  }
+  /** An .md came or was renamed: the missing files may be found now. (A conflict copy of one is merged in: store/mdfile.ts.) */
+  noteCame(): void { this.looked.clear(); }
 
-  /** The map was opened: conflict copies of the files it shows that came while it was closed are said. */
+  /** The map was opened. */
   loaded(): void {
     this.looked.clear();
     this.whole.clear();
-    if (this.shown().size > 0) for (const p of this.d.notes()) this.tellCopy(p);
-  }
-
-  private tellCopy(path: string): void {
-    const original = syncOriginal(path); // (one Forma made is said when it is made)
-    if (original === null || told.has(path) || !this.shown().has(original)) return;
-    told.add(path);
-    this.d.notice(`Forma: ${nameOf(original)} was changed on two devices; the other version is in ${nameOf(path)}`);
   }
 
   /** The ones of [files] that are not known to be gone. */

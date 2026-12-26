@@ -13,7 +13,7 @@ import { wikiHref } from '../note/wikilink';
 import type { Status } from '../board/model';
 import { toggle } from '../selection';
 import { cardMenu, ganttRowMenu, topicMenu } from '../mapview/menus';
-import { BRANCH_COLOURS } from '../space/render';
+import { BRANCH_COLOURS } from '../core/colours';
 import { SpaceObjects } from '../space/objects/registry';
 import { NoteBoxes } from '../space/objects/notes';
 import { FreeFiles } from '../space/objects/files';

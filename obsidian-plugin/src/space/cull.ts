@@ -129,3 +129,8 @@ export function stale(boxes: readonly CullBox[], drawn: Drawn, view: CullRect, a
   }
   return out;
 }
+
+/** [p] without the boxes in [out], and without their lines (a line has its child's id). */
+export function without(p: CullPlan, out: ReadonlySet<string>): CullPlan {
+  return out.size === 0 ? p : { boxes: p.boxes.filter((id) => !out.has(id)), lines: p.lines.filter((id) => !out.has(id)) };
+}
