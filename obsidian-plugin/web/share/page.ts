@@ -74,7 +74,8 @@ export class FriendPage {
   private fileBar: HTMLElement | null = null;
   private fetching = false;
   /** The addresses made for saving files. */
-  private saves: string[] = [];
+  /** The address under which each fetched file is saved, one for each however often it is pressed. */
+  private readonly saves = new Map<string, string>();
   private closeMenu: (() => void) | null = null;
   private newer: HTMLElement | null = null;
   private toast: HTMLElement | null = null;
@@ -171,8 +172,8 @@ export class FriendPage {
     this.newer?.remove();
     this.newer = null;
     this.dropFileBar();
-    for (const url of this.saves) URL.revokeObjectURL(url);
-    this.saves = [];
+    for (const url of this.saves.values()) URL.revokeObjectURL(url);
+    this.saves.clear();
     for (let i = 1; i <= (s?.trail.length ?? 0); i++) this.layers.closed(`door${i}`);
     this.up.hidden = true;
     // The menu and the dialogs (Search lists the words of the space) are not inside the map: closed by name, while it is there.
@@ -318,8 +319,8 @@ export class FriendPage {
   private offerSave(path: string, bytes: Uint8Array): void {
     this.newFileBar().textContent = `${path} · ${formatSize(bytes.length)}`;
     const save = this.fileBar!.createEl('a', { text: 'Save' });
-    const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/octet-stream' }));
-    this.saves.push(url);
+    let url = this.saves.get(path);
+    if (url === undefined) this.saves.set(path, url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/octet-stream' })));
     save.href = url;
     save.download = path;
     const shut = this.fileBar!.createEl('button', { text: '×' });

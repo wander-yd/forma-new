@@ -58,6 +58,8 @@ interface Kept {
   prints: Record<string, { version: number; print: Print }>;
   /** Files renamed or moved here since they were sent, by share: [from] as the list has it, [to] where it is. */
   moved: Record<string, { from: string; to: string }>;
+  /** What was chosen to go along, by share, as this device sent it last: a Forma from before S6 drops it from the list. */
+  picked: Record<string, Choices>;
 }
 
 const KEY = 'forma-share-known';
@@ -131,27 +133,30 @@ export class ShareDesk {
   private owner({ address, main }: Setup): string { return hashKey(`${address} ${setupCode(main)}`); }
 
   private known(): Kept {
-    const setup = this.setup.ready, of = setup ? this.owner(setup) : '', none: Kept = { of, shares: [], prints: {}, moved: {} };
+    const setup = this.setup.ready, of = setup ? this.owner(setup) : '', none: Kept = { of, shares: [], prints: {}, moved: {}, picked: {} };
     if (!setup) return none;
     try {
       const v = JSON.parse(this.host.kept.get(KEY) ?? 'null') as Partial<Kept> | null;
       if (v?.of !== of || !Array.isArray(v.shares)) return none;
       const prints = Object.entries(v.prints ?? {}).filter(([, p]) => typeof p?.version === 'number' && isPrint(p.print));
       const moved = Object.entries(v.moved ?? {}).filter(([, m]) => typeof m?.from === 'string' && typeof m.to === 'string');
-      return { of, shares: v.shares.filter(isShare), prints: Object.fromEntries(prints), moved: Object.fromEntries(moved) };
+      const picked = Object.entries(v.picked ?? {}).filter(([, c]) => Array.isArray(c?.with) && Array.isArray(c.without));
+      return { of, shares: v.shares.filter(isShare), prints: Object.fromEntries(prints), moved: Object.fromEntries(moved), picked: Object.fromEntries(picked) };
     } catch { return none; }
   }
 
   /** Keeps [shares] as they are for the setup [of]; not when another server or code was set meanwhile, whose shares are others. */
-  private keep(of: string, shares: Share[], add?: { id: string; version: number; print: Print }): void {
-    const known = this.known(), { prints, moved } = known;
+  private keep(of: string, shares: Share[], add?: { id: string; version: number; print: Print; picked?: Choices }): void {
+    const known = this.known(), { prints, moved, picked } = known;
     if (of !== known.of) return;
     this.keeps++;
     const at = new Map(shares.map((s) => [s.id, s.file]));
     if (add) prints[add.id] = { version: add.version, print: add.print };
+    if (add?.picked) picked[add.id] = add.picked;
     this.store({
       of, shares, prints: Object.fromEntries(Object.entries(prints).filter(([id]) => at.has(id))),
       moved: Object.fromEntries(Object.entries(moved).filter(([id, m]) => at.get(id) === m.from)), // (sent from its new place: the list has it)
+      picked: Object.fromEntries(Object.entries(picked).filter(([id]) => at.has(id))),
     });
     this.recount();
     this.tell();
@@ -210,9 +215,13 @@ export class ShareDesk {
   /** The clean copy of the file at [path] as it is now, with [choices]. The server is not asked. */
   make(path: string, choices?: Choices): Promise<Made> { return this.host.maker.make(path, choices); }
 
+  /** What [share] was sent with: as the list says, else as this device remembers it. */
+  picked(share: Share): Choices | undefined { return share.picked ?? this.known().picked[share.id]; }
+
   /** [made], made again with what [share] was sent with, unless [choices] were made here. */
   private async asSent(share: Share | null, made: Made, choices?: Choices): Promise<Made> {
-    return !choices && share?.picked ? this.make(made.file, share.picked) : made;
+    const picked = share && !choices ? this.picked(share) : undefined;
+    return picked ? this.make(made.file, picked) : made;
   }
 
   /** Can friends see the file of [made], and what have they not seen? Asks the server. [choices]: what was chosen in the window. */
@@ -283,7 +292,7 @@ export class ShareDesk {
         return server.send(null, about, out, progress);
       });
       const others = this.shares.filter((s) => s.id !== sent.share.id && s.id !== share?.id);
-      this.keep(of, [...others, sent.share], { id: sent.share.id, version: sent.share.version, print: made.print });
+      this.keep(of, [...others, sent.share], { id: sent.share.id, version: sent.share.version, print: made.print, picked: made.choices });
       const left = new Set(sent.left);
       return { share: sent.share, left: [...made.pictures, ...cards].filter((p) => left.has(p.name)).map((p) => p.path) };
     } catch (e) {

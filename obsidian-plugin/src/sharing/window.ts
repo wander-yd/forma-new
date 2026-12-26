@@ -86,7 +86,7 @@ export function openShareWindow(h: WindowHost): void {
     if (checking || asking || !looked?.share) return;
     checking = true;
     try {
-      const { share } = looked, now = ++turn, fresh = await desk.make(path, chosen ?? share.picked), got = await desk.compare(share, fresh);
+      const { share } = looked, now = ++turn, fresh = await desk.make(path, chosen ?? desk.picked(share)), got = await desk.compare(share, fresh);
       if (now === turn) { made = fresh; looked = got; }
     } finally { checking = false; }
   };
@@ -116,7 +116,7 @@ export function openShareWindow(h: WindowHost): void {
       if (!open) { h.platform.notice(first ? `Forma: friends can look at ${title} now. The link is in its Share window.` : `Forma: friends see the new ${title} now.`); return; }
       left = sent.left;
       chosen = undefined;
-      made = await desk.make(path, sent.share.picked);
+      made = await desk.make(path, desk.picked(sent.share));
       looked = await desk.compare(sent.share, made); // (it may have been changed while it was sent)
       said = first ? 'Friends can look now. Send them the link.' : looked.changes && countOf(looked.changes) > 0 ? 'Sent.' : 'Friends see it as it is now.';
       link = await desk.linkOf(sent.share);
@@ -153,14 +153,15 @@ export function openShareWindow(h: WindowHost): void {
   /** A box was ticked or not: the space is read again with that. */
   const tick = async (row: Ticked, on: boolean): Promise<void> => {
     if (!made) return;
-    chosen = choose(made.choices, row, on);
+    const next = choose(made.choices, row, on);
     away = 'tick';
     trouble = said = '';
     const now = ++turn;
     draw();
     try {
-      const fresh = await desk.make(path, chosen), got = looked?.share ? await desk.compare(looked.share, fresh) : looked;
-      if (now === turn) { made = fresh; looked = got; }
+      const fresh = await desk.make(path, next), got = looked?.share ? await desk.compare(looked.share, fresh) : looked;
+      // (Only now is it what Update sends: a box never shows something else than that.)
+      if (now === turn) { chosen = fresh.choices; made = fresh; looked = got; }
     } catch (e) { trouble = why(e, 'look'); }
     away = null;
     draw();
@@ -259,7 +260,8 @@ export function openShareWindow(h: WindowHost): void {
         list = more;
       }
       lines(list, on ? '' : 'Goes along', told.goes);
-      ticks(list, made, busy || asking);
+      // (Not before it is known what was ticked when it was sent last: a tick made without that would lose it.)
+      ticks(list, made, busy || asking || (desk.ready && !looked));
       lines(list, 'Stays with you', told.stays);
       note(list, 'is-warning', told.hidden);
     } else if (!trouble) note(el, '', 'Reading the space…');

@@ -25,14 +25,21 @@ export interface Ticked extends Choice { name: string; detail: string; on: boole
 export function ticksOf(made: Pick<Made, 'files' | 'picks'>): { rows: Ticked[]; over: string } {
   const files = new Map<string, Ticked>();
   let sum = 0;
+  // Named as the owner knows them (in the copy a name may be made up); by the whole path where two are called the same.
+  const named = (paths: readonly string[]): ((path: string) => string) => {
+    const base = (p: string): string => p.slice(p.lastIndexOf('/') + 1), all = [...new Set(paths)].map(base);
+    return (p) => (all.indexOf(base(p)) === all.lastIndexOf(base(p)) ? base(p) : p);
+  };
+  const fileName = named(made.files.map((f) => f.path));
   for (const f of made.files) {
     if (files.has(f.path)) continue;
     const can = !tooLarge(f.size), on = !f.off;
     if (on) sum += f.size;
-    files.set(f.path, { kind: 'file', key: f.path, size: f.size, name: f.name, on, can, detail: can ? formatSize(f.size) : `${formatSize(f.size)}, too big to send (${mb(LIMITS.file)} at most): only its name and size go` });
+    files.set(f.path, { kind: 'file', key: f.path, size: f.size, name: fileName(f.path), on, can, detail: can ? formatSize(f.size) : `${formatSize(f.size)}, too big to send (${mb(LIMITS.file)} at most): only its name and size go` });
   }
+  const titles = made.picks.map((d) => d.title);
   const doors = made.picks.map((d): Ticked => ({
-    kind: 'door', key: d.id, name: d.title, on: d.on, can: d.found,
+    kind: 'door', key: d.id, file: d.file, name: titles.indexOf(d.title) === titles.lastIndexOf(d.title) ? d.title : `${d.title} (${d.file})`, on: d.on, can: d.found,
     detail: !d.found ? 'its file is not found: only its name goes' : d.on ? 'the file behind this door goes, all of it' : 'a door: only its name goes',
   }));
   return { rows: [...files.values(), ...doors], over: sum > LIMITS.space ? `The files are more than ${mb(LIMITS.space)} together, which is too much to share. Untick some.` : '' };

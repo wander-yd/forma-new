@@ -29,7 +29,7 @@ export interface Share {
   /** The id of the copy that was sent last: the same Nodes and words have the same one (Sharing.printOf). */
   print: string;
   /** What the owner chose to send along (sharing/make.ts Choices): every device sends the same. */
-  picked?: { with: string[]; without: { path: string; size: number }[] };
+  picked?: { with: { id: string; file: string }[]; without: { path: string; size: number }[] };
 }
 
 /** What goes out: the copy (share/copy.ts) and its pictures and files, each made when it is its turn. */
@@ -103,7 +103,8 @@ export class Sharing {
       if (e instanceof ShareError && e.why === 'gone') await this.forget(wanted); // (another device stopped it)
       throw e;
     });
-    const mine: Share = { id: wanted, ...about, ...done };
+    // (What the line of the list says that this Forma does not know stays on it.)
+    const mine: Share = { ...share!, ...about, ...done };
     let listed = false;
     await this.changeList((shares) => {
       const now = shares.find((s) => s.id === wanted);

@@ -1543,5 +1543,6 @@ body {
 .forma-share-previewhead { flex: none; margin-right: 32px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .forma-share-previewback { margin-right: 10px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 @media (pointer: coarse) { .forma-share-previewback { min-height: 44px; } }
+.forma-share-previewback[hidden] { display: none; }
 .forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 @media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }

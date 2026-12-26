@@ -60,7 +60,7 @@ void test('every reason has its words, and a failed stop says that friends can s
 });
 
 void test('the boxes to tick: files and the files behind doors', () => {
-  const made = { files: [{ path: 'a/talk.mp4', name: 'talk.mp4', size: 5e6 }, { path: 'a/talk.mp4', name: 'File.mp4', size: 5e6 }, { path: 'big.mov', name: 'big.mov', size: 2e8, off: true as const }], picks: [{ id: 'm', title: 'Money', found: true, on: false }, { id: 'x', title: 'Lost', found: false, on: false }] };
+  const made = { files: [{ path: 'a/talk.mp4', name: 'talk.mp4', size: 5e6 }, { path: 'a/talk.mp4', name: 'File.mp4', size: 5e6 }, { path: 'big.mov', name: 'big.mov', size: 2e8, off: true as const }], picks: [{ id: 'm', file: 'Money.forma', title: 'Money', found: true, on: false }, { id: 'x', file: 'Lost.forma', title: 'Lost', found: false, on: false }] };
   const { rows, over } = ticksOf(made);
   assert.deepEqual(rows.map((r) => [r.kind, r.name, r.on, r.can]), [['file', 'talk.mp4', true, true], ['file', 'big.mov', false, false], ['door', 'Money', false, true], ['door', 'Lost', false, false]]);
   assert.match(rows[1].detail, /too big to send \(100 MB at most\)/);
@@ -70,6 +70,10 @@ void test('the boxes to tick: files and the files behind doors', () => {
   let c = choose(NO_CHOICES, rows[0], false);
   assert.deepEqual(c, { with: [], without: [{ path: 'a/talk.mp4', size: 5e6 }] });
   c = choose(c, rows[2], true);
-  assert.deepEqual(c.with, ['m']);
+  assert.deepEqual(c.with, [{ id: 'm', file: 'Money.forma' }]);
   assert.deepEqual(choose(choose(c, rows[0], true), rows[2], false), NO_CHOICES);
+
+  // Two called the same are told apart by where they are; a name made up in the copy is not used here.
+  const two = ticksOf({ files: [{ path: 'a/talk.mp4', name: 'File.mp4', size: 1 }, { path: 'b/talk.mp4', name: 'File 2.mp4', size: 1 }, { path: 'b/song.wav', name: 'File.wav', size: 1 }], picks: [{ id: 'm', file: 'Money.forma', title: 'Money', found: true, on: false }, { id: 'm', file: 'Old/Money.forma', title: 'Money', found: true, on: false }] }).rows;
+  assert.deepEqual(two.map((r) => r.name), ['a/talk.mp4', 'b/talk.mp4', 'song.wav', 'Money (Money.forma)', 'Money (Old/Money.forma)']);
 });
