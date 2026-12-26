@@ -5,10 +5,6 @@
   "buildCommand": "npx tsc --noEmit && npm test && npm run build:web",
   "outputDirectory": "build/web",
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "main": true
-    }
-  },
-  "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- manifest.json && exit 0 || exit 1"
+    "deploymentEnabled": false
+  }
 }
