@@ -4,6 +4,10 @@
 
 import { baseName, fileKind } from './embed';
 import { formatSize } from './store';
+import type { Size } from './imagesize';
+
+/** The default size of the card of a video, audio, PDF or other file on the space (free.ts). */
+export const CARD_SIZE: Size = { w: 260, h: 64 };
 
 /** Is [target] drawn as a card? Everything but pictures (shown as pictures) and notes (a link, until internal links). */
 export function isCard(target: string): boolean {

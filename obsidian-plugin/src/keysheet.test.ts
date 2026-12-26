@@ -40,6 +40,7 @@ function screen(log: string[]): ConstructorParameters<typeof ScreenKeys>[0] {
     doors: { isDoor: () => true, open: does('door') },
     editing: { hardwareKey: () => {}, start: does('edit'), enterKey: does('enter'), tabKey: does('tab'), editorKey: does('editor') },
     filing: { openTags: does('tags') },
+    freeFiles: { pageBar: () => ({}), turnBy: does('turnpage') },
     fitting: { all: does('fitall'), selection: does('fitsel'), zoom: does('zoom') },
     freeFrames: { ids: () => [] },
     gestures: { escape: () => false, pressing: false, local: () => ({ x: 0, y: 0 }), hit: () => null },

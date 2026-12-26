@@ -9,6 +9,7 @@
 import { isNoteAt, pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
+import { pickFiles } from '../ui/pick-files';
 import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
 import { liftPictures } from '../note/pastedpictures';
 import type { AttachServices, Incoming } from '../attach/lines';
@@ -48,6 +49,14 @@ export class AttachTool {
       void this.add(files.map((f) => ({ name: f.name, size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) })),
         hit?.id ?? null, sheetPoint(host.boxes, host, p));
     });
+  }
+
+  /** Add files… (a phone's empty-space menu): what the system's picker gives goes on the space at the spot pressed. */
+  pick(): void {
+    const h = this.host, at = pastePoint(h);
+    // (Asked at once, in the press: a browser opens a picker for nothing else.)
+    void pickFiles(h.contentEl.ownerDocument, 'files').then((files) => this.add(incomingFiles(files, new Date()), null, at))
+      .catch((e: unknown) => h.platform.notice(`Forma: could not add files: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   /** A paste on the map: its files are added; anything else is pasted as ever (the clipboard read, clipboard.ts). */

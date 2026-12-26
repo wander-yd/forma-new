@@ -8,7 +8,7 @@ import { placeMenu } from '../menu';
 import { keepIn } from '../ui/popup';
 import type { Command, MenuItem } from '../viewhost';
 import {
-  ADD_CHILD, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
+  ADD_CHILD, ADD_FILES, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
 } from '../menuitems';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
@@ -137,11 +137,13 @@ export class Toolbar {
     addNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); }); // (the search box takes over)
     const newNote = textButton(NEW_NOTE.title, () => NEW_NOTE.cmd);
     newNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    const addFiles = textButton(ADD_FILES.title, () => ADD_FILES.cmd);
+    addFiles.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     const frameHere = textButton(BOUNDARY_HERE.title, () => BOUNDARY_HERE.cmd);
     frameHere.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     this.shareBtn = textButton(SHARE.title, () => SHARE.cmd);
     this.shareBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
-    this.blankMenu.append(newNote, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, frameHere, this.sprintBtn, this.shareBtn);
+    this.blankMenu.append(newNote, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, addFiles, frameHere, this.sprintBtn, this.shareBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {

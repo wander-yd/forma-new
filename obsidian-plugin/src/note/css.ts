@@ -168,6 +168,14 @@ ${fillCss()}
 .fn-pic-bar button { display: flex; align-items: center; gap: 4px; justify-content: center; min-width: 26px; height: 28px; margin: 0; padding: 3px 7px; border: none; border-radius: 4px; background: transparent; box-shadow: none; color: var(--forma-text-normal, #222222); font: inherit; cursor: pointer; }
 .fn-pic-bar button:hover, .fn-pic-bar button[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-pic-icon { display: inline-flex; }
+.fn-page-bar > button[data-page="back"], .fn-page-bar > button[data-page="on"] { font-size: 20px; line-height: 1; min-width: 32px; }
+.fn-page-bar > button[data-page="where"] { min-width: 64px; }
+.fn-page-bar > button:disabled { opacity: .35; cursor: default; }
+.fn-page-bar > input { width: 64px; height: 28px; margin: 0; padding: 0 4px; text-align: center; font: inherit; }
+.fn-page-bar.fn-page-touch { font-size: 16px; }
+.fn-page-bar.fn-page-touch > button { height: 44px; min-width: 44px; }
+.fn-page-bar.fn-page-touch > button[data-page="where"] { min-width: 80px; }
+.fn-page-bar.fn-page-touch > input { width: 80px; height: 44px; font-size: 16px; }
 .fn-pic-bar button svg { width: 15px; height: 15px; }
 .fn-pic-more { position: absolute; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; padding: 2px; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .fn-pic-more.fn-above { top: auto; bottom: calc(100% + 4px); }

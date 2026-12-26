@@ -71,6 +71,9 @@ import { FUSE_SMALL, fuse } from '../src/store/livesnap';
 import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
 import type { Box } from '../src/layout';
 import { captureLinks, type LinkFiles } from '../src/vault/linkfiles';
+import { PdfPages } from '../src/attach/pdfpages';
+import { PdfReads, type PdfRead, type PdfService } from '../src/attach/pdfreads';
+import type { PdfJs } from '../src/core/platform';
 import type { VaultPlatform } from '../src/core/platform';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
@@ -247,7 +250,23 @@ const sharing = new ShareDesk({
 for (const event of ['modify', 'create', 'delete'] as const) vault.on(event, ((f: TFile) => { sharing.changed(f.path); }) as never);
 vault.on('rename', ((f: TFile, old: string) => { sharing.renamed(old, f.path); }) as never);
 let shareSettings: { el: HTMLElement; stop(): void } | null = null;
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() });
+/** PDF pages, as main.ts makes them: only on a page served with PDF.js beside it (?pdf, smoke/pdf-screen.mjs). */
+type PdfLib = PdfJs & { GlobalWorkerOptions: { workerSrc: string } };
+const pdfReads = new PdfReads(localStore(leaf.app as never), (ms, f) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); });
+/** What another plugin was told (the api of main.ts). */
+const pdfHeard: PdfRead[] = [];
+pdfReads.api().onPdfRead((r) => pdfHeard.push(r));
+const pdfPages = location.search.includes('pdf') ? new PdfPages({
+  source: async () => {
+    const lib = await import(`${location.origin}/pdfjs/build/pdf.min.mjs`) as PdfLib;
+    lib.GlobalWorkerOptions.workerSrc = `/pdfjs/build/pdf.worker.min.mjs`;
+    return { lib, data: `${location.origin}/pdfjs/` };
+  },
+  read: (path) => new ObsidianFiles(vault as never).readBytes(path),
+  phone: location.search.includes('mobile'),
+}) : null;
+const pdfs: PdfService | undefined = pdfPages ? { pages: pdfPages, read: (path, page, pages) => pdfReads.read(path, page, pages) } : undefined;
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -1940,6 +1959,31 @@ const map = {
   cssChange(): void { for (const f of cssChange) f(); },
   /** Vault links opened from notes (Obsidian's openLinkText), in order. */
   vaultLinks: (): string[] => [...vaultLinks],
+  /** What another plugin can ask about the PDFs read, and what it was told. */
+  pdfReads: (): { list: PdfRead[]; heard: PdfRead[] } => ({ list: pdfReads.all(), heard: [...pdfHeard] }),
+  /** The PDF page drawn on Node [id]: its picture (how much of the left edge is dark says which page of text.pdf it is), its words and its "3 / 12". */
+  async pdfPage(id: string): Promise<{ left: number; words: string; label: string | null } | null> {
+    const face = document.querySelector(`g[data-id="${id}"] [data-pdf]`);
+    if (!face) return null;
+    const href = face.querySelector('image')!.getAttribute('href');
+    const texts = [...face.querySelectorAll('text')];
+    const label = texts[1].closest('svg') as SVGSVGElement;
+    let left = -1;
+    if (href) {
+      const img = new Image();
+      img.src = href;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(Math.floor(c.width / 100), 0, 1, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++;
+      left = Math.round((n / c.height) * 12);
+    }
+    return { left, words: texts[0].textContent ?? '', label: label.style.display === 'none' ? null : texts[1].textContent };
+  },
   /**
    * Adds floating notes [notes] (text, top-left corner in map units, optional width) as if they had been saved
    * there by an older Forma: positions are the centres of their plain-text size. Redraws; returns their ids.
