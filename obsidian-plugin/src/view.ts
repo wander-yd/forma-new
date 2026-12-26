@@ -22,6 +22,7 @@ import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
 import { LOOK_KEY, readLook } from './space/display';
 import type { FilterStore } from './tasks/filters';
 import { localStore } from './obsidian/localstore';
+import { keepFromMap } from './ui/pictureview';
 import { RecentPlaces } from './search/recent';
 import type { SearchEntry } from './search/entries';
 import type { BranchItem } from './branchpick';
@@ -35,7 +36,10 @@ import { openPitch } from './pitch/screen';
 import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
-import { BOOK_VIEW, type BookSetup, handBook, openBookBeside, showBook } from './obsidian/booktab';
+import { BOOK_VIEW, type BookSetup, handBook, openBeside, showBook } from './obsidian/booktab';
+import { type BookSpot, parseSpot } from './books/spot';
+import { type WordTab, showWord } from './obsidian/wordtab';
+import { WORD_VIEW, isWord } from './obsidian/wordtypes';
 import type { BookShelf } from './books/shelf';
 import type { BookReader } from './books/reader';
 
@@ -62,6 +66,8 @@ const obsidianDiagrams: DiagramLoader = async () => {
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
   readonly screen: MapScreen;
+  /** The Word file read over the space now (a phone). */
+  private word: { over: HTMLElement; tab: WordTab } | null = null;
   /** The name the user gave this tab ('' = automatic). Kept in the tab's state, never in the file. */
   private tabName = '';
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
@@ -73,6 +79,40 @@ export class XmindView extends FileView {
     provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
+    // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
+    const catchBack = Platform.isMobile ? (back: () => void) => {
+      let over = false;
+      const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
+      const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
+      window.containerEl.addClass('forma-pitch-catch');
+      window.open();
+      return () => done(() => window.close());
+    } : undefined;
+    // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
+    // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
+    const holdKeys = (over: HTMLElement, press: (e: KeyboardEvent) => void): (() => void) => {
+      const { keymap } = this.app, scope = new Scope(), win = over.ownerDocument.defaultView!;
+      scope.register(null, null, (e) => { press(e); return false; });
+      // (Preview is pitched from a dialog of Forma's: that one, and those under it, are not over the Pitch.)
+      const page = win.document, under = new Set(over.closest('.forma-dialog') ? page.querySelectorAll('.modal-container.forma-dialog') : []);
+      const dialog = (): boolean => Array.from(page.querySelectorAll('.modal-container:not(.forma-pitch-catch)')).some((m) => !under.has(m));
+      let held = false;
+      const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
+      // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.
+      const hold = (): void => {
+        if (held) return;
+        if (dialog()) { closed.observe(page.body, { childList: true }); return; }
+        closed.disconnect();
+        keymap.pushScope(scope);
+        held = true;
+      };
+      const closed = new MutationObserver(() => { if (!dialog()) hold(); });
+      const away = (): void => { if (!held || !dialog()) drop(); };
+      win.addEventListener('focus', hold);
+      win.addEventListener('blur', away);
+      hold();
+      return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', away); drop(); };
+    };
     const shell: ScreenShell = {
       // Every tab and window of this vault uses the one index of the Forma files (links, who links here, search).
       index: sharedVaultIndex(this.app.vault, files, vault, restAWhile),
@@ -98,10 +138,14 @@ export class XmindView extends FileView {
       sizes,
       pdfs,
       books,
-      // A book opens beside the space (desktop). A phone hands it to another app, the Reading app.
-      readBook: (path) => {
-        if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
-        else void openBookBeside(this.app, path);
+      // A book or a Word file opens beside the space (desktop). A phone hands a book to another app, the Reading app, and
+      // reads a Word file full screen.
+      readBook: (path, spot) => {
+        if (isWord(path)) {
+          if (Platform.isMobile) this.readWord(path);
+          else void openBeside(this.app, path, WORD_VIEW);
+        } else if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
+        else void openBeside(this.app, path, BOOK_VIEW, spot);
       },
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -119,7 +163,7 @@ export class XmindView extends FileView {
       sharing: sharing && {
         open: (path, seen, doc) => openShareWindow({
           desk: sharing.desk, openSettings: sharing.openSettings, path, seen, doc, dialogs: plainDialogs(doc),
-          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f),
+          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f), catchBack, holdKeys,
         }),
         follow: (path) => sharing.desk.follow(path),
         markOf: (path) => sharing.desk.markOf(path),
@@ -127,38 +171,8 @@ export class XmindView extends FileView {
       },
       pitch: (ask) => openPitch(ask, {
         over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
-        // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
-        catchBack: Platform.isMobile ? (back) => {
-          let over = false;
-          const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
-          const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
-          window.containerEl.addClass('forma-pitch-catch');
-          window.open();
-          return () => done(() => window.close());
-        } : undefined,
-        // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
-        // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
-        holdKeys: (press) => {
-          const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
-          scope.register(null, null, (e) => { press(e); return false; });
-          const page = win.document, dialog = (): boolean => !!page.querySelector('.modal-container:not(.forma-pitch-catch)');
-          let held = false;
-          const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
-          // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.
-          const hold = (): void => {
-            if (held) return;
-            if (dialog()) { closed.observe(page.body, { childList: true }); return; }
-            closed.disconnect();
-            keymap.pushScope(scope);
-            held = true;
-          };
-          const closed = new MutationObserver(() => { if (!dialog()) hold(); });
-          const away = (): void => { if (!held || !dialog()) drop(); };
-          win.addEventListener('focus', hold);
-          win.addEventListener('blur', away);
-          hold();
-          return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', away); drop(); };
-        },
+        catchBack,
+        holdKeys: (press) => holdKeys(this.contentEl, press),
       }),
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
       // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.
@@ -282,7 +296,34 @@ export class XmindView extends FileView {
   }
 
   async onUnloadFile(): Promise<void> {
+    this.closeWord();
     this.screen.unload();
+  }
+
+  /** The Word file at [path] full screen over the space, with ✕ back to it (a phone). */
+  private readWord(path: string): void {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    this.closeWord();
+    const over = this.contentEl.ownerDocument.createElement('div');
+    over.className = 'fn-word-screen';
+    keepFromMap(over);
+    // Nothing pasted, copied, cut or dropped reaches the map, and Obsidian's side panels do not hear the fingers.
+    for (const type of ['copy', 'cut', 'paste']) over.addEventListener(type, (e) => e.stopPropagation());
+    for (const type of ['touchstart', 'touchmove']) over.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    this.contentEl.append(over);
+    const tab = showWord(over, this.app, new ObsidianFiles(this.app.vault), file, {
+      phone: true, kept: localStore(this.app), notice: (message) => { new Notice(message); }, close: () => this.closeWord(),
+    }, setIcon);
+    this.word = { over, tab };
+    tab.focus();
+  }
+
+  private closeWord(): void {
+    const word = this.word;
+    this.word = null;
+    word?.tab.close();
+    word?.over.remove();
   }
 
   /** Obsidian asks where in the file to look when it opens it from a link. */
@@ -409,6 +450,8 @@ export class BookView extends FileView {
   private reader: BookReader | null = null;
   /** Counts the files this tab was given: what is still being read for an earlier one is dropped. */
   private loads = 0;
+  /** A link's place that was asked for while the book was still being read. */
+  private spot: BookSpot | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly setup: BookSetup) {
     super(leaf);
@@ -436,10 +479,24 @@ export class BookView extends FileView {
     if (gone()) { reader?.destroy(); return; }
     this.reader = reader;
     if (this.app.workspace.getActiveViewOfType(BookView) === this) reader?.focus();
+    if (this.spot) reader?.openAt(this.spot);
+    this.spot = null;
+  }
+
+  /** A link to words of the book: from a space (openBeside), or Obsidian's own for a link in a note. */
+  setEphemeralState(state: unknown): void {
+    super.setEphemeralState?.(state);
+    const subpath = (state as { subpath?: unknown } | null)?.subpath;
+    const spot = typeof subpath === 'string' ? parseSpot(subpath).spot : null;
+    if (!spot) return;
+    if (this.reader) this.reader.openAt(spot);
+    else this.spot = spot;
   }
 
   async onUnloadFile(): Promise<void> {
     this.loads++;
+    // (A place asked for in this book is nothing in the next one.)
+    this.spot = null;
     this.drop();
   }
 
@@ -447,6 +504,38 @@ export class BookView extends FileView {
     if (this.reader) this.setup.own.progress.flush();
     this.reader?.destroy();
     this.reader = null;
+    this.contentEl.empty();
+  }
+}
+
+/** A Word file, read in a tab of its own (docs/design/read-books.md §4). The screen is src/word/viewer.ts. */
+export class WordView extends FileView {
+  private tab: WordTab | null = null;
+
+  constructor(leaf: WorkspaceLeaf, private readonly setup: Omit<BookSetup, 'folder' | 'own'>) {
+    super(leaf);
+  }
+
+  getViewType(): string { return WORD_VIEW; }
+  getDisplayText(): string { return this.file?.basename ?? 'Word'; }
+  getIcon(): string { return 'file-text'; }
+  canAcceptExtension(ext: string): boolean { return ext === 'docx'; }
+
+  async onOpen(): Promise<void> {
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.tab?.focus(); }));
+  }
+
+  async onLoadFile(file: TFile): Promise<void> {
+    this.drop();
+    this.tab = showWord(this.contentEl, this.app, new ObsidianFiles(this.app.vault), file, { ...this.setup, phone: Platform.isMobile }, setIcon);
+    if (this.app.workspace.getActiveViewOfType(WordView) === this) this.tab.focus();
+  }
+
+  async onUnloadFile(): Promise<void> { this.drop(); }
+
+  private drop(): void {
+    this.tab?.close();
+    this.tab = null;
     this.contentEl.empty();
   }
 }

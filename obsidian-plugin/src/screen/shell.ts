@@ -1,6 +1,7 @@
 // What the map screen needs of the app it runs in (Obsidian: src/view.ts; the web version: web/shell.ts), the file it is
 // given and the keys it takes. Types only.
 import type { BookShelf } from '../books/shelf';
+import type { BookSpot } from '../books/spot';
 import type { FileOut, FormaPlatform, MenuItem, MenuPoint } from '../core/platform';
 import type { Files } from '../core/files';
 import type { PdfService } from '../attach/pdfreads';
@@ -123,8 +124,8 @@ export interface ScreenShell {
   readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
   /** The pages of PDFs, one for the whole app, and where a page turned is told. Left out: every PDF is a card. */
   readonly pdfs?: PdfService;
-  /** Opens the book at the vault path [path] in the reader, beside the space. Left out: a link to a book opens as any file. */
-  readBook?(path: string): void;
+  /** Opens the book or Word file at the vault path [path] in Forma's reader, a book at [spot] when a link names one. Left out: a link to one opens as any file. */
+  readBook?(path: string, spot?: BookSpot): void;
   /** How far books are read and their covers, one for the whole app. Left out: a book is a card like any file. */
   readonly books?: BookShelf;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */

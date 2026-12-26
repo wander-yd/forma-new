@@ -32,6 +32,7 @@ body {
   --forma-font-ui-smaller: var(--font-ui-smaller, 12px);
   --forma-shadow-s: var(--shadow-s, 0 1px 3px rgba(0, 0, 0, 0.15));
   --forma-layer-tooltip: var(--layer-tooltip, 1000);
+  --forma-layer-modal: var(--layer-modal, 50);
   /* A Mermaid diagram (note/css.ts): the theme's colours for diagrams where it has them, else the note's own. */
   --forma-diagram-bg: var(--mermaid-background, var(--forma-background-primary));
   --forma-diagram-text: var(--mermaid-text-color, var(--forma-text-normal));
@@ -1554,9 +1555,11 @@ body {
 }
 .modal.forma-share-previewbox { display: flex; flex-direction: column; width: min(1100px, 92vw); max-width: none; height: min(800px, 88vh); max-height: none; padding: 12px; overflow: hidden; }
 .modal-content.forma-share-preview { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; overflow: hidden; }
-.forma-share-previewhead { flex: none; margin-right: 32px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.forma-share-previewback { margin-right: 10px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-@media (pointer: coarse) { .forma-share-previewback { min-height: 44px; } }
+.forma-share-previewhead { flex: none; display: flex; align-items: center; gap: 10px; margin-right: 32px; font-weight: 600; white-space: nowrap; }
+.forma-share-previewhead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.forma-share-previewback { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.forma-share-previewpitch { flex: none; }
+@media (pointer: coarse) { .forma-share-previewback, .forma-share-previewpitch { min-height: 44px; } }
 .forma-share-previewback[hidden] { display: none; }
 .forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 @media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }
@@ -1581,6 +1584,7 @@ body {
 /* A Pitch (src/pitch/screen.ts): the space full screen, part by part. Under Obsidian's menus, dialogs and notices (its layers from 50 up). */
 .forma-pitch { position: fixed; inset: 0; z-index: 45; overflow: hidden; background: var(--forma-background-primary); color: var(--forma-text-normal); font-family: var(--forma-font-interface); user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; }
 .forma-pitch:focus { outline: none; }
+.forma-pitch.over-dialog { z-index: calc(var(--forma-layer-modal) + 1); }
 /* The buttons of a board, Sprint box, Gantt or Daywheel do nothing here (hidden, not gone: the box was measured with them). */
 .forma-pitch-map :is(.forma-boxbtn, .fg-button, .fk-restore, .fk-resize, .fsb-resize, .fdw-resize, .fdw-dots, .fpl-nav, .fpl-looks, .pl-view-btn, .pl-undo) { visibility: hidden; }
 .forma-pitch-map, .forma-pitch-cover { position: absolute !important; inset: 0; }

@@ -102,4 +102,4 @@ function seen(): { ids: string[]; cut: number } {
 }
 
 (window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page };
-(window as unknown as { reading: object }).reading = { read, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check() };
+(window as unknown as { reading: object }).reading = { read, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }) };

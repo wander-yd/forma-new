@@ -2,6 +2,7 @@
 // The shared ViewClipboard handles copying, cutting and reading the clipboard.
 
 import { PLACE_GAP, placeClear, putUnder } from '../placement';
+import { centreFor } from '../layout';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
 import { isFreeFrame, savedArea } from '../frame';
@@ -14,6 +15,7 @@ import { loneAddress } from '../linktitle';
 import { onlyPictures, pictureFiles, placePictures } from '../note/pastedpictures';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, looseOf, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
+  textToNoteClip,
 } from '../paste';
 import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoptions';
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
@@ -155,8 +157,15 @@ export class PasteTool {
     else if (first) this.showChip(first, clipSourceText(h.view.clipboard.asWords(clip, null)), 'copy', at, clip);
   }
 
+  /** Words dragged out of a book (quotedrop.ts): a note box of their own where they were let go. No paste options. */
+  dropNote(words: string, at: Point): void {
+    this.hideChip();
+    this.host.view.selected = null;
+    this.pasteFloating(textToNoteClip(words), at, true);
+  }
+
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */
-  private pasteFloating(clip: Clip, at: Point): string {
+  private pasteFloating(clip: Clip, at: Point, corner = false): string {
     const h = this.host;
     let first = '', framed = false;
     this.pasting = true;
@@ -165,6 +174,9 @@ export class PasteTool {
         const sheet = h.view.doc!.sheets[0];
         const here = h.view.clipboard.forNodes(clip, null), made = pasteFloating(sheet, here, at);
         framed = here.topics.some(isFreeFrame);
+        // A drop: the note's top-left corner is where it was let go, not its middle.
+        const dropped = corner ? h.layout().find((b) => b.id === made[0]) : undefined;
+        if (dropped) findTopic(sheet.rootTopic, dropped.id)!.position = centreFor(dropped, at);
         // Several notes (paste as separate notes): one under the other.
         // (With a free frame among them they keep their places in it; what was in a tree goes under the frame.)
         const loose = looseOf(here, made);

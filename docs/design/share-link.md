@@ -413,6 +413,10 @@ Andrew 说的用法（2026-12-24）：现在是朋友偶尔看一看，固定几
 
 **没有检查的。** 真的 Cloudflare、真的手机（iPhone 的下载行为尤其要试）。
 
+### 9.7 Pitch（2026-12-26）
+
+朋友的页面和 Preview 能放 Pitch，Share 窗口有 Open as Pitch（链接末尾多 `&pitch`，在 `#` 后面）。做法写在 [pitch-mode.md](pitch-mode.md) 第 11 节 “PM6 怎么做的”。
+
 ## 10. 第 2 段：固定几个人一起编辑（只写方向）
 
 > 2026-12-26 起，完整的设计在 [edit-together.md](edit-together.md)；两边不一样时以那边为准。下面留着当时的方向。

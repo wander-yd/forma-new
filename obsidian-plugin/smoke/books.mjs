@@ -337,6 +337,17 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.keyboard.press('ArrowRight');
     const next = (await told()).at(-1);
     same([next.href, next.finished], ['OPS/c3.xhtml', false], 'the sources, looked at after a search, are no end');
+    // Nor is a link to it; and back from a link, a book that was read to its end is still.
+    await page.evaluate(() => window.reading.read(true, 'sources'));
+    await page.evaluate(() => window.reading.openAt('OPS/c2.xhtml', 0.999));
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => [r.href, r.finished]), [['OPS/c3.xhtml', false]], 'the sources after a link are no end');
+    await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.99, finished: true });
+    await page.evaluate(() => window.reading.read(false, 'sources'));
+    await page.evaluate(() => window.reading.openAt('OPS/c1.xhtml', 0.5));
+    await page.locator('[data-book="back"]').click();
+    await chapter('References');
+    same((await told()).map((r) => r.finished), [true, true], 'nor does a link followed and left again take the end away');
     // Read to the end, then larger text: a page forward is still the end, a page back is not.
     await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.5, finished: true });
     await page.evaluate(() => window.reading.read());

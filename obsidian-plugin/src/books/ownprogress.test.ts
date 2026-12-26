@@ -1,5 +1,5 @@
 // The one file Forma writes beside the books (books/ownprogress.ts, obsidian/books.ts, obsidian/booktab.ts;
-// docs/design/read-books.md §5 and §13): what is in it, when it is written, and that nothing else in the folder is touched.
+// docs/design/read-books.md §5 and §15): what is in it, when it is written, and that nothing else in the folder is touched.
 // Made-up folders only. Run with `npm test`.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';

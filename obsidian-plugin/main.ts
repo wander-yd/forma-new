@@ -11,7 +11,8 @@ import { localStore } from './src/obsidian/localstore';
 import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
-import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
+import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, WordView, XmindView } from './src/view';
+import { WORD_VIEW } from './src/obsidian/wordtypes';
 import { BOOK_VIEW, bookShelf, ownBookProgress } from './src/obsidian/booktab';
 import { PLACE_KEY } from './src/books/follow';
 import { MapStores } from './src/store/registry';
@@ -325,6 +326,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // (A page turned: the book's card on a space says so at once.)
     const turned = { get: (key: string) => kept.get(key), set: (key: string, value: string) => { kept.set(key, value); if (key.startsWith(PLACE_KEY)) this.books.turned(key.slice(PLACE_KEY.length)); } };
     this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { ...this.bookSetup, kept: turned, own: this.bookProgress }));
+    // Word files (read only): the same, and .docx is taken on a phone too, where the tab is the whole screen.
+    this.registerView(WORD_VIEW, (leaf) => new WordView(leaf, { kept, notice: (message) => { new Notice(message); } }));
+    this.app.workspace.onLayoutReady(() => {
+      try { this.registerExtensions(['docx'], WORD_VIEW); } catch { /* another plugin opens them from the file list */ }
+    });
     if (!Platform.isMobile) {
       this.app.workspace.onLayoutReady(() => {
         try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }

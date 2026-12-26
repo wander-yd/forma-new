@@ -80,6 +80,11 @@ export class PitchedSpace implements PitchSource {
       liftBottom: '16px',
       onRestyle: (f) => host.onRestyle(f),
       onFront: () => () => {},
+      // (A file that is still to be fetched plays only if the step it was pressed in is still the one shown.)
+      take: host.take && ((path, then) => {
+        const at = this.shown;
+        return host.take!(path, then && (() => { if (at && this.shown?.at === at.at && this.shown.turn === at.turn) then(); }));
+      }),
     };
     this.screen = new MapScreen(this.map, shell, new MapStores(host.platform.files, () => {}));
     until(() => { this.screen.unload(); this.screen.close(); });

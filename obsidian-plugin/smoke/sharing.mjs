@@ -55,8 +55,29 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     await stage.locator('svg text', { hasText: 'A1' }).first().waitFor({ timeout: 5000 });
     ok(await stage.locator('.forma-view-only').count() + await page.locator('.forma-share-stage.forma-view-only').count() > 0, 'the Preview only looks');
     await shot('preview');
+    // Pitch in the Preview: by its button, over the dialog; Esc ends the Pitch and not the Preview.
+    const layer = page.locator('.forma-pitch'), count = page.locator('.forma-pitch-count');
+    await press('Pitch', page.locator('.forma-share-previewhead'));
+    await layer.waitFor({ timeout: 5000 });
+    await page.keyboard.press('ArrowRight');
+    ok((await count.textContent()).startsWith('2 / ') || (await count.textContent()) === '1 / 1', 'the keys are the Pitch\'s');
+    ok(await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2).closest('.forma-pitch')), 'it lies over the dialog');
+    await shot('preview-pitch');
+    await page.keyboard.press('Escape');
+    same([await layer.count(), await stage.count()], [0, 1], 'Esc ends the Pitch only');
     await page.keyboard.press('Escape');
     same([await stage.count(), await box.count(), asked], [0, 1, []], 'the Preview closes, the window stays, and nothing was asked');
+    // Ticked, the Preview starts as the link would; unticked again, it does not.
+    const tick = box.getByRole('checkbox', { name: /Open as Pitch/ });
+    await tick.check();
+    await press('Preview');
+    await layer.waitFor({ timeout: 5000 });
+    const image = page.locator('.forma-pitch-map image').first();
+    for (let i = 0; i < 8 && !(await image.count()); i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(150); }
+    same(await image.getAttribute('href').then((h) => h.startsWith('blob:')), true, 'it shows the copy, with its picture as it would go');
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+    same([await layer.count(), await stage.count(), asked], [0, 0, []], 'and nothing was asked');
+    await tick.uncheck();
 
     // Settings: a code is made, the address typed; the server is told the lock.
     await press('Open Settings');
@@ -82,8 +103,19 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     ok(!asked.some((a) => a.startsWith('PUT')), `nothing is sent before Create link: ${asked}`);
     await box.getByRole('button', { name: 'Create link' }).click();
     same(await see('Friends can look now'), true, 'sent');
-    const link = await box.locator('input').inputValue();
-    ok(link.startsWith(`${hosted.address}/s/`) && link.includes('#'), `a whole link: ${link}`);
+    const link = await box.locator('input[type=text]').inputValue();
+    ok(link.startsWith(`${hosted.address}/s/`) && link.includes('#') && !link.includes('&pitch'), `a whole link: ${link}`);
+    // Open as Pitch changes the link only: nothing is sent.
+    const sentSoFar = asked.length;
+    await tick.check();
+    await page.waitForFunction(() => document.querySelector('.forma-share input[type=text]').value.endsWith('&pitch'));
+    same([await box.locator('input[type=text]').inputValue(), asked.length], [`${link}&pitch`, sentSoFar], 'the same link, ticked');
+    const pitched = await page.context().browser().newPage();
+    await pitched.goto(`${link}&pitch`);
+    await pitched.locator('.forma-pitch-count').waitFor({ timeout: 5000 });
+    await pitched.close();
+    await tick.uncheck();
+    await page.waitForFunction(() => !document.querySelector('.forma-share input[type=text]').value.endsWith('&pitch'));
     await shot('shared');
     const friend = await page.context().browser().newPage();
     await friend.goto(link);
@@ -147,14 +179,14 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
       await m(() => map.command('share'));
       same(await see('Files and doors'), true, 'files and the files behind doors are listed');
       const row = (name) => box.locator('.forma-share-tick', { hasText: name });
-      const ticked = () => box.locator('.forma-share-tick input').evaluateAll((all) => all.map((i) => i.checked));
+      const ticked = () => box.locator('.forma-share-tick:not(.forma-share-pitch) input').evaluateAll((all) => all.map((i) => i.checked));
       same(await ticked(), [true, false], 'a file goes along; what is behind a door does not until ticked');
       const press2 = async (at) => (mobile ? at.tap() : at.click());
       // (Measured in one go: the window is drawn anew when the server answers, and a row found just before that is gone.)
-      if (mobile) same(await box.locator('.forma-share-tick').evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height >= 44)), [true, true], 'rows for a finger');
+      if (mobile) same(await box.locator('.forma-share-tick:not(.forma-share-pitch)').evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height >= 44)), [true, true], 'rows for a finger');
       await press2(row('Money'));
       await press2(row('Report.pdf'));
-      await page.waitForFunction(() => [...document.querySelectorAll('.forma-share-tick input')].map((i) => i.checked).join() === 'false,true', null, { timeout: 4000 });
+      await page.waitForFunction(() => [...document.querySelectorAll('.forma-share-tick:not(.forma-share-pitch) input')].map((i) => i.checked).join() === 'false,true', null, { timeout: 4000 });
       await shot(mobile ? 'phone-ticks' : 'ticks');
       // The Preview shows what friends get: the door leads on, and back.
       await press('Preview');
@@ -196,7 +228,8 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     same(await see('Goes along'), true, 'the window opens');
     const fits = () => m(() => {
       const r = document.querySelector('.forma-share').parentElement.getBoundingClientRect();
-      const b = [...document.querySelectorAll('.forma-share button, .forma-share input')].map((x) => x.getBoundingClientRect());
+      // (A tick's row is what a finger presses, not its little box.)
+      const b = [...document.querySelectorAll('.forma-share button, .forma-share input:not([type=checkbox]), .forma-share-tick')].map((x) => x.getBoundingClientRect());
       return [r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, b.every((x) => x.height >= 44 && x.left >= r.left && x.right <= r.right)];
     });
     same(await fits(), [true, true], 'on the screen, with buttons for a finger');
@@ -210,6 +243,13 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     const stage = await page.locator('.forma-share-stage').boundingBox();
     ok(stage.width > 330 && stage.height > 600, `the Preview takes the screen: ${JSON.stringify(stage)}`);
     await shot('phone-preview');
+    const pitch = page.locator('.forma-share-previewpitch');
+    ok((await pitch.boundingBox()).height >= 44, 'Pitch is large enough to tap');
+    await pitch.tap();
+    await page.locator('.forma-pitch.is-phone .forma-pitch-next').tap();
+    await shot('phone-preview-pitch');
+    await page.locator('.forma-pitch-end').tap();
+    same([await page.locator('.forma-pitch').count(), await page.locator('.forma-share-stage').count()], [0, 1], '✕ ends the Pitch, the Preview stays');
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
     same(await chip(), ['Shared'], 'the space says that it is shared');
     await shot('phone-mark');

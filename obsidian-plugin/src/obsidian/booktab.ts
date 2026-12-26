@@ -6,6 +6,8 @@ import type { App, TFile } from 'obsidian';
 import type { Files } from '../core/files';
 import type { FileOut, IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
+import { type BookSpot, spotPart } from '../books/spot';
+import { quoteNote } from '../bookquote';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
@@ -17,6 +19,7 @@ import type { KeyValue } from '../space/viewmemory';
 import { plainDialogs } from '../ui/dialogs';
 import { diskReading, ownFile, vaultReading } from './books';
 import { type NodeSide, obsidianFileOut, pageNodeSide } from './fileout';
+import { WORD_VIEW } from './wordtypes';
 
 export const BOOK_VIEW = 'forma-book-view';
 export const isBook = (path: string): boolean => /\.epub$/i.test(path);
@@ -31,17 +34,22 @@ export interface BookSetup {
   own: OwnBookProgress;
 }
 
-/** Shows the book at [path] beside what is shown now: the tab it has already, else with the other books, else a new split. */
-export async function openBookBeside(app: App, path: string): Promise<void> {
-  const open = app.workspace.getLeavesOfType(BOOK_VIEW);
+/** Shows the file at [path] in a tab of [type] beside what is shown now: the tab it has already, else with the other books and Word files, else a new split. A book opens at [spot]. */
+export async function openBeside(app: App, path: string, type: string, spot?: BookSpot): Promise<void> {
+  const open = [BOOK_VIEW, WORD_VIEW].flatMap((t) => app.workspace.getLeavesOfType(t));
   const same = open.find((l) => (l.getViewState().state as { file?: unknown } | undefined)?.file === path);
+  // (Said to the tab as Obsidian says it for a link clicked in a note: BookView.setEphemeralState.)
+  const at = spot && { subpath: spotPart(spot) };
   if (same) {
+    // (A tab not looked at since the app started has no reader yet.)
+    await (same as { loadIfDeferred?(): Promise<void> }).loadIfDeferred?.();
     app.workspace.setActiveLeaf(same, { focus: true });
+    if (at) same.setEphemeralState(at);
     return;
   }
   if (open[0]) app.workspace.setActiveLeaf(open[0]);
   const leaf = open[0] ? app.workspace.getLeaf('tab') : app.workspace.getLeaf('split', 'vertical');
-  await leaf.setViewState({ type: BOOK_VIEW, state: { file: path }, active: true });
+  await leaf.setViewState({ type, state: { file: path }, active: true }, at);
 }
 
 /**
@@ -49,13 +57,13 @@ export async function openBookBeside(app: App, path: string): Promise<void> {
  * do that is not proven (design §9), so: the app's own "open with another app" first, the share sheet when that is not
  * there or fails, and words when neither can.
  */
-export async function handBook(app: App, out: FileOut, path: string, notice: (message: string) => void): Promise<void> {
+export async function handBook(app: App, out: FileOut, path: string, notice: (message: string) => void, failed = 'Forma: this phone did not take the book. Open it in the Reading app from there.'): Promise<void> {
   const open = (app as unknown as { openWithDefaultApp?(path: string): unknown }).openWithDefaultApp;
   if (open) {
     try { await open.call(app, path); return; } catch { /* the share sheet next */ }
   }
   const sent = out.caps.share ? await out.share(path) : 'unsupported';
-  if (sent !== 'shared' && sent !== 'cancelled') notice('Forma: this phone did not take the book. Open it in the Reading app from there.');
+  if (sent !== 'shared' && sent !== 'cancelled') notice(failed);
 }
 
 /** What the cards of books on the spaces say and show: one for the whole plugin. */
@@ -159,6 +167,7 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     readings: () => bookReadings(app, node, file.path, setup.folder(), md5, Date.now(), setup.own.id()),
     progress: (own) => { setup.own.progress.save(file.path, readingOf(book, md5, own, file.basename)); },
     icon,
+    quote: (q) => quoteNote(q, app.metadataCache.fileToLinktext?.(file, '', false) ?? file.path),
     web: (url) => {
       void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });
     },

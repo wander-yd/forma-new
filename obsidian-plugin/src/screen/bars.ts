@@ -8,6 +8,7 @@ import { contextItems, frameSwitches } from '../mapview/menus';
 import type { ContextItem } from '../mapview/host';
 import { Toolbar } from '../mapview/toolbar';
 import { NoteDrop } from '../mapview/notedrop';
+import { QuoteDrop } from '../mapview/quotedrop';
 import { TopBar } from '../mapview/topbar';
 import { BranchTabs, type PathBar } from '../mapview/branchtabs';
 import { dropItems, insideCount, sameLevel } from '../space/pathbar';
@@ -129,6 +130,7 @@ export class ScreenBars {
     const look = this.s.host.viewOnly;
     if (!look) {
       this.pasteTool = new PasteTool(host);
+      new QuoteDrop(host, (words, at) => this.pasteTool?.dropNote(words, at));
       new LinkTitles(host);
       this.attachTool = new AttachTool(host, {
         state: () => { const file = this.s.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },
