@@ -87,6 +87,24 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   }
 }
 
+{ // A chapter with other bytes than it was packed from, as in a file that is only half synced: never shown as if it were whole
+  const many = Array.from({ length: 20_000 }, (_, i) => (i * 7919) % 10_007).join(' ');
+  for (const [text, level] of [[many, 6], [many, 0], ['short', 0]] as const) {
+    const whole = zipSync({ 'book.opf': strToU8('<package><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>'), 'b.xhtml': strToU8('x'), 'a.xhtml': strToU8(text) }, { level });
+    const v = new DataView(whole.buffer, whole.byteOffset);
+    let start = 0;
+    while (v.getUint32(start, true) !== 0x04034b50 || whole[start + 30] !== 97) start++; // (a.xhtml: the only name with an a in front)
+    const length = v.getUint32(start + 18, true);
+    start += 37;
+    assert.deepEqual(openBook(whole, false).chapters.map((c) => c.damaged), [false, false]);
+    for (let i = 0; i < 20; i++) {
+      const b = whole.slice(), at = start + Math.floor((length - 2) * (i / 20));
+      b.fill(b[at] ^ 0x55, at, at + 1 + (i % 2) * Math.min(100, length >> 1));
+      assert.deepEqual(openBook(b, false).chapters.map((c) => c.damaged), [true, false], `${text.length} ${level} ${i}`);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- books made to do harm
 {
   const MB = 1024 * 1024, bomb = makeBook({ files: { ...three, 'zero.xhtml': new Uint8Array(60 * MB) }, spine: ['text/c1.xhtml', 'zero.xhtml'] });
@@ -101,7 +119,7 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
     assert.deepEqual(b.chapters.map((c) => [c.damaged, c.chars]), [[true, 0], [false, 400], [false, 200]]);
     assert.equal(why(() => b.chapter(0)), 'damaged');
     assert.ok(JSON.stringify(b.chapter(1)).includes('第二章'));
-    const drawn = openBook(lying(makeBook({ files: { 'cover.svg': '<svg><text>Cover</text></svg>', 'a.xhtml': page('x') } }), 'OPS/cover.svg', 5), false);
+    const drawn = openBook(lying(makeBook({ files: { 'cover.svg': '<svg><text>Cover</text></svg>', 'a.xhtml': page('x') }, spine: ['cover.svg', 'a.xhtml'] }), 'OPS/cover.svg', 5), false);
     assert.deepEqual([drawn.chapters.map((c) => [c.damaged, c.chars]), drawn.cover], [[[true, 0], [false, 1]], null], 'a drawn first page too');
     assert.equal(why(() => openBook(lying(makeBook({ files: { 'a.xhtml': page('x') } }), 'OPS/a.xhtml', 5), false)), 'damaged', 'nothing of it can be read');
   }
@@ -112,10 +130,11 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   const stuffed = zipSync({ 'a.xhtml': filled }, { level: 0 }), view = new DataView(stuffed.buffer, stuffed.byteOffset), central = stuffed.length - 22 - 46 - 7;
   assert.equal(view.getUint32(central, true), 0x02014b50);
   view.setUint16(central + 10, 8, true);
-  for (const size of [5, 5000]) {
-    view.setUint32(central + 24, size, true);
-    assert.equal(strFromU8(new Zip(stuffed, false).read('a.xhtml')!), '12345');
-  }
+  view.setUint32(central + 16, 0xcbf53a1c, true); // (the sum of 12345)
+  view.setUint32(central + 24, 5, true);
+  assert.equal(strFromU8(new Zip(stuffed, false).read('a.xhtml')!), '12345');
+  view.setUint32(central + 24, 5000, true);
+  assert.equal(why(() => new Zip(stuffed, false).read('a.xhtml')), 'damaged', 'less than it says');
   assert.ok(Date.now() - t2 < 3000, `took ${Date.now() - t2} ms`);
   const many = zipSync(Object.fromEntries(Array.from({ length: 160 }, (_, i) => [`${100 + i}.xhtml`, strToU8('x')])));
   assert.equal(why(() => new Zip(lying(many, '1', MB), false)), 'opened', '100 of them');
