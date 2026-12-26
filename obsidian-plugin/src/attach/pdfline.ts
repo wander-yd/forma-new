@@ -22,6 +22,16 @@ export function showsPage(e: Embed): boolean {
   return isPdf(e.target) && e.width !== undefined && e.height !== undefined && !cardShaped(e.width, e.height);
 }
 
+export const isEpub = (target: string): boolean => /\.epub$/i.test(target);
+
+/** A book's cover is this wide when Show cover makes one, and again after Reset size. */
+export const COVER_WIDTH = 200;
+
+/** Does the line [e] show the cover of its book (docs/design/read-books.md)? Written as a page of a PDF is: by its size. */
+export function showsCover(e: Embed): boolean {
+  return isEpub(e.target) && e.width !== undefined && e.height !== undefined && !cardShaped(e.width, e.height);
+}
+
 /** The page the line of [target] starts at: its "#page=N", else 1. */
 export function startPage(target: string): number {
   const n = /#(?:[^#]*&)?page=(\d+)/.exec(target)?.[1];

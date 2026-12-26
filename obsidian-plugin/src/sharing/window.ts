@@ -150,6 +150,23 @@ export function openShareWindow(h: WindowHost): void {
     draw();
   };
 
+  /** Open as Pitch: only the link changes, nothing is sent. */
+  const pitchTick = async (space: string, on: boolean): Promise<void> => {
+    desk.setAsPitch(space, on);
+    const share = looked?.share;
+    if (share && link) link = await desk.linkOf(share);
+    draw();
+  };
+  const pitchBox = (to: HTMLElement, space: string): void => {
+    const row = add(to, 'label', 'forma-share-row forma-share-tick forma-share-pitch'), box = add(row, 'input');
+    box.type = 'checkbox';
+    box.checked = desk.asPitch(space);
+    box.setAttribute('data-tick', 'pitch');
+    box.addEventListener('change', () => void pitchTick(space, box.checked));
+    add(row, 'span', 'forma-share-name', 'Open as Pitch');
+    add(row, 'span', 'forma-share-detail', box.checked ? 'the link starts a Pitch' : '');
+  };
+
   /** A box was ticked or not: the space is read again with that. */
   const tick = async (row: Ticked, on: boolean): Promise<void> => {
     if (!made) return;
@@ -183,7 +200,7 @@ export function openShareWindow(h: WindowHost): void {
     making = '';
     draw();
     const shown = made;
-    openPreview(doc, opened, h, (name) => desk.card(shown, name));
+    openPreview(doc, opened, h, (name) => desk.card(shown, name), desk.asPitch(looked?.share?.space ?? shown.space));
   };
 
   // ------------------------------------------------------------ what is drawn
@@ -244,6 +261,7 @@ export function openShareWindow(h: WindowHost): void {
         field.addEventListener('focus', () => field.select());
         button(row, 'Copy', () => void copy());
         if (sheet()) button(row, 'Send…', () => void sheet()!({ title: share.title, url: link }).catch(() => {}));
+        pitchBox(el, share.space);
         const c = looked!.changes, rows: Line[] = [{ name: 'Friends see', detail: whenWords(share.sent, new Date()) }];
         if (c) rows.push({ name: 'Changed since then', detail: countOf(c) === 0 ? 'nothing' : changeWords(c) });
         if (looked!.from !== null) rows.push({ name: 'Shared from', detail: looked!.from });
@@ -264,6 +282,8 @@ export function openShareWindow(h: WindowHost): void {
       ticks(list, made, busy || asking || (desk.ready && !looked));
       lines(list, 'Stays with you', told.stays);
       note(list, 'is-warning', told.hidden);
+      // (With a link it is by the link; before that, the Preview shows what it does.)
+      if (!(on && link)) pitchBox(el, share?.space ?? made.space);
     } else if (!trouble) note(el, '', 'Reading the space…');
     if (!desk.ready) note(el, '', 'Sharing is not set up on this device yet. It needs a small server of your own, which is free: Settings, Forma, Sharing.');
     if (share && !on) note(el, '', 'The first sending did not end, so the link shows nothing yet.');

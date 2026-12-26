@@ -9,7 +9,7 @@ import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { BOUNDARY, COPY, CUT, OTHER_END, PASTE, copyPictureItem, lineLinkItem, arrowItems, colourItems } from '../menuitems';
-import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withConnect, withPitch } from '../mapview/menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withBoxPitch, withConnect, withPitch } from '../mapview/menus';
 import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
 import { pictureBoxOf } from '../attach/draw';
 import { cropFromData } from '../attach/crop';
@@ -85,7 +85,8 @@ export class ScreenMenus {
     } else if (own) {
       this.s.render();
       const all = box && was.includes(box.id) ? was : this.s.host.selectedIds;
-      entries = this.around(own, all);
+      // (A card in a box that was selected: the menu is the card's.)
+      entries = this.around(this.pitchingBox(own, all.length === 1 ? this.s.host.selectedIds : all), all);
       if (box && all.includes(box.id)) entries = this.connecting(entries, all); // (not on a card in it)
     } else if (box) {
       if (!this.s.host.selectedIds.includes(box.id)) this.s.host.selected = box.id;
@@ -140,6 +141,11 @@ export class ScreenMenus {
     return ids.length === 1 && this.s.pitch.offers(ids[0]) ? withPitch(entries, ids[0]) : entries;
   }
 
+  /** The same in the own menu of a box, when it alone is picked. */
+  private pitchingBox(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {
+    return ids.length === 1 && this.s.pitch.offersBox(ids[0]) ? withBoxPitch(entries, ids[0]) : entries;
+  }
+
   /** The "Keys" window: every key and mouse action of a space. */
   keys(): void {
     openKeySheet(this.s.contentEl.ownerDocument, this.s.shell.ownKeys?.());
@@ -157,7 +163,7 @@ export class ScreenMenus {
       const box = all.length === 1 ? this.s.boxes.find((b) => b.id === all[0]) : undefined;
       const own = !box ? [] : this.s.objects.moreMenu(box.id, false)
         ?? topicMenu(doc.sheets[0].rootTopic, this.s.boxes, all, box, this.s.sprintBoxes.forMenu(), true);
-      show(this.around(own, all));
+      show(this.around(this.pitchingBox(own, all), all));
       return;
     }
     this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
@@ -190,14 +196,19 @@ export class ScreenMenus {
       // The ⋮ of a selected connector, or of a boundary round Nodes.
       const bound = this.s.boundaries.selected;
       if (this.s.connectors.selected) this.openMore([OTHER_END], e);
-      else if (bound) this.openMore(this.connecting([], [bound.key]), e);
+      else if (bound) {
+        const rest = this.connecting([], [bound.key]);
+        this.openMore(this.s.pitch.offers(bound.key) ? withBoxPitch(rest, bound.key) : rest, e);
+      }
       return;
     }
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
     const pdf = this.s.host.multiMode || this.s.freeFiles.has(t.id) ? [] : this.s.pdfNotes.items(t.id);
     const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : withPdf(pdf, this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView)), this.s.host.selectedIds);
-    this.openMore(this.connecting(entries, this.s.host.selectedIds), e);
+    const ids = this.s.host.selectedIds;
+    // (A box that stays out has its own list, so its Pitch goes first there, as in a right-click menu.)
+    this.openMore(this.s.objects.staysOut(t.id) ? this.pitchingBox(this.connecting(entries, ids), ids) : this.pitching(this.connecting(entries, ids), ids), e);
   }
 
   private openMore(all: MenuEntry[], e: MouseEvent): void {

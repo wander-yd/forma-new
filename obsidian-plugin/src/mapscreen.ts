@@ -7,10 +7,9 @@
 // around it (a FileView); a browser or desktop app gives it another.
 import { fingerUsed } from './mapview/ui';
 import { speed } from './core/speedlog';
-import { RawTopic, type XmindDoc } from './xmind';
-import { MapStore } from './store/mapstore';
-import type { Saver } from './store/saver';
-import { type DoorLook, doorsIn, lookOf } from './door';
+import { RawTopic } from './xmind';
+import type { MapStore } from './store/mapstore';
+import type { DoorLook } from './door';
 import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
 import type { Box, MeasureNote } from './layout';
@@ -34,12 +33,13 @@ import { VaultPictures } from './vault/pictures';
 import { openOf } from './dockey';
 import { dayOf } from './core/days';
 import { docTopics } from './store/fold';
-import { PlayerLayer } from './mapview/playerlayer';
+import { PlayerLayer, playUnder } from './mapview/playerlayer';
 import { Edge, Pan, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
 import { branchLabel } from './space/tabname';
 import { pageEdge } from './space/centre';
 import { randomId } from './core/ids';
+import { bookLink, parseSpot } from './books/spot';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import type { Measuring } from './space/measure';
 import type { MapRender } from './space/render';
@@ -85,31 +85,11 @@ import { ScreenInput } from './screen/input';
 import { ScreenReveal } from './screen/reveal';
 import { ScreenRoom } from './screen/room';
 import { listen } from './ui/listen';
+import { lookOnlyDoors, lookStore, lookThrough } from './screen/lookdoors';
 import { lookOnlyShell } from './screen/lookshell';
 import { noteWindow } from './screen/notewindow';
 import type { ScreenParts } from './screen/parts';
 import type { ScreenKey, ScreenShell, ShownFile } from './screen/shell';
-
-/**
- * What a press that began on [target] would play: the audio (or, without a frame, video) card it is in (a drawn note or a
- * Node's title), or the video whose ▶ it is on (free, in a note or in a Node's title).
- */
-function playUnder(target: EventTarget | null): HTMLElement | null {
-  if (!(target instanceof Element)) return null;
-  const video = target.closest('[data-video-play]')?.closest<HTMLElement>('[data-play]');
-  return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
-}
-
-/** The copy of the map a look-only screen shows: read once, and whatever is done to it stays here. [docGone]: Saver.docGone. */
-function lookStore(doc: XmindDoc, docGone?: Saver['docGone']): MapStore {
-  const never: Saver = { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0, readOnly: true, docGone };
-  return new MapStore(doc, never);
-}
-
-/** How the doors of a look-only screen look: of most, what is behind them is not there; [has]: that one was sent along. */
-function lookOnlyDoors(doc: XmindDoc | null, has: (path: string) => boolean): ReadonlyMap<string, DoorLook> {
-  return new Map(doc ? doorsIn(doc.sheets[0].rootTopic).map((d) => [d.id, has(d.door.file) ? lookOf(d.door.file, undefined) : { count: null, lost: false, tip: NOT_SHARED }]) : []);
-}
 
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
 function sessionStore(): KeyValue {
@@ -249,7 +229,10 @@ export class MapScreen {
     get world() { return screen.world; },
     get doors() { return screen.otherFiles.doors; },
     get doorSheets() { return screen.otherFiles.doorSheets; },
-    get tabDoors() { return screen.otherFiles.tabDoors; },
+    get tabDoors() { return screen.viewOnly ? { ...screen.otherFiles.tabDoors, doorLooks: () => screen.sentDoorLooks() } : screen.otherFiles.tabDoors; },
+    throughDoor: (door, here, stale) => (screen.viewOnly
+      ? lookThrough({ files: screen.vaultPlatform.files, vault: screen.vaultPlatform.vault, kept: screen.kept, tabDoors: screen.otherFiles.tabDoors }, door)
+      : screen.otherFiles.through(door, here, stale)),
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
     get noteFiles() { return screen.otherFiles.noteFiles; },
@@ -650,9 +633,14 @@ export class MapScreen {
 
     // Back to this tab, or the app back in front: the file may have synced in meanwhile (an Android phone may send no
     // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
-    this.register(this.shell.onFront(() => { this.store?.check(); this.bars.pageList?.refresh(); }));
+    this.register(this.shell.onFront(() => { this.store?.check(); this.bars.pageList?.refresh(); this.shell.books?.refresh(); }));
+    // A book read, here or on the phone: its card says how far (books/shelf.ts).
+    if (this.shell.books) this.register(this.shell.books.watch((paths) => { if (paths.some((p) => this.kinds.freeFiles.showsBook(p))) this.draw.soon(); }));
     const doc = this.contentEl.ownerDocument; // the screen's own window (a pop-out has its own document)
-    listen(until, doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') this.store?.check(); });
+    listen(until, doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') { this.store?.check(); this.shell.books?.refresh(); } });
+    // (Back to the window: Syncthing may have brought the phone's place in the meantime.)
+    const win = doc.defaultView, back = (): void => this.shell.books?.refresh();
+    if (win) { win.addEventListener('focus', back); this.register(() => win.removeEventListener('focus', back)); }
 
     // Keyboard: the view takes focus when the map is touched or clicked.
     el.tabIndex = 0;
@@ -866,7 +854,7 @@ export class MapScreen {
   }
 
   /** What draws the map, and what that is given (screen/drawing.ts). */
-  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doorLooks() : this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
+  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doorLooks() : this.viewOnly ? this.sentDoorLooks() : this.otherFiles.doors.lookMap()));
   private get drawing(): MapRender { return this.draw.map; }
   private get notes(): NoteRenderer { return this.draw.notes; }
   private get measuring(): Measuring { return this.draw.measuring; }
@@ -917,9 +905,16 @@ export class MapScreen {
 
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   private openInVault(link: string, newTab: boolean, from: string | null = null): void {
-    if (this.viewOnly) { this.takeFile(link); return; }
-    this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
+    // (A link to words of a book names the place after the file: a space that only looks asks for the file.)
+    if (this.viewOnly) { this.takeFile(parseSpot(link).file); return; }
+    // A book or a Word file has Forma's own reader, also where another plugin took it for the file list.
+    const here = from ?? this.shell.file()?.path ?? '';
+    const book = this.shell.readBook ? bookLink(link, (name) => this.vaultPlatform.links.resolve(name, here)) : null;
+    if (book) { this.shell.readBook!(book.path, book.spot ?? undefined); return; }
+    this.vaultPlatform.links.follow(link, here, newTab);
   }
+
+  private sentDoorLooks(): ReadonlyMap<string, DoorLook> { return lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)); }
 
   /** A look-only screen was asked for a file: [then] plays it; left out, it is offered to be saved. */
   private takeFile(link: string, then?: () => void): void {
@@ -929,8 +924,9 @@ export class MapScreen {
 
   /** Plays the video or audio file of [card] with [play]: by the player over it, or where the note page has it. */
   private playCard(card: HTMLElement, play: () => void = () => this.players.open(card)): void {
-    // (A player of the map is put over its card, one of the note page goes where the card is.)
-    if (!this.viewOnly) { play(); return; }
+    // (A player of the map is put over its card, one of the note page goes where the card is. A Pitch of a look-only space
+    // has to ask for the file too: ScreenShell.take.)
+    if (!this.viewOnly || (this.stage.on && !this.shell.take)) { play(); return; }
     this.takeFile(card.getAttribute('data-play') ?? '', () => { if (card.isConnected) play(); });
   }
 

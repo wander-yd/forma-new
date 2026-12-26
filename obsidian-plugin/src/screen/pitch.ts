@@ -4,25 +4,36 @@
 import { hasFileKey } from '../filekey';
 import { isFreeFrame } from '../frame';
 import { KANBAN_KEY } from '../board/display';
+import { viewLook, viewProblem } from '../board/branchview';
+import { floatKind } from '../floating';
 import { GANTT_KEY } from '../ganttkey';
 import type { MapStore } from '../store/mapstore';
+import { isMasterMap } from '../sprint/master';
 import { type RawSheet, type XmindDoc, attached, findTopic, indexTopics } from '../xmind';
 import type { ScreenParts } from './parts';
 import type { PitchRun } from './shell';
 
 export class ScreenPitch {
-  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'look' | 'noteFiles' | 'objects' | 'players' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'daywheelBoxes' | 'display' | 'host' | 'kept' | 'look' | 'objects' | 'players' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'throughDoor' | 'where'>) {}
 
   private run: PitchRun | null = null;
 
-  /** Can the open file be pitched: in an app that can, on a computer. */
-  get can(): boolean { return !!this.s.shell.pitch && !!this.s.host.doc && !this.s.shell.platform.isPhone; }
+  /** Can the open file be pitched: in an app that can. */
+  get can(): boolean { return !!this.s.shell.pitch && !!this.s.host.doc; }
 
   /** Does the menu of [id] have it: a Node with something under it, or a boundary (its key, or the frame's id)? */
   offers(id: string): boolean {
     if (!this.can) return false;
     const t = findTopic(this.s.host.doc!.sheets[0].rootTopic, id);
     return !t || isFreeFrame(t) || (!hasFileKey(t) && attached(t).length > 0);
+  }
+
+  /** Is [id] a box of its own that can be pitched (its menu has not what a Node's has): a Sprint box, a Daywheel box, a view beside a branch? */
+  offersBox(id: string): boolean {
+    const root = this.can ? this.s.host.doc!.sheets[0].rootTopic : null, t = root && findTopic(root, id), kind = t ? floatKind(t) : 'node';
+    if (!root || !t) return false;
+    if (kind === 'view') return viewProblem(root, t) === null && (viewLook(t) !== 'daywheel' || this.s.daywheelBoxes.canView);
+    return isMasterMap(this.s.shell.file()?.path) && (kind === 'sprint' || (kind === 'daywheel' && this.s.daywheelBoxes.canView));
   }
 
   /** Pitches [from] (a Node, a thing on the space, a boundary by its key); left out: what the tab looks at, the whole space or one branch. */
@@ -37,8 +48,10 @@ export class ScreenPitch {
       store, file, from, ended: () => { this.run = null; },
       tab: {
         doc: () => this.copy(store), docGone: (t) => store.saver.docGone?.(t) ?? false, ...this.s.tabDoors,
-        look: this.s.display.options, byHand: this.s.display.byHand(this.s.look.keptInSight()), shownAs: this.s.objects.shownAs(), whole: this.s.noteFiles.shownWhole, alone: this.s.where.id !== null,
+        look: this.s.display.options, byHand: this.s.display.byHand(this.s.look.keptInSight()), shownAs: this.s.objects.shownAs(), alone: this.s.where.id !== null,
+        master: isMasterMap(file.path), kept: this.s.kept,
       },
+      through: this.s.throughDoor,
     });
     if (!this.run) this.s.shell.platform.notice('Nothing to pitch here');
   }

@@ -201,6 +201,9 @@ interface Drawn {
 }
 
 /** An empty record of what a box draws, filled while it is built. */
+/** What is folded or found in the boxes for this session, for another screen over the same map. */
+interface SprintsShown { subs: ReadonlyMap<string, boolean>; whole: ReadonlySet<string>; finds: ReadonlyMap<string, string> }
+
 const traced = (): Drawn => ({ cards: [], subs: [], lanes: [], laneTasks: [], laneHome: [], marks: [] });
 
 /** A box as a layout built it: its element and size, what it was drawn from (the sheet and the Node: its buttons read them), and what it drew. */
@@ -231,6 +234,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   readonly kind = 'sprint';
   readonly field = SPRINT_BOX_KEY;
   readonly placement = 'floating';
+
+  /** (Not what is open to change a box: Add cards, Display.) */
+  shownAs(): SprintsShown { return { subs: new Map(this.subOpen), whole: new Set(this.subAll), finds: new Map(this.finds) }; }
+  showAs({ subs, whole, finds }: SprintsShown): void {
+    subs.forEach((open, id) => this.subOpen.set(id, open));
+    whole.forEach((id) => this.subAll.add(id));
+    finds.forEach((words, id) => this.finds.set(id, words));
+  }
 
   /** The boxes the last layout drew, by their Node's id. */
   private boxes = new Map<string, SprintBox>();

@@ -88,12 +88,17 @@ export const ownerKeys = async (main: Uint8Array, id: string): Promise<Keys> => 
 // ---------------------------------------------------------------- the link
 
 /** The link of share [id] at the server [address] (https://….workers.dev). What is after # is never sent by a browser. */
-export const linkOf = (address: string, id: string, key: Uint8Array): string => `${address.replace(/\/+$/, '')}/s/${id}#${toText(key)}`;
+export const linkOf = (address: string, id: string, key: Uint8Array, pitch = false): string => `${address.replace(/\/+$/, '')}/s/${id}#${toText(key)}${pitch ? AS_PITCH : ''}`;
+
+/** After the key, in a link that opens as a Pitch: part of what is after #, so the server never sees it. */
+const AS_PITCH = '&pitch';
 
 /** What a link says; null when a part of it is missing (some apps cut off what is after #). */
-export function readLink(link: string): { address: string; id: string; key: Uint8Array } | null {
-  const m = /^(https?:\/\/[^/?#]+)\/s\/([^/?#]+)\/?(?:\?[^#]*)?#([^#]*)$/.exec(link.trim()), key = m && fromText(m[3]);
-  return m && ID.test(m[2]) && key?.length === 32 ? { address: m[1], id: m[2], key } : null;
+export function readLink(link: string): { address: string; id: string; key: Uint8Array; pitch?: true } | null {
+  const m = /^(https?:\/\/[^/?#]+)\/s\/([^/?#]+)\/?(?:\?[^#]*)?#([^#]*)$/.exec(link.trim());
+  if (!m) return null;
+  const pitch = m[3].endsWith(AS_PITCH), key = fromText(pitch ? m[3].slice(0, -AS_PITCH.length) : m[3]);
+  return ID.test(m[2]) && key?.length === 32 ? { address: m[1], id: m[2], key, ...(pitch ? { pitch } : {}) } : null;
 }
 
 // ---------------------------------------------------------------- sealing

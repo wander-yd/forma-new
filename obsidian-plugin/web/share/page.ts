@@ -6,14 +6,16 @@
 // door whose file was sent along is gone through, with a button back (S6).
 
 import { MapScreen } from '../../src/mapscreen';
+import { openPitch } from '../../src/pitch/screen';
 import { installDomHelpers } from '../../src/planner/dom';
-import type { ScreenShell, ShownFile } from '../../src/screen/shell';
+import type { PitchAsk, PitchRun, ScreenShell, ShownFile } from '../../src/screen/shell';
 import { formatSize } from '../../src/attach/store';
 import { lookAgain, readShared, type SharedSpace } from '../../src/share/receive';
 import { ShareError, type Wire } from '../../src/share/wire';
 import type { TabView } from '../../src/space/viewmemory';
 import { MapStores } from '../../src/store/registry';
 import { closeDialogs } from '../../src/ui/dialog';
+import { NOT_SHARED } from '../../src/viewonly';
 import { provideDiagrams } from '../../src/note/diagram';
 import { scriptDiagrams } from '../diagrams';
 import { isPhoneScreen, visibleHeight } from '../device';
@@ -62,6 +64,7 @@ export class FriendPage {
   private readonly head: HTMLElement;
   private readonly title: HTMLElement;
   private readonly date: HTMLElement;
+  private readonly pitch: HTMLButtonElement;
   private readonly stage: HTMLElement;
   private readonly layers: Layers;
   private readonly front = new Set<() => void>();
@@ -69,7 +72,11 @@ export class FriendPage {
   /** Where the friend was looking: kept while the page is open, so a newer version shows the same place. */
   private readonly places = new Map<string, string>();
   private wire: Wire;
-  private link: { id: string; key: Uint8Array } | null = null;
+  private link: { id: string; key: Uint8Array; pitch?: true } | null = null;
+  /** A link that opens as a Pitch has done so: once, not again for a newer version. */
+  private opened = false;
+  /** A Pitch covers the page: it has the keys. */
+  private pitching = false;
   private shown: Shown | null = null;
   private readonly up: HTMLButtonElement;
   /** The line of a file that was asked for: how far it is, then Save. */
@@ -107,6 +114,11 @@ export class FriendPage {
     this.up.addEventListener('click', () => void this.back());
     this.title = el('fs-title', this.head);
     this.date = el('fs-date', this.head);
+    this.pitch = this.head.createEl('button', { cls: 'fs-pitch', text: 'Pitch' });
+    this.pitch.type = 'button';
+    // (It does not keep the keys: Space after the Pitch would start another.)
+    this.pitch.addEventListener('mousedown', (e) => e.preventDefault());
+    this.pitch.addEventListener('click', () => this.shown?.screen.pitch.open());
     this.stage = el('fs-stage', root);
     this.head.hidden = true;
   }
@@ -159,6 +171,8 @@ export class FriendPage {
     const waiting = this.say(null);
     try {
       await this.show(await this.read((done, of) => { if (of > 0) waiting.textContent = `Opening… ${done} of ${of} pictures`; }));
+      if (this.link!.pitch && !this.opened) this.shown?.screen.pitch.open();
+      this.opened = true;
     } catch (e) {
       this.close();
       this.say(troubleOf(e));
@@ -209,6 +223,7 @@ export class FriendPage {
       platform: { files: space.files, vault: space.vault, links: space.links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
       file: () => this.shown?.file ?? file,
       take: (path, then) => this.take(path, then),
+      pitch: (ask) => this.startPitch(ask, el, shell, phone),
       back: () => this.back(),
       menu: (items, at, hidden) => { this.closeMenu = showMenu(this.doc, items, at, hidden); },
       liftBottom: '16px',
@@ -231,6 +246,21 @@ export class FriendPage {
     }
     await screen.load(file);
     this.version = opened.version;
+  }
+
+  // ------------------------------------------------------------ Pitch
+
+  /** A Pitch of what is on the page (pitch-mode.md section 8): the whole space, part by part, over everything but a notice. */
+  private startPitch(ask: PitchAsk, over: HTMLElement, shell: ScreenShell, phone: boolean): PitchRun | null {
+    const shown = (on: boolean): void => { this.pitching = on; this.root.classList.toggle('is-pitching', on); };
+    this.closeMenu?.();
+    shown(true); // (before: a Pitch with nothing to show ends at once)
+    return openPitch({ ...ask, ended: () => { shown(false); ask.ended(); } }, {
+      over, platform: shell.platform, onRestyle: (f) => shell.onRestyle(f), missing: NOT_SHARED,
+      // (Back ends the Pitch, and the link stays.)
+      catchBack: phone ? (back) => { this.layers.open('pitch', back); return () => this.layers.closed('pitch'); } : undefined,
+      take: (path, then) => this.take(path, then, true),
+    });
   }
 
   // ------------------------------------------------------------ through a door, and back
@@ -276,35 +306,37 @@ export class FriendPage {
 
   // ------------------------------------------------------------ a file
 
-  private take(path: string, then?: () => void): boolean {
+  /** [quiet]: a Pitch is playing it: how far it is shows, but not the line that offers to save it. */
+  private take(path: string, then?: () => void, quiet = false): boolean {
     const s = this.shown, got = s?.opened.files.get(path);
     if (!s || !got || !s.opened.cards.has(path)) return false;
     if (got.bytes) {
-      this.offerSave(path, got.bytes);
+      if (!quiet) this.offerSave(path, got.bytes);
       then?.();
-    } else void this.fetchFile(path, then);
+    } else void this.fetchFile(path, then, quiet);
     return true;
   }
 
-  private async fetchFile(path: string, then?: () => void): Promise<void> {
+  private async fetchFile(path: string, then?: () => void, quiet = false): Promise<void> {
     const s = this.shown!, got = s.opened.files.get(path)!;
     if (this.fetching === s) { this.notice('One file at a time: wait for the other one.'); return; }
     this.fetching = s;
-    const words = this.newFileBar(), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
+    const words = this.newFileBar(quiet), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
     say(formatSize(got.size));
     try {
       const bytes = await s.from.file(path, (done, of) => { if (of > 1) say(`${Math.floor((done / of) * 100)}%`); });
       if (this.shown !== s) return; // (another version took its place)
       if (!bytes) { this.dropFileBar(); this.notice('Not shared'); return; }
       got.bytes = bytes;
-      this.offerSave(path, bytes);
+      if (quiet) this.dropFileBar(); else this.offerSave(path, bytes);
       then?.();
     } catch (e) {
       if (this.shown !== s) return;
       this.dropFileBar();
       const why = troubleOf(e);
       if (why === 'gone' || why === 'broken') this.say(why);
-      else if (why === 'newer') { this.offerNewer(); this.notice('This changed. Press Show first.'); }
+      // (The Show line waits under a Pitch.)
+      else if (why === 'newer') { this.offerNewer(); this.notice(this.pitching ? 'This changed. End the Pitch, then press Show.' : 'This changed. Press Show first.'); }
       else this.notice(messageOf(why).head);
     } finally {
       if (this.fetching === s) this.fetching = null;
@@ -313,9 +345,10 @@ export class FriendPage {
 
   private dropFileBar(): void { this.fileBar?.remove(); this.fileBar = null; }
 
-  private newFileBar(): HTMLElement {
+  /** [playing]: of a file that a Pitch waits for; any other line is put aside while a Pitch runs (share.css). */
+  private newFileBar(playing = false): HTMLElement {
     this.dropFileBar();
-    const bar = this.fileBar = this.root.createDiv({ cls: 'fs-file fs-chrome' });
+    const bar = this.fileBar = this.root.createDiv({ cls: playing ? 'fs-file fs-chrome is-playing' : 'fs-file fs-chrome' });
     bar.setAttribute('role', 'status');
     return bar.createSpan();
   }
@@ -422,7 +455,7 @@ export class FriendPage {
 
   private onKey(e: KeyboardEvent): void {
     const screen = this.shown?.screen;
-    if (!screen || (e.target as Element | null)?.closest?.('.fs-chrome')) return;
+    if (!screen || this.pitching || (e.target as Element | null)?.closest?.('.fs-chrome')) return;
     for (const k of screen.keys) {
       if (!pressed(e, k)) continue;
       if (k.run(e) === false) { e.preventDefault(); e.stopPropagation(); }

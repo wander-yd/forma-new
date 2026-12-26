@@ -47,6 +47,9 @@ import { pictureRowChecks } from './picture-row.mjs';
 import { shareChecks } from './share.mjs';
 import { friendChecks } from './friend.mjs';
 import { sharingChecks } from './sharing.mjs';
+import { bookChecks } from './books.mjs';
+import { bookQuoteChecks } from './book-quotes.mjs';
+import { wordChecks } from './word.mjs';
 import { pdfPageChecks } from './pdf-pages.mjs';
 import { pdfScreenChecks } from './pdf-screen.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
@@ -675,7 +678,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), [['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Tags…', '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Move to…', ['Turn into', ['Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', 'Summary', '---', 'Reference', '---', 'Copy as outline', 'Add link…', 'Copy link', 'Connect to…', '---', 'Move to its own file', 'Make it a door to a file…']]], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), [['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Tags…', '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Move to…', ['Turn into', ['Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Pitch', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', 'Summary', '---', 'Reference', '---', 'Copy as outline', 'Add link…', 'Copy link', 'Connect to…', '---', 'Move to its own file', 'Make it a door to a file…']]], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -685,7 +688,7 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Turn into', ['Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Multi-select', ['More', ['Copy as outline', 'Add link…', 'Copy link', 'Connect to…']]], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Turn into', ['Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---', 'Pitch', 'Multi-select', ['More', ['Copy as outline', 'Add link…', 'Copy link', 'Connect to…']]], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
@@ -717,7 +720,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1446,7 +1449,7 @@ await part('new note by double-tap (phone)', async () => {
 
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');
@@ -3483,6 +3486,9 @@ await pitchChecks({ part, open, ok, same });
 await shareChecks({ part, open, same });
 await sharingChecks({ part, open, same, ok, makePng, out });
 await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out });
+await bookChecks({ part, browser, same, ok, phoneOptions, out });
+await bookQuoteChecks({ part, open, same, ok });
+await wordChecks({ part, open, browser, same, ok, phoneOptions, out });
 await pdfPageChecks({ part, browser, same, ok, phoneOptions, out });
 await pdfScreenChecks({ part, open, same, ok, out });
 await freePictureChecks({ part, open, ok, same, makePng });
