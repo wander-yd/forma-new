@@ -346,6 +346,15 @@ async function run(): Promise<void> {
   assert.deepEqual([r.list.map((c) => c.name), q.secret!.includes('private-0fed')], [['Work', 'Home'], true]);
   google.on = true;
 
+  // The same events in another order, with the same days taken out in another order, are no change.
+  const weekly = (...out: string[]): string => ical('Weekly', 'Class').replace('END:VEVENT', ['RRULE:FREQ=DAILY;COUNT=9', ...out.map((d) => `EXDATE;VALUE=DATE:${d}`), 'END:VEVENT'].join('\r\n'));
+  const w = device(new Disk(), google);
+  google.set(WORK, weekly('20270812', '20270813')); await w.add(WORK);
+  google.set(WORK, weekly('20270813', '20270812')); await w.refresh(true);
+  assert.deepEqual([w.list[0].changedAt, names(w).length], [undefined, 7]);
+  google.set(WORK, weekly('20270813')); await w.refresh(true);
+  assert.deepEqual([w.list[0].changedAt, names(w).length], [time.now, 8]);
+
   // The clock was a day ahead and is put right: no network is no reason to ask all the time.
   time.now += 24 * 60 * 60_000; await t.refresh(); time.now -= 24 * 60 * 60_000;
   google.on = false; google.asked.length = 0;

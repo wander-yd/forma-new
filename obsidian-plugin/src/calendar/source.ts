@@ -4,7 +4,7 @@
 // the vault. Only calculates: the web, the stores and the clock are handed in (src/obsidian/calendar.ts).
 import { type Carried, calendarOf, isCode, isColour, isPublic, nextColour, readAddress, readCode, writeCode } from './address';
 import { type CalendarEvent, byTime, eventsOn } from './events';
-import { type CalendarData, readInPieces } from './ical';
+import { type CalendarData, type Entry, readInPieces } from './ical';
 
 /** Where the addresses are: one text. null: nothing was ever put there, or it is gone. Both may throw. */
 export interface Secrets { get(): string | null; set(text: string): void }
@@ -71,6 +71,11 @@ const cardOf = (x: unknown): Card | null => {
   return { id: c.id, name: c.name, colour: c.colour, on: c.on !== false, of: c.of, readAt: Number(c.readAt) || 0, ...(c.changedAt ? { changedAt: c.changedAt } : {}) };
 };
 const dataOf = (x: unknown): CalendarData | null => (x && typeof x === 'object' && Array.isArray((x as CalendarData).entries) ? x as CalendarData : null);
+
+/** An entry as text, and the zones: the same in whatever order the file has them. */
+const inOrder = (list?: Entry['not']): string[] | undefined => list?.map((m) => JSON.stringify(m)).sort();
+const printOf = (e: Entry): string => JSON.stringify([{ ...e, not: undefined, also: undefined }, inOrder(e.not), inOrder(e.also)]);
+const zonesOf = (d: CalendarData): string => JSON.stringify(Object.entries(d.zones).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 /** What came of a paste, by name. [unsure]: here with another address, and nobody could say which of the two works; it stays. */
 export interface Added { added: string[]; unsure: string[] }
@@ -338,10 +343,10 @@ export class CalendarSource {
 
   /** Is there the same in both, in whatever order? */
   private async same(a: CalendarData, b: CalendarData): Promise<boolean> {
-    if (a.name !== b.name || a.unread !== b.unread || a.entries.length !== b.entries.length || JSON.stringify(a.zones) !== JSON.stringify(b.zones)) return false;
+    if (a.name !== b.name || a.unread !== b.unread || a.entries.length !== b.entries.length || zonesOf(a) !== zonesOf(b)) return false;
     const had = new Set<string>();
-    for (const [i, e] of a.entries.entries()) { had.add(JSON.stringify(e)); if (i % 500 === 499) await this.deps.rest(); }
-    for (const [i, e] of b.entries.entries()) { if (!had.has(JSON.stringify(e))) return false; if (i % 500 === 499) await this.deps.rest(); }
+    for (const [i, e] of a.entries.entries()) { had.add(printOf(e)); if (i % 500 === 499) await this.deps.rest(); }
+    for (const [i, e] of b.entries.entries()) { if (!had.has(printOf(e))) return false; if (i % 500 === 499) await this.deps.rest(); }
     return true;
   }
 

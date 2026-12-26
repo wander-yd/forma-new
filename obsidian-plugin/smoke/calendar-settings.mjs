@@ -87,6 +87,16 @@ export async function calendarSettingChecks({ part, open, same, ok }) {
     same(await asked(), before + 1, 'the one that is on is read');
     await shutDaywheel();
 
+    // Drawn once more after the settings were closed (something else was still being saved): it does not go on asking.
+    await m(() => { const { setInterval } = window; window.setInterval = (f, ms) => { if (ms === 30_000) window.tick = f; return setInterval(f, ms); }; });
+    await m(() => map.calendarSettings());
+    await page.waitForTimeout(100);
+    await m(() => map.calendarsLater(16 * 60_000));
+    const closed = await asked();
+    await box.evaluate((el) => el.remove());
+    await m(() => window.tick()); await page.waitForTimeout(100);
+    same(await asked(), closed, 'closed, nobody is asked');
+
     // An Obsidian that cannot keep a secret.
     await m(() => map.calendarSettings(true, false));
     same([await box.getByText('Google Calendar needs Obsidian 1.11.4 or newer.').count(), await field.count()], [1, 0], 'one line only');

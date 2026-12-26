@@ -119,6 +119,10 @@ export function drawCalendarSettings(el: HTMLElement, ui: CalendarSettingsUi, so
   const off = source.watch(draw);
   draw();
   void run(async () => { await source.refresh(); return ''; });
-  const tick = win.setInterval(() => { draw(); if (doc.visibilityState === 'visible') void source.refresh().catch(() => {}); }, TICK);
-  return { stop: () => { stopped = true; off(); win.clearInterval(tick); } };
+  const tick = win.setInterval(() => {
+    if (!box.isConnected) { stop(); return; } // (drawn once more after the page was closed: nobody else stops it)
+    draw(); if (doc.visibilityState === 'visible') void source.refresh().catch(() => {});
+  }, TICK);
+  const stop = (): void => { stopped = true; off(); win.clearInterval(tick); };
+  return { stop };
 }
