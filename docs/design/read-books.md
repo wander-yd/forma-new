@@ -157,6 +157,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | `href` | 章在 zip 裡的路徑：`%20` 這種要先還原，前面沒有 `/`，後面沒有 `#…` |
 | `spine`（可以不寫） | 這一章在書的閱讀順序裡排第幾，從 1 開始。KOReader 用這個數字認章 |
 | `progression` | 在那個檔案裡的位置，0 到 1 |
+| `fraction`（可以不寫） | 沒有取整數的百分比，0 到 1。手機和 Kindle 會寫 |
 
 只寫 EPUB。Forma `href` 和 `spine` 都寫。過去時先用 `href`，沒有就用 `spine`，兩個都沒有才用 `percent`。兩個不一樣就信 `href`。
 
@@ -231,7 +232,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | **E5** | 選字拖到 space 上，帶連結回到那一章 | 不用 | Sonnet 5.6 high |
 | **W1** | Word：電腦的分頁、手機的全屏、清乾淨 | 不用 | Sonnet 5.6 high |
 
-- **畫重點**：先設計（只有文件和圖），Andrew 看過才做。Opus 5.6 high，要不要 merge card 看重點存在哪裡。
+- **畫重點**：另外一份設計，[read-highlights.md](read-highlights.md)（H1、H2，E5 也多做一點）。Andrew 看過才做。
 - E2 之後就能看書，E4 之後才和 Reading Log 接上，手機那邊改好以後才兩邊都接。
 - W1 不靠 E3 – E5，要的話可以提早。
 - PowerPoint 沒有試。現成的電腦插件有做，動畫和 SmartArt 都不行。等 Word 用過再看值不值得。
