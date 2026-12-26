@@ -1,6 +1,6 @@
 # 分享一个 Forma space 给朋友
 
-**状态（2026-12-25）：用法已定；S1（干净的副本）和 S2（只能看的 space）写好了，见 9.1 和 9.2。S3 到 S6 还没写，也还没有任何东西送出去。** 两个选择 Andrew 都答了（第 8 节）。第 1 段（分享链接）写到能动手，第 2 段（一起编辑）只写到“第 1 段不用重做”。S1 到 S6 的 go 已经给了（2026-12-24），按顺序做，一步一个线程（第 9 节）。
+**状态（2026-12-25）：用法已定；S1（干净的副本）、S2（只能看的 space）、S3（加密、服务器、送出）和 S4（朋友的页面）写好了，见 9.1 到 9.4。S5、S6 还没写。服务器和页面只在云端机器上跑过，没有上线，也还没有任何东西送出去。** 两个选择 Andrew 都答了（第 8 节）。第 1 段（分享链接）写到能动手，第 2 段（一起编辑）只写到“第 1 段不用重做”。S1 到 S6 的 go 已经给了（2026-12-24），按顺序做，一步一个线程（第 9 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md) 第 7 节、[web-shell.md](web-shell.md)（网页版）、[file-sync.md](file-sync.md)（合并）、[embedded-markdown.md](embedded-markdown.md)、[map-levels.md](map-levels.md)（门）。读的代码：`main` f6c8c9d（0.5.45）。图是真的 Forma 画面加上画上去的窗口，生成的程序在 `share-link/source/`；行程是编的，窗口里的数字是示意。
 
@@ -239,6 +239,103 @@ Andrew 说的用法（2026-12-24）：现在是朋友偶尔看一看，固定几
 
 **怎么检查的。** `smoke/view-only.mjs`：用真的鼠标、按键和触摸（电脑和手机）去改，每一步之后 vault 里每个文件一个字节都没变、没有写过、map 除了折叠以外一样、没有地方在打字。把 `viewOnly` 关掉再跑，这个测试会失败。
 
+### 9.3 S3 做成的样子（2026-12-25）
+
+插件里现在没有地方用到它：不会连到任何地方，画面上什么都没有变。S4 的朋友页面和 S5 的窗口会用。
+
+| 文件 | 做什么 |
+|---|---|
+| `src/share/seal.ts` | 钥匙、链接、加密和打开 |
+| `src/share/send.ts` | `Sharing`：`list`（分享过什么）、`send`（第一次送和更新）、`stop`、`printOf`（和上次送的一样吗） |
+| `src/share/receive.ts` | `readShared`（用链接读一个 space）、`lookAgain`（有新版本吗，还是停了）。不含送出的代码 |
+| `src/share/wire.ts` | 设备和服务器之间说的话，两边用同一份：地址、限制、每种失败的名字（`Why`） |
+| `share-server/` | 服务器（`server.ts`，打包后 6 KB）、给 Cloudflare 的设置（`wrangler.jsonc`）、测试 |
+
+**先找的隐藏风险，和怎么处理：**
+
+| 会出什么事 | 处理 |
+|---|---|
+| 送到一半断了，服务器上留下一份没有设备知道的东西，停不掉 | 先写进清单，再送。清单里 `version` 是 0 的就是还没送完，可以接着送，也可以停。服务器上什么都没有的，不用旧链接接着送，换新的 |
+| 送到一半，朋友看到一半新一半旧 | 新的先放着，谁也拿不到；最后一个请求一次换过去，旧的同时删掉。看到一半时换了新版，页面会知道（`newer`） |
+| 电脑按 Stop 时手机正在送，停掉的又活过来 | 内容马上删掉，服务器只永远记住“这个编号停了”（几 KB），以后什么都不收 |
+| 按 Stop 时断了，几天后那一行看起来像“还没送完”，再送就让旧链接活过来 | 同上：服务器说停了，清单就不再显示它，也送不进去 |
+| 更新的时候新旧两份同时在，超过免费的空间 | 送之前先算上旧的那份（一个 space 最多 950 MB，全部最多 4.9 GB），不够就说 |
+| 送完了，但回答在路上丢了，再试一次变成冲突 | 服务器认得是同一次，回答“好了” |
+| 朋友已经看得到了，但还没写进清单就断了，窗口说“还没送完” | 看清单时每一份都再问一次服务器现在是第几版（没变的回答是空的），以服务器为准 |
+| 网址打错，口令送给了别的网站 | 服务器会说自己主人的记号（口令的 SHA-256，算不回口令）。记号对得上才带口令。有人故意抄了记号、又骗你填他的网址，还是骗得到口令；他能停掉分享，读不到内容 |
+| 两台设备同时更新 | 后到的那台收到 `changed`，再按一次就好 |
+| 送到一半就不管了，永远占着空间 | 一天后服务器自己删掉没有用到的；下一次更新要用空间时，当场就删 |
+| 别人乱猜编号，每猜一次就占一点空间 | 问一个不存在的编号，什么都不会留下。每天 10 万次请求仍可能被人用完：当天停，不会收钱 |
+| 服务器给错东西：别的图、别的分享、少一块、改过的 | 每一块都写着自己是谁的第几块，打开时对不上就不收。整份退回旧的一版，第一次打开的朋友看不出来（服务器是你自己的，这一点接受了） |
+| 服务器从大小或指纹猜出是哪张图 | 编号用这个分享自己的钥匙算，两个分享里的同一张图编号不同。大小还是看得到 |
+| 停掉以后还留在缓存里 | 每个回答都写明不许存 |
+
+**钥匙。** 主钥匙是 32 个随机字节。每个链接的钥匙、清单的钥匙、向服务器证明“我是主人”的口令，都由它算出来（HKDF）。服务器只知道口令的 SHA-256，没有这个值就什么都不收。链接是 `https://…/s/编号#钥匙`，少了一段看得出来。
+
+**没变的不重传。** 文件的编号由内容算出来，所以没变的图片服务器已经有了，断过一次的也从断的地方接着送。同一张照片在另一台设备上重新存过，内容会差一点，就会再送一次。
+
+**限制。** 一个文件 100 MB，一个 space 500 MB，全部 4.5 GB，由 Forma 看：影片这类知道大小的，读和送之前就说；图片做好时才知道。一块 4 MB。
+
+**怎么检查的。**
+
+- `share-server/share.test.ts`：同一份服务器代码接上内存里的 SQLite，跟着单元测试跑。两台设备在会丢问题、丢回答的网络上随便送、更新、停，朋友同时在看：看到的每一版都是完整的，停掉的不再出现，服务器上没有清单不知道的东西。每次跑 25 轮，写的时候跑过 1,200 轮。故意拿掉其中几项保护，测试会失败。
+- 请求和服务器的表里都找不到标题、文件名、路径、钥匙。
+- `share-server/test.mjs`（`npm run test:share-server`，CI 也跑）：在 Cloudflare 自己的程序 workerd 里跑，不连外面。40 MB 加 30 张图片送出约 0.5 秒，读回约 0.3 秒（同一台机器，没有网络时间）；关掉再开，东西都在；停掉以后磁盘上没有了。
+- 每次请求的计算时间：开头约 0.7 毫秒，4 MB 一块约 10 毫秒。这是整个程序加起来的；免费版的 10 毫秒只算其中 Worker 的部分，它只转交，不读内容。上线后还要再看（第 12 节）。
+- 真的浏览器和 Node 互相打开对方加密的东西（Chromium 和 WebKit，`smoke/share.mjs`）。
+- `wrangler deploy --dry-run` 接受这份设置。没有用账号，没有上传。
+
+**给 S4：** 页面的地址是 `/s/编号`，放进 `wrangler.jsonc` 的静态文件（打开它们不算请求次数），只有 `/api/` 走 Worker。记得给页面加上“不要收录”和 CSP。
+
+**给 S5：**
+
+- `wire` 用 Obsidian 的 `requestUrl`。服务器故意没有放行别的网站，浏览器的 `fetch` 从插件里连不上。
+- 设置的顺序：Forma 做主钥匙 → 显示口令的 SHA-256（`ownerMark`）→ 放进 Cloudflare 的 secret `OWNER` → 才能送。
+- 插件比页面新就不送（`old-page`）。每次发版后页面要跟着更新，中间的几分钟会看到这一句。
+- `send` 收到 `gone`：这个链接停掉了，那一行会从清单拿掉。收到 `empty`：第一次还没送完，服务器上什么都没有（也可能另一台设备刚开始送），要先停掉这一行，再当成新的分享送。
+- 文件改名或搬走后怎么认回来，由窗口决定：清单里有路径和中心 Node 的 id。
+
+### 9.4 S4 做成的样子（2026-12-25）
+
+插件里什么都没有变，也没有上线。这一步做的是朋友打开链接时看到的网页：上面是标题和送出的日期，下面是同一张 space，只能看。
+
+| 文件 | 做什么 |
+|---|---|
+| `web/share/page.ts` | 页面本身：读链接、读内容、只能看地显示、看有没有新版本或停了、出错时的说明 |
+| `web/share/space.ts` | 读到的内容变成画面能读的“文件”，只放在内存里，不能写 |
+| `web/share/words.ts` | 每种打不开的说明、日期、链接是不是完整 |
+| `web/share/build.mjs` | 打包页面，写安全设置（`_headers`） |
+| `smoke/friend.mjs` | 真的浏览器打开真的链接（电脑和手机，CI 里手机那段也跑 WebKit） |
+
+**先找的隐藏风险，和怎么处理：**
+
+| 会出什么事 | 处理 |
+|---|---|
+| 页面的地址是 `/s/编号`，相对路径的脚本和样式会找不到 | 全部用从网站根开始的路径 |
+| 图片还没到就画，会闪一下 `Missing` | 图片全部到了才显示，先写 `Opening… N of M pictures` |
+| space 里的网页链接打开的新页面，能反过来控制这一页，或知道链接 | 只能看时用 `noopener,noreferrer` 打开 |
+| 钥匙在链接里，页面上别的东西可能把它带出去 | CSP 只准跟自己的网站说话；不发送来源地址；不让搜索引擎收录；朋友的设备上不存任何东西 |
+| 朋友开着页面时你按了 Stop | 页面每分钟问一次，回到页面时马上问；停了就把 space、图片、菜单、Search 窗口全部拿走 |
+| 手机把后台页面的计时停掉 | 回到页面、重新聚焦、网络回来时马上问 |
+| 有些聊天 app 把链接 `#` 后面切掉 | 写 `This link is not complete`，请朋友整段复制 |
+| 读到一半你换了版本 | 重新读，最多三次 |
+| 朋友看到一半画面自己换掉 | 不自动换。下面出 `There is a newer version [Show]`，按了才换；只看一个分支的还是那个分支，位置和缩放不变（改了中心 Node 的标题，图可能左右挪一点） |
+| 手机按返回离开了链接 | 笔记页、全屏图片、Search 开着时，返回只关最上面那个 |
+| 手机按钮点了没反应（WebKit） | 手机那段在 CI 的 WebKit 里跑 |
+
+**看到的样子。** 第一眼和插件里打开这个 space 一样。朋友没有格式工具条，所以路径那一行紧接在标题下面（只改了这个页面的样式，插件不变），右边是 Recentre 和 Search。影片、PDF 这类文件只显示卡片（S6 才能点了下载），门显示但打不开，点了说 `Not shared`。
+
+**大小。** 页面传输约 0.6 MB（脚本 0.56、样式 0.03）。第 7 节猜它会比整个网页版（0.54 MB）小一点，实际没有：画面就是同一个 `MapScreen`。第一次打开后浏览器会记住脚本。要更小得把编辑用的部分从画面里拆开，这次不做。
+
+**和原设计不同的地方（Deviations）：**
+
+- 图片全部下载完才显示。图片多的 space 第一次打开要等久一点。
+- 页面每 60 秒问一次服务器（设计只说会换新版本）。只在页面看得见时问。
+
+**怎么检查的。** `web/share/words.test.ts`、`space.test.ts`；`src/boundaries.test.ts`（页面不带送出的代码）；`smoke/friend.mjs` 五段：打开后用鼠标和按键改不了东西、页面不跟别的网站说话、新版本要按 Show 才换、停掉后什么都不剩、坏链接的四种说明、手机上笔记页和返回。服务器用的是同一份代码接内存里的数据库，没有经过 Cloudflare。
+
+**没有检查的。** 真的 iPhone 和 Android（要等 S5 上线后你试）；Cloudflare 上 `/s/编号` 的转给和 `_headers`（照官方文档写的，S5 上线时看）。
+
 ## 10. 第 2 段：固定几个人一起编辑（只写方向）
 
 想要的样子：几个人同时开着，马上看到对方的改动和光标；有人在 Obsidian，有人在浏览器。
@@ -268,10 +365,11 @@ Andrew 说的用法（2026-12-24）：现在是朋友偶尔看一看，固定几
 
 ## 12. 还没确定的
 
-- 没有上线试过。免费版每次请求只有 10 毫秒的计算时间；加密在你和朋友的设备上做，服务器只传送，应该够，S3 在本地量，S5 上线后再看。
+- 没有上线试过。免费版每次请求只有 10 毫秒的计算时间；加密在你和朋友的设备上做，服务器只传送，应该够。本地量到的在 9.3，S5 上线后再看。不够的话把一块改小（`PIECE`）就行。
 - Cloudflare 免费版一个分享最多存多少，它的文件两处写得不一样（1 GB 和 10 GB）。限制定在 500 MB，两种都没问题。
+- 停掉以后，Cloudflare 自己的备份里可能还留着加密过的旧资料，最多 30 天（它的数据库可以退回 30 天内的任何时候，文件没有写删掉以后算不算）。链接打不开它，没有钥匙也读不了。S5 的窗口要不要提，到时再定。
 - 有些聊天 app 自己的浏览器会不会丢掉 `#` 后面的部分，要在 S5 用真的手机试。丢了的话，页面会写“链接不完整，请用浏览器打开”。
 
 ## 来源
 
-[Cloudflare Workers 价格](https://developers.cloudflare.com/workers/platform/pricing/) · [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/index.md) · [Durable Objects 价格](https://developers.cloudflare.com/durable-objects/platform/pricing) · [Durable Objects 限制](https://developers.cloudflare.com/durable-objects/platform/limits/index.md) · [放在哪里](https://developers.cloudflare.com/durable-objects/reference/data-location/) · [R2 价格](https://developers.cloudflare.com/r2/pricing/index.md) · [R2 开通](https://developers.cloudflare.com/r2/get-started/index.md) · [要有付款方式](https://developers.cloudflare.com/changelog/post/2026-11-25-activate-pay-as-you-go-cli-mcp/) · [Vercel Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing.md) · [Vercel 免费版](https://vercel.com/docs/plans/hobby) · [Vercel 连线](https://vercel.com/docs/functions/websockets.md) · [Vercel 和中国大陆](https://vercel.com/kb/guide/accessing-vercel-hosted-sites-from-mainland-china) · [Supabase](https://supabase.com/pricing.md) · [Hetzner 价格（第三方整理）](https://www.bitdoze.com/hetzner-cloud-cost-optimized-plans/) · [Obsidian 价格](https://obsidian.md/pricing) · [Excalidraw 加密](https://plus.excalidraw.com/blog/end-to-end-encryption) · [Excalidraw 一起编辑](https://plus.excalidraw.com/blog/building-excalidraw-p2p-collaboration-feature) · [Excalidraw 的几种分享](https://community.sketch-your-mind.com/t/sharing-your-work-via-excalidraw/1613) · [Share Note 加密](https://docs.note.sx/notes/encryption)、[更新和删除](https://docs.note.sx/notes/managing-your-notes)、[自动删除](https://docs.note.sx/notes/self-deleting-notes) · [tldraw sync](https://tldraw.dev/docs/sync) · [Relay](https://community.obsidian.md/plugins/system3-relay)。Excalidraw 的两篇是它早期的说明，现在的做法可能已经不同；Relay 的价格是 2026 年 10 月读到的副本。Obsidian Publish 不能显示 `.forma` 是推断。
+[Cloudflare Workers 价格](https://developers.cloudflare.com/workers/platform/pricing/) · [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/index.md) · [Durable Objects 价格](https://developers.cloudflare.com/durable-objects/platform/pricing) · [Durable Objects 限制](https://developers.cloudflare.com/durable-objects/platform/limits/index.md) · [放在哪里](https://developers.cloudflare.com/durable-objects/reference/data-location/) · [Durable Objects 的存储](https://developers.cloudflare.com/durable-objects/api/storage-api) · [R2 价格](https://developers.cloudflare.com/r2/pricing/index.md) · [R2 开通](https://developers.cloudflare.com/r2/get-started/index.md) · [要有付款方式](https://developers.cloudflare.com/changelog/post/2026-11-25-activate-pay-as-you-go-cli-mcp/) · [Vercel Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing.md) · [Vercel 免费版](https://vercel.com/docs/plans/hobby) · [Vercel 连线](https://vercel.com/docs/functions/websockets.md) · [Vercel 和中国大陆](https://vercel.com/kb/guide/accessing-vercel-hosted-sites-from-mainland-china) · [Supabase](https://supabase.com/pricing.md) · [Hetzner 价格（第三方整理）](https://www.bitdoze.com/hetzner-cloud-cost-optimized-plans/) · [Obsidian 价格](https://obsidian.md/pricing) · [Excalidraw 加密](https://plus.excalidraw.com/blog/end-to-end-encryption) · [Excalidraw 一起编辑](https://plus.excalidraw.com/blog/building-excalidraw-p2p-collaboration-feature) · [Excalidraw 的几种分享](https://community.sketch-your-mind.com/t/sharing-your-work-via-excalidraw/1613) · [Share Note 加密](https://docs.note.sx/notes/encryption)、[更新和删除](https://docs.note.sx/notes/managing-your-notes)、[自动删除](https://docs.note.sx/notes/self-deleting-notes) · [tldraw sync](https://tldraw.dev/docs/sync) · [Relay](https://community.obsidian.md/plugins/system3-relay)。Excalidraw 的两篇是它早期的说明，现在的做法可能已经不同；Relay 的价格是 2026 年 10 月读到的副本。Obsidian Publish 不能显示 `.forma` 是推断。

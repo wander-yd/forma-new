@@ -1,6 +1,8 @@
 // The pictures of a shared copy (docs/design/share-link.md, S1; src/share/pictures.ts), saved again by a real browser:
 // where a photo was taken and what was cropped away are not in the file. (The words and Nodes: src/share/copy.test.ts.)
 // WebKit runs the parts named "phone" only: Safari writes EXIF into its JPEGs by itself.
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+
 export async function shareChecks({ part, open, same }) {
   /** A photo as a phone saves it: lying on its side (400 x 200 points, turned a quarter: 200 x 400), with a place, and words at its end. */
   const photo = (m) => m(async () => {
@@ -48,6 +50,20 @@ export async function shareChecks({ part, open, same }) {
     same(await look(m, await shared(m, '4.png', 'logo.svg', null, svg)), { w: 1600, h: 800, top: 'red', bottom: 'red', extra: [] }, 'a drawing becomes points, sharp enough to look at closely');
 
     same(await shared(m, '5.png', 'no-picture.png', null, [1, 2, 3, 4]), null, 'what the browser cannot read does not go');
+    await page.close();
+  });
+
+  // Every device and the friend's browser must read what another one sealed: Node's own cipher here, the browser's there.
+  await part('sealing for a share is the same in every browser (phone)', async () => {
+    const { page, m } = await open(true);
+    const main = randomBytes(32), id = 'AAAAAAAAAAAAAAAAAAAAAA', what = 'head/1';
+    const key = Buffer.from(['link/' + id, 'seal'].reduce((from, name) => new Uint8Array(hkdfSync('sha256', from, '', `forma share 1/${name}`, 32)), main));
+    const iv = randomBytes(12), to = createCipheriv('aes-256-gcm', key, iv).setAAD(Buffer.from(`${id}/${what}`));
+    const sealed = Buffer.concat([iv, to.update('Kyoto 京都'), to.final(), to.getAuthTag()]);
+    const got = await m(([k, i, w, b]) => map.reseal(k, i, w, b), [[...main], id, what, [...sealed]]);
+    same(got.words, 'Kyoto 京都', 'the browser opens what was sealed elsewhere');
+    const again = Buffer.from(got.again), from = createDecipheriv('aes-256-gcm', key, again.subarray(0, 12)).setAAD(Buffer.from(`${id}/${what}`)).setAuthTag(again.subarray(-16));
+    same(from.update(again.subarray(12, -16), undefined, 'utf8') + from.final('utf8'), 'Kyoto 京都', 'and what it seals is opened elsewhere');
     await page.close();
   });
 }

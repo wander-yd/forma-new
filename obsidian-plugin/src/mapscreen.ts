@@ -369,7 +369,8 @@ export class MapScreen {
     openFrames: (id) => { const root = this.host.doc?.sheets[0].rootTopic; if (root) this.freeFrames.open(foldedOver(root, id)); },
     openInVault: (link, newTab, from) => this.openInVault(link, newTab, from),
     textFile: (id, note) => (note ? this.otherFiles.noteFiles.fileOf(id) : this.otherFiles.noteFiles.drawnFile(id)) ?? this.kinds.sprintBoxes.mdOf(id, note) ?? this.kinds.localBoards.mdOf(id, note),
-    openExternal: (href) => { window.open(href, '_blank'); },
+    // (A friend's page gives the page it opens no way back to it, and not its address: the key is in that.)
+    openExternal: (href) => { window.open(href, '_blank', this.viewOnly ? 'noopener,noreferrer' : undefined); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
     notice: (message) => { this.shell.platform.notice(message); },
     now: () => Date.now(),

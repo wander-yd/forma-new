@@ -4,11 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const root = 'src';
-// The web version (web/) has its own tests beside its files; they run with the rest.
-const roots = [root, 'web'];
+// The web version (web/) and the share server (share-server/) have their own tests beside their files; they run with the rest.
+const roots = [root, 'web', 'share-server'];
 
 function walk(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.name !== 'node_modules').flatMap((e) =>
     e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]);
 }
 

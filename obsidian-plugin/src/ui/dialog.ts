@@ -23,6 +23,9 @@ export interface DialogOptions {
 const stacks = new WeakMap<Document, Dialog[]>();
 const stack = (doc: Document): Dialog[] => { let s = stacks.get(doc); if (!s) stacks.set(doc, s = []); return s; };
 
+/** Closes every dialog open on [doc], newest first: for a page that takes away what they are about. */
+export function closeDialogs(doc: Document): void { for (const d of [...stack(doc)].reverse()) d.close(); }
+
 /** Opens a dialog in [doc] (the document of the element it belongs to) and returns it. */
 export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
   const container = doc.createElement('div');

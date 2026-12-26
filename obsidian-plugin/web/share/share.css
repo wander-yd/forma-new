@@ -1,0 +1,16 @@
+/* The friend's page (web/share/): the head, the messages and the "newer version" line. The map is styled by styles.css,
+   the menu, the notices and the buttons by web.css. */
+.fs-head { flex: none; display: flex; align-items: baseline; gap: 12px; padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); border-bottom: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-primary); }
+.fs-head[hidden] { display: none; }
+.fs-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
+.fs-date { flex: none; font-size: 13px; color: var(--forma-text-muted); }
+.fs-stage { flex: 1; min-height: 0; display: flex; position: relative; }
+.fs-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+.fs-heading { font-size: 18px; font-weight: 600; }
+.fs-words { color: var(--forma-text-muted); max-width: 340px; }
+.fs-button { justify-content: center; min-width: 120px; min-height: 44px; }
+.fs-newer { position: fixed; z-index: 1050; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 4px 16px; border-radius: 10px; background: #222327; color: #f2f2f4; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
+.fs-newer button { min-width: 64px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #8ecbff; font: inherit; font-weight: 600; cursor: pointer; }
+.fs-app .fw-toast { bottom: calc(140px + env(safe-area-inset-bottom)); }
+/* A friend has no format bar, so the path row is not put under one: it sits right under the head, with room on its right for the round buttons. */
+.fs-app .fn-ftabs { top: 0 !important; left: 0 !important; min-height: 61px; padding-right: 112px; z-index: 4; }

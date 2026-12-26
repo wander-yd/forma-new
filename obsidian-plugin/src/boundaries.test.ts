@@ -11,7 +11,7 @@ import { join, posix } from 'node:path';
 
 assert.ok(existsSync(join('src', 'space', 'viewport.ts')), 'run from obsidian-plugin/');
 
-const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+const sources = (dir: string): string[] => readdirSync(dir).filter((f) => f !== 'node_modules').flatMap((f) => {
   const p = `${dir}/${f}`;
   if (statSync(p).isDirectory()) return sources(p);
   return f.endsWith('.ts') && !f.endsWith('.test.ts') ? [p] : [];
@@ -267,6 +267,22 @@ const OBSIDIAN_RUNTIME = [
       assert.ok(!d.typeOnly ? !OBSIDIAN_RUNTIME.includes(to) : true, `${f} imports ${to}, which imports Obsidian at run time`);
     }
   }
+}
+
+// ---------------------------------------------------------------- the share server (share-server/, docs/design/share-link.md §9.3)
+// It runs at Cloudflare and knows nothing of maps: of src/ it has only what both sides say to each other and the hash of the
+// token. The plugin does not carry it. The friend's page reads a share and must not carry the code that sends one.
+{
+  const server = sources('share-server');
+  assert.ok(server.includes('share-server/server.ts'), 'the server was found (the rule would check nothing)');
+  for (const f of all) for (const d of deps(f)) assert.ok(!/^share-server(\/|$)/.test(target(f, d.spec)), `${f} imports ${d.spec}: the plugin does not include the share server`);
+  for (const f of server) for (const d of deps(f)) if (d.spec.startsWith('.')) {
+    const to = target(f, d.spec);
+    assert.ok(inDir(to, 'share-server') || ['src/share/wire', 'src/share/seal'].includes(to), `${f} imports ${d.spec}: the share server knows only share/wire.ts and share/seal.ts`);
+  }
+  const page = sources('web').filter((f) => inDir(f, 'web/share'));
+  assert.ok(page.includes('web/share/page.ts'), 'the friend\u2019s page was found');
+  for (const f of ['src/share/receive.ts', 'src/share/seal.ts', 'src/share/wire.ts', ...page]) for (const d of deps(f)) assert.notEqual(target(f, d.spec), 'src/share/send', `${f} imports the code that sends: the friend's page would carry it`);
 }
 
 // ---------------------------------------------------------------- map files are written and removed only by store/ (X2)
