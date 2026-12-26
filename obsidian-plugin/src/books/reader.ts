@@ -240,10 +240,10 @@ export class BookReader {
     } catch { return null; }
   }
 
-  /** A page was turned here: this is where this device is now. */
-  private remember(): void {
+  /** A page was turned here: this is where this device is now. [ended]: the page before was the last one of the book itself, whoever read up to it. */
+  private remember(ended = false): void {
     this.counted = true;
-    this.keep(this.host.now(), this.atEnd());
+    this.keep(this.host.now(), this.atEnd() || (ended && this.chapter >= bodyEnd(this.book.chapters)));
   }
 
   private keep(at: number, finished: boolean): void {
@@ -362,7 +362,7 @@ export class BookReader {
 
   private turn(by: 1 | -1): void {
     if (!this.started) return;
-    const to = this.pages.page + by;
+    const to = this.pages.page + by, ended = by > 0 && this.atEnd();
     if (to >= 0 && to < this.pages.count) {
       this.unmark();
       this.pages.show(to);
@@ -374,7 +374,7 @@ export class BookReader {
       if (chapter < 0) return;
       this.go(chapter, by > 0 ? { at: 0 } : { end: true });
     }
-    this.remember();
+    this.remember(ended);
     this.close();
   }
 

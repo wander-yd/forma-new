@@ -259,6 +259,17 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.evaluate(async () => { await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
 
+    // The phone read the last page; here only the sources after it are looked at. (The same from the middle is no end.)
+    for (const [at, finished] of [[0.999, true], [0.1, false]]) {
+      await page.evaluate(async (share) => { await window.reading.read(true, 'sources'); window.reading.phoneRead(2, share); await window.reading.read(false, 'sources'); }, at);
+      if (finished) await page.keyboard.press('ArrowRight');
+      else { await chapter('References'); await page.keyboard.press('ArrowRight'); }
+      const last = (await told()).at(-1);
+      same([last.href, last.percent, last.finished], ['OPS/c3.xhtml', 100, finished], `the sources, after ${at} of the last chapter`);
+    }
+    await page.evaluate(async () => { await window.reading.read(true); });
+    await page.keyboard.press('ArrowRight');
+
     // The clock was a year ahead when this device was last read on: that is no later reading than the phone's.
     await page.evaluate(async () => {
       const own = JSON.parse(window.reading.kept.get('forma-book:m'));

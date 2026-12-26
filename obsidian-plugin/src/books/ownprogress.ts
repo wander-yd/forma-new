@@ -109,11 +109,13 @@ export class OwnProgress {
   private tail: Promise<void> = Promise.resolve();
   private fails = 0;
   private told = false;
+  private closed = false;
 
   constructor(private readonly host: OwnProgressHost) {}
 
   /** The book at [path] is read as far as [reading]: written once no page is turned for a while. */
   save(path: string, reading: OwnReading): void {
+    if (this.closed) return;
     const at = this.waiting.get(reading.md5)?.reading.at ?? -Infinity;
     if (at > reading.at && at <= this.host.now()) return; // (one of a time to come: the clock was set right since)
     this.waiting.set(reading.md5, { path, reading });
@@ -145,8 +147,16 @@ export class OwnProgress {
     return Promise.race([all, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
 
+  /** The plugin is turned off: what waits is written now or never, as the next one that starts writes the same file. */
+  close(): Promise<void> {
+    this.closed = this.told = true;
+    return this.settled();
+  }
+
   private arm(ms: number): void {
     this.stop?.();
+    this.stop = null;
+    if (this.closed) return;
     this.stop = this.host.later(() => { this.stop = null; this.flush(); }, ms);
   }
 

@@ -170,6 +170,15 @@ void (async () => {
     await own.settled();
     assert.deepEqual([aside, json(text).books.length], [1, 1], 'a damaged file is put away, not written over');
   }
+  { // the plugin is turned off (an update): what waits is tried, and then nothing more, as the next one writes the same file
+    let tries = 0;
+    const timers = new Set<number>(), own = new OwnProgress({ file: async () => { tries++; throw new Error('in use'); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (_run, ms) => { timers.add(ms); return () => { timers.delete(ms); }; } });
+    own.save('b', reading());
+    await own.close();
+    const left = [...timers].filter((ms) => ms !== 3000);
+    own.save('b', reading());
+    assert.deepEqual([tries, left, [...timers].filter((ms) => ms !== 3000)], [2, [], []]);
+  }
   { // a disk that never answers does not keep Forma from closing
     const own = new OwnProgress({ file: () => new Promise(() => {}), device: null, now: () => NOW, failed: () => {}, later: (run, ms) => { const t = setTimeout(run, ms / 100); return () => { clearTimeout(t); }; } });
     own.save('b', reading());
