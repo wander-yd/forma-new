@@ -151,6 +151,8 @@ export type Command =
   | { do: 'add-files' }
   /** New note on empty space: an empty note box where the space was last pressed, typed in at once. */
   | { do: 'new-note' }
+  /** New flowchart: a note box with a flowchart of one step, where the space was last pressed, its words typed at once. */
+  | { do: 'new-flowchart' }
   /** Fit whole map: every Node and object in view. */
   | { do: 'fit-all' }
   /** Show the box of Sprint [id] (the one that runs when left out): the view moves to it, or it is put where the right-click was ([here]) or beside the others. */

@@ -15,7 +15,7 @@ export interface SheetRow {
 }
 
 export interface SheetSection {
-  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'connector' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
+  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'connector' | 'flowchart' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
   title: string;
   /** Words are being typed there: a key of one's own that edits text waits (formakeys.ts isTextKey). */
   typing?: boolean;
@@ -96,6 +96,17 @@ export const SHEET: readonly SheetSection[] = [
       on('Type its text', 'F2', ' '),
       on('Remove it', 'Delete', 'Backspace'),
       on('Select nothing', 'Escape'),
+    ],
+  },
+  {
+    id: 'flowchart', title: 'A step or line of a flowchart is selected (desktop)',
+    rows: [
+      on('Add the next step', 'Tab'),
+      on('Add another way from the step before', 'Enter'),
+      on('Type its text', 'F2', ' '),
+      on('Delete', 'Delete', 'Backspace'),
+      on('Select nothing', 'Escape'),
+      mouse('Connect two steps', 'Drag the dot of the selected one to the other'),
     ],
   },
   {

@@ -6,7 +6,7 @@
 // paste and copy as Markdown.
 
 import { Node, Slice } from 'prosemirror-model';
-import { CodeView, diagramAt, diagramCaret } from './pm/code-view';
+import { CodeView, type DiagramHost, diagramAt, diagramCaret, diagramOf } from './pm/code-view';
 import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
@@ -241,6 +241,8 @@ export class NoteEditor {
   private lastKey: KeyboardEvent | null = null;
   /** The attachment whose link field is open. */
   private source: EmbedView | null = null;
+  /** The flowchart with a step or line selected: the keys are its own. */
+  private diagram: CodeView | null = null;
   private linkBox: HTMLElement | null = null;
   private closed = false;
   /** Who wants to know when the text, the selection or the marks at the caret change (the bar at the top of the space). */
@@ -281,7 +283,7 @@ export class NoteEditor {
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, { resized: () => { if (!this.closed) this.host.resized?.(); }, showDiagram: this.host.showDiagram?.bind(this.host), notice: (m) => this.host.notice?.(m) }), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, this.diagramHost), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         const inDiagram = diagramAt(this.view.state);
@@ -376,6 +378,24 @@ export class NoteEditor {
     this.view.dom.addEventListener('blur', (e) => this.blurred(e));
   }
 
+  /** What a diagram needs from the editor (pm/code-view.ts). A flowchart is clicked in with a mouse; a finger opens it full screen. */
+  private get diagramHost(): DiagramHost {
+    const mouse = !this.host.touch && !this.doc.defaultView?.matchMedia('(pointer: coarse)').matches;
+    return {
+      resized: () => { if (!this.closed) this.host.resized?.(); },
+      showDiagram: this.host.showDiagram?.bind(this.host),
+      notice: (m) => this.host.notice?.(m),
+      ...(mouse ? { flow: {
+        keys: (view, on) => { if (on) this.diagram = view; else if (this.diagram === view) this.diagram = null; },
+        key: (e) => this.key(e),
+        left: (to) => {
+          if (this.closed || (to && (this.dom.contains(to) || this.linkBox?.contains(to)))) return;
+          this.host.left();
+        },
+      } } : {}),
+    };
+  }
+
   /** What an attachment's link field needs from the editor (pm/picture-view.ts). */
   private get sourceHost(): SourceHost {
     return {
@@ -398,17 +418,34 @@ export class NoteEditor {
   /** What is typed in an open link field is written now (the editor is about to be read and closed). */
   settle(): void {
     this.source?.closeSource(true, false);
+    this.diagram?.flow?.finish(true);
     this.pictureTools?.dropCrop(); // a crop not said Done to is not written
   }
 
-  /** Is the link field of an attachment open? Its keys (Escape too) are its own. */
+  /** Is the link field of an attachment open, or a part of a flowchart selected? Its keys (Escape too) are its own. */
   get sourceOpen(): boolean {
-    return this.source !== null;
+    return this.source !== null || this.diagram !== null;
   }
 
   /** Closes the link field and drops what was typed there (Escape, where the app took the key before the field). */
   dropSource(): void {
     this.source?.closeSource(false, true);
+    this.diagram?.flow?.back();
+  }
+
+  /** What the view is to keep in sight, on screen: the caret, or what is selected in a flowchart. */
+  caretRect(): { left: number; top: number; width: number; height: number } {
+    const at = this.diagram?.flow?.rect();
+    if (at) return at;
+    const c = this.view.coordsAtPos(this.view.state.selection.head);
+    return { left: c.left, top: c.top, width: 0, height: c.bottom - c.top };
+  }
+
+  /** The note is a flowchart just made (New flowchart): the words of its first step are typed. */
+  typeFirstStep(): void {
+    const view = diagramOf(this.view.dom.querySelector('.fn-diagram'));
+    view?.caretAfter();
+    view?.typeFirst();
   }
 
   /**
@@ -614,6 +651,16 @@ export class NoteEditor {
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
   focus(at?: { clientX: number; clientY: number }): void {
     this.view.focus();
+    // The editor opens with the caret at its start. A diagram there shows its code then, and what is below it is not
+    // where it was pressed: the code is closed first.
+    if (at && diagramAt(this.view.state) === 0) this.view.dispatch(caretAfter(this.view.state, this.view.state.doc.firstChild!.nodeSize));
+    // On a diagram that is clicked in: its step, line or buttons, and not its code.
+    const diagram = at ? diagramOf(this.doc.elementFromPoint(at.clientX, at.clientY)) : null;
+    if (diagram?.isDrawn) {
+      diagram.caretAfter();
+      diagram.press(at!);
+      return;
+    }
     const { state } = this.view;
     let pos: number | null = null;
     let inside = -1;
@@ -647,6 +694,12 @@ export class NoteEditor {
   key(e: KeyboardEvent): boolean {
     if (this.source) return false; // the keys are the link field's
     if (e === this.lastKey) return true;
+    if (this.diagram?.flow) {
+      const { flow } = this.diagram, undo = !flow.typing && (e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase());
+      const done = flow.key(e) || (undo && this.onKey(this.view, e));
+      if (done) { this.lastKey = e; e.preventDefault(); }
+      return done;
+    }
     // Crop mode has all the keys.
     if (this.pictureTools?.cropping) {
       this.lastKey = e;

@@ -703,7 +703,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     linkBoxOpen: false,
     key: (k: KeyboardEvent) => { keys.push(k); return used; },
     insertLines: (t: string) => { lines.push(t); },
-    view: { coordsAtPos: () => ({ left: 110, top: 220, bottom: 238 }), state: { selection: { head: 3 } } },
+    caretRect: () => ({ left: 110, top: 220, width: 0, height: 18 }),
   };
   v.editing.lend(card as never); // a board's card opened its note editor
   assert.equal(v.editing.editor, card as never);

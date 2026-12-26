@@ -160,6 +160,9 @@ function newName(code: string): string {
   }
 }
 
+/** What a new step says until it is typed in. */
+export const NEW_STEP = 'New step';
+
 /** A flowchart of one step. */
 export function newFlow(words = ''): { code: string; step: string } {
   const step = newName('');
