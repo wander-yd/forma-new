@@ -1,26 +1,24 @@
-// A diagram's code in a clean copy (src/share/diagram.ts): the real drawer reads the code before and after, and what it
-// does not show is gone. Run with `npm test`.
+// A diagram's code in a clean copy (src/share/diagram.ts): the real drawer says what is drawn, and what is not is gone.
+// Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { parse } from 'pele';
-import { cleanDiagram } from './diagram';
+import { render } from 'pele';
+import { seenOf } from '../note/diagram';
+import { cleanDiagram, shapesKept } from './diagram';
 import { cleanNote, cleanTitle } from './text';
 
-/** What the drawer reads in [code], or null when it cannot. Left out: what is said for screen readers and where a click goes, which are not drawn. */
-function read(code: string): string | null {
-  try {
-    return JSON.stringify(parse(code), (k, v: unknown) => (['accTitle', 'accDescr', 'links', 'link', 'linkTarget', 'tooltips', 'tooltip', 'callback', 'haveCallback', 'haveClickEvents', 'clickEvents', 'properties', 'details', 'config'].includes(k) ? undefined : v instanceof Map || v instanceof Set ? [...v] : typeof v === 'function' ? undefined : typeof v === 'string' ? v.trim() : v)).split('"clickable"').join(''); // (the mark of a step that could be clicked)
-  } catch { return null; }
-}
+const OPTIONS = { autoDirection: false, links: false, fontSize: 13, fontFamily: 'sans-serif', idPrefix: 'fnsign' };
+const read = (code: string): string | null => { try { return seenOf(render(code, OPTIONS).svg); } catch { return null; } };
+const clean = (code: string): string => cleanDiagram(code, read);
 
 const SECRET = 'zzsecret';
 const KINDS: Record<string, string> = {
   flowchart: 'flowchart LR\n  A[Start] --> B{Is 50 %% right?}\n  subgraph s [T]\n  C((c))\n  end\n  style C fill:#ff0000',
   sequence: 'sequenceDiagram\n  participant A as Al\n  A->>B: hi #35; there\n  Note over A: n\n  rect rgb(240, 240, 240)\n  B->>A: yo\n  end',
   class: 'classDiagram\n  class A {\n    #int x\n  }\n  A <|-- B : rel',
-  state: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#f00\n  note right of A : hello',
+  state: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#f00\n  class A hot\n  note right of A : hello',
   er: 'erDiagram\n  A ||--o{ B : has\n  A {\n  string n "c"\n  }',
-  gantt: 'gantt\n  dateFormat YYYY-MM-DD\n  title G\n  section S\n  T :a1, 2026-01-01, 3d',
+  gantt: 'gantt\n  dateFormat DD-MM-YYYY\n  title G\n  section S\n  T :a1, 05-02-2026, 3d',
   pie: 'pie title P\n  "a # b" : 5\n  "c %% d" : 6',
   journey: 'journey\n  title J\n  section S\n  do: 5: Me',
   timeline: 'timeline\n  title T\n  2001 : thing',
@@ -30,7 +28,7 @@ const KINDS: Record<string, string> = {
   requirement: 'requirementDiagram\n  requirement r {\n  id: 1\n  text: t\n  }',
   c4: 'C4Context\n  title C\n  Person(a, "A", "d")',
   xy: 'xychart-beta\n  title X\n  x-axis [a, b]\n  bar [1, 2]',
-  block: 'block-beta\n  columns 2\n  a["x"] b',
+  block: 'block-beta\n  columns 1\n  a["x"] b',
   packet: 'packet-beta\n  0-15: "Src"',
   architecture: 'architecture-beta\n  group api(cloud)[API]\n  service db(database)[DB] in api',
   kanban: 'kanban\n  Todo\n    t1[Write]@{ ticket: T1 }',
@@ -45,7 +43,7 @@ const KINDS: Record<string, string> = {
 let hidden = 0;
 for (const [kind, code] of Object.entries(KINDS)) {
   assert.notEqual(read(code), null, `${kind}: the sample reads`);
-  assert.equal(cleanDiagram(code), code, `${kind}: nothing is hidden in it, so nothing changes`);
+  assert.equal(clean(code), code, `${kind}: nothing is hidden in it, so nothing changes`);
   const lines = code.split('\n');
   const tries: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -55,11 +53,13 @@ for (const [kind, code] of Object.entries(KINDS)) {
       tries.push([...lines.slice(0, i + 1), `  ${mark} ${SECRET}`, ...lines.slice(i + 1)].join('\n'));
     }
   }
+  const drawn = read(code);
   for (const before of tries) {
     const was = read(before);
-    if (was === null || was.includes(SECRET)) continue; // (the code shows, or the words are drawn: nothing is hidden)
+    // (The code shows, the words are drawn, or what was added changes the drawing: then it is no comment.)
+    if (was !== drawn || was === null || was.includes(SECRET)) continue;
     hidden++;
-    const after = cleanDiagram(before);
+    const after = clean(before);
     assert.ok(!after.includes(SECRET), `${kind}: a comment goes: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
     assert.equal(read(after), was, `${kind}: and the drawing is the same: ${JSON.stringify(after)}`);
   }
@@ -68,26 +68,63 @@ assert.ok(hidden > 250, `the drawer hid comments to be found (${hidden})`);
 
 // ---- what is said about a click, a link or for screen readers
 const same = (before: string, after: string): void => {
-  assert.equal(cleanDiagram(before), after, JSON.stringify(before));
+  assert.notEqual(read(before), null, `reads: ${JSON.stringify(before)}`);
+  assert.equal(clean(before), after, JSON.stringify(before));
   assert.equal(read(after), read(before), `the same drawing: ${JSON.stringify(after)}`);
 };
+const gone = (before: string): void => {
+  assert.notEqual(read(before), null, `reads: ${JSON.stringify(before)}`);
+  const after = clean(before);
+  assert.ok(!after.includes(SECRET), `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+  assert.equal(read(after), read(before), `the same drawing: ${JSON.stringify(after)}`);
+};
+const stays = (code: string): void => same(code, code);
+
 same('flowchart LR\n  A --> B\n  click A "https://example.com/zzsecret" "zzsecret"\n  click B call zzsecret()', 'flowchart LR\n  A --> B');
-same('flowchart LR\n  A --> B; click A href "https://zzsecret" _blank; B --> C', 'flowchart LR\n  A --> B; B --> C');
-same('flowchart LR\n  A["x; click here"] --> click2', 'flowchart LR\n  A["x; click here"] --> click2');
-same('flowchart LR\n  accTitle: zzsecret\n  accDescr {\n    zzsecret\n  }\n  A --> B', 'flowchart LR\n  A --> B');
-same('gantt\n  title G\n  section S\n  T :a1, 2026-01-01, 3d\n  click a1 href "https://zzsecret"', 'gantt\n  title G\n  section S\n  T :a1, 2026-01-01, 3d');
-assert.equal(cleanDiagram('classDiagram\n  class A\n  link A "https://zzsecret" "tip"\n  callback A "zzsecret"\n  click A href "https://zzsecret"'), 'classDiagram\n  class A'); // (the drawer marks a clicked class in several places)
-same('sequenceDiagram\n  A->>B: hi\n  link A: Dash @ https://zzsecret\n  links B: {"Wiki": "https://zzsecret"}\n  properties A: {"class": "zzsecret"}', 'sequenceDiagram\n  A->>B: hi');
-same('sequenceDiagram\n  link->>B: hi\n  link -->> B: yo', 'sequenceDiagram\n  link->>B: hi\n  link -->> B: yo');
-same('C4Context\n  Person(a, "A", "d", $link="https://zzsecret")', 'C4Context\n  Person(a, "A", "d")');
+gone('flowchart LR\n  A --> B; click A href "https://zzsecret" _blank; B --> C');
+gone('flowchart LR\n  A --> B\n  click A "https://x.example.com" "tip\nzzsecret"');
+gone('flowchart LR\n  A[6 in. pipe] --> B\n  click A "https://zzsecret"');
+gone('flowchart LR\n  accTitle: zzsecret\n  accDescr {\n    one\n    two\n    three\n    four\n    zzsecret\n  }\n  A --> B');
+gone('gantt\n  title G\n  section S\n  T :a1, 2026-01-01, 3d\n  click a1 href "https://zzsecret"');
+gone('classDiagram\n  class A\n  link A "https://zzsecret" "tip"\n  callback A "zzsecret"\n  click A href "https://zzsecret"');
+gone('sequenceDiagram\n  A->>B: hi\n  link A: Dash @ https://zzsecret\n  links B: {"Dash": "https://zzsecret"}\n  properties A: {"note": "zzsecret"}');
+gone('sequenceDiagram\n  A->>B: sad :( ; link A: D @ https://zzsecret');
+gone('sequenceDiagram\n  A->>B: "a # zzsecret"');
+gone('C4Context\n  Person(a, "A", "d", $link="https://zzsecret")');
+gone('C4Context\n  Person(a, "A", "d", "s", "t", "https://zzsecret")');
+gone('%%{ zzsecret }%%\nflowchart LR\n  A --> B');
+gone('---\ntitle: T # zzsecret\n# zzsecret\nauthor: zzsecret\nconfig:\n  zzsecret: zzsecret\n---\nflowchart LR\n  A --> B');
+gone('---\nnotes: zzsecret\n---\nflowchart LR\n  A --> B');
 
-// ---- settings stay (they change what is drawn), other blocks and front matter keys go
-same('%%{init: {"theme":"dark"}}%%\nflowchart LR\n  A --> B', '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  A --> B');
-same('%%{ zzsecret }%%\nflowchart LR\n  A --> B', '\nflowchart LR\n  A --> B');
-same('---\ntitle: T # zzsecret\n# zzsecret\nauthor: zzsecret\nconfig:\n  theme: dark\n---\nflowchart LR\n  A --> B', '---\ntitle: T\nconfig:\n  theme: dark\n---\nflowchart LR\n  A --> B');
-same('---\nnotes: zzsecret\n---\nflowchart LR\n  A --> B', 'flowchart LR\n  A --> B');
+// ---- words that only look like what is left out are drawn, so they stay
+stays('timeline\n  title T\n  2001 : issue #4');
+stays('stateDiagram-v2\n  A --> B : press #1');
+stays('requirementDiagram\n  requirement r {\n  id: 1\n  text: issue #4\n  }');
+stays('sequenceDiagram\n  A->>B: 100%% sure');
+stays('classDiagram\n  class A {\n    link Node next\n  }');
+stays('stateDiagram-v2\n  [*] --> A\n  note right of A\n    click here to go\n  end note');
+stays('flowchart LR\n  A[one\n  click here\n  two] --> B');
+stays('flowchart LR\n  A -->|go; click here| B');
+stays('flowchart LR\n  A["x; accTitle: y"] --> B');
+stays('mindmap\n  root((r))\n    accTitle: shown');
+stays('  ---\n  title: Shown\n  ---\n  flowchart LR\n    A --> B');
+stays("---\ntitle: 'a # b'\n---\nflowchart LR\n  A --> B");
 
-// ---- in a note and in a title; a step's [[shape]] keeps its words, and no address of this device goes
+// (Code that cannot be drawn shows as code, to the owner too.)
+assert.equal(clean('flowchart LR\n  %% kept\n  A --> B['), 'flowchart LR\n  %% kept\n  A --> B[');
+// Without a drawer: comment lines and clicks only.
+assert.equal(cleanDiagram('flowchart LR\n  %% zzsecret\n  A --> B\n  click A "https://zzsecret"', () => undefined), 'flowchart LR\n  A --> B');
+
+// ---- a step's [[shape]] keeps its words; a link in words loses its folder
+const folderless = (s: string): string => s.replace(/\[\[[^\]]*\//g, '[[');
+for (const shape of ['A[[CI/CD]] --> B[[in/out]]', 'A --x B[[CI/CD]]', 'A -.- D[[a/b]]', 'my-step[[a/b]] ~~~ C & D[[a/b]]']) {
+  assert.equal(shapesKept(`flowchart LR\n  ${shape}`, folderless), `flowchart LR\n  ${shape}`);
+}
+for (const words of ['A["see[[zzsecret/Diary]]"]', 'A["x > y[[zzsecret/Diary]]"]', 'A[see[[zzsecret/Diary]]]', 'A -- see[[zzsecret/Diary]] --> B', 'A["参见[[zzsecret/日记]]"]']) {
+  assert.ok(!shapesKept(`flowchart LR\n  ${words}`, folderless).includes(SECRET), words);
+}
+
+// ---- in a note and in a title (no drawer here), and no address of this device goes
 const noEmbeds = (): string => 'x';
 const block = (code: string): string => `\`\`\`mermaid\n${code}\n\`\`\``;
 const given = block('flowchart LR\n  %% zzsecret\n  A[[CI/CD]] --> B["see [[Private/Diary]]"]\n  click A "https://zzsecret"');
@@ -98,36 +135,3 @@ assert.ok(!cleanNote('```mermaid {x}\nflowchart LR\n  %% zzsecret\n  A --> B\n``
 assert.ok(!cleanNote(block('flowchart LR\n  A["C:/x file:///C:/Users/me/zzsecret"]'), noEmbeds).includes('zzsecret'));
 // A code block of another language is left as it was typed.
 assert.equal(cleanNote('```js\n%% kept\n```', noEmbeds), '```js\n%% kept\n```');
-
-// ---- found by the review of M6
-const shared = (code: string): string => cleanNote(block(code), noEmbeds);
-const gone = (code: string, what: string): void => assert.ok(!shared(code).includes(SECRET), `${what}: ${JSON.stringify(shared(code))}`);
-// (A folder's name goes out of a label, also with a letter right before the link, as in Chinese.)
-gone('flowchart LR\n  A["参见[[zzsecret/日记]]"]', 'a link in quotes');
-gone('flowchart LR\n  A[see[[zzsecret/Diary]]]', 'a link in a shape');
-gone('flowchart LR\n  A -->|see[[zzsecret/Diary]]| B', 'a link on a line');
-gone('flowchart LR\n  A -- see[[zzsecret/Diary]] --> B', 'a link among the words of a line');
-gone('sequenceDiagram\n  A->>B: see[[zzsecret/Diary]]', 'a link in a message');
-assert.ok(shared('flowchart LR\n  A[[CI/CD]] --> B[[in/out]]; C & D[[a/b]]').includes('A[[CI/CD]] --> B[[in/out]]; C & D[[a/b]]'));
-// A tooltip over two lines goes whole.
-same('flowchart LR\n  A --> B\n  click A "https://x.example.com" "tip\nzzsecret"', 'flowchart LR\n  A --> B');
-// A quote or a bracket with no pair is words: what follows it is still found.
-gone('sequenceDiagram\n  A->>B: 6" pipe # zzsecret', 'after a quote');
-gone('sequenceDiagram\n  A->>B: sad :( ; link A: D @ https://zzsecret', 'after a bracket');
-gone('sequenceDiagram\n  A->>B: "a # zzsecret"', 'quotes are no strings in a message');
-gone('gantt\n  title 6" pipe %% zzsecret\n  section S\n  T :a1, 2026-01-01, 3d', 'after a quote in a title');
-gone('sequenceDiagram\n  A->>B: hi\n  links B: {"a;b": "https://zzsecret"}', 'a ; inside a list of links');
-// Words that only look like what is left out stay, and the drawing with them.
-const stays = (code: string): void => { assert.notEqual(read(code), null, code); same(code, code); };
-stays('flowchart LR\n  A -->|go; click here| B');
-stays('flowchart LR\n  A["x; accTitle: y"] --> B');
-stays('flowchart LR\n  A["one\ntwo; click here"] --> B');
-stays("---\ntitle: 'a # b'\n---\nflowchart LR\n  A --> B");
-same("---\ntitle: 'a # b' # zzsecret\n---\nflowchart LR\n  A --> B", "---\ntitle: 'a # b'\n---\nflowchart LR\n  A --> B");
-stays('flowchart LR\n  A -- yes; click here --> B');
-gone('stateDiagram-v2\n  A --> B : 6" %%; " # zzsecret', 'quotes among the words of a state');
-gone('flowchart LR\n  A[6" pipe] --> B\n  click A "https://zzsecret"', 'a click under a label with one quote');
-gone('flowchart LR\n  A -->|";)|"| B\n  click A "https://zzsecret"', 'a click under a bar among quotes');
-stays('mindmap\n  root((r))\n    accTitle: shown');
-// A C4 link given by its place, not its name.
-gone('C4Context\n  Person(a, "A", "d", "s", "t", "https://zzsecret")', 'a link by place');

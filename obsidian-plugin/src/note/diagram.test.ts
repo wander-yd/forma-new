@@ -208,5 +208,10 @@ void (async () => {
   assert.equal(makesFlowcharts(), false);
   provideDiagrams(null);
   assert.equal(makesFlowcharts(), false);
+
+  // A drawer that does not come (the web version offline, asked again and again): New flowchart is not left waiting.
+  provideDiagrams(() => new Promise<DiagramEngine>(() => {}));
+  assert.equal(await flowchartsReady(new Promise((done) => setTimeout(done, 10))), null);
+  provideDiagrams(null);
   console.log('diagrams ok');
 })();

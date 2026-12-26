@@ -16,7 +16,7 @@ const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 't
 export async function host(out, makePng) {
   await buildPage(join(out, 'public'));
   await build({
-    stdin: { contents: "export * from './send'; export * from './copy'; export * from './seal'; export { FakeServer } from '../../share-server/fakestate';", resolveDir: 'src/share', loader: 'ts' },
+    stdin: { contents: "export * from './send'; export * from './copy'; export * from './seal'; export { FakeServer } from '../../share-server/fakestate'; export { provideDiagrams, diagramsReady } from '../note/diagram'; export * as pele from 'pele';", resolveDir: 'src/share', loader: 'ts' },
     bundle: true, platform: 'node', format: 'esm', outfile: join(out, 'sender.mjs'), logLevel: 'warning',
   });
   const s = await import(pathToFileURL(join(out, 'sender.mjs')).href);
@@ -99,7 +99,10 @@ export async function host(out, makePng) {
   };
   /** A note box with a flowchart, a comment and a click address written in it. */
   const shareChart = async () => {
-    const code = '```mermaid\nflowchart LR\n  %% zzsecret comment\n  A[Start here] --> B[Finish]\n  click A "https://example.com/zzsecret"\n```';
+    // (Cleaned as in Obsidian, by drawing it: share/diagram.ts.)
+    s.provideDiagrams(async () => ({ render: (code, options) => s.pele.render(code, options), stamp: 'smoke' }));
+    await s.diagramsReady();
+    const code = '```mermaid\nflowchart LR\n  %% zzsecret comment\n  A[Start here] --> B[Finish]\n\n  accTitle: zzsecret\n  click A "https://example.com/zzsecret"\n```';
     const one = { id: 's', title: '', rootTopic: { id: 'r', title: 'Chart', children: { detached: [
       { id: 'n', title: 'Flow', position: { x: -60, y: 160 }, notes: { plain: { content: code } }, formaNote: true },
     ] } } };

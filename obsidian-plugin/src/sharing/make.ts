@@ -7,6 +7,7 @@ import { type Size, imageSize } from '../attach/imagesize';
 import type { Files } from '../core/files';
 import type { Links, Vault } from '../core/platform';
 import type { DoorRef } from '../doorkey';
+import { diagramsReady } from '../note/diagram';
 import { type Behind, type ShareCopy, makeCopy } from '../share/copy';
 import { LIMITS } from '../share/wire';
 import type { MapStore } from '../store/mapstore';
@@ -79,6 +80,8 @@ export class CopyMaker {
 
   async make(path: string, choices: Choices = NO_CHOICES): Promise<Made> {
     const { stores, files, vault, links, index } = this.from;
+    // (A diagram is cleaned by drawing it: share/diagram.ts.)
+    await diagramsReady();
     const store = await stores.openWhole(path);
     /** The files behind doors that go, as they are opened. */
     const held: { file: string; store: Pick<MapStore, 'doc'> }[] = [];

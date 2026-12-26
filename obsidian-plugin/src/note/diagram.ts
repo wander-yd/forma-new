@@ -55,13 +55,22 @@ export function loadDiagrams(): void {
   );
 }
 
+/** Gets the drawer ready, where there is one. */
+export async function diagramsReady(): Promise<void> {
+  loadDiagrams();
+  await loading;
+}
+
 /** May a flowchart be made by clicking here? (Known for sure once the drawer is ready: flowchartsReady.) */
 export const makesFlowcharts = (): boolean => !!loader && engine !== 'old' && (engine === null || !!engine.parse);
 
-/** Gets the drawer ready; can a flowchart be made by clicking with it? */
-export async function flowchartsReady(): Promise<boolean> {
+/** Gets the drawer ready; can a flowchart be made by clicking with it? null: it had not come when [late] did (a web page that
+ * lost its signal asks again and again), so whoever pressed is told now and not surprised by a chart much later. */
+export async function flowchartsReady(late?: Promise<unknown>): Promise<boolean | null> {
   loadDiagrams();
-  await loading;
+  const ready = Promise.resolve(loading).then(() => true);
+  if (late && !(await Promise.race([ready, late.then(() => false)]))) return null;
+  await ready;
   return engine !== null && makesFlowcharts();
 }
 
@@ -98,6 +107,20 @@ function why(e: unknown): string {
   return line && line > 0 ? `Diagram error on line ${line}` : 'Diagram error';
 }
 
+/** The same layout on every device (no turning by the screen's width); a note's own text size and font; a link in a diagram is not followed yet (it would leave Forma's own way of opening links). */
+const look = (idPrefix: string): Record<string, unknown> => ({ autoDirection: false, links: false, fontSize: 13, fontFamily: 'sans-serif', idPrefix });
+
+/** A drawing without what only a pointer or a screen reader gets, so that two of them can be told the same or not. */
+export const seenOf = (svg: string): string => svg.replace(/<g class="pele-today">[\s\S]*?<\/g>/g, '<today/>').replace(/<(title|desc)\b[^>]*>[\s\S]*?<\/\1>/g, '').replace(/ aria-(labelledby|describedby)="[^"]*"/g, '').replace(/ (pele-)?clickable(?=[ "])/g, '');
+
+/** What [code] draws (seenOf); null: it cannot be drawn; undefined: there is no drawer (or it is not ready: diagramsReady). */
+export function diagramSign(code: string): string | null | undefined {
+  if (!engine || engine === 'old') return undefined;
+  try {
+    return seenOf(engine.render(code, look('fnsign')).svg);
+  } catch { return null; }
+}
+
 /** How the diagram [code] shows now (the first ask also starts loading the drawer). */
 export function drawDiagram(code: string): Drawn {
   if (!loader || code.trim() === '') return {};
@@ -106,9 +129,7 @@ export function drawDiagram(code: string): Drawn {
   let d = drawn.get(code);
   if (!d) {
     try {
-      // The same layout on every device (no turning by the screen's width); a note's own text size and font; a link in a
-      // diagram is not followed yet (it would leave Forma's own way of opening links).
-      d = { svg: engine.render(code, { autoDirection: false, links: false, fontSize: 13, fontFamily: 'sans-serif', idPrefix: `fn${hash(code)}` }).svg };
+      d = { svg: engine.render(code, look(`fn${hash(code)}`)).svg };
     } catch (e) {
       d = { message: why(e) };
     }
