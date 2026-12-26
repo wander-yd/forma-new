@@ -62,10 +62,9 @@ export function percentAt(chapters: Chapter[], place: Place): number | null {
 /** The chapter a book ends with: after its last page only thanks, sources and a closing picture come. -1 when nothing is read in passing. */
 export function lastChapter(chapters: Chapter[]): number {
   const read = chapters.map((c, i) => ({ c, i })).filter((x) => x.c.linear), pictures = read.filter((x) => x.c.chars === 0);
-  // (A book of pictures, which may have a page of words in front, ends with the last of them.)
-  if (pictures.length > read.length / 2) return pictures[pictures.length - 1].i;
-  const end = bodyEnd(chapters), words = read.filter((x) => x.c.chars > 0 && x.i < end);
-  return words[words.length - 1]?.i ?? -1;
+  const end = bodyEnd(chapters), words = read.filter((x) => x.c.chars > 0 && x.i < end), last = words[words.length - 1]?.i ?? -1;
+  // (A book of pictures, which may have a page of words in front, does not end before the last of them.)
+  return pictures.length > read.length / 2 ? Math.max(last, pictures[pictures.length - 1].i) : last;
 }
 
 /** Whether the last page of [chapter] is an end of the book: its last chapter, or a closing picture after it. */

@@ -47,6 +47,7 @@ assert.equal(whileOpen(chapters, null, { chapter: 2, at: 0.25 }, [phone(3, 0.25,
 const ended = [phone(4, 0.99, T, { finished: true })], there = { chapter: 3, at: 0.98 };
 assert.deepEqual([finishedThere(chapters, null, there, ended), finishedThere(chapters, own(4, 0.98, T), there, ended), finishedThere(chapters, null, { chapter: 1, at: 0 }, ended), finishedThere(chapters, null, there, [phone(4, 0.99, T)]), finishedThere(chapters, null, { chapter: 1, at: 0.5 }, [phone(2, 0.5, T, { finished: true })])], [true, false, false, false, false], 'read to its end there, later, and here is the same page');
 assert.deepEqual([[2, 0.5], [4, 0.3], [4, 0.97]].map(([c, at]) => offerOf(chapters, phone(c, at, T, { finished: true })).finished), [false, false, true], 'marked as read on the phone, but in the middle of it now');
+assert.equal(offerOf(chapters, phone(4, 0.5, T, { finished: true, file: 'progress-forma-x.json' })).finished, true, 'another computer says so only on the last page, however much that page holds');
 const comic = [{ ...chapter(1), chars: 0 }];
 assert.deepEqual([samePlace(comic, { chapter: 0, at: 0 }, { chapter: 0, at: 0.95 }), samePlace(comic, { chapter: 0, at: 0.5 }, { chapter: 0, at: 0.51 })], [false, true], 'pictures only: a page is no other one, though there are no words between them');
 assert.deepEqual([0.5, 0.96].map((at) => offerOf(comic, phone(1, at, T, { finished: true })).finished), [false, true]);

@@ -59,10 +59,12 @@ export const samePlace = (chapters: Chapter[], a: Place, b: Place): boolean => {
   return a.chapter === b.chapter && (chars === 0 ? apart < 0.02 : apart * chars < SAME);
 };
 
-/** Whether [place] can be the last page of the book, or comes after it. */
-function atItsEnd(chapters: Chapter[], place: Place): boolean {
+const isForma = (p: Progress): boolean => /^progress-forma-/i.test(p.file);
+
+/** Whether [place], where [p] says the book is finished, can be its last page, or comes after it. */
+function atItsEnd(chapters: Chapter[], place: Place, p: Progress): boolean {
   const last = lastChapter(chapters), read = chapters[place.chapter]?.chars ? readTo(chapters, place) ?? place.at : place.at;
-  return place.chapter > last || (place.chapter === last && read >= 0.95);
+  return place.chapter > last || (place.chapter === last && (isForma(p) || read >= 0.95)); // (Forma says it on the last page only.)
 }
 
 /** The place [own] means, in this copy of the book. */
@@ -73,11 +75,11 @@ export function ownPlace(chapters: Chapter[], own: OwnPlace): Place {
 export const ownAt = (chapters: Chapter[], place: Place, at: number): OwnPlace =>
   ({ href: chapters[place.chapter]?.path ?? '', spine: chapters[place.chapter]?.spine ?? 1, progression: place.at, at });
 
-const fromOf = (p: Progress): string => p.device ?? (/^progress-forma-/i.test(p.file) ? 'another computer' : 'the phone');
+const fromOf = (p: Progress): string => p.device ?? (isForma(p) ? 'another computer' : 'the phone');
 
 export function offerOf(chapters: Chapter[], p: Progress): Offer {
   const place = placeOf(chapters, p);
-  return { place, percent: p.percent, at: p.at, finished: p.finished && atItsEnd(chapters, place), from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
+  return { place, percent: p.percent, at: p.at, finished: p.finished && atItsEnd(chapters, place, p), from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
 }
 
 /** What to open at. [others]: the readings of this book, the newest first (progressfile.ts). */

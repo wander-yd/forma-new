@@ -73,6 +73,8 @@ void (async () => {
   assert.deepEqual([lastChapter(comic), endsWith(comic, 1), endsWith(comic, 100), endsWith(comic, 201)], [201, false, false, true], 'a comic with a page of words in front ends with its last picture');
   const credits = [chapter('p1', 0), chapter('p2', 60), chapter('p3', 50, 'Copyright'), ...Array.from({ length: 200 }, (_, i) => chapter(`p${i + 4}`, 0))];
   assert.deepEqual([lastChapter(credits), endsWith(credits, 1), endsWith(credits, 2), endsWith(credits, 202)], [202, false, false, true], 'also with its copyright page there');
+  const plates = [chapter('p0', 0), ...Array.from({ length: 10 }, (_, i) => [chapter(`p${2 * i + 1}`, 0), chapter(`c${2 * i + 2}`, 100)]).flat()];
+  assert.deepEqual([lastChapter(plates), endsWith(plates, 19), endsWith(plates, 20)], [20, false, true], 'a novel with a picture before each chapter');
   assert.equal(lastChapter([...chapters, chapter('c5', 0), chapter('c6', 0)]), 1, 'pictures after the sources of a book of words');
   assert.deepEqual([lastChapter([chapter('n1', 9, '', false)]), lastChapter([])], [-1, -1]);
 
