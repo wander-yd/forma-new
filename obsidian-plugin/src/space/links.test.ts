@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { wikiHref } from '../note/wikilink';
 import type { Box } from '../layout';
 import type { RawTopic } from '../xmind';
-import { Links, LinksSurface } from './links';
+import { Links, LinksSurface, linkUnder, ownerUnder } from './links';
 import type { Pan } from './viewport';
 
 // The flash draws one SVG rect in the map's document: a stand-in that keeps what was set on it.
@@ -204,5 +204,26 @@ void (async () => {
   gone.links.askFor('#^a');
   gone.links.closed();
   assert.ok(!gone.log.some((l) => l.startsWith('select')), 'a note asked for is not shown in the next file');
+}
+{
+  // Where a link leads, for a Pitch, which opens nothing by itself.
+  const { links, log } = make();
+  assert.deepEqual(links.aim('https://example.com/x'), { web: 'https://example.com/x' });
+  assert.equal(links.aim('obsidian://open?file=x'), null, 'another note is not opened');
+  assert.equal(links.aim('javascript:alert(1)'), null);
+  assert.equal(links.aim('spec.pdf'), null);
+  assert.equal(links.aim(wikiHref('Other')), null);
+  assert.deepEqual(links.aim(wikiHref('#^deep')), { here: 'deep' }, 'also one that is folded away');
+  assert.deepEqual(links.aim(wikiHref('Own#^a')), { here: 'a' });
+  assert.deepEqual(links.aim(wikiHref('#^k3x9ab')), { here: 'n1' }, 'a line: the note box it is in');
+  assert.deepEqual(links.aim(wikiHref('#^pp22qq')), { here: 'card' }, 'a line that became a Node');
+  assert.deepEqual(links.aim(wikiHref('#^nowhere')), { here: null }, 'gone');
+  assert.equal(links.aim(wikiHref('Else#^nowhere')), null, 'in another file');
+  assert.deepEqual(log, [], 'and nothing happened');
+}
+{
+  // An element of a pop-out window is no Element of this one (here there is none at all): its link and its Node are found.
+  const el = { closest: (what: string) => ({ getAttribute: () => what }) } as unknown as EventTarget;
+  assert.deepEqual([linkUnder(el), ownerUnder(el), linkUnder(null), ownerUnder({} as EventTarget)], ['a.fn-a', 'g[data-id]', null, null]);
 }
 })();

@@ -105,6 +105,12 @@ export class SpaceObjects {
     return k?.ghost?.(b.id) ?? null;
   }
 
+  /** Where the columns of box [id] begin (SpaceObject.columns); none: it has no columns. */
+  columns(id: string): readonly number[] {
+    for (const k of this.kinds) { const at = k.columns?.(id) ?? []; if (at.length > 0) return at; }
+    return [];
+  }
+
   /** Boxes [ids] are about to be drawn: every kind builds and measures what it has not built yet (G2). */
   willDraw(ids: readonly string[]): void {
     for (const k of this.kinds) k.willDraw?.(ids);

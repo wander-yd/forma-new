@@ -149,7 +149,7 @@ assert.deepEqual(steps(space([N('a', { ...N('to', N('x', N('y')), N('z', N('v'))
   assert.deepEqual([shown(all[0], 'm'), shown(all[1], 'k'), shown(all[2], 'k')], [false, false, true]);
   const big = space([{ ...board(N('k', N('task'))), size: { w: 1500, h: 900 } }]);
   const cut = steps(big, { from: 'k', columns: () => [0, 300, 600, 900, 1200] });
-  assert.deepEqual([...new Set(cut.map((s) => `${s.part!.x}+${s.part!.w}`))], ['0+600', '600+600', '1200+300']);
+  assert.deepEqual([...new Set(cut.map((s) => `${s.part!.x}+${s.part!.w}`))], ['0+600', '600+600', '900+600'], 'the last screen is as full as the first');
   for (const s of cut) assert.ok(s.scale * 13 >= 18 - 1e-9);
   const down = cut.filter((s) => s.part!.x === 0).map((s) => s.part!);
   assert.ok(down.length > 1 && down[0].y === 0 && Math.abs(down[down.length - 1].y + down[down.length - 1].h - 900) < 1e-6);
@@ -213,6 +213,22 @@ assert.deepEqual(about(steps(page([at(note('tall 40', 40), 200, 800), at(note('s
 {
   const tall = steps(page([at(note('long 80', 80), 300, 900)]), { from: 'long 80' }, PHONE);
   assert.ok(tall.length > 1 && tall.every((s, i) => s.part!.w === 260 && s.turn === i && Math.abs(s.scale - 358 / 260) < 1e-9));
+}
+// Cut between its lines, when they are known: every line is whole on one screen, and none is left out.
+{
+  const lines = Array.from({ length: 80 }, (_, i) => 6 + i * 18), root = page([at(note('long 80', 80), 300, 900)]), high = 80 * 18 + 12;
+  for (const breaks of [lines, lines.filter((_, i) => i % 3 === 0)]) {
+    const parts = steps(root, { from: 'long 80', breaks: () => [...breaks].reverse() }, PHONE).map((s) => s.part!), room = PHONE.h * (260 / PHONE.w);
+    assert.ok(parts.length > 1 && parts[0].y === 0 && parts.every((p) => p.h <= room + 1e-6 && p.h > room / 2));
+    assert.ok(parts.slice(1).every((p) => breaks.includes(p.y)));
+    parts.slice(1, -1).forEach((p, i) => assert.equal(p.y, parts[i].y + parts[i].h, 'the next one goes on where this one ends'));
+    const end = parts[parts.length - 1], before = parts[parts.length - 2];
+    assert.ok(Math.abs(end.y + end.h - high) < 1e-6 && end.y <= before.y + before.h && end.h > room - 18 * 3, 'the last one is full too');
+  }
+  // One thing higher than a screen in it: cut anywhere, with what is at the edge on both.
+  const tall = steps(root, { from: 'long 80', breaks: () => lines.filter((y) => y < 300 || y > 1200) }, PHONE).map((s) => s.part!);
+  tall.slice(1).forEach((p, i) => assert.ok(p.y <= tall[i].y + tall[i].h + 1e-6, 'nothing is left out'));
+  assert.ok(Math.abs(tall[tall.length - 1].y + tall[tall.length - 1].h - high) < 1e-6);
 }
 // Free frames: all in it together, or a look and then each; folded only its bar; a Sprint box in one stays out.
 {

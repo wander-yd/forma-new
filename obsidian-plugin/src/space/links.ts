@@ -6,6 +6,7 @@
 // and the Obsidian glue: opening a file, a Notice). It keeps the state of its own: the way back, the checked ids of the
 // last drawing and a note a link from another file asked for. The way the map moves is the viewport's (space/viewport.ts).
 
+import { elementOf } from '../ui/listen';
 import type { Box } from '../layout';
 import type { LinkFiles } from '../vault/linkfiles';
 import { OPEN_SCHEMES } from '../note/href';
@@ -36,13 +37,13 @@ const ARRIVAL_MS = 3000;
 
 /** The link (its target) that [target], an element a press began on, is in: a link in a drawn note, or in a Node's title (A3). */
 export function linkUnder(target: EventTarget | null): string | null {
-  const a = target instanceof Element ? target.closest('a.fn-a') : null;
+  const a = elementOf(target)?.closest('a.fn-a');
   return a?.getAttribute('data-href') ?? null;
 }
 
 /** The id of the drawn Node or note that [target] (an element a press began on) is in, if any. */
 export function ownerUnder(target: EventTarget | null): string | null {
-  return target instanceof Element ? target.closest('g[data-id]')?.getAttribute('data-id') ?? null : null;
+  return elementOf(target)?.closest('g[data-id]')?.getAttribute('data-id') ?? null;
 }
 
 /** What the links ask of the view. */
@@ -163,6 +164,24 @@ export class Links {
     let link = href;
     try { link = decodeURI(href); } catch { /* a stray % (50%off): the link as typed */ }
     this.view.openInVault(link, newTab, file);
+  }
+
+  /**
+   * Where a link leads, for a screen that opens none by itself (a Pitch): to the web, to Node [here] of this file (the
+   * one its line or connector belongs to; null: it is gone), or somewhere else (null). Arguments as for [open].
+   */
+  aim(href: string, from?: string, note = false): { web: string } | { here: string | null } | null {
+    const wiki = wikiOf(href), root = this.view.root();
+    if (wiki === null) {
+      const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(href)?.[1]?.toLowerCase();
+      return scheme !== undefined && OPEN_SCHEMES.includes(scheme) && scheme !== 'obsidian' ? { web: href } : null;
+    }
+    const parts = parseWiki(wiki), { id } = parts, at = this.fileOf(from, note);
+    if (!root || id === null) return null;
+    const ends = this.view.lineEnds?.(id), round = ends ? roundsOf(root).find((r) => r.entry.id === ends[0]) : undefined;
+    const to = findTopic(root, id)?.id ?? (ends ? round?.topic?.id ?? round?.ids[0] ?? ends[0] : findLine(root, id)?.id ?? nodeOfLine(root, id)?.id) ?? null;
+    // (A Node that came from another file since is here, whatever file the link names.)
+    return to !== null || (this.namesThisFile(parts, at) && !(at !== null && parts.file === '')) ? { here: to } : null;
   }
 
   /** The .md the text of [from] is in ([note]: of its note, not its title), null when it is in this map. */

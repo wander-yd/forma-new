@@ -1,6 +1,6 @@
 # Pitch：把一个 space 一段一段全屏放出来
 
-**状态（2026-12-26）：PM1、PM2 做好了：电脑上能全屏放映，下一步 PM3。** 三个选择 Andrew 都答了（第 9 节），六步在 2026-12-24 都 go 了，一步一步做，不用再问（第 10 节）。
+**状态（2026-12-26）：PM1 到 PM3 做好了：电脑上能全屏放映，放的时候能点开收起来的分支、门、链接、笔记和影片。下一步 PM4（手机）。** 三个选择 Andrew 都答了（第 9 节），六步在 2026-12-24 都 go 了，一步一步做，不用再问（第 10 节）。
 
 > 仓库里的这份是正本。相关：[share-link.md](share-link.md)（分享链接，`viewOnly`）、[outline-view.md](outline-view.md)（只看一个分支）、[boundary-summary.md](boundary-summary.md)、[embedded-markdown.md](embedded-markdown.md)、[map-levels.md](map-levels.md)（门）。读的代码：`main` 733205e（0.5.46）。图是真的 Forma 画面，按每一步该有的样子移动、放大、藏起别的，再画上按钮；生成的程序在 `pitch-mode/source/`，行程是编的。
 
@@ -146,7 +146,7 @@
 |---|---|---|---|---|
 | PM1 **做好了** | 算出每一步放什么（第 3 到 5 节的规则），只计算。随机测试：每样东西正好放一次，不多不少，次序对 | 不 | Opus 5.6 high | 不用 |
 | PM2 **做好了** | 电脑上放思维导图：全屏、按键、下面的按钮、右键和命令、结束后原来的画面不变 | 看得到 | Opus 5.6 high | 不用 |
-| PM3 | 页面和第 4 节其余的东西；收起来的分支、门、链接。PM2 已经放得出页面、笔记框、看板、Gantt、Boundary 和图片，还差的写在第 11 节 | 看得到 | Opus 5.6 high | 不用 |
+| PM3 **做好了** | 页面和第 4 节其余的东西；收起来的分支、门、链接 | 看得到 | Opus 5.6 high | 不用 |
 | PM4 | 手机：排成一边、滑动、返回键、屏幕不自己关 | 看得到 | Sonnet 5.6 high | 不用 |
 | PM5 | 一项一项出来的按钮，记在这台设备上 | 看得到，电脑和手机 | Sonnet 5.6 medium | 不用 |
 | PM6 | 朋友的页面有 Pitch，Share 窗口有 Open as Pitch。要等分享链接的 S5 | 看得到 | Sonnet 5.6 high | 不用 |
@@ -159,7 +159,9 @@
 | 部分 | 放哪里 | 做什么 |
 |---|---|---|
 | 每一步（PM1，做好了） | `src/pitch/steps.ts` | 只计算，细节见下面“PM1 给出什么”。大小由外面给，所以测试不用浏览器 |
-| 画面（PM2，做好了） | `src/pitch/screen.ts` | 盖住窗口的一层，里面是第二个 `MapScreen`（`viewOnly`），读的是 space 的一份副本。`ScreenShell` 的 `memory`、`tab` 不给，所以不会记位置 |
+| 画面（PM2，做好了） | `src/pitch/screen.ts` | 盖住窗口的一层：现在是哪一步、点了开什么、怎么结束 |
+| 一个文件（PM3） | `src/pitch/space.ts` | 一个 `MapScreen`（`viewOnly`），读的是文件的一份副本。放的 space 是一个，每走进一扇门多一个，一次只看见一个。`memory` 只读：写进去的留在 Pitch 里 |
+| 打开过的次序（PM3） | `src/pitch/playlist.ts` | 只计算：打开的东西插在哪里，‹ 和 ↑ 回到哪里 |
 | 一步的样子（PM2） | `src/space/pitchlayout.ts`，`src/screen/stage.ts` | 给排版一份剪过的副本，里面收到哪一层、手机上排在右边（`logic.right`）都只在副本里。一项一项用透明度藏，排版不变（PM5） |
 | 按钮和按键（PM2） | `src/pitch/bar.ts`，`src/pitch/keys.ts` | 按键在 Obsidian 之前拿到，同一层里别的键都不理 |
 | 从哪里开始（PM2） | `src/screen/pitch.ts` | 菜单里有没有、从哪一段开始、换了文件就结束。app 用 `ScreenShell.pitch` 给（`src/view.ts`）；不给的话哪里都不出现 Pitch |
@@ -171,21 +173,32 @@
 - `size` 由画面给：把 `view` 排一次，量那些 id 加起来多大，连同 Boundary 的框和收起来的数字。`area` 和 `home` 是空白处的东西画在哪里、在哪个 Boundary 里（`FramesNow.things`）。`columns` 是看板每一栏从哪里开始。
 - Hide Done 和筛选：把 `HideResult.tree` 当 `tree`，`behindFolds()` 当 `gone`。
 - 点收起来的数字：`pitchInto`，路径接着原来的。点“后面会走进去”的数字和连到这个 space 里的链接：`stepOf`。↑：`stepUp`。图改了或画面转了：重新算，再用 `samePlace` 找回原来的位置。
-- 门后面的文件：对那个文件再算一次 `pitchSteps`，路径由画面接上（PM3）。
+- 门后面的文件：对那个文件再算一次 `pitchSteps`，路径由 `Playlist.path` 接上。
 
 **PM2 怎么做的**：
 
 - **一份副本，不是同一个 `MapStore`。** Pitch 的画面拿到的是 space 现在样子的副本（`ScreenShell.staged`），所以里面不管发生什么，都碰不到文件、撤销和存档。原来的 store 只用来听有没有改动：改了就重新拿一份、重新算，用 `samePlace` 停在同一个 Node。
-- **不在文件里的样子也带过去**（`TabSpace`，`screen/shell.ts`）：Display 的选择和手动打开的 Node（点过「✓ N」、搜索跳到的、选中的）、看板和 Gantt 里折了什么、滚到哪里（`SpaceObjects.shownAs`）、搜索时暂时收起的看板、点过 Show all 的长笔记、不见了的 `.md`、门后面的文件（用标签页已经读好的，门后面改了也跟着变）。以后标签页里多了只在这一次记着的样子，也要放进这里。
+- **不在文件里的样子也带过去**（`TabSpace`，`screen/shell.ts`）：Display 的选择和手动打开的 Node（点过「✓ N」、搜索跳到的、选中的）、看板和 Gantt 里折了什么、滚到哪里（`SpaceObjects.shownAs`）、搜索时暂时收起的看板、不见了的 `.md`、门后面的文件（用标签页已经读好的，门后面改了也跟着变）。以后标签页里多了只在这一次记着的样子，也要放进这里。
 - **什么时候画由 Pitch 决定。** `ScreenStage.plan` 算步子，`show` 画一步。别的地方要求重画（图片晚到、字体换了），`render()` 不画，改为叫 `stale`，60 ms 后重新算一次。
 - **算的和画的是同一次排版。** `PitchLayout.lay` 排一步，`maplayout.ts` 直接用它，只留下 `ShownStep.ids`，上面几层排了但不画。看板等只量一次。`extent` 把两头都在的连线和它的字也算进去，弯出去的线不会跑到画面外。收起来的 Boundary 里有几样，从整张图数。颜色从整张图算（`coloursAmong`），所以每个分支的颜色和平常一样。
 - **按键**：Obsidian 里推一个自己的 `Scope`，别处直接在 `window` 上拿。Obsidian 的几个窗口共用一份按键，所以这个窗口没有焦点时 `Scope` 就拿掉，在别的窗口里照样能打字；上面开着对话框时不动它，不然回来以后会抢走对话框的按键。`keysheet.ts` 的 “During a Pitch” 和 `pitch/keys.ts` 由测试对着。
 - **全屏时的 Esc 被浏览器拿走**，所以离开全屏就结束。不给全屏时铺满窗口，一样能用。
-- **盖着一层透明的**，所以点哪里都是下一步，图上的东西点不到、选不到。PM3 要让数字、门和链接能点，从 `.forma-pitch-cover` 开始改。
+- **盖着一层透明的**（`.forma-pitch-cover`），图上的东西点不到、选不到。点在哪里由 `ScreenStage.under` 说，见下面 PM3。
 - 一步最多放大到多少、字至少多大：`deskScreen` 留的边和 `screen.ts` 的 `CLEAR` 要一起改。
 - 测试：`smoke/pitch.mjs`（真的鼠标和按键；每一步和完整重画的结果一样；结束后位置、大小、选中、收起、文件、撤销都没变）。2,000 个 Node 的图，按下 Pitch 到第一步约 0.2 秒，之后每一步不到 10 ms（没有画面的 Chromium）。
 
-PM3 还差的：点收起来的数字、门、链接；`.md` 放全文；宽的看板一次几栏（`columns`）；影片播放；PDF 停在那一页；长的笔记框在两行中间切开的地方；右键 Sprint 框、Daywheel 框的 Pitch。
+**PM3 怎么做的**：
+
+- **点了开什么**：`ScreenStage.under` 给出点到的东西，次序是数字、收起来的 Boundary、门、链接、▶、笔记的记号、PDF 的一页；都不是就是下一步。能点的地方鼠标变成手。
+- **打开的步子插在点的那一步后面**，› 放完以后照原来的次序继续。再点一次是回到已经打开的，不会多一份。点“后面会走进去”的数字或链接是直接跳过去，‹ 回到点的那一步。↑ 走出收起来的分支，也走出门。
+- **门**：点了才读那个文件（`ScreenOtherFiles.through`），用打开着的同一个 store，只听改动；结束时放掉。读的时候已经走开或结束了，就不进去。读不到会说一声。
+- **链接**：网页在浏览器里开；这个 space 里的跳过去，折在里面的先打开；别的笔记和别的 Forma 文件不开，说一声。
+- **笔记窗口**放大到和一步里的字一样看得清（`ScreenStage.enlarged`），鼠标走开也不关，点别处只关它。
+- **影片在原地放**（`playerlayer.ts`），下一步就停。按键一直是 Pitch 的：→ 是下一步，不是快进。影片自己的全屏用 Esc 离开时，Pitch 不结束。
+- **PDF** 停在这台设备记着的那一页，下面的条可以翻页；翻了不记，也不算读过。
+- **长的东西怎么切**：笔记在两行中间切（`breaks`）；太宽的看板一次几栏（`columns`），最后一屏放满，几屏一样大。
+- 标签页的样子多带三样：`sprintDoors`、`master`、`kept`。`.md` 总是放全文，所以不再带“点过 Show all”。
+- 右键 Sprint 框、Daywheel 框、Add view 的框也有 Pitch；整个 space 一起放时照旧跳过 Sprint 和 Daywheel。
 
 要小心的：
 
@@ -193,7 +206,6 @@ PM3 还差的：点收起来的数字、门、链接；`.md` 放全文；宽的�
 - 只看一个分支会剪掉范围外的东西，所以连线和 Boundary 要在剪过的副本里再看一次两头在不在。
 - 页面有上边和左边的界限（`viewport` 的 `edge`），第一样东西放到正中间时会被挡住，Pitch 里要关掉。
 - 笔记框、看板的大小是在真的画面上量的。先用设备上记着的大小算步子，画出来以后不对再算一次；算第二次时停在同一个 Node。
-- 门后面的文件用 `stores.openWhole` 读，点了才读。
 - 手机返回键：Obsidian 的 `Modal` 会自己处理返回键和按键，试试看用整页大小的 `Modal` 当这一层（推断，PM4 要试）。
 - 只看得见的部分要画（`draw-visible`），大图放大到一段时会比平常更轻。
 

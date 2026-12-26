@@ -116,7 +116,7 @@ export class ScreenDrawing {
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.s.pictures, (target, size, from) => { if (this.s.pictures.of(from ?? null).learn(target, size)) this.soon(); });
     // (A look-only screen has no bytes of a video until it is asked for: it is a card with its name and size.)
-    if (!this.s.shell.viewOnly) this.s.pictures.useFrames((target, pics) => this.s.frames.frame(target, pics));
+    if (!this.s.shell.viewOnly || this.s.stage.on) this.s.pictures.useFrames((target, pics) => this.s.frames.frame(target, pics));
     this.notes.showPages = this.s.pdfNotes.supported;
     this.notes.onBuilt = (note) => { this.s.links.mark(note); if (note.querySelector('.fn-pdf')) this.s.pdfNotes.soon(); };
     until(() => window.clearTimeout(this.timer));

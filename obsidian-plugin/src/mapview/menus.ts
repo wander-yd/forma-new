@@ -96,6 +96,9 @@ export function withPitch(entries: MenuEntry[], id: string): MenuEntry[] {
   return at < 0 ? entries : [...entries.slice(0, at), pitchItem(id), ...entries.slice(at)];
 }
 
+/** The own menu of box [id] ([entries]) with Pitch from it, first. */
+export const withBoxPitch = (entries: MenuEntry[], id: string): MenuEntry[] => [pitchItem(id), '-', ...entries];
+
 /** What a menu shows of one free frame. */
 export interface FrameState { id: string; folded: boolean; colour: number | null; canFit: boolean }
 

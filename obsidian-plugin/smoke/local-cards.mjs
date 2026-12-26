@@ -2371,7 +2371,7 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
 
     // The box deleted: its Nodes stay. It is not copied either.
     await board('boxv').click({ button: 'right', position: { x: 8, y: 8 } });
-    same((await m(() => map.menu())).map(i => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], 'a right-click beside the cards: the box');
+    same((await m(() => map.menu())).map(i => i.title ?? i), ['Pitch', '---', 'Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], 'a right-click beside the cards: the box');
     await m(() => map.pick(['Remove view']));
     same([await topic('boxv'), (await topic('project')).children.attached.length], [null, 3], 'the box is gone, the branch is as it was');
     same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');

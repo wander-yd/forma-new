@@ -68,6 +68,8 @@ export interface PitchInput {
   home(id: string): string | undefined;
   /** Where the columns of board [id] begin, in px of the map from its left edge: a board too wide to read is cut there. */
   columns?(id: string): readonly number[];
+  /** Where box [id] can be cut with every line of it whole, in px of the map from its top: one too tall to read goes on there. Without them two screens of it both show what is at the edge. */
+  breaks?(id: string): readonly number[];
 }
 
 /** Something on the screen that holds more than is shown: a fold, a door to another file, or ([later]) a Node with a step of its own. */
@@ -144,6 +146,24 @@ const OVERLAP = 40;
 interface Draft { at: string; path: string[]; view: RawTopic; head: string[]; items: string[][]; stops: PitchStop[]; word: number; bold?: boolean }
 /** A step with how large its words are: 1 is just large enough to be read. [box]: it is about a board or box on a branch. */
 interface Made { step: PitchStep; clear: number; box?: true }
+
+/** A box [h] high in screens of at most [page] ([y, height]): each ends at the last of [breaks] it has room for. The last one is as full as the others. */
+function down(h: number, page: number, breaks: readonly number[]): [number, number][] {
+  const last = Math.max(0, h - page), out: [number, number][] = [];
+  if (last < 1) return [[0, Math.min(page, h)]];
+  // (A cut that would leave half of the screen empty is none: something larger than a screen is there.)
+  const cutAt = (from: number): number | undefined => breaks.filter((b) => b > from + page / 2 && b <= from + page).pop();
+  const both = page - Math.min(OVERLAP, page / 4), n = Math.ceil(last / both);
+  if (cutAt(0) === undefined) { for (let i = 0; i <= n; i++) out.push([Math.min(i * both, last), page]); return out; }
+  let y = 0;
+  while (y < last) {
+    const cut = cutAt(y);
+    out.push([y, cut === undefined ? page : cut - y]);
+    y = cut ?? y + both;
+  }
+  const from = breaks.find((b) => b >= last && b <= y) ?? last;
+  return [...out, [from, h - from]];
+}
 
 const best = (list: readonly Made[]): number => list.reduce((m, x) => Math.max(m, x.clear), 0);
 
@@ -488,22 +508,22 @@ class Planner {
     if (all.clear >= 1) return [{ ...all, box: true }];
     const { screen } = this.input, size = this.input.size(all.step.view, [t.id]);
     const scaleOf = (w: number): number => Math.min(screen.w / w, screen.most / NOTE.size), clearOf = (scale: number): number => (scale * NOTE.size) / screen.least;
-    const out: Made[] = [];
-    for (const [x, w] of this.across(t.id, size.w)) {
-      const scale = scaleOf(w), page = screen.h / scale;
-      const step = page - Math.min(OVERLAP, page / 4), last = Math.max(0, size.h - page), n = last < 1 ? 0 : Math.ceil(last / step);
-      for (let i = 0; i <= n; i++) out.push({ step: { ...all.step, scale, part: { x, y: Math.min(i * step, last), w, h: Math.min(page, size.h) } }, clear: clearOf(scale), box: true });
+    const out: Made[] = [], breaks = [...(this.input.breaks?.(t.id) ?? [])].sort((a, b) => a - b);
+    const across = this.across(t.id, size.w), scale = scaleOf(Math.max(...across.map(([, w]) => w)));
+    for (const [x, w] of across) {
+      for (const [y, h] of down(size.h, screen.h / scale, breaks)) out.push({ step: { ...all.step, scale, part: { x, y, w, h } }, clear: clearOf(scale), box: true });
     }
     return best(out) <= all.clear * GAIN ? [{ ...all, box: true }] : out;
   }
 
-  /** The widths a box is shown in, one after the other ([x, width]): all of it, or as many of its columns at once as can be read. */
+  /** The widths a box is shown in, one after the other ([x, width]): all of it, or as many of its columns at once as can be read. The last one is as full as the others. */
   private across(id: string, w: number): [number, number][] {
     const { screen } = this.input, room = (screen.w * NOTE.size) / screen.least;
     const cuts = w > room ? [...new Set(this.input.columns?.(id) ?? [])].filter((x) => x > 0 && x < w).sort((a, b) => a - b) : [];
     const out: [number, number][] = [];
     let from = 0;
     cuts.forEach((x, i) => { if ((cuts[i + 1] ?? w) - from > room) { out.push([from, x - from]); from = x; } });
+    if (out.length > 0) from = cuts.find((x) => w - x <= room) ?? from;
     return [...out, [from, w - from]];
   }
 }

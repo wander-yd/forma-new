@@ -18,6 +18,7 @@ import type { Seen } from '../sharing/words';
 import type { MapStore } from '../store/mapstore';
 import type { RawTopic, XmindDoc } from '../xmind';
 import type { DoorLook } from '../door';
+import type { DoorRef } from '../doorkey';
 import type { DoorSheets } from '../doorsheets';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
@@ -45,23 +46,38 @@ export interface TabSpace {
   byHand: ByHand;
   /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
   shownAs: ReadonlyMap<string, unknown>;
-  /** The notes whose long .md is shown whole (Show all). */
-  whole: readonly string[];
   /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */
   alone: boolean;
   /** What is behind the doors, as the tab has read it; and how each looks, by its Node's id. */
   doors: DoorSheets;
   doorLooks(): ReadonlyMap<string, DoorLook>;
+  /** The same for its Sprint boxes, which only the master map has: is it that? */
+  sprintDoors: DoorSheets;
+  master: boolean;
+  /** What this device keeps (the page a PDF was left at, the level of a Daywheel box): read, never written. */
+  kept: KeyValue;
   /** Is it known that the .md that [t] shows is not there? */
   docGone(t: RawTopic): boolean;
 }
 
-/** What to pitch (src/pitch/screen.ts). */
-export interface PitchAsk {
+/** One file that a Pitch shows. */
+export interface PitchSpace {
   /** Where the changes to the space are told. */
   store: MapStore;
   file: ShownFile;
   tab: TabSpace;
+}
+
+/** The file behind a door, for a Pitch that went through it. */
+export interface PitchedDoor extends PitchSpace {
+  /** The Pitch shows it no more. */
+  release(): void;
+}
+
+/** What to pitch (src/pitch/screen.ts). */
+export interface PitchAsk extends PitchSpace {
+  /** Reads the file behind [door] of the file at [here]; null: it cannot be found or read. [stale]: what is behind its own doors changed. */
+  through(door: DoorRef, here: string, stale: () => void): Promise<PitchedDoor | null>;
   /** Only this part of it; left out: all. */
   from?: string;
   /** Runs once, when it has ended by itself or was ended. */

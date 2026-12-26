@@ -1576,9 +1576,16 @@ body {
 /* A Pitch (src/pitch/screen.ts): the space full screen, part by part. Under Obsidian's menus, dialogs and notices (its layers from 50 up). */
 .forma-pitch { position: fixed; inset: 0; z-index: 45; overflow: hidden; background: var(--forma-background-primary); color: var(--forma-text-normal); font-family: var(--forma-font-interface); user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; }
 .forma-pitch:focus { outline: none; }
-/* The buttons of a board, Sprint box or Gantt do nothing here (hidden, not gone: the box was measured with them). */
-.forma-pitch-map :is(.forma-boxbtn, .fg-button, .fk-restore) { visibility: hidden; }
+/* The buttons of a board, Sprint box, Gantt or Daywheel do nothing here (hidden, not gone: the box was measured with them). */
+.forma-pitch-map :is(.forma-boxbtn, .fg-button, .fk-restore, .fk-resize, .fsb-resize, .fdw-resize, .fdw-dots, .fpl-nav, .fpl-looks, .pl-view-btn, .pl-undo) { visibility: hidden; }
 .forma-pitch-map, .forma-pitch-cover { position: absolute !important; inset: 0; }
+/* (What is on it stays under the path and the buttons.) */
+.forma-pitch-map { isolation: isolate; }
+/* The file behind a door, or the one it was opened from: still laid out, not seen. */
+.forma-pitch-map.is-away { visibility: hidden; pointer-events: none; }
+/* Over the map and what is drawn on it, under the players, the note window and the bar of a PDF. */
+.forma-pitch-cover { z-index: 1; }
+.forma-pitch-cover.is-hit { cursor: pointer; }
 .forma-pitch-path { position: absolute; left: 24px; top: 18px; max-width: calc(100% - 110px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--forma-text-muted); font-size: 16px; line-height: 24px; pointer-events: none; }
 .forma-pitch-path b { color: var(--forma-text-normal); font-weight: 600; }
 .forma-pitch > button, .forma-pitch-bar > button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: none; border-radius: 22px; background: transparent; box-shadow: none; color: var(--forma-text-muted); font-size: 24px; line-height: 1; cursor: pointer; }

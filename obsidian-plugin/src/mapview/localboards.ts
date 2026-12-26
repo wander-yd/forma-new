@@ -385,6 +385,20 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return this.laidOut.has(id) ? this.kept.ghost(id) : null;
   }
 
+  columns(id: string): readonly number[] {
+    if (!this.laidOut.has(id)) return [];
+    if (!this.elements.has(id)) this.willDraw([id]);
+    const el = this.elements.get(id);
+    if (!el) return [];
+    // (On the page already it is measured there, else hidden for a moment, as its size was.)
+    const away = !el.isConnected;
+    if (away) { el.style.visibility = 'hidden'; this.fx.container.appendChild(el); }
+    const own = el.getBoundingClientRect(), zoom = own.width / Math.max(1, el.offsetWidth);
+    const cells = [...el.querySelector('.fk-grid')?.children ?? []].map((c) => c.getBoundingClientRect());
+    if (away) { el.remove(); el.style.visibility = ''; }
+    return [...new Set(cells.map((c) => Math.round((c.left - own.left) / zoom)))];
+  }
+
   /**
    * Something is going on in a board that changes its page elements apart from the build (a card or lane being carried, an
    * editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every board is built again.

@@ -170,13 +170,13 @@ export function foldedAway(root: RawTopic): Set<string> {
   return out;
 }
 
-/** The folded frames that hide Node [id] (its own tree's first Node is what they hold). */
+/** The folded frames that hide Node [id] (its own tree's first Node is what they hold), the outer one first: a frame is larger than the ones in it. */
 export function foldedOver(root: RawTopic, id: string): string[] {
   const held = heldBy(root);
   if (held.size === 0) return [];
   const has = (t: RawTopic): boolean => t.id === id || Object.values(t.children ?? {}).some((l) => Array.isArray(l) && (l as RawTopic[]).some(has));
   const top = detachedOf(root).find(has);
-  return top ? [...held].filter(([, mine]) => mine.has(top.id)).map(([f]) => f) : [];
+  return top ? freeFrames(root).filter((f) => held.get(f.id)?.has(top.id)).sort((a, b) => sizeOf(b) - sizeOf(a)).map((f) => f.id) : [];
 }
 
 /** Something that can be in a frame: its own box, and how far it reaches with everything under it. */

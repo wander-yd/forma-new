@@ -159,6 +159,9 @@ for (const c of CORNERS) {
   ] } };
   assert.deepEqual([...heldBy(root).get('f')!], ['in']);
   assert.deepEqual([[...foldedAway(root)].sort(), foldedOver(root, 'under'), foldedOver(root, 'far')], [['in', 'under'], ['f'], []]);
+  // The outer one comes first, whatever their order in the file.
+  const nested: RawTopic = { id: 'r', children: { detached: [{ id: 'inner', position: { x: 50, y: 50 }, [FRAME_KEY]: { width: 100, height: 100, folded: ['x'] } }, { id: 'outer', position: { x: 0, y: 0 }, [FRAME_KEY]: { width: 300, height: 300, folded: ['inner', 'x'] } }, { id: 'x', position: { x: 80, y: 80 } }] } };
+  assert.deepEqual(foldedOver(nested, 'x'), ['outer', 'inner']);
 
   const saved = at(0, 0, 400, 300), things = [thing('in', at(40, 60, 100, 40)), thing('new', at(200, 60, 100, 40))];
   const open = layFrames([{ id: 'f', at: saved }], things, null);
