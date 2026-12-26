@@ -219,7 +219,13 @@ export class NotePreview {
     });
     const area = { w: host.clientWidth, h: host.clientHeight };
     const scale = this.host.scale?.() ?? 1;
-    if (scale !== 1) { el.style.transform = `scale(${scale})`; el.style.transformOrigin = '0 0'; }
+    if (scale !== 1) {
+      const most = Math.min(PREVIEW.maxW, (area.w - 2 * PREVIEW.margin) / scale);
+      el.style.transform = `scale(${scale})`;
+      el.style.transformOrigin = '0 0';
+      el.style.maxWidth = `${most}px`;
+      el.style.minWidth = `${Math.min(PREVIEW.minW, most)}px`;
+    }
     el.style.maxHeight = `${Math.max(80, Math.min(PREVIEW.maxH, (area.h - 2 * PREVIEW.margin) / scale))}px`;
     el.style.left = '0px';
     el.style.top = '0px';

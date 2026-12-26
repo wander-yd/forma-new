@@ -119,6 +119,25 @@ export class Playlist<S extends PitchSource> {
     return this.list.findIndex((p) => p.run.source === source && has(p.step, id, 'fold'));
   }
 
+  /**
+   * The step that shows [id] of the same file as step [i], also when it is folded away: [folds] over it, the outer one
+   * first, are opened. -1: it is not in the Pitch, and nothing was opened.
+   */
+  reach(i: number, id: string, folds: readonly string[]): number {
+    const there = this.find(i, id), from = this.list[i], made: PitchRun<S>[] = [];
+    if (there >= 0) return there;
+    for (const fold of folds) {
+      const at = this.holds(this.same(from), fold);
+      if (at < 0) continue;
+      const { under } = this.list[at].run, had = under.length;
+      this.openFold(at, fold);
+      made.push(...under.slice(had));
+    }
+    const to = this.find(this.same(from), id);
+    if (to < 0) { for (const run of made) run.up!.run.under = run.up!.run.under.filter((u) => u !== run); this.flatten(); }
+    return to;
+  }
+
   /** One level above step [i]; for the first level of what was opened, the step where it was clicked; -1: there is none. */
   up(i: number): number {
     const { run, step } = this.list[i], above = stepUp(run.steps, run.steps.indexOf(step));

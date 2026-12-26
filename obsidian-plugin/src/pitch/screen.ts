@@ -116,15 +116,11 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   const openLink = (from: PitchedSpace, href: string, owner?: string, note = false): void => {
     const to = from.stage.aim(href, owner, note), steps = list!;
     if (to === null) { notice('Other notes do not open during a Pitch'); return; }
-    if ('web' in to) { win.open(to.web, '_blank'); return; }
+    if ('web' in to) { win.open(to.web, '_blank', 'noopener,noreferrer'); return; }
     if (to.here === null) { notice('Forma: cannot find that note'); return; }
     const way = from.stage.wayTo(to.here), was = steps.list[at];
-    let there = steps.find(at, way.at);
-    if (there < 0) {
-      // Folded away: what is over it opens, the outer one first.
-      for (const fold of way.folds) { const holds = steps.holds(at, fold); if (holds >= 0) { steps.openFold(holds, fold); at = steps.same(was); } }
-      there = steps.find(at, way.at);
-    }
+    const there = steps.reach(at, way.at, way.folds);
+    at = steps.same(was);
     if (there < 0) notice('That is not in this Pitch'); else jump(there);
   };
 

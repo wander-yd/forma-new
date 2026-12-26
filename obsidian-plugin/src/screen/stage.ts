@@ -174,7 +174,8 @@ export class ScreenStage {
     if (door) return { do: 'door', id: door.id };
     const href = linkUnder(target), owner = ownerUnder(target) ?? undefined;
     if (href !== null) return { do: 'link', href, from: owner };
-    const card = playUnder(target);
+    // (The card of a free file hears no press itself: its Node does.)
+    const card = playUnder(target) ?? (owner === undefined ? null : this.s.svg.querySelector<HTMLElement>(`g[data-id="${CSS.escape(owner)}"] .fn-card[data-fid][data-play]`));
     if (card) return { do: 'play', card };
     const icon = target.closest<HTMLElement>('[data-note-icon]')?.dataset.noteIcon ?? boxes.find((b) => onMark(b, p.x, p.y))?.id;
     if (icon) return { do: 'note', id: icon };

@@ -80,3 +80,16 @@ const names = (p: Playlist<Space>): string => p.list.map((x) => x.step.path.join
   p.refresh();
   assert.deepEqual([p.list.length, p.same(at)], [0, -1]);
 }
+
+{
+  // A link to something folded away: what is over it is opened, the outer one first; when it is not there after all, nothing stays open.
+  const p = new Playlist(trip());
+  assert.equal(p.reach(1, 'a', ['f']), 1, 'in sight already');
+  assert.equal(names(p), 'r r/a r/c r/c1');
+  assert.equal(p.reach(1, 'nobody', ['f', 'i', 'g']), -1);
+  assert.equal(names(p), 'r r/a r/c r/c1', 'closed again');
+  assert.equal(p.reach(1, 'i', ['f', 'i']), 2);
+  assert.equal(names(p), 'r r/f r/f/i r/f/k r/a r/c r/c1');
+  assert.equal(p.reach(0, 'nobody', ['f', 'i', 'g']), -1);
+  assert.equal(names(p), 'r r/f r/f/i r/f/k r/a r/c r/c1', 'what was open before stays');
+}

@@ -436,6 +436,24 @@ export async function pitchChecks({ part, open, ok, same }) {
     await o.done();
   });
 
+  await part('desktop pitch: a sound on the space plays, a note fits an upright screen', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      { ...N('Start'), notes: { plain: { content: 'A note with a line that is long enough to want all of the width there is, and then some more' } } },
+    ] } }), { page, m, hit } = o;
+    await m(() => map.putText('song.mp3', 'a sound'));
+    const [song] = await m(() => map.addPictures([{ file: 'song.mp3', x: 300, y: 400 }]));
+    await page.waitForTimeout(300);
+    await m((id) => map.send({ do: 'pitch', id }), song); await page.waitForTimeout(300);
+    await hit('play', song);
+    same([await page.locator('.forma-pitch .fn-player.fn-audio').count(), (await o.seen())[1]], [1, '1 / 1'], 'a click on its card plays it');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+    await page.setViewportSize({ width: 700, height: 1200 }); await page.waitForTimeout(200);
+    await o.go(); await hit('note', 'Start');
+    const box = await page.locator('.forma-pitch .fn-preview').boundingBox();
+    ok(box.x >= 0 && box.x + box.width <= 700 && box.width > 500, `all of the note is on the screen (${JSON.stringify(box)})`);
+    await o.done();
+  });
+
   await part('desktop pitch: a video plays where it is', async () => {
     const o = await opens({ id: 'root', title: 'Talk', children: { attached: [{ ...N('Clip'), title: 'Clip\n![[film.webm]]' }, N('End', N('e1'))] } }), { page, m, hit, press } = o;
     await m((b64) => map.vaultPut('Attachments/film.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), WEBM); await page.waitForTimeout(400);
@@ -452,13 +470,22 @@ export async function pitchChecks({ part, open, ok, same }) {
 
   await part('desktop pitch: the menu of a Sprint box', async () => {
     const { page, m } = await open(false);
-    await m(() => { map.setMaster(true); map.makeSprint([]); map.setPriority(['A1'], 1); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
+    await m(() => { map.setMaster(true); map.makeSprint(['A1']); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]); });
     await page.waitForTimeout(450);
     const words = (over) => page.locator(`${over} [data-sprint-box]`).first().textContent(), was = await words('body');
     const box = await page.locator('[data-sprint-box]').first().boundingBox();
     await menuAt({ page, m }, box.x + box.width / 2, box.y + 5);
     await m(() => map.pick(['Pitch'])); await page.waitForTimeout(400);
     same([(await m(() => map.pitch()))?.count, await page.locator('.forma-pitch [data-sprint-box]').count(), await words('.forma-pitch')], ['1 / 1', 1, was], 'the Sprint alone, as the box it is');
+    // A card in the box that is selected has the menu of a card.
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+    const card = await page.locator('[data-sprint-box] [data-scard]').first().boundingBox().catch(() => null);
+    ok(!!card, 'a card is there');
+    if (!card) return;
+    await menuAt({ page, m }, box.x + box.width / 2, box.y + 5);
+    same((await m(() => map.menu()))[0].title, 'Pitch', 'the menu of the box');
+    await menuAt({ page, m }, card.x + card.width / 2, card.y + card.height / 2);
+    ok(!(await m(() => map.menu())).some((i) => i.title === 'Pitch'), 'none in the menu of a card in it');
   });
 
   await part('desktop pitch: the menu of a Daywheel, of the space and beside a branch', async () => {

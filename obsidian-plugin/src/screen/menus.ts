@@ -85,7 +85,8 @@ export class ScreenMenus {
     } else if (own) {
       this.s.render();
       const all = box && was.includes(box.id) ? was : this.s.host.selectedIds;
-      entries = this.around(this.pitchingBox(own, all), all);
+      // (A card in a box that was selected: the menu is the card's.)
+      entries = this.around(this.pitchingBox(own, all.length === 1 ? this.s.host.selectedIds : all), all);
       if (box && all.includes(box.id)) entries = this.connecting(entries, all); // (not on a card in it)
     } else if (box) {
       if (!this.s.host.selectedIds.includes(box.id)) this.s.host.selected = box.id;
