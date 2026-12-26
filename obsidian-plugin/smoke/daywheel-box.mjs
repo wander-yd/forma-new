@@ -1035,7 +1035,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await listed(page, '.fdw'), ['Any time in August: Literature review', 'W12 – 8: ', 'W29 – 15: Interviews, Ethics form', 'W316 – 22: - 1', 'W423 – 29: '], 'the month of the branch as one list');
     const id = (await view()).id;
     await m(([i]) => { map.selectIds([i]); map.clickButton('⋮'); }, [id]);
-    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], '⋮ on the box');
+    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Pitch', '---', 'Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], '⋮ on the box');
     await m(() => map.pick(['Remove view']));
     await settle(page);
     same([await box().count(), await view(), (await m(() => map.tree())).includes('Interviews')], [0, null, true], 'Remove view takes the box only');

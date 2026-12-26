@@ -92,7 +92,9 @@ export function withConnect(entries: MenuEntry[], ids: readonly string[]): MenuE
 
 /** [entries] with Pitch from the thing [id]: with what looks at one branch, before what is for the selection; on a boundary after its name. */
 export function withPitch(entries: MenuEntry[], id: string): MenuEntry[] {
-  const at = entries.findIndex((e) => e === REMOVE_BOUNDARY || (e !== '-' && 'sub' in e && (e.title === BRANCH_HEAD.title || e.title === 'Select')));
+  let at = entries.findIndex((e) => e === REMOVE_BOUNDARY || (e !== '-' && 'sub' in e && (e.title === BRANCH_HEAD.title || e.title === 'Select')));
+  // (A phone's ⋮ has neither: there it comes before Multi-select.)
+  if (at < 0) at = entries.findIndex((e) => e !== '-' && !('sub' in e) && e.cmd.do === 'multi-select');
   return at < 0 ? entries : [...entries.slice(0, at), pitchItem(id), ...entries.slice(at)];
 }
 

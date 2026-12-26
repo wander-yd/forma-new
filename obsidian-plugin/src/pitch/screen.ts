@@ -7,6 +7,9 @@
 //   is the next step. What is in a fold or behind a door comes as steps of its own; the map itself never folds or opens.
 // - Full screen is asked for the whole page, so that the app's notices still show. When the browser says no, it fills the
 //   window. The browser takes Esc for itself in full screen: leaving full screen ends the Pitch.
+// - A phone: it fills the app's window and full screen is not asked for (the Android app's web view leaves it the moment it
+//   is there, which would end the Pitch), the back button ends it (PitchHost.catchBack), the path is pressed to go up, a
+//   swipe turns the page and a press beside everything does nothing.
 // - A change to the space (another device, another window) shows at once, at the same Node (samePlace).
 import type { FormaPlatform } from '../core/platform';
 import type { PdfService } from '../attach/pdfreads';
@@ -33,6 +36,8 @@ export interface PitchHost {
   onRestyle(f: () => void): () => void;
   /** Every key goes to [press], and to nothing else of the app, until what is returned is called. Left out: they are taken from the window. */
   holdKeys?(press: (e: KeyboardEvent) => void): () => void;
+  /** The back button of a phone calls [back], and does nothing else, until what is returned is called. */
+  catchBack?(back: () => void): () => void;
 }
 
 /** How long a change waits, for the ones that come with it (ms). */
@@ -47,6 +52,11 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   layer.setAttribute('role', 'dialog');
   layer.setAttribute('aria-label', 'Pitch');
   layer.tabIndex = -1;
+  const phone = host.platform.isPhone;
+  if (phone) {
+    layer.classList.add('is-phone');
+    layer.dataset.ignoreSwipe = 'true'; // (Obsidian's swipes to its sidebars)
+  }
 
   let list: Playlist<PitchedSpace> | null = null, at = 0, ended = false, timer = 0, seen: PitchedSpace | null = null;
   /** The files behind doors that are on the layer. */
@@ -127,8 +137,8 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   const press = (space: PitchedSpace, e: MouseEvent): void => {
     const { stage } = space;
     if (stage.reading) { stage.closeNote(); return; }
-    const hit = stage.under(e);
-    if (!hit) { move.next(); return; }
+    const hit = space.hit(e);
+    if (!hit) { if (!phone) move.next(); return; }
     if (hit.do === 'fold') openFold(hit.id);
     else if (hit.do === 'later') jump(list!.find(at, hit.id));
     else if (hit.do === 'door') void openDoor(hit.id);
@@ -139,7 +149,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   };
 
   const made = (space: PitchAsk | PitchedDoor, from?: string): PitchedSpace => {
-    const one: PitchedSpace = new PitchedSpace(layer, space, host, { stale: soon, press: (e) => press(one, e), link: (href, owner, note) => openLink(one, href, owner, note) }, from);
+    const one: PitchedSpace = new PitchedSpace(layer, space, host, { stale: soon, press: (e) => press(one, e), link: (href, owner, note) => openLink(one, href, owner, note), turn: (by) => (by > 0 ? move.next() : move.back()) }, from);
     return one;
   };
   /** The file behind a door goes: the door is not there any more, or there is nothing in it. */
@@ -168,7 +178,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
     first: () => { list!.forget(); go(0); },
     end,
   };
-  const bar = new PitchBar(doc, layer, { ...move, icon: (el, name) => host.platform.icon(el, name) });
+  const bar = new PitchBar(doc, layer, { ...move, icon: (el, name) => host.platform.icon(el, name) }, phone);
 
   doc.body.appendChild(layer);
   const main = made(ask, ask.from);
@@ -179,6 +189,9 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   show(0, false);
 
   // ------------------------------------------------------------ what it listens to
+
+  // (Before the keys are held: what it puts in the app is under them.)
+  if (host.catchBack) until(host.catchBack(end));
 
   const key = (e: KeyboardEvent): void => { const what = pitchKey(e); if (what) move[what](); };
   if (host.holdKeys) until(host.holdKeys(key));
@@ -208,7 +221,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   // A player or a box that was pressed does not keep the keys: → is the next step, not further in the video.
   listen(until, layer, 'focusin', (e) => { if (e.target !== layer && !ended) layer.focus({ preventScroll: true }); });
 
-  fullScreen(doc, layer, end, until);
+  if (!phone) fullScreen(doc, layer, end, until);
   stayAwake(doc, until);
   return { end, stale: soon };
 }

@@ -196,14 +196,19 @@ export class ScreenMenus {
       // The ⋮ of a selected connector, or of a boundary round Nodes.
       const bound = this.s.boundaries.selected;
       if (this.s.connectors.selected) this.openMore([OTHER_END], e);
-      else if (bound) this.openMore(this.connecting([], [bound.key]), e);
+      else if (bound) {
+        const rest = this.connecting([], [bound.key]);
+        this.openMore(this.s.pitch.offers(bound.key) ? withBoxPitch(rest, bound.key) : rest, e);
+      }
       return;
     }
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
     const pdf = this.s.host.multiMode || this.s.freeFiles.has(t.id) ? [] : this.s.pdfNotes.items(t.id);
     const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : withPdf(pdf, this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView)), this.s.host.selectedIds);
-    this.openMore(this.connecting(entries, this.s.host.selectedIds), e);
+    const ids = this.s.host.selectedIds;
+    // (A box that stays out has its own list, so its Pitch goes first there, as in a right-click menu.)
+    this.openMore(this.s.objects.staysOut(t.id) ? this.pitchingBox(this.connecting(entries, ids), ids) : this.pitching(this.connecting(entries, ids), ids), e);
   }
 
   private openMore(all: MenuEntry[], e: MouseEvent): void {

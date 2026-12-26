@@ -40,6 +40,10 @@ body {
   --forma-diagram-surface-alt: var(--mermaid-surface-alt, var(--forma-background-primary-alt));
   --forma-diagram-border: var(--mermaid-border-color, var(--forma-background-modifier-border-hover));
   --forma-diagram-accent: var(--mermaid-accent, var(--forma-interactive-accent));
+  --forma-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --forma-safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --forma-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --forma-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
 @media (prefers-color-scheme: dark) {
   body {
@@ -1592,6 +1596,15 @@ body {
 .forma-pitch > button:hover, .forma-pitch-bar > button:hover { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
 .forma-pitch-bar > button.is-off { opacity: 0.35; cursor: default; }
 .forma-pitch-end svg { width: 20px; height: 20px; }
+/* A phone: clear of the status bar and the navigation bar, which stay; a finger on it is the Pitch's (swipe, spread). */
+.forma-pitch.is-phone { touch-action: none; border-style: solid; border-color: var(--forma-background-primary); border-width: var(--forma-safe-top) var(--forma-safe-right) var(--forma-safe-bottom) var(--forma-safe-left); }
+.forma-pitch.is-phone .fn-preview { touch-action: pan-x pan-y; }
+.forma-pitch.is-phone .forma-pitch-path { display: flex; left: 16px; top: 8px; max-width: calc(100% - 80px); height: 44px; line-height: 44px; white-space: pre; pointer-events: auto; cursor: pointer; }
+.forma-pitch.is-phone .forma-pitch-path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.forma-pitch.is-phone .forma-pitch-path > b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The window of Obsidian's that only takes the phone's back button (src/view.ts). Not display:none: its opening animation
+   has to finish, or the app keeps the caret hidden. */
+.modal-container.forma-pitch-catch, .modal-container.forma-pitch-catch * { visibility: hidden !important; pointer-events: none !important; }
 .forma-pitch .forma-pitch-end { position: absolute; right: 12px; top: 8px; }
 .forma-pitch-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 0 2px; border: 1px solid var(--forma-background-modifier-border); border-radius: 24px; background: var(--forma-background-primary); }
 .forma-pitch-count { min-width: 64px; text-align: center; color: var(--forma-text-muted); font-size: 15px; font-variant-numeric: tabular-nums; }

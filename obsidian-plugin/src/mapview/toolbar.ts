@@ -8,8 +8,7 @@ import { placeMenu } from '../menu';
 import { keepIn } from '../ui/popup';
 import type { Command, MenuItem } from '../viewhost';
 import {
-  ADD_CHILD, ADD_FILES, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_FLOWCHART, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
-} from '../menuitems';
+  ADD_CHILD, ADD_FILES, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_FLOWCHART, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE, pitchItem } from '../menuitems';
 import { makesFlowcharts } from '../note/diagram';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
@@ -43,6 +42,7 @@ export class Toolbar {
   private sprintBtn: HTMLButtonElement;
   private chartBtn: HTMLButtonElement;
   private shareBtn: HTMLButtonElement;
+  private pitchBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
   /** B, I and the link button on the typing bar: for a title typed there (a desktop's note editor has the top bar). */
   private marksGroup: HTMLDivElement;
@@ -147,7 +147,10 @@ export class Toolbar {
     frameHere.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     this.shareBtn = textButton(SHARE.title, () => SHARE.cmd);
     this.shareBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
-    this.blankMenu.append(newNote, this.chartBtn, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, addFiles, frameHere, this.sprintBtn, this.shareBtn);
+    const pitch = pitchItem();
+    this.pitchBtn = textButton(pitch.title, () => pitch.cmd);
+    this.pitchBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    this.blankMenu.append(newNote, this.chartBtn, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, addFiles, frameHere, this.sprintBtn, this.shareBtn, this.pitchBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {
@@ -275,6 +278,7 @@ export class Toolbar {
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
     this.chartBtn.style.display = makesFlowcharts() ? '' : 'none';
     this.shareBtn.style.display = h.canShare ? '' : 'none';
+    this.pitchBtn.style.display = h.canPitch ? '' : 'none';
     if (blank && showBlank) {
       const W = el.clientWidth;
       const mw = this.blankMenu.offsetWidth;

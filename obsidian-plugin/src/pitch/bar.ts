@@ -1,9 +1,11 @@
 // What lies over a Pitch (src/pitch/screen.ts): where the step is in the space at the top left, ✕ at the top right, and
-// ‹ 4 / 6 › under the step. Only the elements: what a press does is the caller's.
+// ‹ 4 / 6 › under the step. On a phone the path is pressed to go to the level above. Only the elements: what a press does
+// is the caller's.
 
 export interface PitchBarEnds {
   back(): void;
   next(): void;
+  up(): void;
   end(): void;
   icon(el: HTMLElement, name: string): void;
 }
@@ -14,7 +16,7 @@ export class PitchBar {
   private readonly back: HTMLButtonElement;
   private readonly next: HTMLButtonElement;
 
-  constructor(private readonly doc: Document, over: HTMLElement, ends: PitchBarEnds) {
+  constructor(private readonly doc: Document, over: HTMLElement, ends: PitchBarEnds, phone = false) {
     const add = (parent: HTMLElement, name: string): HTMLElement => {
       const el = parent.appendChild(doc.createElement('div'));
       el.className = name;
@@ -32,6 +34,11 @@ export class PitchBar {
       return b;
     };
     this.path = add(over, 'forma-pitch-path');
+    if (phone) {
+      this.path.setAttribute('role', 'button');
+      this.path.setAttribute('aria-label', 'Up a level');
+      this.path.addEventListener('click', () => ends.up());
+    }
     ends.icon(button(over, 'forma-pitch-end', 'End (Esc)', () => ends.end()), 'x');
     const bar = add(over, 'forma-pitch-bar');
     this.back = button(bar, 'forma-pitch-back', 'Back (←)', () => ends.back());

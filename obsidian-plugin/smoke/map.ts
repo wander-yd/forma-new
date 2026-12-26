@@ -957,6 +957,10 @@ const map = {
   },
   /** Closes the open capture panel (what Escape does in Obsidian, whose modal keys the fake has none of). */
   closeCapture(): void { openModals[openModals.length - 1]?.close(); },
+  /** Android's back button: Obsidian closes the window of its own that was opened last (a Pitch has one, not seen). */
+  androidBack(): void { openModals[openModals.length - 1]?.close(); },
+  /** How many windows of Obsidian's are open. */
+  openWindows: (): number => openModals.length,
   /** The Daywheel's file of [day] as it is written, or null. */
   dayFile: (day: string): unknown => { const text = dayFiles.get(`planner/${day}.json`); return text === undefined ? null : JSON.parse(text); },
   /** The capture notice's Undo. */

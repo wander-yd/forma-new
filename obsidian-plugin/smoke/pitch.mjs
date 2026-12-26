@@ -518,4 +518,97 @@ export async function pitchChecks({ part, open, ok, same }) {
     await menuAt({ page, m }, a.x, a.y); await m(() => map.pick(['Add view', 'Daywheel'])); await settle();
     await wheel('the view of a branch');
   });
+
+  // ------------------------------------------------------------ a phone
+
+  /** A phone with a map open; fingers are Chrome's own touch events, so two of them can spread. */
+  const onPhone = async (root) => {
+    const o = await open(true), { page, m } = o;
+    await m(async (r) => { map.putRoot('Trip.forma', r); await map.openPath('Trip.forma'); }, root);
+    await page.waitForTimeout(450);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const settle = () => page.waitForTimeout(250);
+    const seen = async () => { await settle(); return m(() => map.pitch()); };
+    const tap = async (x, y) => { await page.touchscreen.tap(x, y); return seen(); };
+    const drag = async (from, to) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= 5; i++) await touch('touchMove', [from[0] + ((to[0] - from[0]) * i) / 5, from[1] + ((to[1] - from[1]) * i) / 5]);
+      // (A finger that stops before it lifts: one that flies off leaves the browser a fling, and the next tap only stops it.)
+      await new Promise((r) => setTimeout(r, 120));
+      await touch('touchMove', to);
+      await touch('touchEnd');
+      return seen();
+    };
+    const press = async (sel) => { const b = await page.locator(sel).boundingBox(); return tap(b.x + b.width / 2, b.y + b.height / 2); };
+    return { ...o, touch, settle, seen, tap, drag, press };
+  };
+
+  await part('phone pitch: from empty space, a swipe turns the page, the back button ends it', async () => {
+    const o = await onPhone(japan), { page, m, seen, tap, drag, press } = o;
+    const state = () => m(() => ({ files: map.everyFile(), writes: map.writes(), undo: map.canUndo(), windows: map.openWindows() }));
+    const before = await state();
+    await tap(380, 480);
+    ok((await m(() => map.pills())).blank?.includes('Pitch'), 'a tap on empty space offers it');
+    await m(() => map.clickButton('Pitch'));
+    let s = await seen();
+    same([s.path, s.full], ['Two weeks in Japan', false], 'it fills the window: full screen is not asked for');
+    same([...s.shown].sort(), [...FIRST].sort(), 'first the central Node and its branches');
+    ok(await page.evaluate(() => {
+      const map = document.querySelector('.forma-pitch-map'), at = (id) => map.querySelector(`g[data-id="${id}"]`).getBoundingClientRect();
+      return ['Before you go', 'Tokyo', 'Kyoto', 'Osaka'].every((id) => at(id).left > at('root').left + at('root').width / 2);
+    }), 'the branches all on the right of an upright screen');
+    ok(s.words >= 11.9, `the first step: ${s.words} px, bold titles from 12`);
+    same(await page.locator('.forma-pitch').getAttribute('data-ignore-swipe'), 'true', 'a swipe on it is not Obsidian\'s');
+    const count = (x) => x.count.split(' / ')[0];
+    s = await drag([330, 500], [90, 520]);
+    same(count(s), '2', 'a swipe to the left is the next step');
+    ok(s.words >= 14.9, `${s.path}: ${s.words} px, 15 or more`);
+    same(count(await drag([330, 500], [90, 500])), '3', 'and again');
+    same(count(await drag([90, 500], [330, 500])), '2', 'to the right goes back');
+    same(count(await drag([200, 300], [190, 620])), '2', 'up and down does nothing');
+    same(count(await tap(12, 760)), '2', 'nor does a tap beside everything');
+    same([count(await press('.forma-pitch-next')), count(await press('.forma-pitch-back'))], ['3', '2'], '› and ‹');
+    same(count(await press('.forma-pitch-path')), '1', 'the path goes to the level above');
+    await m(() => map.androidBack());
+    same([await seen(), await page.locator('.forma-pitch').count()], [null, 0], 'the back button ends it');
+    await m(() => map.command('pitch'));
+    await press('.forma-pitch-end');
+    same(await page.locator('.forma-pitch').count(), 0, '✕ too');
+    same(await state(), before, 'nothing saved, nothing to undo, no window left behind');
+  });
+
+  await part('phone pitch: from ⋮, a finger beside a number, two fingers zoom', async () => {
+    const o = await onPhone({ id: 'root', title: 'Talk', children: { attached: [N('Start', { ...N('More', N('m1'), N('m2')), branch: 'folded' }), N('End', N('e1'))] } });
+    const { page, m, seen, tap, drag, press, touch, settle } = o;
+    const start = await m(() => map.centreOf('Start').box);
+    await tap(start.x, start.y);
+    await m(() => map.clickButton('⋮')); await settle();
+    await m(() => map.pick(['Pitch']));
+    let s = await seen();
+    same([s.path, s.count], ['Start', '1 / 1'], 'from a Node, by ⋮');
+    const at = await m(() => map.pitchSpot('fold', 'More'));
+    s = await tap(at.x + 4, at.y + 19);
+    same([s.path, s.shown], ['Start › More', ['More', 'm1', 'm2']], 'a finger a little under the number opens the fold');
+    s = await press('.forma-pitch-back');
+    const was = s.scale, mid = [205, 450];
+    await touch('touchStart', [mid[0] - 40, mid[1]], [mid[0] + 40, mid[1]]);
+    for (let i = 1; i <= 4; i++) await touch('touchMove', [mid[0] - 40 - 10 * i, mid[1]], [mid[0] + 40 + 10 * i, mid[1]]);
+    await touch('touchEnd');
+    s = await seen();
+    ok(Math.abs(s.scale / was - 2) < 0.15, `two fingers spread to twice apart: ${s.scale / was} times as large`);
+    const left = s.room.left;
+    s = await drag([150, 450], [320, 450]);
+    ok(s.room.left > left + 50 && s.count === '1 / 2', `one finger then moves it and turns no page (${left} to ${s.room.left}, ${s.count})`);
+    same(await m(() => map.pitchProblems()), [], 'drawn as a full draw would');
+    s = await press('.forma-pitch-next');
+    s = await press('.forma-pitch-back');
+    same(Math.round((s.scale / was) * 100), 100, 'another step: not zoomed any more');
+    // The status bar and the navigation bar stay, and nothing is under them.
+    await page.evaluate(() => { document.body.style.setProperty('--safe-area-inset-top', '40px'); document.body.style.setProperty('--safe-area-inset-bottom', '30px'); });
+    await settle();
+    const [path, bar, end] = [await page.locator('.forma-pitch-path').boundingBox(), await page.locator('.forma-pitch-bar').boundingBox(), await page.locator('.forma-pitch-end').boundingBox()];
+    ok(path.y >= 40 && end.y >= 40 && bar.y + bar.height <= 917 - 30, `clear of them (${path.y}, ${end.y}, ${bar.y + bar.height})`);
+    ok(path.height >= 44 && end.height >= 44, 'what a finger presses is 44 px');
+  });
 }
