@@ -58,10 +58,14 @@ async function start() {
   page.on('pageerror', (e) => ok(false, `page error: ${e}`));
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text()); });
 }
-/** Closes the window as its X does; whether the program ended by itself. */
-async function close(ms = 9000) {
+/**
+ * Closes the window as its X does (a word to that window), or [end]s the program, which tells every window of it, those that
+ * nobody sees too, so that it can be gone before the page has saved. How long it took (ms); -1 when it did not end by itself.
+ */
+async function close(end = false, ms = 9000) {
   const from = Date.now();
-  execFileSync('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' });
+  if (end) execFileSync('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' });
+  else execFileSync('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`], { stdio: 'ignore' });
   const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]);
   await browser.close().catch(() => {});
   return ended ? Date.now() - from : -1;
@@ -184,6 +188,7 @@ try {
     await until(async () => (await drawn()).includes('T1'), 'a space in a folder');
     await child_('T1', 'Last words');
     const ms = await close();
+    console.log(`  after ${ms} ms`);
     ok(ms >= 0 && ms < 5000, `the window closes by itself, soon (${ms} ms)`);
     const kept = titles(await file('旅行/Trip.forma'));
     ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}`);
@@ -200,6 +205,14 @@ try {
     console.log(text.split('\n').map((l) => `  ${l}`).join('\n'));
     ok(/^load \d+/m.test(text), 'how long the start took is told');
     await picture('started-again');
+    await child_('T1', 'Ended words');
+    ok((await close(true)) >= 0, 'it ends when it is told to');
+  });
+
+  await part('after an end that did not wait', async () => {
+    await start();
+    await until(async () => (await drawn()).includes('Ended words'), 'the words typed then are there again', 20_000);
+    await until(async () => titles(await file('旅行/Trip.forma')).includes('Ended words'), 'and in the file');
     ok((await close()) >= 0, 'and it closes');
   });
 } catch (e) {
