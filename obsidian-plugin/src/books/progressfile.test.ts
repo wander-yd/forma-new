@@ -43,6 +43,12 @@ void (async () => {
   const all = await readProgress(files, 'Books/.reading', NOW);
   assert.deepEqual([...all].map(([k, v]) => [k[0], v.map((p) => [p.percent, p.file])]), [['a', [[50, 'progress-kindle.json'], [45, 'progress-phone.json']]], ['b', [[45, 'progress-phone.json']]]], 'the newest first; what cannot be read is passed over');
   assert.equal((await readProgress(files, 'nowhere/.reading', NOW)).size, 0);
+  { // A file that names one book again and again: only its newest counts, and it does not take forever
+    const again = file(Array.from({ length: 50_000 }, (_, i) => ({ md5: A, percent: i % 100, lastRead: new Date(NOW - 1000 * ((i * 7919) % 50_000)).toISOString() }))), t = Date.now();
+    const got = await readProgress({ ...files, names: async () => ['progress-a.json'], size: async () => 1, read: async () => again }, 'x', NOW);
+    assert.deepEqual(got.get(A)?.map((p) => p.at), [NOW]);
+    assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+  }
 
   assert.equal(await findReading(files, 'Books/Novels/Old'), 'Books/.reading', 'above the book');
   assert.equal(await findReading(files, 'Books'), 'Books/.reading');
@@ -54,6 +60,9 @@ void (async () => {
   asked.length = 0;
   assert.deepEqual([await findReading(files, '/home/me'), await findReading(files, 'D:\\')], [null, null]);
   assert.deepEqual(asked, ['/home/me/.reading', '/home/.reading', '/.reading', 'D:/.reading'], 'never beside the program itself');
+  asked.length = 0;
+  assert.equal(await findReading(files, '\\\\nas\\media\\Books\\Old'), null);
+  assert.deepEqual(asked, ['//nas/media/Books/Old/.reading', '//nas/media/Books/.reading', '//nas/media/.reading'], 'nor outside a shared folder');
   assert.equal(await findReading({ ...files, exists: async () => { throw new Error('no'); } }, 'Books'), null);
 
   // ---------------------------------------------------------------- the place in the book
@@ -63,6 +72,7 @@ void (async () => {
   assert.deepEqual(place({ href: 'OPS/c2 x.xhtml', spine: 4, progression: 0.4 }), [1, 0.4], 'the path wins');
   assert.deepEqual(place({ href: 'gone', spine: 4, progression: 0.4 }), [2, 0.4], 'then the number, files that are missing counted');
   assert.deepEqual([place({ fraction: 0.5 }), place({ percent: 50 }), place({ spine: 3, progression: 0, percent: 100 })], [[1, 0.5], [1, 0.5], [2, 1]], 'then how much is read');
+  assert.deepEqual([place({ href: 'OPS/c2 x.xhtml', fraction: 0.6 }), place({ spine: 2, fraction: 0.6 }), place({ href: 'OPS/c2 x.xhtml', fraction: 0.9 })], [[1, 0.8], [1, 0.8], [1, 0]], 'a chapter without how far in it: by how much is read, if that is in it');
   assert.deepEqual(['/OPS/c2%20x.xhtml#a', 'ops/C2 X.xhtml', 'c2 x.xhtml', '%'].map((h) => chapterAt(chapters, h)), [1, 1, -1, -1]);
 
   // ---------------------------------------------------------------- the vault and the disk, and that nothing is written

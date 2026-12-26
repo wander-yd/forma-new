@@ -42,30 +42,33 @@ export interface BookFiles {
   chapter(path: string): string | null;
 }
 
-/** [href], written in the file [base], as a path in the zip. */
-export function resolvePath(base: string, href: string): string {
+/** [href], written in the file [base], as a path in the zip. [asWritten]: %20 stays %20. */
+export function resolvePath(base: string, href: string, asWritten = false): string {
   let path = href.split(/[?#]/)[0];
-  try { path = decodeURIComponent(path); } catch { /* a % that is only a %: as it is written */ }
+  if (!asWritten) { try { path = decodeURIComponent(path); } catch { /* a % that is only a %: as it is written */ } }
   const parts = path.startsWith('/') ? [] : base.split('/').slice(0, -1);
   for (const p of path.split('/')) { if (p === '..') parts.pop(); else if (p !== '.' && p !== '') parts.push(p); }
   return parts.join('/');
 }
 
+/** What [find] has for [href], written in the file [base]: some zips have a%20b.xhtml for a name where others have a space. */
+export const atHref = <T>(base: string, href: string, find: (path: string) => T | null): T | null => find(resolvePath(base, href)) ?? (href.includes('%') ? find(resolvePath(base, href, true)) : null);
+
 /** Where [href] goes, or null: only https, http, mailto, and places in the book. */
 export function linkOf(href: string, files: BookFiles): BookLink | null {
   if (href.length > LONG) return null;
-  // (A browser reads "java\nscript:" as javascript:, so what it passes over is taken out before looking.)
-  const h = [...href].filter((c) => c > ' ' && c !== '\u007f').join('');
+  // (A browser reads "java\nscript:" as javascript:, so what it passes over is taken out before looking what kind it is.)
+  const h = [...href].filter((c) => c > ' ' && c !== '\u007f').join(''), written = href.trim();
   if (h === '') return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(h)) {
     let url: URL;
-    try { url = new URL(h); } catch { return null; }
+    try { url = new URL(written); } catch { return null; }
     return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? { web: url.href } : null;
   }
   if (/^[\\/]{2}/.test(h)) return null; // another site, by the protocol of this page
-  const hash = h.indexOf('#'), path = hash === 0 ? files.path : files.chapter(resolvePath(files.path, href.trim()));
+  const hash = written.indexOf('#'), path = hash === 0 ? files.path : atHref(files.path, written, (p) => files.chapter(p));
   if (path === null) return null;
-  let anchor = hash < 0 ? '' : h.slice(hash + 1);
+  let anchor = hash < 0 ? '' : written.slice(hash + 1);
   try { anchor = decodeURIComponent(anchor); } catch { /* as it is written */ }
   return { path, anchor };
 }
@@ -94,7 +97,7 @@ function attrsOf(from: El, tag: string): Record<string, string> {
 }
 
 const pictureAt = (href: string | undefined, files: BookFiles): string | null =>
-  href === undefined || /^\s*(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href) ? null : files.picture(resolvePath(files.path, href.trim()));
+  href === undefined || /^\s*(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href) ? null : atHref(files.path, href.trim(), (p) => files.picture(p));
 
 /** Copies what is in [from] to the end of [to]. */
 function copy(from: El, to: Clean[], files: BookFiles): void {
@@ -123,19 +126,23 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
   }
 }
 
-/** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown; else the words that say what it is. */
+/** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown; else the words in it, or its title. */
 function drawing(svg: El, anchor: string, to: Clean[], files: BookFiles): void {
-  const photos: string[] = [];
+  const photos: string[] = [], words: string[] = [];
   let title = svg.attrs.get('aria-label') ?? '';
   const look = (e: El): void => {
     const p = e.tag === 'image' ? pictureAt(e.attrs.get('href') ?? e.attrs.get('xlink:href'), files) : null;
     if (p !== null) photos.push(p);
     if (e.tag === 'title' && !title) title = wordsOf(e);
+    if (e.tag === 'text') { words.push(wordsOf(e)); return; }
     for (const k of e.kids) if (typeof k !== 'string') look(k);
   };
   look(svg);
   const alt: Record<string, string> = title ? { alt: title.slice(0, ALT) } : {};
   if (anchor) to.push({ tag: 'span', attrs: {}, anchor, kids: [] });
   for (const picture of photos) to.push({ tag: 'img', attrs: alt, picture, kids: [] });
-  if (photos.length === 0 && title) to.push({ tag: 'img', attrs: alt, kids: [] });
+  if (photos.length > 0) return;
+  const said = words.filter(Boolean).join(' ');
+  if (said) to.push({ tag: 'span', attrs: {}, kids: [said] });
+  else if (title) to.push({ tag: 'img', attrs: alt, kids: [] });
 }

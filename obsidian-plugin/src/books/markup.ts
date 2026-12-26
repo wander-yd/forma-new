@@ -15,6 +15,8 @@ const MAX_DEPTH = 200, MAX_ELEMENTS = 200_000;
 /** The names XHTML has for characters: those of 160 to 255 in order, then the others with their code. */
 const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml';
 const OTHERS = 'quot34 amp38 apos39 lt60 gt62 OElig338 oelig339 Scaron352 scaron353 Yuml376 fnof402 circ710 tilde732 Alpha913 Beta914 Gamma915 Delta916 Epsilon917 Zeta918 Eta919 Theta920 Iota921 Kappa922 Lambda923 Mu924 Nu925 Xi926 Omicron927 Pi928 Rho929 Sigma931 Tau932 Upsilon933 Phi934 Chi935 Psi936 Omega937 alpha945 beta946 gamma947 delta948 epsilon949 zeta950 eta951 theta952 iota953 kappa954 lambda955 mu956 nu957 xi958 omicron959 pi960 rho961 sigmaf962 sigma963 tau964 upsilon965 phi966 chi967 psi968 omega969 thetasym977 upsih978 piv982 ensp8194 emsp8195 thinsp8201 zwnj8204 zwj8205 lrm8206 rlm8207 ndash8211 mdash8212 lsquo8216 rsquo8217 sbquo8218 ldquo8220 rdquo8221 bdquo8222 dagger8224 Dagger8225 bull8226 hellip8230 permil8240 prime8242 Prime8243 lsaquo8249 rsaquo8250 oline8254 frasl8260 euro8364 image8465 weierp8472 real8476 trade8482 alefsym8501 larr8592 uarr8593 rarr8594 darr8595 harr8596 crarr8629 lArr8656 uArr8657 rArr8658 dArr8659 hArr8660 forall8704 part8706 exist8707 empty8709 nabla8711 isin8712 notin8713 ni8715 prod8719 sum8721 minus8722 lowast8727 radic8730 prop8733 infin8734 ang8736 and8743 or8744 cap8745 cup8746 int8747 there48756 sim8764 cong8773 asymp8776 ne8800 equiv8801 le8804 ge8805 sub8834 sup8835 nsub8836 sube8838 supe8839 oplus8853 otimes8855 perp8869 sdot8901 lceil8968 rceil8969 lfloor8970 rfloor8971 lang9001 rang9002 loz9674 spades9824 clubs9827 hearts9829 diams9830';
+/** (latin1 is Windows-1252 to a browser.) */
+const utf8 = new TextDecoder(), latin = new TextDecoder('latin1');
 let names: Map<string, string> | null = null;
 function entities(): Map<string, string> {
   if (names) return names;
@@ -30,6 +32,7 @@ export function plain(s: string): string {
   return s.replace(/&(?:#x([0-9a-f]{1,8})|#(\d{1,8})|([a-z][a-z0-9]{1,15}));/gi, (whole, hex?: string, dec?: string, name?: string) => {
     if (name) return entities().get(name) ?? whole;
     const code = hex ? parseInt(hex, 16) : Number(dec);
+    if (code >= 128 && code < 160) return latin.decode(Uint8Array.of(code)); // (old books mean Windows' dashes and quotes with these, and browsers read them so)
     return code === 0 || code > 0x10ffff || (code >= 0xd800 && code < 0xe000) ? '\ufffd' : String.fromCodePoint(code);
   });
 }
@@ -44,6 +47,7 @@ const RAW = new Set(['script', 'style']);
 const ENDS_P = new Set(['p', 'div', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'figure', 'hr']);
 /** Others that need no closing tag: [what a new one ends, how far up it looks]. */
 const ENDS = new Map<string, [string[], string[]]>([
+  ['body', [['head'], []]],
   ['li', [['li'], ['ul', 'ol']]], ['dt', [['dt', 'dd'], ['dl']]], ['dd', [['dt', 'dd'], ['dl']]],
   ['tr', [['tr'], ['table']]], ['td', [['td', 'th'], ['tr', 'table']]], ['th', [['td', 'th'], ['tr', 'table']]],
 ]);
@@ -111,8 +115,9 @@ export function readMarkup(text: string, html: boolean): El {
       let i = lt + 1;
       while (i < text.length && !space(text.charCodeAt(i)) && text[i] !== '>' && text[i] !== '/') i++;
       const tag = local(text.slice(lt + 1, i)), attrs = new Map<string, string>();
+      let slash = false;
       for (;;) {
-        while (i < text.length && (space(text.charCodeAt(i)) || text[i] === '/')) i++;
+        for (slash = false; i < text.length && (space(text.charCodeAt(i)) || text[i] === '/'); i++) slash = text[i] === '/';
         if (i >= text.length || text[i] === '>') break;
         const from = i++; // (a stray = is taken for a name's first letter, so this always goes on)
         while (i < text.length && !space(text.charCodeAt(i)) && text[i] !== '=' && text[i] !== '>' && text[i] !== '/') i++;
@@ -136,7 +141,7 @@ export function readMarkup(text: string, html: boolean): El {
       }
       if (i >= text.length) break; // a tag that never ends: nothing after it can be told from it
       at = i + 1;
-      const shut = text[i - 1] === '/' || (html && VOID.has(tag));
+      const shut = slash || (html && VOID.has(tag));
       if (html && !shut && RAW.has(tag)) {
         const close = new RegExp(`</(?:[\\w-]{1,20}:)?${tag}`, 'gi');
         close.lastIndex = at;
@@ -192,7 +197,6 @@ export function wordsOf(el: El | null): string {
   return out.join('').replace(/\s+/g, ' ').trim();
 }
 
-const utf8 = new TextDecoder(), latin = new TextDecoder('latin1');
 /** The text of a file in a book: UTF-8, unless it says something else that is known here. */
 export function decodeText(b: Uint8Array): string {
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);

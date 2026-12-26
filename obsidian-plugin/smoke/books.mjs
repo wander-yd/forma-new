@@ -105,6 +105,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same([got.dot, got.pictures, got.place, got.ids, got.span], [[1, 'a dot'], 1, 'h1', 0, 2], 'its picture, places and table');
     same(got.followed, [{ path: 'OPS/c.xhtml', anchor: 't' }, { web: 'https://a.example/' }], 'links are told to the reader, by a press or Enter');
     same([got.href, got.focus], [false, true], 'and are no addresses of the page');
+    same(await page.evaluate(() => window.books.draw('<p>x</p>\n'.repeat(130000)).querySelectorAll('p').length), 130000, 'a whole book in one chapter is drawn too');
     same(trouble, [], 'no errors on the page');
     await page.close();
   });

@@ -43,6 +43,7 @@ assert.equal(clean('<main><article>a</article><font color="red">b</font><tt>c</t
 assert.equal(clean('<foo id="here">x</foo><a id="old"></a>'), '<span #here></span>x<span #old></span>', 'a place that links go to stays, whatever it was');
 assert.equal(clean('<img src="dot.png" alt="a dot"/><img src="../img/a%20b.png"/><img src="gone.png" alt="gone"/>'), '<img alt=a dot @OPS/text/dot.png></img><img @OPS/img/a b.png></img><img alt=gone></img>');
 assert.equal(clean('<svg viewBox="0 0 1 1"><title>Cover</title><image width="1" xlink:href="dot.png"/></svg><svg><title>A map</title><path d="M0 0"/></svg><svg><path/></svg>'), '<img alt=Cover @OPS/text/dot.png></img><img alt=A map></img>', 'a photo in a drawing is shown, a drawing gives its title');
+assert.equal(clean('<svg><g><text>Hello <tspan>words</tspan></text><text>two</text></g></svg>'), '<span>Hello words two</span>', 'or the words in it');
 {
   const el = cleanChapter('<html xml:lang="ar"><body dir="rtl" id="all"><p>x</p></body></html>', files);
   assert.deepEqual([el.tag, el.attrs, el.anchor], ['div', { lang: 'ar', dir: 'rtl' }, 'all'], 'the language and direction of the whole');
@@ -56,19 +57,28 @@ assert.deepEqual(['https://a.example/x?y=1', 'HTTP://a.example', 'mailto:a@b.exa
 assert.deepEqual(['', 'gone.xhtml', '//a.example/x', '\\\\server\\x', '/\\a.example', 'javascript:x', ' javascript:x', 'java\nscript:x', '\u0001javascript:x', 'JAVASCRIPT:x', 'vbscript:x', 'data:text/html,x', 'blob:https://a/b', 'file:///c:/x', 'obsidian://open', 'ms-settings:x', 'app://local/x', 'https://', '../../../../etc/passwd', `https://a.example/${'x'.repeat(5000)}`].map(to).filter((x) => x !== null), []);
 assert.deepEqual([resolvePath('OPS/a/b.x', '../../../../c%20d.x#e'), resolvePath('a/b', '100%.x'), resolvePath('a/b', '/c')], ['c d.x', 'a/100%.x', 'c'], 'never out of the zip');
 
+assert.deepEqual(['https://a.example/my file.pdf', 'mailto:a@b.example?subject=Hello World', ' c2.xhtml#my note ', 'ht\ntps://a.example/'].map(to), ['https://a.example/my%20file.pdf', 'mailto:a@b.example?subject=Hello%20World', 'OPS/text/c2.xhtml#my note', 'https://a.example/'], 'a space in an address stays');
+{ // A zip can have a name as it stands in an address.
+  const odd: BookFiles = { path: 'c.xhtml', picture: (p) => (p === 'a%20b.png' ? p : null), chapter: (p) => (p === 'd%20e.xhtml' ? p : null) };
+  const kids = cleanChapter('<img src="a%20b.png"/><a href="d%20e.xhtml#x">y</a>', odd).kids;
+  assert.deepEqual(kids.map(show), ['<img @a%20b.png></img>', '<a >d%20e.xhtml#x>y</a>']);
+}
+
 // Markup as books have it.
 const tree = (s: string, html = true): string => { const f = (e: El): string => e.kids.map((k) => (typeof k === 'string' ? k : `${k.tag}[${f(k)}]`)).join(''); return f(readMarkup(s, html)); };
 assert.equal(tree('<head><title/></head><body><p>x</p></body>'), 'head[title[]]body[p[x]]', 'a title that ends itself does not take the chapter');
 assert.equal(tree('<a id="x"/>all<script src="y"/> of it'), 'a[]all of it'.replace(' of', 'script[] of'));
 assert.equal(tree('<p>one<p>two<ul><li>a<li>b<ul><li>c</ul><li>d</ul>'), 'p[one]p[two]ul[li[a]li[bul[li[c]]]li[d]]');
 assert.equal(tree('<table><tr><td>a<td>b<tr><td><table><tr><td>c</table></table>'), 'table[tr[td[a]td[b]]tr[td[table[tr[td[c]]]]]]');
+assert.equal(tree('<html><head><title>T</title><body><p>x</p></body></html>'), 'html[head[title[T]]body[p[x]]]', 'a head that is not closed does not take the chapter');
+assert.equal(tree('<a href=https://x.example/>word</a><br class=a/>'), 'a[word]br[]', 'a slash at the end of an address ends no element');
 assert.equal(tree('<b><i>x</b>y</i></nothing>z'), 'b[i[x]]yz', 'ends in the wrong order');
 assert.equal(tree('a < b && c<d>e <3 </ >f<!-- <p> -->g<![CDATA[<b>&amp;]]>h<?php x ?>i'), 'a < b && cd[e <3 fg<b>&amp;hi]');
 assert.equal(tree('<!DOCTYPE x [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]><p>&b;&hellip;&#x4e2d;&#0;&#xd800;&#99999999;</p>', false), 'p[&b;…中\ufffd\ufffd\ufffd]', 'entities of the file\u2019s own are not followed');
 assert.equal(tree('x<!-- never closed <p>y</p>'), 'xy</p>'.replace('</p>', ''), 'a comment that never ends does not take the chapter');
 assert.equal(tree('<p>x</p><p title="never closed>y</p>'), 'p[x]');
 assert.deepEqual([...readMarkup("<a HREF = 'x&amp;y' b=c/d  e f=\"\" href=z =q>", true).kids.map((k) => [...(k as El).attrs])[0]], [['href', 'x&y'], ['b', 'c/d'], ['e', ''], ['f', ''], ['=q', '']]);
-assert.deepEqual(['&nbsp;', '&there4;', '&Eacute;&eacute;', '&diams;', '&AMP;', '&constructor;', '&amp;lt;'].map(plain), ['\u00a0', '∴', 'Éé', '♦', '&AMP;', '&constructor;', '&lt;']);
+assert.deepEqual(['&nbsp;', '&there4;', '&Eacute;&eacute;', '&diams;', '&AMP;', '&constructor;', '&amp;lt;', 'don&#146;t &#150; &#x85;'].map(plain), ['\u00a0', '∴', 'Éé', '♦', '&AMP;', '&constructor;', '&lt;', 'don’t – …']);
 assert.equal(wordsOf(all(readMarkup('<x:p>a <i>b</i>\n c</x:p>', false), 'p')[0]), 'a b c');
 const enc = (...b: number[]): string => decodeText(Uint8Array.from(b));
 assert.deepEqual([enc(0xff, 0xfe, 0x2d, 0x4e), enc(0xfe, 0xff, 0x4e, 0x2d), enc(0xef, 0xbb, 0xbf, 0x61)], ['中', '中', 'a']);

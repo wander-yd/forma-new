@@ -13,6 +13,16 @@ const why = (f: () => unknown): string => { try { f(); return 'opened'; } catch 
 const chapter = (heading: string, chars: number): string => page(`${heading && `<h1>${heading}</h1>`}<p>${'字'.repeat(chars - heading.length)}</p>`);
 const three = { 'text/c1.xhtml': chapter('第一章', 400), 'text/c2.xhtml': chapter('第二章', 400), 'text/end.xhtml': chapter('致謝', 200) };
 
+/** [zip] with the size that is written for [name] changed, in both places. */
+const lying = (zip: Uint8Array, name: string, size: number): Uint8Array => {
+  const b = zip.slice(), v = new DataView(b.buffer), n = strToU8(name);
+  for (let i = 0; i + 46 < b.length; i++) {
+    const at = v.getUint32(i, true) === 0x02014b50 ? 46 : v.getUint32(i, true) === 0x04034b50 ? 30 : 0;
+    if (at && n.every((c, k) => b[i + at + k] === c)) v.setUint32(i + (at === 46 ? 24 : 22), size, true);
+  }
+  return b;
+};
+
 // ---------------------------------------------------------------- a good book
 {
   const nav = page('<nav epub:type="landmarks"><ol><li><a href="text/c1.xhtml">Start</a></li></ol></nav><nav epub:type="toc"><h1>目錄</h1><ol><li><a href="text/c1.xhtml">第一章</a><ol><li><a href="text/c1.xhtml#a%201">一節 <i>x</i></a></li></ol></li><li><span>第二部</span><ol><li><a href="text/c2.xhtml">第二章</a></li></ol></li><li><a href="gone.xhtml">不見了</a></li></ol></nav>');
@@ -59,6 +69,13 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.equal(why(() => openBook(makeBook({ files: three, top: lock('http://www.w3.org/2001/04/xmlenc#aes128-cbc', 'OPS/text/c1.xhtml') }), false)), 'locked');
   assert.equal(why(() => openBook(makeBook({ files: three, top: lock('http://www.idpf.org/2008/embedding', 'OPS/f.otf') }), false)), 'opened', 'a scrambled font is no lock');
 }
+{ // Only the table of contents is damaged: the headings are taken instead
+  const b = makeBook({ files: { ...three, 'nav.xhtml': page('<nav epub:type="toc"><ol><li><a href="text/c1.xhtml">x</a></li></ol></nav>') } });
+  assert.deepEqual(openBook(lying(b, 'OPS/nav.xhtml', 3), false).toc.map((t) => t.label), ['第一章', '第二章', '致謝']);
+  // A zip that has a name as it stands in an address
+  const names = zipSync({ 'book.opf': strToU8('<package><manifest><item id="a" href="a%20b.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>'), 'a%20b.xhtml': strToU8('x') });
+  assert.equal(openBook(names, false).chapters[0].path, 'a%20b.xhtml');
+}
 { // Every byte changed in turn, in steps: it opens or says why, and never fails in another way or hangs.
   const small = makeBook({ files: { 'a.xhtml': page('<p>x</p>'), 'dot.png': DOT } });
   for (let i = 0; i < small.length; i += 3) for (const v of [0, 255, small[i] ^ 1]) {
@@ -69,15 +86,6 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
 }
 
 // ---------------------------------------------------------------- books made to do harm
-/** [zip] with the size that is written for [name] changed, in both places. */
-const lying = (zip: Uint8Array, name: string, size: number): Uint8Array => {
-  const b = zip.slice(), v = new DataView(b.buffer), n = strToU8(name);
-  for (let i = 0; i + 46 < b.length; i++) {
-    const at = v.getUint32(i, true) === 0x02014b50 ? 46 : v.getUint32(i, true) === 0x04034b50 ? 30 : 0;
-    if (at && n.every((c, k) => b[i + at + k] === c)) v.setUint32(i + (at === 46 ? 24 : 22), size, true);
-  }
-  return b;
-};
 {
   const MB = 1024 * 1024, bomb = makeBook({ files: { ...three, 'zero.xhtml': new Uint8Array(60 * MB) }, spine: ['text/c1.xhtml', 'zero.xhtml'] });
   assert.ok(bomb.length < MB, 'small as a file');
@@ -95,6 +103,13 @@ const lying = (zip: Uint8Array, name: string, size: number): Uint8Array => {
   const song = makeBook({ files: { ...three, 'a.mp3': 'x', 'b.png': 'x' } });
   assert.deepEqual([why(() => openBook(lying(song, 'OPS/a.mp3', 60 * MB), true)), why(() => openBook(lying(song, 'OPS/b.png', 60 * MB), true))], ['opened', 'toobig']);
   assert.deepEqual([bookTooBig(120 * MB, true), bookTooBig(120 * MB, false)], [true, false]);
+}
+{ // The same file many times in the reading order and the manifest: read once.
+  const opf = `<package><manifest><item id="a" href="a.xhtml"/>${'<item id="n" href="n.xhtml" properties="nav"/>'.repeat(3)}${Array.from({ length: 2000 }, (_, i) => `<item id="n${i}" href="n.xhtml" properties="nav"/>`).join('')}</manifest><spine>${'<itemref idref="a"/>'.repeat(2000)}</spine></package>`;
+  const long = page(`<p>${'字 '.repeat(500_000)}</p>`), t = Date.now();
+  const b = openBook(zipSync({ 'book.opf': strToU8(opf), 'a.xhtml': strToU8(long), 'n.xhtml': strToU8(long) }, { level: 1 }), false);
+  assert.deepEqual([b.chapters.length, b.chapters[1999].chars, b.chapters[1999].spine], [2000, 999_999, 2000]);
+  assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
 }
 { // A picture that is small as a file and huge once shown; one that is something else
   const huge = DOT.slice();

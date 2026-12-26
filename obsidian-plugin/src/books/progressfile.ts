@@ -66,12 +66,12 @@ export function parseProgress(text: string, file: string, now: number): Progress
 /** The `.reading` folder for books in [folder]: in it, or in a folder above it. Null when there is none (none is made). [folder] is as [files] has its paths: from the top of the vault ('' for the top itself), or whole ("C:\\Books", "/home/me/books"). */
 export async function findReading(files: ReadingFolder, folder: string): Promise<string | null> {
   const windows = /^(?:[a-z]:|\\\\)/i.test(folder);
-  const parts = (windows ? folder.replace(/\\/g, '/') : folder).replace(/\/+$/, '').split('/');
-  // (The first part of a whole path is its drive, or nothing before the first slash; above that there is nothing.)
-  const whole = windows || folder.startsWith('/');
-  for (let n = folder === '' ? 0 : parts.length; n >= (whole ? 1 : 0); n--) {
-    const path = [...parts.slice(0, n), FOLDER].join('/');
-    if (await there(files, path)) return path;
+  const path = (windows ? folder.replace(/\\/g, '/') : folder).replace(/\/+$/, ''), parts = path.split('/');
+  // How many parts are the top of a whole path: //server/share, C: or nothing before the first slash. Above that there is nothing of it.
+  const top = path.startsWith('//') ? 4 : windows || folder.startsWith('/') ? 1 : 0;
+  for (let n = folder === '' ? 0 : parts.length; n >= top; n--) {
+    const own = [...parts.slice(0, n), FOLDER].join('/');
+    if (await there(files, own)) return own;
   }
   return null;
 }
@@ -85,7 +85,10 @@ export async function readProgress(files: ReadingFolder, folder: string, now: nu
     const path = `${folder}/${name}`;
     let found: Progress[] | null = null;
     try { if (await files.size(path) <= MAX_SIZE) found = parseProgress(await files.read(path), name, now); } catch { /* gone, or being written */ }
-    for (const p of found ?? []) out.set(p.md5, [...(out.get(p.md5) ?? []), p]);
+    // (One reading of each book for each device: its newest.)
+    const own = new Map<string, Progress>();
+    for (const p of found ?? []) if (p.at > (own.get(p.md5)?.at ?? -Infinity)) own.set(p.md5, p);
+    for (const p of own.values()) { const list = out.get(p.md5); if (list) list.push(p); else out.set(p.md5, [p]); }
   }
   for (const list of out.values()) list.sort((a, b) => b.at - a.at);
   return out;
@@ -93,12 +96,12 @@ export async function readProgress(files: ReadingFolder, folder: string, now: nu
 
 /** The place in the book [p] means: by its path, else by its number, else by how much is read. */
 export function placeOf(chapters: Chapter[], p: Progress): Place {
-  const at = p.progression ?? 0;
-  const chapter = p.href === null ? -1 : chapterAt(chapters, p.href);
-  if (chapter >= 0) return { chapter, at };
-  const bySpine = p.spine === null ? -1 : chapters.findIndex((c) => c.spine === p.spine);
-  if (bySpine >= 0 && p.progression !== null) return { chapter: bySpine, at };
-  return placeAt(chapters, p.fraction ?? p.percent / 100);
+  let chapter = p.href === null ? -1 : chapterAt(chapters, p.href);
+  if (chapter < 0 && p.spine !== null) chapter = chapters.findIndex((c) => c.spine === p.spine);
+  if (chapter >= 0 && p.progression !== null) return { chapter, at: p.progression };
+  // How far in the chapter is not said: how much of the book is read says it, if that is in this chapter.
+  const byShare = placeAt(chapters, p.fraction ?? p.percent / 100);
+  return chapter < 0 || byShare.chapter === chapter ? byShare : { chapter, at: 0 };
 }
 
 /** The chapter [href] names, or -1. */

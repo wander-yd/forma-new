@@ -2,7 +2,7 @@
 // cleaned (clean.ts). Only reads; the book is never changed. Nothing here is a page: reader and card draw from this.
 
 import { imageSize, type Size } from '../attach/imagesize';
-import { type CleanEl, cleanChapter, resolvePath } from './clean';
+import { type CleanEl, atHref, cleanChapter, resolvePath } from './clean';
 import { type El, all, decodeText, first, plain, readMarkup, wordsOf } from './markup';
 import { type Chapter, countedText, headingMarkup } from './percent';
 import { BookError, Zip } from './zip';
@@ -52,6 +52,8 @@ function typeOf(b: Uint8Array): string | null {
 /** The book in [bytes]. Throws BookError when it cannot be shown. */
 export function openBook(bytes: Uint8Array, phone: boolean): Book {
   const zip = new Zip(bytes, phone);
+  /** The path [href] in [base] has in the zip, or would have. */
+  const located = (base: string, href: string): string => atHref(base, href, (p) => zip.find(p)) ?? resolvePath(base, href);
   /** A file of the book as text; null when it is not there. */
   const text = (path: string): string | null => {
     const name = zip.find(path), b = name === null ? null : zip.read(name);
@@ -68,7 +70,7 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   const items = new Map<string, Item>();
   for (const i of all(first(pkg, 'manifest') ?? pkg, 'item')) {
     const id = i.attrs.get('id');
-    if (id !== undefined) items.set(id, { path: resolvePath(opf, i.attrs.get('href') ?? ''), type: i.attrs.get('media-type') ?? '', properties: (i.attrs.get('properties') ?? '').split(/\s+/) });
+    if (id !== undefined) items.set(id, { path: located(opf, i.attrs.get('href') ?? ''), type: i.attrs.get('media-type') ?? '', properties: (i.attrs.get('properties') ?? '').split(/\s+/) });
   }
   const spine = first(pkg, 'spine') ?? pkg;
   const order = all(spine, 'itemref').flatMap((r) => { const item = items.get(r.attrs.get('idref') ?? ''); return item ? [{ item, linear: r.attrs.get('linear') !== 'no' }] : []; });
@@ -77,35 +79,46 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   if (order.some((o) => locked.has(o.item.path))) throw new BookError('locked');
 
   // The chapters are counted now, all of them: a percent needs them. Their text is not kept.
-  const chapters: Chapter[] = [];
+  // (A file can be in the order many times: it is counted once, or a small book could take minutes.)
+  const chapters: Chapter[] = [], counted = new Map<string, Pick<Chapter, 'chars' | 'heading'>>();
   order.forEach(({ item, linear }, i) => {
     const path = zip.find(item.path);
     if (path === null) return;
-    const html = WORDLESS.test(path) ? '' : text(path) ?? '';
-    chapters.push({ path, spine: i + 1, linear, chars: countedText(html).length, heading: plain(headingMarkup(html).replace(/<[^<>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, HEADING) });
+    let c = counted.get(path);
+    if (!c) {
+      const html = WORDLESS.test(path) ? '' : text(path) ?? '';
+      c = { chars: countedText(html).length, heading: plain(headingMarkup(html).replace(/<[^<>]*>/g, '')).replace(/\s+/g, ' ').trim().slice(0, HEADING) };
+      counted.set(path, c);
+    }
+    chapters.push({ path, spine: i + 1, linear, ...c });
   });
   if (chapters.length === 0) throw new BookError('damaged');
   const at = new Map<string, number>();
   chapters.forEach((c, i) => { if (!at.has(c.path)) at.set(c.path, i); });
 
-  const nav = [...items.values()].filter((i) => i.properties.includes('nav'));
-  const ncx = [...items.values()].filter((i) => i.type === 'application/x-dtbncx+xml');
+  // The tables of contents, each file once. One that is damaged is as good as none: the book itself can be read.
+  const tables = new Map<string, { nav: boolean; tree: El }>();
+  for (const i of items.values()) {
+    const nav = i.properties.includes('nav');
+    if (tables.has(i.path) || !(nav || i.type === 'application/x-dtbncx+xml')) continue;
+    let t: string | null = null;
+    try { t = text(i.path); } catch { /* damaged */ }
+    if (t !== null) tables.set(i.path, { nav, tree: readMarkup(t, nav) });
+  }
   const from = (path: string, href: string | undefined): Pick<TocLine, 'chapter' | 'anchor'> => {
     if (!href) return { chapter: null, anchor: '' };
-    const file = zip.find(resolvePath(path, href.startsWith('#') ? path.slice(path.lastIndexOf('/') + 1) : href)), hash = href.indexOf('#');
+    const file = href.startsWith('#') ? path : zip.find(located(path, href)), hash = href.indexOf('#');
     let anchor = hash < 0 ? '' : href.slice(hash + 1);
     try { anchor = decodeURIComponent(anchor); } catch { /* as it is written */ }
     return { chapter: file === null ? null : at.get(file) ?? null, anchor };
   };
   let toc: TocLine[] = [];
-  for (const i of nav) if (toc.length === 0) toc = navLines(text(i.path), (href) => from(i.path, href));
-  for (const i of ncx) if (toc.length === 0) toc = ncxLines(xml(i.path), (src) => from(i.path, src));
+  for (const nav of [true, false]) for (const [path, t] of tables) if (toc.length === 0 && t.nav === nav) toc = (nav ? navLines : ncxLines)(t.tree, (href) => from(path, href));
   // A chapter's own heading counts first (a table of contents is often wrong), then the first link to its file: the log
   // takes every link of both kinds of table, in the order of the package, and what is the end of a book hangs on it.
   const labels = new Map<string, string>();
-  for (const i of items.values()) {
-    const links = ncx.includes(i) ? ncxLines(xml(i.path), (src) => from(i.path, src)) : nav.includes(i)
-      ? all(readMarkup(text(i.path) ?? '', true), 'a').map((a) => ({ label: wordsOf(a), ...from(i.path, a.attrs.get('href')) })) : [];
+  for (const [path, t] of tables) {
+    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: wordsOf(a), ...from(path, a.attrs.get('href')) })) : ncxLines(t.tree, (src) => from(path, src));
     for (const l of links) if (l.chapter !== null && l.label && !labels.has(chapters[l.chapter].path)) labels.set(chapters[l.chapter].path, l.label);
   }
   for (const c of chapters) if (!c.heading && !WORDLESS.test(c.path)) c.heading = (labels.get(c.path) ?? '').slice(0, HEADING);
@@ -176,9 +189,8 @@ function lockedFiles(encryption: El | null): Set<string> {
 type Goes = (href: string | undefined) => Pick<TocLine, 'chapter' | 'anchor'>;
 
 /** EPUB 3: a page with lists in lists. */
-function navLines(html: string | null, goes: Goes): TocLine[] {
-  if (html === null) return [];
-  const root = readMarkup(html, true), navs = all(root, 'nav');
+function navLines(root: El, goes: Goes): TocLine[] {
+  const navs = all(root, 'nav');
   const nav = navs.find((n) => (n.attrs.get('epub:type') ?? '').split(/\s+/).includes('toc')) ?? navs[0] ?? root;
   const out: TocLine[] = [];
   const list = (ol: El, level: number): void => {
@@ -196,7 +208,7 @@ function navLines(html: string | null, goes: Goes): TocLine[] {
 }
 
 /** EPUB 2: the ncx file. */
-function ncxLines(ncx: El | null, goes: Goes): TocLine[] {
+function ncxLines(ncx: El, goes: Goes): TocLine[] {
   const out: TocLine[] = [];
   const points = (el: El, level: number): void => {
     for (const p of el.kids) {
@@ -207,7 +219,7 @@ function ncxLines(ncx: El | null, goes: Goes): TocLine[] {
       points(p, label ? level + 1 : level);
     }
   };
-  const map = ncx && first(ncx, 'navmap');
+  const map = first(ncx, 'navmap');
   if (map) points(map, 0);
   return out;
 }

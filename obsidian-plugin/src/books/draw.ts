@@ -3,7 +3,7 @@
 // addresses either: a press tells the reader, which asks or goes. The lists are looked at a second time, so a mistake
 // elsewhere still puts nothing else on the page.
 
-import { ATTRS, type BookLink, type Clean, type CleanEl, TAGS } from './clean';
+import { ATTRS, type BookLink, type CleanEl, TAGS } from './clean';
 
 export interface DrawBook {
   /** The address of the picture at [path], made with URL.createObjectURL; null: its words are shown. */
@@ -30,6 +30,6 @@ export function drawChapter(doc: Document, el: CleanEl, book: DrawBook): HTMLEle
     out.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); book.follow(link); });
     out.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); book.follow(link); } });
   }
-  out.append(...el.kids.map((k: Clean) => (typeof k === 'string' ? k : drawChapter(doc, k, book))));
+  for (const k of el.kids) out.append(typeof k === 'string' ? k : drawChapter(doc, k, book)); // (one by one: a chapter can have more than fit in one call)
   return out;
 }
