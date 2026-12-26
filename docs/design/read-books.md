@@ -1,6 +1,6 @@
 # 在 Forma 裡看 EPUB 和 Word
 
-**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做。E1（底層，第 10 節）、E2（電腦的閱讀分頁，第 11 節）、E3（卡片的進度和封面，第 12 節）和 E4（寫出電腦的進度，第 15 節）做好了；下一步畫重點（看過設計才做）。W1（看 Word，第 13 節）做好了。E5（選字拖到 space，帶連結回到那一章，第 14 節）做好了。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計，看過才做。EPUB 排第一，Word 第二，PowerPoint 以後再說。
+**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做。E1（底層，第 10 節）、E2（電腦的閱讀分頁，第 11 節）、E3（卡片的進度和封面，第 12 節）和 E4（寫出電腦的進度，第 15 節）做好了；下一步畫重點（Andrew 看過設計了）。W1（看 Word，第 13 節）做好了。E5（選字拖到 space，帶連結回到那一章，第 14 節）做好了。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計。EPUB 排第一，Word 第二，PowerPoint 以後再說。
 
 > 倉庫裡的這份是正本。相關：[read-pdf.md](read-pdf.md)（PDF）、[tables-and-excel.md](tables-and-excel.md)（Excel 和 CSV）、[standalone-app.md](standalone-app.md)（以後的 app）、[Reading Log](https://github.com/wander-yd/reading)（記錄讀了多少的插件，和手機的 Reading app 同一個倉庫）。讀的程式：`main` cf995f6（0.5.81）。圖是真的 Forma 畫面、真的排出來的書和 Word 檔，分頁和按鈕是畫的；書和檔案都是編的。
 
@@ -232,7 +232,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | **E5** | 選字拖到 space 上，帶連結回到那一章 | 不用 | Sonnet 5.6 high |
 | **W1** | Word：電腦的分頁、手機的全屏、清乾淨 | 不用 | Sonnet 5.6 high |
 
-- **畫重點**：另外一份設計，[read-highlights.md](read-highlights.md)（H1、H2，E5 也多做一點）。Andrew 看過才做。
+- **畫重點**：另外一份設計，[read-highlights.md](read-highlights.md)（H1 – H3）。Andrew 看過了，下一步 H1。
 - E2 之後就能看書，E4 之後才和 Reading Log 接上，手機那邊改好以後才兩邊都接。
 - W1 不靠 E3 – E5，要的話可以提早。
 - PowerPoint 沒有試。現成的電腦插件有做，動畫和 SmartArt 都不行。等 Word 用過再看值不值得。

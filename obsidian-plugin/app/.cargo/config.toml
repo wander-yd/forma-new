@@ -1,0 +1,3 @@
+# What Rust builds goes where the rest of the build goes (not committed).
+[build]
+target-dir = "../build/app-rust"

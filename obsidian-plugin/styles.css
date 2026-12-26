@@ -974,6 +974,38 @@ body {
 .fpl-calbar[data-after] { padding-right: 0; }
 .fpl-calbar[data-before] .ft-card { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 1px; border-left-color: var(--fb-line); }
 .fpl-calbar[data-after] .ft-card { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* The calendar where a cell is too small for names (a phone, the tab, a narrow box): dots, and one day's list under it. */
+.fpl-dots { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.fpl-dotgrid { margin-bottom: 4px; border: 1px solid var(--fb-line); border-radius: 8px; overflow: hidden; }
+.fpl-dotnames, .fpl-dotweek { display: grid; grid-template-columns: 44px repeat(7, minmax(0, 1fr)); }
+.fpl-dotnames { background: var(--fb-soft); color: var(--forma-text-muted); font-size: 12px; text-align: center; }
+.fpl-dotname { padding: 2px 0; }
+.fpl-dotweek { border-top: 1px solid var(--fb-line); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dotwk { grid-column: 1; grid-row: 1; align-self: stretch; height: auto; padding: 4px 4px; border-radius: 0; background-color: var(--fb-soft); color: var(--forma-text-accent); font-size: 12px; font-weight: 600; line-height: 16px; white-space: normal; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dotwk.is-out { color: var(--forma-text-muted); font-size: 11px; font-weight: 400; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dotday { grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 12px; min-width: 0; height: auto; min-height: 50px; padding: 2px 0 3px; border-radius: 0; color: var(--forma-text-normal); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dotday[data-out] { background-color: var(--fb-soft); color: var(--forma-text-muted); }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dotday[aria-pressed=true] { border-radius: 8px; box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fpl-dotnum { min-width: 20px; padding: 0 4px; border-radius: 10px; font-size: 13px; line-height: 20px; }
+.fpl-dotday[data-current] .fpl-dotnum { background: var(--fb-accent); color: var(--forma-text-on-accent); font-weight: 600; }
+.fpl-dotrow { display: flex; justify-content: center; align-items: center; gap: 3px; height: 8px; }
+.fpl-dot { box-sizing: border-box; width: 7px; height: 7px; border: 1.5px solid var(--forma-text-muted); border-radius: 50%; }
+.fpl-dot[data-late] { border-color: var(--forma-color-red); }
+.fpl-dot[data-done] { opacity: .4; }
+.fpl-dotmore { color: var(--forma-text-muted); font-size: 11px; line-height: 8px; }
+/* Days that go on: a thin line over their cells, which take the presses. */
+.fpl-dotbar { grid-row: 1; align-self: start; height: 3px; margin-left: 3px; margin-right: 3px; border-radius: 2px; background: var(--forma-text-faint); pointer-events: none; }
+.fpl-dotbar[data-before] { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.fpl-dotbar[data-after] { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.fpl-dotbar[data-done] { opacity: .4; }
+:is(.fdw .has-levels, .pl-tab.has-levels) .fpl-dots button.fpl-dayhead { display: flex; justify-content: flex-start; width: 100%; height: auto; min-height: 44px; padding: 0 6px; color: var(--forma-text-normal); font-size: 15px; font-weight: 600; }
+.fpl-daynone { padding: 4px 6px 10px; color: var(--forma-text-faint); }
+.fpl-daygroup { margin-top: 6px; padding: 2px; border-radius: 8px; }
+.fpl-daygroup > .fpl-calgroupname { display: block; padding: 2px 4px 4px; }
+:is(.fdw, .pl-tab.has-levels) :is(.fpl-daylist, .fpl-daygroup) > .ft-card { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; box-sizing: border-box; min-height: 44px; }
+:is(.fpl-daylist, .fpl-daygroup) > .ft-card > .fs-cardtop { flex: 1 1 60%; align-items: center; }
+.fpl-dots .ft-card[data-late] .fs-title { color: var(--forma-color-red); }
+.fdw .fdw-view .fpl-dots :is(.fpl-daygroup, button.fpl-dotday, button.fpl-dotwk).fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
 /* Where a card let go goes (a group, a day, the number of a week). */
 .fdw .fdw-view .fpl-cal :is(.fpl-calgroup, .fpl-calday, button.fpl-calwk).fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
 /* A task is one line: its tick and its title. */

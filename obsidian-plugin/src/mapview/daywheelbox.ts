@@ -47,7 +47,7 @@ import { type RawSheet, type RawTopic, findTopic } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { KeyValue } from '../space/viewmemory';
 import { toggle } from '../selection';
-import { DAYWHEEL_BOX_KEY, type DaywheelBoxInfo, type DaywheelLook, clampDaywheelSize, daywheelBoxInfo, daywheelBoxes, isWide } from '../planner/box';
+import { DAYWHEEL_BOX_KEY, type DaywheelBoxInfo, type DaywheelLook, DAYWHEEL_SIZE, clampDaywheelSize, daywheelBoxInfo, daywheelBoxes, isWide } from '../planner/box';
 
 export interface DaywheelBoxEffects {
   /** The space the map fills. */
@@ -106,8 +106,10 @@ const CARD = '[data-tcard]';
 const HANDLES = '.fdw-resize,.fdw-edge';
 const OWN = `${CONTROLS},${HANDLES},.ft-card`;
 /** What scrolls by itself inside a box. */
-const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks,.fpl-calany,.fpl-calweeks';
+const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks,.fpl-calany,.fpl-calweeks,.fpl-dots';
 const LEVEL_KEY = 'forma-daywheel-levels';
+/** A box this wide has room for names in its calendar (styles.css .fpl-cal); a narrower one has dots. */
+const NAMES_FROM = 520;
 const LOOK_ICONS: Record<DaywheelLook, string> = { columns: 'kanban', wheel: 'circle-dot', calendar: 'calendar' };
 /** The height of the row with the branch's name over a view box (styles.css .fdw-name has the same numbers). */
 const NAME = { desktop: 32, phone: 44 };
@@ -169,7 +171,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
       takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
-      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list, .fdw .fpl-calweeks, .fdw .fpl-calany') ?? null,
+      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list, .fdw .fpl-calweeks, .fdw .fpl-calany, .fdw .fpl-dots') ?? null,
       // (Only over the columns: beside them, the list of Add cards is not their edge.)
       scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
       started: () => { for (const { levels } of this.shown.values()) levels.hold(true); },
@@ -348,7 +350,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const first = this.boxes.get(id)?.view ? 'month' : 'day';
     return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id, first), {
       list: !this.fx.desktop,
-      calendar: this.fx.desktop,
+      dots: () => !this.fx.desktop || (this.boxes.get(id)?.width ?? DAYWHEEL_SIZE.width) < NAMES_FROM,
       // (A box beside a branch has its ⋯ beside the branch's name, over the Daywheel.)
       more: this.fx.desktop && !this.boxes.get(id)?.view ? (x, y) => this.fx.viewDots(id, x, y) : undefined,
       read: () => this.read(id),

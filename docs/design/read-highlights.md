@@ -1,6 +1,6 @@
 # 在書裡畫重點
 
-**狀態（2026-12-26）：只有設計，還沒有寫程式。** Andrew 看過才做。第 7 節有一個選擇在問他，正文先按建議的寫。
+**狀態（2026-12-27）：決定了，還沒有寫程式。** Andrew 看過設計，選了「放了才出現在 space」（第 7 節）。下一步 H1。
 
 > 倉庫裡的這份是正本。先看 [read-books.md](read-books.md)（EPUB 閱讀器，第 5 節是和手機、Kindle 同步）。圖裡的書是編的，重點是真的畫在試做的閱讀器上的；分頁、按鈕和清單是畫的。做圖和試驗的程式在 `read-highlights/source/`。
 
@@ -116,13 +116,16 @@ Kindle ◀──（.sdr，現在就有）──▶ 手機 Reading app ──寫�
 
 ## 6. 分步
 
-排在 E4 後面（E4 做好寫檔案的那一層）。每步一個 PR。
+E4 和 E5 已經做好了（[read-books.md](read-books.md) 第 14、15 節），所以可以開始。每步一個 PR，照順序。
+
+- H1 用 E4 的寫法（`obsidian/books.ts` 的 `ownFile`：先寫 `.tmp` 再改名）和同一個裝置 id（`books/ownprogress.ts` 的 `deviceId`）。
+- H3 用 E5 的 `BookQuote` 和 `quoteNote`：連結的寫法和放下去的地方都已經有了。
 
 | 步 | 做什麼 | merge card | 模型和 effort |
 |---|---|---|---|
 | **H1** | 讀、合、寫 `marks-*.json`，用字找地方。看不到 | **要**（在同步的資料夾裡寫檔案） | Opus 5.6 high |
 | **H2** | 那一條小的、六個顏色、寫字、改、刪、Ctrl+Z、☰ 裡的 Highlights | 不用 | Sonnet 5.6 high |
-| **E5**（原本就有） | 選字拖到 space；加上：從清單拖一個、Put all on the space | 不用 | Sonnet 5.6 high |
+| **H3** | 從清單拖一個到 space、Put all on the space。選字直接拖，E5 已經做好了 | 不用 | Sonnet 5.6 high |
 | **手機那邊** | Reading app 寫自己的 `marks-*.json`，讀別人的。不在這個倉庫 | 看那邊 | 看那邊 |
 
 **會出什麼事：**
@@ -136,14 +139,14 @@ Kindle ◀──（.sdr，現在就有）──▶ 手機 Reading app ──寫�
 | 檔案裡有奇怪的東西（別的程式寫的） | 字只當字顯示，不當網頁 |
 | Kindle 刪了，手機還在 | 現在就是這樣（手機和 Kindle 之間不傳「刪掉」），這裡不改 |
 
-## 7. 要 Andrew 決定的
+## 7. Andrew 決定了的
 
-**除了在書裡，重點還要出現在哪裡？**
+**除了在書裡，重點還要出現在哪裡？** 2026-12-27 他選了 A。
 
-- **A（建議）：你放了才出現在 space。** 拖一個，或者 Put all on the space。vault 裡不會多出檔案。
+- **A（選了這個）：你放了才出現在 space。** 拖一個，或者 Put all on the space。vault 裡不會多出檔案。
 - **B：每本書自動有一篇筆記。** 一畫重點，Forma 就把它寫進一篇 `.md`，Obsidian 的搜尋找得到，也可以連過去。壞處：每本書多一個檔案，那一篇由 Forma 寫，你在裡面改的重點會被蓋掉（可以留一塊給你自己寫）。
 
-先做 A，以後要加 B 也可以，不用重做。
+以後要加 B 也可以，不用重做。
 
 我自己定的，不對就說：六個顏色；點了顏色才算畫（不是選了就畫）；放到 space 的是副本，不跟著變；一台刪了，每台都刪（Kindle 除外）；不做書籤，不做底線和刪除線。
 
