@@ -58,7 +58,7 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unk
         if (stay.has(c.id)) return;
         const place: Place = { p: id, l, after: ys[i - 1]?.id ?? null, before: ys[i + 1]?.id ?? null };
         // (One that is the same object, only further on in this list, is not in [was].)
-        ops.push(was.has(c.id) || here.has(c.id) ? { k: 'move', id: c.id, ...place } : { k: 'put', id: c.id, f: fieldsOf({ ...c, summaries: summed(c) }), ...place });
+        ops.push(was.has(c.id) || here.has(c.id) ? { k: 'move', id: c.id, ...place } : { k: 'put', id: c.id, f: fieldsOf(c), ...place });
       });
     }
   }
@@ -102,14 +102,6 @@ function staying(xs: readonly string[], ys: readonly string[]): Set<string> {
   return out;
 }
 
-/** The summaries of [t]. One without a Node of its own is none: it is not drawn, and the room takes it away with the Node. */
-function summed(t: Json): unknown {
-  const list = t.summaries, there = kidsOf(t as unknown as RawTopic, 'summary').map((c) => c.id);
-  if (!Array.isArray(list)) return list;
-  const out = (list as unknown[]).filter((e) => isObject(e) && there.includes(e.topicId as string));
-  return out.length === list.length ? list : out.length > 0 ? out : undefined;
-}
-
 interface Known {
   /** It is a note box. */
   box?: boolean;
@@ -121,7 +113,9 @@ interface Known {
 
 /** What changed of the fields of [id]. */
 function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, goes }: Known): void {
-  const set = (at: readonly string[], v: unknown): void => { ops.push(v === undefined ? { k: 'set', id, at } : { k: 'set', id, at, v }); };
+  const set = (at: readonly string[], v: unknown, after?: { after: string | null }): void => { ops.push(v === undefined ? { k: 'set', id, at } : { k: 'set', id, at, v, ...after }); };
+  /** Where [x], new in the list [to], is there: said only when one that was there before comes after it. */
+  const spot = (x: string, to: readonly string[], had: { has(x: string): boolean }): { after: string | null } | undefined => { const i = to.indexOf(x); return to.slice(i + 1).some((y) => had.has(y)) ? { after: to[i - 1] ?? null } : undefined; };
   /** Each part of [x] that is another in [y]. */
   const parts = (at: readonly string[], x: Json, y: Json): void => {
     for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
@@ -135,7 +129,7 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, go
   const text = box && WORDS.some((k) => !same(a[k], b[k]));
   if (text) for (const k of WORDS) set([k], b[k]);
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const [x, y] = k === 'summaries' ? [summed(a), summed(b)] : [a[k], b[k]];
+    const x = a[k], y = b[k];
     if (NO_FIELD.has(k) || (text && WORDS.includes(k)) || same(x, y)) continue;
     switch (shapeOf(k)) {
       case 'loose': case 'parts': {
@@ -147,16 +141,16 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, go
       case 'items': {
         const p = itemsIn(x), q = itemsIn(y);
         // (An empty list is as good as none.)
-        if (!p || !q || !appended([...p.keys()], [...q.keys()])) break;
+        if (!p || !q || !inOrder([...p.keys()], [...q.keys()])) break;
         for (const [i, e] of p) if (!q.has(i) && !goes(k, e)) set([k, i], undefined);
-        for (const [i, v] of q) { const o = p.get(i); if (!o) set([k, i], v); else parts([k, i], o, v); }
+        for (const [i, v] of q) { const o = p.get(i); if (!o) set([k, i], v, spot(i, [...q.keys()], p)); else parts([k, i], o, v); }
         continue;
       }
       case 'words': {
         const p = wordsIn(x), q = wordsIn(y);
-        if (!p || !q || (y !== undefined && q.size === 0) || !appended([...p], [...q])) break;
+        if (!p || !q || (y !== undefined && q.size === 0) || !inOrder([...p], [...q])) break;
         for (const w of p) if (!q.has(w)) set([k, w], undefined);
-        for (const w of q) if (!p.has(w)) set([k, w], true);
+        for (const w of q) if (!p.has(w)) set([k, w], true, spot(w, [...q], p));
         continue;
       }
       default:
@@ -165,8 +159,8 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, go
   }
 }
 
-/** Is [to] what [from] is when some go and the new ones come at the end? */
-function appended(from: readonly string[], to: readonly string[]): boolean {
-  const next = new Set(to), had = new Set(from);
-  return [...from.filter((x) => next.has(x)), ...to.filter((x) => !had.has(x))].every((x, i) => x === to[i]);
+/** Are those that are in both [from] and [to] in the same order? */
+function inOrder(from: readonly string[], to: readonly string[]): boolean {
+  const next = new Set(to), had = new Set(from), kept = to.filter((x) => had.has(x));
+  return from.filter((x) => next.has(x)).every((x, i) => x === kept[i]);
 }

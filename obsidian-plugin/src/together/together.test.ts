@@ -82,7 +82,7 @@ function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null): 
     case 13: if (d.rnd() < 0.3) { const k = kidsOf(t, 'attached'), i = d.upTo(k.length); addSummaries(s.rootTopic, k.slice(i, i + 1 + d.upTo(2)).map((x) => x.id), 'sum', fresh); break; } else { const now = [...(itemsIn(t.boundaries) ?? new Map<string, Json>()).values()], r = d.rnd(); if (r < 0.5 || !now.length) { const k = kidsOf(t, 'attached').map((x) => x.id), from = d.upTo(k.length); now.push(k.length && d.rnd() < 0.8 ? { id: fresh(), formaIds: k.slice(from, from + 1 + d.upTo(3)) } : { id: fresh(), range: 'master' }); } else if (r < 0.7) now[0] = { ...now[0], title: fresh() }; else now.shift(); if (now.length) t.boundaries = now; else delete t.boundaries; break; }
     case 14: { // A new Node round one that is there, or the two change places.
       const w = t === top ? null : up(t)!;
-      if (!w) break;
+      if (!w || w.l === 'summary' || up(w.p)?.l === 'summary') break; // (a summary's Node: its bracket is told by the commands themselves)
       if (d.rnd() < 0.5 || w.p === top) { const box = node(fresh()); const list = [...kidsOf(w.p, w.l)]; list[list.indexOf(t)] = box; (w.p.children as Json)[w.l] = list; box.children = { attached: [t] }; } else { const g = up(w.p)!; take(t); take(w.p); put(t, g.p, g.l); put(w.p, t); }
       break;
     }
@@ -488,6 +488,58 @@ for (const first of [0, 1]) {
   const s = t.settle();
   assert.equal(get(s, id).title, 'ben');
   assert.deepEqual((get(s, 'a').summaries as Json[]).map((e) => [e.topicId, e.formaIds]), [[id, ['a1', 'a2']]]);
+}
+// A tag, or a line, taken away and put back where it was: the one that somebody else added meanwhile stays, whether it was heard of or not.
+for (const heard of [true, false]) {
+  const t = table();
+  t.edit(0, (s) => { get(s, 'a').labels = ['y']; }); t.edit(0, drop('a1')); t.settle();
+  t.edit(1, (s) => { get(s, 'a').labels = ['y', 'z']; line('l2', 'c', 'a2')(s); });
+  if (heard) t.settle(); else t.send(1);
+  assert.deepEqual([t.who(0).undo().left, t.who(0).undo().left], [0, 0]);
+  const s = t.settle();
+  assert.deepEqual([get(s, 'a').labels, lines(s).sort(), kids(s, 'a')], [['x', 'y', 'z'], ['l1 a1-b2 then', 'l2 c-a2'], ['a1', 'a2', 'a3']]);
+}
+// Two people take away what a summary is about, each a half: its words are a plain Node, as when one does it. Also a new one about what is gone.
+for (const how of [drop, (id: string) => into(id, 'c')]) {
+  const t = table();
+  let i = 0;
+  t.edit(0, (s) => { addSummaries(s.rootTopic, ['a1', 'a2'], 'Both', () => `sum${i++}`); }); t.settle();
+  t.edit(0, how('a1')); t.edit(1, how('a2'));
+  const s = t.settle(), a = get(s, 'a'), both = kidsOf(a, 'attached').find((x) => x.title === 'Both');
+  assert.deepEqual([a.summaries, kidsOf(a, 'summary'), (both!.formaTask as Json).kind], [undefined, [], 'reference']);
+  assert.equal(t.who(1).undo().left, 0);
+  const back = get(t.settle(), 'a');
+  assert.deepEqual([kidsOf(back, 'summary').map((x) => x.title), (back.summaries as Json[])[0].formaIds], [['Both'], ['a2']]);
+}
+for (const first of [0, 1]) {
+  const t = table();
+  let i = 0;
+  t.edit(0, (s) => { addSummaries(s.rootTopic, ['a1'], 'One', () => `sum${i++}`); }); t.edit(1, drop('a1'));
+  t.send(first); t.send(1 - first);
+  const a = get(t.settle(), 'a');
+  assert.deepEqual([a.summaries, kidsOf(a, 'attached').map((x) => x.title)], [undefined, ['a2', 'a3', 'One']]);
+}
+// A Boundary that went with its Nodes, while somebody named it or put a Node in it: it comes back with them, and says that.
+for (const first of [0, 1]) for (const more of [false, true]) {
+  const t = table();
+  t.edit(0, (s) => { drop('b1')(s); drop('b2')(s); });
+  t.edit(1, (s) => { const b = get(s, 'b'), f = (b.boundaries as Json[])[0]; f.title = 'Nara'; if (more) { add('b3', 'b')(s); f.formaIds = ['b1', 'b2', 'b3']; } });
+  if (!more) t.edit(1, title('b2', 'ben'));
+  for (const i of [first, 1 - first]) while (t.send(i));
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'b'), members(s, 'b'), (get(s, 'b').boundaries as Json[])[0].title], more ? [['b3'], [['f1', ['b3']]], 'Nara'] : [['b2'], [['f1', ['b2']]], 'Nara']);
+}
+{ // A Node in no summary, however it came to that, is a plain one. A tag after one that is gone is the last.
+  const room = new Room(withFloats()), op = (...ops: Op[]): void => room.do({ by: 'x', c: 1, seen: room.n, n: room.n + 1, ops });
+  op({ k: 'put', id: 's1', f: {}, p: 'a', l: 'summary', after: null, before: null });
+  assert.deepEqual(kids(room.sheet, 'a'), ['a1', 'a2', 'a3', 's1']);
+  op({ k: 'put', id: 's2', f: {}, p: 'a', l: 'summary', after: null, before: null }, { k: 'set', id: 'a', at: ['summaries', 'e'], v: { id: 'e', topicId: 's2', formaIds: ['a1'] } });
+  op({ k: 'set', id: '', at: ['relationships', 'l5'], v: { id: 'l5', end1Id: 'c', end2Id: 'e' } });
+  assert.deepEqual([kidsOf(get(room.sheet, 'a'), 'summary').length, lines(room.sheet).length], [1, 2]);
+  op({ k: 'set', id: 'a', at: ['summaries', 'e', 'formaIds', 'a1'] });
+  assert.deepEqual([kids(room.sheet, 'a'), lines(room.sheet)], [['a1', 'a2', 'a3', 's1', 's2'], ['l1 a1-b2 then']]);
+  op({ k: 'set', id: 'a', at: ['labels', 'w'], v: true, after: 'gone' }, { k: 'set', id: 'a', at: ['labels', 'v'], v: true, after: 'x' });
+  assert.deepEqual(get(room.sheet, 'a').labels, ['x', 'v', 'y', 'w']);
 }
 { // Two people each put a Node in one Boundary: both are in it. What it is counted from says nothing by itself.
   const t = table(), more = (id: string) => (s: RawSheet): void => { add(id, 'b')(s); const f = (get(s, 'b').boundaries as Json[])[0]; f.formaIds = [...(f.formaIds as string[]), id]; };

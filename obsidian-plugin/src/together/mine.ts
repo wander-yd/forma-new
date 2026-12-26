@@ -128,16 +128,13 @@ export class Mine {
         });
       }
     };
-    const partIn = (r: Room, op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? r.sheet : r.topic(op.id); return t && partOf(t, op.at); };
-    let gone = 0; // (went with one before it: a line with its Boundary)
-    const kept = ops.filter((op) => {
-      if (op.k === 'set' && op.v === undefined && partIn(room, op) === undefined && partIn(this.room, op) !== undefined) { gone++; return false; }
-      if (!ok(op)) return false;
-      room.do({ by: this.me, c: 0, seen: room.n, n: room.n, ops: [op] });
-      return op.k !== 'set' || alike(partIn(room, op), op.v); // (no line to a Node that could not come back)
-    });
+    const partIn = (op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? room.sheet : room.topic(op.id); return t && partOf(t, op.at); };
+    const me: Numbered = { by: this.me, c: 0, seen: room.n, n: room.n, ops: [] };
+    const could = ops.filter((op) => { const now = ok(op); if (now) room.one(op, me); return now; });
+    room.end(me);
+    const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || alike(partIn(op), op.v)); // (no line to a Node that could not come back)
     const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
-    const left = ops.length - kept.length - gone, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
+    const left = ops.length - kept.length, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
     return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };
   }
 }

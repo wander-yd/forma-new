@@ -37,11 +37,13 @@ export class Room {
   private readonly gone = new Map<string, Gone>();
   /** Lines that went with an end of theirs. */
   private readonly lost = new Map<string, Json>();
-  /** Boundaries and summaries that went with the last of their Nodes ("parent, list, id"). */
-  private readonly emptied = new Set<string>();
+  /** Boundaries and summaries that went with the last of their Nodes, by "parent, list, id". What is said of one meanwhile is done to it here. */
+  private readonly emptied = new Map<string, Json>();
   /** In the change being done: false when an end of a line may have gone; [back]: a deleted Node came back. */
   private swept = true;
   private back = false;
+  /** Also in it: Nodes whose summaries may be about nothing now. */
+  private readonly heads = new Set<string>();
 
   readonly sheet: RawSheet;
 
@@ -67,7 +69,7 @@ export class Room {
     for (const [id, m] of this.marks) out.marks.set(id, new Map(m));
     for (const [id, g] of this.gone) out.gone.set(id, g);
     for (const [id, l] of this.lost) out.lost.set(id, l);
-    for (const key of this.emptied) out.emptied.add(key);
+    for (const [key, e] of this.emptied) out.emptied.set(key, e);
     return out;
   }
 
@@ -110,12 +112,18 @@ export class Room {
   do(c: Numbered): void {
     this.n = c.n;
     for (const op of c.ops) this.one(op, c);
+    this.end(c);
+  }
+  /** After the last part of a change: what lost its Nodes, or got them back, is put right. */
+  end(c: Mark): void {
+    if (this.heads.size > 0) this.settle(c);
     if (!this.swept) this.sweep();
   }
 
-  private one(op: Op, c: Numbered): void {
+  /** Does one part [op] of change [c]; end() comes after the last one. */
+  one(op: Op, c: Numbered): void {
     switch (op.k) {
-      case 'set': if (op.id === '' || this.has(op.id) || this.comeBack(op.id, c)) this.set(op.id, op.at, op.v, c); return;
+      case 'set': if (op.id === '' || this.has(op.id) || this.comeBack(op.id, c)) this.set(op.id, op.at, op.v, c, op.after); return;
       case 'put': {
         if (op.id === '' || this.has(op.id) || !this.fits(op, c) || this.has(op.id)) return; // (asked again: it may have come back with what it is put in)
         this.gone.delete(op.id);
@@ -154,27 +162,31 @@ export class Room {
 
   // ---------------------------------------------------------------- fields
 
-  private set(id: string, at: readonly string[], v: unknown, c: Numbered): void {
+  private set(id: string, at: readonly string[], v: unknown, c: Numbered, after?: string | null): void {
     const t = (id === '' ? this.sheet : this.topic(id)!) as Json, [key, part, more, one] = at, shape = shapeOf(key);
     if (NO_FIELD.has(key) || at.length === 0 || at.length > (shape === 'items' ? (more === MEMBERS ? 4 : 3) : shape ? 2 : 1) || part === '__proto__' || more === '__proto__' || more === 'id') return;
     if (shape === 'items') {
       // Before anything is read: a line may bring Nodes back.
       this.swept = false;
       if (key === 'relationships' && part !== undefined) this.reach(part, more, v, c);
-      this.emptied.delete(`${id} ${key} ${part}`);
+      if (key === 'summaries') this.heads.add(id);
       // (Round a Node that is not under it any more, or never came: nothing.)
       if (one !== undefined && v !== undefined && !kidsOf(t as RawTopic, 'attached').some((x) => x.id === one)) return;
+      const name = `${id} ${key} ${part}`, away = this.emptied.get(name);
+      if (at.length === 2) this.emptied.delete(name);
+      // One that went with its Nodes: it is there again when a Node is put in it, and otherwise waits with what is said of it.
+      else if (away && one !== undefined && v !== undefined) { this.emptied.delete(name); t[key] = [...(Array.isArray(t[key]) ? (t[key] as unknown[]) : []), { ...away, [MEMBERS]: [] }]; } else if (away && one === undefined) this.emptied.set(name, withPart(away, more, v));
     }
     const put = (x: unknown): void => { if (x === undefined) delete t[key]; else t[key] = x; };
     const now = t[key], list = Array.isArray(now) ? (now as unknown[]) : [], some = (x: unknown[]): unknown[] | undefined => (x.length > 0 ? x : undefined);
     if (at.length === 1) put(v);
     else if (shape === 'words') {
-      if (v === undefined) { if (list.includes(part)) put(some(list.filter((x) => x !== part))); } else if (!list.includes(part)) put([...list, part]);
+      if (v === undefined) { if (list.includes(part)) put(some(list.filter((x) => x !== part))); } else if (!list.includes(part)) put(placed(list, part, after, (x) => x));
     } else if (shape === 'items') {
       const i = list.findIndex((x) => isObject(x) && x.id === part);
       if (at.length === 2) {
         if (v === undefined) { if (i >= 0) put(some(list.filter((_, j) => j !== i))); }
-        else if (isObject(v) && v.id === part) put(i < 0 ? [...list, v] : list.map((x, j) => (j === i ? v : x)));
+        else if (isObject(v) && v.id === part) put(i < 0 ? placed(list, v, after, (x) => (isObject(x) ? x.id : undefined)) : list.map((x, j) => (j === i ? v : x)));
         else return;
       } else {
         if (i < 0) return; // (somebody took it away)
@@ -232,11 +244,13 @@ export class Room {
     list.splice(i < 0 ? list.length : i, 0, t);
     up.children = { ...up.children, [to.l]: list };
     this.at.set(t.id, { t, p: to.p, l: to.l });
+    this.heads.add(to.p).add(t.id);
     this.mark(t.id, PLACE, c);
   }
 
   private unhang(id: string): void {
     const { t, p, l } = this.at.get(id)!, up = this.topic(p!)!, list = kidsOf(up, l).filter((x) => x !== t), rest = { ...up.children, [l]: list };
+    this.heads.add(p!);
     if (list.length === 0) delete (rest as Json)[l];
     if (Object.keys(rest).length === 0) delete up.children; else up.children = rest;
   }
@@ -255,7 +269,8 @@ export class Room {
         rounds.push({ of, e });
         const rest = ids.filter((x) => x !== id);
         if (e.topicId !== id && rest.some((x) => kids.has(x))) return [{ ...e, [MEMBERS]: rest }];
-        this.emptied.add(`${up.id} ${of} ${e.id}`);
+        this.emptied.set(`${up.id} ${of} ${e.id}`, e);
+        this.mark(up.id, keyOf([of, e.id]), this.gone.get(id)!);
         return [];
       });
       if (list.length > 0) up[of] = list; else delete up[of];
@@ -269,8 +284,37 @@ export class Room {
     for (const { of, e } of rounds) {
       const list = Array.isArray(up[of]) ? (up[of] as unknown[]) : [], i = list.findIndex((x) => isObject(x) && x.id === e.id), mine = e.topicId !== id;
       if (i >= 0) { if (mine) up[of] = list.map((x, j) => (j === i ? { ...(x as Json), [MEMBERS]: withOne((x as Json)[MEMBERS], id, true) } : x)); }
-      else if (this.emptied.delete(`${up.id} ${of} ${String(e.id)}`)) up[of] = [...list, mine ? { ...e, [MEMBERS]: [id] } : e];
+      else {
+        const name = `${up.id} ${of} ${String(e.id)}`, away = this.emptied.get(name);
+        if (away && this.emptied.delete(name)) up[of] = [...list, mine ? { ...away, [MEMBERS]: [id] } : away];
+      }
     }
+  }
+
+  /**
+   * A summary that is about nothing any more goes, and so does one whose Node is elsewhere. Its Node is in no summary then and
+   * would not be seen: it becomes a plain one, marked Reference (as spans.ts settleSpans does; that does not see it when two people each took away a half).
+   */
+  private settle(c: Mark): void {
+    const heads = [...this.heads];
+    this.heads.clear();
+    for (const id of heads) {
+      const t = this.topic(id);
+      if (!t) continue;
+      const kids = new Set(kidsOf(t, 'attached').map((x) => x.id)), topics = new Map(kidsOf(t, 'summary').map((x) => [x.id, x])), list = Array.isArray(t.summaries) ? (t.summaries as unknown[]) : [];
+      const live = list.filter((e) => isObject(e) && topics.has(e.topicId as string) && (!Array.isArray(e[MEMBERS]) || (e[MEMBERS] as string[]).some((x) => kids.has(x)))) as Json[];
+      if (live.length < list.length) { this.swept = false; if (live.length > 0) t.summaries = live; else delete t.summaries; }
+      for (const e of list) if (isObject(e) && typeof e.id === 'string' && !live.includes(e)) this.mark(id, keyOf(['summaries', e.id]), c);
+      for (const e of live) topics.delete(e.topicId as string);
+      for (const [x, s] of topics) {
+        this.unhang(x);
+        this.hang(s, { p: id, l: 'attached', after: '', before: null }, c);
+        const { sprint: _sprint, ...task } = isObject(s.formaTask) ? s.formaTask : {};
+        s.formaTask = { ...task, kind: 'reference' };
+        this.mark(x, 'formaTask', c);
+      }
+    }
+    this.heads.clear();
   }
 
   /** Was [id] deleted without the one who made [c] knowing? */
@@ -304,6 +348,12 @@ export class Room {
     this.back = true;
     this.swept = false;
   }
+}
+
+/** [list] with [x] in it, after the one that [id] calls [after] (null: first); at the end when that is not said, or gone. */
+function placed(list: readonly unknown[], x: unknown, after: string | null | undefined, id: (x: unknown) => unknown): unknown[] {
+  const i = after === null ? 0 : typeof after === 'string' ? list.findIndex((y) => id(y) === after) + 1 || list.length : list.length;
+  return [...list.slice(0, i), x, ...list.slice(i)];
 }
 
 function withPart(o: Json, k: string, v: unknown): Json {

@@ -15,8 +15,11 @@ export const LISTS: readonly List[] = ['attached', 'detached', 'summary'];
 export interface Place { p: string; l: List; after: string | null; before: string | null }
 
 export type Op =
-  /** Part [at] of Node [id] ('': of the sheet) is [v] now; no [v]: it is not there any more. What [at] can say: SHAPES. */
-  | { k: 'set'; id: string; at: readonly string[]; v?: unknown }
+  /**
+   * Part [at] of Node [id] ('': of the sheet) is [v] now; no [v]: it is not there any more. What [at] can say: SHAPES.
+   * [after]: a new item or word of a list comes after that one (null: first); not said, or gone: at the end.
+   */
+  | { k: 'set'; id: string; at: readonly string[]; v?: unknown; after?: string | null }
   /** A new Node with fields [f]. Its children come as their own. */
   | ({ k: 'put'; id: string; f: Json } & Place)
   | ({ k: 'move'; id: string } & Place)
