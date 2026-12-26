@@ -137,6 +137,8 @@ export interface EditingSurface {
   readonly pictures: PicturesOf;
   /** A picture full screen, over the whole view (ui/pictureview.ts). */
   showPicture(src: string, alt: string, crop?: Crop): void;
+  /** Where PDF lines show their pages: called when one is drawn in an editor, so that its picture is put on it. */
+  readonly pdfShown?: () => void;
   /** A diagram's drawing full screen, in the same viewer. */
   showDiagram(svg: Element, at?: { id: string; nth: number; code: string }): void;
   /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
@@ -945,6 +947,7 @@ export class Editing {
       ...(title && mobile ? { touch: { linkScreen: () => container } } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files, home ?? undefined),
+      pdfShown: this.view.pdfShown,
       notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
@@ -968,6 +971,7 @@ export class Editing {
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
     }, home === null ? this.view.pictures : this.view.pictures.of(home));
     const wrap = editor.dom;
+    wrap.dataset.pdfOwner = box.id;
     // The central Node's table sits on its dark fill: the editor gets the same white page as the drawn table (render.ts).
     if (mode === 'table') wrap.classList.toggle('fn-central-table', box.depth === 0);
     // A title looks like the Node's own words: its size, weight and colour (white on the central Node's fill).

@@ -22,9 +22,12 @@ import { sprintsWithoutBox } from '../sprint/box';
 import { openKeySheet } from '../ui/keysheetdialog';
 import type { ScreenParts } from './parts';
 
+/** [menu] with a PDF's own items (screen/pdfnotes.ts) over it. */
+const withPdf = (pdf: MenuEntry[], menu: MenuEntry[]): MenuEntry[] => (pdf.length ? [...pdf, '-', ...menu] : menu);
+
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'sharing' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'pdfNotes' | 'render' | 'sharing' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -91,7 +94,8 @@ export class ScreenMenus {
       this.s.render();
       const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
-      entries = this.connecting(this.around(topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView), all), all);
+      const pdf = this.s.pdfNotes.items(box.id, { x: e.clientX, y: e.clientY });
+      entries = this.connecting(this.around(withPdf(pdf, topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView)), all), all);
     } else {
       this.s.host.selected = null;
       this.s.boundaries.select(null);
@@ -185,7 +189,8 @@ export class ScreenMenus {
     }
     const root = this.s.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView), this.s.host.selectedIds);
+    const pdf = this.s.host.multiMode || this.s.freeFiles.has(t.id) ? [] : this.s.pdfNotes.items(t.id);
+    const entries = this.around(this.s.freeFrames.is(t.id) ? this.ofFrame(this.s.host.multiMode ? null : t.id) : withPdf(pdf, this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id, this.s.host.selectedIds, this.s.daywheelBoxes.canView)), this.s.host.selectedIds);
     this.openMore(this.connecting(entries, this.s.host.selectedIds), e);
   }
 

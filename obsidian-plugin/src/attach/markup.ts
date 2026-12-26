@@ -9,6 +9,7 @@ import { type Attached, type Pictures, type Shown, missingText, shownAs } from '
 import { fitWidth, hasSize, pictureSize } from './size';
 import { videoBox } from './free';
 import { cropData, cropLayout } from './crop';
+import { showsPage } from './pdfline';
 
 /** What is inside a file card: the icon, the name, and the type and size under it. */
 export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
@@ -42,12 +43,23 @@ function croppedPicture(target: string, s: Extract<Shown, { kind: 'picture' }>, 
 }
 
 /**
+ * A PDF's page in a note or a Node's title (docs/design/read-pdf.md, R4): a white box of the line's size with the file's
+ * name, which pages/pdfnotes fill with the page's picture and its "3 / 12". The size is in the line, so the text is laid
+ * out before the PDF is opened.
+ */
+function pageNode(target: string, name: string, size: { w: number; h: number }): HNode {
+  return el('div', [el('span', [name], { class: 'fn-pdfname' }), el('span', [], { class: 'fn-pdfn' })],
+    { class: 'fn-pdf', 'data-pdf': target, 'data-embed': target, 'data-name': name, style: `width:${size.w}px;aspect-ratio:${size.w}/${size.h}` });
+}
+
+/**
  * An attachment line of a note. A picture; a card: PDF and other files are a link that opens the file, video and audio
  * carry data-play, which the view turns into a player over the card (a video with a first frame: videoNode); the gray card of a file the vault does not have;
  * another note, or any attachment without [pics]: its name as a link. [room]: a picture is made no wider than this, whatever
- * its line says (a Node's title); without it a size in the line holds.
+ * its line says (a Node's title); without it a size in the line holds. [pages]: a PDF line that says so shows its page
+ * (pdfline.ts showsPage); without it, as on a board or where there is no PDF.js, it is a card.
  */
-export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room?: number): HNode {
+export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room?: number, pages = false): HNode {
   const line = (kid: HNode, cls = 'fn-p fn-embed'): HNode => el('div', [kid], { class: cls, ...pad(b.depth) });
   const s = pics ? shownAs(b, pics) : null;
   const picture = s?.kind === 'picture' || (s?.kind === 'missing' && fileKind(b.target) === 'image');
@@ -66,6 +78,11 @@ export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room
     return line(inner, b.width !== undefined && room === undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
   }
   if (s?.kind === 'missing') return line(el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target }));
+  // A page takes the shape of its line's size, and is never wider than the box it is in (css.ts max-width).
+  if (pages && s?.kind === 'card' && showsPage(b)) {
+    const own = { w: b.width!, h: b.height! };
+    return line(pageNode(b.target, s.name, room === undefined ? own : fitWidth(own, room)), 'fn-p fn-pic');
+  }
   const href = safeHref(b.target);
   if (pics?.frame && s?.kind === 'card' && s.play === 'video') return line(videoNode(b, s, pics, room), b.width !== undefined && room === undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
   if (s?.kind === 'card') {

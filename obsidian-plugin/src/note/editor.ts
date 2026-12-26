@@ -125,6 +125,8 @@ export interface NoteEditorHost {
    * this Enter a new line too (a phone's soft keyboard).
    */
   titleEnter?(): void | boolean;
+  /** PDF lines show their pages (screen/pdfnotes.ts): called when one is drawn. Left out: they are cards. */
+  pdfShown?: () => void;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -207,7 +209,7 @@ class ItemView implements NodeView {
 
 /** Is [el] the attachment itself (its picture, card or link), not the empty space around it? */
 function onObject(el: HTMLElement): boolean {
-  return !!el.closest?.('img, .fn-card, .fn-video, .fn-missing, a');
+  return !!el.closest?.('img, .fn-card, .fn-video, .fn-pdf, .fn-missing, a');
 }
 
 /**
@@ -283,7 +285,7 @@ export class NoteEditor {
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, this.diagramHost), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, this.diagramHost), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost, host.pdfShown), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost, host.pdfShown) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
         const inDiagram = diagramAt(this.view.state);

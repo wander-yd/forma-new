@@ -17,7 +17,7 @@ import type { ScreenParts } from './parts';
 export class ScreenDrawing {
   /** [doorLooks]: how the doors of the file look now. */
   constructor(
-    private readonly s: Pick<ScreenParts, 'applyTransform' | 'backlinks' | 'bars' | 'boundaries' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'editing' | 'frames' | 'freeFrames' | 'host' | 'input' | 'links' | 'localBoards' | 'look' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'objects' | 'outside' | 'pictures' | 'pins' | 'place' | 'render' | 'room' | 'shell' | 'svg' | 'titlePictures' | 'viewport' | 'viewSize' | 'where' | 'widthDrag' | 'world'>,
+    private readonly s: Pick<ScreenParts, 'applyTransform' | 'backlinks' | 'bars' | 'boundaries' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'editing' | 'frames' | 'freeFrames' | 'host' | 'input' | 'links' | 'localBoards' | 'look' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'objects' | 'outside' | 'pdfNotes' | 'pictures' | 'pins' | 'place' | 'render' | 'room' | 'shell' | 'svg' | 'titlePictures' | 'viewport' | 'viewSize' | 'where' | 'widthDrag' | 'world'>,
     private readonly doorLooks: () => ReadonlyMap<string, DoorLook>,
   ) {}
 
@@ -116,7 +116,8 @@ export class ScreenDrawing {
     this.notes.setPictures(this.s.pictures, (target, size, from) => { if (this.s.pictures.of(from ?? null).learn(target, size)) this.soon(); });
     // (A look-only screen has no bytes of a video until it is asked for: it is a card with its name and size.)
     if (!this.s.shell.viewOnly) this.s.pictures.useFrames((target, pics) => this.s.frames.frame(target, pics));
-    this.notes.onBuilt = (note) => this.s.links.mark(note);
+    this.notes.showPages = this.s.pdfNotes.supported;
+    this.notes.onBuilt = (note) => { this.s.links.mark(note); if (note.querySelector('.fn-pdf')) this.s.pdfNotes.soon(); };
     until(() => window.clearTimeout(this.timer));
   }
 
