@@ -1,7 +1,7 @@
 // How far a book is read, counted as Reading Log counts it (github.com/wander-yd/reading, src/progress.ts and src/epub.ts
-// at 14088af), so that Forma, the phone and the log say the same number: by characters, without the thanks and sources
-// after the last chapter. What it counts must stay the same to the character; how it is written differs, because a book
-// can be made so that the log's patterns take forever.
+// at 14088af), so that Forma and the log say the same number (the phone counts in its own way): by characters, without
+// the thanks and sources after the last chapter. What it counts must stay the same to the character; how it is written
+// differs, because a book can be made so that the log's patterns take forever.
 
 /** A file in the reading order. */
 export interface Chapter {
