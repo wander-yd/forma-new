@@ -195,4 +195,23 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same(trouble, [], 'no errors on the page');
     await page.close();
   });
+
+  await part('the book reader: a chapter with pictures (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const where = () => page.locator('.fn-book-where').textContent();
+    const loaded = () => page.evaluate(() => Promise.all([...document.querySelectorAll('.fn-book-flow img')].map((i) => i.decode().catch(() => {}))).then(() => new Promise((r) => { setTimeout(r, 100); })));
+    await page.evaluate(() => window.reading.read(true, true));
+    await loaded();
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('.fn-book-line', { hasText: 'Two' }).click();
+    await page.keyboard.press('ArrowLeft'); // (the pictures of the chapter are loaded again, after the page is turned)
+    await loaded();
+    const left = await where();
+    ok(left.split(' ')[0] === left.split(' ')[2], `the last page of the chapter before (${left})`);
+    await page.evaluate(() => window.reading.read(false, true));
+    await loaded();
+    same(await where(), left, 'opened again, the same page, though the pictures came after the turn');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
 }

@@ -33,6 +33,8 @@ const SIZES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
 const BASE_PX = 17;
 const WIDEST = 700;
 const MOST_FOUND = 200;
+/** The longest the other devices' files are waited for before the book shows (ms). */
+const WAIT = 2000;
 const PLACE_KEY = 'forma-book:';
 const SIZE_KEY = 'forma-book-size';
 const STYLE_ID = 'forma-book-styles';
@@ -90,7 +92,6 @@ interface Marks { Highlight?: new (...r: Range[]) => unknown; CSS?: { highlights
 let readers = 0;
 
 export class BookReader {
-  private readonly doc: Document;
   private readonly el: HTMLElement;
   private readonly area: HTMLElement;
   private readonly flow: HTMLElement;
@@ -111,6 +112,8 @@ export class BookReader {
   private drawn: HTMLElement | null = null;
   private urls: string[] = [];
   private own: OwnPlace | null;
+  /** The page shown was kept as read: pictures that come later move it, and it is kept again. */
+  private counted = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
   private offer: { offer: Offer; back: Place | null } | null = null;
   private readonly told = new Set<string>();
@@ -127,8 +130,10 @@ export class BookReader {
   private started = false;
   private gone = false;
 
+  /** The page the tab is in: another one once it is moved to a window of its own. */
+  private get doc(): Document { return (this.el ?? this.root).ownerDocument; }
+
   constructor(private readonly root: HTMLElement, private readonly book: Book, private readonly md5: string, private readonly host: ReaderHost) {
-    this.doc = root.ownerDocument;
     ensureStyles(this.doc);
     this.own = this.readOwn();
     const size = Number(host.kept.get(SIZE_KEY));
@@ -136,7 +141,6 @@ export class BookReader {
     this.mark = `forma-find-${++readers}`;
     this.markStyle = this.doc.createElement('style');
     this.markStyle.textContent = `::highlight(${this.mark}) { background: #ffd54a; color: #000; }`;
-    this.doc.head.appendChild(this.markStyle);
 
     const make = (cls: string, tag = 'div'): HTMLElement => { const e = this.doc.createElement(tag); e.className = cls; return e; };
     this.el = make('fn-book');
@@ -164,7 +168,7 @@ export class BookReader {
     foot.append(this.prev, this.where, this.next);
     this.el.append(head);
     if (book.fixed) this.el.append(this.fixedBar());
-    this.el.append(this.bar, this.area, foot);
+    this.el.append(this.bar, this.area, foot, this.markStyle);
     root.append(this.el);
 
     this.el.addEventListener('keydown', (e) => this.key(e));
@@ -175,9 +179,17 @@ export class BookReader {
 
   /** Shows the book where it was last read, on whichever device that was. */
   async start(): Promise<void> {
-    const readings = await this.host.readings().catch(() => []);
+    // (A folder on the network can take long: the book then opens where this device was, and what comes is only offered.)
+    this.message.textContent = 'Opening…';
+    this.message.hidden = false;
+    const win = this.doc.defaultView!;
+    let timer = 0;
+    const asked = this.host.readings().catch((): Progress[] => []);
+    const readings = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
+    win.clearTimeout(timer);
     if (this.gone) return;
-    const opening = onOpen(this.book.chapters, this.own, readings);
+    if (readings === null) void asked.then(() => this.check());
+    const opening = onOpen(this.book.chapters, this.own, readings ?? []);
     const offer = opening.went ?? (opening.ask && { offer: opening.ask, back: null });
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
@@ -223,7 +235,12 @@ export class BookReader {
 
   /** A page was turned here: this is where this device is now. */
   private remember(): void {
-    this.own = ownAt(this.book.chapters, this.place, this.host.now());
+    this.counted = true;
+    this.keep(this.host.now());
+  }
+
+  private keep(at: number): void {
+    this.own = ownAt(this.book.chapters, this.place, at);
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
   }
 
@@ -241,6 +258,7 @@ export class BookReader {
     this.target = target;
     this.at = 'at' in target ? target.at : 'end' in target ? 1 : 0;
     this.drawn = null;
+    this.counted = false;
     let trouble = '';
     try {
       this.drawn = drawChapter(this.doc, this.book.chapter(chapter), {
@@ -265,6 +283,7 @@ export class BookReader {
     if (this.gone || !this.started) return;
     const w = this.area.clientWidth, h = this.area.clientHeight;
     if (w < 40 || h < 80) return; // (a tab that is not in sight: it is measured when it shows)
+    ensureStyles(this.doc);
     this.flow.style.fontSize = `${BASE_PX * this.size}px`;
     const pages = this.pages;
     pages.layout(Math.min(WIDEST, w - 48), h - 32);
@@ -275,7 +294,10 @@ export class BookReader {
     else if ('found' in target) page = this.foundPage(target.found);
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
-    if (!('at' in target)) this.at = pages.page / pages.count;
+    if (!('at' in target)) {
+      this.at = pages.page / pages.count;
+      if (this.counted && this.own && this.at !== this.own.progression) this.keep(this.own.at);
+    }
     this.status();
   }
 
@@ -551,7 +573,7 @@ export class BookReader {
     const on = e.target as HTMLElement;
     const take = (): void => { e.preventDefault(); e.stopPropagation(); };
     if (e.key === 'Escape' && this.open !== null) { take(); this.close(); return; }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { take(); this.show('find'); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { take(); this.show('find'); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || on.tagName === 'INPUT' || this.panel.contains(on)) return;
     if (e.key === ' ' && (on.tagName === 'BUTTON' || on.getAttribute('role') === 'link')) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) { take(); this.turn(1); }

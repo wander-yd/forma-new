@@ -314,7 +314,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // Books (docs/design/read-books.md). The view is known everywhere, so a tab a layout brings back is not lost; .epub is
     // taken on a computer only, and only when no other plugin has it: asked once every plugin is loaded, as a plugin that
     // asks for a taken extension fails.
-    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: localStore(this.app), folder: () => this.booksFolder }));
+    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
     if (!Platform.isMobile) {
       this.app.workspace.onLayoutReady(() => {
         try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }

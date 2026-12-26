@@ -23,6 +23,7 @@ export interface BookSetup {
   kept: KeyValue;
   /** The folder the phone syncs books with, as set on this device; '' when none is. */
   folder(): string;
+  notice(message: string): void;
 }
 
 /** Shows the book at [path] beside what is shown now: the tab it has already, else with the other books, else a new split. */
@@ -51,7 +52,8 @@ export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path
   if (folder === null && set !== '') {
     const disk = /^(?:[a-z]:|\\\\|\/)/i.test(set) ? diskReading(node) : null;
     if (disk) { files = disk; folder = await findReading(disk, set); }
-    else folder = await findReading(vault, set.replace(/\\/g, '/').replace(/^\/+/, ''));
+    // (Not on the disk, or written for the vault: "/Books" can be either.)
+    if (folder === null) { files = vault; folder = await findReading(vault, set.replace(/\\/g, '/').replace(/^\/+/, '')); }
   }
   return folder === null ? [] : (await readProgress(files, folder, now)).get(md5) ?? [];
 }
@@ -84,7 +86,7 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     web: (url) => {
       void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });
     },
-    elsewhere: () => { void obsidianFileOut(app, files, false, node).openDefault(file.path); },
+    elsewhere: () => { void obsidianFileOut(app, files, false, node).openDefault(file.path).then((ok) => { if (!ok) setup.notice('Forma: could not open the file.'); }); },
     now: () => Date.now(),
   });
   await reader.start();

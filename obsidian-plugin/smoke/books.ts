@@ -31,17 +31,26 @@ function poke(el: HTMLElement): void {
 
 // ---------------------------------------------------------------- the reader (books/reader.ts)
 
-/** Three chapters of several pages, a contents page, a hidden note, and a word that is in one paragraph only. */
-function longBook(): Uint8Array {
+/** A picture taller than a page. */
+function tall(): Uint8Array {
+  const c = document.createElement('canvas');
+  c.width = 300;
+  c.height = 900;
+  return Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (x) => x.charCodeAt(0));
+}
+
+/** Three chapters of several pages, a contents page, a hidden note, and a word that is in one paragraph only. [pictures]: the first ends with tall pictures. */
+function longBook(pictures = false): Uint8Array {
   const paragraphs = (c: number): string => Array.from({ length: 60 }, (_, i) => `<p id="p${i}">${c}-${i} The keeper of the clocks walked by the sea and counted the waves once more before the tide came in.${c === 2 && i === 40 ? ' A <em>light</em>house stood there.' : ''}</p>`).join('\n');
   return makeBook({
     title: 'The Clocks',
     files: {
-      'c1.xhtml': page(`<h1>One</h1><p><a href="c3.xhtml#n">a note</a> <a href="https://a.example/x">the web</a></p><img src="dot.png" alt="dot"/>${paragraphs(1)}`),
+      'c1.xhtml': page(`<h1>One</h1><p><a href="c3.xhtml#n">a note</a> <a href="https://a.example/x">the web</a></p><img src="dot.png" alt="dot"/>${paragraphs(1)}${pictures ? '<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p><p><img src="tall3.png" alt="c"/></p>' : ''}`),
       'c2.xhtml': page(`<h1>Two</h1>${paragraphs(2)}`),
       'c3.xhtml': page(`<h1>Three</h1>${paragraphs(3)}<aside id="n" hidden="">The hidden note.</aside>`),
       'nav.xhtml': page('<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li><li><a href="c2.xhtml">Two</a></li><li><a href="c3.xhtml">Three</a></li></ol></nav>'),
       'dot.png': DOT,
+      ...(pictures ? { 'tall.png': tall(), 'tall2.png': tall(), 'tall3.png': tall() } : {}),
     },
   });
 }
@@ -55,7 +64,7 @@ function phoneRead(spine: number, progression: number, ago = 0): void {
 }
 
 /** Opens the reader in a box of its own, as a tab would hold it; [forget]: this device has not read the book. */
-async function read(forget = false): Promise<void> {
+async function read(forget = false, pictures = false): Promise<void> {
   reader?.destroy();
   if (forget) { kept.clear(); readings = []; }
   document.body.textContent = '';
@@ -63,7 +72,7 @@ async function read(forget = false): Promise<void> {
   const host = document.createElement('div');
   host.style.cssText = 'width:600px;height:600px;max-width:100vw';
   document.body.append(host);
-  reader = new BookReader(host, openBook(longBook(), false), 'm', {
+  reader = new BookReader(host, openBook(longBook(pictures), false), 'm', {
     kept: { get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, v); } },
     readings: async () => readings,
     icon: (el, name) => { el.textContent = name; },
