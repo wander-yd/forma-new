@@ -122,11 +122,21 @@ async function bookPlaces(app: Pick<App, 'vault'>, path: string): Promise<Readin
 /** The Books folder itself, and the `.reading` folder in it or above it. */
 interface Books { books: ReadingPlace; reading: ReadingPlace | null }
 /** The questions a drive has not answered yet: many cards ask at once, and each would hold up what else is read and saved. */
-const asking = new WeakMap<NodeSide, Map<string, { asked: Promise<Books | null>; at: number }>>();
+const asking = new WeakMap<NodeSide, Map<string, { asked: Promise<unknown>; at: number }>>();
+/** The answer to [question], which is asked once while it is not answered. */
+function once<T>(node: NodeSide, question: string, ask: () => Promise<T>): Promise<T> {
+  const open = asking.get(node) ?? new Map<string, { asked: Promise<unknown>; at: number }>(), had = open.get(question);
+  asking.set(node, open);
+  // (One that is never answered is asked again: the drive may be back.)
+  if (had && Math.abs(Date.now() - had.at) < SLOW) return had.asked as Promise<T>;
+  const asked = ask().finally(() => { if (open.get(question)?.asked === asked) open.delete(question); });
+  open.set(question, { asked, at: Date.now() });
+  return asked;
+}
 
 /** Where the Books folder [set] is now; null when it is not there (a drive that is away). */
 function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<Books | null> {
-  const open = asking.get(node) ?? new Map<string, { asked: Promise<Books | null>; at: number }>(), look = async (): Promise<Books | null> => {
+  return once(node, `where ${set}`, async () => {
     const top = wholePath(app, { folder: '', disk: false })?.replace(/\/+$/, ''), inVault = (folder: string): boolean => top !== undefined && `${folder}/`.startsWith(`${top}/`);
     let books: ReadingPlace | null = null;
     for (const p of setPlaces(app, node, set)) {
@@ -139,14 +149,7 @@ function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promi
       books ??= p;
     }
     return books && { books, reading: null };
-  };
-  asking.set(node, open);
-  // (One that is never answered is asked again: the drive may be back.)
-  const had = open.get(set);
-  if (had && Math.abs(Date.now() - had.at) < SLOW) return had.asked;
-  const now = { asked: look().finally(() => { if (open.get(set) === now) open.delete(set); }), at: Date.now() };
-  open.set(set, now);
-  return now.asked;
+  });
 }
 
 /** At the top of the vault: it may be Forma's own, made for a highlight before the Books folder was set, and must not stand for the one the phone writes in. */
@@ -214,15 +217,19 @@ function wrote(kept: KeyValue, md5: string, now: Wrote): void {
 async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, before: Wrote[], md5: string, file: string | null, early: (marks: Mark[]) => void): Promise<MarksRead> {
   const read = async (p: ReadingPlace): Promise<{ at: ReadingPlace } & Awaited<ReturnType<typeof readMarks>>> => ({ at: p, ...await readMarks(p.files, p.folder, md5) });
   const set = cleanFolder(books), near = await bookPlaces(app, path), disk = diskReading(node), vault = vaultReading(app.vault.adapter);
+  const readOnce = (p: ReadingPlace): ReturnType<typeof read> => once(node, `marks ${md5} ${pathOf(app, p)}`, () => read(p));
   // (To find the folder and to read what is in it: each has its time.)
-  const other = set === '' ? null : within(booksPlace(app, node, set), PATIENT).then(async (at) => at && { got: at.reading && await within(read(at.reading), SLOW), none: !at.reading });
-  const old = before.map(async (w) => {
-    const files = w.disk ? disk : vault;
-    return files && (w.path === path || !await app.vault.adapter.exists(w.path)) ? within(read({ folder: w.folder, disk: w.disk, files }), PATIENT) : null;
-  });
+  const other = set === '' ? null : within(booksPlace(app, node, set), PATIENT).then(async (at) => at && { at: at.reading, got: at.reading && await within(readOnce(at.reading), SLOW), none: !at.reading });
   const all = await Promise.all(near.map(read));
   early(all.flatMap((r) => r.marks));
-  const [second, ...olds] = await Promise.all([other, ...old]);
+  const second = await other, known = [...near, ...(second?.at ? [second.at] : [])].map((p) => pathOf(app, p));
+  const olds = await Promise.all(before.map(async (w) => {
+    const files = w.disk ? disk : vault, p = files && { folder: w.folder, disk: w.disk, files };
+    // (Read above already, or on the drive that has just not answered.)
+    if (!p || known.includes(pathOf(app, p)) || (w.disk && set !== '' && !second && fileKey(w.folder).startsWith(fileKey(set)))) return null;
+    if (w.path !== path && await app.vault.adapter.exists(w.path)) return null;
+    return within(readOnce(p), PATIENT);
+  }));
   // (Where it writes now: see `place`.)
   const nearest = near.length > 0 && (set === '' || !atTop(near[0])), ours = nearest ? all[0] : second?.got, folder = ours && wholePath(app, ours.at);
   // (There is none yet: it is made when there is something to put in it.)

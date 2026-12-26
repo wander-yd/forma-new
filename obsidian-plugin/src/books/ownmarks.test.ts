@@ -492,6 +492,22 @@ void (async () => {
     await there.refresh(() => { shows.push(say(there)); });
     assert.deepEqual([say(there), shows], [['sea yellow'], []]);
     await after.marks.settled();
+    { // a drive that does not answer is asked once, however often the book is looked at; and what answers is read once
+      let asked = 0, wake2 = (): void => {};
+      const asleep = new Promise<void>((done) => { wake2 = done; });
+      const dead = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async () => { asked++; await asleep; throw new Error('gone'); }, readdir: async () => { asked++; await asleep; throw new Error('gone'); } } } : node.req(n)) };
+      const off = computer(dead, new Map(memoryOf.get(mover))), looks = Array.from({ length: 6 }, () => tab(off).refresh());
+      await new Promise((r) => { setTimeout(r, 50); });
+      assert.equal(asked, 1);
+      wake2();
+      await Promise.all(looks);
+      await off.marks.close();
+      const names: string[] = [], counts = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, readdir: async (p: string) => { names.push(p); return fs.promises.readdir(p); } } } : node.req(n)) };
+      const fine = computer(counts, new Map(memoryOf.get(after)));
+      await tab(fine).refresh();
+      assert.equal(names.filter((n) => n.endsWith('New/.reading')).length, 1);
+      await fine.marks.close();
+    }
     assert.equal(parseMarks(fs.readFileSync(`${top}/New/.reading/${ownMarksName(after.id()!)}`, 'utf8'), 'f', A)!.length, 1);
     await after.marks.close();
     for (const f of ['Old', 'New']) fs.rmSync(`${top}/${f}`, { recursive: true });
