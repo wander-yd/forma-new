@@ -5,7 +5,7 @@
 //! A write is whole or not at all: the bytes go into a new file beside the old one, are flushed to the disk, and that file
 //! then takes the old one's place in one step.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -37,6 +37,35 @@ pub struct Entry {
     pub mtime: u64,
     pub size: u64,
 }
+
+/// One file or folder of the whole folder, by its path from the top.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Found {
+    pub path: String,
+    pub dir: bool,
+    pub mtime: u64,
+    pub size: u64,
+}
+
+/// All that is in the folder, for the app's file list. `more`: there was more than it takes.
+#[derive(Debug, Serialize)]
+pub struct Walked {
+    pub items: Vec<Found>,
+    pub more: bool,
+}
+
+/// So many files and folders are listed at most.
+const LISTED: usize = 50_000;
+
+/// What another program may be asked to open: documents, pictures, sound and video. Anything else (a program, a script, a
+/// shortcut, a document with macros) is only shown in its folder, never started by a press in the list.
+const OPENED: &[&str] = &[
+    "md", "txt", "canvas", "base", "json", "yaml", "yml", "csv", "tsv", "xml", "log", "tex", "bib", "srt", "vtt", "ics", "vcf",
+    "pdf", "epub", "mobi", "azw3", "docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp", "one",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "tif", "tiff", "svg", "psd",
+    "mp3", "wav", "m4a", "ogg", "flac", "aac", "opus", "3gp", "mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv",
+    "zip", "7z", "rar", "mm", "opml", "xmind", "forma", "drawio", "excalidraw",
+];
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -122,6 +151,69 @@ impl Folder {
             out.push(if meta.is_dir() { Entry { name, dir: true, mtime: 0, size: 0 } } else { Entry { name, dir: false, mtime, size } });
         }
         Ok(out)
+    }
+
+    /// Everything in the folder, the nearest folders first. `hidden`: names that start with a dot too (only to be seen: the
+    /// page can write in none of them). A link to a folder is followed once, and never back to a folder it is in.
+    pub fn walk(&self, hidden: bool) -> Result<Walked> {
+        let mut items = vec![];
+        let mut queue = VecDeque::from([(String::new(), self.root.clone())]);
+        let mut linked_to = HashSet::new();
+        while let Some((folder, dir)) = queue.pop_front() {
+            let list = match fs::read_dir(&dir) {
+                Ok(l) => l,
+                // (The top folder must be read; one in it that cannot be is left empty.)
+                Err(e) if folder.is_empty() => return Err(told("the folder", e)),
+                Err(_) => continue,
+            };
+            for e in list.flatten() {
+                let Ok(name) = e.file_name().into_string() else { continue };
+                if name.starts_with('.') {
+                    tidy(&e, &name);
+                    if !hidden || name.starts_with(TEMP) {
+                        continue;
+                    }
+                }
+                let linked = e.file_type().is_ok_and(|t| t.is_symlink());
+                let real = if linked { fs::canonicalize(e.path()).ok().filter(|p| p.starts_with(&self.root)) } else { None };
+                let meta = if linked { real.as_ref().and_then(|p| fs::metadata(p).ok()) } else { e.metadata().ok() };
+                let Some(meta) = meta else { continue };
+                if items.len() >= LISTED {
+                    return Ok(Walked { items, more: true });
+                }
+                let path = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+                let Stat { mtime, size } = stat_of(&meta);
+                if meta.is_dir() {
+                    if real.is_none_or(|to| !dir.starts_with(&to) && linked_to.insert(to)) {
+                        queue.push_back((path.clone(), e.path()));
+                    }
+                    items.push(Found { path, dir: true, mtime: 0, size: 0 });
+                } else {
+                    items.push(Found { path, dir: false, mtime, size });
+                }
+            }
+        }
+        Ok(Walked { items, more: false })
+    }
+
+    /// Where the file or folder at `path` is, to be shown in the system's file manager.
+    pub fn place(&self, path: &str) -> Result<PathBuf> {
+        let at = self.at(path, false)?;
+        if !at.exists() {
+            return Err(format!("{path} is not there"));
+        }
+        Ok(at)
+    }
+
+    /// Where the file at `path` is, to be opened by the program the computer has for it. An error for one that is not of
+    /// the kinds in OPENED (the real file's name counts, wherever a link leads).
+    pub fn openable(&self, path: &str) -> Result<PathBuf> {
+        let at = self.place(path)?;
+        let ext = at.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if !at.is_file() || !OPENED.contains(&ext.as_str()) {
+            return Err(format!("{path} is not a kind of file that is opened from here"));
+        }
+        Ok(at)
     }
 
     /// Is there a file or folder at `path`?

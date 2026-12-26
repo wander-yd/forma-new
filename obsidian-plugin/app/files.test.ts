@@ -41,6 +41,8 @@ class Rust {
         return { mtime: this.time, size: args.length };
       }
       case 'trash': this.files.delete(at); return null;
+      case 'walk': this.asked.push(`hidden ${(a as unknown as { hidden: boolean }).hidden}`); return { items: [], more: false };
+      case 'open_file': case 'show_file': return null;
       case 'lock_take': {
         if (this.noLocks) return null;
         assert.ok(!this.locks.has(at), 'the page waits for its own turns itself');
@@ -85,6 +87,13 @@ async function run(): Promise<void> {
     await assert.rejects(vault.refresh('x'));
     assert.deepEqual(told2, []);
     rust.unplugged = rust.empty = false;
+
+    // The window's file list, and a file handed to the computer's own program.
+    rust.asked.length = 0;
+    assert.deepEqual(await files.walk(true), { items: [], more: false });
+    await files.openOutside('a/b.pdf');
+    await files.showInFolder('a/b.pdf');
+    assert.deepEqual(rust.asked, ['walk one:undefined', 'hidden true', 'open_file one:a/b.pdf', 'show_file one:a/b.pdf']);
 
     // Turns: one after the other for one file, whatever the work does; the lock goes back; without a lock the work is done too.
     const order: string[] = [];

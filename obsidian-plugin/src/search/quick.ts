@@ -17,7 +17,7 @@ export interface QuickRow {
 }
 
 export interface QuickSources {
-  /** Every Forma file of the vault, by path. */
+  /** Every Forma file of the vault, by path (the app: every file). */
   files: string[];
   /** The Nodes and note boxes of the files read so far. */
   spaces: { path: string; entries: SearchEntry[] }[];
@@ -41,8 +41,8 @@ function placesOf(path: string, entries: SearchEntry[]): SearchEntry[] {
 }
 
 const spaceRow = (path: string, marks: Span[] = []): QuickRow => {
-  const folder = folderOf(path);
-  return { path, title: spaceName(path), detail: folder === '' ? 'Space' : `Space · ${folder}`, titleMarks: marks };
+  const folder = folderOf(path), what = /\.(forma|xmind)$/i.test(path) ? 'Space' : 'File'; // (the app lists every file)
+  return { path, title: spaceName(path), detail: folder === '' ? what : `${what} · ${folder}`, titleMarks: marks };
 };
 function nodeRow(path: string, id: string, title: string, trail: string, marks: Span[] = []): QuickRow {
   const name = spaceName(path);
