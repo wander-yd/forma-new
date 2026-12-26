@@ -1,4 +1,5 @@
 // The bar under a PDF's page (docs/design/read-pdf.md, R2): ‹ 3 / 12 ›, and a press on the numbers takes a page to go to.
+// The bar of a page on the map has a button for full screen; the full screen (pdfview.ts) has the same bar without it.
 // It looks like the bar of a picture (picturebar.ts) and lies over the pane, so its size does not follow the zoom; a
 // press on it is never the map's. This file is only the bar: where it is and what turns are the caller's (screen/pdfbar.ts).
 
@@ -9,6 +10,8 @@ export interface PageBarEnds {
   go(n: number): void;
   /** The typing ended with a key: the map takes the keys again. */
   done(): void;
+  /** The button that opens the page full screen; without it there is none (the bar of the full screen itself). */
+  full?: { run(): void; icon(el: HTMLElement): void };
 }
 
 export class PageBar {
@@ -68,6 +71,15 @@ export class PageBar {
     });
     this.input.addEventListener('blur', () => this.endTyping(true));
     this.dom.append(this.back, this.where, this.input, this.on);
+    const full = ends.full;
+    if (full) {
+      const line = doc.createElement('span');
+      line.className = 'fn-page-line';
+      const b = button('full', 'Full screen', '');
+      full.icon(b);
+      b.addEventListener('click', () => full.run());
+      this.dom.append(line, b);
+    }
   }
 
   /** Is a page number being typed? The bar then stays as it is. */

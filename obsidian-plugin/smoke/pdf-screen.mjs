@@ -1,6 +1,7 @@
 // PDF pages on the Forma space (docs/design/read-pdf.md, step R2): the card turned into a page, turning it, its size, its
-// menu, what another plugin is told. Real mouse and keyboard on a desktop, real touch on a phone, the real PDF.js: the map
-// page of smoke/map.mjs, served over http with PDF.js beside it (a worker cannot be started from a file).
+// menu, what another plugin is told, and the page read full screen (R3). Real mouse and keyboard on a desktop, real touch on
+// a phone, the real PDF.js: the map page of smoke/map.mjs, served over http with PDF.js beside it (a worker cannot be
+// started from a file).
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
@@ -61,8 +62,186 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
       const r = b.getBoundingClientRect();
       return { words: b.querySelector('[data-page="where"]').textContent, back: at('[data-page="back"]'), where: at('[data-page="where"]'), on: at('[data-page="on"]'), box: { x: r.left, y: r.top, w: r.width, h: r.height } };
     });
-    return { ...ctx, id, settle, until, rect, mid, title, pdfPage, shows, bar };
+    /** The full screen as it is, null when it is not open. */
+    const full = () => m(() => {
+      const v = document.querySelector('[data-pdf-read]'), img = v?.querySelector('.fn-reader-area > img');
+      if (!v) return null;
+      const mid = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
+      const a = v.querySelector('.fn-reader-area').getBoundingClientRect(), p = img.getBoundingClientRect(), q = (s) => mid(v.querySelector(s));
+      return { page: img.hidden ? 0 : Number(img.dataset.page), words: v.querySelector('[data-page="where"]').textContent, w: p.width, top: p.top - a.top, under: p.bottom - a.bottom,
+        area: mid(v.querySelector('.fn-reader-area')), on: q('[data-page="on"]'), where: q('[data-page="where"]'), close: q('[data-read="close"]'), obsidian: q('[data-read="obsidian"]') };
+    });
+    const at = (n) => until((p) => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page === `${p}`, n, `full screen: page ${n} is drawn`);
+    /** Show pages on the card, and the page selected with its bar. */
+    const showPages = async () => {
+      const p = await mid();
+      if (mobile) { await page.touchscreen.tap(p.x, p.y); await settle(); await m(() => map.clickButton('⋮')); await settle(); }
+      else { await page.mouse.click(p.x, p.y, { button: 'right' }); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); }
+      await m(() => map.pick(['Show pages'])); await settle();
+      await until((i) => map.pictureOf(i).title.includes('|'), id, 'Show pages writes a size');
+      await shows(1);
+      await settle();
+    };
+    const fullButton = () => m(() => { const r = document.querySelector('.fn-page-bar [data-page="full"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; });
+    return { ...ctx, id, settle, until, rect, mid, title, pdfPage, shows, bar, full, at, showPages, fullButton };
   };
+
+  await part('PDF full screen (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, id, settle, mid, title, shows, bar, full, at, showPages, fullButton } = c;
+    await showPages();
+    const written = await title();
+
+    let b = await fullButton();
+    await page.mouse.click(b.x, b.y);
+    await at(1);
+    let v = await full();
+    ok(v.w === 900 && v.area.w === 1200 && v.under > 0, `the page is 900 wide and scrolls (${JSON.stringify(v)})`);
+    same(v.words, '1 / 12', 'the full screen says where it is');
+    same(await bar(), null, 'the bar under the page on the map is hidden');
+    same((await m(() => map.pdfReads())).list.map((x) => [x.page, x.pages]), [[1, 12]], 'opening it full screen is reading it');
+
+    // The arrow keys and Page Down turn; Delete does not reach the page under it.
+    await page.keyboard.press('ArrowRight'); await at(2);
+    await page.keyboard.press('ArrowLeft'); await at(1);
+    await page.keyboard.press('PageDown'); await at(2);
+    await page.keyboard.press('Delete'); await page.keyboard.press('Control+x'); await settle();
+    same((await m(() => map.freePictures())).length, 1, 'no key of the map is heard under it');
+
+    await page.keyboard.press('Escape'); await settle();
+    await page.close();
+  });
+
+  await part('PDF full screen: the wheel (desktop)', async () => {
+    const c = await begin(false);
+    const { page, settle, full, at, showPages, fullButton } = c;
+    // (Two rolls of the wheel are two only with a quiet moment between them, by the events' own clock.)
+    const roll = async (dy) => { await page.mouse.wheel(0, dy); await page.waitForTimeout(350); await new Promise((r) => setTimeout(r, 300)); };
+    await showPages();
+    let b = await fullButton();
+    await page.mouse.click(b.x, b.y); await at(1);
+    await page.keyboard.press('ArrowRight'); await at(2);
+    let v;
+
+    // The wheel scrolls to the bottom without turning; the next roll turns; a roll up at the top goes back to the bottom of the page before.
+    await page.mouse.move(600, 400);
+    await roll(5000);
+    v = await full();
+    ok(v.page === 2 && Math.abs(v.under + 16) <= 1, `the roll that reaches the bottom stays on the page (${v.page}, ${v.under})`);
+    // A page that takes long to draw: rolling again meanwhile does not pass it by.
+    await page.evaluate(() => {
+      const real = HTMLCanvasElement.prototype.toBlob, held = [];
+      HTMLCanvasElement.prototype.toBlob = function (...args) { held.push(() => real.apply(this, args)); };
+      window.releasePages = () => { HTMLCanvasElement.prototype.toBlob = real; held.forEach((f) => f()); };
+    });
+    await roll(100);
+    await roll(100);
+    same((await full()).words, '3 / 12', 'a second roll while the page is drawn turns nothing');
+    await page.evaluate(() => window.releasePages());
+    await at(3);
+    v = await full();
+    ok(Math.abs(v.top - 16) <= 1, `the next page starts at its top (${v.top})`);
+    await roll(-100); await at(2);
+    v = await full();
+    ok(Math.abs(v.under + 16) <= 1, `going back shows the bottom of the page before (${v.under})`);
+    // Another tab in front, then this one again: the pane had no size in between.
+    const pane = (display) => page.evaluate((d) => { document.querySelector('[data-pdf-read]').parentElement.style.display = d; }, display);
+    await pane('none'); await page.waitForTimeout(300); await pane(''); await page.waitForTimeout(300);
+    same((await full()).top, v.top, 'a tab hidden and shown again keeps its place on the page');
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await settle();
+    ok((await full()).w > 1000, 'Ctrl and the wheel zoom in');
+    await page.close();
+  });
+
+  await part('PDF full screen: what stays (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, id, settle, mid, title, shows, bar, full, at, showPages, fullButton } = c;
+    await showPages();
+    const written = await title();
+    let b = await fullButton();
+    await page.mouse.click(b.x, b.y); await at(1);
+
+    // A typed number; Esc closes, and the page on the map is at the same one.
+    let v = await full();
+    await page.mouse.click(v.where.x, v.where.y); await settle();
+    await page.keyboard.type('7'); await page.keyboard.press('Enter'); await at(7);
+    await page.keyboard.press('Escape'); await settle();
+    same(await full(), null, 'Esc closes it');
+    await shows(7);
+    same((await bar()).words, '7 / 12', 'the page on the map is where reading stopped');
+    same((await m(() => map.pdfReads())).list[0].page, 7, '…and so is what the api says');
+    same(await title(), written, 'reading changes nothing in the file');
+    same(await m(() => map.selectedIds()), [id], 'the page stays selected');
+
+    // A number half typed is dropped when the full screen is closed.
+    b = await fullButton();
+    await page.mouse.click(b.x, b.y); await at(7);
+    v = await full();
+    await page.mouse.click(v.where.x, v.where.y); await settle();
+    await page.keyboard.type('12');
+    await page.mouse.click(v.close.x, v.close.y); await settle();
+    same([(await bar()).words, (await m(() => map.pdfReads())).list[0].page], ['7 / 12', 7], 'closing with a number half typed turns nothing');
+
+    // A double click opens it too; ✕ closes; Open in Obsidian goes to the same page.
+    const p = await mid();
+    await page.mouse.click(p.x, p.y); await page.mouse.click(p.x, p.y); await at(7);
+    v = await full();
+    await page.mouse.click(v.close.x, v.close.y); await settle();
+    same(await full(), null, '✕ closes it');
+    b = await fullButton();
+    await page.mouse.click(b.x, b.y); await at(7);
+    v = await full();
+    await page.mouse.click(v.obsidian.x, v.obsidian.y); await settle();
+    same([await full(), (await m(() => map.vaultLinks())).at(-1)], [null, 'text.pdf#page=7'], 'Open in Obsidian opens at the page read');
+    await page.close();
+  });
+
+  await part('PDF full screen (phone)', async () => {
+    const c = await begin(true);
+    const { page, m, settle, mid, shows, full, at, showPages, fullButton } = c;
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    await showPages();
+    await tap(await mid()); // (a tap on the page selected already)
+    await at(1);
+    let v = await full();
+    ok(Math.abs(v.w - 395) <= 1, `phone: the page is as wide as the screen (${v.w})`);
+    for (const k of ['on', 'where', 'close', 'obsidian']) ok(v[k].w >= 43 && v[k].h >= 43, `phone: ${k} can be touched (${v[k].w} x ${v[k].h})`);
+    await tap(v.on); await at(2);
+    await tap(v.close);
+    same(await full(), null, 'phone: ✕ closes it');
+    await shows(2);
+    const b = await fullButton();
+    ok(b.w >= 43 && b.h >= 43, `phone: the full screen button can be touched (${b.w} x ${b.h})`);
+    await tap(b); await at(2);
+
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+    const swipe = async (from, to) => {
+      await touch('touchStart', [from]);
+      for (const k of [0.25, 0.5, 0.75, 1]) await touch('touchMove', [[from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k]]);
+      await touch('touchEnd', []);
+      await settle();
+    };
+    await swipe([320, 450], [90, 460]); await at(3);
+    await swipe([90, 450], [320, 440]); await at(2);
+    // Two fingers zoom in; a swipe then drags the page and turns nothing.
+    await touch('touchStart', [[170, 450], [240, 450]]);
+    for (const d of [50, 70, 90]) await touch('touchMove', [[205 - d, 450], [205 + d, 450]]);
+    await touch('touchEnd', []); await settle();
+    v = await full();
+    ok(v.w > 900, `phone: a pinch zooms in (${v.w})`);
+    await swipe([320, 450], [90, 450]);
+    same((await full()).page, 2, 'phone: zoomed in, a swipe drags');
+    await touch('touchStart', [[60, 450], [350, 450]]);
+    for (const d of [100, 60, 20]) await touch('touchMove', [[205 - d, 450], [205 + d, 450]]);
+    await touch('touchEnd', []); await settle();
+    ok(Math.abs((await full()).w - 395) <= 1, 'phone: pinched back to the whole page');
+    await swipe([200, 300], [205, 520]);
+    same(await full(), null, 'phone: a swipe down closes it');
+    same((await m(() => map.freePictures())).length, 1, 'phone: and the page is still there');
+    await shows(2);
+    await page.close();
+  });
 
   await part('PDF pages on the space (desktop)', async () => {
     const c = await begin(false);

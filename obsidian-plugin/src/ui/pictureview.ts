@@ -5,6 +5,7 @@
 import { type Crop, cropLayout } from '../attach/crop';
 import type { IconFn } from '../core/platform';
 import { clampZoom, swipeCloses } from '../note/page';
+import { Fingers } from './fingers';
 
 const STYLE_ID = 'forma-picture-view-styles';
 const CSS = `
@@ -174,33 +175,22 @@ export class PictureViewer {
       shown.style.transform = `translate(${mx}px, ${my + swipe}px) scale(${zoom})`;
       el.style.background = `rgba(0,0,0,${Math.max(0.35, 0.92 - swipe / 600)})`;
     };
-    const down = new Map<number, { x: number; y: number }>();
-    let startDist = 0, startZoom = 1;
-    // Two fingers were down: what the one left does until it lifts is not a swipe.
-    let pinched = false;
-    const spread = (): number => {
-      const [a, b] = [...down.values()];
-      return Math.hypot(a.x - b.x, a.y - b.y);
-    };
+    const fingers = new Fingers();
+    let startZoom = 1;
     el.addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       el.setPointerCapture?.(e.pointerId);
-      down.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (down.size === 2) { startDist = spread() || 1; startZoom = zoom; swipe = 0; pinched = true; }
+      if (fingers.press(e.pointerId, e.clientX, e.clientY)) { startZoom = zoom; swipe = 0; }
     });
     el.addEventListener('pointermove', (e) => {
-      const p = down.get(e.pointerId);
-      if (!p) return;
-      const dx = e.clientX - p.x, dy = e.clientY - p.y;
-      p.x = e.clientX;
-      p.y = e.clientY;
-      if (down.size >= 2) zoom = clampZoom((startZoom * spread()) / startDist);
-      else if (zoom > 1.05) { mx += dx; my += dy; } else if (!pinched) swipe = Math.max(0, swipe + dy);
+      const move = fingers.move(e.pointerId, e.clientX, e.clientY);
+      if (!move) return;
+      if (move.two) zoom = clampZoom(startZoom * move.two.ratio);
+      else if (zoom > 1.05) { mx += move.dx; my += move.dy; } else if (!fingers.pinched) swipe = Math.max(0, swipe + move.dy);
       place();
     });
     const up = (e: PointerEvent): void => {
-      if (!down.delete(e.pointerId) || down.size > 0) return;
-      pinched = false;
+      if (!fingers.lift(e.pointerId)) return;
       if (e.type === 'pointerup' && swipeCloses(swipe, zoom)) { this.close(); return; }
       swipe = 0;
       if (zoom <= 1.05) { zoom = 1; mx = 0; my = 0; }
