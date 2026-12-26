@@ -102,9 +102,9 @@ async function run(): Promise<void> {
   // Added: read, named by Google, shown.
   google.set(WORK, ical('Work', 'Dr Tan', 'Lunch'));
   google.set(HOME, ical('Home', 'Lunch', 'Swim'));
-  assert.deepEqual(await source.add(WORK), ['Work']);
+  assert.deepEqual((await source.add(WORK)).added, ['Work']);
   await refused(source.add(WORK), 'already');
-  assert.deepEqual(await source.add(HOME), ['Home']);
+  assert.deepEqual((await source.add(HOME)).added, ['Home']);
   assert.deepEqual(source.list.map((c) => [c.name, c.events, c.on, c.trouble]), [['Work', 2, true, null], ['Home', 2, true, null]]);
   assert.notEqual(source.list[0].colour, source.list[1].colour);
   // (Lunch is on the 11th in one and on the 10th in the other: two events.)
@@ -170,7 +170,7 @@ async function run(): Promise<void> {
   await third.setOn(home, false);
   const phoneDisk = new Disk(), phone = device(phoneDisk, google);
   google.on = false;
-  assert.deepEqual(await phone.add(third.code().text), ['Work', 'Home'], 'also without a network');
+  assert.deepEqual((await phone.add(third.code().text)).added, ['Work', 'Home'], 'also without a network');
   await settled();
   assert.deepEqual(phone.list.map((c) => [c.name, c.colour, c.on]), third.list.map((c) => [c.name, c.colour, c.on]));
   google.on = true; await phone.refresh(true);
@@ -208,7 +208,7 @@ async function run(): Promise<void> {
   await lost.refresh();
   assert.match(stateWords(lost.list[0], new Date(time.now)), /Paste it again/);
   const was = lost.list[0];
-  assert.deepEqual(await lost.add(HOME), ['Home']);
+  assert.deepEqual((await lost.add(HOME)).added, ['Home']);
   assert.deepEqual([lost.list.length, lost.list[0].id, lost.list[0].colour, lost.list[0].lost], [1, was.id, was.colour, false]);
   // The shelf is gone and the address is not: read anew.
   disk.cards.clear(); disk.data.clear();
@@ -243,7 +243,7 @@ async function run(): Promise<void> {
   await s.add(OTHER);
   assert.deepEqual([s.list.length, names(s)], [2, ['A (Work)', 'B (Work)']]);
   google.set(NEW, ical('Work', 'A', 'C'));
-  assert.deepEqual(await s.add(NEW), ['Work']);
+  assert.deepEqual((await s.add(NEW)).added, ['Work']);
   assert.deepEqual([s.list.length, s.list[0].id, s.list[0].colour, s.list[0].trouble, s.list[0].events, d.secret!.includes(SECRET)], [2, id, colour, null, 2, true]);
   assert.ok(!d.secret!.includes(`work%40example.com/${SECRET}`), 'the old address is not kept');
   // An old text of another device does not take a good address away.
@@ -256,7 +256,7 @@ async function run(): Promise<void> {
   google.has.delete(WORK);
   google.on = false; await refused(phone2.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])), 'unreached'); google.on = true; // (nobody can say which is good)
   assert.equal(phone2.list.length, 1);
-  assert.deepEqual(await phone2.add(s.code().text), ['Work', 'Work']);
+  assert.deepEqual((await phone2.add(s.code().text)).added, ['Work', 'Work']);
   await phone2.setOn(phone2.list[0].id, true);
   assert.deepEqual([phone2.list.length, phone2.list[0].events, phone2.list[0].trouble], [2, 2, null]);
 
@@ -330,7 +330,7 @@ async function run(): Promise<void> {
   // Without a network a calendar that is new here is added, whatever can be said of the others.
   const theirs = writeCode([{ address: WORK, name: 'Work', colour: '', on: true }, { address: OTHER, name: 'Home', colour: '', on: true }]);
   google.on = false;
-  assert.deepEqual(await r.add(theirs), ['Home']); await settled();
+  assert.deepEqual(await r.add(theirs), { added: ['Home'], unsure: ['Work'] }); await settled();
   await refused(r.add(theirs), 'unreached');
   assert.deepEqual([r.list.map((c) => c.name), q.secret!.includes('private-0fed')], [['Work', 'Home'], true]);
   google.on = true;

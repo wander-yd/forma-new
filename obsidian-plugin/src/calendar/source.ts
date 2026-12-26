@@ -72,6 +72,9 @@ const cardOf = (x: unknown): Card | null => {
 };
 const dataOf = (x: unknown): CalendarData | null => (x && typeof x === 'object' && Array.isArray((x as CalendarData).entries) ? x as CalendarData : null);
 
+/** What came of a paste, by name. [unsure]: here with another address, and nobody could say whether that one still works; it stays. */
+export interface Added { added: string[]; unsure: string[] }
+
 /** A public address may show less than a secret one of the same calendar. */
 const better = (address: string, than: string): boolean => !isPublic(address) && isPublic(than);
 
@@ -156,7 +159,7 @@ export class CalendarSource {
   }
 
   /** Adds what was pasted: the address of a calendar, read before it is kept, or the text of another device. Says which. */
-  async add(pasted: string): Promise<string[]> {
+  async add(pasted: string): Promise<Added> {
     await this.start();
     if (!this.deps.secrets) throw new CalendarError('store');
     this.lookAgain();
@@ -175,7 +178,7 @@ export class CalendarSource {
     c.card.readAt = c.triedAt = this.deps.now();
     void this.save(c, true);
     this.tell(true);
-    return [c.card.name];
+    return { added: [c.card.name], unsure: [] };
   }
 
   private has(address: string): boolean { return [...this.calendars.values()].some((c) => c.address === address); }
@@ -191,25 +194,26 @@ export class CalendarSource {
   }
 
   /** The calendars of another device that are not here yet, or cannot be read here any more. They are kept at once and read after. */
-  private async take(pasted: string): Promise<string[]> {
+  private async take(pasted: string): Promise<Added> {
     const all = readCode(pasted);
     if (!all) throw new CalendarError('code');
     const fresh = new Map<string, Carried>();
-    let unsure: unknown = null;
+    const unsure: string[] = [];
+    let why: unknown = null;
     for (const one of all) {
       const here = this.known(one.address);
       if (this.has(one.address)) continue;
       // (Nobody can say whether the address here still works: that one stays as it is, and holds up no other.)
       try {
         if (!here || (here.address && better(one.address, here.address)) || await this.dead(here)) fresh.set(calendarOf(one.address), one);
-      } catch (e) { unsure = e; }
+      } catch (e) { unsure.push(here!.card.name); why = e; }
     }
-    if (!fresh.size) throw unsure ?? new CalendarError('already');
+    if (!fresh.size) throw why ?? new CalendarError('already');
     const added = this.put([...fresh.values()]);
     for (const c of added) void this.save(c);
     this.tell(true);
     void this.refresh().catch(() => {});
-    return added.map((c) => c.card.name);
+    return { added: added.map((c) => c.card.name), unsure };
   }
 
   /** Calendars with their addresses in the store: all of them, or none. One that is here gets the new address and stays what it was. */
