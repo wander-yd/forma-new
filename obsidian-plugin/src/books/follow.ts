@@ -104,8 +104,8 @@ export function whileOpen(chapters: Chapter[], own: OwnPlace | null, here: Place
 
 /** Whether another device read the book to its end since, on the page that is shown [here]: then there is nothing to go to, but it is read. */
 export function finishedThere(chapters: Chapter[], own: OwnPlace | null, here: Place, others: Progress[]): boolean {
-  const newest = others[0];
-  return !!newest?.finished && newest.at > (own?.at ?? -Infinity) && samePlace(chapters, offerOf(chapters, newest).place, here);
+  const newest = others[0], offer = newest && newest.at > (own?.at ?? -Infinity) ? offerOf(chapters, newest) : null;
+  return !!offer?.finished && samePlace(chapters, offer.place, here);
 }
 
 /** The percent of [place] as words; '' for a book with nothing to count. */
