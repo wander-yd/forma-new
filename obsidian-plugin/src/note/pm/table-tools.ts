@@ -8,9 +8,12 @@ import {
   deleteColumn, deleteRow, deleteTable, isInTable,
 } from 'prosemirror-tables';
 import { Fill } from '../fill';
+import { formulaSource } from '../syntax/formula';
+import { readNumber } from '../tablenumber';
 import { clampHeight, clampWidth } from '../tablesize';
 import { sortableRows, sortOrder } from '../tablesort';
-import { nodes } from './schema';
+import { formulaCells } from './convert';
+import { nodes, schema } from './schema';
 import { applySizes, hasSizes, scaleWidths, sizesOf } from './sizes';
 import { fitWidth } from './sizing';
 
@@ -142,8 +145,11 @@ function sortRows(descending: boolean): Command {
     if (!at) return false;
     const table = state.doc.nodeAt(at.tablePos)!;
     const rows = Array.from({ length: table.childCount - 1 }, (_, i) => table.child(i + 1));
-    const words = rows.map((r) => Array.from({ length: r.childCount }, (_, c) => {
+    const calc = formulaCells(table);
+    const words = rows.map((r, i) => Array.from({ length: r.childCount }, (_, c) => {
       const cell = r.child(c);
+      const answer = calc[i + 1][c].answer; // a formula's cell sorts by what it comes to
+      if (answer !== null) return answer;
       return cell.textBetween(0, cell.content.size, '', '\n'); // a line break stays one, so two numbers are not glued
     }));
     // A total is a formula over the cells above, or a hand-typed one; its cell is asked about by its formula.
@@ -174,14 +180,36 @@ function sortRows(descending: boolean): Command {
 
 const resetSizesCommand: Command = (state, dispatch) => resetSizes(state, dispatch);
 
+/**
+ * Σ: the empty cell the caret is in gets "=sum", over the numbers above; with none above and some to the left, over
+ * those (as Word's Formula box picks). It says no in the header row and where there are words. One undo step.
+ */
+export const insertSum: Command = (state, dispatch) => {
+  const at = caretCell(state);
+  if (!at || at.row === 0) return false;
+  const { $from } = state.selection;
+  const cell = $from.parent, pos = $from.before();
+  if (cell.attrs.formula !== null || cell.textContent.trim() !== '' || cell.childCount > (cell.textContent ? 1 : 0)) return false;
+  if (!dispatch) return true;
+  const rows = formulaCells($from.node(1)).map((r) => r.map((c) => (c.answer ?? c.runs.map((run) => run.text).join('')).trim()));
+  const number = (words: string | undefined): boolean => !!words && readNumber(words) !== null;
+  const above = rows.slice(1, at.row).some((r) => number(r[at.col]));
+  const formula = above || !rows[at.row].slice(0, at.col).some(number) ? 'sum above' : 'sum left';
+  const source = schema.text(formulaSource(formula));
+  const tr = state.tr.replaceWith(pos + 1, pos + cell.nodeSize - 1, source);
+  tr.setNodeMarkup(pos, null, { ...cell.attrs, formula, shown: null });
+  dispatch(closeHistory(tr.setSelection(TextSelection.create(tr.doc, pos + 1 + source.nodeSize))));
+  return true;
+};
+
 /** One table tool as the lists and the bar show it: its words, picture, place in the list and what it does. */
 export interface TableAction {
   /** The words (also what a test or a screen reader finds it by). */
   label: string;
   /** A picture of `note/tableicons.ts`. */
   glyph: string;
-  /** Rows and columns, sorting, size and delete sit together, in this order, with a line between groups. */
-  group: 'insert' | 'sort' | 'size' | 'delete';
+  /** Rows and columns, the sum, sorting, size and delete sit together, in this order, with a line between groups. */
+  group: 'insert' | 'sum' | 'sort' | 'size' | 'delete';
   command: Command;
   /** Takes something away (drawn red). */
   danger?: boolean;
@@ -193,6 +221,7 @@ export const TABLE_ACTIONS: readonly TableAction[] = [
   { label: 'Insert row below', glyph: 'row-below', group: 'insert', command: edit(addRowAfter) },
   { label: 'Insert column left', glyph: 'column-left', group: 'insert', command: edit(addColumnBefore) },
   { label: 'Insert column right', glyph: 'column-right', group: 'insert', command: edit(addColumnAfter) },
+  { label: 'Σ Sum', glyph: 'sum', group: 'sum', command: insertSum },
   { label: 'Sort A→Z', glyph: 'sort-az', group: 'sort', command: sortRows(false) },
   { label: 'Sort Z→A', glyph: 'sort-za', group: 'sort', command: sortRows(true) },
   { label: 'Fit to note width', glyph: 'widen', group: 'size', command: fitToNoteWidth },

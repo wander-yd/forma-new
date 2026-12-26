@@ -490,6 +490,8 @@ function markRule(re: RegExp, type: MarkType): InputRule {
     if (!inner || /^\s|\s$/.test(inner)) return null;
     const $start = state.doc.resolve(start);
     if ($start.parent.type.spec.code) return null;
+    // A formula being typed keeps its "*" (12*3*5 is not italic).
+    if (($start.parent.type === nodes.table_cell || $start.parent.type === nodes.table_header) && /^\s*=/.test($start.parent.textContent)) return null;
     const lead = match[1].length;
     const textStart = start + lead;
     const tr = state.tr;
