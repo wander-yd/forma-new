@@ -28,7 +28,7 @@ function net(answer: (url: string, n: number) => number | 'lost' = () => 200, lo
   return { net: n, lib, loaded, got, opened, factory, pauses: () => pauses };
 }
 
-test('PDF.js comes from the folder beside the page; its worker is fetched with it, and its tables are beside them', async () => {
+void test('PDF.js comes from the folder beside the page; its worker is fetched with it, and its tables are beside them', async () => {
   const x = net();
   const kit = await webPdf(() => 'https://x.test/forma/index.html', x.net)();
   assert.deepEqual(x.loaded, ['pdf.min.mjs']);
@@ -37,7 +37,7 @@ test('PDF.js comes from the folder beside the page; its worker is fetched with i
   assert.equal(kit.data, 'https://x.test/forma/pdfjs/');
 });
 
-test('after a download that failed, PDF.js is asked for by another address', async () => {
+void test('after a download that failed, PDF.js is asked for by another address', async () => {
   let n = 0;
   const x = net(undefined, async () => { if (++n < 3) throw new Error('offline'); return { GlobalWorkerOptions: {}, getDocument: () => null }; });
   const source = webPdf(() => 'https://x.test/', x.net);
@@ -47,7 +47,7 @@ test('after a download that failed, PDF.js is asked for by another address', asy
   assert.deepEqual(x.loaded, ['pdf.min.mjs', 'pdf.min.mjs?again=1', 'pdf.min.mjs?again=2']);
 });
 
-test('a worker that did not come is trouble, and is fetched again the next time', async () => {
+void test('a worker that did not come is trouble, and is fetched again the next time', async () => {
   const x = net((_url, n) => (n === 1 ? 'lost' : n === 2 ? 503 : 200));
   const source = webPdf(() => 'https://x.test/', x.net);
   await assert.rejects(source());
@@ -57,20 +57,20 @@ test('a worker that did not come is trouble, and is fetched again the next time'
   assert.match(x.lib.GlobalWorkerOptions.workerSrc, /^blob:/);
 });
 
-test('a table that does not come is asked for again, so the page is not drawn without it', async () => {
+void test('a table that does not come is asked for again, so the page is not drawn without it', async () => {
   const x = net((url, n) => (url.includes('cmaps') && n < 4 ? 'lost' : 200));
   const data = await (await x.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' });
   assert.equal(new TextDecoder().decode(data), 'bytes');
   assert.deepEqual(x.got.slice(1), ['cmaps/a.bcmap', 'cmaps/a.bcmap', 'cmaps/a.bcmap']);
 });
 
-test('a table is asked for as long as its PDF is open (a later page may be waiting for it), and no longer', async () => {
+void test('a table is asked for as long as its PDF is open (a later page may be waiting for it), and no longer', async () => {
   const x = net((url) => (url.includes('cmaps') ? 'lost' : 200)); // (the stand-in closes the PDF at the 500th pause)
   await assert.rejects((await x.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' }));
   assert.equal(x.pauses(), 500);
 });
 
-test('a server that says "not now" is asked again, one that has no such file is not', async () => {
+void test('a server that says "not now" is asked again, one that has no such file is not', async () => {
   for (const status of [408, 425, 429, 500, 503]) {
     const x = net((url, n) => (url.includes('cmaps') && n < 3 ? status : 200));
     await (await x.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' });
@@ -81,7 +81,7 @@ test('a server that says "not now" is asked again, one that has no such file is 
   assert.equal(missing.pauses(), 0);
 });
 
-test('PDF.js is loaded once, also when asked for by another folder while it is still on its way', async () => {
+void test('PDF.js is loaded once, also when asked for by another folder while it is still on its way', async () => {
   const x = net();
   const source = webPdf(() => 'https://x.test/', x.net);
   const [a, b] = await Promise.all([source(), source()]);
@@ -90,7 +90,7 @@ test('PDF.js is loaded once, also when asked for by another folder while it is s
   assert.deepEqual([x.loaded.length, x.got.length], [1, 1]);
 });
 
-test('closing a PDF also gives up a request for a table that stalls', async () => {
+void test('closing a PDF also gives up a request for a table that stalls', async () => {
   const x = net();
   const real = x.net.get;
   x.net.get = ((url: string, init?: RequestInit) => (String(url).includes('cmaps')
