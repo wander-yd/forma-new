@@ -1,6 +1,6 @@
 # 流程图和 Mermaid
 
-**状态（2026-12-26）：设计好了，什么都还没做。第 7 节有一个选择等 Andrew 回答；下面先照推荐的做法写。** 步骤在第 10 节，每一步都要等他说 go。
+**状态（2026-12-26）：设计定了，什么都还没做。Andrew 选了 B：点着做，自动排好（第 7 节）。** 步骤在第 10 节，每一步都要等他说 go。
 
 > 仓库里的这份是正本。相关：[connectors.md](connectors.md)（两样东西之间的线）、[drawing.md](drawing.md)（用笔画）、[picture-tools.md](picture-tools.md)（图片上方的按钮）、[note-editor.md](note-editor.md)、[embedded-markdown.md](embedded-markdown.md)。读的代码：`main` 2a74972（0.5.74）。图是真的 Forma 画面加上画上去的图和按钮，源文件在 `flowchart/source/`。
 
@@ -75,19 +75,19 @@ Mermaid 代码在 Forma 里直接变成图。流程图还可以点着做：点�
 | Pitch、分享给朋友 | 也是图（第 10 节 M6 之前，朋友看到代码） |
 | 步骤要有状态、标签、时间 | 没有。要当任务的，用 Node |
 
-## 7. 等 Andrew 决定的
+## 7. Andrew 的选择
 
-**流程图怎样做？** 三种都会先把 Mermaid 变成图。
+**2026-12-26，Andrew 选了 B：点着做，自动排好。** 三种都会先把 Mermaid 变成图。
 
 | | 做法 | 好处 | 代价 |
 |---|---|---|---|
 | A | 只写代码 | 最快做好（M1、M2、M6） | 要会写 Mermaid，手机上难改 |
-| **B（推荐）** | 点着做，自动排好 | 不用写代码，手机也能做，Obsidian 里也是图，不改 `.forma` | 不能自己摆位置，步骤不是 Node |
+| **B（选了这个）** | 点着做，自动排好 | 不用写代码，手机也能做，Obsidian 里也是图，不改 `.forma` | 不能自己摆位置，步骤不是 Node |
 | C | 用 Node 自己摆，加形状 | 每一步有状态、标签、时间、笔记 | 自己摆整齐，手机上难做，`.forma` 多一个字段 |
 
 ![C 的样子](flowchart/choice-nodes.png)
 
-选 A：第 4、5 节的点着做不做，步骤是 M1、M2、M6。选 C：M3–M5 换成给 Node 加形状，要另外写一份设计。
+所以第 10 节的 M1–M6 都做，没有改动。A 和 C 不做。
 
 ## 8. 盲点检查
 
