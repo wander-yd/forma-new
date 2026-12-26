@@ -146,7 +146,12 @@ function sortRows(descending: boolean): Command {
       const cell = r.child(c);
       return cell.textBetween(0, cell.content.size, '', '\n'); // a line break stays one, so two numbers are not glued
     }));
-    const data = rows.slice(0, sortableRows(words));
+    // A total is a formula over the cells above, or a hand-typed one; its cell is asked about by its formula.
+    const totals = words.map((row, r) => row.map((w, c) => {
+      const formula = rows[r].child(c).attrs.formula as string | null;
+      return formula === null ? w : `=${formula}`;
+    }));
+    const data = rows.slice(0, sortableRows(totals));
     const order = sortOrder(data.map((_, i) => words[i][at.col] ?? ''), descending);
     if (order.every((from, to) => from === to)) return false;
     if (!dispatch) return true;
