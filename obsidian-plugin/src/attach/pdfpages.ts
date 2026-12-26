@@ -82,6 +82,8 @@ const MAX_SIDE = 8192;
 const IDLE = 5000;
 /** How long opening a PDF or drawing a page may take, and reading the file (ms). */
 const PATIENCE = 30_000, READ_PATIENCE = 60_000;
+/** How long the next PDF waits for one that is closing (ms). */
+const CLOSING = 1000;
 /** How long a read nobody waits for any more still keeps others from starting (ms). */
 const LEAVE_READING = 2000;
 /** Trouble that may pass (a busy device, a file being synced) is tried again when it is asked for after this long (ms). */
@@ -124,8 +126,8 @@ interface Known { pages: number | null; sizes: Map<number, Size>; trouble: Map<n
 /** [printed]: drawn as for printing, because the window had no frames (some marks can be missing): to be drawn again. */
 interface Kept extends PdfPicture { path: string; key: string; sharp: boolean; printed: boolean }
 interface Place { ask: PdfAsk | null; shows: Kept | null; since: number; told: () => void }
-/** [painting]: its PDF is open and its page is being drawn. [cancel]: how to stop what it does now, when that can be. */
-interface Job { key: string; ask: PdfAsk; page: number; sharp: boolean; painting: boolean; cancel: (() => void) | null; cancelled: boolean }
+/** [opened]: its PDF did open. [painting]: its page is being drawn. [cancel]: how to stop what it does now, when that can be. */
+interface Job { key: string; ask: PdfAsk; page: number; sharp: boolean; opened: boolean; painting: boolean; cancel: (() => void) | null; cancelled: boolean }
 interface Open { task: PdfTask; doc: Promise<PdfDocument>; callOff: (() => void) | null }
 
 class Trouble extends Error {
@@ -146,6 +148,8 @@ export class PdfPages {
   private readonly kept = new Map<string, Kept>();
   private readonly places = new Set<Place>();
   private readonly open = new Map<string, Open>();
+  /** PDFs on their way out: they still take their memory. */
+  private readonly closing = new Set<Promise<void>>();
   private readonly jobs = new Set<Job>();
   private kit: Promise<PdfKit> | null = null;
   private asks = 0;
@@ -316,7 +320,7 @@ export class PdfPages {
         .sort((a, b) => Number(a.lack!.sharp) - Number(b.lack!.sharp)
           || Number(this.open.has(b.lack!.key)) - Number(this.open.has(a.lack!.key)) || b.since - a.since)[0]?.lack;
       if (!best) break;
-      void this.run({ ...best, painting: false, cancel: null, cancelled: false });
+      void this.run({ ...best, opened: false, painting: false, cancel: null, cancelled: false });
     }
     this.trim();
   }
@@ -364,7 +368,9 @@ export class PdfPages {
     if (job.sharp) { this.blame(job.key, -job.page, why, true); return; } // the other picture stays
     // Slow once (a busy phone, or one that slept in the middle): one more try.
     if (why === 'slow' && known && !known.wasSlow) { known.wasSlow = true; return; }
-    this.blame(job.key, why === 'page' ? job.page : 0, why, why !== 'password' && why !== 'damaged');
+    // (Too slow once it was open: that page is too heavy, the others may be fine.)
+    if (why === 'page' || (why === 'slow' && job.opened)) this.blame(job.key, job.page, 'page', true);
+    else this.blame(job.key, 0, why, why !== 'password' && why !== 'damaged');
   }
 
   // ------------------------------------------------------------------ PDF.js
@@ -397,7 +403,10 @@ export class PdfPages {
     if (!o) return;
     this.open.delete(key);
     o.callOff?.();
-    await o.task.destroy().catch(() => undefined);
+    const gone = this.within(o.task.destroy(), CLOSING).catch(() => undefined);
+    this.closing.add(gone);
+    await gone;
+    this.closing.delete(gone);
   }
 
   /** The PDF of [job], opened when it is not; another one is closed first when too many would be open. */
@@ -408,7 +417,8 @@ export class PdfPages {
     const kit = await this.within(this.kit).catch(() => { this.kit = null; throw new Trouble('noreader'); });
     const busy = new Set([...this.jobs].map((j) => j.key));
     const idle = [...this.open.keys()].filter((key) => !busy.has(key));
-    for (const key of idle.slice(0, Math.max(0, idle.length + busy.size - this.limit.open))) await this.within(this.shut(key), 1000).catch(() => undefined);
+    for (const key of idle.slice(0, Math.max(0, idle.length + busy.size - this.limit.open))) void this.shut(key);
+    await Promise.all(this.closing);
     if (!this.wantsFile(job.key)) throw new Left();
     // (Reading cannot be stopped. It gets a moment to end, so that many big files passed by are not read side by side.)
     const read = this.within(this.host.read(job.ask.path), READ_PATIENCE).catch(() => { throw new Trouble('unread'); });
@@ -434,6 +444,7 @@ export class PdfPages {
 
   private async draw(job: Job): Promise<void> {
     const doc = await this.document(job), known = this.files.get(job.key);
+    job.opened = true;
     if (!known) return;
     if (!(doc.numPages > 0)) throw new Trouble('damaged');
     known.pages = doc.numPages;

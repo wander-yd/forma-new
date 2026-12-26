@@ -17,7 +17,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
   const urls = new Set<string>();
   const w = {
     log, urls, open: new Set<string>(), most: 0, given: [] as Record<string, unknown>[], intents: new Set<unknown>(),
-    /** How often a file was read. */ reads: 0, slowRead: null as Promise<void> | null,
+    /** How often a file was read. */ reads: 0, slowRead: null as Promise<void> | null, slowClose: null as Promise<void> | null,
     /** Set to make something go wrong or wait: by file, or by file and page. */
     bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false as boolean | string, frames: true, apple: false, held: null as Promise<void> | null, heldJpeg: null as Promise<void> | null, wake: [] as (() => void)[],
     pass: async (ms: number): Promise<void> => {
@@ -58,7 +58,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
         w.open.add(file);
         w.most = Math.max(w.most, w.open.size);
         return {
-          destroy: async () => { log.push(`close ${file}`); w.open.delete(file); },
+          destroy: async () => { if (w.slowClose) await w.slowClose; log.push(`close ${file}`); w.open.delete(file); },
           promise: goes(file).then(() => ({
             numPages: pages[file] ?? 9,
             getPage: async (n: number) => ({
@@ -398,6 +398,39 @@ const tests: Record<string, () => Promise<void>> = {
       await rest();
       assert.deepEqual([a.now.trouble, drawn(a)], [null, 'a1']);
     }
+  },
+
+  'a page that is too heavy leaves the other pages of its PDF': async () => {
+    const t = setup({ phone: true }), a = t.spot(ask('a'));
+    await rest();
+    t.w.bad.a2 = 'hang';
+    a.want(ask('a', 2));
+    await t.pass(61_000);
+    assert.equal(a.now.trouble, 'page', 'it did open: only this page is the trouble');
+    a.want(ask('a', 3));
+    await rest();
+    assert.deepEqual([drawn(a), a.now.trouble], ['a3', null]);
+  },
+
+  'a PDF that is still closing counts as open': async () => {
+    const t = setup({ phone: true }), a = t.spot(ask('a')), b = t.spot(null);
+    let go = (): void => undefined;
+    t.w.bad.a = 'hang';
+    await rest();
+    t.w.slowClose = new Promise((r) => { go = r; });
+    a.want(null);
+    b.want(ask('b'));
+    await t.pass(100);
+    assert.deepEqual(t.log, ['open a'], 'b waits for a to be gone');
+    go();
+    await rest();
+    assert.deepEqual([t.log, t.w.most], [['open a', 'close a', 'open b', 'b1'], 1]);
+    t.w.slowClose = new Promise(() => undefined); // one that never closes holds the next up for a second only
+    b.want(null);
+    await t.pass(6000);
+    a.want(ask('c'));
+    await t.pass(1500);
+    assert.equal(drawn(a), 'c1');
   },
 
   'slow once: one more try; twice: it says so, and the others are not held up': async () => {
