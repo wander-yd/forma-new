@@ -94,6 +94,7 @@ assert.equal(new MarkFinder(book.chapters, () => { throw new Error('damaged'); }
   assert.equal(text({ path: [n, 0, 0], offset: 4 }, { path: [last, 0], offset: 5 }), 'note says so.\nAfter');
   assert.equal(text({ path: [p, 0], offset: 0 }, { path: [n, 0, 0], offset: 8 }), 'Before it.\nThe note');
   assert.equal(text({ path: [p, 0], offset: 0 }, { path: [last, 0], offset: 5 }), 'Before it.\nAfter');
+  assert.equal(text({ path: [p, 0], offset: 0 }, { path: [n], offset: 0 }), 'Before it.', 'up to a note that may not show');
 }
 { // a whole book in one chapter
   const long: CleanEl = { tag: 'div', attrs: {}, kids: Array.from({ length: 8000 }, (_, i) => ({ tag: 'p', attrs: {}, kids: [`Paragraph ${i} has some words of its own, and then a few more that are the same.`] })) }, f = new MarkFinder(book.chapters, () => long), t = Date.now();

@@ -140,10 +140,10 @@ export class MarkFinder {
     return lo;
   }
 
-  /** Whether [spot] is in something that the book hides. */
+  /** Whether [spot] is in something that the book hides (one with its very path is before it). */
   private inHidden(chapter: number, spot: Spot): boolean {
     this.letters(chapter, 0);
-    return this.hidden.get(chapter)?.some((h) => h.every((n, i) => spot.path[i] === n)) === true;
+    return this.hidden.get(chapter)?.some((h) => h.length < spot.path.length && h.every((n, i) => spot.path[i] === n)) === true;
   }
 
   private letters(chapter: number, view: number): Letters | null {

@@ -271,7 +271,7 @@ export class BookReader {
     const all = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
     win.clearTimeout(timer);
     if (this.gone) return;
-    if (all === null) void asked.then((r) => { this.heard(r); });
+    if (all === null) void asked.then((r) => { if (this.answered === 0) this.heard(r); });
     const readings = all ?? some;
     const opening = onOpen(this.book.chapters, this.own, readings);
     const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings));
@@ -296,12 +296,20 @@ export class BookReader {
     if (Observer) { this.watched = new Observer(() => this.layout()); this.watched.observe(this.area); }
   }
 
+  /** How often the other devices' files were asked for, and the last of these that has answered. */
+  private checks = 0;
+  private answered = 0;
+
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
     if (!this.started) return;
     // (What a slow folder has can be the newest: the others count alone only when it does not answer.)
     let some: Progress[] = [];
-    this.heard(await this.host.readings((s) => { some = s; }).catch(() => some));
+    const turn = ++this.checks, readings = await this.host.readings((s) => { some = s; }).catch(() => some);
+    // (One that was asked later has answered already.)
+    if (turn < this.answered) return;
+    this.answered = turn;
+    this.heard(readings);
   }
 
   private heard(readings: Progress[]): void {

@@ -33,12 +33,14 @@ export interface OwnMarksHost {
 }
 
 const WAITING_KEY = 'forma-marks-waiting';
+/** What was in a file that was found damaged or gone, until it is in the file again: [its path, its text]. */
+const RESCUE_KEY = 'forma-marks-rescue';
 /** Written so long after a change (ms), so that several at once are one write. */
 const QUIET = 1000;
 /** Tried again after this long, and longer each time (ms). */
 const AGAIN = 30_000, AGAIN_MOST = 5 * 60_000;
-/** So often it fails before the person is told. */
-const TELL = 3;
+/** So often it fails before the person is told; a folder that is not there may only be on a drive that is away (some 45 minutes). */
+const TELL = 3, TELL_AWAY = 12;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
 
@@ -62,6 +64,7 @@ export class OwnMarks {
   private why: string | null = null;
   private told = false;
   private toldLost = false;
+  private toldDamaged = false;
   private closed = false;
 
   constructor(private readonly host: OwnMarksHost) { this.waiting = this.stored(); }
@@ -190,21 +193,41 @@ export class OwnMarks {
       this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
       this.why = e instanceof Away ? 'their folder is not there now' : e instanceof Error ? e.message : String(e);
       this.tellLost();
-      if (fails >= TELL && this.keeps && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(this.why, true); }
+      if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && this.keeps && !this.told) { this.told = true; this.host.failed(this.why, true); }
     });
     this.writing.set(key, done);
     return done;
   }
 
+  private rescued(): [string, string] | null {
+    try {
+      const r = JSON.parse(this.host.kept.get(RESCUE_KEY) ?? 'null') as unknown;
+      return Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string' ? [r[0], r[1]] : null;
+    } catch { return null; }
+  }
+  private forget(key: string): void {
+    if (this.rescued()?.[0] !== key) return;
+    try { this.host.kept.set(RESCUE_KEY, 'null'); } catch { /* it is only old */ }
+  }
+
   private async write(w: Waiting, marks: Mark[]): Promise<void> {
     const file = await this.host.file(w.path), key = file.path.replace(/\\/g, '/').toLowerCase();
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
-      const now = await file.read(), good = this.good.get(key) ?? null;
+      const now = await file.read(), rescue = this.rescued(), good = this.good.get(key) ?? (rescue?.[0] === key ? rescue[1] : null);
       let change = withMarks(now, w.book, marks, this.host.device);
       // (Gone or damaged since it was last seen here: what was in it then is not lost.)
-      if (good !== null && (now === null || change?.aside)) change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
+      let safe = true;
+      if (good !== null && (now === null || change?.aside)) {
+        change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
+        try { this.host.kept.set(RESCUE_KEY, JSON.stringify([key, good])); } catch { safe = false; }
+      }
       if (change?.aside) { await file.putAside(); if (good === null) this.host.damaged(); }
-      if (change) await file.write(change.text);
+      try { if (change) await file.write(change.text); } catch (e) {
+        // (Forma may close before it can be written.)
+        if (!safe && !this.toldDamaged) { this.toldDamaged = true; this.host.damaged(); }
+        throw e;
+      }
+      this.forget(key);
       const text = change?.text ?? now;
       if (text !== null) this.good.set(key, text);
     });

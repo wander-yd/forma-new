@@ -171,6 +171,33 @@ void (async () => {
     b.state.away = false;
     await b.pass(300_000);
     assert.deepEqual([b.told, idsIn(b.state.text)], [[], ['1']]);
+    // for very long (the setting may be wrong): told once
+    b.state.away = true;
+    own.save('b', book, [mark(2)]);
+    for (let i = 0; i < 30; i++) await b.pass(300_000);
+    assert.deepEqual(b.told, ['their folder is not there now true']);
+  }
+  { // the file is damaged, the new one cannot be written, and Forma closes: nothing is lost
+    const kept = new Map<string, string>(), b = bench(kept), own = new OwnMarks(b.host);
+    own.save('b', book, [mark(1)]);
+    own.save('b', book, [mark(2)]);
+    await b.pass(1000);
+    b.state.text = '{"half';
+    b.state.broken = 9;
+    own.save('b', book, [mark(3)]);
+    await own.close();
+    assert.deepEqual([b.state.text, b.state.aside], [null, 1]);
+    const c = bench(kept), next = new OwnMarks(c.host);
+    next.start();
+    await c.pass(1000);
+    assert.deepEqual([idsIn(c.state.text), kept.get('forma-marks-rescue')], [['1', '2', '3'], 'null']);
+    // nor can it be kept on the device: said so
+    c.state.text = '{"half';
+    c.state.broken = 9;
+    c.state.full = true;
+    next.save('b', book, [mark(4)]);
+    for (const ms of [1000, 30_000]) await c.pass(ms);
+    assert.deepEqual(c.told, ['damaged', 'in use false']);
   }
   { // the file is damaged, or gone: what was seen in it is not lost
     const b = bench(), own = new OwnMarks(b.host);
@@ -373,6 +400,7 @@ void (async () => {
     fs.renameSync(`${outside} away`, outside);
     await again.marks.settled();
     await again.marks.close();
+    await again.progress.close();
     assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
 
     // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
