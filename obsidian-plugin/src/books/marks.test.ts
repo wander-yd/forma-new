@@ -14,6 +14,8 @@ const none = (): null => null;
 const make = (id: string, text: string, by = phone, at = NOW, more: Partial<{ colour: 'yellow' | 'green'; note: string }> = {}): Mark =>
   newMark(`id-${id}-000`, place(text), { colour: 'yellow', note: '', chapter: 'One', ...more }, at, [], by);
 const latest = (...marks: Mark[]): Mark[] => { const all = new Map<string, Mark>(); takeIn(all, marks); return [...all.values()]; };
+/** Changes [marks], of which the first is what shows. */
+const edit = (marks: Mark[], ...rest: Parameters<typeof changed> extends [unknown, ...infer R] ? R : never): Mark[] => changed({ marks, colour: marks[0].colour, note: marks[0].note }, ...rest);
 const show = (marks: Mark[]): ShownMark<string>[] => shownMarks(latest(...marks), find);
 type Json = Record<string, unknown> & { books: { md5: string; marks: Record<string, unknown>[] }[] };
 const json = (text: string): Json => JSON.parse(text) as Json;
@@ -29,7 +31,7 @@ void (async () => {
   // …and what Forma writes has the same fields.
   const fields = (m: Record<string, unknown>): string[] => Object.keys(m).sort(), theirs = json(example).books[0].marks, own = make('own', 'x', me);
   assert.deepEqual(fields(own.raw), fields(theirs[0]));
-  assert.deepEqual(fields(changed([said[1]], { deleted: true }, NOW, [], me)[0].raw), [...fields(theirs[2]), 'device', 'made'].sort(), 'the words stay, what the person wrote does not');
+  assert.deepEqual(fields(edit([said[1]], { deleted: true }, NOW, [], me)[0].raw), [...fields(theirs[2]), 'device', 'made'].sort(), 'the words stay, what the person wrote does not');
 
   // ---------------------------------------------------------------- one entry
   const raw = { id: 'abcdefgh', text: 'words', changed: '2026-12-25T10:00:00Z' };
@@ -41,7 +43,7 @@ void (async () => {
   assert.equal(one({ changed: '2026-12-25T18:00:00.123456+08:00' }).changed, NOW - 26 * 3600_000 + 123, 'other ways to write a time');
   { // a time beyond all others can still be changed
     const far = one({ changed: '+200000-01-01T00:00:00Z' });
-    assert.ok(changed([far], { colour: 'green' }, NOW, [], me)[0].changed >= far.changed);
+    assert.ok(edit([far], { colour: 'green' }, NOW, [], me)[0].changed >= far.changed);
   }
 
   // ---------------------------------------------------------------- a file, and the folder
@@ -58,35 +60,43 @@ void (async () => {
   assert.deepEqual([isOwnMarks(ownMarksName('abc'), 'abc'), isOwnMarks('marks-forma-abc.sync-conflict-1.json', 'abc'), isOwnMarks('marks-forma-abd.json', 'abc')], [true, true, false]);
 
   // ---------------------------------------------------------------- which version counts
-  const p1 = make('p1', 'first'), [green] = changed([p1], { colour: 'green' }, NOW + 5, [], me);
+  const p1 = make('p1', 'first'), [green] = edit([p1], { colour: 'green' }, NOW + 5, [], me);
   assert.deepEqual([latest(p1, green), latest(green, p1)], [[green], [green]], 'the later one, in any order');
   assert.deepEqual([green.device, green.made, green.colour, green.text], ['Pixel', NOW, 'green', 'first'], 'the whole of it, and where it was made');
   const twin = { ...green, file: 'marks-a.json' };
   assert.deepEqual([latest(twin, green), latest(green, twin)], [[green], [green]], 'at the same time: the file that sorts last');
-  assert.ok(changed([p1], { note: 'n' }, NOW - 9e9, [], me)[0].changed > p1.changed, 'a clock that is behind');
+  assert.ok(edit([p1], { note: 'n' }, NOW - 9e9, [], me)[0].changed > p1.changed, 'a clock that is behind');
   const strange = parseMark({ ...p1.raw, stars: 5, colour: 'red' }, 'f', 'Pixel')!;
-  assert.deepEqual([changed([strange], { note: 'n' }, NOW, [], me)[0].raw.stars, changed([strange], { note: 'n' }, NOW, [], me)[0].raw.colour], [5, 'red'], 'what is not known here stays');
+  assert.deepEqual([edit([strange], { note: 'n' }, NOW, [], me)[0].raw.stars, edit([strange], { note: 'n' }, NOW, [], me)[0].raw.colour], [5, 'red'], 'what is not known here stays');
 
   // deleted, and put back
-  const [gone] = changed([p1], { deleted: true }, NOW + 9, [], me);
+  const [gone] = edit([p1], { deleted: true }, NOW + 9, [], me);
   assert.deepEqual([show([p1, gone]), show([gone, p1])], [[], []]);
   assert.deepEqual([gone.text, 'note' in gone.raw, 'colour' in gone.raw], ['first', false, false]);
-  const [back] = changed([p1], {}, NOW + 9, [gone], me);
+  const [back] = edit([p1], {}, NOW + 9, [gone], me);
   assert.deepEqual(show([p1, gone, back]).map((s) => s.colour), ['yellow'], 'Ctrl+Z');
-  assert.equal(show([p1, gone, ...changed([p1], { colour: 'green' }, NOW + 20, [], phone)]).length, 1, 'changed elsewhere after it was deleted here: it stays');
+  assert.equal(show([p1, gone, ...edit([p1], { colour: 'green' }, NOW + 20, [], phone)]).length, 1, 'changed elsewhere after it was deleted here: it stays');
 
   // ---------------------------------------------------------------- the same words marked twice
   const k1 = make('k1', 'same words', phone, NOW - 100), k2 = make('k2', 'same  words', { file: 'marks-tablet.json', device: 'Tablet' }, NOW - 50, { colour: 'green' });
   const both = show([k1, k2, p1]);
   assert.deepEqual(both.map((s) => [s.place, s.colour, s.marks.length, s.device, s.made]), [['samewords', 'green', 2, 'Pixel', NOW - 100], ['first', 'yellow', 1, 'Pixel', NOW]], 'shown once: as it was changed last, and made first');
-  const off = changed(both[0].marks, { deleted: true }, NOW, [], me);
+  const off = changed(both[0], { deleted: true }, NOW, [], me);
   assert.deepEqual([off.length, new Set(off.map((m) => m.changed)).size, show([k1, k2, ...off])], [2, 1, []], 'deleted under each of its ids');
-  assert.deepEqual(show([k1, k2, ...changed(both[0].marks, { note: 'n' }, NOW, [], me)]).map((s) => [s.note, s.marks.length]), [['n', 2]]);
+  assert.deepEqual(show([k1, k2, ...changed(both[0], { note: 'n' }, NOW, [], me)]).map((s) => [s.note, s.marks.length]), [['n', 2]]);
+  { // what shows stays, but for what is changed, in whatever order the files are read
+    const old = make('o1', 'w', phone, NOW - 100, { note: 'old' }), late = make('o2', 'w', phone, NOW - 50, { colour: 'green', note: 'new' });
+    for (const [a, b] of [[old, late], [late, old]]) {
+      const [s] = show([a, b]), after = (to: Parameters<typeof changed>[1]): (string | undefined)[] => { const n = changed(s, to, NOW, [], me); return [show(n), show([...n].reverse())].flatMap(([x]) => [x.colour, x.note, x.mark.id]); };
+      assert.deepEqual(after({ colour: 'pink' }), ['pink', 'new', late.id, 'pink', 'new', late.id]);
+      assert.deepEqual(after({ note: 'x' }), ['green', 'x', late.id, 'green', 'x', late.id]);
+    }
+  }
   assert.deepEqual(shownMarks(latest(k1, k2, p1), none).length, 2, 'also when they are not found in the book');
   assert.equal(shownMarks(latest(k1, make('k3', 'same words', phone, NOW - 40), parseMark({ ...k2.raw, before: 'elsewhere' }, 'f', null)!), none).length, 2, 'the same words at another place are another one');
 
   // a third one turns up after that was deleted
-  const [only] = changed([k1], { deleted: true }, NOW, [], me);
+  const [only] = edit([k1], { deleted: true }, NOW, [], me);
   assert.deepEqual(show([k1, only, k2]), [], 'nobody changed it since: deleted too');
   assert.equal(show([k1, only, make('k4', 'same words', phone, NOW - 50, { note: 'mine' })])[0].note, 'mine', 'but words of the person are shown');
   assert.equal(show([k1, only, make('k5', 'same words', phone, NOW + 50)]).length, 1, 'and so is what was marked later');
@@ -118,7 +128,7 @@ void (async () => {
     const sees: Record<string, Record<string, string | null>> = Object.fromEntries(names.map((d) => [d, { a: null, b: null, c: null }]));
     const skew: Record<string, number> = { a: 0, b: (rnd() - 0.5) * 2e4, c: (rnd() - 0.5) * 2e4 };
     const by = (d: string): Writer => ({ file: `marks-${d}.json`, device: d });
-    const all = (d: string): Mark[] => latest(...names.flatMap((o) => { const t = o === d ? files[d] : sees[d][o]; return t === null ? [] : parseMarks(t, `marks-${o}.json`, A)!; }));
+    const all = (d: string): Mark[] => latest(...[...names.slice(names.indexOf(d)), ...names.slice(0, names.indexOf(d))].flatMap((o) => { const t = o === d ? files[d] : sees[d][o]; return t === null ? [] : parseMarks(t, `marks-${o}.json`, A)!; }));
     const written = new Set<string>(), dropped = new Set<string>();
     let n = 0;
     for (let step = 0; step < 50; step++) {
@@ -131,8 +141,8 @@ void (async () => {
         const s = pick(shown), to = rnd() < 0.3 ? { deleted: true } : rnd() < 0.5 ? { colour: 'green' as const } : { note: `note ${step}` };
         if (to.note) written.add(to.note);
         for (const old of [s.note]) if (old !== '' && (to.note || to.deleted)) dropped.add(old);
-        save(changed(s.marks, to, clock, atSamePlace(all(d), s.mark, find), by(d)));
-        assert.equal(shownMarks(all(d), find).some((t) => t.place === s.place), !to.deleted, 'what a person does shows at once');
+        save(changed(s, to, clock, atSamePlace(all(d), s.mark, find), by(d)));
+        assert.deepEqual(shownMarks(all(d), find).filter((t) => t.place === s.place).map((t) => [t.colour, t.note]), to.deleted ? [] : [[to.colour ?? s.colour, to.note ?? s.note]], 'what a person does shows at once, and nothing else changes');
       } else { const o = pick(names); if (o !== d) sees[d][o] = files[o]; }
     }
     for (const d of names) for (const o of names) sees[d][o] = files[o];

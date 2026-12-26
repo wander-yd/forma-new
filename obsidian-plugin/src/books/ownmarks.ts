@@ -2,7 +2,7 @@
 // person's own work, so it is kept on the device at once, until it is in the file; the disk is obsidian/booktab.ts.
 // BookMarks is what the reader has: the highlights of one book, from the files of all devices, and what can be done to them.
 
-import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, changed, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
+import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
 import { type MarkFinder, type Passage, compareSpots } from './markplace';
 import { Away, type OwnFile } from './ownprogress';
 
@@ -26,7 +26,7 @@ export interface OwnMarksHost {
   file(path: string): Promise<OwnFile>;
   now(): number;
   later(run: () => void, ms: number): () => void;
-  /** They could not be written, several times over. Told once. [kept]: they are kept on the device. */
+  /** They could not be written. [kept]: they are kept on the device; told once, after several times. Not kept: told at once. */
   failed(why: string, kept: boolean): void;
   /** The file was damaged, and what was in it is not known: it was put away under another name. */
   damaged(): void;
@@ -54,8 +54,13 @@ export class OwnMarks {
   private readonly files = new Map<string, Promise<void>>();
   /** Each file as it was last read or written here, for when it is found damaged or gone. */
   private readonly good = new Map<string, string>();
+  /** Every version made or changed here since Forma started, by book: another tab of the book has not read it yet. */
+  private readonly here = new Map<string, Map<string, Mark>>();
+  /** Whether the device keeps what waits; [why]: what stood in the way of the last write. */
   private keeps = true;
+  private why: string | null = null;
   private told = false;
+  private toldLost = false;
   private closed = false;
 
   constructor(private readonly host: OwnMarksHost) {
@@ -72,6 +77,10 @@ export class OwnMarks {
   /** How this device writes. */
   get by(): Writer { return { file: ownMarksName(this.host.id() ?? ''), device: this.host.device }; }
   now(): number { return this.host.now(); }
+  /** Whether the file called [name] is this device's, or a copy Syncthing made of it. */
+  mine(name: string): boolean { const id = this.host.id(); return id !== null && isOwnMarks(name, id); }
+  /** What was made or changed here in the book [md5], in any tab. */
+  latest(md5: string): Iterable<Mark> { return this.here.get(md5)?.values() ?? []; }
 
   /** Forma has started: what waited since the last time is written. */
   start(): void { for (const key of this.waiting.keys()) this.arm(key, QUIET); }
@@ -90,6 +99,9 @@ export class OwnMarks {
     const key = `${book.md5} ${path}`, w = this.waiting.get(key) ?? { path, book, marks: new Map<string, Mark>() };
     takeIn(w.marks, marks);
     this.waiting.set(key, w);
+    const here = this.here.get(book.md5) ?? new Map<string, Mark>();
+    takeIn(here, marks);
+    this.here.set(book.md5, here);
     this.keep();
     if (!this.fails.has(key) && !this.closed) this.arm(key, QUIET);
   }
@@ -120,7 +132,16 @@ export class OwnMarks {
     try {
       this.host.kept.set(WAITING_KEY, JSON.stringify([...this.waiting.values()].map((w) => ({ path: w.path, book: w.book, marks: [...w.marks.values()].map((m) => m.raw) }))));
       this.keeps = true;
+      this.toldLost = false;
     } catch { this.keeps = false; }
+    this.tellLost();
+  }
+
+  /** They are neither in the file nor kept on the device: that is said at once, also when the folder is only away. */
+  private tellLost(): void {
+    if (this.keeps || this.toldLost || this.why === null || this.waiting.size === 0) return;
+    this.toldLost = true;
+    this.host.failed(this.why, false);
   }
 
   private arm(key: string, ms: number): void {
@@ -137,6 +158,7 @@ export class OwnMarks {
     const marks = [...w.marks.values()];
     const done = this.write(w, marks).then(() => {
       this.fails.delete(key);
+      if (this.fails.size === 0) this.why = null;
       for (const m of marks) if (w.marks.get(m.id) === m) w.marks.delete(m.id);
       if (w.marks.size === 0) this.waiting.delete(key);
       this.keep();
@@ -148,7 +170,9 @@ export class OwnMarks {
       this.fails.set(key, fails);
       this.writing.delete(key);
       this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-      if (fails >= TELL && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e), this.keeps); }
+      this.why = e instanceof Away ? 'their folder is not there now' : e instanceof Error ? e.message : String(e);
+      this.tellLost();
+      if (fails >= TELL && this.keeps && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(this.why, true); }
     });
     this.writing.set(key, done);
     return done;
@@ -181,11 +205,10 @@ export class BookMarks {
   async refresh(): Promise<boolean> {
     const read = await this.own.read(this.path, this.book), news = takeIn(this.all, read.marks);
     if (read.own) {
-      // Made on this device, and not in the file it writes now (another folder is set, or the file is gone): put in it.
+      // Made on this device, and not in the file it writes now (another folder is set, the file is gone, or only Syncthing's copy of it has it): put in it.
       const has = new Map<string, Mark>();
       takeIn(has, read.own);
-      const file = this.own.by.file;
-      this.own.save(this.path, this.book, [...this.all.values()].filter((m) => m.file === file && (has.get(m.id)?.changed ?? -Infinity) < m.changed));
+      this.own.save(this.path, this.book, [...this.all.values()].filter((m) => this.own.mine(m.file) && (has.get(m.id)?.changed ?? -Infinity) < m.changed));
     }
     return news;
   }
@@ -201,16 +224,33 @@ export class BookMarks {
 
   /** Marks [place] (MarkFinder.name). Where these words are marked already, that highlight changes. */
   add(place: MarkPlace, look: { colour: MarkColour; note: string; chapter: string | null }): void {
+    this.sync();
     const there = atSamePlace(this.all.values(), place, this.finder.place), shown = shownMarks(there, this.finder.place)[0];
     if (shown) { this.change(shown, look.note === '' ? { colour: look.colour } : { colour: look.colour, note: look.note }); return; }
     this.put([newMark(this.makeId(), place, look, this.own.now(), there, this.own.by)]);
   }
 
-  /** Changes or deletes [shown]. With an earlier one, and what it was like: puts that back. */
+  /** Changes or deletes [shown], as it is now: it can have changed since it was listed. */
   change(shown: ShownMark<Passage>, to: { colour?: MarkColour; note?: string; deleted?: boolean }): void {
-    const now = shown.marks.map((m) => this.all.get(m.id)).filter((m) => m !== undefined);
-    this.put(changed(shown.marks, to, this.own.now(), [...now, ...atSamePlace(this.all.values(), shown.mark, this.finder.place)], this.own.by));
+    this.sync();
+    const ids = new Set(shown.marks.map((m) => m.id));
+    // (Deleted on another device since: what the person does to it now counts.)
+    this.over(shownMarks(this.all.values(), this.finder.place).find((s) => s.marks.some((m) => ids.has(m.id))) ?? shown, to);
   }
+
+  /** Puts back what [was] was like when it was listed, also over what another device wrote since (Ctrl+Z after deleting it; a colour is put back with [change]). */
+  putBack(was: ShownMark<Passage>): void {
+    this.sync();
+    this.over(was, {});
+  }
+
+  private over(shown: ShownMark<Passage>, to: Parameters<typeof changed>[1]): void {
+    const now = shown.marks.map((m) => this.all.get(m.id)).filter((m) => m !== undefined);
+    this.put(changed(shown, to, this.own.now(), [...now, ...atSamePlace(this.all.values(), shown.mark, this.finder.place)], this.own.by));
+  }
+
+  /** What another tab of the book did is known here before anything is done on top of it. */
+  private sync(): void { takeIn(this.all, this.own.latest(this.book.md5)); }
 
   private put(marks: Mark[]): void {
     takeIn(this.all, marks);

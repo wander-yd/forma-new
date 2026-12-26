@@ -12,7 +12,7 @@ import { quoteNote } from '../bookquote';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
-import { isOwnMarks, readMarks } from '../books/marks';
+import { ownMarksName, readMarks } from '../books/marks';
 import { OwnMarks } from '../books/ownmarks';
 import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
@@ -33,6 +33,8 @@ export interface BookSetup {
   kept: KeyValue;
   /** The folder the phone syncs books with, as set on this device; '' when none is. */
   folder(): string;
+  /** Whether that was changed a moment ago, and may still be being typed. */
+  folderNew?(): boolean;
   notice(message: string): void;
   own: OwnBookProgress;
 }
@@ -95,79 +97,107 @@ interface ReadingPlace { files: ReadingFolder; folder: string; disk: boolean }
 
 /** Where the Books folder [set] can be: a whole path of this computer, or written for the vault ("/Books" can be either). */
 function setPlaces(app: Pick<App, 'vault'>, node: NodeSide, set: string): ReadingPlace[] {
-  const disk = /^(?:[a-z]:|\\\\|\/)/i.test(set) ? diskReading(node) : null;
+  const disk = /^(?:[a-z]:|\\\\|\/.)/i.test(set) ? diskReading(node) : null;
   return [...(disk ? [{ files: disk, folder: set, disk: true }] : []), { files: vaultReading(app.vault.adapter), folder: set.replace(/\\/g, '/').replace(/^\/+/, ''), disk: false }];
 }
 
-/**
- * The `.reading` folders for the book at [path], the one this computer writes in first: in the folder of the book or one
- * above it, else for the Books folder, else at the top of the vault. (That last one may be Forma's own, made for a highlight
- * before the Books folder was set: it must not hide the one the phone writes in.)
- */
-async function readingPlaces(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string): Promise<ReadingPlace[]> {
-  const vault = vaultReading(app.vault.adapter), out: ReadingPlace[] = [], set = cleanFolder(books);
-  const own = await findReading(vault, path.slice(0, Math.max(0, path.lastIndexOf('/'))));
-  if (own !== null) out.push({ files: vault, folder: own, disk: false });
-  for (const p of set === '' ? [] : setPlaces(app, node, set)) {
+/** The `.reading` folder in the vault for the book at [path]: in its folder or one above it. */
+async function bookPlace(app: Pick<App, 'vault'>, path: string): Promise<ReadingPlace | null> {
+  const files = vaultReading(app.vault.adapter), folder = await findReading(files, path.slice(0, Math.max(0, path.lastIndexOf('/'))));
+  return folder === null ? null : { files, folder, disk: false };
+}
+
+/** The Books folder [set] itself, and the `.reading` folder in it or above it; null when it is not there now (a drive that is away). */
+async function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<{ books: ReadingPlace; reading: ReadingPlace | null } | null> {
+  let books: ReadingPlace | null = null;
+  for (const p of setPlaces(app, node, set)) {
+    // (What is above a folder that is not there is another one's.)
+    if (p.folder !== '' && !await p.files.exists(p.folder).catch(() => false)) continue;
     const folder = await findReading(p.files, p.folder);
-    if (folder === null) continue;
-    if (own === null || own.includes('/')) out.push({ ...p, folder }); else out.unshift({ ...p, folder });
-    break;
+    if (folder !== null) return { books: p, reading: { ...p, folder } };
+    books ??= p;
   }
+  return books && { books, reading: null };
+}
+
+/** At the top of the vault: it may be Forma's own, made for a highlight before the Books folder was set, and must not stand for the one the phone writes in. */
+const atTop = (p: ReadingPlace): boolean => !p.disk && !p.folder.includes('/');
+
+/** [work], or null when it is not done after [ms] (a network drive that does not answer). */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer = 0;
+  const late = new Promise<null>((done) => { timer = window.setTimeout(() => { done(null); }, ms); });
+  try { return await Promise.race([work, late]); } finally { window.clearTimeout(timer); }
+}
+
+/**
+ * What [read] finds in the `.reading` folders for the book at [path]: the one of the book, and the one of the Books folder
+ * [books]. The second is not waited for longer than [ms] when there is a first. [ours]: this computer writes there (see `place`).
+ */
+async function fromPlaces<T>(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, ms: number, read: (p: ReadingPlace) => Promise<T>): Promise<{ got: T; ours: boolean }[]> {
+  const set = cleanFolder(books), own = await bookPlace(app, path);
   // (The Books folder can be in the vault, by either kind of path.)
   const whole = (p: ReadingPlace): string => (wholePath(app, p) ?? p.folder).replace(/\\/g, '/').toLowerCase();
-  return out.filter((p, i) => out.findIndex((q) => whole(q) === whole(p)) === i);
+  const second = async (): Promise<{ same: true } | { same: false; got: T } | null> => {
+    const at = (await booksPlace(app, node, set))?.reading;
+    if (!at) return null;
+    return own && whole(at) === whole(own) ? { same: true } : { same: false, got: await read(at) };
+  };
+  const other = set === '' ? null : second(), first = own && await read(own), theirs = other && await (own ? within(other, ms) : other);
+  const out = own ? [{ got: first as T, ours: !atTop(own) || set === '' || theirs?.same === true }] : [];
+  if (theirs?.same === false) out.push({ got: theirs.got, ours: !own || atTop(own) });
+  return out;
 }
 
 /** [p] as a path of this computer; null when the vault has none. */
 const wholePath = (app: Pick<App, 'vault'>, p: Pick<ReadingPlace, 'folder' | 'disk'>): string | null =>
   (p.disk ? p.folder : (app.vault.adapter as { getFullPath?(p: string): string }).getFullPath?.(p.folder) ?? null);
 
+/** A book that opens waits less than this for a Books folder that does not answer, when it has a folder of its own (BookReader: 2 s), and highlights or a write so long (ms). */
+const SOON = 1500, PATIENT = 10_000;
+
 /** What the progress files of other devices say about the book at [path] (its [md5]), the newest first. [books]: the Books folder setting; [own]: the id of this device's file, which is passed over. */
 export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, now: number, own: string | null = null): Promise<Progress[]> {
-  const all: Progress[] = [];
-  for (const at of await readingPlaces(app, node, path, books)) all.push(...(await readProgress(at.files, at.folder, now)).get(md5) ?? []);
-  return all.filter((p) => own === null || !isOwnFile(p.file, own)).sort((a, b) => b.at - a.at);
+  const all = await fromPlaces(app, node, path, books, SOON, async (at) => (await readProgress(at.files, at.folder, now)).get(md5) ?? []);
+  return all.flatMap((r) => r.got).filter((p) => own === null || !isOwnFile(p.file, own)).sort((a, b) => b.at - a.at);
 }
 
 /** What this computer writes for the other devices: [id] is in the names of its files (null when there can be none here). */
 export interface OwnBookProgress { id(): string | null; progress: OwnProgress; marks: OwnMarks }
 
-export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'>, node: NodeSide = pageNodeSide()): OwnBookProgress {
+export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 'kept' | 'folder' | 'folderNew' | 'notice'>, node: NodeSide = pageNodeSide()): OwnBookProgress {
   let computer = '';
   try { computer = computerName((node.req?.('os') as { hostname?(): string } | undefined)?.hostname?.() ?? ''); } catch { /* it has no name */ }
-  /** The books a folder was found for since Forma started: one that is gone comes back. */
+  /** The books a folder was found for since Forma started, with the setting it was found by: one that is gone comes back. */
   const found = new Set<string>();
   const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
   const wait = (ms: number): Promise<void> => new Promise((r) => { window.setTimeout(r, ms); });
   const later = (run: () => void, ms: number): (() => void) => { const t = window.setTimeout(run, ms); return () => { window.clearTimeout(t); }; };
-  /** The folder to write in; null when there is none. */
-  const place = async (path: string): Promise<ReadingPlace | null> => {
-    const at = (await readingPlaces(app, node, path, setup.folder()))[0] ?? null;
-    if (at) found.add(path);
-    return at;
-  };
-  /** Where there is none for the book at [path], one is made: in the Books folder, else at the top of the vault. */
-  const placeToMake = async (path: string): Promise<Pick<ReadingPlace, 'folder' | 'disk'>> => {
-    const set = cleanFolder(setup.folder());
-    if (found.has(path)) throw new Away();
-    if (set === '') return { folder: '.reading', disk: false };
-    for (const p of setPlaces(app, node, set)) if (p.folder !== '' && await p.files.exists(p.folder).catch(() => false)) return { folder: `${p.folder}/.reading`, disk: p.disk };
-    throw new Away();
+  /**
+   * The folder to write in for the book at [path]: the one in its folder or above it, else the Books folder's when one is set,
+   * else the one at the top of the vault. Where there is none it is null, or with [make] the one to make. Throws [Away] when
+   * the Books folder, or what was found before, is not there now: what is to be written waits for it.
+   */
+  const place = async (path: string, make: boolean): Promise<Pick<ReadingPlace, 'folder' | 'disk'> | null> => {
+    const own = await bookPlace(app, path), set = cleanFolder(setup.folder()), key = JSON.stringify([set, path]);
+    const known = (p: ReadingPlace): ReadingPlace => { found.add(key); return p; };
+    if (own && (set === '' || !atTop(own))) return known(own);
+    const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
+    if (at?.reading) return known(at.reading);
+    if (at && own && !make) return own;
+    if (found.has(key)) throw new Away();
+    if (set === '') return make ? { folder: '.reading', disk: false } : null;
+    // (A path that is still being typed is that of another folder.)
+    if (!at || !make || setup.folderNew?.()) throw new Away();
+    return { folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading`, disk: at.books.disk };
   };
   return {
     id,
     progress: new OwnProgress({
       device: computer || null,
       async file(path) {
-        const own = id(), at = own === null ? null : await place(path);
-        if (own === null) return null;
-        if (at === null) {
-          if (found.has(path) || cleanFolder(setup.folder()) !== '') throw new Away();
-          return null;
-        }
-        const whole = wholePath(app, at);
-        return whole ? ownProgressFile(node, whole, own, wait) : null;
+        const own = id(), at = own === null ? null : await place(path, false), whole = at && wholePath(app, at);
+        return own !== null && whole ? ownProgressFile(node, whole, own, wait) : null;
       },
       now: () => Date.now(),
       later,
@@ -178,14 +208,15 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       id,
       device: computer || null,
       async read(path, md5) {
-        const own = id(), places = await readingPlaces(app, node, path, setup.folder()), all = await Promise.all(places.map((p) => readMarks(p.files, p.folder, md5)));
-        const mine = own === null || !all[0] || all[0].unread.some((n) => isOwnMarks(n, own)) ? null : all[0].marks.filter((m) => isOwnMarks(m.file, own));
-        return { marks: all.flatMap((r) => r.marks), own: mine };
+        const own = id(), all = await fromPlaces(app, node, path, setup.folder(), PATIENT, (p) => readMarks(p.files, p.folder, md5));
+        // (Only the very file: a copy that Syncthing made of it can be all that has a highlight, and people delete those.)
+        const file = own === null ? null : ownMarksName(own), ours = all.find((r) => r.ours)?.got;
+        return { marks: all.flatMap((r) => r.got.marks), own: file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file) };
       },
       async file(path) {
         const own = id();
         if (own === null) throw new Error('this device keeps nothing for Forma');
-        const whole = wholePath(app, await place(path) ?? await placeToMake(path)), file = whole && ownMarksFile(node, whole, own, wait);
+        const at = await place(path, true), whole = at && wholePath(app, at), file = whole && ownMarksFile(node, whole, own, wait);
         if (!file) throw new Error('the vault is not a folder of this computer');
         return file;
       },

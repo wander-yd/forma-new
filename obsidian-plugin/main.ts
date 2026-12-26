@@ -183,9 +183,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
   /** The folder the phone syncs books with: a path of this computer, so it is kept here and not in data.json. */
   get booksFolder(): string { return localStore(this.app).get(BOOKS_KEY) ?? ''; }
-  saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); this.books.refresh(); }
+  saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); this.booksTyped = Date.now(); this.books.refresh(); }
+  /** When the Books folder was last changed: every letter typed is a change. */
+  private booksTyped = 0;
 
-  private readonly bookSetup = { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message: string) => { new Notice(message); } };
+  private readonly bookSetup = { kept: localStore(this.app), folder: () => this.booksFolder, folderNew: () => Date.now() - this.booksTyped < 60_000, notice: (message: string) => { new Notice(message); } };
   /** How far books are read on this computer, and what is marked in them, for the other devices. */
   private readonly bookProgress = ownBookProgress(this.app, this.bookSetup);
   /** What the cards of books say and show (books/shelf.ts). */

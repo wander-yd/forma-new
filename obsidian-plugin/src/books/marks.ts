@@ -110,8 +110,8 @@ export async function readMarks(files: ReadingFolder, folder: string, md5: strin
 
 // ------------------------------------------------------------- which version counts
 
-/** Whether [a] counts over [b], another version of the same highlight. */
-const over = (a: Mark, b: Mark): boolean => a.changed > b.changed || (a.changed === b.changed && a.file > b.file);
+/** Whether [a] counts over [b], another version of the same highlight or another at the same place. Never by which was read first: that is not the same on every device. */
+const over = (a: Mark, b: Mark): boolean => (a.changed !== b.changed ? a.changed > b.changed : a.file !== b.file ? a.file > b.file : a.id > b.id);
 
 /** Adds [marks] to [all], which has of each highlight the version that counts. Whether anything is new. */
 export function takeIn(all: Map<string, Mark>, marks: Iterable<Mark>): boolean {
@@ -165,7 +165,7 @@ export function shownMarks<P>(all: Iterable<Mark>, find: (m: Mark) => { key: str
     const deleted = Math.max(...gone.map((m) => m.changed), -Infinity);
     const marks = live.filter((m) => m.changed > deleted || m.note !== '').sort((a, b) => (over(a, b) ? -1 : 1));
     if (marks.length === 0) continue;
-    const first = marks.reduce((a, b) => (b.made < a.made ? b : a));
+    const first = marks.reduce((a, b) => (b.made < a.made || (b.made === a.made && b.id < a.id) ? b : a));
     out.push({ place, colour: marks[0].colour, note: marks.find((m) => m.note !== '')?.note ?? '', mark: marks[0], marks, made: first.made, device: first.device });
   }
   return out;
@@ -202,20 +202,21 @@ export function newMark(id: string, place: MarkPlace, look: { colour: MarkColour
   }, by);
 }
 
-/** What to write when [marks], which show as one, change; [there]: everything known of the same words. Also puts back what was deleted. */
-export function changed(marks: Mark[], to: { colour?: MarkColour; note?: string; deleted?: boolean }, now: number, there: Iterable<Mark>, by: Writer): Mark[] {
-  const t = iso(after(now, [...marks, ...there]));
+/**
+ * What to write when [shown] changes; [there]: everything known of the same words. Each of its marks gets the colour and the
+ * note that show, so that it stays as it is seen whichever of them counts. Also puts back what was deleted.
+ */
+export function changed(shown: Pick<ShownMark<unknown>, 'marks' | 'colour' | 'note'>, to: { colour?: MarkColour; note?: string; deleted?: boolean }, now: number, there: Iterable<Mark>, by: Writer): Mark[] {
+  const { marks } = shown, t = iso(after(now, [...marks, ...there]));
+  // (A colour that is not known here stays what it is.)
+  const colour = to.colour ?? marks.find((m) => m.colour === shown.colour)?.raw.colour ?? shown.colour, note = whole(to.note ?? shown.note) || null;
   return marks.map((m) => {
     // (Where it was made is told also when its own file is gone.)
     const raw: Json = { ...m.raw, ...(m.file === by.file || 'device' in m.raw ? {} : { device: m.device }), changed: t };
-    if (to.deleted) {
-      // (Its words stay, by which another device knows what was deleted. What the person wrote does not.)
-      for (const gone of ['note', 'colour', 'chapter']) delete raw[gone];
-      return entry({ ...raw, deleted: true }, by);
-    }
-    if (to.colour !== undefined) raw.colour = to.colour;
-    if (to.note !== undefined) raw.note = whole(to.note) || null;
-    return entry(raw, by);
+    if (!to.deleted) return entry({ ...raw, colour, note }, by);
+    // (Its words stay, by which another device knows what was deleted. What the person wrote does not.)
+    for (const gone of ['note', 'colour', 'chapter']) delete raw[gone];
+    return entry({ ...raw, deleted: true }, by);
   });
 }
 

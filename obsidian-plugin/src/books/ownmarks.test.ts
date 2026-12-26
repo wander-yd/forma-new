@@ -127,6 +127,26 @@ void (async () => {
     own.save('b', book, [mark(1)]);
     for (const ms of [1000, 30_000, 60_000]) await b.pass(ms);
     assert.deepEqual(b.told, ['in use false']);
+    // also when it was told before that others were kept, and when the folder is only away
+    const c = bench(), later = new OwnMarks(c.host);
+    c.state.broken = 3;
+    later.save('b', book, [mark(1)]);
+    for (const ms of [1000, 30_000, 60_000, 120_000]) await c.pass(ms);
+    assert.deepEqual(c.told, ['in use true']);
+    c.state.away = c.state.full = true;
+    later.save('b', book, [mark(2)]);
+    await c.pass(1000);
+    assert.deepEqual(c.told.slice(1), ['their folder is not there now false'], 'at once');
+    // kept at first, then the device is full: nobody waits for the next try to be told
+    const d = bench(), third = new OwnMarks(d.host);
+    d.state.away = true;
+    third.save('b', book, [mark(1)]);
+    await d.pass(1000);
+    assert.deepEqual(d.told, []);
+    d.state.full = true;
+    third.save('b', book, [mark(2)]);
+    third.save('b', book, [mark(3)]);
+    assert.equal(d.told.length, 1);
   }
   { // the folder is away for long: nobody is troubled
     const b = bench(), own = new OwnMarks(b.host);
@@ -182,7 +202,7 @@ void (async () => {
     const was = open.list()[0];
     open.change(was, { deleted: true });
     assert.equal(open.list().length, 3);
-    open.change(was, {});
+    open.putBack(was);
     assert.equal(say(open)[0], 'keeper green who?', 'put back');
     open.change(open.list()[0], { note: '' });
     await b.pass(1000);
@@ -201,6 +221,32 @@ void (async () => {
     assert.equal(idsIn(b.state.text).length, 4, 'and is written again');
   }
 
+  { // two tabs of a book, and a device whose clock is ahead
+    const b = bench(), own = new OwnMarks(b.host), one = new BookMarks(own, 'b', book, finder(), id), two = new BookMarks(own, 'b', book, finder(), id);
+    const phone = (at: number, more: object): Mark => parseMarks(JSON.stringify({ format: 'reading-app-marks', version: 1, device: 'Pixel', books: [{ md5: A, marks: [{ id: 'from-the-phone', text: 'tide', href: 'OPS/c1.xhtml', changed: new Date(at).toISOString(), ...more }] }] }), 'marks-phone.json', A)![0];
+    let says = [phone(NOW + 300_000, {})];
+    b.host.read = async () => ({ marks: says, own: [] });
+    await one.refresh();
+    await two.refresh();
+    const listed = one.list()[0], inTwo = two.list()[0];
+    one.change(listed, { colour: 'green' });
+    two.change(inTwo, { note: 'mine' });
+    assert.deepEqual(say(two), ['tide green mine'], 'the second change is on top of the first');
+    await b.pass(1000);
+    assert.deepEqual(parseMarks(b.state.text!, 'f', A)!.map((m) => [m.colour, m.note]), [['green', 'mine']]);
+    // the phone wrote since the list was made: a colour does not take its words away
+    says = [phone(NOW + 400_000, { note: 'important' })];
+    await one.refresh();
+    one.change(listed, { colour: 'pink' });
+    assert.deepEqual(say(one), ['tide pink important']);
+    // it was deleted there since: what the person does here now counts
+    says = [phone(NOW + 500_000, { deleted: true })];
+    await one.refresh();
+    assert.deepEqual(say(one), []);
+    one.change(listed, { colour: 'blue' });
+    assert.deepEqual(say(one), ['tide blue']);
+  }
+
   // ---------------------------------------------------------------- on a real disk
   const top = fs.mkdtempSync(join(tmpdir(), 'forma-marks-'));
   try {
@@ -213,9 +259,10 @@ void (async () => {
     };
     const app = { vault: { adapter } } as unknown as Parameters<typeof ownBookProgress>[0], set = { folder: '' };
     (globalThis as { window?: unknown }).window ??= globalThis;
-    const computer = (): OwnBookProgress => {
-      const memory = new Map<string, string>(), setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'> = { kept: { get: (k) => memory.get(k) ?? null, set: (k, v) => { memory.set(k, v); } }, folder: () => set.folder, notice: (m) => { assert.fail(m); } };
-      return ownBookProgress(app, setup, node);
+    let typing = false;
+    const computer = (on = node): OwnBookProgress => {
+      const memory = new Map<string, string>(), setup: Pick<BookSetup, 'kept' | 'folder' | 'folderNew' | 'notice'> = { kept: { get: (k) => memory.get(k) ?? null, set: (k, v) => { memory.set(k, v); } }, folder: () => set.folder, folderNew: () => typing, notice: (m) => { assert.fail(m); } };
+      return ownBookProgress(app, setup, on);
     };
     const tab = (own: OwnBookProgress, path = 'Books/Novels/a.epub'): BookMarks => new BookMarks(own.marks, path, book, finder(), id);
     const pc = computer(), laptop = computer(), at = `${vaultAt}/.reading`, name = ownMarksName(pc.id()!);
@@ -279,7 +326,54 @@ void (async () => {
     fs.renameSync(`${outside} away`, outside);
     await waits.marks.settled();
     assert.deepEqual(fs.readdirSync(`${outside}/.reading`).length, 2);
-    for (const c of [pc, laptop, fresh, waits]) await c.marks.close();
+
+    // The Books folder is away, and the vault has a .reading at its top: nothing is written there instead.
+    fs.mkdirSync(at);
+    fs.renameSync(outside, `${outside} away`);
+    const patient = computer(), own = tab(patient);
+    own.add(place(1, 'sea'), plain);
+    patient.progress.save('Books/Novels/a.epub', { md5: A, title: 'T', author: null, percent: 5, fraction: 0.05, at: NOW, finished: false, href: 'c1', spine: 1, progression: 0 });
+    await patient.marks.settled();
+    await patient.progress.settled();
+    assert.deepEqual(fs.readdirSync(at), []);
+    fs.renameSync(`${outside} away`, outside);
+    await patient.marks.settled();
+    await patient.progress.settled();
+    assert.deepEqual([fs.readdirSync(at), fs.existsSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`), fs.existsSync(`${outside}/.reading/${ownFileName(patient.id()!)}`)], [[], true, true]);
+
+    // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
+    const file1 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, copy = file1.replace('.json', '.sync-conflict-20261226-120000-ABCDEFG.json');
+    fs.renameSync(file1, copy);
+    fs.writeFileSync(file1, JSON.stringify({ format: 'reading-app-marks', version: 1, books: [] }));
+    await tab(patient).refresh();
+    await patient.marks.settled();
+    fs.rmSync(copy);
+    assert.deepEqual(parseMarks(fs.readFileSync(file1, 'utf8'), 'f', A)!.map((m) => m.text), ['sea']);
+
+    // The path is still being typed: no folder is made on the way there.
+    fs.rmSync(`${outside}/.reading`, { recursive: true });
+    typing = true;
+    const typed = computer();
+    tab(typed).add(place(1, 'sea'), plain);
+    await typed.marks.settled();
+    assert.deepEqual([fs.existsSync(`${outside}/.reading`), fs.readdirSync(at)], [false, []]);
+    typing = false;
+    await typed.marks.settled();
+    assert.equal(fs.readdirSync(`${outside}/.reading`).length, 1);
+
+    // A Books folder on a drive that never answers: a book with a folder of its own does not wait for it.
+    fs.mkdirSync(`${vaultAt}/Books/.reading`);
+    fs.writeFileSync(`${vaultAt}/Books/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
+    const hangs = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: () => new Promise(() => {}) } } : node.req(n)) };
+    const started = Date.now();
+    assert.deepEqual((await bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now())).map((p) => p.percent), [45]);
+    assert.ok(Date.now() - started < 1900, 'sooner than the reader gives up');
+    const net = computer(hangs);
+    tab(net).add(place(1, 'sea'), plain);
+    await net.marks.settled();
+    assert.equal(fs.readdirSync(`${vaultAt}/Books/.reading`).length, 2);
+    fs.rmSync(`${vaultAt}/Books/.reading`, { recursive: true });
+    for (const c of [pc, laptop, fresh, waits, patient, typed, net]) await c.marks.close();
 
     // Damaged twice: both are kept.
     const file = ownMarksFile(node, at, 'x-y-z', async () => {})!;
