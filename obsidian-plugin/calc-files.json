@@ -90,6 +90,7 @@
     "src/note/diagram.ts",
     "src/note/filelinks.ts",
     "src/note/fill.ts",
+    "src/note/flow/drawn.ts",
     "src/note/flow/edit.ts",
     "src/note/flow/model.ts",
     "src/note/flow/scan.ts",

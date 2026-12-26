@@ -36,7 +36,7 @@ import {
   ARROW_HEAD, CONNECTOR_TEXT, OTHER_END, REMOVE_CONNECTOR, RESET_SHAPE, arrowItems, connectItem,
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem, SHARE,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_FLOWCHART, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem, SHARE,
 } from '../menuitems';
 
 /**
@@ -414,8 +414,8 @@ export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Spr
  * Desktop right-click on empty space: a new note or a paste there; search and the whole map. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), Show Sprint ▸ with the Sprints that have no box, to put one there, and Daywheel here.
  */
-/** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. [share]: it can be shared by a link. */
-export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?: boolean } | null = null, page = false, turn: 'page' | 'map' | null = null, boundary = false, share = false): MenuEntry[] {
+/** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. [share]: it can be shared by a link. [flowchart]: one can be made by clicking here. */
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?: boolean } | null = null, page = false, turn: 'page' | 'map' | null = null, boundary = false, share = false, flowchart = false): MenuEntry[] {
   const here: MenuEntry[] = [];
   if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
   if (boxes && boxes.without.length > 0) {
@@ -424,6 +424,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
   if (boxes?.daywheel) here.push({ title: 'Daywheel here', icon: 'clock', cmd: { do: 'daywheel-new' } });
   return [
     NEW_NOTE,
+    ...(flowchart ? [NEW_FLOWCHART] : []),
     ...here,
     '-',
     PASTE,

@@ -50,6 +50,7 @@ import { pdfScreenChecks } from './pdf-screen.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { diagramChecks } from './diagrams.mjs';
+import { flowchartChecks } from './flowchart.mjs';
 import { touchSizeChecks } from './touch-size.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
@@ -296,7 +297,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -3483,6 +3484,7 @@ await pdfScreenChecks({ part, open, same, ok, out });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await diagramChecks({ part, open, ok, same });
+await flowchartChecks({ part, open, ok, same });
 await touchSizeChecks({ part, open, ok, same });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });

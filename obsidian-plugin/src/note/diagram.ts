@@ -2,7 +2,7 @@
 // Pele, obsidian/diagrams.ts); where the app cannot (web, a friend's page) the code shows as before. Plain data and no
 // page, so it is tested without a browser.
 
-import { type Flow, type FlowParser, readFlow } from './flow/edit';
+import { type Flow, type FlowParser, NEW_STEP, newFlow, readFlow } from './flow/edit';
 import { readMarkdown } from './markdown';
 
 /** What an app's diagram drawer gives: an SVG, or it throws with the line (from 1, 0: unknown) that is wrong. */
@@ -54,6 +54,19 @@ export function loadDiagrams(): void {
     (e: unknown) => { console.error('Forma: diagrams could not be loaded', e); }, // the code stays; not asked again
   );
 }
+
+/** May a flowchart be made by clicking here? (Known for sure once the drawer is ready: flowchartsReady.) */
+export const makesFlowcharts = (): boolean => !!loader && engine !== 'old' && (engine === null || !!engine.parse);
+
+/** Gets the drawer ready; can a flowchart be made by clicking with it? */
+export async function flowchartsReady(): Promise<boolean> {
+  loadDiagrams();
+  await loading;
+  return engine !== null && makesFlowcharts();
+}
+
+/** A new flowchart of one step, as the block of a note. */
+export const newFlowchart = (): string => `\`\`\`mermaid\n${newFlow(NEW_STEP).code}\n\`\`\``;
 
 /** Calls [f] when diagrams can be drawn (what shows their code is then drawn again). Returns how to stop. */
 export function onDiagrams(f: () => void): () => void {

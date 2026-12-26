@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { parse } from 'pele';
 import { textToClipAs } from '../paste';
 import { htmlToMarkdown } from './pasted';
-import { OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
+import { flowchartsReady, makesFlowcharts, newFlowchart, OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
 import { htmlOf } from './htree';
 import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
@@ -168,7 +168,11 @@ void (async () => {
 
   // Clicking in a flowchart needs a drawer that also says what the code means.
   assert.equal(flowOf(CODE), null);
+  assert.equal(await flowchartsReady(), false);
   provideDiagrams(async () => ({ ...engine, parse }));
+  assert.equal(makesFlowcharts(), true, 'offered before the drawer is ready');
+  assert.equal(await flowchartsReady(), true);
+  assert.deepEqual(flowOf(wholeDiagram(newFlowchart())!)?.steps.map((x) => x.words), ['New step']);
   drawDiagram(CODE);
   await settled();
   assert.deepEqual(flowOf(CODE)?.steps.map((x) => x.words), ['Start', 'OK?']);
@@ -179,6 +183,8 @@ void (async () => {
   drawDiagram(CODE);
   await settled();
   assert.deepEqual(drawDiagram(CODE), { message: OLD_APP });
+  assert.equal(makesFlowcharts(), false);
   provideDiagrams(null);
+  assert.equal(makesFlowcharts(), false);
   console.log('diagrams ok');
 })();
