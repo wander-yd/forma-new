@@ -117,18 +117,30 @@ assert.equal(cleanDiagram('flowchart LR\n  %% zzsecret\n  A --> B\n  click A "ht
 
 // ---- a step's [[shape]] keeps its words; a link in words loses its folder
 const folderless = (s: string): string => s.replace(/\[\[[^\]]*\//g, '[[');
-for (const shape of ['A[[CI/CD]] --> B[[in/out]]', 'A --x B[[CI/CD]]', 'A -.- D[[a/b]]', 'my-step[[a/b]] ~~~ C & D[[a/b]]']) {
-  assert.equal(shapesKept(`flowchart LR\n  ${shape}`, folderless), `flowchart LR\n  ${shape}`);
+const kept = (code: string): string => shapesKept(code, folderless, read);
+for (const shape of ['A[[CI/CD]] --> B[[in/out]]', 'A --x B[[CI/CD]]', 'A -.- D[[a/b]]', 'my-step[[a/b]] ~~~ C & D[[a/b]]', 'A --> B\n  B[[CI/CD]]:::hot']) {
+  assert.equal(kept(`flowchart LR\n  ${shape}`), `flowchart LR\n  ${shape}`);
 }
-for (const words of ['A["see[[zzsecret/Diary]]"]', 'A["x > y[[zzsecret/Diary]]"]', 'A[see[[zzsecret/Diary]]]', 'A -- see[[zzsecret/Diary]] --> B', 'A["参见[[zzsecret/日记]]"]']) {
-  assert.ok(!shapesKept(`flowchart LR\n  ${words}`, folderless).includes(SECRET), words);
+for (const words of ['A["see[[zzsecret/Diary]]"]', 'A["x > y[[zzsecret/Diary]]"]', 'A[see[[zzsecret/Diary]]]', 'A -- see[[zzsecret/Diary]] --> B', 'A["参见[[zzsecret/日记]]"]',
+  'A -->|see[[zzsecret/Diary]]| B', 'A["Read\n  see[[zzsecret/Diary]]"] --> B', 'A[Q&A[[zzsecret/Diary]]] --> B', 'A[x; see[[zzsecret/Diary]]] --> B', 'A["[[zzsecret/Diary]]"] --> B[[CI/CD]]']) {
+  const code = `flowchart LR\n  ${words}`;
+  assert.ok(!kept(code).includes(SECRET), words);
 }
+assert.ok(kept('flowchart LR\n  A["[[zzsecret/Diary]]"] --> B[[CI/CD]]').includes('[[CI/CD]]'));
+// Without a drawer every one is taken for a link.
+assert.equal(shapesKept('flowchart LR\n  A[[zzsecret/Diary]]', folderless, () => undefined), 'flowchart LR\n  A[[Diary]]');
+
+// ---- what an element is given and does not show goes, under any name; the gantt's "no today line" stays
+gone('C4Context\n  Person(a, "A", "d", $tags="zzsecret")');
+gone('C4Context\n  Person(a, "A", "d", $sprite="zzsecret", $link="zzsecret")');
+stays('gantt\n  todayMarker off\n  dateFormat DD-MM-YYYY\n  section S\n  T :a1, 05-02-2099, 3d');
 
 // ---- in a note and in a title (no drawer here), and no address of this device goes
 const noEmbeds = (): string => 'x';
 const block = (code: string): string => `\`\`\`mermaid\n${code}\n\`\`\``;
 const given = block('flowchart LR\n  %% zzsecret\n  A[[CI/CD]] --> B["see [[Private/Diary]]"]\n  click A "https://zzsecret"');
-const wanted = block('flowchart LR\n  A[[CI/CD]] --> B["see [[Diary]]"]');
+// (Without a drawer no bracket can be told to be a shape's, so A's words lose their "folder" too.)
+const wanted = block('flowchart LR\n  A[[CD]] --> B["see [[Diary]]"]');
 assert.equal(cleanNote(`before\n\n${given}\nafter`, noEmbeds), `before\n\n${wanted}\nafter`);
 assert.ok(!cleanTitle(`Plan\n${given}`, noEmbeds).includes('zzsecret'), 'in a title too');
 assert.ok(!cleanNote('```mermaid {x}\nflowchart LR\n  %% zzsecret\n  A --> B\n```', noEmbeds).includes('zzsecret'));

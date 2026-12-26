@@ -11,8 +11,10 @@ export type Sign = (code: string) => string | null | undefined;
 const FOR_READERS = /^[ \t]*(accDescr\s*\{[^}]*\}|(accTitle|accDescr)[ \t]*:[^\n]*)(\n|$)/gm;
 /** Where the end of a line may begin to be a comment. */
 const MARKS = /%%|#|\/\/|;/g;
-/** An address among quoted words (a C4 element takes one by its place). */
-const QUOTED_ADDRESS = /(,\s*\$link\s*=\s*)?"[a-z][a-z0-9+.-]*:\/\/[^"\n]*"/gi;
+/** Quoted words, with the name they are given by (`$tags="x"` of a C4 element, which draws few of them). */
+const QUOTED = /(,\s*\$\w+\s*=\s*)?"[^"\n]+"/g;
+/** Draws the same today and not tomorrow: "no today line" shows only once today is among the chart's days. */
+const LATER = /^\s*todayMarker\s/;
 /** A line that may go on in the next ones (a quote or a brace left open, a directive, the front matter's fence): each try
  * draws the whole diagram, so only from such a line are runs of lines tried. */
 const opens = (line: string): boolean => line.split('"').length % 2 === 0 || /^\s*---\s*$|%%\{|\{\s*$/.test(line);
@@ -23,8 +25,9 @@ const cleaned = new Map<string, string>();
 /** [code] without whatever can go and leave the drawing [sign] gives as it was. */
 function withoutUnseen(code: string, want: string, sign: Sign): string {
   let lines = code.split('\n');
+  const later = (list: string[]): number => list.filter((l) => LATER.test(l)).length;
   const take = (next: string[]): boolean => {
-    if (sign(next.join('\n')) !== want) return false;
+    if (later(next) < later(lines) || sign(next.join('\n')) !== want) return false;
     lines = next;
     return true;
   };
@@ -35,7 +38,7 @@ function withoutUnseen(code: string, want: string, sign: Sign): string {
     if (i >= lines.length || !opens(lines[i])) continue;
     for (let size = 2; size <= RUN && i + size <= lines.length; size++) if (take([...lines.slice(0, i), ...lines.slice(i + size)])) break;
   }
-  // Parts of a line: a statement between `;`, what follows a mark, an address.
+  // Parts of a line: a statement between `;`, what follows a mark, quoted words.
   for (let i = 0; i < lines.length; i++) {
     const put = (line: string): boolean => line !== lines[i] && take(lines.map((l, j) => (j === i ? line : l)));
     for (let k = lines[i].split(';').length - 1; k >= 0; k--) {
@@ -43,7 +46,7 @@ function withoutUnseen(code: string, want: string, sign: Sign): string {
       if (parts.length > 1) put(parts.filter((_, j) => j !== k).join(';'));
     }
     for (const m of [...lines[i].matchAll(MARKS)]) if (put(lines[i].slice(0, m.index).trimEnd())) break;
-    for (const m of [...lines[i].matchAll(QUOTED_ADDRESS)]) if (!put(lines[i].replace(m[0], () => ''))) put(lines[i].replace(m[0], () => `${m[1] ?? ''}""`));
+    for (const m of [...lines[i].matchAll(QUOTED)]) if (!put(lines[i].replace(m[0], () => ''))) put(lines[i].replace(m[0], () => `${m[1] ?? ''}""`));
   }
   return lines.join('\n').replace(/\n+$/, '');
 }
@@ -88,23 +91,19 @@ export function cleanDiagramsIn(text: string): string {
   return out.join('\n');
 }
 
-/** What stands before the doubled bracket of a flowchart's shape: the start, or the end of a line between steps, and a step's name. */
-const BEFORE_SHAPE = /(^|[\n;&|]|>|---|===|-\.-|~~~|--[xo]|==[xo])[ \t]*[\p{L}\p{N}_-]+$/u;
-
 /**
- * [clean] applied to [code] with the doubled bracket of a flowchart's shape (`B[[CI/CD]]`) hidden from it. Anywhere else
- * (`see[[a/b]]` in words) it is a link like any.
+ * [clean] applied to [code] with the doubled bracket of a flowchart's shape (`B[[CI/CD]]`) hidden from it. Which `[[` is a
+ * shape is asked of the drawer: a word is put behind it, and of a shape the drawing has the word without the brackets.
+ * Where that cannot be told, it is a link like any (and loses its folder).
  */
-export function shapesKept(code: string, clean: (code: string) => string): string {
-  const mark = '\u0001', open = '['.repeat(2);
+export function shapesKept(code: string, clean: (code: string) => string, sign: Sign = diagramSign): string {
+  const mark = '\u0001', open = '['.repeat(2), probe = 'zq0';
   if (!/^\s*(flowchart|graph|swimlane)/m.test(code)) return clean(code);
   const parts = code.split(open);
-  let before = parts[0], hidden = parts[0];
-  for (const part of parts.slice(1)) {
-    const line = before.slice(before.lastIndexOf('\n') + 1);
-    const quoted = line.split('"').length % 2 === 0;
-    hidden += `${!quoted && BEFORE_SHAPE.test(before.slice(-80)) ? mark : open}${part}`;
-    before += open + part;
+  let hidden = parts[0];
+  for (let i = 1; i < parts.length; i++) {
+    const drawn = sign(`${parts.slice(0, i).join(open)}${open}${probe}${parts.slice(i).join(open)}`)?.replace(/<[^>]*>/g, '');
+    hidden += `${drawn?.includes(probe) && !drawn.includes(open + probe) ? mark : open}${parts[i]}`;
   }
   return clean(hidden).split(mark).join(open);
 }
