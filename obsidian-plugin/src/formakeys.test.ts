@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   assert.deepEqual(keyWarnings('quick-switch', rows, {}, false, obsidian), ['Obsidian uses it for "Close": in a Forma space this runs instead.']);
   assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'D' } }, false, []), ['Forma also uses it for "Duplicate": this key takes its place.']);
   assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'B' } }, false, []), ['Forma also uses it for "Bold": this key takes its place, except while you type.']);
+  assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: ['Shift'], key: ' ' } }, false, []), [], 'the keys of a Pitch are held while it runs: no clash');
   assert.match(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'Q' } }, false, [])[0], /Also set for "Quick switch"/);
   assert.deepEqual(keyWarnings('tags', rows, {}, false, obsidian), []);
   assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: [], key: 'F2' } }, false, []), ['Forma also uses it for "Edit the title": this key takes its place.']);

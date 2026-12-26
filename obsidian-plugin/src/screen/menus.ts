@@ -9,7 +9,7 @@ import type { ContextItem } from '../mapview/host';
 import { font } from '../space/font';
 import { copyLineLinkItem, menuItems } from '../viewmenu';
 import { BOUNDARY, COPY, CUT, OTHER_END, PASTE, copyPictureItem, lineLinkItem, arrowItems, colourItems } from '../menuitems';
-import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withConnect } from '../mapview/menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, connectorMenu, frameMenu, moreMenu, topicMenu, withConnect, withPitch } from '../mapview/menus';
 import { type PictureRef, firstPicture, titlePictureAt } from '../attach/copyout';
 import { pictureBoxOf } from '../attach/draw';
 import { cropFromData } from '../attach/crop';
@@ -27,7 +27,7 @@ const withPdf = (pdf: MenuEntry[], menu: MenuEntry[]): MenuEntry[] => (pdf.lengt
 
 /** The menus over the map: which one opens where, and whether one is open. */
 export class ScreenMenus {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'pdfNotes' | 'render' | 'sharing' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'daywheelBoxes' | 'editing' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'noteFiles' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'pdfNotes' | 'pitch' | 'render' | 'sharing' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
 
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   isOpen = false;
@@ -80,7 +80,8 @@ export class ScreenMenus {
       const all = this.s.host.selectedIds;
       // (As below: a Sprint box selected with it is not copied or cut.)
       if (among) { this.s.host.selectedIds = this.s.objects.leaveOut(all); this.s.render(); }
-      entries = bound.frame.free ? this.connecting(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? key : null), all), all) : this.connecting(boundaryMenu(), [key]);
+      entries = bound.frame.free ? this.pitching(this.connecting(this.around(this.ofFrame(this.s.host.selectedIds.length === 1 ? key : null), all), all), all)
+        : this.pitching(this.connecting(boundaryMenu(), [key]), [key]);
     } else if (own) {
       this.s.render();
       const all = box && was.includes(box.id) ? was : this.s.host.selectedIds;
@@ -95,7 +96,7 @@ export class ScreenMenus {
       const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
       const pdf = this.s.pdfNotes.items(box.id, { x: e.clientX, y: e.clientY });
-      entries = this.connecting(this.around(withPdf(pdf, topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView)), all), all);
+      entries = this.pitching(this.connecting(this.around(withPdf(pdf, topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target, this.s.noteFiles.drawnFile(box.id)), this.s.where.id, this.s.daywheelBoxes.canView)), all), all), all);
     } else {
       this.s.host.selected = null;
       this.s.boundaries.select(null);
@@ -104,7 +105,7 @@ export class ScreenMenus {
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.s.shell.file()?.path) && !this.s.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null, this.s.where.id === null, this.s.sharing.can, makesFlowcharts());
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null, this.s.where.id === null, this.s.sharing.can, makesFlowcharts(), this.s.pitch.can);
     }
     this.show(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }
@@ -132,6 +133,11 @@ export class ScreenMenus {
   private connecting(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {
     const on = this.s.connectors.among(ids);
     return on ? withConnect(entries, on) : entries;
+  }
+
+  /** Pitch in [entries], for one Node with something under it or one boundary ([ids]). */
+  private pitching(entries: MenuEntry[], ids: readonly string[]): MenuEntry[] {
+    return ids.length === 1 && this.s.pitch.offers(ids[0]) ? withPitch(entries, ids[0]) : entries;
   }
 
   /** The "Keys" window: every key and mouse action of a space. */
@@ -166,7 +172,7 @@ export class ScreenMenus {
     // A space object's own list (a free picture's), else the map's Node menu.
     const entries = this.around(this.s.objects.moreMenu(id, false)
       ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id, this.s.daywheelBoxes.canView), all);
-    show(entries);
+    show(this.pitching(entries, all));
   }
 
   /** The phone's Arrow and Colour of the selected connector, under the button that opened it. */

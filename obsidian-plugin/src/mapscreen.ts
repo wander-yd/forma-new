@@ -10,7 +10,6 @@ import { speed } from './core/speedlog';
 import { RawTopic, type XmindDoc } from './xmind';
 import { MapStore } from './store/mapstore';
 import type { Saver } from './store/saver';
-import type { Files } from './core/files';
 import { type DoorLook, doorsIn, lookOf } from './door';
 import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
@@ -68,7 +67,9 @@ import { ScreenLook } from './screen/look';
 import { ScreenReports } from './screen/reports';
 import { ScreenFitting } from './screen/fitting';
 import { ScreenPageTurn } from './screen/pageturn';
+import { ScreenPitch } from './screen/pitch';
 import { ScreenSharing } from './screen/sharing';
+import { ScreenStage } from './screen/stage';
 import { ScreenMenus } from './screen/menus';
 import { ScreenKeys, typingIn } from './screen/keys';
 import { ScreenCommands } from './screen/commands';
@@ -99,10 +100,10 @@ function playUnder(target: EventTarget | null): HTMLElement | null {
   return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
 }
 
-/** The copy of the file a look-only screen shows: read once, and whatever is done to it stays here. */
-async function lookStore(files: Files, path: string): Promise<MapStore> {
-  const never: Saver = { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0, readOnly: true };
-  return new MapStore(readMap(await files.readBytes(path)), never);
+/** The copy of the map a look-only screen shows: read once, and whatever is done to it stays here. [docGone]: Saver.docGone. */
+function lookStore(doc: XmindDoc, docGone?: Saver['docGone']): MapStore {
+  const never: Saver = { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0, readOnly: true, docGone };
+  return new MapStore(doc, never);
 }
 
 /** How the doors of a look-only screen look: of most, what is behind them is not there; [has]: that one was sent along. */
@@ -143,6 +144,7 @@ export class MapScreen {
    * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
    */
   private pageEdge(): Edge | null {
+    if (this.stage.on) return null; // (a step goes in the middle)
     return pageEdge(this.boxes, this.room.mapSpace(), this.bars.topCover, undefined, this.freeFrames.areas());
   }
   private get tx(): number { return this.viewport.tx; }
@@ -247,6 +249,7 @@ export class MapScreen {
     get world() { return screen.world; },
     get doors() { return screen.otherFiles.doors; },
     get doorSheets() { return screen.otherFiles.doorSheets; },
+    get tabDoors() { return screen.otherFiles.tabDoors; },
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
     get noteFiles() { return screen.otherFiles.noteFiles; },
@@ -267,7 +270,9 @@ export class MapScreen {
     get places() { return screen.places; },
     get reveal() { return screen.reveal; },
     get room() { return screen.room; },
+    get pitch() { return screen.pitch; },
     get sharing() { return screen.sharing; },
+    get stage() { return screen.stage; },
     drawSoon: () => screen.draw.soon(),
     openInVault: (link, newTab, from) => screen.openInVault(link, newTab, from),
     playCard: (card, play) => screen.playCard(card, play),
@@ -296,6 +301,9 @@ export class MapScreen {
   readonly fitting = new ScreenFitting(this.parts);
   readonly pageTurn = new ScreenPageTurn(this.parts);
   readonly sharing = new ScreenSharing(this.parts);
+  /** Starts a Pitch of this space; and, on the screen of one, what shows its steps. */
+  readonly pitch = new ScreenPitch(this.parts);
+  readonly stage = new ScreenStage(this.parts);
   readonly menus = new ScreenMenus(this.parts);
   readonly keyboard = new ScreenKeys(this.parts);
   readonly commands = new ScreenCommands(this.parts);
@@ -657,6 +665,7 @@ export class MapScreen {
     this.host.bus.on('stepped', () => { void this.otherFiles.doors.refresh(); });
     this.bars.build((f) => this.register(f));
     this.register(() => this.sharing.left());
+    this.register(() => this.pitch.left());
     this.keys.push(...this.keyboard.taken());
     listen(until, el, 'mouseover', (e: MouseEvent) => this.links.hover(e));
     // The map moves by tx / ty only; never let the browser scroll this view.
@@ -755,6 +764,7 @@ export class MapScreen {
   }
 
   private async loadFile(file: ShownFile): Promise<void> {
+    this.pitch.left();
     this.place.keep();
     this.place.path = null;
     this.where.forget();
@@ -776,7 +786,8 @@ export class MapScreen {
       // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
       this.notes.useKept(this.shell.sizes?.file(file.path) ?? null, this.shell.platform.isPhone);
       // A look-only screen reads the file into a copy of its own, which no other tab shares and which is never saved.
-      const store = this.viewOnly ? await lookStore(this.vaultPlatform.files, file.path) : await this.stores.open(file.path);
+      const store = this.shell.staged ? lookStore(this.shell.staged.doc(), (t) => this.shell.staged!.docGone(t))
+        : this.viewOnly ? lookStore(readMap(await this.vaultPlatform.files.readBytes(file.path))) : await this.stores.open(file.path);
       // Another file was shown while this one was read: this one is not wanted any more.
       if (this.shell.file() !== file) { this.stores.release(store, this.host); return; }
       this.letGo();
@@ -833,6 +844,7 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     this.place.leftFile();
     this.sharing.left();
+    this.pitch.left();
     this.reveal.cancel();
     this.players.close();
     this.notePages.leave();
@@ -854,7 +866,7 @@ export class MapScreen {
   }
 
   /** What draws the map, and what that is given (screen/drawing.ts). */
-  private readonly draw = new ScreenDrawing(this.parts, () => (this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
+  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doorLooks() : this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
   private get drawing(): MapRender { return this.draw.map; }
   private get notes(): NoteRenderer { return this.draw.notes; }
   private get measuring(): Measuring { return this.draw.measuring; }
@@ -865,10 +877,10 @@ export class MapScreen {
 
   /** Draws the map again. [onlySelection]: only what is selected or hovered changed, so the last layout may be used (I4). */
   private render(onlySelection = false): void {
-    if (!this.host.doc) return;
+    if (!this.host.doc || !this.stage.draws()) return;
     this.where.check();
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
-    this.freeFrames.drawn();
+    if (!this.stage.on) this.freeFrames.drawn();
     this.where.drawn(); // back at all branches the view went where they were seen: that was used by this draw
     this.pdfNotes.soon(); // pages written in notes and titles get their pictures
     this.outline.changed();

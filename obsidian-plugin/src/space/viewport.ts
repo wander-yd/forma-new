@@ -280,6 +280,15 @@ export class Viewport {
     this.wasTouched = true;
   }
 
+  /** Shows [pan] as it is, past any limit: the place of a step of a Pitch. The draw that asks for it shows it. */
+  show(pan: Pan): void {
+    this.at.tx = pan.tx;
+    this.at.ty = pan.ty;
+    this.at.scale = pan.scale;
+    this.below = Infinity;
+    this.wasFitted = true;
+  }
+
   /**
    * Fits [content] into a view of [view] px (see fitPan); false when it cannot yet (nothing drawn, no size), and
    * then the view stays unfitted. The draw that asks for it shows it.

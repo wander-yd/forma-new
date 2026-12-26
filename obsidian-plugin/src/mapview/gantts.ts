@@ -87,6 +87,9 @@ interface Session {
   large: boolean | null;
 }
 
+/** Their sessions, and how many main branches go right while one is open. */
+interface GanttsShown { right: number | null; sessions: [string, Session][] }
+
 /** A Gantt as the last layout has it, and its drawing once it was drawn. */
 interface Laid {
   model: GanttModel;
@@ -162,6 +165,15 @@ export class Gantts implements SpaceObject {
     this.pressedOnBoard = false;
     this.right = null;
     this.join = null;
+  }
+
+  shownAs(): GanttsShown {
+    return { right: this.right, sessions: [...this.sessions].map(([id, s]) => [id, { ...s, folded: new Map(s.folded) }]) };
+  }
+
+  showAs({ right, sessions }: GanttsShown): void {
+    this.right = right;
+    for (const [id, s] of sessions) this.sessions.set(id, s);
   }
 
   // ------------------------------------------------------------- the layout

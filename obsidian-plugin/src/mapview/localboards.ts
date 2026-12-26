@@ -193,6 +193,9 @@ const BOARD_GHOST: GhostSpec = {
     ['.fkp-lane', 'left'], ['.fsp-card', 'left'], ['.fsp-card', 'bottom']],
 };
 
+/** What is opened and folded in each board, and how many main branches go right while one is open. */
+interface BoardsShown { right: number | null; preferences: [string, BoardPreference][] }
+
 export class LocalBoards implements SpaceObject<BoardDrop> {
   readonly kind = 'board';
   readonly field = KANBAN_KEY;
@@ -325,6 +328,16 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.shown.clear();
     this.throughBoards.clear();
     this.right = null;
+  }
+
+  shownAs(): BoardsShown {
+    return { right: this.right, preferences: [...this.preferences].map(([id, p]) => [id, { expanded: new Map(p.expanded), references: new Map(p.references), displayOpen: false }]) };
+  }
+
+  /** (Without the Display choices: those are for changing the board.) */
+  showAs({ right, preferences }: BoardsShown): void {
+    this.right = right;
+    for (const [id, p] of preferences) this.preferences.set(id, p);
   }
 
   /** The theme's fonts or styles changed: what was measured is out of date. */
