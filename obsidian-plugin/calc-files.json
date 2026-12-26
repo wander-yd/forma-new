@@ -165,6 +165,8 @@
     "src/screen/lookshell.ts",
     "src/screen/outline.ts",
     "src/screen/pageturn.ts",
+    "src/screen/reveal.ts",
+    "src/screen/room.ts",
     "src/screen/shell.ts",
     "src/search/cache.ts",
     "src/search/chips.ts",
