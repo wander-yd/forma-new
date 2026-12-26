@@ -13,10 +13,8 @@ import type { StoreView } from '../store/mapstore';
 import { listen } from '../ui/listen';
 import type { PitchSource } from './playlist';
 import type { PitchHost } from './screen';
-import { type PitchScreen, type PitchStep, deskScreen } from './steps';
+import { CLEAR, type PitchScreen, type PitchStep, deskScreen } from './steps';
 
-/** Px of the screen a step keeps clear of: the path above it, the buttons under it, the sides. */
-const CLEAR = { top: 68, bottom: 76, side: 70 };
 const FADE = 160;
 
 /** [kept] to read: what is written stays here. */

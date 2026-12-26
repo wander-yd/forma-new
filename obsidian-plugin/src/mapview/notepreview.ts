@@ -40,6 +40,8 @@ export interface PreviewHost {
   stays?: boolean;
   /** How much larger than on the map it is (a Pitch: it is read from the back of the room). */
   scale?(): number;
+  /** Px above and below it that are something else's (a Pitch's path and buttons). */
+  clear?: { top: number; bottom: number };
   /** The pictures and files as seen from the file that has the note of Node [id]. */
   pictures(id: string): Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
@@ -217,7 +219,8 @@ export class NotePreview {
       this.close('press');
       this.host.openLink(href, id);
     });
-    const area = { w: host.clientWidth, h: host.clientHeight };
+    const { top, bottom } = this.host.clear ?? { top: 0, bottom: 0 };
+    const area = { w: host.clientWidth, h: host.clientHeight - top - bottom };
     const scale = this.host.scale?.() ?? 1;
     if (scale !== 1) {
       const most = Math.min(PREVIEW.maxW, (area.w - 2 * PREVIEW.margin) / scale);
@@ -231,9 +234,9 @@ export class NotePreview {
     el.style.top = '0px';
     el.style.visibility = 'hidden';
     host.append(el);
-    const at = placePreview(n.rect, n.side, { w: el.offsetWidth * scale, h: el.offsetHeight * scale }, area);
+    const at = placePreview({ ...n.rect, y: n.rect.y - top }, n.side, { w: el.offsetWidth * scale, h: el.offsetHeight * scale }, area);
     el.style.left = `${Math.round(at.x)}px`;
-    el.style.top = `${Math.round(at.y)}px`;
+    el.style.top = `${Math.round(at.y + top)}px`;
     el.style.visibility = '';
     this.shown = { id, key: keyOf(n), rect: { ...n.rect }, el };
     // The diagram drawer may still be loading (this window can be the first to ask for it): shown again once it is there.

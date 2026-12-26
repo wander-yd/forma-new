@@ -2,13 +2,12 @@
 // under the page (a free one, or one in the selected note box or Node), and stays at the foot of the view while the page is
 // taller than that. Part of the map screen (src/mapscreen.ts).
 import { bottomBarRoom } from '../mapview/notepage';
+import { CLEAR } from '../pitch/steps';
 import { PageBar } from '../ui/pagebar';
 import type { ScreenParts } from './parts';
 
 /** Px between the page and the bar, and between the bar and the pane's edges. */
 const GAP = 8, EDGE = 8;
-/** What a Pitch keeps free at its foot, for its own buttons (pitch/screen.ts CLEAR). */
-const PITCH_BAR = 68;
 
 export class ScreenPdfBar {
   private bar: PageBar | null = null;
@@ -51,7 +50,7 @@ export class ScreenPdfBar {
     // (Of a long note only a part is seen in a Pitch: the page may be on another screen of it.)
     if (pitched && !s.stage.sees(box)) { this.bar.hide(); return; }
     // (A phone's round buttons and the app's own bar are at the foot.)
-    const foot = pitched ? PITCH_BAR : phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
+    const foot = pitched ? CLEAR.bottom - EDGE : phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
     const w = dom.offsetWidth, h = dom.offsetHeight;
     const left = Math.max(EDGE, Math.min(box.x + box.w / 2 - w / 2, pane.clientWidth - (s.bars.pageList?.width ?? 0) - w - EDGE));
     // (Under the page's handles and the dot a connector is pulled from.)

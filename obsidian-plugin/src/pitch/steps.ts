@@ -42,8 +42,11 @@ export interface PitchScreen {
 const LOW = 160;
 const room = (w: number, h: number): { w: number; h: number } => ({ w: Math.max(LOW, w), h: Math.max(LOW, h) });
 
+/** Px of a computer's screen a step keeps clear of: the path above it, the buttons under it, the sides. */
+export const CLEAR = { top: 68, bottom: 76, side: 70 };
+
 /** The screen of a computer, or of a projector: words from 1/40 of its height, so that the last row can read them. The margins are for the path and the buttons. */
-export const deskScreen = (w: number, h: number): PitchScreen => { const least = Math.max(LOW, h) / 40; return { ...room(w - 140, h - 144), least, bold: least, most: least * 2.2 }; };
+export const deskScreen = (w: number, h: number): PitchScreen => { const least = Math.max(LOW, h) / 40; return { ...room(w - 2 * CLEAR.side, h - CLEAR.top - CLEAR.bottom), least, bold: least, most: least * 2.2 }; };
 
 /** A phone held upright. */
 export const phoneScreen = (w: number, h: number): PitchScreen => ({ ...room(w - 32, h - 156), least: 15, bold: 12, most: 33 });

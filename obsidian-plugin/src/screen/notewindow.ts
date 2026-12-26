@@ -1,5 +1,6 @@
 // The window with a Node's note while the mouse rests on it (mapview/notepreview.ts) as the map screen uses it: which Node or
 // card the mouse is on, where the window stands, and typing in it. Part of the map screen (src/mapscreen.ts).
+import { CLEAR } from '../pitch/steps';
 import { fingerUsed } from '../mapview/ui';
 import { hasNote } from '../layout';
 import { noteOf } from '../note';
@@ -53,6 +54,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
       || s.backlinks.isOpen || s.notePages.page.isOpen || s.screenPictures.row.cropping,
     stays: s.stage.on,
     scale: () => s.stage.enlarged,
+    clear: s.stage.on ? CLEAR : undefined,
     openLink: (href, id) => { if (s.stage.on) s.stage.link(href, id, true); else s.links.open(href, false, id, true); },
     built: (note, id) => s.links.mark(note, id),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.

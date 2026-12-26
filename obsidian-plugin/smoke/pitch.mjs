@@ -438,7 +438,7 @@ export async function pitchChecks({ part, open, ok, same }) {
 
   await part('desktop pitch: a sound on the space plays, a note fits an upright screen', async () => {
     const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
-      { ...N('Start'), notes: { plain: { content: 'A note with a line that is long enough to want all of the width there is, and then some more' } } },
+      { ...N('Start'), notes: { plain: { content: `A note with a line that is long enough to want all of the width there is, and then some more\n\n${Array.from({ length: 40 }, (_, i) => `row ${i}`).join('\n\n')}` } } },
     ] } }), { page, m, hit } = o;
     await m(() => map.putText('song.mp3', 'a sound'));
     const [song] = await m(() => map.addPictures([{ file: 'song.mp3', x: 300, y: 400 }]));
@@ -450,7 +450,8 @@ export async function pitchChecks({ part, open, ok, same }) {
     await page.setViewportSize({ width: 700, height: 1200 }); await page.waitForTimeout(200);
     await o.go(); await hit('note', 'Start');
     const box = await page.locator('.forma-pitch .fn-preview').boundingBox();
-    ok(box.x >= 0 && box.x + box.width <= 700 && box.width > 500, `all of the note is on the screen (${JSON.stringify(box)})`);
+    const bar = await page.locator('.forma-pitch-bar').boundingBox();
+    ok(box.x >= 0 && box.x + box.width <= 700 && box.width > 500 && box.y > 42 && box.y + box.height <= bar.y, `all of the note is on the screen (${JSON.stringify(box)})`);
     await o.done();
   });
 
