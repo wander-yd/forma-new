@@ -229,6 +229,7 @@ export class ScreenObjects {
     redraw: () => this.s.render(),
     learned: (target, size) => { this.s.pictures.learn(target, size); this.s.drawSoon(); },
     frames: this.s.frames,
+    books: this.s.shell.books ?? null,
     // (A phone's full screen has Crop, Copy and Reset size under a picture.)
     show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
     play: (card) => { this.s.playCard(card); },

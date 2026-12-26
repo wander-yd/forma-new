@@ -1,12 +1,14 @@
-// Obsidian's side of the book reader (books/reader.ts, docs/design/read-books.md): the tab beside the space, the bytes of
-// the book, and where the progress files are. The book is never written, nor another device's progress file: only this
-// computer's own (books/ownprogress.ts), into a `.reading` folder that is there.
+// Obsidian's side of the books (books/reader.ts and books/shelf.ts, docs/design/read-books.md): the tab beside the space, a
+// phone's hand-over to another app, the bytes of a book, and where the progress files are. The book is never written, nor
+// another device's progress file: only this computer's own (books/ownprogress.ts), into a `.reading` folder that is there.
 
 import type { App, TFile } from 'obsidian';
 import type { Files } from '../core/files';
-import type { IconFn } from '../core/platform';
+import type { FileOut, IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
 import { md5 as md5Of } from '../books/md5';
+import { PLACE_KEY, parseOwn } from '../books/follow';
+import { BookShelf } from '../books/shelf';
 import { OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
@@ -40,6 +42,38 @@ export async function openBookBeside(app: App, path: string): Promise<void> {
   if (open[0]) app.workspace.setActiveLeaf(open[0]);
   const leaf = open[0] ? app.workspace.getLeaf('tab') : app.workspace.getLeaf('split', 'vertical');
   await leaf.setViewState({ type: BOOK_VIEW, state: { file: path }, active: true });
+}
+
+/**
+ * A phone does not read books here: the file at [path] goes to another app (the Reading app). Whether Android lets Obsidian
+ * do that is not proven (design §9), so: the app's own "open with another app" first, the share sheet when that is not
+ * there or fails, and words when neither can.
+ */
+export async function handBook(app: App, out: FileOut, path: string, notice: (message: string) => void): Promise<void> {
+  const open = (app as unknown as { openWithDefaultApp?(path: string): unknown }).openWithDefaultApp;
+  if (open) {
+    try { await open.call(app, path); return; } catch { /* the share sheet next */ }
+  }
+  const sent = out.caps.share ? await out.share(path) : 'unsupported';
+  if (sent !== 'shared' && sent !== 'cancelled') notice('Forma: this phone did not take the book. Open it in the Reading app from there.');
+}
+
+/** What the cards of books on the spaces say and show: one for the whole plugin. */
+export function bookShelf(app: App, files: Pick<Files, 'readBytes'>, setup: Pick<BookSetup, 'kept' | 'folder'> & { own: Pick<OwnBookProgress, 'id'> }, phone: boolean, node: NodeSide = pageNodeSide()): BookShelf {
+  const at = (path: string): TFile | null => {
+    const f = app.vault.getAbstractFileByPath(path);
+    return f && 'stat' in f ? f as TFile : null;
+  };
+  return new BookShelf({
+    phone,
+    file: (path) => { const f = at(path); return f && { stamp: `${f.stat.mtime}:${f.stat.size}`, size: f.stat.size }; },
+    read: (path) => files.readBytes(path),
+    readings: (path, md5) => bookReadings(app, node, path, setup.folder(), md5, Date.now(), setup.own.id()),
+    own: (md5) => parseOwn(setup.kept.get(PLACE_KEY + md5), Date.now()),
+    url: (p) => URL.createObjectURL(new Blob([p.bytes as BlobPart], { type: p.type })),
+    revoke: (url) => URL.revokeObjectURL(url),
+    now: () => Date.now(),
+  });
 }
 
 /** The folder a person typed: without the quotes "Copy as path" puts round it, and without a slash at its end. */

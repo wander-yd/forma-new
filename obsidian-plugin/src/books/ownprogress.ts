@@ -3,7 +3,7 @@
 // file and no other. What goes in it and when is worked out here; the disk is obsidian/books.ts.
 
 import type { OwnPlace } from './follow';
-import { ownPlace } from './follow';
+import { CLOCK_SLACK, ownPlace } from './follow';
 import { type Chapter, percentAt, readTo } from './percent';
 
 /** How far a book is read on this device, as its progress file says it. */
@@ -22,8 +22,6 @@ export interface OwnReading {
   progression: number;
 }
 
-/** A clock that was set right by a little is no wrong clock (ms). */
-export const CLOCK_SLACK = 5 * 60 * 1000;
 const LONGEST = 300;
 /** Half a character (a name cut in the middle of one) would make the whole file unreadable for some. */
 const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().encode(s));

@@ -336,20 +336,40 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
-  // A book card: a computer reads it in Forma's own tab beside the space; a phone hands it to Obsidian as any file (E3).
+  // A book (docs/design/read-books.md, E3): its card says how far it is read, Show cover makes it its cover. A computer
+  // reads it in Forma's own tab beside the space; a phone hands it to another app.
   for (const phone of [false, true]) {
-    await part(`a book card opens ${phone ? 'as a file (phone)' : 'the reader (desktop)'}`, async () => {
+    await part(`a book card: progress, cover, open (${phone ? 'phone' : 'desktop'})`, async () => {
       const { page, m } = await open(phone);
-      const [id] = await m(() => { map.vaultPut('Attachments/Sea.epub', new Array(64).fill(1)); return map.addPictures([{ file: 'Sea.epub', x: 300, y: 80 }]); });
+      const [id] = await m(() => { map.vaultBook('Sea.epub', 45); return map.addPictures([{ file: 'Sea.epub', x: 300, y: 80 }]); });
       await m(([x, y]) => map.look(x, y, 1), phone ? [250, -100] : [-100, -200]);
       await page.waitForTimeout(450);
-      const r = (await m(() => map.freePictures())).find((f) => f.id === id).rect;
-      const x = r.x + r.w / 2, y = r.y + r.h / 2;
-      if (phone) { await page.touchscreen.tap(x, y); await page.waitForTimeout(500); await page.touchscreen.tap(x, y); }
-      else await page.mouse.dblclick(x, y);
+      const rect = async () => (await m(() => map.freePictures())).find((f) => f.id === id).rect;
+      const words = () => page.evaluate(() => document.querySelector('.fn-free .fn-cd')?.textContent ?? '');
+      same(await words(), '45% · Chapter 2 · yesterday', 'the card says where the phone is');
+      const mid = async () => { const r = await rect(); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; };
+      const menu = async (item) => {
+        const p = await mid();
+        if (phone) { await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(450); await m((l) => map.clickButton(l), '⋮'); }
+        else await page.mouse.click(p.x, p.y, { button: 'right' });
+        await page.waitForTimeout(100);
+        await m((l) => map.pick([l]), item);
+        await page.waitForTimeout(450);
+      };
+      await menu('Show cover');
+      same((await m((i) => map.pictureOf(i), id)).title, '![[Sea.epub|200x200]]', 'the line holds the cover’s size');
+      const cover = await rect();
+      same([Math.round(cover.w), Math.round(cover.h)], [200, 200], 'drawn that large');
+      same(await page.evaluate(() => [document.querySelector('[data-forma="file-face"] image')?.getAttribute('href')?.slice(0, 5), document.querySelector('[data-forma="file-face"] text')?.textContent]),
+        ['blob:', '45% · yesterday'], 'the picture, and how far on it');
+      const p = await mid();
+      if (phone) { await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(500); if (!(await m(() => map.handed())).length) await page.touchscreen.tap(p.x, p.y); }
+      else await page.mouse.dblclick(p.x, p.y);
       await page.waitForTimeout(100);
       same(await m(() => map.bookTabs()), phone ? [] : ['forma-book-view Attachments/Sea.epub'], 'the reader tab');
-      same(await m(() => map.vaultLinks()), phone ? ['Sea.epub'] : [], 'Obsidian’s own opening');
+      same(await m(() => map.handed()), phone ? ['Attachments/Sea.epub'] : [], 'handed to another app');
+      await menu('Show as card');
+      same((await m((i) => map.pictureOf(i), id)).title, '![[Sea.epub]]', 'and a card again');
       await page.close();
     });
   }

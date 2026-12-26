@@ -1,17 +1,20 @@
 // The one file Forma writes beside the books (books/ownprogress.ts, obsidian/books.ts, obsidian/booktab.ts;
-// docs/design/read-books.md §5 and §12): what is in it, when it is written, and that nothing else in the folder is touched.
+// docs/design/read-books.md §5 and §13): what is in it, when it is written, and that nothing else in the folder is touched.
 // Made-up folders only. Run with `npm test`.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ownFile } from '../obsidian/books';
-import { type BookSetup, bookReadings, ownBookProgress } from '../obsidian/booktab';
+import { type BookSetup, bookReadings, bookShelf, ownBookProgress } from '../obsidian/booktab';
+import { makeBook, page } from './book.samples';
+import { md5 } from './md5';
 import { type OwnFile, type OwnReading, OwnProgress, computerName, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
 import { type Chapter, endsWith } from './percent';
 import { parseProgress } from './progressfile';
 
 const A = 'a'.repeat(32), B = 'b'.repeat(32), NOW = Date.parse('2026-12-26T12:00:00Z'), MIN = 60_000, DAY = 24 * 60 * MIN;
+const tiny = makeBook({ files: { 'c1.xhtml': page(`<p>${'The keeper walked. '.repeat(50)}</p>`) } });
 const reading = (more: Partial<OwnReading> = {}): OwnReading => ({ md5: A, title: '書', author: null, percent: 45, fraction: 0.4512, at: NOW - MIN, finished: false, href: 'OPS/c3.xhtml', spine: 3, progression: 0.42, ...more });
 const written = (now: string | null, r: OwnReading, device: string | null = 'PC', clock = NOW): string => {
   const c = withReading(now, r, device, clock);
@@ -247,6 +250,20 @@ void (async () => {
     const said = async (id: string | null): Promise<string[]> => (await bookReadings(app, node, 'Books/a.epub', '', A, NOW, id)).map((p) => `${p.device} ${p.percent}`);
     assert.deepEqual([await said(own.id()), await said('another-id')], [['Pixel 45'], ['PC 45', 'Pixel 45']], 'this computer passes over its own file, another one reads it');
 
+    // Nor does the card of the book on the space take its own file for another device (books/shelf.ts).
+    const seen: string[][] = [], shelf = bookShelf({ vault: { adapter, getAbstractFileByPath: () => ({ stat: { mtime: 1, size: tiny.length } }) } } as unknown as Parameters<typeof bookShelf>[0], { readBytes: async () => tiny }, { ...setup, own }, false, node);
+    own.progress.save('Books/tiny.epub', reading({ md5: md5(tiny), percent: 70, href: 'OPS/c1.xhtml', spine: 1, progression: 0.7 }));
+    await own.progress.settled();
+    await shelf.cover('Books/tiny.epub');
+    seen.push([shelf.look('Books/tiny.epub')!.badge]);
+    memory.clear(); // (now it is another device's)
+    shelf.refresh();
+    await shelf.cover('Books/tiny.epub');
+    seen.push([shelf.look('Books/tiny.epub')!.badge.split(' ')[0]]);
+    assert.deepEqual(seen, [[''], ['70%']]);
+    memory.set('forma-reading-id', JSON.stringify({ pc: name.slice('progress-forma-'.length, -'.json'.length) }));
+    assert.equal(ownFileName(own.id()!), name);
+
     // A second computer (what it keeps is its own) writes another file.
     const second = ownBookProgress(app, { ...setup, kept: { get: () => memory.get('2') ?? null, set: (_k, v) => { memory.set('2', v); } } }, node);
     second.progress.save('Books/a.epub', reading({ at: NOW, percent: 70 }));
@@ -257,11 +274,11 @@ void (async () => {
     books = `${top}/Books`;
     own.progress.save('Elsewhere/a.epub', reading({ md5: B }));
     await own.progress.settled();
-    assert.equal(json(fs.readFileSync(join(folder, name), 'utf8')).books.length, 2);
+    assert.equal(json(fs.readFileSync(join(folder, name), 'utf8')).books.length, 3);
     books = '';
     own.progress.save('Elsewhere/a.epub', reading({ md5: 'c'.repeat(32) }));
     await own.progress.settled();
-    assert.deepEqual([fs.readdirSync(top), json(fs.readFileSync(join(folder, name), 'utf8')).books.length], [['Books'], 2]);
+    assert.deepEqual([fs.readdirSync(top), json(fs.readFileSync(join(folder, name), 'utf8')).books.length], [['Books'], 3]);
     untouched();
   } finally { fs.rmSync(top, { recursive: true }); }
   console.log('books: own progress file ok');

@@ -8,8 +8,7 @@ import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
-import { type Offer, type OwnPlace, ago, canCount, onOpen, ownAt, percentWords, startOf, whileOpen } from './follow';
-import { CLOCK_SLACK } from './ownprogress';
+import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, onOpen, ownAt, parseOwn, percentWords, startOf, whileOpen } from './follow';
 import { Pages } from './pages';
 import { type Place, bodyEnd, endsWith } from './percent';
 import type { Progress } from './progressfile';
@@ -39,7 +38,6 @@ const WIDEST = 700;
 const MOST_FOUND = 200;
 /** The longest the other devices' files are waited for before the book shows (ms). */
 const WAIT = 2000;
-const PLACE_KEY = 'forma-book:';
 const SIZE_KEY = 'forma-book-size';
 const STYLE_ID = 'forma-book-styles';
 
@@ -232,12 +230,7 @@ export class BookReader {
   private get place(): Place { return { chapter: this.chapter, at: this.at }; }
 
   private readOwn(): OwnPlace | null {
-    try {
-      const v = JSON.parse(this.host.kept.get(PLACE_KEY + this.md5) ?? '') as Partial<OwnPlace>;
-      return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
-        // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
-        ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > this.host.now() + CLOCK_SLACK ? 0 : v.at, finished: v.finished === true } : null;
-    } catch { return null; }
+    return parseOwn(this.host.kept.get(PLACE_KEY + this.md5), this.host.now());
   }
 
   /** A page was turned here: this is where this device is now. [ended]: the page before was the last one of the book itself, whoever read up to it. */

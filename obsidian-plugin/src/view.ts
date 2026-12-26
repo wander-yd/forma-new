@@ -35,7 +35,8 @@ import { openPitch } from './pitch/screen';
 import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
-import { BOOK_VIEW, type BookSetup, openBookBeside, showBook } from './obsidian/booktab';
+import { BOOK_VIEW, type BookSetup, handBook, openBookBeside, showBook } from './obsidian/booktab';
+import type { BookShelf } from './books/shelf';
 import type { BookReader } from './books/reader';
 
 export const VIEW_TYPE = 'xmind-trial-view';
@@ -66,8 +67,8 @@ export class XmindView extends FileView {
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
   private focus: string | null = null;
 
-  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. [pdfs]: its one for PDF pages. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf, pdfs?: PdfService) {
+  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. [pdfs]: its one for PDF pages; [books]: for the cards of books. */
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf, pdfs?: PdfService, books?: BookShelf) {
     super(leaf);
     provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
@@ -96,8 +97,12 @@ export class XmindView extends FileView {
       },
       sizes,
       pdfs,
-      // A book opens beside the space (desktop). A phone hands it to the Reading app (step E3).
-      readBook: Platform.isMobile ? undefined : (path) => { void openBookBeside(this.app, path); },
+      books,
+      // A book opens beside the space (desktop). A phone hands it to another app, the Reading app.
+      readBook: (path) => {
+        if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
+        else void openBookBeside(this.app, path);
+      },
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
       file: () => this.file,
@@ -121,7 +126,7 @@ export class XmindView extends FileView {
         watch: (f) => sharing.desk.watch(f),
       },
       pitch: (ask) => openPitch(ask, {
-        over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
+        over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
         // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
         catchBack: Platform.isMobile ? (back) => {
           let over = false;

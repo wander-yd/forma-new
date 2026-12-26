@@ -7,6 +7,21 @@ import { type Progress, placeOf } from './progressfile';
 
 /** Where this device was in a book when a page was last turned here ([at], ms; 0: not known, the clock was wrong), and whether that was its last page. Kept on the device; what others see of it is ownprogress.ts. */
 export interface OwnPlace { href: string; spine: number; progression: number; at: number; finished?: boolean }
+/** Where the device keeps it: this, then the book's md5. */
+export const PLACE_KEY = 'forma-book:';
+
+/** A clock that was set right by a little is no wrong clock (ms). */
+export const CLOCK_SLACK = 5 * 60 * 1000;
+
+/** The place as the device kept it; null when it kept none, or not one that can be read. */
+export function parseOwn(kept: string | null | undefined, now: number): OwnPlace | null {
+  try {
+    const v = JSON.parse(kept ?? '') as Partial<OwnPlace>;
+    return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
+      // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
+      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > now + CLOCK_SLACK ? 0 : v.at, finished: v.finished === true } : null;
+  } catch { return null; }
+}
 
 /** A reading of another device, as a place in this copy of the book. */
 export interface Offer {

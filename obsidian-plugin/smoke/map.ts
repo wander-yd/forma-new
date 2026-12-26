@@ -2,6 +2,9 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
+import { bookShelf } from '../src/obsidian/booktab';
+import { DOT, makeBook, page } from '../src/books/book.samples';
+import { md5 } from '../src/books/md5';
 import { sharedPicture } from '../src/share/pictures';
 import type { PictureFrom } from '../src/share/copy';
 import { ownerKeys, seal, unseal } from '../src/share/seal';
@@ -282,7 +285,11 @@ const pdfPages = location.search.includes('pdf') ? new PdfPages({
   phone: location.search.includes('mobile'),
 }) : null;
 const pdfs: PdfService | undefined = pdfPages ? { pages: pdfPages, read: (path, page, pages) => pdfReads.read(path, page, pages) } : undefined;
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs);
+/** What the phone was asked to open with another app. */
+const handed: string[] = [];
+(leaf.app as unknown as { openWithDefaultApp(p: string): void }).openWithDefaultApp = (p) => { handed.push(p); };
+const books = bookShelf(leaf.app as never, new ObsidianFiles(vault as never), { kept: localStore(leaf.app as never), folder: () => '', own: { id: () => null } }, location.search.includes('mobile'));
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs, books);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -1357,6 +1364,15 @@ const map = {
   vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
   /** Puts a file in the vault (as if it were synced in). */
   vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
+  /** A book with a cover in Attachments, and the progress file a phone wrote for it: [percent] of it, yesterday. */
+  vaultBook(name: string, percent: number): void {
+    const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${'<p>The keeper of the clocks walked by the sea and counted the waves.</p>'.repeat(40)}`);
+    const bytes = makeBook({ files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2), 'dot.png': DOT }, metadata: '<meta name="cover" content="dot.png"/>' });
+    vault.files.set(`Attachments/${name}`, bytes);
+    const read = { md5: md5(bytes), title: name, author: null, percent, lastRead: new Date(Date.now() - 86400000).toISOString(), finished: false, href: 'OPS/c2.xhtml', spine: 2, progression: 0.5 };
+    vault.files.set('Attachments/.reading/progress-phone.json', new TextEncoder().encode(JSON.stringify({ format: 'reading-app-progress', version: 1, books: [read] })));
+  },
+  handed: (): string[] => handed,
   /** A file of the vault is deleted, as from Obsidian's file list. */
   vaultDelete: (p: string): Promise<void> => vault.trash(new TFile(p)),
   vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },

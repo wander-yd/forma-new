@@ -641,9 +641,14 @@ export class MapScreen {
 
     // Back to this tab, or the app back in front: the file may have synced in meanwhile (an Android phone may send no
     // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
-    this.register(this.shell.onFront(() => { this.store?.check(); this.bars.pageList?.refresh(); }));
+    this.register(this.shell.onFront(() => { this.store?.check(); this.bars.pageList?.refresh(); this.shell.books?.refresh(); }));
+    // A book read, here or on the phone: its card says how far (books/shelf.ts).
+    if (this.shell.books) this.register(this.shell.books.watch((paths) => { if (paths.some((p) => this.kinds.freeFiles.showsBook(p))) this.draw.soon(); }));
     const doc = this.contentEl.ownerDocument; // the screen's own window (a pop-out has its own document)
-    listen(until, doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') this.store?.check(); });
+    listen(until, doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') { this.store?.check(); this.shell.books?.refresh(); } });
+    // (Back to the window: Syncthing may have brought the phone's place in the meantime.)
+    const win = doc.defaultView, back = (): void => this.shell.books?.refresh();
+    if (win) { win.addEventListener('focus', back); this.register(() => win.removeEventListener('focus', back)); }
 
     // Keyboard: the view takes focus when the map is touched or clicked.
     el.tabIndex = 0;
