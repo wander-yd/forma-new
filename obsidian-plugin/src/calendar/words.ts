@@ -25,7 +25,7 @@ export function stateWords(c: CalendarState, now: Date): string {
   if (!c.on) return 'Off: not shown and not read.';
   if (c.reading && !c.readAt) return 'Reading…';
   if (c.trouble === 'unreached') return `Not reached${since}`;
-  if (c.trouble === 'address') return `Google does not know this address any more. Remove it and paste the new one.${c.readAt ? ` Showing what was read ${agoWords(c.readAt, now)}.` : ''}`;
+  if (c.trouble === 'address') return `Google does not know this address any more. Paste the new one.${c.readAt ? ` Showing what was read ${agoWords(c.readAt, now)}.` : ''}`;
   if (c.trouble) return `What came was not a calendar.${c.readAt ? ` Showing what was read ${agoWords(c.readAt, now)}.` : ''}`;
   if (!c.readAt) return 'Not read yet.';
   return [
@@ -48,5 +48,6 @@ export function refusedWords(why: Refused): string {
     case 'address': return 'Google does not know this address. Copy it again, whole.';
     case 'no-calendar': return 'What came from this address is not a calendar. Copy it again.';
     case 'store': return 'Obsidian could not keep the address on this device, so nothing was changed.';
+    case 'shelf': return 'What Forma keeps of your calendars on this device could not be opened. Try again, or restart Obsidian.';
   }
 }

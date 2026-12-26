@@ -62,9 +62,12 @@ export async function calendarSettingChecks({ part, open, same, ok }) {
     // Removed: nothing is left. Then both come back with the text.
     for (const name of ['Work', 'Home']) {
       const before = await rows.count();
+      // (Also while Google does not answer.)
+      if (name === 'Home') { await m(() => map.webHold()); await press('Read now'); }
       await press('Remove', rows.first()); await answer('Remove'); await until(`Removed: ${name}`);
       same(await rows.count(), before - 1, `${name} is gone`);
     }
+    await m(() => map.webRelease()); await page.waitForTimeout(50);
     same([await m((t) => map.whereIs(t), TOKEN), await m(() => map.whereIs('Swim'))], [[], []], 'neither the address nor an event is left');
     await m(([a, x]) => map.webText(a, x), [at('home'), ical('Home', 'Swim', 'Run')]);
     await field.fill(code); await press('Add'); await until('Added: Work, Home');
@@ -73,7 +76,7 @@ export async function calendarSettingChecks({ part, open, same, ok }) {
 
     // A Daywheel that is opened after 15 minutes reads it again; one that is not in sight does not.
     await m(() => map.calendarSettings(false));
-    await page.waitForTimeout(16 * 60_000);
+    await m(() => map.calendarsLater(16 * 60_000));
     const before = await asked();
     await m(() => map.openDaywheelTab()); await page.waitForTimeout(1000);
     same(await asked(), before + 1, 'the one that is on is read');

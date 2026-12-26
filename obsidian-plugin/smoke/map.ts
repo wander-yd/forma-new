@@ -264,12 +264,14 @@ const makeCalendars = (able = true): CalendarSource => new CalendarSource({
   secrets: calendarSecrets((able ? calendarApp : {}) as never, localStore(leaf.app as never)),
   shelf: new CalendarShelf('smoke'),
   ask: calendarAsk(requestUrl as never, (ms) => new Promise((done) => { window.setTimeout(done, ms); })),
-  now: () => Date.now(),
+  now: () => Date.now() + calendarLater,
   rest: async () => {},
   newId,
 });
+/** So much later (ms) it is for the calendars than on the page's clock. */
+let calendarLater = 0;
 let calendars = makeCalendars();
-const readCalendars = (): void => { if (daywheels.inSight) void calendars.refresh(); };
+const readCalendars = (): void => { if (daywheels.inSight) void calendars.refresh().catch(() => {}); };
 let calendarSettings: { el: HTMLElement; stop(): void } | null = null;
 /** Shared spaces, as main.ts makes them; the server is asked through the test (smoke/sharing.mjs puts `shareAsk` on the page). */
 const inPage = window as unknown as { shareAsk?(method: string, path: string, body: string | null, token: string | null): Promise<{ status: number; body: string }> };
@@ -2071,6 +2073,9 @@ const map = {
   },
   /** Obsidian closed and opened again: the calendars start from what the device kept. */
   calendarsAgain(): void { this.calendarSettings(false); calendars = makeCalendars(); },
+  calendarsLater(ms: number): void { calendarLater += ms; },
+  /** An answer of the web that does not come until webRelease. */
+  webHold(): void { web.hold = true; },
   /** What stands at an address of the web. */
   webText(url: string, text: string, status = 200): void { web.texts[url] = { status, text }; },
   /** The titles of the events on some days. */

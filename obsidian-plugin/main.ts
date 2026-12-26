@@ -113,7 +113,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     newId,
   });
   /** While a Daywheel is looked at, the calendars whose time has come are read (every 15 minutes). */
-  private readonly readCalendars = (): void => { if (this.daywheels.inSight) void this.calendars.refresh(); };
+  private readonly readCalendars = (): void => { if (this.daywheels.inSight) void this.calendars.refresh().catch(() => {}); };
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },

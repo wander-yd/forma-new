@@ -13,6 +13,9 @@ export function readAddress(text: string): string | null {
   } catch { return null; }
 }
 
+/** Which calendar an address is of: the same after Google gave it a new secret. (Often a mail address, so it stays on the device too.) */
+export const calendarOf = (address: string): string => new URL(address).pathname.slice(FOLDER.length).split('/')[0].toLowerCase();
+
 /** The colours calendars get, in this order. */
 export const CALENDAR_COLOURS: readonly string[] = ['#4a80d9', '#2f9e77', '#b0852f', '#9b5fc0', '#c9584c', '#6b7685'];
 /** The first colour that none of [used] has (all taken: from the start again). */

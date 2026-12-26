@@ -39,6 +39,7 @@ let stamp = 0;
 class Disk {
   secret: string | null = null;
   refuses = false;
+  broken = false;
   readonly cards = new Map<string, string>();
   readonly data = new Map<string, string>();
   writes = 0;
@@ -47,9 +48,9 @@ class Disk {
     set: (t) => { if (this.refuses) throw new Error(`locked ${t}`); this.secret = t; },
   };
   readonly shelf: Shelf = {
-    all: async () => [...this.cards].map(([id, c]) => ({ card: JSON.parse(c) as unknown, data: JSON.parse(this.data.get(id) ?? 'null') as unknown })),
+    all: async () => { if (this.broken) throw new Error('InvalidStateError'); return [...this.cards].map(([id, c]) => ({ card: JSON.parse(c) as unknown, data: JSON.parse(this.data.get(id) ?? 'null') as unknown })); },
     put: async (card: Card, data) => { this.cards.set(card.id, JSON.stringify(card)); if (data) { this.data.set(card.id, JSON.stringify(data)); this.writes++; } },
-    drop: async (id) => { this.cards.delete(id); this.data.delete(id); },
+    drop: async (id) => { if (this.broken) throw new Error('InvalidStateError'); this.cards.delete(id); this.data.delete(id); },
   };
 }
 class Google {
@@ -94,7 +95,7 @@ async function run(): Promise<void> {
   await refused(source.add(WORK), 'address');
   google.set(WORK, '<html>Sign in</html>'); await refused(source.add(WORK), 'no-calendar');
   google.set(WORK, ical('Work', 'Dr Tan').slice(0, -20)); await refused(source.add(WORK), 'no-calendar');
-  google.set(WORK, '', 503); await refused(source.add(WORK), 'unreached');
+  for (const status of [503, 429, 403, 407]) { google.set(WORK, '', status); await refused(source.add(WORK), 'unreached'); } // (nobody is told to give up a good address)
   google.on = false; await refused(source.add(WORK), 'unreached'); google.on = true;
   assert.deepEqual([source.list.length, disk.secret, disk.cards.size], [0, null, 0]);
 
@@ -216,6 +217,50 @@ async function run(): Promise<void> {
   assert.deepEqual(bare.list.map((c) => [c.name, c.events]), [['Home', 1]]);
   for (const junk of ['{', '5', '[1,[2],["a","https://example.com/x.ics"]]']) { const d = new Disk(); d.secret = junk; const s = device(d, google); await s.refresh(); assert.deepEqual(s.list, [], junk); }
 
+  // What is kept cannot be opened for a moment: nothing is guessed and written over it.
+  await bare.setOn(bare.list[0].id, false);
+  const cards = JSON.stringify([...disk.cards]);
+  disk.broken = true;
+  const shut = device(disk, google);
+  await refused(shut.refresh(), 'shelf');
+  await refused(shut.add(WORK), 'shelf');
+  assert.deepEqual([shut.list, JSON.stringify([...disk.cards])], [[], cards]);
+  disk.broken = false; await shut.refresh();
+  assert.deepEqual(shut.list.map((c) => [c.name, c.on]), [['Home', false]], 'as it was left');
+  disk.broken = true; await refused(shut.remove(shut.list[0].id), 'shelf'); disk.broken = false;
+  assert.equal(disk.secret, '[]', 'the address is gone all the same');
+
+  // A new secret for the same calendar: it stays what it was. Another calendar of the same name is another one.
+  const d = new Disk(), s = device(d, google), NEW = at('work', 'private-0fedcba9876543210fedcba987654321'), OTHER = at('someone');
+  google.set(WORK, ical('Work', 'A')); google.set(OTHER, ical('Work', 'B'));
+  await s.add(WORK);
+  const { id, colour } = s.list[0];
+  google.has.delete(WORK); await s.refresh(true);
+  await s.add(OTHER);
+  assert.deepEqual([s.list.length, names(s)], [2, ['A (Work)', 'B (Work)']]);
+  google.set(NEW, ical('Work', 'A', 'C'));
+  assert.deepEqual(await s.add(NEW), ['Work']);
+  assert.deepEqual([s.list.length, s.list[0].id, s.list[0].colour, s.list[0].trouble, s.list[0].events, d.secret!.includes(SECRET)], [2, id, colour, null, 2, true]);
+  assert.ok(!d.secret!.includes(`work%40example.com/${SECRET}`), 'the old address is not kept');
+  // An old text of another device does not take a good address away.
+  await refused(s.add(writeCode([{ address: WORK, name: 'Work', colour: '', on: true }])), 'already');
+
+  // The new address comes while the old one is still being asked for: the old answer changes nothing.
+  let answer = (): void => {};
+  google.hold = new Promise((ok) => { answer = ok; });
+  const slow = s.refresh(true); await settled(); google.hold = null;
+  google.has.delete(NEW); google.set(WORK, ical('Work', 'A', 'C', 'D'));
+  await s.add(WORK); answer(); await slow;
+  assert.deepEqual([s.list[0].events, s.list[0].trouble], [3, null]);
+
+  // The text of another device is taken as a whole or not at all.
+  const half = new Disk(), h = device(half, google);
+  let times = 0;
+  const { set } = half.secrets;
+  half.secrets.set = (t) => { if (++times > 1) throw new Error('full'); set(t); };
+  await h.add(s.code());
+  assert.deepEqual([h.list.length, times], [2, 1], 'one writing for all');
+
   // The secret is in the store alone.
   for (const d of [disk, phoneDisk]) assert.ok(![...d.cards.values(), ...d.data.values()].join().includes('private-0'), 'not with the events');
   assert.ok(phoneDisk.secret!.includes(SECRET));
@@ -254,7 +299,7 @@ const now = new Date(2027, 7, 10, 12, 0), ago = (min: number): number => now.get
 assert.deepEqual([0, 1, 5, 59, 61, 60 * 20, 60 * 24 * 40, 60 * 24 * 400, -5].map((m) => agoWords(ago(m), now)),
   ['just now', '1 minute ago', '5 minutes ago', '59 minutes ago', 'at 10:59', 'at yesterday 16:00', 'at 1 Jul 12:00', 'at 6 Jul 2026 12:00', 'at 12:05']);
 assert.equal(atWords(ago(60 * 18), now), 'yesterday 18:00');
-const state = { id: 'a', name: 'Work', colour: '#4a80d9', on: true, readAt: ago(5), events: 214, unread: 0, trouble: null, reading: false, lost: false };
+const state = { id: 'a', name: 'Work', colour: '#4a80d9', on: true, of: 'work%40example.com', readAt: ago(5), events: 214, unread: 0, trouble: null, reading: false, lost: false };
 assert.equal(stateWords(state, now), 'Read 5 minutes ago · 214 events');
 assert.equal(stateWords({ ...state, events: 1, unread: 2, changedAt: ago(5) }, now), 'Read 5 minutes ago · 1 event · 2 could not be read · last change seen 11:55');
 assert.equal(stateWords({ ...state, readAt: 0, trouble: 'unreached' }, now), 'Not reached.');

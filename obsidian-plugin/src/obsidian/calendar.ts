@@ -62,21 +62,30 @@ export class CalendarShelf implements Shelf {
     });
   }
 
+  /** Opened again when it could not be, or when the system closed it meanwhile (a phone's app in the background). */
+  private async transaction(mode: IDBTransactionMode): Promise<IDBTransaction> {
+    try { return (await this.db()).transaction(['cards', 'data'], mode); } catch {
+      this.opened = null;
+      return (await this.db()).transaction(['cards', 'data'], mode);
+    }
+  }
+
   async all(): Promise<{ card: unknown; data: unknown }[]> {
-    const t = (await this.db()).transaction(['cards', 'data']);
-    const cards = await done(t.objectStore('cards').getAll()) as { id: string }[];
-    return Promise.all(cards.map(async (card) => ({ card, data: await done(t.objectStore('data').get(card.id)) as unknown })));
+    const t = await this.transaction('readonly');
+    // (Asked together: a transaction that is waited beside is over.)
+    const [cards, ids, data] = await Promise.all([done(t.objectStore('cards').getAll()) as Promise<{ id: string }[]>, done(t.objectStore('data').getAllKeys()), done(t.objectStore('data').getAll()) as Promise<unknown[]>]);
+    return cards.map((card) => ({ card, data: data[ids.indexOf(card.id)] }));
   }
 
   async put(card: Card, data?: CalendarData): Promise<void> {
-    const t = (await this.db()).transaction(['cards', 'data'], 'readwrite');
+    const t = await this.transaction('readwrite');
     t.objectStore('cards').put(card);
     if (data) t.objectStore('data').put(data, card.id);
     await finished(t);
   }
 
   async drop(id: string): Promise<void> {
-    const t = (await this.db()).transaction(['cards', 'data'], 'readwrite');
+    const t = await this.transaction('readwrite');
     t.objectStore('cards').delete(id);
     t.objectStore('data').delete(id);
     await finished(t);

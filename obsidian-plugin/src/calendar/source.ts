@@ -2,7 +2,7 @@
 // last, and which events there are on some days. The address of each is a secret and is kept apart from the rest ([Secrets]:
 // Obsidian's own store); what was read, the names and the colours are kept on this device ([Shelf]). Nothing of it goes into
 // the vault. Only calculates: the web, the stores and the clock are handed in (src/obsidian/calendar.ts).
-import { type Carried, isCode, isColour, nextColour, readAddress, readCode, writeCode } from './address';
+import { type Carried, calendarOf, isCode, isColour, nextColour, readAddress, readCode, writeCode } from './address';
 import { type CalendarEvent, byTime, eventsOn } from './events';
 import { type CalendarData, readInPieces } from './ical';
 
@@ -12,10 +12,12 @@ export interface Secrets { get(): string | null; set(text: string): void }
 /** What is kept of a calendar beside its address. */
 export interface Card {
   id: string; name: string; colour: string; on: boolean;
+  /** Which calendar of Google's it is (address.ts calendarOf). */
+  of: string;
   /** When it was last read (ms), 0: not yet; and when what was read last differed from the time before. */
   readAt: number; changedAt?: number;
 }
-/** Where cards and events are kept; any of it may fail: then they are read again the next time. */
+/** Where cards and events are kept; any of it may fail. */
 export interface Shelf {
   all(): Promise<{ card: unknown; data: unknown }[]>;
   /** [data] left out: what is kept stays. */
@@ -26,7 +28,7 @@ export interface Shelf {
 /** Why a calendar could not be read: no (usable) answer, Google does not know the address, or what came is no calendar. */
 export type Trouble = 'unreached' | 'address' | 'no-calendar';
 /** Why nothing was added or changed. */
-export type Refused = Trouble | 'no-address' | 'code' | 'already' | 'store';
+export type Refused = Trouble | 'no-address' | 'code' | 'already' | 'store' | 'shelf';
 /** Never says the address. */
 export class CalendarError extends Error {
   constructor(readonly why: Refused) { super(`calendar: ${why}`); this.name = 'CalendarError'; }
@@ -63,8 +65,8 @@ interface Calendar { card: Card; address: string | null; data: CalendarData | nu
 
 const cardOf = (x: unknown): Card | null => {
   const c = x as Partial<Card> | null;
-  if (!c || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.name !== 'string' || !isColour(c.colour)) return null;
-  return { id: c.id, name: c.name, colour: c.colour, on: c.on !== false, readAt: Number(c.readAt) || 0, ...(c.changedAt ? { changedAt: c.changedAt } : {}) };
+  if (!c || typeof c !== 'object' || typeof c.id !== 'string' || typeof c.name !== 'string' || typeof c.of !== 'string' || !isColour(c.colour)) return null;
+  return { id: c.id, name: c.name, colour: c.colour, on: c.on !== false, of: c.of, readAt: Number(c.readAt) || 0, ...(c.changedAt ? { changedAt: c.changedAt } : {}) };
 };
 const dataOf = (x: unknown): CalendarData | null => (x && typeof x === 'object' && Array.isArray((x as CalendarData).entries) ? x as CalendarData : null);
 
@@ -93,18 +95,20 @@ export class CalendarSource {
     for (const f of [...this.heard]) f(events);
   }
 
-  /** What this device kept, read once. */
-  start(): Promise<void> { return this.loaded ??= this.load(); }
+  /** What this device kept, read once. Throws when it cannot be read: then nothing is guessed, and the next call tries again. */
+  start(): Promise<void> {
+    return this.loaded ??= this.load().catch(() => { this.loaded = null; throw new CalendarError('shelf'); });
+  }
   private async load(): Promise<void> {
     if (!this.deps.secrets) return;
-    const kept = await this.deps.shelf.all().catch(() => []);
+    const kept = await this.deps.shelf.all();
     // (Obsidian refuses: what was read is still shown, and nothing is thrown away.)
     let addresses = new Map<string, string>();
     try { addresses = this.addresses(); } catch { /* every calendar is a lost one for now */ }
     const cards = new Map<string, { card: Card; data: CalendarData | null }>();
     for (const k of kept) { const card = cardOf(k.card); if (card) cards.set(card.id, { card, data: dataOf(k.data) }); }
     const add = (id: string, address: string | null): void => {
-      const { card, data } = cards.get(id) ?? { card: { id, name: NAMELESS, colour: nextColour(this.colours()), on: true, readAt: 0 }, data: null };
+      const { card, data } = cards.get(id) ?? { card: { id, name: NAMELESS, colour: nextColour(this.colours()), on: true, of: calendarOf(address!), readAt: 0 }, data: null }; // (a card is missing only where there is an address)
       this.calendars.set(id, { card: data ? card : { ...card, readAt: 0 }, address, data, trouble: null, triedAt: 0, busy: null });
     };
     for (const [id, address] of addresses) add(id, address);
@@ -143,42 +147,52 @@ export class CalendarSource {
   async add(pasted: string): Promise<string[]> {
     await this.start();
     if (!this.deps.secrets) throw new CalendarError('store');
+    this.findLost();
     if (isCode(pasted)) return this.take(pasted);
     const address = readAddress(pasted);
     if (!address) throw new CalendarError('no-address');
-    const there = (): boolean => [...this.calendars.values()].some((c) => c.address === address);
-    if (there()) throw new CalendarError('already');
+    if (this.has(address)) throw new CalendarError('already');
     const data = await this.fetch(address);
-    if (there()) throw new CalendarError('already'); // (added twice at once)
-    const c = this.put({ address, name: data.name, colour: '', on: true });
+    if (this.has(address)) throw new CalendarError('already'); // (added twice at once)
+    const [c] = this.put([{ address, name: data.name, colour: '', on: true }]);
     c.data = data;
+    c.card.name = data.name || c.card.name;
     c.card.readAt = c.triedAt = this.deps.now();
     this.save(c, data);
     this.tell(true);
     return [c.card.name];
   }
 
-  /** The calendars of another device that are not here yet. They are kept at once and read after. */
+  private has(address: string): boolean { return [...this.calendars.values()].some((c) => c.address === address); }
+  private known(address: string): Calendar | undefined { const of = calendarOf(address); return [...this.calendars.values()].find((c) => c.card.of === of); }
+
+  /** The calendars of another device that are not here yet, or cannot be read here any more. They are kept at once and read after. */
   private take(pasted: string): string[] {
     const all = readCode(pasted);
     if (!all) throw new CalendarError('code');
-    const here = new Set([...this.calendars.values()].map((c) => c.address)), fresh = all.filter((c) => !here.has(c.address) && here.add(c.address));
-    if (!fresh.length) throw new CalendarError('already');
-    const added = fresh.map((one) => { const c = this.put(one); this.save(c); return c.card.name; });
+    const fresh = new Map<string, Carried>();
+    for (const one of all) {
+      const here = this.known(one.address);
+      if (!this.has(one.address) && (!here || here.address === null || here.trouble === 'address')) fresh.set(calendarOf(one.address), one);
+    }
+    if (!fresh.size) throw new CalendarError('already');
+    const added = this.put([...fresh.values()]);
+    for (const c of added) this.save(c);
     this.tell(true);
-    void this.refresh();
-    return added;
+    void this.refresh().catch(() => {});
+    return added.map((c) => c.card.name);
   }
 
-  /** A calendar with its address in the store. One of that name that lost its address gets it back. */
-  private put(one: Carried): Calendar {
-    const name = one.name || NAMELESS, lost = [...this.calendars.values()].find((c) => c.address === null && c.card.name === name);
-    const id = lost?.card.id ?? this.deps.newId();
-    this.keep((all) => all.set(id, one.address));
-    if (lost) { lost.address = one.address; lost.card.readAt = 0; return lost; }
-    const c: Calendar = { card: { id, name, colour: one.colour || nextColour(this.colours()), on: one.on, readAt: 0 }, address: one.address, data: null, trouble: null, triedAt: 0, busy: null };
-    this.calendars.set(id, c);
-    return c;
+  /** Calendars with their addresses in the store: all of them, or none. One that is here gets the new address and stays what it was. */
+  private put(ones: Carried[]): Calendar[] {
+    const placed = ones.map((one) => ({ one, here: this.known(one.address), id: this.known(one.address)?.card.id ?? this.deps.newId() }));
+    this.keep((all) => { for (const { one, id } of placed) all.set(id, one.address); });
+    return placed.map(({ one: { address, name, colour, on }, here, id }) => {
+      if (here) { here.address = address; here.trouble = null; here.card.readAt = here.triedAt = 0; return here; }
+      const c: Calendar = { card: { id, name: name || NAMELESS, colour: colour || nextColour(this.colours()), on, of: calendarOf(address), readAt: 0 }, address, data: null, trouble: null, triedAt: 0, busy: null };
+      this.calendars.set(id, c);
+      return c;
+    });
   }
 
   /** The address and everything read from it leave this device. */
@@ -188,7 +202,7 @@ export class CalendarSource {
     this.keep((all) => all.delete(id));
     this.calendars.delete(id);
     this.tell(true);
-    await this.deps.shelf.drop(id).catch(() => {});
+    try { await this.deps.shelf.drop(id); } catch { throw new CalendarError('shelf'); }
   }
 
   /** Off: it is neither shown nor read. */
@@ -248,9 +262,9 @@ export class CalendarSource {
         changed = news;
         this.save(c, news ? data : undefined);
       } catch (e) {
-        c.trouble = e instanceof CalendarError ? e.why as Trouble : 'no-calendar';
+        if (c.address === address) c.trouble = e instanceof CalendarError ? e.why as Trouble : 'no-calendar';
       } finally {
-        c.triedAt = this.deps.now();
+        if (c.address === address) c.triedAt = this.deps.now(); // (with a new address meanwhile, that one is still to be read)
         c.busy = null;
         this.tell(changed);
       }
@@ -264,8 +278,9 @@ export class CalendarSource {
   private async fetch(address: string): Promise<CalendarData> {
     let answer: { status: number; text: string };
     try { answer = await this.deps.ask(address); } catch { throw new CalendarError('unreached'); }
-    if (answer.status === 429 || answer.status >= 500) throw new CalendarError('unreached');
-    if (answer.status !== 200) throw new CalendarError('address');
+    // (A 403 can be a proxy, or too many questions: no reason to say that the address is dead.)
+    if ([400, 404, 410].includes(answer.status)) throw new CalendarError('address');
+    if (answer.status !== 200) throw new CalendarError('unreached');
     for (const pieces = readInPieces(answer.text); ;) {
       const step = pieces.next();
       if (!step.done) { await this.deps.rest(); continue; }
