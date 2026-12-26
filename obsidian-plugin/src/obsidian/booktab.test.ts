@@ -1,6 +1,7 @@
 // Where a book tab looks for the progress files (obsidian/booktab.ts). Run with `npm test`.
 import assert from 'node:assert/strict';
-import { bookReadings, cleanFolder } from './booktab';
+import { Away } from '../books/ownprogress';
+import { bookReadings, cleanFolder, ownBookProgress } from './booktab';
 
 const M = 'a'.repeat(32), NOW = Date.parse('2026-12-26T12:00:00Z');
 const file = JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: M, title: '書', percent: 45, lastRead: '2026-12-25T10:00:00Z' }] });
@@ -31,4 +32,19 @@ void (async () => {
   assert.equal(await found(in_, 'Other/a.epub', '"Books/"'), 45, 'as "Copy as path" gives it');
   assert.equal(await found(in_, 'Other/a.epub', '/Books'), 45, 'a folder of the vault written with a slash in front');
   assert.deepEqual([cleanFolder(' "C:\\A d file\\Books\\" '), cleanFolder('/'), cleanFolder('')], ['C:\\A d file\\Books', '/', '']);
+
+  // This computer's own file: a folder that is away is no folder that never was.
+  const kept = new Map<string, string>(), files: Record<string, string> = {}, setup = { kept: { get: (k: string) => kept.get(k) ?? null, set: (k: string, v: string) => { kept.set(k, v); } }, folder: () => books, notice: () => {} };
+  let books = '';
+  const app = vault(files);
+  (app.vault.adapter as unknown as { getFullPath(p: string): string }).getFullPath = (p) => `/v/${p}`;
+  const host = (ownBookProgress(app, setup, computer).progress as unknown as { host: { file(p: string): Promise<{ path: string } | null> } }).host;
+  assert.equal(await host.file('Books/a.epub'), null, 'nothing is kept in step here');
+  books = 'Z:/Books';
+  await assert.rejects(host.file('Books/a.epub'), Away, 'the Books folder that is set is not there');
+  books = '';
+  Object.assign(files, in_);
+  assert.match((await host.file('Books/a.epub'))!.path, /^\/v\/Books\/\.reading\/progress-forma-/);
+  delete files['Books/.reading/progress-phone.json'];
+  await assert.rejects(host.file('Books/a.epub'), Away, 'it was there a moment ago');
 })();

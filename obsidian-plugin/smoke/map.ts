@@ -296,7 +296,7 @@ const pdfs: PdfService | undefined = pdfPages ? { pages: pdfPages, read: (path, 
 /** What the phone was asked to open with another app. */
 const handed: string[] = [];
 (leaf.app as unknown as { openWithDefaultApp(p: string): void }).openWithDefaultApp = (p) => { handed.push(p); };
-const books = bookShelf(leaf.app as never, new ObsidianFiles(vault as never), { kept: localStore(leaf.app as never), folder: () => '' }, location.search.includes('mobile'));
+const books = bookShelf(leaf.app as never, new ObsidianFiles(vault as never), { kept: localStore(leaf.app as never), folder: () => '', own: { id: () => null } }, location.search.includes('mobile'));
 const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs, books);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
@@ -2061,7 +2061,7 @@ const map = {
     el.style.cssText = 'position:fixed;right:0;top:0;width:420px;height:600px;z-index:1000;background:#fff';
     document.body.append(el);
     beside = new BookReader(el, openBook(bytes, false), md5(bytes), {
-      kept: { get: () => null, set: () => {} }, readings: async () => [], icon: (e, icon) => { e.textContent = icon; }, web: () => {}, now: () => Date.now(),
+      kept: { get: () => null, set: () => {} }, readings: async () => [], progress: () => {}, icon: (e, icon) => { e.textContent = icon; }, web: () => {}, now: () => Date.now(),
       quote: (q) => quoteNote(q, name),
     });
     await beside.start();

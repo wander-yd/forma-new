@@ -26,7 +26,8 @@ assert.equal(lastRead(chapters, own(1, 0.5, NOW), [phone(2, 0.5, 75, NOW - DAY)]
 assert.equal(lastRead(chapters, own(2, 0.5, NOW - DAY), [phone(1, 0.5, 25, NOW)])!.percent, 25, 'the last reading, not the furthest');
 assert.equal(lastRead(chapters, own(2, 0.5, NOW - DAY), [phone(1, 0, 0, NOW)])!.chapter, 1, 'a first look on the phone does not count over a place read here');
 
-assert.deepEqual([parseOwn(null), parseOwn('{'), parseOwn('{"href":"a"}')], [null, null, null], 'a kept place that cannot be read');
+assert.deepEqual([parseOwn(null, NOW), parseOwn('{', NOW), parseOwn('{"href":"a"}', NOW)], [null, null, null], 'a kept place that cannot be read');
+assert.deepEqual([NOW, NOW + 1000, NOW + DAY].map((at) => parseOwn(JSON.stringify(own(1, 0.5, at)), NOW)?.at), [NOW, NOW + 1000, 0], 'kept while the clock was ahead: when is not known');
 assert.equal(PLACE_KEY, 'forma-book:', 'what devices have kept places under since E2');
 
 // ---------------------------------------------------------------- the line that says a cover shows
@@ -56,6 +57,16 @@ const rest = (): Promise<void> => new Promise((done) => { setTimeout(done, 20); 
 let done = false;
 process.on('exit', () => { if (!done) { console.error('not ok - book shelf: a check never ended'); process.exitCode = 1; } });
 void (async () => {
+  { // read while the clock was wrong: how far is said, not when
+    kept = own(2, 0.5, 0);
+    const odd = new BookShelf(source);
+    odd.look('a.epub');
+    await odd.cover('a.epub');
+    assert.ok(/^\d+%$/.test(odd.look('a.epub')!.badge), odd.look('a.epub')!.badge);
+    odd.close();
+    kept = null;
+    reads = revoked = 0;
+  }
   const shelf = new BookShelf(source);
   shelf.watch(() => { told++; });
   assert.equal(shelf.look('gone.epub'), null);

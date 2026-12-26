@@ -88,7 +88,7 @@ export class BookShelf {
     if (!e?.book) return null;
     const { md5, chapters, cover } = e.book, last = lastRead(chapters, this.source.own(md5), e.others);
     if (!last) return { words: '', badge: '', cover };
-    const percent = last.percent === null ? '' : `${last.percent}%`, when = ago(last.at, this.source.now());
+    const percent = last.percent === null ? '' : `${last.percent}%`, when = last.at === 0 ? '' : ago(last.at, this.source.now());
     return {
       words: [percent, chapters[last.chapter]?.name ?? '', when].filter(Boolean).join(' · '),
       badge: [percent, when].filter(Boolean).join(' · '),

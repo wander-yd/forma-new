@@ -13,7 +13,7 @@ import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, WordView, XmindView } from './src/view';
 import { WORD_VIEW } from './src/obsidian/wordtypes';
-import { BOOK_VIEW, bookShelf } from './src/obsidian/booktab';
+import { BOOK_VIEW, bookShelf, ownBookProgress } from './src/obsidian/booktab';
 import { PLACE_KEY } from './src/books/follow';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
@@ -184,8 +184,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** The folder the phone syncs books with: a path of this computer, so it is kept here and not in data.json. */
   get booksFolder(): string { return localStore(this.app).get(BOOKS_KEY) ?? ''; }
   saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); this.books.refresh(); }
+
+  private readonly bookSetup = { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message: string) => { new Notice(message); } };
+  /** How far books are read on this computer, for the other devices. */
+  private readonly bookProgress = ownBookProgress(this.app, this.bookSetup);
   /** What the cards of books say and show (books/shelf.ts). */
-  private readonly books = bookShelf(this.app, new ObsidianFiles(this.app.vault), { kept: localStore(this.app), folder: () => this.booksFolder }, Platform.isMobile);
+  private readonly books = bookShelf(this.app, new ObsidianFiles(this.app.vault), { ...this.bookSetup, own: this.bookProgress }, Platform.isMobile);
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -285,9 +289,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   }
 
   /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
-  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); };
+  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); this.bookProgress.progress.flush(); };
 
-  onunload(): void { this.navigator.stop(); this.flushSaves(); }
+  onunload(): void { this.navigator.stop(); this.flushSaves(); void this.bookProgress.progress.close(); }
 
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
@@ -305,7 +309,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
-    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); tasks.add(() => this.bookProgress.progress.settled()); }));
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters, {
       desk: this.sharing,
       openSettings: () => {
@@ -321,7 +325,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     const kept = localStore(this.app);
     // (A page turned: the book's card on a space says so at once.)
     const turned = { get: (key: string) => kept.get(key), set: (key: string, value: string) => { kept.set(key, value); if (key.startsWith(PLACE_KEY)) this.books.turned(key.slice(PLACE_KEY.length)); } };
-    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: turned, folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
+    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { ...this.bookSetup, kept: turned, own: this.bookProgress }));
     // Word files (read only): the same, and .docx is taken on a phone too, where the tab is the whole screen.
     this.registerView(WORD_VIEW, (leaf) => new WordView(leaf, { kept, notice: (message) => { new Notice(message); } }));
     this.app.workspace.onLayoutReady(() => {

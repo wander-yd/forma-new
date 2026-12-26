@@ -1,15 +1,16 @@
 // The reader of an EPUB (docs/design/read-books.md §3): pages, contents, find, text size, and going on where the phone
 // stopped. It is given a book that is already open (epub.ts) and a place to draw in; it needs no Obsidian. The book is
-// never changed, and nothing is written but this device's own place and text size (the progress files are only read).
+// never changed; what is kept is this device's own place and text size, and the place is told to the host, which writes it
+// down for the other devices (ownprogress.ts).
 
 import { WheelTurn } from '../ui/readlayout';
 import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
-import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, whileOpen } from './follow';
+import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, finishedThere, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, trusted, whileOpen } from './follow';
 import { Pages } from './pages';
-import type { Place } from './percent';
+import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
 import { quoteLines, rangeAt, shareOf } from './quote';
 import { type BookQuote, type BookSpot, QUOTE_TYPE } from './spot';
@@ -19,6 +20,8 @@ export interface ReaderHost {
   kept: { get(key: string): string | null; set(key: string, value: string): void };
   /** What other devices say about this book, the newest first. */
   readings(): Promise<Progress[]>;
+  /** Where this device is in the book now, for the other devices. Also told when the book opens, in case it was not written then. */
+  progress(own: OwnPlace): void;
   icon(el: HTMLElement, name: string): void;
   /** A web link of the book was pressed: say where it goes before going. */
   web(url: string): void;
@@ -31,6 +34,8 @@ export interface ReaderHost {
 
 /** Where to show a chapter: a share of it, its last page, a named place in it, or the words found. */
 type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number };
+/** A place that was left, for the way back: whether it was the end of the book, or only looked at ([BookReader.ended], [looked]). */
+type Left = Place & { ended: boolean; looked: boolean; unasked: OwnPlace | null };
 type Panel = 'contents' | 'find' | 'size';
 
 const SIZES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -117,12 +122,24 @@ export class BookReader {
   private own: OwnPlace | null;
   /** The page shown was kept as read: pictures that come later move it, and it is kept again. */
   private counted = false;
+  /** The book opened at this device's own place, and that is what is shown. */
+  private atOwn = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
-  private offer: { offer: Offer; back: Place | null } | null = null;
+  private offer: { offer: Offer; back: Left | null } | null = null;
+  /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) */
+  private ended = false;
+  /** The pages of the chapter shown were counted. */
+  private measured = false;
+  /** A search or a link led to the page shown: it is looked at, not read. */
+  private looked = false;
+  /** The place it opened at was kept before Forma asked whether a book was finished: told once the page shows whether it was. */
+  private unasked: OwnPlace | null = null;
   private readonly told = new Set<string>();
   /** A link to words of the book: asked for before the book showed; the place left for it, for the way back. */
   private asked: BookSpot | null = null;
-  private left: Place | null = null;
+  private left: Left | null = null;
+  /** The page that was read last before links of the book were followed. */
+  private from: Left | null = null;
   /** The place a link names is not in this copy of the book. */
   private missing = false;
   /** A page was turned since a link was followed: the next link's way back leads to where the reading is now. */
@@ -184,7 +201,8 @@ export class BookReader {
     this.el.addEventListener('keydown', (e) => this.key(e));
     this.area.addEventListener('wheel', (e) => this.roll(e), { passive: false });
     // A picture that has loaded takes room: the pages are counted again.
-    this.flow.addEventListener('load', () => this.layout(), true);
+    this.flow.addEventListener('load', () => this.layout(true), true);
+    this.flow.addEventListener('error', () => this.layout(true), true);
     // Words copied or dragged out of the book take a link back to their chapter (§3).
     this.el.addEventListener('copy', (e) => {
       const words = (e.target as HTMLElement).tagName === 'INPUT' ? null : this.selected();
@@ -226,7 +244,7 @@ export class BookReader {
   openAt(spot: BookSpot): void {
     if (!this.started) { this.asked = spot; return; }
     const chapter = this.book.chapters.findIndex((c) => c.path === spot.chapter);
-    const from = this.place;
+    const from = this.leave();
     this.close();
     this.offer = null;
     this.missing = chapter < 0;
@@ -253,10 +271,17 @@ export class BookReader {
     if (this.gone) return;
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const offer = opening.went ?? (opening.ask && { offer: opening.ask, back: null });
+    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
+    const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false, unasked: null } } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
-    this.go(opening.place.chapter, { at: opening.place.at });
+    this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
+    this.atOwn = !opening.went;
+    if (own && own.at > 0) {
+      if (own.finished !== undefined) this.host.progress(own);
+      else if (!opening.went) { this.unasked = own; this.answer(); }
+    }
+    this.status();
     this.drawBar();
     // Opened by a link: its place is shown, and the way back leads to where the book would have opened.
     if (this.asked) {
@@ -273,7 +298,9 @@ export class BookReader {
     if (!this.started) return;
     const readings = await this.host.readings().catch(() => []);
     if (this.gone) return;
-    const offer = whileOpen(this.book.chapters, this.own, this.place, readings, this.told);
+    const own = this.own && trusted(this.own, this.host.now());
+    if (finishedThere(this.book.chapters, own, this.place, readings)) this.ended = true;
+    const offer = whileOpen(this.book.chapters, own, this.place, readings, this.told);
     if (!offer) return;
     this.told.add(offer.key);
     this.offer = { offer, back: null };
@@ -295,18 +322,60 @@ export class BookReader {
   private get place(): Place { return { chapter: this.chapter, at: this.at }; }
 
   private readOwn(): OwnPlace | null {
-    return parseOwn(this.host.kept.get(PLACE_KEY + this.md5));
+    return parseOwn(this.host.kept.get(PLACE_KEY + this.md5), this.host.now());
   }
 
   /** A page was turned here: this is where this device is now. */
   private remember(): void {
     this.counted = true;
-    this.keep(this.host.now());
+    this.looked = false;
+    this.ended = this.isEnd();
+    this.from = null;
+    this.keep(this.host.now(), this.ended);
+    this.status();
   }
 
-  private keep(at: number): void {
-    this.own = ownAt(this.book.chapters, this.place, at);
+  private keep(at: number, finished: boolean): void {
+    this.own = { ...ownAt(this.book.chapters, this.place, at), finished };
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
+    this.host.progress(this.own);
+  }
+
+  /** How many pages the chapter has is known. (Pictures that have not loaded take no room yet: there may be more.) */
+  private get settled(): boolean { return this.measured && this.drawn !== null && [...this.flow.querySelectorAll('img')].every((i) => i.complete); }
+
+  private get lastPage(): boolean { return this.pages.page >= this.pages.count - 1 && this.settled; }
+
+  /** The last page is shown, or was read. (What comes after it, a closing picture too, is the end only when it was reached from there.) */
+  private isEnd(): boolean { return this.ended || (this.chapter === lastChapter(this.book.chapters) && this.lastPage); }
+
+  /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
+  private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
+
+  /** The last page is shown, and nobody was told: the book opened there. */
+  private get untold(): boolean {
+    const said = this.own?.finished === true && (this.counted || this.atOwn);
+    return !said && !this.looked && this.isEnd();
+  }
+
+  private leave(): Left { return { ...this.place, ended: this.readToEnd, looked: this.looked, unasked: this.unasked }; }
+
+  private goBack(to: Left): void {
+    this.go(to.chapter, { at: to.at }, to.ended);
+    this.looked = to.looked;
+    this.unasked = to.unasked;
+    this.answer();
+  }
+
+  private answer(): void {
+    const own = this.unasked;
+    if (!own || !this.settled) return;
+    this.unasked = null;
+    this.ended ||= this.lastPage && endsWith(this.book.chapters, this.chapter);
+    if ((this.readOwn()?.at ?? 0) > own.at) return; // (read on in another tab)
+    this.own = { ...own, finished: this.ended };
+    this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
+    this.host.progress(this.own);
   }
 
   // ------------------------------------------------------------- the page
@@ -316,14 +385,20 @@ export class BookReader {
     this.urls = [];
   }
 
-  private go(chapter: number, target: Target): void {
+  /** Shows a chapter. [ended]: whether that place is the end of the book, as far as is known; without it, what is looked at from the end. */
+  private go(chapter: number, target: Target, ended = this.readToEnd && chapter > lastChapter(this.book.chapters)): void {
+    this.unasked = null;
+    if (!('anchor' in target)) this.from = null;
+    this.looked = 'anchor' in target || 'found' in target || 'words' in target;
     this.unmark();
     this.revoke();
     this.chapter = chapter;
+    this.ended = ended;
+    this.measured = false;
     this.target = target;
     this.at = 'at' in target ? target.at : 'end' in target ? 1 : 0;
     this.drawn = null;
-    this.counted = false;
+    this.counted = this.atOwn = false;
     let trouble = '';
     try {
       this.drawn = drawChapter(this.doc, this.book.chapter(chapter), {
@@ -343,8 +418,8 @@ export class BookReader {
     this.layout();
   }
 
-  /** Counts the pages for the size there is now, and shows the one meant. */
-  private layout(): void {
+  /** Counts the pages for the size there is now, and shows the one meant. [loaded]: a picture has come. */
+  private layout(loaded = false): void {
     if (this.gone || !this.started) return;
     const w = this.area.clientWidth, h = this.area.clientHeight;
     if (w < 40 || h < 80) return; // (a tab that is not in sight: it is measured when it shows)
@@ -352,6 +427,7 @@ export class BookReader {
     this.flow.style.fontSize = `${BASE_PX * this.size}px`;
     const pages = this.pages;
     pages.layout(Math.min(WIDEST, w - 48), h - 32);
+    this.measured = true;
     const target = this.target;
     let page: number | null = null;
     if ('end' in target) page = pages.count - 1;
@@ -360,10 +436,15 @@ export class BookReader {
     else if ('words' in target) page = this.wordsPage(target.words);
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
-    if (!('at' in target)) {
-      this.at = pages.page / pages.count;
-      if (this.counted && this.own && this.at !== this.own.progression) this.keep(this.own.at);
+    if (!('at' in target)) this.at = pages.page / pages.count;
+    if (this.counted && this.own) {
+      // (All of the last chapter on one page is its end, but only for as long as it is: see [ended].)
+      const own = this.own, finished = this.isEnd();
+      if (loaded) this.ended = finished;
+      // (Not over a later place that another tab of this book has kept meanwhile.)
+      if ((this.at !== own.progression || finished !== own.finished) && (this.readOwn()?.at ?? 0) <= own.at) this.keep(own.at, finished);
     }
+    this.answer();
     this.status();
   }
 
@@ -414,17 +495,22 @@ export class BookReader {
 
   private turn(by: 1 | -1): void {
     if (!this.started) return;
-    const to = this.pages.page + by;
+    const to = this.pages.page + by, was = this.readToEnd, last = lastChapter(this.book.chapters);
     if (to >= 0 && to < this.pages.count) {
       this.unmark();
       this.pages.show(to);
+      this.ended = was && (by > 0 || this.chapter > last);
+      this.unasked = null;
       this.at = to / this.pages.count;
       this.target = { at: this.at };
       this.status();
     } else {
       const chapter = this.beside(by);
-      if (chapter < 0) return;
-      this.go(chapter, by > 0 ? { at: 0 } : { end: true });
+      if (chapter < 0) {
+        if (by > 0 && this.untold) this.remember();
+        return;
+      }
+      this.go(chapter, by > 0 ? { at: 0 } : { end: true }, was && (by > 0 || chapter > last));
     }
     this.readOn = true;
     this.remember();
@@ -442,14 +528,18 @@ export class BookReader {
     this.heading.textContent = [this.book.title, name].filter(Boolean).join(' · ');
     this.where.textContent = [`${this.pages.page + 1} / ${this.pages.count}`, pct].filter(Boolean).join(' · ');
     this.prev.disabled = this.pages.page === 0 && this.beside(-1) < 0;
-    this.next.disabled = this.pages.page >= this.pages.count - 1 && this.beside(1) < 0;
+    this.next.disabled = this.pages.page >= this.pages.count - 1 && this.beside(1) < 0 && !this.untold;
   }
 
   private follow(link: BookLink): void {
     if ('web' in link) { this.host.web(link.web); return; }
     const chapter = this.book.chapters.findIndex((c) => c.path === link.path);
     if (chapter < 0) return;
-    this.go(chapter, link.anchor ? { anchor: link.anchor } : { at: 0 });
+    // (A note is looked at from the page that is read, and a link of the note leads back to it.)
+    const from = this.looked ? this.from : this.leave();
+    this.go(chapter, { anchor: link.anchor });
+    if (from?.chapter === chapter && Math.floor(from.at * this.pages.count + 1e-6) === this.pages.page) { this.ended = from.ended; this.looked = from.looked; }
+    this.from = from;
     this.focus();
   }
 
@@ -477,16 +567,16 @@ export class BookReader {
       const to = this.backWords(back);
       bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
-        this.go(back.chapter, { at: back.at });
+        this.goBack(back);
         this.drawBar();
       }));
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
-        this.offer = { offer, back: this.place };
+        this.offer = { offer, back: this.leave() };
         this.left = null;
         this.missing = false;
-        this.go(offer.place.chapter, { at: offer.place.at });
+        this.go(offer.place.chapter, { at: offer.place.at }, offer.finished);
         this.drawBar();
       }));
     }
@@ -501,7 +591,7 @@ export class BookReader {
     this.bar.append(words);
     if (back) {
       const to = this.backWords(back);
-      this.bar.append(this.button('back', to ? `Back to ${to}` : 'Back', '', () => { this.go(back.chapter, { at: back.at }); shut(); }));
+      this.bar.append(this.button('back', to ? `Back to ${to}` : 'Back', '', () => { this.goBack(back); shut(); }));
     }
     this.bar.append(this.button('dismiss', 'Close', 'x', shut));
   }

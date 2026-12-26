@@ -1,6 +1,6 @@
 // The files in which devices say how far a book is read (docs/design/read-books.md §5): `.reading/progress-<device>.json` in
 // the folder of the books, written by the Reading app on a phone and carried over by Syncthing. This only reads them:
-// it is given nothing it could write with. Forma's own file is step E4.
+// it is given nothing it could write with. Forma's own file is written by ownprogress.ts.
 
 import { type Chapter, type Place, placeAt, readTo } from './percent';
 

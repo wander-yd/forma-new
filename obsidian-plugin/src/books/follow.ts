@@ -2,22 +2,29 @@
 // reading counts, not the furthest one, and a book that is open never moves by itself. Only calculates.
 
 import { dayOf, daysBetween } from '../core/days';
-import { type Chapter, type Place, percentAt, readTo } from './percent';
+import { type Chapter, type Place, lastChapter, percentAt, readTo } from './percent';
 import { type Progress, placeOf } from './progressfile';
 
-/** Where this device was in a book when a page was last turned here ([at], ms). Kept on the device only. */
-export interface OwnPlace { href: string; spine: number; progression: number; at: number }
+/** Where this device was in a book when a page was last turned here ([at], ms; 0: not known, the clock was wrong), and whether that was its last page (missing: kept by a Forma that did not ask). Kept on the device; what others see of it is ownprogress.ts. */
+export interface OwnPlace { href: string; spine: number; progression: number; at: number; finished?: boolean }
 /** Where the device keeps it: this, then the book's md5. */
 export const PLACE_KEY = 'forma-book:';
 
+/** A clock that was set right by a little is no wrong clock (ms). */
+export const CLOCK_SLACK = 5 * 60 * 1000;
+
 /** The place as the device kept it; null when it kept none, or not one that can be read. */
-export function parseOwn(kept: string | null | undefined): OwnPlace | null {
+export function parseOwn(kept: string | null | undefined, now: number): OwnPlace | null {
   try {
     const v = JSON.parse(kept ?? '') as Partial<OwnPlace>;
     return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
-      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at } : null;
+      // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
+      ? trusted({ href: v.href, spine: v.spine, progression: v.progression, at: v.at, ...(typeof v.finished === 'boolean' ? { finished: v.finished } : {}) }, now) : null;
   } catch { return null; }
 }
+
+/** [own] as far as its time can be true: one of a time to come is of a clock that was wrong. */
+export const trusted = (own: OwnPlace, now: number): OwnPlace => (own.at > now + CLOCK_SLACK ? { ...own, at: 0 } : own);
 
 /** A reading of another device, as a place in this copy of the book. */
 export interface Offer {
@@ -26,6 +33,8 @@ export interface Offer {
   percent: number;
   /** When a page was last turned there (ms). */
   at: number;
+  /** It was read to the end there, and that is where it is now (a phone also lets a person say so, wherever the book is). */
+  finished: boolean;
   /** What it calls itself, or what its file is from. */
   from: string;
   /** Which reading this is: the same one is offered once while a book is open. */
@@ -47,8 +56,20 @@ const firstOf = (chapters: Chapter[]): number => Math.max(0, chapters.findIndex(
 
 export const startOf = (chapters: Chapter[]): Place => ({ chapter: firstOf(chapters), at: 0 });
 
-export const samePlace = (chapters: Chapter[], a: Place, b: Place): boolean =>
-  a.chapter === b.chapter && Math.abs(a.at - b.at) * (chapters[a.chapter]?.chars ?? 0) < SAME;
+export const samePlace = (chapters: Chapter[], a: Place, b: Place): boolean => {
+  const chars = chapters[a.chapter]?.chars ?? 0, apart = Math.abs(a.at - b.at);
+  // (Pictures have no characters to be apart.)
+  return a.chapter === b.chapter && (chars === 0 ? apart < 0.02 : apart * chars < SAME);
+};
+
+const isForma = (p: Progress): boolean => /^progress-forma-/i.test(p.file);
+
+/** Whether [place], where [p] says the book is finished, can be its last page, or comes after it. */
+function atItsEnd(chapters: Chapter[], place: Place, p: Progress): boolean {
+  const last = lastChapter(chapters), read = chapters[place.chapter]?.chars ? readTo(chapters, place) ?? place.at : place.at;
+  // (Forma says it on the last page only. A short page after what others take for the last chapter does not make it unread.)
+  return place.chapter > last || (place.chapter === last && isForma(p)) || (read >= 0.95 && (place.chapter === last || chapters[place.chapter].chars > 0));
+}
 
 /** The place [own] means, in this copy of the book. */
 export function ownPlace(chapters: Chapter[], own: OwnPlace): Place {
@@ -58,10 +79,11 @@ export function ownPlace(chapters: Chapter[], own: OwnPlace): Place {
 export const ownAt = (chapters: Chapter[], place: Place, at: number): OwnPlace =>
   ({ href: chapters[place.chapter]?.path ?? '', spine: chapters[place.chapter]?.spine ?? 1, progression: place.at, at });
 
-const fromOf = (p: Progress): string => p.device ?? (/^progress-forma-/i.test(p.file) ? 'another computer' : 'the phone');
+const fromOf = (p: Progress): string => p.device ?? (isForma(p) ? 'another computer' : 'the phone');
 
 export function offerOf(chapters: Chapter[], p: Progress): Offer {
-  return { place: placeOf(chapters, p), percent: p.percent, at: p.at, from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
+  const place = placeOf(chapters, p);
+  return { place, percent: p.percent, at: p.at, finished: p.finished && atItsEnd(chapters, place, p), from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
 }
 
 /** What to open at. [others]: the readings of this book, the newest first (progressfile.ts). */
@@ -84,6 +106,12 @@ export function whileOpen(chapters: Chapter[], own: OwnPlace | null, here: Place
   if (!newest || (own && newest.at <= own.at)) return null;
   const offer = offerOf(chapters, newest);
   return told.has(offer.key) || samePlace(chapters, offer.place, here) ? null : offer;
+}
+
+/** Whether another device read the book to its end since, on the page that is shown [here]: then there is nothing to go to, but it is read. */
+export function finishedThere(chapters: Chapter[], own: OwnPlace | null, here: Place, others: Progress[]): boolean {
+  const newest = others[0], offer = newest && newest.at > (own?.at ?? -Infinity) ? offerOf(chapters, newest) : null;
+  return !!offer?.finished && samePlace(chapters, offer.place, here);
 }
 
 /** The percent of [place] as words; '' for a book with nothing to count. */
