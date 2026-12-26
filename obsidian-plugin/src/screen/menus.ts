@@ -17,7 +17,6 @@ import type { MenuItem } from '../core/platform';
 import { isMasterMap } from '../sprint/master';
 import { isPage } from '../page';
 import { makesFlowcharts } from '../note/diagram';
-import { fingerUsed } from '../mapview/ui';
 import { MAX_OPEN, openSprints } from '../sprint/model';
 import { sprintsWithoutBox } from '../sprint/box';
 import { openKeySheet } from '../ui/keysheetdialog';
