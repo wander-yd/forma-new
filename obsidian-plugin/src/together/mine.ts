@@ -25,8 +25,6 @@ export class Mine {
   private readonly redos: Step[] = [];
   /** The steps taken back (or done again) by own changes that have no number yet: when the room refuses such a change, its step is there again. */
   private readonly taken = new Map<number, { step: Step; from: Step[] }>();
-  /** The last own change that was a new edit. */
-  private edited = 0;
 
   /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has; [count]: how many changes the room was sent under that name, all of them, also those after that number. */
   constructor(private readonly agreed: Room, readonly me: string, private count = 0) {
@@ -50,7 +48,6 @@ export class Mine {
     this.undos.push({ c: c.c, n: this.room.n, made: madeBy(c), before, after: this.sheet });
     if (this.undos.length > STEPS) this.undos.shift();
     this.redos.length = 0;
-    this.edited = c.c;
     return c;
   }
 
@@ -65,13 +62,13 @@ export class Mine {
       if (c.n > this.agreed.n + 1) { out = 'gap'; break; }
       out = 'done';
       const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1;
-      if (own < 0) {
+      if (own !== 0) {
+        // (Its own, and not the first that waits: a room that keeps to refuse() never says that. What waits is given up, so that the map is the room's again.)
+        if (own > 0) { this.drop(this.waiting[0].c); this.count = c.c; again = true; }
         this.agreed.do(c);
         if (this.waiting.length === 0 && !again) this.room.do(c); else again = true;
         continue;
       }
-      // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more.
-      if (own > 0) { this.refused(this.waiting.splice(0, own)); again = true; }
       this.waiting.shift();
       this.taken.delete(c.c);
       if (again) this.anew(this.agreed, c); else this.agreed.do(c); // (it is in sight since it was made)
@@ -100,18 +97,26 @@ export class Mine {
     for (const s of [...this.undos, ...this.redos, ...[...this.taken.values()].map((t) => t.step)]) if (s.c === w.c) Object.assign(s, { n: room.n, before, after: this.sheet });
   }
 
-  /** The room did not take the own changes [cs]: their steps are gone, and what they took back can be taken back again. */
-  private refused(cs: readonly Change[]): void {
-    const no = new Set(cs.map((c) => c.c));
-    for (const steps of [this.undos, this.redos]) steps.splice(0, steps.length, ...steps.filter((s) => !no.has(s.c)));
-    for (const c of cs) {
-      const t = this.taken.get(c.c);
-      this.taken.delete(c.c);
-      // (Nothing to do again after a new edit.)
-      if (!t || no.has(t.step.c) || (t.from === this.redos && this.edited > c.c)) continue;
-      const i = t.from.findIndex((s) => s.c > c.c);
-      t.from.splice(i < 0 ? t.from.length : i, 0, t.step);
+  /**
+   * The room did not take the own change with the count [c]. It takes the changes of one device in their order and leaves none out, for a later one may
+   * need it, or hold its words (an undo). So all from [c] on are gone from the map here, with their steps, and the next one has the count [c] again.
+   */
+  refuse(c: number): void {
+    if (!this.waiting.some((w) => w.c === c)) return;
+    this.drop(c);
+    this.room = this.agreed.copy();
+    for (const w of this.waiting) this.room.do({ ...w, n: this.room.n + 1 });
+    this.look();
+  }
+  private drop(from: number): void {
+    // From the last one back, each as it was done.
+    while (this.waiting.length > 0 && this.waiting[this.waiting.length - 1].c >= from) {
+      const { c } = this.waiting.pop()!, t = this.taken.get(c);
+      for (const steps of [this.undos, this.redos]) if (steps[steps.length - 1]?.c === c) steps.pop();
+      if (t) t.from.push(t.step);
+      this.taken.delete(c);
     }
+    this.count = from - 1;
   }
 
   undo(): Taken { return this.back(this.undos, this.redos); }

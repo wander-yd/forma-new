@@ -131,14 +131,18 @@ export function wordsIn(v: unknown): Set<string> | null {
   return out.size === v.length ? out : null;
 }
 
+/** So many Nodes can hang under each other, and so deep can a value be: more than anybody makes, and few enough for every walk along them, also on a phone. */
+export const DEEPEST = 200;
+const shallow = (v: unknown, left = DEEPEST): boolean => typeof v !== 'object' || v === null || (left > 0 && Object.values(v).every((x) => shallow(x, left - 1)));
+
 /** Can [op] be read? What comes in from somebody else can be anything. */
 export function isOp(op: unknown): op is Op {
   if (!isObject(op) || typeof op.id !== 'string') return false;
   const none = (v: unknown): boolean => v === null || typeof v === 'string', place = typeof op.p === 'string' && LISTS.includes(op.l as List) && none(op.after) && none(op.before);
   switch (op.k) {
-    case 'set': return Array.isArray(op.at) && op.at.length > 0 && op.at.every((x) => typeof x === 'string') && (op.after === undefined || none(op.after));
+    case 'set': return Array.isArray(op.at) && op.at.length > 0 && op.at.every((x) => typeof x === 'string') && (op.after === undefined || none(op.after)) && shallow(op.v);
     case 'order': return Array.isArray(op.at) && op.at.length === 1 && LISTED.includes(op.at[0] as string) && Array.isArray(op.ids) && op.ids.every((x) => typeof x === 'string');
-    case 'put': return place && isObject(op.f);
+    case 'put': return place && isObject(op.f) && shallow(op.f);
     case 'move': return place;
     default: return op.k === 'del';
   }

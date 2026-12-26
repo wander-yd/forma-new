@@ -12,7 +12,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { bracketsOn, endsAlong, lineKey, linesOf, putAwayIn } from '../connectors';
-import { type Change, type Json, type List, type Numbered, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, isOp, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
+import { type Change, type Json, type List, type Numbered, type Op, type Place, DEEPEST, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, isOp, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
 
 /** Who changed something last, with which number. */
 export interface Mark { n: number; by: string }
@@ -91,6 +91,12 @@ export class Room {
     if (t) walk(t);
     return out;
   }
+  /** How many Nodes there are from the central one to [id]. */
+  private depth(id: string): number {
+    let n = 0;
+    for (let x: string | null | undefined = id; x !== null && x !== undefined; x = this.at.get(x)?.p) n++;
+    return n;
+  }
   /** Is [id] the Node [top] or under it? */
   within(id: string, top: string): boolean {
     for (let x: string | null | undefined = id; x !== null && x !== undefined; x = this.at.get(x)?.p) if (x === top) return true;
@@ -164,7 +170,7 @@ export class Room {
         return;
       }
       case 'put': {
-        if (op.id === '' || this.has(op.id) || !this.fits(op, c) || this.has(op.id)) return; // (asked again: it may have come back with what it is put in)
+        if (op.id === '' || this.has(op.id) || !this.fits(op, c) || this.has(op.id) || this.depth(op.p) >= DEEPEST) return; // (asked again: it may have come back with what it is put in)
         const was = this.gone.get(op.id);
         this.gone.delete(op.id);
         if (was) this.marks.set(op.id, new Map(was.marks)); else this.marks.delete(op.id);
@@ -181,7 +187,7 @@ export class Room {
         if ((!this.has(op.id) && !this.unseen(op.id, c)) || !this.fits(op, c)) return;
         // Taken out of a branch that was deleted meanwhile: it is there again, the rest of the branch is not (unless it was put in that).
         if (!this.has(op.id)) { this.revive(op.id, c, op); return; }
-        if (this.at.get(op.id)!.p === null || this.within(op.p, op.id)) return;
+        if (this.at.get(op.id)!.p === null || this.within(op.p, op.id) || this.depth(op.p) + tall(this.topic(op.id)!) > DEEPEST) return;
         const { t } = this.at.get(op.id)!;
         if (this.at.get(op.id)!.p !== op.p || this.at.get(op.id)!.l !== op.l) { this.leaveRounds(op.id); this.swept = false; }
         this.unhang(op.id);
@@ -476,7 +482,11 @@ export class Room {
     if (!top) return;
     // (What it was in was deleted after it: that is there again too.)
     if (!to && !this.has(top.p)) { const up = this.gone.get(top.p); if (up) this.revive(up.as, c); }
-    const place = to ?? (this.has(top.p) ? top : { p: this.sheet.rootTopic.id, l: 'attached' as const, after: '', before: null });
+    // How many Nodes come back under each other. (What it was in may be deep in another branch now.)
+    const rows = new Map([[id, 1]]);
+    for (const [x, g] of this.gone) if (g.as === top.as && x !== id && rows.has(g.p)) rows.set(x, rows.get(g.p)! + 1);
+    const goes = (p: string): boolean => this.has(p) && this.depth(p) + Math.max(...rows.values()) <= DEEPEST;
+    const place = to && goes(to.p) ? to : (goes(top.p) ? top : { p: this.sheet.rootTopic.id, l: 'attached' as const, after: '', before: null });
     if (!to) this.woke.push(id);
     const back = new Set<string>();
     this.heads.add(top.p); // (it may be in a Boundary there, and is somewhere else)
@@ -506,6 +516,9 @@ function stillIn(e: Json, t: RawTopic): Json {
   const kids = new Set<unknown>(kidsOf(t, 'attached').map((x) => x.id));
   return Array.isArray(e[MEMBERS]) ? { ...e, [MEMBERS]: (e[MEMBERS] as unknown[]).filter((x) => kids.has(x)) } : e;
 }
+
+/** How many Nodes hang under each other in [t], with itself. */
+const tall = (t: RawTopic): number => 1 + LISTS.reduce((n, l) => kidsOf(t, l).reduce((m, x) => Math.max(m, tall(x)), n), 0);
 
 function withPart(o: Json, k: string, v: unknown): Json {
   const out = { ...o };
