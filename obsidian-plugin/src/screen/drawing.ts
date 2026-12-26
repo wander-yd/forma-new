@@ -17,7 +17,7 @@ import type { ScreenParts } from './parts';
 export class ScreenDrawing {
   /** [doorLooks]: how the doors of the file look now. */
   constructor(
-    private readonly s: Pick<ScreenParts, 'applyTransform' | 'backlinks' | 'bars' | 'boundaries' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'editing' | 'frames' | 'freeFrames' | 'host' | 'input' | 'links' | 'localBoards' | 'look' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'objects' | 'outside' | 'pdfNotes' | 'pictures' | 'pins' | 'place' | 'render' | 'room' | 'shell' | 'svg' | 'titlePictures' | 'viewport' | 'viewSize' | 'where' | 'widthDrag' | 'world'>,
+    private readonly s: Pick<ScreenParts, 'applyTransform' | 'backlinks' | 'bars' | 'boundaries' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'editing' | 'frames' | 'freeFrames' | 'host' | 'input' | 'links' | 'localBoards' | 'look' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'objects' | 'outside' | 'pdfNotes' | 'pictures' | 'pins' | 'place' | 'render' | 'room' | 'shell' | 'stage' | 'svg' | 'titlePictures' | 'viewport' | 'viewSize' | 'where' | 'widthDrag' | 'world'>,
     private readonly doorLooks: () => ReadonlyMap<string, DoorLook>,
   ) {}
 
@@ -63,6 +63,7 @@ export class ScreenDrawing {
     // This tab's own place first (two tabs of one file each have theirs), else where the file was last seen.
     remembered: () => this.s.place.remembered(),
     topInset: () => this.s.bars.topCover,
+    step: () => this.s.stage.step,
     shown: (root) => this.s.where.shown(root),
     hide: (shown, root) => this.s.display.hide(shown, root, this.s.look.keptInSight(), this.s.doorJoin.hungOf(this.s.host.doc?.sheets[0]) ?? undefined, (t) => this.s.objects.closedNow(t)),
     hideKey: () => this.s.display.key(this.s.host.selectedIds),

@@ -237,6 +237,7 @@ export class TopBar {
     this.tbl.appendChild(arrow);
     this.add('table', { id: 'tbl-shade-more', el: arrow, label: 'Shading colours', fire: () => this.tableMenu(arrow, 'colours') });
     arrow.addEventListener('click', () => this.controlFor('tbl-shade-more')?.fire());
+    tblBtn('tbl-sort', 'Sort', 'sort', (b) => this.tableMenu(b, 'sort'), true);
     tblBtn('tbl-size', 'Column width', 'width', (b) => this.tableMenu(b, 'size'), true);
     // Too narrow for those: one button with the whole list (colours, rows and columns, size, delete).
     tblBtn('tbl-menu', 'Table', 'table', (b) => this.tableMenu(b, 'all'), true);

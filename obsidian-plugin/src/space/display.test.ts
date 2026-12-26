@@ -46,6 +46,14 @@ assert.deepEqual(readLook({ [LOOK_KEY]: lookState(saved) }), saved);
   assert.equal(d.open('open'), true);
   assert.equal(d.hide(root, root, [])!.hidden.size, 0);
   assert.ok(d.result!.grey.has('d2'));
+  // A second screen over the same space shows the same, the selection too.
+  const other = new SpaceDisplay();
+  other.reveal('d');
+  other.take(d.options, d.byHand([]));
+  assert.equal(other.hide(root, root, [])!.hidden.size, 0);
+  other.take(d.options, { opened: [], kept: [] });
+  assert.deepEqual([...other.hide(root, root, [])!.hidden].sort(), ['d', 'd2'], 'nothing left of before');
+  assert.deepEqual(d.byHand(['d', 'x']).kept, ['d', 'x'], 'jumped to or selected, once each');
   // New options hide again what was shown by hand.
   d.set({ hideDone: true, filter: { priorities: [0] } });
   assert.deepEqual([...d.hide(root, root, [])!.hidden].sort(), ['d', 'd2']);

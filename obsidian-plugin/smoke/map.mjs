@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { connectorChecks } from './connectors.mjs';
 import { viewOnlyChecks } from './view-only.mjs';
+import { pitchChecks } from './pitch.mjs';
 import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
@@ -256,19 +257,19 @@ await part('desktop', async () => {
   const STATUS = ['Status', ['Backlog', 'WIP', 'Done']];
   const KEYS = ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---'];
   same(titles(await menuOn('Central')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', ['Turn into', ['Turn into Kanban', 'Turn into Gantt']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], '---',
-    ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    'Pitch', ['Branch', [LEVELS, 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
     ['More', ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Gantt', 'Back to note', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Gantt', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
-    ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
+    'Pitch', ['Branch', ['Fold', 'Show this branch only', LEVELS, 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
     ['More', [...KEYS, ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const rows = (items) => items.filter((i) => i !== '---').flatMap((i) => [i, ...(i.sub ? rows(i.sub) : [])]);
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['link', 'link', 'spline', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'list-tree', 'more-horizontal'], 'right-click menu icons');
+  same(icons, ['link', 'link', 'spline', 'list-ordered', 'folder-input', 'refresh-cw', 'panel-right-open', 'frame', 'braces', 'calendar', 'bookmark', 'presentation', 'list-tree', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac). (When's rows say their days there instead.)
   same(Object.fromEntries(rows((await m(() => map.menu())).filter((i) => i.title !== 'When')).filter((i) => i.key).map((i) => [i.title, i.key])),
     { Fold: '/', Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del' }, 'right-click menu key hints');
@@ -299,7 +300,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['New note', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Pitch', 'Share…', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -3479,6 +3480,7 @@ await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
 await pictureRowChecks({ part, open, ok, same, makePng });
 await viewOnlyChecks({ part, open, same, ok, makePng });
+await pitchChecks({ part, open, ok, same });
 await shareChecks({ part, open, same });
 await sharingChecks({ part, open, same, ok, makePng, out });
 await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out });

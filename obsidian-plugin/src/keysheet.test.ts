@@ -10,6 +10,7 @@ import { optionForKey } from './pasteoptions';
 import { FormaKeys } from './obsidian/keys';
 import { Boundaries } from './space/boundaries';
 import { Connectors } from './space/connectors';
+import { type Pressed, pitchKey } from './pitch/keys';
 import type { FormaCommand } from './commands';
 
 const listed = (combo: KeyCombo, sections: readonly SheetSection[] = SHEET): boolean =>
@@ -163,6 +164,21 @@ assert.deepEqual([...hover].sort(), section('hover').rows.flatMap((r) => r.keys!
 
 const paste = new Set([...'abcdefghijklmnopqrstuvwxyz'].filter((k) => optionForKey(k, true)).map((k) => k.toUpperCase()));
 assert.deepEqual([...paste].sort(), section('paste').rows.flatMap((r) => (r.keys ?? []).map((k) => k.key)).sort(), 'the paste options row');
+
+// ------------------------------------------------------------ a Pitch's keys
+
+{
+  const press = (key: string, mods: Partial<Pressed> = {}): Pressed => ({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
+  const does = { 'Next step': 'next', 'Step back': 'back', 'To the level above': 'up', 'From the start': 'first', End: 'end' } as const;
+  const rows = section('pitch').rows;
+  assert.deepEqual(rows.map((r) => r.does).sort(), Object.keys(does).sort());
+  for (const r of rows) for (const k of r.keys!) assert.equal(pitchKey(press(k.key, { shiftKey: k.mods.includes('Shift') })), does[r.does as keyof typeof does], `${name(k)} is "${r.does}"`);
+  for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageDown', 'PageUp', ' ', 'Home', 'End', 'Escape', 'Enter', 'Tab', 'Delete', 'a', 'F5']) for (const shiftKey of [false, true])
+    if (pitchKey(press(key, { shiftKey }))) assert.ok(listed({ mods: shiftKey ? ['Shift'] : [], key }, [section('pitch')]), `a Pitch takes ${shiftKey ? 'Shift+' : ''}${key}, which is not under it`);
+  for (const mod of ['ctrlKey', 'altKey', 'metaKey'] as const) assert.equal(pitchKey(press('ArrowRight', { [mod]: true })), null, 'a key with Ctrl, Alt or Cmd is none of them');
+  const own = shownSheet([{ combo: { mods: [], key: 'Home' }, name: 'Fit' }], [], false, (k) => k.key).find((s) => s.title === section('pitch').title)!;
+  assert.ok(!JSON.stringify(own).includes('Fit'), 'a key of one\'s own does nothing during it');
+}
 
 // ------------------------------------------------------------ the user's own keys
 

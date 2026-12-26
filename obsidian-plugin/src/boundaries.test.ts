@@ -102,6 +102,8 @@ const rules: Rule[] = [
   { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
+  // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).
+  { dir: 'pitch', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // The joined read of the master map (LV4a, docs/design/master-behind-doors.md §5) is never saved: the code that saves
   // maps does not even see it (src/joined.ts also makes it throw when it is turned into text).
   { dir: 'store', forbid: ['joined.ts'] },
