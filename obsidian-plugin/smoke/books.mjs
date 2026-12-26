@@ -232,6 +232,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await others(pages);
     same((await told()).at(-1).finished, true, 'more pages in a smaller window do not take that back');
     await height(600);
+    await page.waitForFunction((was) => document.querySelector('.fn-book-where').textContent.includes(`/ ${was} `), pages);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     same((await told()).at(-1).finished, false, 'going back does');
@@ -241,8 +242,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       return s;
     });
     await height(1700);
-    await others(pages);
-    ok(await page.locator('[data-book="next"]').isDisabled(), '(its last page is in sight now)');
+    await page.locator('[data-book="next"][disabled]').waitFor(); // (its last page is in sight now)
     same(await page.evaluate(() => window.reading.kept.get('forma-book:m')), newer, 'the later place of another tab stays');
 
     // A last chapter that is only pictures has one page until they have come.
@@ -256,6 +256,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same([early.href, early.finished, (await told()).at(-1).finished], ['OPS/c3.xhtml', false, false], 'pictures that have not come yet are not taken for read');
     while (!(await page.locator('[data-book="next"]').isDisabled())) await page.keyboard.press('ArrowRight');
     same((await told()).at(-1).finished, true, 'the last of them is');
+    while ((await told()).at(-1).href !== 'OPS/c2.xhtml') await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
+    const closing = (await told()).slice(-2).map((r) => [r.href, r.finished]);
+    same(closing, [['OPS/c2.xhtml', true], ['OPS/c3.xhtml', true]], 'from the last words on to the closing pictures it stays read');
+
+    // Too low to show a page: how many there are is not known.
+    await page.evaluate(async () => { await window.reading.read(true); document.body.firstElementChild.style.height = '150px'; });
+    await page.waitForFunction(() => document.querySelector('.fn-book-area').clientHeight < 80);
+    await chapter('Three');
+    same((await told()).at(-1).finished, false, 'a last chapter that cannot be shown is not read');
     await page.evaluate(async () => { await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
 
@@ -277,6 +287,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     });
     await chapter('References');
     same((await told()).map((r) => r.finished), [true, false], 'its sources, looked at from there, are no end');
+    // Read to its end here; opened again, its sources are looked at. The same, kept by a Forma that did not ask whether it was the end.
+    for (const finished of [true, undefined]) {
+      await page.evaluate(async (ended) => {
+        await window.reading.read(true, 'sources');
+        window.reading.kept.set('forma-book:m', JSON.stringify({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.99, at: Date.now() - 86400000, finished: ended }));
+        await window.reading.read(false, 'sources');
+      }, finished);
+      await chapter('References');
+      same((await told()).map((r) => r.finished), [true, true], `a book that was read stays so (${finished})`);
+    }
     await page.evaluate(async () => { await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
 

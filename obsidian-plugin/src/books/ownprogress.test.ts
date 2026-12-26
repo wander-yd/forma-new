@@ -10,7 +10,7 @@ import { type BookSetup, bookReadings, bookShelf, ownBookProgress } from '../obs
 import { makeBook, page } from './book.samples';
 import { md5 } from './md5';
 import { type OwnFile, type OwnReading, OwnProgress, computerName, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
-import { type Chapter, endsWith } from './percent';
+import { type Chapter, endsWith, lastChapter } from './percent';
 import { parseProgress } from './progressfile';
 
 const A = 'a'.repeat(32), B = 'b'.repeat(32), NOW = Date.parse('2026-12-26T12:00:00Z'), MIN = 60_000, DAY = 24 * 60 * MIN;
@@ -66,9 +66,12 @@ void (async () => {
   assert.deepEqual(readingOf(book, A, { href: 'c2', spine: 2, progression: 0.5, at: 7, finished: true }, 'file'), { md5: A, title: 'T', author: 'X、Y', percent: 75, fraction: 0.75, at: 7, finished: true, href: 'c2', spine: 2, progression: 0.5 });
   const nameless = readingOf({ title: '', author: '', chapters: [chapter('p1', 0), chapter('p2', 0)] }, A, { href: 'p2', spine: 2, progression: 0, at: 7 }, `${'x'.repeat(299)}😀`);
   assert.deepEqual([nameless.title, nameless.author, nameless.percent, nameless.finished], [`${'x'.repeat(299)}\ufffd`, null, 50, false], 'only pictures and no title; no half a character');
-  assert.deepEqual([0, 1, 2, 3].map((i) => endsWith(chapters, i)), [false, true, true, true], 'after it only an empty page and the sources');
+  assert.deepEqual([0, 1, 2, 3].map((i) => endsWith(chapters, i)), [false, true, true, false], 'after it only an empty page and the sources; where those are looked at from tells whether they are an end');
   assert.deepEqual([0, 1].map((i) => endsWith([chapter('p1', 0), chapter('p2', 0)], i)), [false, true], 'a book of pictures');
   assert.equal(endsWith([chapter('c1', 9), chapter('n2', 9, '', false)], 1), false, 'a note that pops up is not the end');
+  const comic = [chapter('p1', 0), chapter('p2', 40), ...Array.from({ length: 200 }, (_, i) => chapter(`p${i + 3}`, 0))];
+  assert.deepEqual([lastChapter(comic), endsWith(comic, 1), endsWith(comic, 100), endsWith(comic, 201)], [201, false, false, true], 'a comic with a page of words in front ends with its last picture');
+  assert.deepEqual([lastChapter([chapter('n1', 9, '', false)]), lastChapter([])], [-1, -1]);
 
   // ---------------------------------------------------------------- the id
   const kept = new Map<string, string>(), store = { get: (k: string) => kept.get(k) ?? null, set: (k: string, v: string) => { kept.set(k, v); } };

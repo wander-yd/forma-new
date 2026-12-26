@@ -59,13 +59,20 @@ export function percentAt(chapters: Chapter[], place: Place): number | null {
   return read === null ? null : Math.round(read * 100);
 }
 
-/** Whether nothing of the book itself is left after [chapter]: only thanks, sources, a last picture. */
-export function endsWith(chapters: Chapter[], chapter: number): boolean {
-  const end = bodyEnd(chapters);
-  if (chapter >= end) return true;
-  const words = chapters.some((c) => sizeOf(c) > 0);
-  return !!chapters[chapter]?.linear && !chapters.slice(chapter + 1, end).some((c) => (words ? sizeOf(c) > 0 : c.linear));
+/** Chapters without words after the last words that still are only a closing picture and a back cover. */
+const CLOSING = 2;
+
+/** The chapter a book ends with: after its last page only thanks, sources and a closing picture come. -1 when nothing is read in passing. */
+export function lastChapter(chapters: Chapter[]): number {
+  const body = chapters.slice(0, bodyEnd(chapters)).map((c, i) => ({ c, i })).filter((x) => x.c.linear);
+  const worded = body.filter((x) => x.c.chars > 0), words = worded[worded.length - 1], last = body[body.length - 1];
+  // (A book of pictures with a page of words in front ends with its last picture.)
+  return (words && body.filter((x) => x.i > words.i).length <= CLOSING ? words : last)?.i ?? -1;
 }
+
+/** Whether the last page of [chapter] is an end of the book: its last chapter, or a closing picture after it. */
+export const endsWith = (chapters: Chapter[], chapter: number): boolean =>
+  !!chapters[chapter]?.linear && chapter >= lastChapter(chapters) && chapter < bodyEnd(chapters);
 
 /** The place where [read] (0 to 1) of the book is read. */
 export function placeAt(chapters: Chapter[], read: number): Place {

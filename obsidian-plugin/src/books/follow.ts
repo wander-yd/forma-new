@@ -5,7 +5,7 @@ import { dayOf, daysBetween } from '../core/days';
 import { type Chapter, type Place, percentAt, readTo } from './percent';
 import { type Progress, placeOf } from './progressfile';
 
-/** Where this device was in a book when a page was last turned here ([at], ms; 0: not known, the clock was wrong), and whether that was its last page. Kept on the device; what others see of it is ownprogress.ts. */
+/** Where this device was in a book when a page was last turned here ([at], ms; 0: not known, the clock was wrong), and whether that was its last page (missing: kept by a Forma that did not ask). Kept on the device; what others see of it is ownprogress.ts. */
 export interface OwnPlace { href: string; spine: number; progression: number; at: number; finished?: boolean }
 /** Where the device keeps it: this, then the book's md5. */
 export const PLACE_KEY = 'forma-book:';
@@ -19,7 +19,7 @@ export function parseOwn(kept: string | null | undefined, now: number): OwnPlace
     const v = JSON.parse(kept ?? '') as Partial<OwnPlace>;
     return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
       // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
-      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > now + CLOCK_SLACK ? 0 : v.at, finished: v.finished === true } : null;
+      ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > now + CLOCK_SLACK ? 0 : v.at, ...(typeof v.finished === 'boolean' ? { finished: v.finished } : {}) } : null;
   } catch { return null; }
 }
 
