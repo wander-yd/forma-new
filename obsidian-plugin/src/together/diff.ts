@@ -1,11 +1,15 @@
 // The change that makes one version of a map into the next (docs/design/edit-together.md §4, ET1). The hundreds of
 // commands that change a map say nothing about it: the two versions are compared. They are snapshots (store/snapshot.ts),
 // in which what did not change is the very same object, so only what changed is looked at, whatever the size of the map.
+//
+// What goes because a Node is deleted (a line to it, its place in a Boundary, a Boundary with nothing left in it) is not
+// said: the room does that itself, so that it stays when the Node does (room.ts).
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
+import { bracketsOn } from '../connectors';
 import { isNoteBox } from '../note/model';
-import { type Json, type List, type Op, type Place, LISTS, NO_FIELD, fieldsOf, isObject, itemsIn, kidsOf, same, shapeOf, wordsIn } from './change';
+import { type Json, type List, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, itemsIn, kidsOf, same, shapeOf, wordsIn } from './change';
 
 /** A Node of one version, where it hangs there. */
 interface At { t: RawTopic; p: string | null; l: List | null }
@@ -18,12 +22,13 @@ export function diff(a: RawSheet, b: RawSheet): Op[] {
   if (a.rootTopic.id !== b.rootTopic.id) throw new Error('together: not the same map');
   const ops: Op[] = [];
   if (a === b) return ops;
-  if (a.rootTopic !== b.rootTopic) nodes(a.rootTopic, b.rootTopic, ops);
-  fields('', a, b, ops);
-  return ops;
+  const { dels, ends } = a.rootTopic !== b.rootTopic ? nodes(a.rootTopic, b.rootTopic, ops) : { dels: [], ends: new Set<unknown>() };
+  fields('', a, b, ops, { goes: (key, line) => key === 'relationships' && (ends.has(line.end1Id) || ends.has(line.end2Id)) });
+  return [...ops, ...dels];
 }
 
-function nodes(a: RawTopic, b: RawTopic, ops: Op[]): void {
+/** The changes of the Nodes. [dels]: to be done last; [ends]: what a line can end at that goes with them. */
+function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unknown> } {
   // Every Node that is not the same object in both, and all that is under one that is in another list now. A parent comes before what is under it.
   const was = new Map<string, At>([[a.id, { t: a, p: null, l: null }]]), now = new Map<string, At>([[b.id, { t: b, p: null, l: null }]]);
   const whole = (into: Map<string, At>, t: RawTopic, p: string, l: List): void => { into.set(t.id, { t, p, l }); for (const k of LISTS) for (const c of kidsOf(t, k)) whole(into, c, t.id, k); };
@@ -53,18 +58,31 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): void {
         if (stay.has(c.id)) return;
         const place: Place = { p: id, l, after: ys[i - 1]?.id ?? null, before: ys[i + 1]?.id ?? null };
         // (One that is the same object, only further on in this list, is not in [was].)
-        ops.push(was.has(c.id) || here.has(c.id) ? { k: 'move', id: c.id, ...place } : { k: 'put', id: c.id, f: fieldsOf(c), ...place });
+        ops.push(was.has(c.id) || here.has(c.id) ? { k: 'move', id: c.id, ...place } : { k: 'put', id: c.id, f: fieldsOf({ ...c, summaries: summed(c) }), ...place });
       });
     }
   }
+  const gone = (id: unknown): boolean => was.has(id as string) && !now.has(id as string), ends = new Set<unknown>();
   for (const [id, { t, p, l }] of now) {
     const o = was.get(id);
     if (!o || o.t === t) continue;
     // A note box is one text: who changes a word of it says all of it, so that two texts are never mixed.
     const box = isNoteBox(t, l === 'detached' && p === b.id) || isNoteBox(o.t, o.l === 'detached' && o.p === a.id);
-    fields(id, o.t, t, ops, box);
+    const kids = new Set(kidsOf(t, 'attached').map((c) => c.id));
+    fields(id, o.t, t, ops, { box, gone, goes: (_, e) => {
+      const ids = Array.isArray(e[MEMBERS]) ? (e[MEMBERS] as unknown[]) : [];
+      const out = gone(e.topicId) || (ids.some(gone) && !ids.some((x) => kids.has(x as string)));
+      if (out) ends.add(e.id);
+      return out;
+    } });
   }
-  for (const [id, { p }] of was) if (!now.has(id) && (p === null || !was.has(p) || now.has(p))) ops.push({ k: 'del', id });
+  const dels: Op[] = [];
+  for (const [id, { t, p }] of was) if (!now.has(id)) {
+    ends.add(id);
+    for (const x of bracketsOn(t)) ends.add(x);
+    if (p === null || !was.has(p) || now.has(p)) dels.push({ k: 'del', id });
+  }
+  return { dels, ends };
 }
 
 /** The Nodes of the list [xs] that need not be moved to make it [ys]: the longest run of them that is in the same order in both. */
@@ -84,17 +102,40 @@ function staying(xs: readonly string[], ys: readonly string[]): Set<string> {
   return out;
 }
 
-/** What changed of the fields of [id]. [box]: it is a note box. */
-function fields(id: string, a: Json, b: Json, ops: Op[], box = false): void {
+/** The summaries of [t]. One without a Node of its own is none: it is not drawn, and the room takes it away with the Node. */
+function summed(t: Json): unknown {
+  const list = t.summaries, there = kidsOf(t as unknown as RawTopic, 'summary').map((c) => c.id);
+  if (!Array.isArray(list)) return list;
+  const out = (list as unknown[]).filter((e) => isObject(e) && there.includes(e.topicId as string));
+  return out.length === list.length ? list : out.length > 0 ? out : undefined;
+}
+
+interface Known {
+  /** It is a note box. */
+  box?: boolean;
+  /** Is this Node deleted in the change? */
+  gone?(id: unknown): boolean;
+  /** Item [e] of field [key] is not there any more: does it go because of a deleted Node? */
+  goes(key: string, e: Json): boolean;
+}
+
+/** What changed of the fields of [id]. */
+function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, goes }: Known): void {
   const set = (at: readonly string[], v: unknown): void => { ops.push(v === undefined ? { k: 'set', id, at } : { k: 'set', id, at, v }); };
   /** Each part of [x] that is another in [y]. */
   const parts = (at: readonly string[], x: Json, y: Json): void => {
-    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[k], y[k])) set([...at, k], y[k]);
+    for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+      if (same(x[k], y[k]) || (k === 'range' && Array.isArray(y[MEMBERS]))) continue;
+      const p = at.length === 2 && k === MEMBERS ? wordsIn(x[k]) : null, q = p && wordsIn(y[k]);
+      if (!p || !q || q.size === 0) { set([...at, k], y[k]); continue; }
+      for (const w of p) if (!q.has(w) && !gone?.(w)) set([...at, k, w], undefined);
+      for (const w of q) if (!p.has(w)) set([...at, k, w], true);
+    }
   };
   const text = box && WORDS.some((k) => !same(a[k], b[k]));
   if (text) for (const k of WORDS) set([k], b[k]);
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const x = a[k], y = b[k];
+    const [x, y] = k === 'summaries' ? [summed(a), summed(b)] : [a[k], b[k]];
     if (NO_FIELD.has(k) || (text && WORDS.includes(k)) || same(x, y)) continue;
     switch (shapeOf(k)) {
       case 'loose': case 'parts': {
@@ -105,8 +146,9 @@ function fields(id: string, a: Json, b: Json, ops: Op[], box = false): void {
       }
       case 'items': {
         const p = itemsIn(x), q = itemsIn(y);
-        if (!p || !q || (y !== undefined && q.size === 0) || !appended([...p.keys()], [...q.keys()])) break;
-        for (const i of p.keys()) if (!q.has(i)) set([k, i], undefined);
+        // (An empty list is as good as none.)
+        if (!p || !q || !appended([...p.keys()], [...q.keys()])) break;
+        for (const [i, e] of p) if (!q.has(i) && !goes(k, e)) set([k, i], undefined);
         for (const [i, v] of q) { const o = p.get(i); if (!o) set([k, i], v); else parts([k, i], o, v); }
         continue;
       }

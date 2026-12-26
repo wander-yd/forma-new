@@ -6,12 +6,12 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { type Frozen, Hints, share } from '../store/snapshot';
-import { type Change, type Numbered, type Op, LISTS, fieldsOf, kidsOf, partOf, same } from './change';
+import { type Change, type Numbered, type Op, LISTS, alike, fieldsOf, kidsOf, partOf } from './change';
 import { WORDS, diff } from './diff';
 import { type Mark, Room } from './room';
 
-/** The map before and after something done here. */
-interface Step { before: RawSheet; after: RawSheet }
+/** The map before and after something done here, by the own change with the count [c]. */
+interface Step { c: number; before: RawSheet; after: RawSheet }
 /** What an undo or redo did. [change]: to be sent; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
 export interface Taken { change: Change | null; left: number }
 
@@ -44,7 +44,7 @@ export class Mine {
   edit(after: RawSheet): Change | null {
     const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
     if (!c) return null;
-    this.undos.push({ before, after: this.sheet });
+    this.undos.push({ c: c.c, before, after: this.sheet });
     if (this.undos.length > STEPS) this.undos.shift();
     this.redos = [];
     return c;
@@ -59,7 +59,14 @@ export class Mine {
     if (this.waiting.length === 0) this.room.do(c);
     else {
       this.room = this.agreed.copy();
-      this.waiting.forEach((w) => this.on(w));
+      // What a step is taken back to is what was there before it in the room's order: with [c] in it.
+      this.look();
+      for (const w of this.waiting) {
+        const before = this.sheet;
+        this.on(w);
+        this.look();
+        for (const s of [...this.undos, ...this.redos]) if (s.c === w.c) Object.assign(s, { before, after: this.sheet });
+      }
     }
     this.look();
     return 'done';
@@ -87,7 +94,7 @@ export class Mine {
     if (!step) return { change: null, left: 0 };
     const before = this.sheet, { ops, left } = this.mine(diff(step.after, step.before), step);
     const change = this.did(ops);
-    if (change) to.push({ before, after: this.sheet });
+    if (change) to.push({ c: change.c, before, after: this.sheet });
     return { change, left };
   }
 
@@ -102,7 +109,7 @@ export class Mine {
     const others = (m: Mark | undefined): boolean => m !== undefined && m.by !== this.me;
     const asLeft = (id: string, at: readonly string[]): boolean => {
       const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
-      return now !== undefined && then !== undefined && same(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
+      return now !== undefined && then !== undefined && alike(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
     };
     const ok = (op: Op): boolean => {
       switch (op.k) {
@@ -110,22 +117,27 @@ export class Mine {
         case 'put': return !room.has(op.id) && room.has(op.p);
         case 'move': {
           const now = room.placeOf(op.id), then = was.get(op.id);
-          return now !== undefined && now.p === then?.p && now.l === then.l && !others(room.lastPlace(op.id)) && room.has(op.p) && !room.within(op.p, op.id);
+          return now !== undefined && now.p === then?.p && now.l === then.l && !others(room.lastPlace(op.id))
+            // (One that floats is where its position says.)
+            && !(now.l === 'detached' && others(room.last(op.id, ['position']))) && room.has(op.p) && !room.within(op.p, op.id);
         }
         // (Not with anything in it that was there before the step, or that somebody else changed or put there.)
         case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
           const then = was.get(t.id)?.t;
-          return then !== undefined && !to.has(t.id) && same(fieldsOf(t), fieldsOf(then)) && !others(room.lastPlace(t.id));
+          return then !== undefined && !to.has(t.id) && alike(fieldsOf(t), fieldsOf(then)) && !room.newer(t.id, this.me, -1);
         });
       }
     };
+    const partIn = (r: Room, op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? r.sheet : r.topic(op.id); return t && partOf(t, op.at); };
+    let gone = 0; // (went with one before it: a line with its Boundary)
     const kept = ops.filter((op) => {
+      if (op.k === 'set' && op.v === undefined && partIn(room, op) === undefined && partIn(this.room, op) !== undefined) { gone++; return false; }
       if (!ok(op)) return false;
       room.do({ by: this.me, c: 0, seen: room.n, n: room.n, ops: [op] });
-      return true;
+      return op.k !== 'set' || alike(partIn(room, op), op.v); // (no line to a Node that could not come back)
     });
     const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
-    const left = ops.length - kept.length, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
+    const left = ops.length - kept.length - gone, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
     return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };
   }
 }

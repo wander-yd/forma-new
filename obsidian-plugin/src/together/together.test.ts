@@ -4,14 +4,22 @@
 
 import assert from 'node:assert/strict';
 import type { RawSheet, RawTopic } from '../xmind';
+import { bracketsOn, endsAlong, linesOf, settleLines } from '../connectors';
 import { makeCopy } from '../share/copy';
+import { addSummaries, settleSpans } from '../spans';
 import { type Change, type Json, type List, type Numbered, type Op, LISTS, fieldsOf, itemsIn, kidsOf, same } from './change';
 import { diff } from './diff';
 import { Mine } from './mine';
 import { Room } from './room';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Json)[k])])) : v);
+/** (Without what says nothing: an empty list of lines, the order of what a Boundary is round, and its numbers when it says that.) */
+const canon = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(canon);
+  if (!v || typeof v !== 'object') return v;
+  const o = v as Json, round = Array.isArray(o.formaIds);
+  return Object.fromEntries(Object.keys(o).sort().filter((k) => !(round && k === 'range') && !(k === 'relationships' && (o[k] as unknown[]).length === 0)).map((k) => [k, k === 'formaIds' ? [...(o[k] as string[])].sort() : canon(o[k])]));
+};
 const text = (v: unknown): string => JSON.stringify(canon(v));
 const all = (t: RawTopic): RawTopic[] => [t, ...LISTS.flatMap((l) => kidsOf(t, l).flatMap(all))];
 const find = (s: RawSheet, id: string): RawTopic | undefined => all(s.rootTopic).find((t) => t.id === id);
@@ -36,8 +44,24 @@ const start = (): RawSheet => sheetOf(node('r', 'Trip', {},
   node('c')), { relationships: [{ id: 'l1', end1Id: 'a1', end2Id: 'b2', title: 'then' }] });
 const withFloats = (): RawSheet => { const s = start(); s.rootTopic.children!.detached = [node('n1', 'A note', { formaNote: true, position: { x: 1, y: 2 }, ...note('second line') }), node('n2', 'Loose', { position: { x: 5, y: 5 } })]; return s; };
 
-/** Every Node under [ids] of [s] can be edited; null: all. */
+/** One edit of [s], and what the map screen does after each: Boundaries and lines are put right. */
 function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null = null): void {
+  const before = clone(s);
+  edits(s, d, fresh, only);
+  settle(s, before);
+}
+function settle(s: RawSheet, before: RawSheet): void { settleSpans(s.rootTopic, before.rootTopic); settleLines(s, before); }
+
+/** [s] without what is not drawn: a summary whose Node was deleted, and lines to it. A room never has them. */
+function tidy(s: RawSheet): RawSheet {
+  for (const t of all(s.rootTopic)) if (t.summaries) { t.summaries = (t.summaries as Json[]).filter((e) => kidsOf(t, 'summary').some((c) => c.id === e.topicId)); if ((t.summaries as Json[]).length === 0) delete t.summaries; }
+  const ends = endsAlong([s.rootTopic]);
+  if (s.relationships) s.relationships = linesOf(s).filter((l) => ends.has(l.end1Id as string) && ends.has(l.end2Id as string));
+  return s;
+}
+
+/** Every Node under [only] of [s] can be edited; null: all. */
+function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null): void {
   const top = only === null ? s.rootTopic : find(s, only);
   if (!top) return;
   const inside = all(top), t = d.pick(inside), up = (x: RawTopic): { p: RawTopic; l: List } | null => { for (const p of all(s.rootTopic)) for (const l of LISTS) if (kidsOf(p, l).includes(x)) return { p, l }; return null; };
@@ -55,14 +79,14 @@ function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null =
     case 10: if (d.rnd() < 0.1) t.formaTask = {}; else task('status', d.pick(['wip', 'done', undefined])); break;
     case 11: task('rank', d.pick(['a1', 'b', undefined])); break;
     case 12: { const w = d.pick(['x', 'y', 'z']), had = (t.labels as string[] | undefined) ?? [], now = had.includes(w) ? had.filter((x) => x !== w) : d.rnd() < 0.8 ? [...had, w] : [w, ...had]; if (now.length) t.labels = now; else delete t.labels; break; }
-    case 13: { const now = [...(itemsIn(t.boundaries) ?? new Map<string, Json>()).values()], r = d.rnd(); if (r < 0.4 || !now.length) now.push({ id: fresh(), range: 'master' }); else if (r < 0.7) now[0] = { ...now[0], title: fresh() }; else now.shift(); if (now.length) t.boundaries = now; else delete t.boundaries; break; }
+    case 13: if (d.rnd() < 0.3) { const k = kidsOf(t, 'attached'), i = d.upTo(k.length); addSummaries(s.rootTopic, k.slice(i, i + 1 + d.upTo(2)).map((x) => x.id), 'sum', fresh); break; } else { const now = [...(itemsIn(t.boundaries) ?? new Map<string, Json>()).values()], r = d.rnd(); if (r < 0.5 || !now.length) { const k = kidsOf(t, 'attached').map((x) => x.id), from = d.upTo(k.length); now.push(k.length && d.rnd() < 0.8 ? { id: fresh(), formaIds: k.slice(from, from + 1 + d.upTo(3)) } : { id: fresh(), range: 'master' }); } else if (r < 0.7) now[0] = { ...now[0], title: fresh() }; else now.shift(); if (now.length) t.boundaries = now; else delete t.boundaries; break; }
     case 14: { // A new Node round one that is there, or the two change places.
       const w = t === top ? null : up(t)!;
       if (!w) break;
       if (d.rnd() < 0.5 || w.p === top) { const box = node(fresh()); const list = [...kidsOf(w.p, w.l)]; list[list.indexOf(t)] = box; (w.p.children as Json)[w.l] = list; box.children = { attached: [t] }; } else { const g = up(w.p)!; take(t); take(w.p); put(t, g.p, g.l); put(w.p, t); }
       break;
     }
-    case 15: if (only === null) { const ls = [...((s.relationships as Json[] | undefined) ?? [])]; if (d.rnd() < 0.6) ls.push({ id: fresh(), end1Id: t.id, end2Id: 'c' }); else if (ls.length) ls[0] = { ...ls[0], title: fresh() }; if (ls.length) s.relationships = ls; } break;
+    case 15: if (only === null) { const ls = [...((s.relationships as Json[] | undefined) ?? [])]; if (d.rnd() < 0.6) ls.push({ id: fresh(), end1Id: t.id, end2Id: d.pick([...all(s.rootTopic).map((x) => x.id), ...all(s.rootTopic).flatMap(bracketsOn)]) }); else if (ls.length && d.rnd() < 0.7) ls[0] = { ...ls[0], title: fresh() }; else ls.pop(); if (ls.length) s.relationships = ls; else delete s.relationships; } break;
     default: { // Turn into a note box, and back: words of Nodes in a text.
       const kids = kidsOf(t, 'attached');
       if (t === top) break;
@@ -75,6 +99,8 @@ function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null =
 function whole(s: RawSheet, why: string): void {
   const ids = all(s.rootTopic).map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length, `${why}: an id is there twice`);
+  const ends = endsAlong([s.rootTopic]);
+  for (const l of linesOf(s)) assert.ok(ends.has(l.end1Id as string) && ends.has(l.end2Id as string), `${why}: line ${l.id} has no end`);
   for (const t of all(s.rootTopic)) if (t.children) assert.ok(Object.keys(t.children).length > 0 && Object.values(t.children).every((l) => (l as unknown[]).length > 0), `${why}: ${t.id} has an empty list`);
 }
 
@@ -88,11 +114,12 @@ for (let seed = FROM; seed < FROM + N; seed++) {
   for (let k = d.upTo(6); k > 0; k--) change(before, d, fresh);
   const after = clone(before);
   for (let k = d.upTo(5) + 1; k > 0; k--) change(after, d, fresh);
-  for (const [a, b] of [[before, after], [after, before]]) {
+  for (const [x, b] of [[before, after], [after, before]]) {
+    const a = tidy(clone(x));
     const ops = JSON.parse(JSON.stringify(diff(a, b))) as Op[], room = new Room(clone(a));
     room.do({ by: 'me', c: 1, seen: 0, n: 1, ops });
-    assert.equal(text(room.sheet), text(b), `diff, seed ${seed}: ${JSON.stringify(ops)}`);
-    assert.deepEqual(diff(room.sheet, b), [], `nothing is left to say, seed ${seed}`);
+    assert.equal(text(room.sheet), text(tidy(clone(b))), `diff, seed ${seed}: ${JSON.stringify(ops)}`);
+    assert.deepEqual(diff(room.sheet, tidy(clone(b))), [], `nothing is left to say, seed ${seed}`);
   }
 }
 
@@ -104,7 +131,7 @@ class Table {
   readonly people: { who: Mine; sent: number }[];
   constructor(sheet: RawSheet, names: readonly string[]) { this.people = names.map((n) => ({ who: new Mine(new Room(sheet), n), sent: 0 })); }
   who(i: number): Mine { return this.people[i].who; }
-  edit(i: number, how: (s: RawSheet) => void): Change | null { const next = clone(this.who(i).sheet); how(next); return this.who(i).edit(next); }
+  edit(i: number, how: (s: RawSheet) => void): Change | null { const was = this.who(i).sheet, next = clone(was); how(next); settle(next, was); return this.who(i).edit(next); }
   /** The next change of [i] reaches the room. */
   send(i: number): boolean { const p = this.people[i], c = p.who.unsent[p.sent]; if (!c) return false; p.sent++; this.log.push({ ...clone(c), n: this.log.length + 1 }); return true; }
   /** The next number reaches [i]. */
@@ -153,14 +180,15 @@ for (let seed = FROM; seed < FROM + N / 4; seed++) {
   const end = text(t.who(0).sheet);
   while (t.who(0).canUndo) assert.equal(t.who(0).undo().left, 0, `seed ${seed}`);
   assert.equal(text(t.who(0).sheet), text(withFloats()), `all undone, seed ${seed}`);
-  while (t.who(0).canRedo) assert.equal(t.who(0).redo().left, 0);
+  while (t.who(0).canRedo) assert.equal(t.who(0).redo().left, 0, `redo, seed ${seed}`);
   assert.equal(text(t.who(0).sheet), end, `all done again, seed ${seed}`);
   t.settle();
 }
 
 // Two people, each in a branch of their own: when one takes back everything, the other's work is there, whole.
 for (let seed = FROM; seed < FROM + N / 4; seed++) {
-  const d = dice(seed + 11e6), two = new Table(withFloats(), ['ann', 'ben']), one = new Table(withFloats(), ['ben']);
+  // (Without the line between the two branches: when each takes one end of it away, it is of both.)
+  const { relationships: _line, ...apart } = withFloats(), d = dice(seed + 11e6), two = new Table(apart as RawSheet, ['ann', 'ben']), one = new Table(apart as RawSheet, ['ben']);
   let i = 0, j = 0;
   for (let k = 0; k < 24; k++) {
     if (d.rnd() < 0.5) two.edit(0, (s) => change(s, d, () => `x${i++}`, 'a'));
@@ -358,6 +386,158 @@ for (const first of [0, 1]) {
   assert.ok(!ann.canRedo && ann.unsent.length === 3);
   ann.hear({ by: 'ann', c: 50, seen: 0, n: 1, ops: [{ k: 'set', id: 'a3', at: ['title'], v: 'old' }] });
   assert.deepEqual([ann.unsent.length, get(ann.sheet, 'a2').title, get(ann.sheet, 'a3').title], [3, 'two', 'old']);
+}
+// ---------------------------------------------------------------- lines and Boundaries go and come with their Nodes
+
+const lines = (s: RawSheet): string[] => linesOf(s).map((l) => `${l.id} ${l.end1Id}-${l.end2Id}${l.title ? ` ${l.title}` : ''}`);
+const line = (id: string, a: string, b: string) => (s: RawSheet): void => { s.relationships = [...linesOf(s), { id, end1Id: a, end2Id: b }]; };
+const members = (s: RawSheet, id: string): unknown => { const l = get(s, id).boundaries as Json[] | undefined; return l?.map((e) => [e.id, [...(e.formaIds as string[])].sort()]); };
+const add = (id: string, p: string) => (s: RawSheet): void => { const t = get(s, p); t.children = { ...t.children, attached: [...kidsOf(t, 'attached'), node(id)] }; };
+
+// A branch that stays, or comes back, has its lines and is in its Boundary; whoever was first.
+for (const first of [0, 1]) for (const what of ['b2', 'b']) {
+  const t = table();
+  t.edit(0, drop(what)); t.edit(1, title('b2', 'ben'));
+  assert.deepEqual([lines(t.who(0).sheet), what === 'b' ? null : members(t.who(0).sheet, 'b')], [[], what === 'b' ? null : [['f1', ['b1']]]]);
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([lines(s), members(s, 'b')], [['l1 a1-b2 then'], [['f1', ['b1', 'b2']]]], `${what}, ${first} first`);
+}
+// Also the Boundary that went with the last Node in it.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, (s) => { drop('b1')(s); drop('b2')(s); }); t.edit(1, title('b2', 'ben'));
+  assert.equal(members(t.who(0).sheet, 'b'), undefined);
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'b'), members(s, 'b'), lines(s)], [['b2'], [['f1', ['b2']]], ['l1 a1-b2 then']]);
+}
+// A line drawn to a Node, or to a Boundary in a branch, that another deletes meanwhile: it stays, for it was used.
+for (const first of [0, 1]) for (const end of ['b12', 'f1']) {
+  const t = table();
+  t.edit(0, drop('b')); t.edit(1, line('l2', 'c', end));
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'b'), lines(s)], [['b1', 'b2'], first === 0 ? ['l2 c-' + end, 'l1 a1-b2 then'] : ['l1 a1-b2 then', 'l2 c-' + end]]);
+}
+{ // Words on a line that went with its Node: both are there again. Its other end put elsewhere: only the line is.
+  const t = table();
+  t.edit(0, drop('a1')); t.edit(1, (s) => { linesOf(s)[0].title = 'ben'; }); t.send(0); t.send(1);
+  assert.deepEqual([lines(t.settle()), kids(t.who(0).sheet, 'a')], [['l1 a1-b2 ben'], ['a1', 'a2', 'a3']]);
+  t.edit(0, drop('a1')); t.edit(1, (s) => { linesOf(s)[0].end1Id = 'c'; }); t.send(0); t.send(1);
+  assert.deepEqual([lines(t.settle()), kids(t.who(0).sheet, 'a')], [['l1 c-b2 ben'], ['a2', 'a3']]);
+}
+{ // A line taken away is no use of its ends, and does not come back with them.
+  const t = table();
+  t.edit(0, drop('a1')); t.edit(1, (s) => { delete s.relationships; }); t.edit(1, title('a1', 'ben')); t.send(0); t.send(1); t.send(1);
+  assert.deepEqual([lines(t.settle()), kids(t.who(0).sheet, 'a')], [[], ['a1', 'a2', 'a3']]);
+  t.edit(0, line('l3', 'c', 'a2')); t.settle();
+  t.edit(1, (s) => { delete s.relationships; }); t.edit(0, drop('a2')); t.send(1); t.send(0);
+  assert.equal(find(t.settle(), 'a2'), undefined);
+}
+// A line that is at a Boundary goes and comes with it.
+for (const what of [['b'], ['b1', 'b2']]) {
+  const t = table();
+  t.edit(1, line('l2', 'c', 'f1')); t.settle();
+  t.edit(0, (s) => what.forEach((id) => drop(id)(s))); t.edit(1, title('b2', 'ben'));
+  assert.deepEqual(lines(t.who(0).sheet), []);
+  t.send(1); t.send(0);
+  assert.deepEqual(lines(t.settle()), ['l1 a1-b2 then', 'l2 c-f1']);
+}
+{ // A new Boundary with a line to it is taken back, and the line with it: nothing is left alone.
+  const t = table();
+  t.edit(0, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a2'] }]; line('l2', 'c', 'g')(s); }); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.deepEqual(lines(t.settle()), ['l1 a1-b2 then']);
+}
+{ // The Node of a summary put elsewhere, or deleted, and nobody took the summary away: it is none, and a line to it neither.
+  const t = table();
+  let i = 0;
+  t.edit(0, (s) => { addSummaries(s.rootTopic, ['a1', 'a2'], 'Both', () => `sum${i++}`); }); t.settle();
+  const a = get(t.who(0).sheet, 'a'), e = (a.summaries as Json[])[0], id = e.topicId as string;
+  t.edit(0, line('l2', 'c', e.id as string)); t.settle();
+  t.edit(0, into(id, 'c'));
+  assert.deepEqual([get(t.settle(), 'a').summaries, lines(t.who(0).sheet), kids(t.who(0).sheet, 'c')], [undefined, ['l1 a1-b2 then'], [id]]);
+  t.edit(0, (x) => { get(x, 'c').children = { attached: [node('n', 'n', { summaries: [{ id: 'q', topicId: id, formaIds: ['m'] }] }, node('m'))] }; });
+  assert.equal(get(t.settle(), 'n').summaries, undefined);
+}
+{ // A Boundary taken away does not come back with its Nodes, and one round a Node that is not there is round nothing.
+  const t = table();
+  t.edit(0, (s) => { drop('b1')(s); drop('b2')(s); }); t.edit(1, (s) => { delete get(s, 'b').boundaries; }); t.edit(1, title('b2', 'ben'));
+  t.send(0); t.send(1); t.send(1);
+  assert.deepEqual([kids(t.settle(), 'b'), members(t.who(0).sheet, 'b')], [['b2'], undefined]);
+  const u = table();
+  u.edit(0, into('b2', 'c')); u.settle(); u.edit(1, into('b2', 'a')); u.settle();
+  u.who(1).hear({ by: 'x', c: 1, seen: 2, n: 3, ops: [{ k: 'set', id: 'b', at: ['boundaries', 'f1', 'formaIds', 'b2'], v: true }] });
+  assert.deepEqual(members(u.who(1).sheet, 'b'), [['f1', ['b1']]]);
+}
+{ // A line said anew with other ends while an end of the old one was away: it is there once.
+  const room = new Room(withFloats()), l1 = { id: 'l1', end1Id: 'c', end2Id: 'b2' };
+  room.do({ by: 'ann', c: 1, seen: 0, n: 1, ops: [{ k: 'del', id: 'a1' }] });
+  room.do({ by: 'ben', c: 1, seen: 0, n: 2, ops: [{ k: 'set', id: '', at: ['relationships'], v: [l1] }] });
+  room.do({ by: 'ben', c: 2, seen: 0, n: 3, ops: [{ k: 'set', id: 'a1', at: ['title'], v: 'ben' }] });
+  assert.deepEqual(room.sheet.relationships, [l1]);
+}
+// The Node of a summary deleted by one and changed by the other: the summary is there with it, whoever was first.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, (s) => { addSummaries(s.rootTopic, ['a1', 'a2'], 'Both', () => 'sum'); }); t.settle();
+  const s0 = t.who(0).sheet, id = kidsOf(get(s0, 'a'), 'summary')[0].id;
+  t.edit(0, drop(id)); t.edit(1, title(id, 'ben'));
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.equal(get(s, id).title, 'ben');
+  assert.deepEqual((get(s, 'a').summaries as Json[]).map((e) => [e.topicId, e.formaIds]), [[id, ['a1', 'a2']]]);
+}
+{ // Two people each put a Node in one Boundary: both are in it. What it is counted from says nothing by itself.
+  const t = table(), more = (id: string) => (s: RawSheet): void => { add(id, 'b')(s); const f = (get(s, 'b').boundaries as Json[])[0]; f.formaIds = [...(f.formaIds as string[]), id]; };
+  t.edit(0, more('p')); t.edit(1, more('q'));
+  assert.deepEqual(members(t.settle(), 'b'), [['f1', ['b1', 'b2', 'p', 'q']]]);
+  const c = t.edit(1, (s) => { const b = get(s, 'b'); b.children = { attached: [node('top'), ...kidsOf(b, 'attached')] }; })!;
+  assert.deepEqual(c.ops.map((o) => o.k), ['put'], 'the numbers of the Boundary are no change');
+}
+{ // A Boundary is taken back also when somebody put a Node above it since, or in another place.
+  const t = table();
+  t.edit(0, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a2', 'a3'] }]; }); t.settle();
+  t.edit(1, (s) => { const a = get(s, 'a'); a.children = { attached: [node('top'), ...kidsOf(a, 'attached')] }; }); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.equal(members(t.settle(), 'a'), undefined);
+}
+{ // What somebody else's change came to before the own one is what an undo goes back to.
+  const t = table();
+  t.edit(1, title('a1', 'BEN')); t.edit(0, title('a1', 'ANN')); t.edit(0, title('a1', 'ANN 2')); t.send(1); t.send(0); t.send(0);
+  t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.equal(get(t.settle(), 'a1').title, 'ANN');
+  assert.equal(t.who(0).undo().left, 0);
+  assert.equal(get(t.settle(), 'a1').title, 'BEN');
+  t.who(0).redo(); t.who(0).redo();
+  assert.equal(get(t.settle(), 'a1').title, 'ANN 2');
+  t.edit(1, into('a2', 'b')); t.edit(0, into('a2', 'c')); t.send(1); t.send(0); t.settle();
+  t.who(0).undo();
+  assert.deepEqual(kids(t.settle(), 'b'), ['b1', 'b2', 'a2']);
+}
+{ // Undo of a deleted Node with a line to one that is gone too: the Node comes, the line does not.
+  const t = table();
+  t.edit(0, (s) => { drop('b2')(s); drop('a1')(s); }); t.settle(); t.edit(1, drop('b')); t.settle();
+  t.who(0).undo();
+  assert.deepEqual([kids(t.settle(), 'a'), lines(t.who(0).sheet)], [['a1', 'a2', 'a3'], []]);
+  assert.deepEqual(t.log[t.log.length - 1].ops.map((o) => `${o.k} ${o.id}`), ['put a1'], 'nothing is said of the line');
+}
+{ // Dragged out to the space, and put elsewhere there by somebody else: it stays where that one put it.
+  const t = table(), at = (x: number) => (s: RawSheet): void => { get(s, 'a1').position = { x, y: 0 }; };
+  t.edit(0, (s) => { const a1 = get(s, 'a1'); drop('a1')(s); s.rootTopic.children!.detached = [...kidsOf(s.rootTopic, 'detached'), { ...a1, position: { x: 1, y: 0 } }]; }); t.settle();
+  t.edit(1, at(500)); t.settle();
+  t.who(0).undo();
+  assert.deepEqual([kids(t.settle(), 'a'), get(t.who(0).sheet, 'a1').position], [['a2', 'a3'], { x: 500, y: 0 }]);
+}
+{ // A new Node that somebody else wrote in, or drew a line to, stays, also when it reads as before.
+  const t = table();
+  t.edit(0, add('n', 'c')); t.settle();
+  t.edit(1, title('n', 'ben')); t.settle(); t.edit(1, title('n', 'n')); t.settle();
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 1 });
+  t.edit(0, add('m', 'c')); t.settle(); t.edit(1, line('l4', 'a', 'm')); t.settle();
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 1 });
 }
 { // The words of a note box go back together or not at all.
   const t = table();

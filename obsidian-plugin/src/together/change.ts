@@ -39,6 +39,7 @@ export interface Numbered extends Change { n: number }
  * How finely a field is told, so that two people who change two things of it both keep theirs:
  * 'parts': an object, each of its fields on its own ([field, part]); 'loose': the same, and no object is as good as an empty one;
  * 'items': a list of things with ids, each on its own ([field, id] or [field, id, part]); 'words': a list of words, a set ([field, word], true).
+ * The Nodes a Boundary or summary is round (MEMBERS) are a set too: [field, id, MEMBERS, Node]; its range is counted from them, so nobody says it.
  * A field that is not here goes as a whole ([field]). Every device must have the same table: it is part of the rules of a room.
  */
 export const SHAPES: Readonly<Record<string, 'parts' | 'loose' | 'items' | 'words'>> = {
@@ -48,6 +49,9 @@ export const SHAPES: Readonly<Record<string, 'parts' | 'loose' | 'items' | 'word
   labels: 'words',
 };
 export const shapeOf = (key: string): 'parts' | 'loose' | 'items' | 'words' | undefined => (Object.prototype.hasOwnProperty.call(SHAPES, key) ? SHAPES[key] : undefined);
+
+/** The field of a Boundary or summary with the ids of its Nodes (spans.ts); in no order here. */
+export const MEMBERS = 'formaIds';
 
 /** Not fields: what a Node is and what hangs on it is said by put, move and del. */
 export const NO_FIELD: ReadonlySet<string> = new Set(['id', 'children', 'rootTopic', '__proto__']);
@@ -65,6 +69,21 @@ export function same(a: unknown, b: unknown): boolean {
   for (const k of Object.keys(y)) if (y[k] !== undefined && x[k] === undefined) return false;
   return true;
 }
+
+/** The same for the fields of a Node or a part of them, whatever the order of what a Boundary or summary is round, and its numbers (they are counted from it). */
+export function alike(a: unknown, b: unknown): boolean {
+  const bare = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.some((x) => isObject(x) && Array.isArray(x[MEMBERS])) ? v.map(bare) : v;
+    if (!isObject(v) || !Array.isArray(v[MEMBERS])) return v;
+    const { range: _range, ...rest } = v;
+    return { ...rest, [MEMBERS]: [...(v[MEMBERS] as unknown[])].sort() };
+  };
+  const each = (v: unknown): unknown => (isObject(v) && !Array.isArray(v[MEMBERS]) ? { ...v, ...(v.boundaries ? { boundaries: bare(v.boundaries) } : {}), ...(v.summaries ? { summaries: bare(v.summaries) } : {}) } : bare(v));
+  return same(each(a), each(b));
+}
+
+/** The list [v] with [x] in it, or without. */
+export const withOne = (v: unknown, x: string, there: boolean): string[] => { const list = Array.isArray(v) ? (v as string[]) : []; return there ? (list.includes(x) ? list : [...list, x]) : list.filter((y) => y !== x); };
 
 /** The items of a list field when each can be told by its id; null when not (one without an id, or two with the same). No field: none. */
 export function itemsIn(v: unknown): Map<string, Json> | null {
@@ -97,5 +116,7 @@ export function partOf(t: Json, at: readonly string[]): unknown {
   if (shape === 'words') return Array.isArray(v) && v.includes(at[1]) ? true : undefined;
   if (shape !== 'items') return isObject(v) ? v[at[1]] : undefined;
   const item = Array.isArray(v) ? (v as unknown[]).find((x): x is Json => isObject(x) && x.id === at[1]) : undefined;
-  return at.length === 2 || !item ? item : item[at[2]];
+  if (at.length === 2 || !item) return item;
+  const x = item[at[2]];
+  return at.length === 3 ? x : Array.isArray(x) && x.includes(at[3]) ? true : undefined;
 }

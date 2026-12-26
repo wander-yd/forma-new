@@ -5,20 +5,28 @@
 // Who changed the same part last wins. Two things need more than that, for no words may be lost without a trace:
 // - A branch is not deleted when somebody changed something in it that the one who deleted it had not seen yet. What
 //   is deleted is kept aside, so that it can come back when such a change arrives after it.
+//   Lines to it, and its place in a Boundary or summary, go and come with it: nobody says that they went (diff.ts).
 // - A Node is never put under itself: two people who each put one under the other's: the second does nothing.
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
-import { type Json, type List, type Numbered, type Op, type Place, LISTS, NO_FIELD, fieldsOf, isObject, kidsOf, shapeOf } from './change';
+import { bracketsOn, endsAlong, linesOf } from '../connectors';
+import { type Json, type List, type Numbered, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, kidsOf, shapeOf, withOne } from './change';
 
 /** Who changed something last, with which number. */
 export interface Mark { n: number; by: string }
 /** The mark of where a Node is (it was made, moved, or came back). No field has this name. */
 export const PLACE = '\u0000';
+/** The mark of a line drawn to a Node, or changed: that is a change of the Node too. */
+const LINED = '\u0001';
+const ROUNDS = ['boundaries', 'summaries'] as const;
 const keyOf = (at: readonly string[]): string => at.join('\u0000');
 
-/** A deleted Node: its fields and where it was. [as]: the Node that was deleted, which took it along. */
-interface Gone extends Mark, Place { as: string; f: Json }
+/**
+ * A deleted Node: its fields and where it was. [as]: the Node that was deleted, which took it along. [rounds]: what that one
+ * was in of its parent's Boundaries and summaries, as they were.
+ */
+interface Gone extends Mark, Place { as: string; f: Json; rounds?: { of: typeof ROUNDS[number]; e: Json }[] }
 interface Where { t: RawTopic; p: string | null; l: List }
 
 export class Room {
@@ -27,6 +35,13 @@ export class Room {
   private readonly marks = new Map<string, Map<string, Mark>>();
   /** Deleted Nodes, a parent before what was under it. */
   private readonly gone = new Map<string, Gone>();
+  /** Lines that went with an end of theirs. */
+  private readonly lost = new Map<string, Json>();
+  /** Boundaries and summaries that went with the last of their Nodes ("parent, list, id"). */
+  private readonly emptied = new Set<string>();
+  /** In the change being done: false when an end of a line may have gone; [back]: a deleted Node came back. */
+  private swept = true;
+  private back = false;
 
   readonly sheet: RawSheet;
 
@@ -51,6 +66,8 @@ export class Room {
     const out = new Room(this.sheet, this.n);
     for (const [id, m] of this.marks) out.marks.set(id, new Map(m));
     for (const [id, g] of this.gone) out.gone.set(id, g);
+    for (const [id, l] of this.lost) out.lost.set(id, l);
+    for (const key of this.emptied) out.emptied.add(key);
     return out;
   }
 
@@ -78,8 +95,8 @@ export class Room {
     return out;
   }
   lastPlace(id: string): Mark | undefined { return this.marks.get(id)?.get(PLACE); }
-  /** Did somebody else than [by] change anything of Node [id] after number [seen]? */
-  private newer(id: string, by: string, seen: number): boolean {
+  /** Did somebody else than [by] change anything of Node [id], or draw a line to it, after number [seen]? */
+  newer(id: string, by: string, seen: number): boolean {
     for (const m of this.marks.get(id)?.values() ?? []) if (m.by !== by && m.n > seen) return true;
     return false;
   }
@@ -93,6 +110,7 @@ export class Room {
   do(c: Numbered): void {
     this.n = c.n;
     for (const op of c.ops) this.one(op, c);
+    if (!this.swept) this.sweep();
   }
 
   private one(op: Op, c: Numbered): void {
@@ -126,7 +144,9 @@ export class Room {
           this.gone.delete(id);
           this.gone.set(id, { n: c.n, by: c.by, as: op.id, f: fieldsOf(t), p: p!, l, after: beside[i - 1]?.id ?? null, before: beside[i + 1]?.id ?? null });
         }
+        this.leaveRounds(op.id);
         this.unhang(op.id);
+        this.swept = false;
         for (const t of all) { this.at.delete(t.id); this.marks.delete(t.id); }
       }
     }
@@ -135,8 +155,16 @@ export class Room {
   // ---------------------------------------------------------------- fields
 
   private set(id: string, at: readonly string[], v: unknown, c: Numbered): void {
-    const t = (id === '' ? this.sheet : this.topic(id)!) as Json, [key, part, more] = at, shape = shapeOf(key);
-    if (NO_FIELD.has(key) || at.length === 0 || at.length > (shape === 'items' ? 3 : shape ? 2 : 1) || part === '__proto__' || more === '__proto__' || more === 'id') return;
+    const t = (id === '' ? this.sheet : this.topic(id)!) as Json, [key, part, more, one] = at, shape = shapeOf(key);
+    if (NO_FIELD.has(key) || at.length === 0 || at.length > (shape === 'items' ? (more === MEMBERS ? 4 : 3) : shape ? 2 : 1) || part === '__proto__' || more === '__proto__' || more === 'id') return;
+    if (shape === 'items') {
+      // Before anything is read: a line may bring Nodes back.
+      this.swept = false;
+      if (key === 'relationships' && part !== undefined) this.reach(part, more, v, c);
+      this.emptied.delete(`${id} ${key} ${part}`);
+      // (Round a Node that is not under it any more, or never came: nothing.)
+      if (one !== undefined && v !== undefined && !kidsOf(t as RawTopic, 'attached').some((x) => x.id === one)) return;
+    }
     const put = (x: unknown): void => { if (x === undefined) delete t[key]; else t[key] = x; };
     const now = t[key], list = Array.isArray(now) ? (now as unknown[]) : [], some = (x: unknown[]): unknown[] | undefined => (x.length > 0 ? x : undefined);
     if (at.length === 1) put(v);
@@ -150,7 +178,7 @@ export class Room {
         else return;
       } else {
         if (i < 0) return; // (somebody took it away)
-        put(list.map((x, j) => (j === i ? withPart(x as Json, more, v) : x)));
+        put(list.map((x, j) => (j === i ? withPart(x as Json, more, at.length === 4 ? withOne((x as Json)[more], one, v !== undefined) : v) : x)));
       }
     } else {
       if (!isObject(now) && shape !== 'loose') return; // (it is no board any more)
@@ -158,6 +186,35 @@ export class Room {
       put(shape === 'loose' && Object.keys(next).length === 0 ? undefined : next);
     }
     this.mark(id, keyOf(at), c);
+  }
+
+  /** Line [id] is drawn, or part [more] of it is another, by [c]: a Node at an end of it that was deleted without [c] knowing comes back, and both ends count as changed. */
+  private reach(id: string, more: string | undefined, v: unknown, c: Numbered): void {
+    const there = linesOf(this.sheet).find((x) => x.id === id), now = there ?? this.lost.get(id), whole = more === undefined;
+    this.lost.delete(id); // (drawn anew, or taken away: the one from before does not come back)
+    if (whole ? !isObject(v) : !now) return;
+    if (!whole && !there) this.sheet.relationships = [...linesOf(this.sheet), now!]; // (it goes again if its ends do not come back)
+    const line = whole ? (v as Json) : withPart(now!, more, v);
+    for (const end of [line.end1Id, line.end2Id]) {
+      if (typeof end !== 'string') continue;
+      // (At a Boundary: the Node that holds it.)
+      const holds = (t: Json): boolean => t.id === end || bracketsOn(t as RawTopic).includes(end);
+      const at = this.has(end) || this.gone.has(end) ? end : [...this.at.values()].find((w) => holds(w.t))?.t.id ?? [...this.gone].find(([, g]) => holds(g.f))?.[0];
+      if (at !== undefined && (this.has(at) || this.comeBack(at, c))) this.mark(at, LINED, c);
+    }
+  }
+
+  /** Lines with an end that is nowhere go; when a Node came back in this change, so do its lines. */
+  private sweep(): void {
+    const { back } = this, lines = linesOf(this.sheet);
+    this.swept = true;
+    this.back = false;
+    if (lines.length === 0 && !(back && this.lost.size > 0)) return;
+    const there = endsAlong([this.sheet.rootTopic]), whole = (l: Json): boolean => [l.end1Id, l.end2Id].every((x) => typeof x !== 'string' || there.has(x)), kept = lines.filter(whole);
+    for (const l of lines) if (typeof l.id === 'string' && !whole(l)) this.lost.set(l.id, l);
+    if (back) for (const [id, l] of [...this.lost]) if (whole(l)) { this.lost.delete(id); if (!kept.some((x) => x.id === id)) kept.push(l); }
+    if (kept.length === lines.length && kept.every((l, k) => l === lines[k])) return;
+    if (kept.length > 0) this.sheet.relationships = kept; else delete this.sheet.relationships;
   }
 
   // ---------------------------------------------------------------- places
@@ -186,6 +243,36 @@ export class Room {
 
   // ---------------------------------------------------------------- deleted, and back
 
+  /** The deleted Node [id], still in its place, goes out of the Boundaries and summaries it is in; one that has none left goes too, and a summary whose Node it is. */
+  private leaveRounds(id: string): void {
+    const up = this.topic(this.at.get(id)!.p!)!, kids = new Set(kidsOf(up, 'attached').map((c) => c.id)), rounds: Gone['rounds'] = [];
+    kids.delete(id);
+    for (const of of ROUNDS) {
+      if (!Array.isArray(up[of])) continue;
+      const list = (up[of] as unknown[]).flatMap((e): unknown[] => {
+        const ids = isObject(e) && Array.isArray(e[MEMBERS]) ? (e[MEMBERS] as string[]) : [];
+        if (!isObject(e) || typeof e.id !== 'string' || (e.topicId !== id && !ids.includes(id))) return [e];
+        rounds.push({ of, e });
+        const rest = ids.filter((x) => x !== id);
+        if (e.topicId !== id && rest.some((x) => kids.has(x))) return [{ ...e, [MEMBERS]: rest }];
+        this.emptied.add(`${up.id} ${of} ${e.id}`);
+        return [];
+      });
+      if (list.length > 0) up[of] = list; else delete up[of];
+    }
+    if (rounds.length > 0) this.gone.set(id, { ...this.gone.get(id)!, rounds });
+  }
+
+  /** Node [id], back in its place, is in them again: in those that are still there, and in those that went with the last Node. */
+  private joinRounds(id: string, rounds: NonNullable<Gone['rounds']>): void {
+    const up = this.topic(this.at.get(id)!.p!)!;
+    for (const { of, e } of rounds) {
+      const list = Array.isArray(up[of]) ? (up[of] as unknown[]) : [], i = list.findIndex((x) => isObject(x) && x.id === e.id), mine = e.topicId !== id;
+      if (i >= 0) { if (mine) up[of] = list.map((x, j) => (j === i ? { ...(x as Json), [MEMBERS]: withOne((x as Json)[MEMBERS], id, true) } : x)); }
+      else if (this.emptied.delete(`${up.id} ${of} ${String(e.id)}`)) up[of] = [...list, mine ? { ...e, [MEMBERS]: [id] } : e];
+    }
+  }
+
   /** Was [id] deleted without the one who made [c] knowing? */
   private unseen(id: string, c: Numbered): boolean {
     const g = this.gone.get(id);
@@ -213,6 +300,9 @@ export class Room {
       this.gone.delete(x);
       this.hang({ id: x, ...g.f }, x === id ? place : g, c);
     }
+    if (top.rounds && !to && this.has(top.p)) this.joinRounds(id, top.rounds);
+    this.back = true;
+    this.swept = false;
   }
 }
 
