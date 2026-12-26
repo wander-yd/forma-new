@@ -315,6 +315,7 @@ void (async () => {
 
     // The Books folder is set later, and the phone writes there: that one is written in from now on, and nothing is left behind.
     fs.mkdirSync(`${outside}/.reading`, { recursive: true });
+    fs.writeFileSync(`${outside}/b.epub`, '');
     const phone = JSON.stringify({ format: 'reading-app-marks', version: 1, device: 'Pixel', books: [{ md5: A, marks: [{ id: 'from-the-phone', text: 'keeper', href: 'OPS/c1.xhtml', changed: '2026-12-25T10:00:00Z' }] }] });
     fs.writeFileSync(`${outside}/.reading/marks-phone.json`, phone);
     fs.writeFileSync(`${outside}/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
@@ -364,35 +365,15 @@ void (async () => {
     fs.renameSync(outside, `${outside} away`);
     fs.mkdirSync(outside);
     tab(again).add(place(2, 'clocks'), plain);
+    again.progress.save('Books/Novels/a.epub', { md5: A, title: 'T', author: null, percent: 6, fraction: 0.06, at: NOW + 1, finished: false, href: 'c1', spine: 1, progression: 0 });
     await again.marks.settled();
-    assert.deepEqual(fs.readdirSync(outside), []);
+    await again.progress.settled();
+    assert.deepEqual([fs.readdirSync(outside), fs.readdirSync(at)], [[], []]);
     fs.rmdirSync(outside);
     fs.renameSync(`${outside} away`, outside);
     await again.marks.settled();
     await again.marks.close();
-    const file0 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, whole0 = fs.readFileSync(file0, 'utf8');
     assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
-
-    // The same right after the folder was made there; and a device that can keep nothing more still writes.
-    fs.rmSync(`${outside}/.reading`, { recursive: true });
-    const full = new Map<string, string>(), made1 = computer(node, full), set2 = full.set.bind(full);
-    made1.id();
-    full.set = (k, v) => { if (k !== 'forma-reading-id') throw new Error('full'); return set2(k, v); };
-    tab(made1).add(place(1, 'sea'), plain);
-    await made1.marks.settled();
-    assert.equal(fs.readdirSync(`${outside}/.reading`).length, 1);
-    fs.renameSync(outside, `${outside} away`);
-    fs.mkdirSync(outside);
-    full.set = set2;
-    tab(made1).add(place(2, 'clocks'), plain);
-    await made1.marks.settled();
-    assert.deepEqual(fs.readdirSync(outside), []);
-    fs.rmdirSync(outside);
-    fs.renameSync(`${outside} away`, outside);
-    await made1.marks.settled();
-    await made1.marks.close();
-    fs.rmSync(`${outside}/.reading/${ownMarksName(made1.id()!)}`);
-    fs.writeFileSync(file0, whole0);
 
     // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
     const file1 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, copy = file1.replace('.json', '.sync-conflict-20261226-120000-ABCDEFG.json');
@@ -402,6 +383,12 @@ void (async () => {
     await patient.marks.settled();
     fs.rmSync(copy);
     assert.deepEqual(parseMarks(fs.readFileSync(file1, 'utf8'), 'f', A)!.map((m) => m.text).sort(), ['clocks', 'sea']);
+
+    // The .reading folder there was deleted, and the books are there: made again, also by a Forma that knew it.
+    fs.rmSync(`${outside}/.reading`, { recursive: true });
+    tab(patient).add(place(1, 'tide'), plain);
+    await patient.marks.settled();
+    assert.deepEqual(fs.readdirSync(`${outside}/.reading`), [ownMarksName(patient.id()!)]);
 
     // The path is still being typed: no folder is made on the way there.
     fs.rmSync(`${outside}/.reading`, { recursive: true });
@@ -455,6 +442,17 @@ void (async () => {
       assert.deepEqual(fs.readdirSync(at), [ownMarksName(last.id()!)]);
       fs.rmSync(at, { recursive: true });
     }
+    // A nearer folder turned up: what is in those above it is read still.
+    fs.mkdirSync(`${vaultAt}/Shelf/Sci/Old`, { recursive: true });
+    fs.mkdirSync(`${vaultAt}/Shelf/.reading`);
+    tab(last, 'Shelf/Sci/Old/c.epub').add(place(1, 'sea'), plain);
+    await last.marks.settled();
+    fs.mkdirSync(`${vaultAt}/Shelf/Sci/.reading`);
+    const laptop2 = tab(computer(), 'Shelf/Sci/Old/c.epub');
+    await laptop2.refresh();
+    assert.deepEqual(say(laptop2), ['sea yellow']);
+    fs.rmSync(`${vaultAt}/Shelf`, { recursive: true });
+
     // What it was in got another name: at the top of the vault. A folder beside the book turns up later: what was made before is not lost.
     fs.mkdirSync(`${vaultAt}/Books/Old/.reading`, { recursive: true });
     for (const words of ['sea', 'tide']) {
