@@ -47,8 +47,8 @@ const NAME = /^marks-.*\.json$/i;
 /** A file is the highlights of all books on one device: thousands of them fit. */
 const MAX_SIZE = 20 * 1024 * 1024;
 const ID = /^[\w-]{8,64}$/;
-/** No time is later (ms): one that is counts as this, and can still be written. */
-const LAST_TIME = Date.parse('9000-01-01T00:00:00Z');
+/** No time is later (ms): one that is counts as this. What is written over such a one is a little later still (`after`), and stays so. */
+const LAST_TIME = Date.parse('9000-01-01T00:00:00Z'), LITTLE = 365 * 24 * 3600_000;
 
 export const ownMarksName = (id: string): string => `marks-forma-${id}.json`;
 /** Whether [name] is this device's file, or a copy Syncthing made of it. */
@@ -56,7 +56,7 @@ export const isOwnMarks = (name: string, id: string): boolean => name.toLowerCas
 
 const timeOf = (v: unknown): number | null => {
   const t = Date.parse(str(v));
-  return Number.isFinite(t) ? Math.min(t, LAST_TIME) : null;
+  return Number.isFinite(t) ? (t > LAST_TIME + LITTLE ? LAST_TIME : t) : null;
 };
 /** Words as they are written: not trimmed, as they stand beside others. */
 const words = (v: unknown): string => (typeof v === 'string' ? v : '');

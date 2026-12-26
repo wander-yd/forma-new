@@ -42,10 +42,10 @@ export function compareSpots(a: Spot, b: Spot): number {
   return a.path.length === b.path.length ? a.offset - b.offset : a.path.length - b.path.length;
 }
 
-/** Where words are in some letters, how much of what is around them is the same, and whether another place is as good. */
+/** Where words are in some letters ('many': more often than can be compared), how much of what is around them is the same, and whether another place is as good. */
 interface Best { start: number; same: number; tie: boolean; count: number }
 
-function bestIn(all: string, words: string, before: string, after: string, progression: number | null): Best | null {
+function bestIn(all: string, words: string, before: string, after: string, progression: number | null): Best | 'many' | null {
   let best: Best | null = null, count = 0, compared = 0;
   const want = progression === null ? null : progression * all.length;
   for (let i = all.indexOf(words); i >= 0; i = all.indexOf(words, i + 1)) {
@@ -54,7 +54,7 @@ function bestIn(all: string, words: string, before: string, after: string, progr
     while (b < before.length && b < i && before[before.length - 1 - b] === all[i - 1 - b]) b++;
     while (a < after.length && after[a] === all[i + words.length + a]) a++;
     const same = a + b;
-    if ((compared += same + 1) > MOST) return null;
+    if ((compared += same + 1) > MOST) return 'many';
     const off = want === null ? 0 : Math.abs(i - want), was = best && want !== null ? Math.abs(best.start - want) : 0;
     if (!best || same > best.same || (same === best.same && off < was)) best = { start: i, same, tie: false, count };
     else if (same === best.same && off === was) best.tie = true;
@@ -106,22 +106,26 @@ export class MarkFinder {
     const words = letters(m.text), before = letters(m.before), after = letters(m.after), named = chapterOf(this.chapters, m);
     if (words === '') return null;
     const chapters = named >= 0 ? [named] : this.chapters.map((_, i) => i);
+    // Of all views the one where most of what is around the words is the same: they can stand in the page and in a hidden note.
+    let found: (Best & { chapter: number; l: Letters; sure: boolean }) | null = null;
     for (let view = 0; view < VIEWS.length; view++) {
+      if (view > 0 && chapters.every((c) => this.letters(c, view) === this.letters(c, 0))) continue;
       let best: (Best & { chapter: number }) | null = null, count = 0;
       for (const chapter of chapters) {
         const l = this.letters(chapter, view);
         // (How far in a chapter says nothing when it is not known which.)
         const here = l && bestIn(l.all, words, before, after, named >= 0 ? m.progression : null);
+        if (here === 'many') return null;
         if (!here) continue;
         count += here.count;
         if (!best || here.same > best.same) best = { ...here, chapter }; else if (here.same === best.same) best.tie = true;
       }
-      if (!best) continue;
-      if (count > 1 && (best.tie || best.same < ENOUGH)) return null;
-      const l = this.letters(best.chapter, view)!, to = l.text.spot(l.at[best.start + words.length - 1]);
-      return { chapter: best.chapter, from: l.text.spot(l.at[best.start]), to: { path: to.path, offset: to.offset + 1 } };
+      if (best && (!found || best.same > found.same)) found = { ...best, l: this.letters(best.chapter, view)!, sure: count === 1 || (!best.tie && best.same >= ENOUGH) };
+      if (found?.same === before.length + after.length) break;
     }
-    return null;
+    if (!found?.sure) return null;
+    const { l, start } = found, to = l.text.spot(l.at[start + words.length - 1]);
+    return { chapter: found.chapter, from: l.text.spot(l.at[start]), to: { path: to.path, offset: to.offset + 1 } };
   }
 
   /** The number of the first letter at or behind [spot]. */

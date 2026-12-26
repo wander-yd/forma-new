@@ -87,4 +87,14 @@ assert.equal(new MarkFinder(book.chapters, () => { throw new Error('damaged'); }
   for (let i = 1; i <= 20; i++) slow.find({ ...none, ...One, text: 'a'.repeat(i * 10), before: 'a'.repeat(64), after: 'a'.repeat(64), progression: 0.5 });
   assert.ok(Date.now() - t < 10_000, `took ${Date.now() - t} ms`);
 }
+{ // one chapter has the words too often to compare, another once: not certain
+  const many: CleanEl = { tag: 'div', attrs: {}, kids: ['ab'.repeat(400_000)] }, once: CleanEl = { tag: 'div', attrs: {}, kids: ['one ab here'] };
+  assert.equal(new MarkFinder(book.chapters, (i) => (i === 0 ? many : once)).find({ ...none, text: 'ab', before: 'ab'.repeat(20), after: 'ab'.repeat(20) }), null);
+}
+{ // the same words in the page and in a note it hides
+  const both = openBook(makeBook({ files: { 'c1.xhtml': page('<p>It says abc visible words here.</p><aside id="n" hidden="">visible words</aside><p>And more of it.</p>') } }), false), f = new MarkFinder(both.chapters, (i) => both.chapter(i));
+  const kids = both.chapter(0).kids, at = (tag: string): number => kids.findIndex((k) => typeof k !== 'string' && k.tag === tag);
+  const hidden = f.name(0, { path: [at('aside'), 0], offset: 0 }, { path: [at('aside'), 0], offset: 13 }), shown = f.name(0, { path: [at('p'), 0], offset: 12 }, { path: [at('p'), 0], offset: 25 });
+  assert.deepEqual([hidden, shown].map((m) => m && [m.text, f.find(m)!.from.path[0]]), [['visible words', at('aside')], ['visible words', at('p')]]);
+}
 console.log('books: where marks are ok');

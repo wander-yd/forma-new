@@ -357,6 +357,12 @@ void (async () => {
     tab(typed).add(place(1, 'sea'), plain);
     await typed.marks.settled();
     assert.deepEqual([fs.existsSync(`${outside}/.reading`), fs.readdirSync(at)], [false, []]);
+    // (Cleared, to paste another: no folder at the top of the vault either.)
+    fs.rmdirSync(at);
+    set.folder = '';
+    await typed.marks.settled();
+    assert.equal(fs.existsSync(at), false);
+    set.folder = outside;
     typing = false;
     await typed.marks.settled();
     assert.equal(fs.readdirSync(`${outside}/.reading`).length, 1);
@@ -368,6 +374,13 @@ void (async () => {
     const started = Date.now();
     assert.deepEqual((await bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now())).map((p) => p.percent), [45]);
     assert.ok(Date.now() - started < 1900, 'sooner than the reader gives up');
+    // One that only takes long to wake: what it has is told when it comes.
+    fs.writeFileSync(`${outside}/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 60, lastRead: '2026-12-25T11:00:00Z' }] }));
+    const slow = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async (p: string) => { await new Promise((r) => { setTimeout(r, 1000); }); await fs.promises.access(p); } } } : node.req(n)) };
+    let told: (all: number[]) => void;
+    const later2 = new Promise<number[]>((done) => { told = done; });
+    assert.deepEqual((await bookReadings(app, slow, 'Books/Novels/a.epub', outside, A, Date.now(), null, (all) => { told(all.map((p) => p.percent!)); })).map((p) => p.percent), [45]);
+    assert.deepEqual(await later2, [60, 45]);
     const net = computer(hangs);
     tab(net).add(place(1, 'sea'), plain);
     await net.marks.settled();

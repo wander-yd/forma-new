@@ -43,7 +43,9 @@ void (async () => {
   assert.equal(one({ changed: '2026-12-25T18:00:00.123456+08:00' }).changed, NOW - 26 * 3600_000 + 123, 'other ways to write a time');
   { // a time beyond all others can still be changed
     const far = one({ changed: '+200000-01-01T00:00:00Z' });
-    assert.ok(edit([far], { colour: 'green' }, NOW, [], me)[0].changed >= far.changed);
+    const [once] = edit([far], { colour: 'green' }, NOW, [], me), [twice] = edit([once], { deleted: true }, NOW, [], me);
+    assert.ok(once.changed > far.changed && twice.changed > once.changed);
+    assert.deepEqual([show([far, once])[0].colour, show([far, once, twice])], ['green', []]);
   }
 
   // ---------------------------------------------------------------- a file, and the folder

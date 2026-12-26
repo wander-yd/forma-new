@@ -17,7 +17,7 @@ export interface ShelfSource {
   file(path: string): { stamp: string; size: number } | null;
   read(path: string): Promise<Uint8Array>;
   /** What the progress files say about the book, the newest first. */
-  readings(path: string, md5: string): Promise<Progress[]>;
+  readings(path: string, md5: string, late: (all: Progress[]) => void): Promise<Progress[]>;
   /** Where this device was in the book. */
   own(md5: string): OwnPlace | null;
   /** An address the page can show [picture] from, and giving it back. */
@@ -184,9 +184,12 @@ export class BookShelf {
   private async reread(path: string, e: Entry): Promise<void> {
     e.stale = false;
     if (!e.book) return;
-    const others = await this.source.readings(path, e.book.md5).catch(() => e.others);
-    if (!this.current(path, e) || JSON.stringify(others) === JSON.stringify(e.others)) return;
-    e.others = others;
-    this.told([path]);
+    const take = (others: Progress[]): void => {
+      if (!this.current(path, e) || JSON.stringify(others) === JSON.stringify(e.others)) return;
+      e.others = others;
+      this.told([path]);
+    };
+    // (A folder on a slow drive can come after the others.)
+    take(await this.source.readings(path, e.book.md5, take).catch(() => e.others));
   }
 }
