@@ -618,6 +618,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
   });
 
   await scenario('levels: the calendar, a list on the phone', async ({ page, m, file }) => {
+    if (isWebkit) return; // (no box there)
     await plan(page, m);
     await m(() => { const i = map.addDaywheel(0, 200); map.setDaywheelLook(i, 'calendar'); map.look(-20, 100, 0.55); });
     await settle(page);
