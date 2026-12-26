@@ -123,11 +123,19 @@ export class XmindView extends FileView {
         holdKeys: (press) => {
           const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
           scope.register(null, null, (e) => { press(e); return false; });
+          const page = win.document, dialog = (): boolean => !!page.querySelector('.modal-container');
           let held = false;
-          const drop = (): void => { if (held) keymap.popScope(scope); held = false; };
-          const hold = (): void => { if (!held) keymap.pushScope(scope); held = true; };
-          // (Under a dialog of Obsidian's it stays where it is: put on again later, it would take the keys from the dialog.)
-          const away = (): void => { if (!win.document.querySelector('.modal-container')) drop(); };
+          const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
+          // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.
+          const hold = (): void => {
+            if (held) return;
+            if (dialog()) { closed.observe(page.body, { childList: true }); return; }
+            closed.disconnect();
+            keymap.pushScope(scope);
+            held = true;
+          };
+          const closed = new MutationObserver(() => { if (!dialog()) hold(); });
+          const away = (): void => { if (!held || !dialog()) drop(); };
           win.addEventListener('focus', hold);
           win.addEventListener('blur', away);
           hold();

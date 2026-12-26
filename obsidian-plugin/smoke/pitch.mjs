@@ -254,12 +254,20 @@ export async function pitchChecks({ part, open, ok, same }) {
     await m((id) => map.send({ do: 'pitch', id }), long); await settle();
     same(await m(() => map.player()), null, 'it closes: nothing could stop it under the Pitch');
     same([cut, await count()], ['1 / 4', '1 / 8'], 'the long note whole, as in the tab');
-    // The window is left and comes back while a dialog is open: the keys are still the dialog's.
-    await m(() => { map.appDialog(); window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
-    await page.keyboard.type('a b');
-    same([await page.locator('.modal-container input').inputValue(), await count()], ['a b', '1 / 8'], 'typed in the dialog');
-    await page.keyboard.press('Escape'); await settle();
-    same([await page.locator('.modal-container').count(), await count()], [0, '1 / 8'], 'Esc closes the dialog alone');
+    // The window is left and comes back while a dialog is open, or one opened while it was away: the keys are the dialog's.
+    for (const away of ['a dialog open before', 'a dialog opened meanwhile']) {
+      await m((first) => {
+        const go = (what) => window.dispatchEvent(new Event(what));
+        if (first) map.appDialog();
+        go('blur');
+        if (!first) map.appDialog();
+        go('focus');
+      }, away.endsWith('before'));
+      await page.keyboard.type('a b');
+      same([await page.locator('.modal-container input').inputValue(), await count()], ['a b', '1 / 8'], `${away}: typed in it`);
+      await page.keyboard.press('Escape'); await settle();
+      same([await page.locator('.modal-container').count(), await count()], [0, '1 / 8'], `${away}: Esc closes it alone`);
+    }
     await page.keyboard.press('ArrowRight'); await settle();
     same(await count(), '2 / 8', 'then the keys are the Pitch\'s again');
   });
