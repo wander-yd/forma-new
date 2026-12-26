@@ -46,7 +46,8 @@ const LAST = 3000;
 interface Waiting { path: string; book: MarkedBook; marks: Map<string, Mark> }
 
 export class OwnMarks {
-  private readonly waiting = new Map<string, Waiting>();
+  /** By book and path. What could not be written before Forma closed is in it from the start. */
+  private readonly waiting: Map<string, Waiting>;
   private readonly timers = new Map<string, () => void>();
   private readonly fails = new Map<string, number>();
   private readonly writing = new Map<string, Promise<void>>();
@@ -63,15 +64,19 @@ export class OwnMarks {
   private toldLost = false;
   private closed = false;
 
-  constructor(private readonly host: OwnMarksHost) {
-    // What could not be written before Forma closed.
+  constructor(private readonly host: OwnMarksHost) { this.waiting = this.stored(); }
+
+  /** What the device keeps now. */
+  private stored(): Map<string, Waiting> {
+    const out = new Map<string, Waiting>();
     try {
-      const all = JSON.parse(host.kept.get(WAITING_KEY) ?? '[]') as { path: string; book: MarkedBook; marks: unknown[] }[];
+      const all = JSON.parse(this.host.kept.get(WAITING_KEY) ?? '[]') as { path: string; book: MarkedBook; marks: unknown[] }[];
       for (const w of all) {
-        const marks = w.marks.map((m) => parseMark(m, this.by.file, host.device)).filter((m) => m !== null);
-        if (typeof w.path === 'string' && typeof w.book.md5 === 'string' && marks.length > 0) this.waiting.set(`${w.book.md5} ${w.path}`, { path: w.path, book: { md5: w.book.md5, title: String(w.book.title), author: String(w.book.author) }, marks: new Map(marks.map((m) => [m.id, m])) });
+        const marks = w.marks.map((m) => parseMark(m, this.by.file, this.host.device)).filter((m) => m !== null);
+        if (typeof w.path === 'string' && typeof w.book.md5 === 'string' && marks.length > 0) out.set(`${w.book.md5} ${w.path}`, { path: w.path, book: { md5: w.book.md5, title: String(w.book.title), author: String(w.book.author) }, marks: new Map(marks.map((m) => [m.id, m])) });
       }
     } catch { /* not ours */ }
+    return out;
   }
 
   /** How this device writes. */
@@ -128,9 +133,22 @@ export class OwnMarks {
     return this.settled();
   }
 
-  private keep(): void {
+  /** What waits is kept on the device. [key], [written]: these are in the file now. */
+  private keep(key = '', written: Mark[] = []): void {
+    let all = this.waiting;
+    if (this.closed) {
+      // (Forma was updated, and the new one keeps its own there already: only what this one did changes.)
+      all = this.stored();
+      const there = all.get(key);
+      for (const m of written) if ((there?.marks.get(m.id)?.changed ?? Infinity) <= m.changed) there!.marks.delete(m.id);
+      for (const [k, w] of this.waiting) {
+        const had = all.get(k) ?? { ...w, marks: new Map<string, Mark>() };
+        takeIn(had.marks, w.marks.values());
+        all.set(k, had);
+      }
+    }
     try {
-      this.host.kept.set(WAITING_KEY, JSON.stringify([...this.waiting.values()].map((w) => ({ path: w.path, book: w.book, marks: [...w.marks.values()].map((m) => m.raw) }))));
+      this.host.kept.set(WAITING_KEY, JSON.stringify([...all.values()].filter((w) => w.marks.size > 0).map((w) => ({ path: w.path, book: w.book, marks: [...w.marks.values()].map((m) => m.raw) }))));
       this.keeps = true;
       this.toldLost = false;
     } catch { this.keeps = false; }
@@ -161,7 +179,7 @@ export class OwnMarks {
       if (this.fails.size === 0) this.why = null;
       for (const m of marks) if (w.marks.get(m.id) === m) w.marks.delete(m.id);
       if (w.marks.size === 0) this.waiting.delete(key);
-      this.keep();
+      this.keep(key, marks);
       this.writing.delete(key);
       if (w.marks.size > 0) this.arm(key, QUIET);
     }, (e: unknown) => {

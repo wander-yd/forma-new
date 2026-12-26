@@ -64,7 +64,8 @@ function bestIn(all: string, words: string, before: string, after: string, progr
 
 /** Finds the highlights of one book. What it worked out is kept: it is asked again at every page. */
 export class MarkFinder {
-  private readonly views = new Map<string, Letters>();
+  /** The letters of a chapter by view; null: it is damaged. */
+  private readonly views = new Map<number, (Letters | null)[]>();
   private readonly found = new Map<string, Passage | null>();
 
   /** [tree]: the cleaned chapter; it may throw (a chapter that is damaged). */
@@ -136,16 +137,18 @@ export class MarkFinder {
   }
 
   private letters(chapter: number, view: number): Letters | null {
-    const key = `${chapter} ${view}`, had = this.views.get(key);
-    if (had) return had;
-    let tree: CleanEl;
-    try { tree = this.tree(chapter); } catch { return null; }
-    let l = lettersOf(chapterText(tree, VIEWS[view]));
-    // (Most chapters have neither ruby nor what is hidden: then all four are one.)
-    const plain = this.views.get(`${chapter} 0`);
-    if (plain && plain.all.length === l.all.length) l = plain;
-    this.views.set(key, l);
-    return l;
+    let views = this.views.get(chapter);
+    if (!views) {
+      // (To unpack and clean a chapter is the slow part: once.)
+      let tree: CleanEl | null = null;
+      try { tree = this.tree(chapter); } catch { /* damaged */ }
+      const of = (v: number): Letters | null => tree && lettersOf(chapterText(tree, VIEWS[v]));
+      // (Most chapters have neither ruby nor what is hidden: then all four are one.)
+      const plain = of(0), all = of(3), one = plain?.all.length === all?.all.length;
+      views = one ? [plain, plain, plain, plain] : [plain, of(1), of(2), all].map((l) => (l?.all.length === plain?.all.length ? plain : l));
+      this.views.set(chapter, views);
+    }
+    return views[view];
   }
 }
 

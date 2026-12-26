@@ -383,11 +383,13 @@ void (async () => {
     const seen: string[][] = [], shelf = bookShelf({ vault: { adapter, getAbstractFileByPath: () => ({ stat: { mtime: 1, size: tiny.length } }) } } as unknown as Parameters<typeof bookShelf>[0], { readBytes: async () => tiny }, { ...setup, own }, false, node);
     own.progress.save('Books/tiny.epub', reading({ md5: md5(tiny), percent: 70, href: 'OPS/c1.xhtml', spine: 1, progression: 0.7 }));
     await own.progress.settled();
+    // (The cover does not wait for the progress files.)
     await shelf.cover('Books/tiny.epub');
+    await new Promise((r) => { setTimeout(r, 100); });
     seen.push([shelf.look('Books/tiny.epub')!.badge]);
     memory.clear(); // (now it is another device's)
     shelf.refresh();
-    await shelf.cover('Books/tiny.epub');
+    for (let i = 0; i < 40 && shelf.look('Books/tiny.epub')!.badge === ''; i++) await new Promise((r) => { setTimeout(r, 50); });
     seen.push([shelf.look('Books/tiny.epub')!.badge.split(' ')[0]]);
     assert.deepEqual(seen, [[''], ['70%']]);
     memory.set('forma-reading-id', JSON.stringify({ pc: name.slice('progress-forma-'.length, -'.json'.length) }));

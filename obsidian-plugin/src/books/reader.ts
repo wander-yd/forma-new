@@ -20,7 +20,7 @@ export interface ReaderHost {
   /** What this device keeps. */
   kept: { get(key: string): string | null; set(key: string, value: string): void };
   /** What other devices say about this book, the newest first. */
-  readings(late: (all: Progress[]) => void): Promise<Progress[]>;
+  readings(early?: (some: Progress[]) => void): Promise<Progress[]>;
   /** Where this device is in the book now, for the other devices. Also told when the book opens, in case it was not written then. */
   progress(own: OwnPlace): void;
   icon(el: HTMLElement, name: string): void;
@@ -266,13 +266,15 @@ export class BookReader {
     this.message.hidden = false;
     const win = this.doc.defaultView!;
     let timer = 0;
-    const asked = this.host.readings(this.late).catch((): Progress[] => []);
-    const readings = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
+    let some: Progress[] = [];
+    const asked = this.host.readings((s) => { some = s; }).catch((): Progress[] => []);
+    const all = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
     win.clearTimeout(timer);
     if (this.gone) return;
-    if (readings === null) void asked.then(() => this.check());
-    const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
+    if (all === null) void asked.then((r) => { this.heard(r); });
+    const readings = all ?? some;
+    const opening = onOpen(this.book.chapters, this.own, readings);
+    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings));
     const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false, unasked: null } } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
@@ -296,11 +298,8 @@ export class BookReader {
 
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
-    if (this.started) this.heard(await this.host.readings(this.late).catch(() => []));
+    if (this.started) this.heard(await this.host.readings().catch(() => []));
   }
-
-  /** A folder on a slow drive answered after the others. */
-  private readonly late = (readings: Progress[]): void => { if (this.started) this.heard(readings); };
 
   private heard(readings: Progress[]): void {
     if (this.gone) return;

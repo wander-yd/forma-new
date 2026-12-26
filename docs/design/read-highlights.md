@@ -186,7 +186,7 @@ E4 和 E5 已經做好了（[read-books.md](read-books.md) 第 14、15 節），
 2. 檔名是 `marks-forma-<id>.json`，和 `progress-forma-<id>.json` 一樣。
 3. Syncthing 的衝突副本（`marks-….sync-conflict-….json`）也讀：合起來只看最晚的，多讀一份不會錯，少讀可能丟。
 4. `.reading` 在哪裡，見第 4 節：Books folder 比 vault 最上面的那個優先，進度檔也一樣。後來才設 Books folder 的，下次打開那本書時，這台以前畫的會抄過去。
-5. Books folder 設了、但是現在不在（硬碟沒接上，或 10 秒沒有回答）：不建資料夾，記在裝置上等它回來；進度檔也一樣。設定剛改過的 1 分鐘內，除了書自己的資料夾，哪裡都不寫，因為路徑可能還沒打完。打開書時，書自己有 `.reading` 的，最多等 Books folder 1.5 秒；晚到的再告訴閱讀器。
+5. Books folder 設了、但是現在不在（硬碟沒接上，或 10 秒沒有回答）：不建資料夾，記在裝置上等它回來；進度檔也一樣。設定剛改過的 1 分鐘內，除了書自己的資料夾，哪裡都不寫，因為路徑可能還沒打完。打開書時，書自己的 `.reading` 讀到了就先用，Books folder 晚到的再告訴閱讀器。vault 裡的 `.reading` 用到一半被刪掉，下次寫的時候重建；vault 外面的就等，因為可能只是硬碟不在。
 6. 一段字在章裡不只一處，而前後加起來對得上的不到 8 個字：就不能畫（很短、一直重複的字才會這樣）。
 
 **沒有試的：** 真的 Obsidian、Windows、Syncthing；真的 Reading app 寫的檔案。

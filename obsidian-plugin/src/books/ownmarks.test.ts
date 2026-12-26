@@ -13,6 +13,7 @@ import { MarkFinder } from './markplace';
 import { type Mark, newMark, ownMarksName, parseMarks } from './marks';
 import { BookMarks, OwnMarks, type OwnMarksHost } from './ownmarks';
 import { Away, type OwnFile, ownFileName } from './ownprogress';
+import type { Progress } from './progressfile';
 
 const A = 'a'.repeat(32), NOW = Date.parse('2026-12-26T12:00:00Z'), ID = 'my-own-id';
 const book = { md5: A, title: 'T', author: 'X' };
@@ -108,6 +109,20 @@ void (async () => {
     await c.pass(1000);
     assert.deepEqual(idsIn(c.state.text), ['1', '2']);
     for (const odd of ['', '{', '7', '[null]', '[{"path":1}]', '{"a":1}']) { kept.set('forma-marks-waiting', odd); new OwnMarks(c.host).start(); }
+  }
+  { // Forma is updated while a slow drive is written to: what the new one keeps stays
+    const kept = new Map<string, string>(), b = bench(kept), old = new OwnMarks(b.host);
+    let go = (): void => {};
+    const gate = new Promise<void>((r) => { go = r; }), file = await b.host.file('b');
+    b.host.file = async () => ({ ...file, write: async (t) => { await gate; await file.write(t); } });
+    old.save('b', book, [mark(1)]);
+    void old.close();
+    await tick();
+    const next = new OwnMarks(bench(kept).host);
+    next.save('b', book, [mark(2)]);
+    go();
+    for (let i = 0; i < 10; i++) await tick();
+    assert.deepEqual([idsIn(b.state.text), (await new OwnMarks(bench(kept).host).read('b', book)).marks.map((m) => m.id.slice(12))], [['1'], ['2', '2']]);
   }
   { // quitting waits for it, also for what failed a moment ago
     const b = bench(), own = new OwnMarks(b.host);
@@ -371,22 +386,34 @@ void (async () => {
     fs.mkdirSync(`${vaultAt}/Books/.reading`);
     fs.writeFileSync(`${vaultAt}/Books/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
     const hangs = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: () => new Promise(() => {}) } } : node.req(n)) };
-    const started = Date.now();
-    assert.deepEqual((await bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now())).map((p) => p.percent), [45]);
-    assert.ok(Date.now() - started < 1900, 'sooner than the reader gives up');
-    // One that only takes long to wake: what it has is told when it comes.
+    assert.deepEqual(await new Promise((early) => { void bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now(), null, (some) => { early(some.map((p) => p.percent)); }); }), [45]);
+    // One that only takes long to wake: the rest is told before, and all when it comes.
     fs.writeFileSync(`${outside}/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 60, lastRead: '2026-12-25T11:00:00Z' }] }));
-    const slow = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async (p: string) => { await new Promise((r) => { setTimeout(r, 1000); }); await fs.promises.access(p); } } } : node.req(n)) };
-    let told: (all: number[]) => void;
-    const later2 = new Promise<number[]>((done) => { told = done; });
-    assert.deepEqual((await bookReadings(app, slow, 'Books/Novels/a.epub', outside, A, Date.now(), null, (all) => { told(all.map((p) => p.percent!)); })).map((p) => p.percent), [45]);
-    assert.deepEqual(await later2, [60, 45]);
+    const slow = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async (p: string) => { await new Promise((r) => { setTimeout(r, 100); }); await fs.promises.access(p); } } } : node.req(n)) };
+    let some: Progress[] = [];
+    const all = await bookReadings(app, slow, 'Books/Novels/a.epub', outside, A, Date.now(), null, (s) => { some = s; });
+    assert.deepEqual([some, all].map((l) => l.map((p) => p.percent)), [[45], [60, 45]]);
     const net = computer(hangs);
     tab(net).add(place(1, 'sea'), plain);
     await net.marks.settled();
     assert.equal(fs.readdirSync(`${vaultAt}/Books/.reading`).length, 2);
     fs.rmSync(`${vaultAt}/Books/.reading`, { recursive: true });
     for (const c of [pc, laptop, fresh, waits, patient, typed, net]) await c.marks.close();
+
+    // The folder in the vault was deleted while Forma runs: made again.
+    set.folder = '';
+    fs.rmSync(at, { recursive: true, force: true });
+    const last = computer();
+    for (const words of ['sea', 'tide']) {
+      tab(last).add(place(1, words), plain);
+      await last.marks.settled();
+      tab(last).add(place(2, words === 'sea' ? 'clocks' : 'stopped'), plain);
+      await last.marks.settled();
+      assert.deepEqual(fs.readdirSync(at), [ownMarksName(last.id()!)]);
+      fs.rmSync(at, { recursive: true });
+    }
+    fs.mkdirSync(at);
+    await last.marks.close();
 
     // Damaged twice: both are kept.
     const file = ownMarksFile(node, at, 'x-y-z', async () => {})!;

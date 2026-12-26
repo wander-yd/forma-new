@@ -87,6 +87,12 @@ assert.equal(new MarkFinder(book.chapters, () => { throw new Error('damaged'); }
   for (let i = 1; i <= 20; i++) slow.find({ ...none, ...One, text: 'a'.repeat(i * 10), before: 'a'.repeat(64), after: 'a'.repeat(64), progression: 0.5 });
   assert.ok(Date.now() - t < 10_000, `took ${Date.now() - t} ms`);
 }
+{ // a chapter is unpacked once, also when all are looked through in every way
+  let opened = 0;
+  const f = new MarkFinder(book.chapters, (i) => { opened++; if (i === 2) throw new Error('damaged'); return book.chapter(i); });
+  for (const text of ['no such words', 'lighthouse']) f.find({ ...none, text, before: 'something else' });
+  assert.equal(opened, 3);
+}
 { // one chapter has the words too often to compare, another once: not certain
   const many: CleanEl = { tag: 'div', attrs: {}, kids: ['ab'.repeat(400_000)] }, once: CleanEl = { tag: 'div', attrs: {}, kids: ['one ab here'] };
   assert.equal(new MarkFinder(book.chapters, (i) => (i === 0 ? many : once)).find({ ...none, text: 'ab', before: 'ab'.repeat(20), after: 'ab'.repeat(20) }), null);
