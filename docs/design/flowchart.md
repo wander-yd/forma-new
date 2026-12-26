@@ -1,6 +1,6 @@
 # 流程图和 Mermaid
 
-**状态（2026-12-26）：设计定了，什么都还没做。Andrew 选了 B：点着做，自动排好（第 7 节）。** 步骤在第 10 节，每一步都要等他说 go。
+**状态（2026-12-26）：设计定了，什么都还没做。Andrew 选了 B：点着做，自动排好（第 7 节）。** 步骤在第 10 节：2026-12-26 他说六步全部做，按顺序，不用每步再问。
 
 > 仓库里的这份是正本。相关：[connectors.md](connectors.md)（两样东西之间的线）、[drawing.md](drawing.md)（用笔画）、[picture-tools.md](picture-tools.md)（图片上方的按钮）、[note-editor.md](note-editor.md)、[embedded-markdown.md](embedded-markdown.md)。读的代码：`main` 2a74972（0.5.74）。图是真的 Forma 画面加上画上去的图和按钮，源文件在 `flowchart/source/`。
 
