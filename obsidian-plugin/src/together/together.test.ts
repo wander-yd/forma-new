@@ -715,23 +715,62 @@ for (const first of [0, 1]) for (const [gone, how, want] of [
   const s = t.settle();
   assert.deepEqual([[...kids(s, 'b')].sort(), members(s, 'b')], [['b1', 'b2', 'b3'], [['f1', want]]], `${first} first, ${gone}`);
 }
-// A branch is deleted while somebody deletes a Node in it; when the branch comes back, by an undo or for a change in it, that Node does not.
-for (const first of [0, 1]) for (const how of ['undone', 'changed']) {
-  const t = new Table(withFloats(), ['ann', 'ben', 'mei']);
-  t.edit(0, drop('b')); t.edit(1, drop('b1')); if (how === 'changed') t.edit(2, title('b2', 'mei'));
-  t.send(first); t.send(1 - first); t.settle();
-  if (how === 'undone') t.who(0).undo();
+// Two delete the same branch, or one a Node in it: it is gone for both, and somebody can always bring all of it back.
+for (const first of [0, 1]) for (const id of ['b', 'b1']) {
+  const t = table();
+  t.edit(0, drop('b')); t.edit(1, drop(id)); t.send(first); t.send(1 - first);
+  assert.equal(find(t.settle(), 'b'), undefined);
+  t.who(0).undo(); t.settle(); t.who(1).undo();
   const s = t.settle();
-  assert.deepEqual([kids(s, 'b'), find(s, 'b11')], [['b2'], undefined], `${first} first, ${how}`);
+  assert.deepEqual([kids(s, 'b'), kids(s, 'b1')], [['b1', 'b2'], ['b11', 'b12']], `${first} first, ${id}`);
 }
-{ // The same, but something in that Node was changed by a third: by one who did it after both, then all of it is back; or before, and only the first knew: the Node stays.
+{ // After a refused change: an undo takes back only what the room took, and knows what others did since.
+  const s = withFloats(), ann = new Mine(new Room(s), 'ann');
+  const one = (how: (s: RawSheet) => void): Change => { const x = clone(ann.sheet); how(x); return ann.edit(x)!; };
+  one(title('a1', 'refused')); ann.hear({ ...one(title('a1', 'second')), n: 1 });
+  ann.undo();
+  assert.equal(get(ann.sheet, 'a1').title, 'a1');
+  const bob = new Mine(new Room(s), 'bob'), two = (how: (s: RawSheet) => void): Change => { const x = clone(bob.sheet); how(x); return bob.edit(x)!; };
+  two(title('a1', 'refused')); bob.hear({ ...two(add('new', 'c')), n: 1 });
+  bob.hear({ by: 'ben', c: 1, seen: 1, n: 2, ops: [{ k: 'set', id: '', at: ['relationships', 'l2'], v: { id: 'l2', end1Id: 'new', end2Id: 'a' } }] });
+  assert.deepEqual([bob.undo(), lines(bob.sheet)], [{ change: null, left: 1 }, ['l1 a1-b2 then', 'l2 new-a']]);
+}
+// A Boundary round a Node that somebody else put elsewhere just before: not round that one, also when it is put back.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(1, into('a2', 'c')); t.edit(0, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a1', 'a2'] }]; }); t.send(first); t.send(1 - first);
+  assert.deepEqual(members(t.settle(), 'a'), [['g', ['a1']]]);
+  t.edit(1, into('a2', 'a'));
+  assert.deepEqual(members(t.settle(), 'a'), [['g', ['a1']]]);
+}
+// The same with one that was deleted just before: it is in it when that is taken back, and not when a third one put it elsewhere.
+for (const how of ['undone', 'moved']) {
   const t = new Table(withFloats(), ['ann', 'ben', 'mei']);
-  t.edit(0, drop('b')); t.edit(1, drop('b1')); t.edit(2, title('b1', 'mei')); t.send(0); t.send(1); t.send(2);
-  assert.deepEqual([kids(t.settle(), 'b'), kids(t.who(0).sheet, 'b1')], [['b1', 'b2'], ['b11', 'b12']]);
-  const u = new Table(withFloats(), ['ann', 'ben', 'mei']);
-  u.edit(1, drop('b1')); u.edit(2, title('b11', 'mei')); u.send(2); u.hear(0); u.edit(0, drop('b')); u.send(0); u.send(1); u.settle();
-  u.who(0).undo();
-  assert.equal(get(u.settle(), 'b11').title, 'mei');
+  t.edit(0, drop('a2')); t.edit(1, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a1', 'a2'] }]; }); if (how === 'moved') t.edit(2, into('a2', 'c'));
+  t.settle();
+  if (how === 'undone') t.who(0).undo(); else t.edit(2, into('a2', 'a'));
+  assert.deepEqual(members(t.settle(), 'a'), [['g', how === 'undone' ? ['a1', 'a2'] : ['a1']]]);
+}
+{ // A note box is deleted, what was put away in it is a Node again, and the line to that was erased: that is said.
+  const a = withFloats();
+  a.rootTopic.children!.detached = [node('d', 'd', { formaNote: true, formaKeep: { lines: [{ id: 'P' }] } })];
+  line('l2', 'P', 'a')(a);
+  const b = clone(a), room = new Room(a);
+  drop('d')(b); add('P', 'c')(b); b.relationships = linesOf(b).filter((l) => l.id !== 'l2');
+  room.do({ by: 'ann', c: 1, seen: 0, n: 1, ops: diff(a, b) });
+  assert.equal(text(room.sheet), text(b));
+}
+// A line to something behind a door, or put away in a note box: it goes and comes back with that, and words on it keep that.
+for (const first of [0, 1]) for (const away of [{ formaDoor: { file: 'x.forma', id: 'q' }, formaEnds: ['P'] }, { formaNote: true, formaKeep: { lines: [{ id: 'P' }] } }]) for (const how of [title('d', 'ben'), (s: RawSheet): void => { linesOf(s).find((l) => l.id === 'l2')!.title = 'words'; }]) {
+  const s0 = withFloats();
+  s0.rootTopic.children!.detached = [...kidsOf(s0.rootTopic, 'detached'), node('d', 'd', away)];
+  line('l2', 'P', 'a')(s0);
+  const t = new Table(s0, ['ann', 'ben']);
+  t.edit(0, drop('d'));
+  assert.deepEqual([t.who(0).unsent[0].ops, lines(t.who(0).sheet)], [[{ k: 'del', id: 'd' }], ['l1 a1-b2 then']]);
+  t.edit(1, how); t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([find(s, 'd') !== undefined, lines(s).length], [true, 2], `${first} first`);
 }
 // The tags of a Node in another order, while somebody deletes it: it stays.
 for (const first of [0, 1]) {

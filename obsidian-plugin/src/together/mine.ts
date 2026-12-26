@@ -53,25 +53,25 @@ export class Mine {
   hear(c: Numbered): 'done' | 'had' | 'gap' {
     if (c.n <= this.agreed.n) return 'had';
     if (c.n > this.agreed.n + 1) return 'gap';
+    const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1, was = own > 0 ? this.agreed.copy() : null;
     this.agreed.do(c);
-    const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1, refused = new Set(this.waiting.slice(0, Math.max(own, 0)).map((w) => w.c));
-    this.waiting.splice(0, own + 1);
+    const refused = new Set(this.waiting.splice(0, own + 1).slice(0, Math.max(own, 0)).map((w) => w.c));
     if (own === 0) return 'done'; // (it is in sight since it was made)
-    // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more.
+    // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more. What came after them is worked out again without them.
     if (refused.size > 0) for (const steps of [this.undos, this.redos]) steps.splice(0, steps.length, ...steps.filter((s) => !refused.has(s.c)));
-    if (this.waiting.length === 0 && refused.size === 0) this.room.do(c);
+    if (this.waiting.length === 0 && !was) this.room.do(c);
     else {
-      this.room = this.agreed.copy();
+      this.room = was ?? this.agreed.copy();
       // What a step is taken back to is what was there before it in the room's order: with [c] in it.
       this.look();
-      for (const w of this.waiting) {
+      for (const w of was ? [c, ...this.waiting] : this.waiting) {
         let before = this.sheet;
-        const was = this.room.asleep(w) ? this.room.copy() : null;
+        const without = this.room.asleep(w) ? this.room.copy() : null;
         this.on(w);
         // (It brought back what somebody else deleted: that is no part of the step. Without it, an undo would delete all of that.)
-        if (was && this.room.woke.length > 0) {
-          was.wake(this.room.woke, { ...w, n: this.room.n });
-          this.seenAs = share(this.seenAs, was.sheet, this.hints);
+        if (without && this.room.woke.length > 0) {
+          without.wake(this.room.woke, { ...w, n: this.room.n });
+          this.seenAs = share(this.seenAs, without.sheet, this.hints);
           before = this.sheet;
         }
         this.look();
@@ -141,7 +141,7 @@ export class Mine {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
         case 'order': return (op.id === '' || room.has(op.id)) && !others(room.last(op.id, [op.at[0], ORDER]));
-        case 'put': return !room.has(op.id) && room.has(op.p) && !others(room.deleted(op.id));
+        case 'put': return !room.has(op.id) && room.has(op.p);
         case 'move': {
           const now = room.placeOf(op.id), then = was.get(op.id);
           return now !== undefined && now.p === then?.p && now.l === then.l && !others(room.lastPlace(op.id))

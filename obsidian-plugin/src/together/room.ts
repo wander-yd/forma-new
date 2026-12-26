@@ -11,7 +11,7 @@
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
-import { bracketsOn, endsAlong, lineKey, linesOf } from '../connectors';
+import { bracketsOn, endsAlong, lineKey, linesOf, putAwayIn } from '../connectors';
 import { type Change, type Json, type List, type Numbered, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, isOp, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
 
 /** Who changed something last, with which number. */
@@ -81,8 +81,6 @@ export class Room {
     return out;
   }
 
-  /** Who deleted Node [id]; undefined: nobody, or it is there. */
-  deleted(id: string): Mark | undefined { return this.gone.get(id); }
   has(id: string): boolean { return this.at.has(id); }
   topic(id: string): RawTopic | undefined { return this.at.get(id)?.t; }
   placeOf(id: string): { p: string | null; l: List } | undefined { return this.at.get(id); }
@@ -191,8 +189,8 @@ export class Room {
         return;
       }
       case 'del': {
+        // (One that went with what somebody else deleted meanwhile comes back with that: nobody could bring it back otherwise.)
         const w = this.at.get(op.id);
-        if (!w) this.goneToo(op.id, c);
         if (!w || w.p === null) return;
         const all = this.under(op.id);
         if (all.some((t) => this.newer(t.id, c.by, c.seen))) return;
@@ -209,15 +207,6 @@ export class Room {
         for (const t of all) { this.at.delete(t.id); this.marks.delete(t.id); }
       }
     }
-  }
-
-  /** Node [id] went with a branch that somebody else deleted, and [c] deletes it too, not knowing: when the branch comes back, it does not. */
-  private goneToo(id: string, c: Numbered): void {
-    const top = this.gone.get(id), set = new Set([id]);
-    if (!top || !this.unseen(id, c)) return;
-    for (const [x, g] of this.gone) if (g.as === top.as && set.has(g.p)) set.add(x);
-    if ([...set].some((x) => [...this.gone.get(x)!.marks.values()].some((m) => m.by !== c.by && m.n > c.seen))) return;
-    for (const x of set) this.gone.set(x, { ...this.gone.get(x)!, n: c.n, by: c.by, as: id });
   }
 
   // ---------------------------------------------------------------- fields
@@ -314,8 +303,8 @@ export class Room {
     const line = whole ? (v as Json) : withPart(now!, more, v);
     for (const end of [line.end1Id, line.end2Id]) {
       if (typeof end !== 'string') continue;
-      // (At a Boundary: the Node that holds it.)
-      const holds = (t: Json): boolean => t.id === end || bracketsOn(t as RawTopic).includes(end);
+      // (At a Boundary, or at something put away in a note box or behind a door: the Node that holds it.)
+      const holds = (t: Json): boolean => t.id === end || bracketsOn(t as RawTopic).includes(end) || putAwayIn(t as RawTopic).includes(end);
       const at = this.has(end) || this.gone.has(end) ? end : [...this.at.values()].find((w) => holds(w.t))?.t.id ?? [...this.gone].find(([, g]) => holds(g.f))?.[0];
       if (at !== undefined && (this.has(at) || this.comeBack(at, c))) this.mark(at, LINED + id, c);
     }
@@ -434,8 +423,12 @@ export class Room {
       const t = this.topic(id);
       if (!t) continue;
       const kids = new Set(kidsOf(t, 'attached').map((x) => x.id)), topics = new Map(kidsOf(t, 'summary').map((x) => [x.id, x]));
+      // (Said to be round one that is under another Node now, by somebody who did not know: not round that one.)
+      const off = (x: unknown): boolean => this.has(x as string) && !kids.has(x as string);
       for (const of of ROUNDS) {
-        const list = Array.isArray(t[of]) ? (t[of] as unknown[]) : [];
+        const said = Array.isArray(t[of]) ? (t[of] as unknown[]) : [];
+        const list = said.map((e) => (isObject(e) && Array.isArray(e[MEMBERS]) && (e[MEMBERS] as unknown[]).some(off) ? { ...e, [MEMBERS]: (e[MEMBERS] as unknown[]).filter((x) => !off(x)) } : e));
+        if (list.some((e, k) => e !== said[k])) t[of] = list;
         const live = list.filter((e) => isObject(e) && (of === 'boundaries' || topics.has(e.topicId as string)) && (!Array.isArray(e[MEMBERS]) || (e[MEMBERS] as string[]).some((x) => kids.has(x)))) as Json[];
         if (live.length < list.length) {
           this.swept = false;
@@ -486,6 +479,7 @@ export class Room {
     const place = to ?? (this.has(top.p) ? top : { p: this.sheet.rootTopic.id, l: 'attached' as const, after: '', before: null });
     if (!to) this.woke.push(id);
     const back = new Set<string>();
+    this.heads.add(top.p); // (it may be in a Boundary there, and is somewhere else)
     for (const [x, g] of [...this.gone]) {
       if (g.as !== top.as || (x !== id && !back.has(g.p))) continue;
       back.add(x);

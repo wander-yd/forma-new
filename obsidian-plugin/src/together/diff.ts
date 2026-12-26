@@ -7,7 +7,7 @@
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
-import { bracketsOn } from '../connectors';
+import { bracketsOn, putAwayIn } from '../connectors';
 import { isNoteBox } from '../note/model';
 import { type Json, type List, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, kidsOf, listOf, nameOf, same, shapeOf, wordsIn } from './change';
 
@@ -81,11 +81,11 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unk
   const dels: Op[] = [];
   for (const [id, { t, p }] of was) if (!now.has(id)) {
     ends.add(id);
-    for (const x of bracketsOn(t)) ends.add(x);
+    for (const x of [...bracketsOn(t), ...putAwayIn(t)]) ends.add(x);
     if (p === null || !was.has(p) || now.has(p)) dels.push({ k: 'del', id });
   }
-  // (A Boundary that went along with its Nodes is still there.)
-  for (const { t } of now.values()) for (const x of bracketsOn(t)) ends.delete(x);
+  // (A Boundary that went along with its Nodes is still there, and what was put away and is a Node again.)
+  for (const { t } of now.values()) for (const x of [t.id, ...bracketsOn(t), ...putAwayIn(t)]) ends.delete(x);
   return { dels, ends };
 }
 
