@@ -1,13 +1,12 @@
 // A code block in the note editor. A ```mermaid block (diagram.ts) is its diagram: the code shows under it while the
-// caret is in it, or when it cannot be drawn. A press on the diagram shows two buttons over it, Code and Full screen
-// (docs/design/flowchart.md). Any other code block is as it always was.
+// caret is in it, or when it cannot be drawn. A press on the diagram shows buttons over it: Code, and Full screen where
+// the host can show one (docs/design/flowchart.md). Any other code block is as it always was.
 
 import { Node } from 'prosemirror-model';
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view';
 import { drawDiagram, isDiagramLang, onDiagrams } from '../diagram';
 import { svgDom } from '../htree';
-import { openDiagram } from '../../ui/diagramview';
 import { nodes } from './schema';
 
 const isDiagram = (n: Node): boolean => n.type === nodes.code_block && isDiagramLang(n.attrs.lang as string);
@@ -28,6 +27,14 @@ export const diagramCaret = (): Plugin => new Plugin({
   },
 });
 
+/** What a diagram in the editor asks of what holds the editor. */
+export interface DiagramHost {
+  /** Its height changed with no edit of the text (it was drawn late). */
+  resized?(): void;
+  /** Shows the drawing full screen. Not given: no Full screen button. */
+  showDiagram?(svg: Element): void;
+}
+
 export class CodeView implements NodeView {
   dom: HTMLElement;
   contentDOM: HTMLElement;
@@ -38,7 +45,7 @@ export class CodeView implements NodeView {
   private off: (() => void)[] = [];
   private code = '';
 
-  constructor(private node: Node, private readonly view: EditorView, private readonly getPos: () => number | undefined) {
+  constructor(private node: Node, private readonly view: EditorView, private readonly getPos: () => number | undefined, private readonly host: DiagramHost) {
     const doc = view.dom.ownerDocument;
     const pre = doc.createElement('pre');
     pre.className = 'fn-code';
@@ -65,12 +72,12 @@ export class CodeView implements NodeView {
       tools.appendChild(b);
     };
     button('code', 'Code', () => this.openCode());
-    button('full', 'Full screen', () => this.fullScreen());
+    if (host.showDiagram) button('full', 'Full screen', () => { const svg = this.drawing!.querySelector('svg'); if (svg) host.showDiagram!(svg); });
     // A press on the diagram or a button leaves the caret and the focus where they are.
     for (const el of [this.drawing, tools]) el.addEventListener('mousedown', (e) => e.preventDefault());
     this.drawing.addEventListener('click', () => this.pick(true));
     this.dom.append(this.drawing, tools, pre, this.why);
-    this.off.push(onDiagrams(() => { this.code = ''; this.draw(); }));
+    this.off.push(onDiagrams(() => { this.code = ''; this.draw(); this.host.resized?.(); }));
     this.draw();
   }
 
@@ -105,11 +112,6 @@ export class CodeView implements NodeView {
     if (pos === undefined) return;
     this.view.dispatch(this.view.state.tr.setSelection(TextSelection.create(this.view.state.doc, pos + this.node.nodeSize - 1)).scrollIntoView());
     this.view.focus();
-  }
-
-  private fullScreen(): void {
-    const svg = this.drawing?.querySelector('svg');
-    if (svg) openDiagram(this.view.dom, svg);
   }
 
   update(node: Node): boolean {

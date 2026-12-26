@@ -555,6 +555,7 @@ export class NotePage {
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
+      showDiagram: (svg) => this.viewer.openDiagram(svg),
       touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
     }, this.host.pictures(id));
     const bar = new FormatBar(editor.view, {

@@ -5,7 +5,7 @@ import type { DoorLook } from '../door';
 import { type Box, type MeasureNote, NOTE } from '../layout';
 import { linkBadge, pinBadge, priorityBadge, refBadge, statusBadge } from '../mapview/badge';
 import { noteMeasurer } from '../mapview/notebox';
-import { loadDiagrams, onDiagrams } from '../note/diagram';
+import { onDiagrams } from '../note/diagram';
 import { NoteRenderer } from '../mapview/noterender';
 import { pageHint } from '../page';
 import { FarCanvas } from '../space/farcanvas';
@@ -108,10 +108,9 @@ export class ScreenDrawing {
     until(() => this.notes.destroy());
     // A theme or font change changes how big notes are drawn.
     until(this.s.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.s.objects.restyle(); this.far?.restyle(); this.map.forget(); this.because('css-change', () => this.s.render()); }));
-    // Diagrams (note/diagram.ts): what showed its code while the app's drawer was loading is measured and drawn again. The
-    // notes' own keys say which those are.
+    // Diagrams (note/diagram.ts): the drawer loads when the first one is met. What showed its code meanwhile is measured
+    // and drawn again; the notes' own keys say which those are.
     until(onDiagrams(() => { this.measuring.reset(); this.map.forget(); this.because('diagrams', () => { if (this.s.host.doc) this.s.render(); }); }));
-    loadDiagrams();
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.s.pictures, (target, size, from) => { if (this.s.pictures.of(from ?? null).learn(target, size)) this.soon(); });

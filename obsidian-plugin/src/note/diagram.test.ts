@@ -5,6 +5,7 @@ import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
 import { turnIntoBoard, turnIntoMap, turnIntoNote } from './convert';
 import { textToTree } from './parse';
+import { branchText } from './write';
 import { attached, type RawSheet } from '../xmind';
 import { titleKey } from './titlehtml';
 
@@ -68,6 +69,21 @@ for (const text of [NOTE, '```mermaid\nflowchart LR\n\n  A-->B\n```', '~~~mermai
   (only(a.sheet).notes as { plain: { content: string } }).plain.content = 'just words';
   turnIntoNote(a.sheet, a.id);
   assert.equal(noteText(only(a.sheet)), 'Flowchart\njust words');
+}
+{
+  // A card added to it, or a Node beside it: the name is written, or the text would not read back as the same Nodes.
+  const a = sheetOf(NOTE);
+  turnIntoBoard(a.sheet, a.id);
+  only(a.sheet).children = { attached: [{ id: 'k', title: 'New card' }] };
+  turnIntoNote(a.sheet, a.id);
+  assert.match(noteText(only(a.sheet)), /^Flowchart\n```mermaid\n/);
+  const back = textToTree(noteText(only(a.sheet)), true);
+  assert.deepEqual([back[0].title, attached(back[0]).map((t) => t.title)], ['Flowchart', ['New card']]);
+}
+for (const before of [true, false]) {
+  const node = textToTree(NOTE, true)[0], other = { id: 'o', title: 'Other' };
+  const text = branchText(before ? [other, node] : [node, other]);
+  assert.ok(text.includes('Flowchart') && text.includes('Other'), text);
 }
 // Text pasted from elsewhere is read as before.
 assert.equal(textToTree(NOTE)[0].title, '```mermaid');

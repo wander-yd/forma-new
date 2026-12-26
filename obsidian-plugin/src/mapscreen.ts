@@ -415,6 +415,7 @@ export class MapScreen {
     notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     showPicture: (src, alt, crop) => this.kinds.viewer.open(src, alt, crop),
+    showDiagram: (svg) => this.kinds.viewer.openDiagram(svg),
     takeOutNote: (id) => { this.kinds.notePictures.takeOut(id); },
     placePicture: (out, at) => this.kinds.notePictures.place(out, at),
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),

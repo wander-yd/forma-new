@@ -345,8 +345,9 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     }
     const own = srcOf(t);
     const silent = !!ctx.how?.silent.has(t.id);
-    // It stays out of the text while it stands as it was made, over its diagram.
-    const made = nameOnly && title === s.title && tp.indent === s.indent && tp.head === s.head && !silent && wholeDiagram(note) !== null;
+    // It stays out of the text while it stands as it was made, over its diagram and nothing else: beside other Nodes or
+    // over children the text would not read back without it.
+    const made = nameOnly && ctx.depth === 0 && sibs.length === 1 && attached(t).length === 0 && title === s.title && tp.indent === s.indent && tp.head === s.head && !silent && wholeDiagram(note) !== null;
     const at = out.length;
     if (!made) out.push({ gap: s ? s.gap ?? [] : shown && isHead(tp.head) && out.length > 0 ? [''] : [], line, id: t.id });
     if (!silent) noteLines(note, own, tp.indent, tp.style !== undefined, out);

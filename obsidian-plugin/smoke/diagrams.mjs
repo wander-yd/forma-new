@@ -88,6 +88,23 @@ export async function diagramChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('a diagram in the note window', async () => {
+    const { page, m } = await open(false);
+    await m((t) => map.setNoteOf('A1', t), GOOD);
+    await settle(page);
+    // Nothing on the map has drawn a diagram: the window is the first to ask for the drawer.
+    const icon = await m(() => map.noteMark('A1'));
+    await page.mouse.move(icon.x + icon.w / 2, icon.y + icon.h / 2, { steps: 3 });
+    await settle(page);
+    const rect = (q) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, q);
+    const press = async (q) => { const p = await rect(q); if (p) { await page.mouse.click(p.x, p.y); await settle(page); } return p; };
+    ok(await press('.fn-preview .fn-diagram > svg'), 'diagram: the note window shows it');
+    ok(await press('.fn-editor .fn-diagram > svg'), 'diagram: a click there types in the window');
+    ok(await press('.fn-editor [data-diagram="full"]'), 'diagram: …where a press has Full screen');
+    ok(await rect('[data-picture-view] svg') && !await rect('.fn-editor'), 'diagram: …which ends the typing and shows it');
+    await page.close();
+  });
+
   await part('diagrams on the note page (phone)', async () => {
     const { page, m, at } = await open(true);
     const [id] = await m(([good]) => map.addNotes([{ text: `Plan\n${good}`, x: 0, y: 1000 }]), [GOOD]);
