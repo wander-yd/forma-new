@@ -66,16 +66,6 @@ export async function pdfPageChecks({ part, browser, same, ok, phoneOptions, out
         res.writes = window.pdf.writesChinese();
         return res;
       }, phone);
-      if (process.env.SMOKE_BROWSER === 'webkit') for (const [name, opts, first] of [['plain', {}, []], ['plain2', {}, []], ['noDecoder', { isImageDecoderSupported: false }, []], ['noOffscreen', { isOffscreenCanvasSupported: false }, []], ['afterText', {}, ['text.pdf']], ['afterShapes', {}, ['shapes.pdf']]]) { // TEMPORARY
-        const d = await open(phone);
-        console.log('DIAG', name, JSON.stringify(await d.page.evaluate(async ([opts, first]) => {
-          const { made, look, ask, settled } = window.pdf, pages = made({ phone: true, opts }), out = [];
-          for (const f of first) await settled(pages, ask(f));
-          for (const [n, stamp] of [[1, '1'], [2, '1'], [1, '2'], [1, '3']]) { const s = await settled(pages, ask('scan.pdf', n, { stamp })), l = await look(s.picture), m = await look(s.picture); out.push([s.trouble, l.lower, l.ink, l.corner, m.lower, (await (await fetch(s.picture.url)).blob()).size]); }
-          return out;
-        }, [opts, first])));
-        await d.page.close();
-      }
       same([got.third.w, got.third.h, got.third.pages, got.third.trouble, got.third.corner], [800, 1131, 12, null, [255, 255, 255, 255]], 'a page of text, 800 wide on white');
       near(got.third.left, 3 / 12, 'it is the third page');
       ok(got.third.ink > 0.03, `with its text (${got.third.ink})`);

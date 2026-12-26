@@ -19,7 +19,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
     log, urls, open: new Set<string>(), most: 0, given: [] as Record<string, unknown>[], intents: new Set<unknown>(),
     /** How often a file was read. */ reads: 0, slowRead: null as Promise<void> | null,
     /** Set to make something go wrong or wait: by file, or by file and page. */
-    bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false as boolean | string, frames: true, held: null as Promise<void> | null, heldJpeg: null as Promise<void> | null, wake: [] as (() => void)[],
+    bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false as boolean | string, frames: true, apple: false, held: null as Promise<void> | null, heldJpeg: null as Promise<void> | null, wake: [] as (() => void)[],
     pass: async (ms: number): Promise<void> => {
       for (const end = now + ms; ;) {
         await rest();
@@ -44,6 +44,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
     later: (ms, f) => { const t = { at: now + ms, f }; timers.add(t); return () => { timers.delete(t); }; },
     frames: async () => w.frames,
     awake: (f) => { if (w.frames) void Promise.resolve().then(f); else w.wake.push(f); },
+    apple: () => w.apple,
   };
   const pdf = new PdfPages({
     phone, paper,
@@ -133,6 +134,11 @@ const tests: Record<string, () => Promise<void>> = {
     t.spot(ask('a', 2));
     await rest();
     assert.deepEqual([...t.intents], ['display', 'print'], 'a window without frames');
+    const iphone = setup({ phone: true });
+    iphone.w.apple = true;
+    iphone.spot(ask('a'));
+    await rest();
+    assert.equal(iphone.given[0].isImageDecoderSupported, false, 'on an iPhone it reads JPEGs itself');
   },
 
   'few are open at a time, each once for all its pages': async () => {

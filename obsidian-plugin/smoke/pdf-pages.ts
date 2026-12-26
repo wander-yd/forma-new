@@ -23,11 +23,11 @@ const load = async (): Promise<Lib> => {
 };
 
 const log = { open: 0, most: 0, opened: 0 };
-const made = (o: { phone?: boolean; tables?: boolean; opts?: Record<string, unknown> }): PdfPages => new PdfPages({
+const made = (o: { phone?: boolean; tables?: boolean }): PdfPages => new PdfPages({
   source: async () => {
     const real = await load();
     const counted: PdfJs = { getDocument: (from) => {
-      const task = real.getDocument({ ...from, ...o.opts });
+      const task = real.getDocument(from);
       log.opened++;
       log.most = Math.max(log.most, ++log.open);
       return { promise: task.promise, destroy: () => { log.open--; return task.destroy(); } };

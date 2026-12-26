@@ -55,6 +55,8 @@ export interface PdfPaper {
   frames(): Promise<boolean>;
   /** Runs [f] with the next frame, however long that takes. */
   awake(f: () => void): void;
+  /** Whether this is Apple's browser engine (every iPhone and iPad; Safari). */
+  apple(): boolean;
 }
 
 export interface PdfHost {
@@ -110,6 +112,7 @@ export const browserPaper: PdfPaper = {
     return () => window.clearTimeout(t);
   },
   awake: (f) => { window.requestAnimationFrame(f); },
+  apple: () => navigator.vendor.startsWith('Apple'),
   frames: () => new Promise((done) => {
     const t = window.setTimeout(() => done(false), 500);
     window.requestAnimationFrame(() => { window.clearTimeout(t); done(true); });
@@ -416,6 +419,8 @@ export class PdfPages {
       isEvalSupported: false, // no code made from a PDF's fonts: a hole in versions before 4.2.67 (GHSA-wgrm-67xf-hhpq)
       useWorkerFetch: false, // the page fetches the tables: PDF.js's own thread may not reach the app's addresses
       verbosity: 0,
+      // The first JPEG that Apple's own decoder gives PDF.js is blank, so a scan was a white page: there PDF.js reads them itself (slower).
+      ...(this.paper.apple() ? { isImageDecoderSupported: false } : {}),
       ...(kit.data ? { cMapUrl: `${kit.data}cmaps/`, cMapPacked: true, standardFontDataUrl: `${kit.data}standard_fonts/`, wasmUrl: `${kit.data}wasm/` } : {}),
     });
     const doc = this.within(task.promise).catch((e: unknown) => {
