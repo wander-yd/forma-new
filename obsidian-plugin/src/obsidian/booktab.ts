@@ -7,7 +7,7 @@ import type { Files } from '../core/files';
 import type { IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
 import { md5 as md5Of } from '../books/md5';
-import { OwnProgress, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
+import { OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
 import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
@@ -73,7 +73,7 @@ export interface OwnBookProgress { id(): string | null; progress: OwnProgress }
 
 export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'>, node: NodeSide = pageNodeSide()): OwnBookProgress {
   let computer = '';
-  try { computer = (node.req?.('os') as { hostname?(): string } | undefined)?.hostname?.() ?? ''; } catch { /* it has no name */ }
+  try { computer = computerName((node.req?.('os') as { hostname?(): string } | undefined)?.hostname?.() ?? ''); } catch { /* it has no name */ }
   const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
   return {
     id,

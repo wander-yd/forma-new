@@ -179,6 +179,7 @@ export class BookReader {
     this.area.addEventListener('wheel', (e) => this.roll(e), { passive: false });
     // A picture that has loaded takes room: the pages are counted again.
     this.flow.addEventListener('load', () => this.layout(), true);
+    this.flow.addEventListener('error', () => this.layout(), true);
   }
 
   /** Shows the book where it was last read, on whichever device that was. */
@@ -254,7 +255,9 @@ export class BookReader {
   /** The last page of the book itself is shown, or something after it. */
   private atEnd(): boolean {
     const all = this.book.chapters;
-    return this.chapter >= bodyEnd(all) || (this.pages.page >= this.pages.count - 1 && endsWith(all, this.chapter));
+    if (this.chapter >= bodyEnd(all)) return true;
+    // (Pictures that have not loaded take no room yet: there may be more pages.)
+    return this.pages.page >= this.pages.count - 1 && endsWith(all, this.chapter) && [...this.flow.querySelectorAll('img')].every((i) => i.complete);
   }
 
   // ------------------------------------------------------------- the page
@@ -308,7 +311,8 @@ export class BookReader {
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
     if (!('at' in target)) this.at = pages.page / pages.count;
-    if (this.counted && this.own && (this.at !== this.own.progression || this.atEnd() !== this.own.finished)) this.keep(this.own.at);
+    // (Not over a later place that another tab of this book has kept meanwhile.)
+    if (this.counted && this.own && (this.at !== this.own.progression || this.atEnd() !== this.own.finished) && (this.readOwn()?.at ?? 0) <= this.own.at) this.keep(this.own.at);
     this.status();
   }
 

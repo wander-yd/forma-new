@@ -224,6 +224,31 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.keyboard.press('ArrowLeft');
     same((await told()).at(-1).finished, false, 'and a page back it is not');
 
+    // The same book in another tab was read on since: a window that changes size does not put the older place back.
+    await page.keyboard.press('ArrowRight');
+    const newer = await page.evaluate(() => {
+      const s = JSON.stringify({ ...JSON.parse(window.reading.kept.get('forma-book:m')), href: 'OPS/c2.xhtml', spine: 2, at: Date.now() + 1000 });
+      window.reading.kept.set('forma-book:m', s);
+      document.body.firstElementChild.style.height = '350px';
+      return s;
+    });
+    await page.waitForFunction((n) => !document.querySelector('.fn-book-where').textContent.includes(`/ ${n} `), pages);
+    same(await page.evaluate(() => window.reading.kept.get('forma-book:m')), newer, 'the later place of another tab stays');
+
+    // A last chapter that is only pictures has one page until they have come.
+    const early = await page.evaluate(async () => {
+      await window.reading.read(true, 'last');
+      document.querySelector('[data-book="contents"]').click();
+      [...document.querySelectorAll('.fn-book-line')].at(-1).click();
+      return window.reading.told().at(-1);
+    });
+    await page.waitForFunction(() => /^1 \/ [2-9]/.test(document.querySelector('.fn-book-where').textContent));
+    same([early.href, early.finished, (await told()).at(-1).finished], ['OPS/c3.xhtml', false, false], 'pictures that have not come yet are not taken for read');
+    while (!(await page.locator('[data-book="next"]').isDisabled())) await page.keyboard.press('ArrowRight');
+    same((await told()).at(-1).finished, true, 'the last of them is');
+    await page.evaluate(async () => { await window.reading.read(true); });
+    await page.keyboard.press('ArrowRight');
+
     // The clock was a year ahead when this device was last read on: that is no later reading than the phone's.
     await page.evaluate(async () => {
       const own = JSON.parse(window.reading.kept.get('forma-book:m'));

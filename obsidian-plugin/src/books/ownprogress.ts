@@ -57,10 +57,10 @@ export function withReading(now: string | null, r: OwnReading, device: string | 
   }
   const books = (data?.books ?? []) as (Entry | null)[];
   const mine = books.filter((b) => isFor(b, r.md5)), there = Math.max(...mine.map(timeOf).filter(Number.isFinite), -Infinity);
-  // (A time to come is from when the clock was wrong: it is no later reading.)
-  if (there > r.at && there <= clock + CLOCK_SLACK) return null;
+  // (A time to come is from when the clock was ahead: it is no later reading, and none is written.)
+  if (there > r.at && there <= clock) return null;
   const entry: Entry = {
-    ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at).toISOString(),
+    ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at > clock + CLOCK_SLACK ? clock : r.at).toISOString(),
     finished: r.finished, href: r.href, spine: r.spine, progression: r.progression,
   };
   const rest = books.filter((b) => !isFor(b, r.md5)).map((b) => (timeOf(b) > clock + CLOCK_SLACK ? { ...b, lastRead: new Date(clock).toISOString() } : b));
@@ -96,7 +96,7 @@ export interface OwnProgressHost {
 /** So long after the last page turned it is written (ms): not at each page. */
 const QUIET = 5000;
 /** Tried again after this long, and longer each time (ms). */
-const AGAIN = 30_000, AGAIN_MOST = 10 * 60_000;
+const AGAIN = 30_000, AGAIN_MOST = 5 * 60_000;
 /** So often it fails before the person is told. */
 const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
@@ -115,52 +115,59 @@ export class OwnProgress {
 
   /** The book at [path] is read as far as [reading]: written once no page is turned for a while. */
   save(path: string, reading: OwnReading): void {
-    if ((this.waiting.get(reading.md5)?.reading.at ?? -Infinity) > reading.at) return;
+    const at = this.waiting.get(reading.md5)?.reading.at ?? -Infinity;
+    if (at > reading.at && at <= this.host.now()) return; // (one of a time to come: the clock was set right since)
     this.waiting.set(reading.md5, { path, reading });
-    this.arm(QUIET);
+    if (this.fails === 0) this.arm(QUIET);
   }
 
-  /** The tab or the app is left: what waits is written now. */
-  flush(): void {
+  /** The tab or the window is left: what waits is written now. While it cannot be written, only when its time comes, or for the [last] time. */
+  flush(last = false): void {
+    if (this.fails > 0 && this.stop !== null && !last) return;
     this.stop?.();
     this.stop = null;
     if (this.waiting.size === 0) return;
     const now = [...this.waiting.values()];
     this.waiting.clear();
-    this.tail = this.tail.then(async () => { for (const w of now) await this.write(w); });
+    this.tail = this.tail.then(async () => {
+      let why: string | null = null;
+      for (const w of now) why = (await this.write(w)) ?? why;
+      this.fails = why === null ? 0 : this.fails + 1;
+      if (this.waiting.size > 0 && this.stop === null) this.arm(why === null ? QUIET : Math.min(AGAIN_MOST, AGAIN * 2 ** (this.fails - 1)));
+      if (why !== null && this.fails >= TELL && !this.told) { this.told = true; this.host.failed(why); }
+    });
   }
 
   /** Resolves when all is written, or could not be. */
   settled(): Promise<void> {
-    this.flush();
+    this.flush(true);
     return Promise.race([this.tail, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
 
   private arm(ms: number): void {
     this.stop?.();
-    this.stop = this.host.later(() => this.flush(), ms);
+    this.stop = this.host.later(() => { this.stop = null; this.flush(); }, ms);
   }
 
-  private async write(w: { path: string; reading: OwnReading }): Promise<void> {
+  /** Null, or why it could not be written: then it waits again. */
+  private async write(w: { path: string; reading: OwnReading }): Promise<string | null> {
     try {
-      const file = await this.host.file(w.path);
-      if (file) {
-        const change = withReading(await file.read(), w.reading, this.host.device, this.host.now());
-        if (change?.aside) await file.putAside();
-        if (change) await file.write(change.text);
-      }
-      this.fails = 0;
+      const file = await this.host.file(w.path), change = file && withReading(await file.read(), w.reading, this.host.device, this.host.now());
+      if (file && change?.aside) await file.putAside();
+      if (file && change) await file.write(change.text);
+      return null;
     } catch (e) {
       // Another program has the file open, or the disk is away. The place is kept on this device all the same.
-      this.fails++;
       if (!this.waiting.has(w.reading.md5)) this.waiting.set(w.reading.md5, w);
-      if (this.stop === null) this.arm(Math.min(AGAIN_MOST, AGAIN * 2 ** (this.fails - 1)));
-      if (this.fails >= TELL && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+      return e instanceof Error ? e.message : String(e);
     }
   }
 }
 
 const ID_KEY = 'forma-reading-id';
+
+/** What a computer calls itself, without the network it is in now (a Mac: "MacBook.local" here, "macbook.lan" there). */
+export const computerName = (host: string): string => host.split('.')[0];
 
 /**
  * The id in the name of this device's file: made here once and kept on the device only, or two computers would write the
@@ -168,16 +175,17 @@ const ID_KEY = 'forma-reading-id';
  * Null when it cannot be kept: a new file each time would be left behind.
  */
 export function deviceId(kept: { get(key: string): string | null; set(key: string, value: string): void }, computer: string, make: () => string): string | null {
+  const name = computer.toLowerCase();
   const ids = (): Record<string, unknown> => {
     try { const v = JSON.parse(kept.get(ID_KEY) ?? '') as unknown; return v !== null && typeof v === 'object' ? { ...v } : {}; } catch { return {}; }
   };
   const idOf = (all: Record<string, unknown>): string | null => {
-    const id = Object.prototype.hasOwnProperty.call(all, computer) ? all[computer] : null;
+    const id = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
     return typeof id === 'string' && /^[\w-]{8,64}$/.test(id) ? id : null;
   };
   const known = ids(), had = idOf(known);
   if (had !== null) return had;
-  try { kept.set(ID_KEY, JSON.stringify({ ...known, [computer]: make() })); } catch { return null; }
+  try { kept.set(ID_KEY, JSON.stringify({ ...known, [name]: make() })); } catch { return null; }
   return idOf(ids());
 }
 

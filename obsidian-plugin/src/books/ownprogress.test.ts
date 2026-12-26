@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ownFile } from '../obsidian/books';
 import { type BookSetup, bookReadings, ownBookProgress } from '../obsidian/booktab';
-import { type OwnFile, type OwnReading, OwnProgress, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
+import { type OwnFile, type OwnReading, OwnProgress, computerName, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
 import { type Chapter, endsWith } from './percent';
 import { parseProgress } from './progressfile';
 
@@ -52,6 +52,10 @@ void (async () => {
     assert.deepEqual(json(written(ahead, reading({ at: NOW }))).books.map((b) => [b.md5, b.lastRead]), [[A, '2026-12-26T12:00:00.000Z'], [B, '2026-12-26T12:00:00.000Z']]);
   }
 
+  // …and one that was a few minutes ahead
+  assert.equal(json(written(written(null, reading({ at: NOW + 4 * MIN })), reading({ at: NOW - 1, percent: 50 }))).books[0].percent, 50, 'a page turned after the clock was set right counts');
+  assert.equal(json(written(null, reading({ at: NOW + DAY }))).books[0].lastRead, '2026-12-26T12:00:00.000Z', 'no time to come is written');
+
   // ---------------------------------------------------------------- how far a book is read
   const chapter = (path: string, chars: number, heading = '', linear = true): Chapter => ({ path, spine: Number(/\d+/.exec(path)?.[0] ?? 1), linear, chars, heading });
   const chapters = [chapter('c1', 100), chapter('c2', 100), chapter('c3', 0), chapter('c4', 50, 'References')];
@@ -70,6 +74,8 @@ void (async () => {
   assert.deepEqual([deviceId(store, 'PC', make), deviceId(store, 'PC', make)], ['id-number-1', 'id-number-1'], 'made once');
   assert.deepEqual([deviceId(store, 'LAPTOP', make), deviceId(store, 'PC', make)], ['id-number-2', 'id-number-1'], 'all of Obsidian copied to another computer: it takes an id of its own');
   assert.equal(deviceId(store, 'constructor', make), 'id-number-3');
+  assert.deepEqual(['MacBook.local', 'macbook.lan', 'DESKTOP-1', ''].map(computerName), ['MacBook', 'macbook', 'DESKTOP-1', ''], 'the network is no part of its name');
+  assert.equal(deviceId(store, 'pc', make), 'id-number-1');
   kept.set('forma-reading-id', '{"PC":"../../x"}');
   assert.equal(deviceId(store, 'PC', make), 'id-number-4', 'nothing that is no id gets into a path');
   assert.deepEqual([deviceId({ get: () => null, set: () => {} }, 'PC', make), deviceId({ get: () => null, set: () => { throw new Error('full'); } }, 'PC', make)], [null, null], 'it cannot be kept: no file, rather than a new one each time');
@@ -105,27 +111,56 @@ void (async () => {
     own.save('b', reading({ at: NOW, percent: 50 }));
     own.save('b', reading({ md5: B, at: NOW, percent: 60 }));
     own.flush();
-    own.save('b', reading({ at: NOW + 1, percent: 51 }));
+    own.save('b', reading({ at: NOW, percent: 51 }));
     await own.settled();
     assert.deepEqual([writes, Object.fromEntries(json(text!).books.map((b) => [b.md5, b.percent]))], [4, { [A]: 51, [B]: 60 }]);
 
     // the file is held by another program for a long time
     broken = 3;
-    own.save('b', reading({ at: NOW + 2, percent: 52 }));
+    own.save('b', reading({ at: NOW, percent: 52 }));
     await pass(5000);
+    for (let i = 0; i < 5; i++) { own.flush(); await pass(1000); } // (going from window to window)
+    assert.equal(broken, 2, 'it is not tried at every turn');
     assert.equal(json(text!).books[0].percent, 51);
-    await pass(30_000);
+    await pass(25_000);
     assert.deepEqual(told, [], 'tried again, and nobody is troubled');
     await pass(60_000);
     assert.deepEqual(told, ['in use'], 'then told, once');
     await pass(120_000);
     assert.deepEqual([json(text!).books[0].percent, told.length], [52, 1], 'and written as soon as it can be');
 
-    own.save('nowhere', reading({ at: NOW + 3 }));
+    broken = 1;
+    own.save('b', reading({ at: NOW, percent: 56 }));
+    await pass(5000);
+    clock += 30_000;
+    for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
+    own.save('b', reading({ at: NOW, percent: 57 })); // (a page turned while it is written at last)
+    await (own as unknown as { tail: Promise<void> }).tail;
+    await pass(5000);
+    assert.equal(json(text!).books[0].percent, 57);
+
+    broken = 3;
+    for (const md5 of [A, B, 'c'.repeat(32)]) own.save('b', reading({ md5, at: NOW, percent: 58 }));
+    await pass(5000);
+    await pass(30_000);
+    assert.deepEqual([json(text!).books.map((b) => b.percent), told.length], [[58, 58, 58], 1], 'three books wait, and none is lost');
+
+    broken = 1;
+    own.save('b', reading({ at: NOW, percent: 53 }));
+    await pass(5000);
+    await own.settled();
+    assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 53, 'Forma closes: tried once more at once');
+    own.save('b', reading({ at: NOW + DAY, percent: 54 }));
+    own.save('b', reading({ at: NOW, percent: 55 }));
+    await own.settled();
+    assert.equal(json(text!).books[0].percent, 55, 'the clock is set right while something waits');
+
+    writes = 5;
+    own.save('nowhere', reading({ at: NOW }));
     await own.settled();
     assert.deepEqual([writes, aside], [5, 0], 'no folder: only this device keeps it');
     text = '{"half';
-    own.save('b', reading({ at: NOW + 4 }));
+    own.save('b', reading({ at: NOW }));
     await own.settled();
     assert.deepEqual([aside, json(text).books.length], [1, 1], 'a damaged file is put away, not written over');
   }
