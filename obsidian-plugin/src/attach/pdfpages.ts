@@ -456,7 +456,7 @@ export class PdfPages {
     if (!(size.w > 0 && size.h > 0 && Number.isFinite(size.w * size.h))) throw new Trouble('page');
     known.sizes.set(job.page, size);
     const px = pdfPixels(size, job.sharp), { url, printed } = await this.paint(job, page, size, px);
-    known.slow.delete(job.page);
+    known.slow.clear();
     if (this.closed) { this.paper.drop(url); return; }
     const made: Kept = { url, ...px, page: job.page, path: job.ask.path, key: job.key, sharp: job.sharp, printed };
     const old = this.kept.get(this.nameOf(made));

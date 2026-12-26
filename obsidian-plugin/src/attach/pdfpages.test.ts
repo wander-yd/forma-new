@@ -424,6 +424,21 @@ const tests: Record<string, () => Promise<void>> = {
       await u.pass(31_000);
       assert.deepEqual([drawn(b), b.now.trouble], ['a5', null], `slow once: ${slow}`);
     }
+    // Slow once long ago, and other pages drawn since: that is forgotten.
+    const v = setup({ phone: true }), c = v.spot(null);
+    for (const other of [5, 6]) {
+      v.w.bad.a4 = 'hang';
+      c.want(ask('a', 4));
+      await v.pass(31_000);
+      c.want(ask('a', other));
+      await v.pass(100);
+      assert.deepEqual([drawn(c), c.now.trouble], [`a${other}`, null]);
+    }
+    c.want(ask('a', 4));
+    await rest();
+    delete v.w.bad.a4;
+    await v.pass(31_000);
+    assert.equal(drawn(c), 'a4');
   },
 
   'a PDF that is still closing counts as open': async () => {
