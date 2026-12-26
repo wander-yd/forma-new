@@ -48,7 +48,10 @@ const same = (data: CalendarData, from: string, to: string, want: string[], why:
 }
 {
   const bare = read(event('UID:x', 'DTSTART:20270811T060000Z'), event('DTSTART;VALUE=DATE:20270811'), event('DTSTART;VALUE=DATE:20270811'));
-  assert.deepEqual(eventsOn(bare, '2027-08-11', '2027-08-11', SG).map((e) => [e.title, e.place, e.notes, said(e)]), [['', '', '', '08-11'], ['', '', '', '08-11'], ['', '', '', '08-11 14:00-14:00']], 'no name, no end, no uid: still there, and two without a uid are two');
+  assert.deepEqual(eventsOn(bare, '2027-08-11', '2027-08-11', SG).map((e) => [e.title, e.place, e.notes, said(e)]), [['', '', '', '08-11'], ['', '', '', '08-11 14:00-14:00']], 'no name, no end, no uid: still there; two that say the same are one');
+  const [a, b] = ['Dentist', 'Call'].map((name) => eventsOn(read(event(`SUMMARY:${name}`, 'DTSTART:20270811T060000Z')), '2027-08-11', '2027-08-11', SG)[0].key);
+  assert.notEqual(a, b, 'two events without a uid, in two calendars, are not the same one');
+  assert.equal(readCalendar(file().replace('Made up', 'Family\\, home'))?.name, 'Family, home');
 }
 
 // ---------------------------------------------------------------- what is no calendar
@@ -65,6 +68,9 @@ assert.equal(readCalendar(`\uFEFF${file(one('DTSTART:20270811T060000Z')).replace
   );
   same(data, '2027-08-11', '2027-08-11', ['08-11 10:00-10:00', '08-11 11:00-11:00'], 'one bad event does not take the others with it');
   assert.equal(data.unread, 4, 'and how many could not be read is said');
+  const open = read('BEGIN:VEVENT\r\nUID:open\r\nDTSTART:20270811T010000Z\r\nBEGIN:VALARM', one('DTSTART:20270811T020000Z', 'BEGIN:VALARM'), 'END:VTODO', one('DTSTART:20270811T030000Z'));
+  same(open, '2027-08-11', '2027-08-11', ['08-11 10:00-10:00', '08-11 11:00-11:00'], 'nor one that has no end');
+  assert.equal(open.unread, 1);
 }
 
 // ---------------------------------------------------------------- whole days
@@ -113,6 +119,8 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   same(data, '2027-11-06', '2027-11-08', ['11-06 13:30-13:30', '11-07 13:30-13:30', '11-08 14:30-14:30'], 'the hour that comes twice');
   // An hour long stays an hour long.
   same(read(one(`DTSTART;TZID=${NY}:20270313T013000`, `DTEND;TZID=${NY}:20270313T023000`, 'RRULE:FREQ=DAILY;COUNT=2')), '2027-03-13', '2027-03-14', ['03-13 01:30-02:30', '03-14 01:30-03:30'], 'an hour over the change', NY);
+  // From 01:45 to 01:15 the second time: half an hour, and the end is not before the start.
+  same(read(one('DTSTART:20271107T054500Z', 'DTEND:20271107T061500Z')), '2027-11-07', '2027-11-07', ['11-07 01:45-02:15'], 'while the clocks go back', NY);
   // A day long is a day on the wall; a day's worth of hours is not.
   same(read(one(`DTSTART;TZID=${NY}:20270313T120000`, 'DURATION:P1D'), one(`DTSTART;TZID=${NY}:20270313T130000`, 'DURATION:PT24H')), '2027-03-13', '2027-03-13', ['03-13 12:00-03-14 12:00', '03-13 13:00-03-14 14:00'], 'P1D and PT24H over the change', NY);
   same(read(one(`DTSTART;TZID=${NY}:20270313T120000`, 'DURATION:P1D', 'RRULE:FREQ=WEEKLY;COUNT=2')), '2027-03-13', '2027-03-21', ['03-13 12:00-03-14 12:00', '03-20 12:00-03-21 12:00'], 'and P1D again in a week without one', NY);
@@ -132,6 +140,8 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
     const data = read(zone('Old').replace(/1601(?=0101T020000)/g, '2001').replace('RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3', `RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3;${end}`).replace('DTSTART:20010101T020000\r\nTZOFFSETFROM:-0500', 'DTSTART:20010311T020000\r\nTZOFFSETFROM:-0500'), one('DTSTART;TZID=Old:20270701T090000'));
     same(data, '2027-07-01', '2027-07-01', ['07-01 14:00-14:00'], `summer time stopped by ${end}`, 'UTC');
   }
+  // The year 1 (.NET writes it), and the parts of a rule in another order.
+  for (const other of [zone('Net').replace(/1601/g, '0001'), zone('Net').replace(/FREQ=YEARLY;(.*)/g, '$1;FREQ=YEARLY')]) same(read(other, weekly('Net')), '2027-03-15', '2027-03-15', ['03-15 21:00-22:00'], 'the same zone');
   // The hour that is not there, and the one that comes twice, are read as in a zone the device knows.
   for (const at of ['20270314T023000', '20270314T033000', '20271107T003000', '20271107T013000', '20271107T023000', '19980701T090000', '20600701T090000']) {
     const day = `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)}`;
@@ -150,6 +160,12 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   // The rules of a zone the device knows are not taken from the file: Google's have only those of today.
   assert.deepEqual(read(zone(NY), weekly(NY)).zones, {});
   // Rules that would never end, or are broken: as if they were not there.
+  // Far too much of one: not read, and quickly.
+  for (const huge of [`RDATE:${Array.from({ length: 200_000 }, () => '20270101T000000').join()}`, 'BEGIN:STANDARD\r\n'.repeat(100_000)]) {
+    const t = Date.now(), data = read(zone('Odd').replace('END:STANDARD', `${huge}\r\nEND:STANDARD`), weekly('Odd'), one('DTSTART:20270308T010000Z'));
+    assert.equal(eventsOn(data, '2027-03-08', '2027-03-08', SG).length, 2);
+    assert.ok(Date.now() - t < 2500, `a huge zone took ${Date.now() - t} ms`);
+  }
   for (const bad of ['RRULE:FREQ=NEVER', 'RRULE:FREQ=SECONDLY', 'TZOFFSETTO:5']) {
     const data = read(zone('Odd').replace(bad.startsWith('RRULE') ? /RRULE:.*/ : /TZOFFSETTO:.*/, bad), weekly('Odd'));
     assert.equal(eventsOn(data, '2027-03-08', '2027-03-08', SG)[0].unknownZone, 'Odd', bad);
@@ -210,6 +226,8 @@ same(read(one(`DTSTART;TZID=${NY}:20270315T230000`, 'RRULE:FREQ=DAILY;COUNT=3', 
 same(read(one('DTSTART:20270105T090000Z', 'RRULE:FREQ=WEEKLY;COUNT=2', 'RDATE:20270112T090000Z,20270114T100000Z')), '2027-01-01', '2027-02-01', ['01-05 09:00-09:00', '01-12 09:00-09:00', '01-14 10:00-10:00'], 'RDATE', 'UTC');
 same(read(one('DTSTART:20270105T090000Z', 'DTEND:20270105T100000Z', 'RDATE;VALUE=PERIOD:20270107T090000Z/PT1H')), '2027-01-01', '2027-02-01', ['01-05 09:00-10:00', '01-07 09:00-10:00'], 'RDATE as a period', 'UTC');
 same(read(one('DTSTART:20270105T090000Z', 'DTEND:20270105T100000Z', 'RDATE;VALUE=PERIOD:20270107T090000Z/PT3H,20270108T230000Z/20270109T010000Z')), '2027-01-07', '2027-01-09', ['01-07 09:00-12:00', '01-08 23:00-01-09 01:00'], 'a period says how long it is', 'UTC');
+same(read(one(`DTSTART;TZID=${NY}:20270701T090000`, `DTEND;TZID=${NY}:20270701T100000`, 'RDATE;VALUE=DATE:20270703')), '2027-07-03', '2027-07-03', ['07-03 21:00-22:00'], 'an extra day of an event with a time');
+same(read(one(`DTSTART;TZID=${NY}:20270701T090000`, 'DTEND:20270701T100000')), '2027-07-01', '2027-07-01', ['07-01 21:00-22:00'], 'an end without a zone is in that of the start');
 
 // ---------------------------------------------------------------- one of them is changed or taken out
 
@@ -240,6 +258,16 @@ same(read(one('DTSTART:20270105T090000Z', 'DTEND:20270105T100000Z', 'RDATE;VALUE
 }
 same(read(one('DTSTART:20270811T060000Z', 'STATUS:CANCELLED'), one('DTSTART:20270811T070000Z', 'STATUS:TENTATIVE')), '2027-08-11', '2027-08-11', ['08-11 15:00-15:00'], 'a cancelled event is gone, one that may be is there');
 same(read(event('UID:twice', 'DTSTART:20270811T060000Z'), event('UID:twice', 'DTSTART:20270811T060000Z')), '2027-08-11', '2027-08-11', ['08-11 14:00-14:00'], 'the same event at the same time is drawn once');
+
+{
+  // More than one version of an event: the newest, wherever it stands.
+  const v = (nr: number, at: string, ...more: string[]): string => event('UID:v', `SUMMARY:v${nr}`, `SEQUENCE:${nr}`, `DTSTART:20270811T${at}0000Z`, ...more);
+  for (const of of [[], ['RECURRENCE-ID:20270811T060000Z']]) {
+    same(read(v(1, '06', ...of), v(2, '07', ...of)), '2027-08-11', '2027-08-11', ['08-11 15:00-15:00 v2'], 'the newest last');
+    same(read(v(2, '07', ...of), v(1, '06', ...of)), '2027-08-11', '2027-08-11', ['08-11 15:00-15:00 v2'], 'the newest first');
+    same(read(v(1, '06', ...of), v(2, '07', 'STATUS:CANCELLED', ...of)), '2027-08-11', '2027-08-11', [], 'the newest is cancelled');
+  }
+}
 
 // ---------------------------------------------------------------- over midnight, and the order
 

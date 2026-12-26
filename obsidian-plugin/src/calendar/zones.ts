@@ -58,8 +58,8 @@ class KnownZone extends Zone {
 /** One change of the clocks and how it comes back: from which offset to which, first at [start] on the old clock. */
 interface Change { from: number; to: number; start: number; rule?: string; /** the last one, on the old clock */ until: number; also: number[] }
 
-/** So many changes a zone may have, and so many that come back: a real one with all its history has fewer. */
-const CHANGES = 400, RULES = 40;
+/** So many lines a zone may have, and so many changes that come back: a real one with all its history has fewer. */
+const LINES = 5_000, RULES = 40;
 
 /** A zone from its rules in the file. Throws when they cannot be used. */
 class FileZone extends Zone {
@@ -67,29 +67,37 @@ class FileZone extends Zone {
 
   constructor(rules: string) {
     super();
-    this.changes = [...rules.matchAll(/^BEGIN:(STANDARD|DAYLIGHT)\s*$([\s\S]*?)^END:\1\s*$/gim)].map(([, , inside]) => {
-      const lines = inside.split(/\r?\n/), of = (name: string): string[] => lines.filter((l) => new RegExp(`^${name}[;:]`, 'i').test(l));
+    const all = rules.split(/\r?\n/), parts: string[][] = [];
+    if (all.length > LINES) throw new Error('no zone');
+    for (const line of all) if (/^BEGIN:(?:STANDARD|DAYLIGHT)\s*$/i.test(line)) parts.push([]); else parts[parts.length - 1]?.push(line);
+    this.changes = parts.map((lines) => {
+      const of = (name: string): string[] => lines.filter((l) => new RegExp(`^${name}[;:]`, 'i').test(l));
       const from = offsetOf(of('TZOFFSETFROM')[0]), to = offsetOf(of('TZOFFSETTO')[0]);
       const wall = (m: Moment): number => (m.zone === 'UTC' ? m.at + from : m.at);
-      const [start] = moments(of('DTSTART')).map(wall), line = of('RRULE')[0], also = moments(of('RDATE')).map(wall);
+      // (Some write the year 1, which core/days.ts does not count.)
+      const [start] = moments(of('DTSTART').map((l) => l.replace(/:0\d{3}(?=\d{4}T)/, ':1600'))).map(wall), line = of('RRULE')[0], also = moments(of('RDATE')).map(wall);
       if (start === undefined) throw new Error('no start');
       if (!line) return { from, to, start, until: Infinity, also };
       const { rule, count, until } = ruleLine(line);
       // Once a year, or it is no zone's.
-      if (!/^FREQ=YEARLY(?!.*FREQ=)/i.test(rule)) throw new Error('no rule of a zone');
+      if (!/^(?!.*FREQ=.*FREQ=)(?:.*;)?FREQ=YEARLY(?:;|$)/i.test(rule)) throw new Error('no rule of a zone');
       repeats(rule, start, start, start); // (throws when it is no rule)
       const last = count ? lastOf(rule, start, count) ?? Infinity : until ? wall(until) + (until.day ? DAY - 1 : 0) : Infinity;
       return { from, to, start, rule, until: last, also };
     });
-    if (!this.changes.length || this.changes.length > CHANGES || this.changes.filter((c) => c.rule).length > RULES) throw new Error('no zone');
+    if (!this.changes.length || this.changes.filter((c) => c.rule).length > RULES) throw new Error('no zone');
   }
 
   /** The last time the clocks changed so, before a moment, or -Infinity. */
   private last(c: Change, moment: number): number {
     const wall = moment + c.from, hi = Math.min(wall, c.until);
     // (Two years and some: a yearly rule has at least one in it.)
-    const all = [c.start, ...c.also, ...(c.rule ? repeats(c.rule, c.start, hi - 800 * DAY, hi) : [])].filter((at) => at <= wall);
-    return all.length ? Math.max(...all) - c.from : -Infinity;
+    let last = -Infinity;
+    const see = (at: number): void => { if (at <= wall && at > last) last = at; };
+    see(c.start);
+    c.also.forEach(see);
+    if (c.rule) repeats(c.rule, c.start, hi - 800 * DAY, hi).forEach(see);
+    return last - c.from;
   }
 
   protected ask(moment: number): number {

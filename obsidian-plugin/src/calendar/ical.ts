@@ -39,7 +39,7 @@ export interface CalendarData {
   unread: number;
 }
 
-const WANTED = /^(?:UID|SUMMARY|LOCATION|DESCRIPTION|DTSTART|DTEND|DURATION|RRULE|EXRULE|RDATE|EXDATE|RECURRENCE-ID|STATUS)(?=[;:])/i;
+const WANTED = /^(?:UID|SUMMARY|LOCATION|DESCRIPTION|DTSTART|DTEND|DURATION|RRULE|EXRULE|RDATE|EXDATE|RECURRENCE-ID|STATUS|SEQUENCE)(?=[;:])/i;
 /** How many events are read between two pieces at most, and for how long (in milliseconds). */
 const PIECE = 25, TURN = 10;
 
@@ -50,16 +50,18 @@ function add<T>(to: Map<string, T[]>, key: string, one: T): void {
 }
 
 /** The events of the file, line by line without what is inside them, and its zones; null when it is no whole calendar. */
-function split(text: string): { name: string; events: Lines[]; zones: Map<string, string> } | null {
+function split(text: string): { name: string; events: Lines[]; zones: Map<string, string>; broken: number } | null {
   const lines = text.replace(/^\uFEFF/, '').replace(/\r?\n[ \t]/g, '').trim().split(/\r?\n/);
   if (!/^BEGIN:VCALENDAR\s*$/i.test(lines[0]) || !/^END:VCALENDAR\s*$/i.test(lines[lines.length - 1])) return null;
   const events: Lines[] = [], zones = new Map<string, string>(), inside: string[] = [];
-  let name = '', event: Lines = new Map(), zone: string[] = [];
+  let broken = 0, name = '', event: Lines = new Map(), zone: string[] = [];
   for (const line of lines) {
     const mark = /^(BEGIN|END):([\w-]+)\s*$/i.exec(line);
     if (mark) {
       const what = mark[2].toUpperCase();
       if (mark[1].toUpperCase() === 'BEGIN') {
+        // (An event cannot be in an event: the one before has no end.)
+        if (what === 'VEVENT' && inside.includes('VEVENT')) { broken++; inside.length = inside.indexOf('VEVENT'); }
         inside.push(what);
         if (what === 'VEVENT') event = new Map();
         if (what === 'VTIMEZONE') zone = [];
@@ -67,7 +69,10 @@ function split(text: string): { name: string; events: Lines[]; zones: Map<string
         continue;
       }
       if (inside[1] === 'VTIMEZONE') zone.push(line);
-      inside.pop();
+      // What was left open inside it is closed too; an end of nothing is nothing.
+      const open = inside.lastIndexOf(what);
+      if (open < 0) continue;
+      inside.length = open;
       if (what === 'VEVENT') events.push(event);
       if (what === 'VTIMEZONE') {
         const id = zoneName(zone);
@@ -78,10 +83,10 @@ function split(text: string): { name: string; events: Lines[]; zones: Map<string
       const key = WANTED.exec(line)?.[0].toUpperCase();
       if (key) add(event, key, line);
     } else if (inside.length === 1 && /^X-WR-CALNAME[;:]/i.test(line)) {
-      try { name = words([line]); } catch { /* then it has none */ }
+      try { name = words([line.replace(/^[^:;]*/, 'SUMMARY')]); } catch { /* then it has none */ }
     }
   }
-  return { name, events, zones };
+  return { name, events, zones, broken };
 }
 
 /** Longer than this is a mistake, or meant to be one: a hundred years, and a year for what repeats. */
@@ -91,7 +96,7 @@ const FIRST = wallOf('1000-01-01'), LAST = wallOf('8000-01-01');
 
 /** How long it is, and the zone of its end when nobody knows it. */
 function lengthOf(event: Lines, start: Moment, zones: Zones): Pick<Entry, 'length' | 'days' | 'lostEnd'> {
-  const [end] = moments(event.get('DTEND')?.slice(0, 1)), lasts = duration(event.get('DURATION'));
+  const [end] = moments(event.get('DTEND')?.slice(0, 1)).map((m) => inZone(m, start.zone)), lasts = duration(event.get('DURATION'));
   if (start.day) return { length: Math.max(DAY, end ? startOfDay(end.at) - start.at : lasts ? lasts.days + startOfDay(lasts.time) : 0) };
   if (end) {
     const length = Math.max(0, start.zone || end.zone ? zones.toMoment(end.at, end.zone) - zones.toMoment(start.at, start.zone) : end.at - start.at);
@@ -107,13 +112,13 @@ const inZone = (m: Moment, zone: string): Moment => (m.zone || m.day || !zone ? 
 export const longestOf = (e: Entry): number => (e.also ?? []).reduce((most, m) => Math.max(most, m.length ?? 0), e.length + (e.days ?? 0));
 
 /** One event; [of]: the one of the repeats of its uid that it takes the place of. Throws when it cannot be read. */
-function entryOf(event: Lines, zones: Zones, nr: number, of?: Moment): Entry {
+function entryOf(event: Lines, zones: Zones, of?: Moment): Entry {
   const [start] = moments(event.get('DTSTART')?.slice(0, 1));
   if (!start) throw new Error('no start');
+  const title = words(event.get('SUMMARY')), place = words(event.get('LOCATION'));
   const entry: Entry = {
-    uid: words(event.get('UID')) || `no uid ${nr}`,
-    title: words(event.get('SUMMARY')), place: words(event.get('LOCATION')), notes: words(event.get('DESCRIPTION')),
-    start, ...lengthOf(event, start, zones),
+    uid: words(event.get('UID')) || `no uid: ${title}, ${place}`, // (and when: CalendarEvent.key)
+    title, place, notes: words(event.get('DESCRIPTION')), start, ...lengthOf(event, start, zones),
   };
   const here = (m: Moment): Moment => inZone(m, start.zone);
   const rules = event.get('RRULE') ?? [], line = rules[0];
@@ -130,7 +135,8 @@ function entryOf(event: Lines, zones: Zones, nr: number, of?: Moment): Entry {
       if (last !== null) entry.until = { at: last, zone: start.zone, ...(start.day ? { day: true as const } : {}) };
     }
     const also = moments(event.get('RDATE')).map((m) => {
-      const { end, ...one } = here(m);
+      // (A day for an event with a time: at its time.)
+      const { end, ...one }: Moment = m.day && !start.day ? { at: m.at + start.at - startOfDay(start.at), zone: start.zone } : here(m);
       return end === undefined ? one : { ...one, length: Math.max(0, zones.toMoment(end, one.zone) - zones.toMoment(one.at, one.zone)) };
     });
     const not = moments(event.get('EXDATE')).map(here);
@@ -146,10 +152,11 @@ function entryOf(event: Lines, zones: Zones, nr: number, of?: Moment): Entry {
 export function* readInPieces(text: string): Generator<undefined, CalendarData | null, undefined> {
   const file = split(text);
   if (!file) return null;
-  const data: CalendarData = { name: file.name, entries: [], zones: {}, unread: 0 };
+  const data: CalendarData = { name: file.name, entries: [], zones: {}, unread: file.broken };
   for (const [name, rules] of file.zones) if (!isKnownZone(name)) data.zones[name] = rules;
   const zones = new Zones(data.zones);
   const changed = new Map<string, Moment[]>(), whole = new Map<string, Entry[]>();
+  const version = new Map<Entry, number>(), gone = new Set<Entry>();
   let turn = Date.now(), read = 0;
   for (let i = 0; i < file.events.length; i++) {
     if (i === 0 || ++read >= PIECE || Date.now() - turn >= TURN) { yield undefined; turn = Date.now(); read = 0; }
@@ -158,8 +165,9 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
       const [of] = moments(event.get('RECURRENCE-ID')?.slice(0, 1));
       // Noted first: when the change cannot be read, the old time is still not right.
       if (of) add(changed, words(event.get('UID')), of);
-      const entry = entryOf(event, zones, i, of);
-      if (/^CANCELLED$/i.test(words(event.get('STATUS')))) continue;
+      const entry = entryOf(event, zones, of);
+      version.set(entry, Number(words(event.get('SEQUENCE'))) || 0);
+      if (/^CANCELLED$/i.test(words(event.get('STATUS')))) gone.add(entry);
       if (!of) add(whole, entry.uid, entry);
       data.entries.push(entry);
     } catch { data.unread++; }
@@ -167,6 +175,11 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
   // Which one is changed is said in the zone of those that repeat, when no zone is said.
   for (const [uid, moved] of changed) for (const entry of whole.get(uid) ?? []) entry.not = [...(entry.not ?? []), ...moved.map((m) => inZone(m, entry.start.zone))];
   for (const entry of data.entries) if (entry.of) entry.of = inZone(entry.of, (whole.get(entry.uid)?.[0] ?? entry).start.zone);
+  // An event can be there in more than one version (SEQUENCE): the newest counts, also when that one is cancelled.
+  const newest = new Map<string, number>();
+  const which = (e: Entry): string => `${e.uid} ${e.of ? (e.of.day ? e.of.at : zones.toMoment(e.of.at, e.of.zone)) : ''}`;
+  for (const [entry, nr] of version) newest.set(which(entry), Math.max(nr, newest.get(which(entry)) ?? 0));
+  data.entries = data.entries.filter((e) => !gone.has(e) && version.get(e) === newest.get(which(e)));
   return data;
 }
 

@@ -56,8 +56,9 @@ function seen(e: Entry, start: Moment, zones: Zones): CalendarEvent {
   const minutes = (wall: number): number => Math.floor((wall - startOfDay(wall)) / 60_000);
   const event: CalendarEvent = {
     key, uid, title, place, notes,
-    first: dayOfWall(a), last: dayOfWall(midnight ? b - 1 : b),
-    time: { from: minutes(a), to: midnight ? 1440 : minutes(b), start: from, end: to },
+    first: dayOfWall(a), last: dayOfWall(midnight ? b - 1 : Math.max(a, b)),
+    // (Where the clocks go back, 01:45 to 01:15 is half an hour: drawn as long as it is.)
+    time: { from: minutes(a), to: midnight ? 1440 : b < a ? Math.min(1440, minutes(a) + Math.floor((to - from) / 60_000)) : minutes(b), start: from, end: to },
   };
   const lost = zones.unknown(start.zone) ? start.zone : e.lostEnd;
   if (lost) event.unknownZone = lost;
