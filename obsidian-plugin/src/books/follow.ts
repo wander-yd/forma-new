@@ -64,7 +64,8 @@ const isForma = (p: Progress): boolean => /^progress-forma-/i.test(p.file);
 /** Whether [place], where [p] says the book is finished, can be its last page, or comes after it. */
 function atItsEnd(chapters: Chapter[], place: Place, p: Progress): boolean {
   const last = lastChapter(chapters), read = chapters[place.chapter]?.chars ? readTo(chapters, place) ?? place.at : place.at;
-  return place.chapter > last || (place.chapter === last && (isForma(p) || read >= 0.95)); // (Forma says it on the last page only.)
+  // (Forma says it on the last page only. A short page after what others take for the last chapter does not make it unread.)
+  return place.chapter > last || (place.chapter === last && isForma(p)) || (read >= 0.95 && (place.chapter === last || chapters[place.chapter].chars > 0));
 }
 
 /** The place [own] means, in this copy of the book. */

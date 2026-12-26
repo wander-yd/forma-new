@@ -40,18 +40,18 @@ function tall(): Uint8Array {
   return Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (x) => x.charCodeAt(0));
 }
 
-/** Three chapters of several pages, a contents page, a hidden note, and a word that is in one paragraph only. [pictures]: the first ends with tall pictures; 'last': the last is only those; 'sources': the last is what the book is made from. */
-function longBook(pictures: boolean | 'last' | 'sources' = false): Uint8Array {
+/** Three chapters of several pages, a contents page, a hidden note, and a word that is in one paragraph only. [pictures]: the first ends with tall pictures; 'last': the last is a line and those; 'closing': only those; 'sources': the last is what the book is made from. */
+function longBook(pictures: boolean | 'last' | 'closing' | 'sources' = false): Uint8Array {
   const paragraphs = (c: number): string => Array.from({ length: 60 }, (_, i) => `<p id="p${i}">${c}-${i} The keeper of the clocks walked by the sea and counted the waves once more before the tide came in.${c === 2 && i === 40 ? ' A <em>light</em>house stood there.' : ''}</p>`).join('\n');
   return makeBook({
     title: 'The Clocks',
     files: {
-      'c1.xhtml': page(`<h1>One</h1><p><a href="c3.xhtml#n">a note</a> <a href="https://a.example/x">the web</a></p><img src="dot.png" alt="dot"/>${paragraphs(1)}${pictures === true || pictures === 'last' ? '<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p><p><img src="tall3.png" alt="c"/></p>' : ''}`),
+      'c1.xhtml': page(`<h1>One</h1><p><a href="c3.xhtml#n">a note</a> <a href="https://a.example/x">the web</a></p><img src="dot.png" alt="dot"/>${paragraphs(1)}${pictures === true || pictures === 'last' || pictures === 'closing' ? '<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p><p><img src="tall3.png" alt="c"/></p>' : ''}`),
       'c2.xhtml': page(`<h1>Two</h1>${paragraphs(2)}`),
-      'c3.xhtml': page(pictures === 'last' ? '<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p>' : `<h1>${pictures === 'sources' ? 'References' : 'Three'}</h1>${paragraphs(3)}<aside id="n" hidden="">The hidden note.</aside>`),
+      'c3.xhtml': page(pictures === 'last' || pictures === 'closing' ? `${pictures === 'last' ? '<p>The keeper.</p>' : ''}<p><img src="tall.png" alt="a"/></p><p><img src="tall2.png" alt="b"/></p>` : `<h1>${pictures === 'sources' ? 'References' : 'Three'}</h1>${paragraphs(3)}<aside id="n" hidden="">The hidden note.</aside>`),
       'nav.xhtml': page(`<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li><li><a href="c2.xhtml">Two</a></li><li><a href="c3.xhtml">${pictures === 'sources' ? 'References' : 'Three'}</a></li></ol></nav>`),
       'dot.png': DOT,
-      ...(pictures === true || pictures === 'last' ? { 'tall.png': tall(), 'tall2.png': tall(), 'tall3.png': tall() } : {}),
+      ...(pictures === true || pictures === 'last' || pictures === 'closing' ? { 'tall.png': tall(), 'tall2.png': tall(), 'tall3.png': tall() } : {}),
     },
   });
 }
@@ -65,7 +65,7 @@ function phoneRead(spine: number, progression: number, ago = 0, finished = false
 }
 
 /** Opens the reader in a box of its own, as a tab would hold it; [forget]: this device has not read the book. */
-async function read(forget = false, pictures: boolean | 'last' | 'sources' = false): Promise<void> {
+async function read(forget = false, pictures: boolean | 'last' | 'closing' | 'sources' = false): Promise<void> {
   reader?.destroy();
   told = [];
   if (forget) { kept.clear(); readings = []; }

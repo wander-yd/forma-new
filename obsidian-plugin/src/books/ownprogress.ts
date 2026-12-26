@@ -107,7 +107,7 @@ const LAST = 3000;
 
 /** Writes the readings of this device: one after the other for a book, and for a file. A folder that does not answer holds up no other. */
 export class OwnProgress {
-  /** What is still to be written, by book: the last page turned, until it is in the file. */
+  /** What is still to be written, by book and where it lies (a copy may lie in a folder that no other device sees): the last page turned, until it is in the file. */
   private readonly waiting = new Map<string, { path: string; reading: OwnReading }>();
   /** When each is written, and how often in a row it could not be. A book in a folder that is locked holds up no other. */
   private readonly timers = new Map<string, () => void>();
@@ -125,25 +125,25 @@ export class OwnProgress {
   /** The book at [path] is read as far as [reading]: written once no page is turned for a while. */
   save(path: string, reading: OwnReading): void {
     if (this.closed) return;
-    const md5 = reading.md5, at = this.waiting.get(md5)?.reading.at ?? -Infinity;
+    const key = `${reading.md5} ${path}`, at = this.waiting.get(key)?.reading.at ?? -Infinity;
     if (at > reading.at && at <= this.host.now()) return; // (one of a time to come: the clock was set right since)
-    this.waiting.set(md5, { path, reading });
-    if (!this.fails.has(md5)) this.arm(md5, QUIET);
+    this.waiting.set(key, { path, reading });
+    if (!this.fails.has(key)) this.arm(key, QUIET);
   }
 
   /** The tab or the window is left: what waits is written now. What could not be written waits for its time, but for the [last] time. */
   flush(last = false): void {
-    for (const md5 of [...this.waiting.keys()]) if (last || !(this.fails.has(md5) && this.timers.has(md5))) this.send(md5);
+    for (const key of [...this.waiting.keys()]) if (last || !(this.fails.has(key) && this.timers.has(key))) this.send(key);
   }
 
   /** Resolves when all is written, or could not be. */
   settled(): Promise<void> {
     this.flush(true);
     // (What was being written already and could not be is tried once more, without waiting for the other books.)
-    const all = Promise.all([...this.books].map(async ([md5, writing]) => {
+    const all = Promise.all([...this.books].map(async ([key, writing]) => {
       await writing;
-      if (this.waiting.has(md5)) this.send(md5);
-      await this.books.get(md5);
+      if (this.waiting.has(key)) this.send(key);
+      await this.books.get(key);
     })).then(() => {});
     return Promise.race([all, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
@@ -154,37 +154,37 @@ export class OwnProgress {
     return this.settled();
   }
 
-  private disarm(md5: string): void {
-    this.timers.get(md5)?.();
-    this.timers.delete(md5);
+  private disarm(key: string): void {
+    this.timers.get(key)?.();
+    this.timers.delete(key);
   }
 
-  private arm(md5: string, ms: number): void {
-    this.disarm(md5);
-    if (!this.closed) this.timers.set(md5, this.host.later(() => { this.timers.delete(md5); this.send(md5); }, ms));
+  private arm(key: string, ms: number): void {
+    this.disarm(key);
+    if (!this.closed) this.timers.set(key, this.host.later(() => { this.timers.delete(key); this.send(key); }, ms));
   }
 
-  private send(md5: string): void {
+  private send(key: string): void {
     // (Several things say at once that the tab is left: that is one write.)
-    if (this.queued.has(md5) || (this.writing.has(md5) && this.writing.get(md5) === this.waiting.get(md5))) return;
-    this.disarm(md5);
-    this.queued.add(md5);
-    this.books.set(md5, (this.books.get(md5) ?? Promise.resolve()).then(async () => {
-      const w = this.waiting.get(md5);
-      this.queued.delete(md5);
+    if (this.queued.has(key) || (this.writing.has(key) && this.writing.get(key) === this.waiting.get(key))) return;
+    this.disarm(key);
+    this.queued.add(key);
+    this.books.set(key, (this.books.get(key) ?? Promise.resolve()).then(async () => {
+      const w = this.waiting.get(key);
+      this.queued.delete(key);
       if (!w) return;
-      this.writing.set(md5, w);
+      this.writing.set(key, w);
       try {
-        await this.write(w).finally(() => { this.writing.delete(md5); });
-        this.fails.delete(md5);
-        if (this.waiting.get(md5) === w) { this.waiting.delete(md5); this.disarm(md5); }
+        await this.write(w).finally(() => { this.writing.delete(key); });
+        this.fails.delete(key);
+        if (this.waiting.get(key) === w) { this.waiting.delete(key); this.disarm(key); }
         // (Turned on while it was written after a failure: then nothing was set for it.)
-        else if (!this.timers.has(md5)) this.arm(md5, QUIET);
+        else if (!this.timers.has(key)) this.arm(key, QUIET);
       } catch (e) {
         // Another program has the file open, or the disk is away. The place is kept on this device all the same.
-        const fails = (this.fails.get(md5) ?? 0) + 1;
-        this.fails.set(md5, fails);
-        this.arm(md5, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
+        const fails = (this.fails.get(key) ?? 0) + 1;
+        this.fails.set(key, fails);
+        this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
         if (fails >= TELL && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
     }));

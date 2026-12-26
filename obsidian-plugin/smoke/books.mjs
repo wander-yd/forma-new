@@ -266,6 +266,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same([early.href, early.finished, (await told()).at(-1).finished], ['OPS/c3.xhtml', false, false], 'pictures that have not come yet are not taken for read');
     while (!(await page.locator('[data-book="next"]').isDisabled())) await page.keyboard.press('ArrowRight');
     same((await told()).at(-1).finished, true, 'the last of them is');
+    // Closing pictures without a word: looked at from the start of the book, and turned to from its last words.
+    await page.evaluate(() => window.reading.read(true, 'closing'));
+    await chapter('Three');
+    await page.waitForFunction(() => /^1 \/ [2-9]/.test(document.querySelector('.fn-book-where').textContent));
+    while (!(await page.locator('[data-book="next"]').isDisabled())) await page.keyboard.press('ArrowRight');
+    same((await told()).at(-1).finished, false, 'closing pictures looked at from the start are no end');
     while ((await told()).at(-1).href !== 'OPS/c2.xhtml') await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowRight');
     const closing = (await told()).slice(-2).map((r) => [r.href, r.finished]);
@@ -274,7 +280,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     // Kept by a Forma that did not ask whether it was the end: that is told once its pictures have come.
     const kept = (v) => page.evaluate((o) => { window.reading.kept.set('forma-book:m', JSON.stringify({ at: Date.now() - 86400000, ...o })); }, v);
     await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99 });
-    await page.evaluate(() => window.reading.read(false, 'last'));
+    await page.evaluate(() => window.reading.read(false, 'closing'));
     await page.waitForFunction(() => window.reading.told().length > 0);
     same([(await told()).map((r) => r.finished), await page.evaluate(() => JSON.parse(window.reading.kept.get('forma-book:m')).finished)], [[true], true], 'a book read to its last picture by an earlier Forma is read');
 

@@ -236,6 +236,21 @@ void (async () => {
     end();
     await closed;
   }
+  { // the same book also lies outside the folder that is kept in step, and is opened there
+    let text: string | null = null, away = true;
+    const file: OwnFile = { path: 'own', read: async () => text, write: async (t) => { if (away) throw new Error('in use'); text = t; }, putAside: async () => {} };
+    const own = new OwnProgress({ file: async (path) => (path === 'copy' ? null : file), device: null, now: () => NOW, failed: () => {}, later: () => () => {} });
+    own.save('b', reading({ percent: 20 }));
+    own.flush();
+    await tick();
+    own.save('copy', reading({ percent: 20 }));
+    own.flush();
+    await tick();
+    away = false;
+    void own.settled();
+    await tick();
+    assert.equal(json(text!).books[0].percent, 20);
+  }
   { // the tab is closed while the first write is still kept waiting: that is one failure, not three
     const waits: number[] = [];
     const own = new OwnProgress({ file: async () => { await tick(); throw new Error('in use'); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (_run, ms) => { waits.push(ms); return () => {}; } });

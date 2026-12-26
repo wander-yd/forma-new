@@ -332,12 +332,12 @@ export class BookReader {
   }
 
   /** How many pages the chapter has is known. (Pictures that have not loaded take no room yet: there may be more.) */
-  private get settled(): boolean { return this.measured && [...this.flow.querySelectorAll('img')].every((i) => i.complete); }
+  private get settled(): boolean { return this.measured && this.drawn !== null && [...this.flow.querySelectorAll('img')].every((i) => i.complete); }
 
-  /** The last page is shown, or was read. */
-  private isEnd(): boolean {
-    return this.ended || (this.pages.page >= this.pages.count - 1 && endsWith(this.book.chapters, this.chapter) && this.settled);
-  }
+  private get lastPage(): boolean { return this.pages.page >= this.pages.count - 1 && this.settled; }
+
+  /** The last page is shown, or was read. (What comes after it, a closing picture too, is the end only when it was reached from there.) */
+  private isEnd(): boolean { return this.ended || (this.chapter === lastChapter(this.book.chapters) && this.lastPage); }
 
   /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
   private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
@@ -353,7 +353,7 @@ export class BookReader {
     const own = this.unasked;
     if (!own || !this.settled) return;
     this.unasked = null;
-    this.ended = this.isEnd();
+    this.ended = this.lastPage && endsWith(this.book.chapters, this.chapter);
     if ((this.readOwn()?.at ?? 0) > own.at) return; // (read on in another tab)
     this.own = { ...own, finished: this.ended };
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
