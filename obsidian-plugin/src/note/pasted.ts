@@ -19,6 +19,7 @@ import { hlOf } from './syntax/highlight';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
 import { safeHref } from './href';
+import { looksMermaid } from './diagram';
 
 /** Where a picture stood in lifted HTML (pastedpictures.ts): "\uE000 n \uE001", kept by a split. */
 const PICTURE_MARK = /(\uE000\d+\uE001)/;
@@ -568,8 +569,11 @@ class Reader {
 
   private pre(el: HEl): void {
     this.flush();
-    const text = preText(el).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/^\n/, '').replace(/\s+$/, '');
-    if (text.trim() !== '') this.out.push({ type: 'code', lang: '', text });
+    // A chat's code box names the language on the code itself, and has its own head and Copy button around it.
+    const marked = mermaidIn(el);
+    const text = preText(marked ?? el).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/^\n/, '').replace(/\s+$/, '');
+    // Mermaid keeps its language, so it shows as a diagram (diagram.ts); any other code has none, as before.
+    if (text.trim() !== '') this.out.push({ type: 'code', lang: marked || looksMermaid(text) ? 'mermaid' : '', text });
   }
 
   private table(el: HEl, ctx: Ctx): void {
@@ -653,6 +657,16 @@ function clampDepths(blocks: Block[]): void {
 }
 
 const MONO = /monospace|consolas|courier|menlo|monaco|mono\b/i;
+
+/** The element in [el] (itself too) that says it holds Mermaid, or null. */
+function mermaidIn(el: HEl): HEl | null {
+  if (/(^|\s)(language|lang)-mermaid(\s|$)/.test(el.attrs.class ?? '')) return el;
+  for (const k of el.kids) {
+    const found = typeof k === 'string' ? null : mermaidIn(k);
+    if (found) return found;
+  }
+  return null;
+}
 
 /** A <pre>'s text with its line breaks (<br>, and a line of its own for each block inside it). */
 function preText(n: HChild): string {

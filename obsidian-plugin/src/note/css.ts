@@ -90,8 +90,13 @@ ${fillCss()}
 .fn-editor .fn-diagram-edit > .fn-code { max-width: 300px; }
 .fn-editor .fn-diagram-edit:not(.fn-in):not(.fn-plain) > .fn-code, .fn-editor .fn-diagram-edit.fn-plain:not(.fn-in) > .fn-diagram { display: none; }
 .fn-editor .fn-diagram-edit > .fn-diagram-why:empty { display: none; }
-.fn-editor .fn-diagram-tools { display: none; position: absolute; z-index: 7; top: 0; right: 0; gap: 4px; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.fn-editor .fn-diagram-tools { display: none; position: absolute; z-index: 7; bottom: calc(100% + 4px); left: 0; gap: 4px; white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .fn-editor .fn-diagram-edit.fn-picked > .fn-diagram-tools { display: flex; }
+.fn-editor .fn-diagram-tools.fn-right { left: auto; right: 0; }
+.fn-editor .fn-diagram-tools.fn-under { bottom: auto; top: calc(100% + 4px); }
+.fn-editor .fn-diagram-tools.fn-inside { left: auto; right: 0; top: 0; bottom: auto; }
+.fn-editor .fn-diagram-more { position: absolute; top: 100%; right: 0; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
+.fn-editor .fn-diagram-more[hidden] { display: none; }
 .fn-editor .fn-diagram-tools button { margin: 0; padding: 3px 8px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font: 13px sans-serif; cursor: pointer; }
 @media (pointer: coarse) { .fn-editor .fn-diagram-tools button { min-width: 44px; min-height: 44px; } }
 .fn-note.fn-natural > .fn-diagram-bad { max-width: 300px; }

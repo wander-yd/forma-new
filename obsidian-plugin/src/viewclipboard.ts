@@ -2,6 +2,7 @@
 import type { ViewHost } from './viewhost';
 import { type Clip, clipNote, clipToText, clipWords, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
+import { asDiagramBlock } from './note/diagram';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
@@ -329,7 +330,7 @@ export class ViewClipboard {
   forNote(text: string, into: RawTopic | null): string {
     const clip = clipboard.isOwn(text) ? clipboard.get(text) : null;
     const to = docOf(into)?.file ?? null;
-    if (!clip) return text;
+    if (!clip) return asDiagramBlock(text) ?? text;
     const own = clipWords(clip), words = this.asWords(own, to);
     if (words === own) return text;
     return clipToText({ ...words, relationships: [] });
@@ -382,7 +383,8 @@ export class ViewClipboard {
     const external = blank && !clipboard.isOwn(text) && !!text && text.trim() !== '';
     // Several of OneNote's containers are a note each, unless the default paste is something other than "one note".
     const usual = (): TextPasteMode => { const d = this.defaultMode(); return boxes && d === 'note' ? 'separate' : d; };
-    const how: TextPasteMode = split ? 'separate' : mode ?? usual();
+    // Mermaid code is one note whatever the default is (the paste options still offer the other ways).
+    const how: TextPasteMode = split ? 'separate' : mode ?? (external && asDiagramBlock(text!) ? 'note' : usual());
     const clip = external ? textToClipAs(text!, how) : clipboard.get(text, blank, split);
     return { external, how, clip };
   }

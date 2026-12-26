@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { OLD_APP, diagramKey, diagramName, drawDiagram, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
+import { textToClipAs } from '../paste';
+import { htmlToMarkdown } from './pasted';
+import { OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
 import { htmlOf } from './htree';
 import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
@@ -20,6 +22,36 @@ assert.equal(diagramName(CODE), 'Flowchart');
 assert.equal(diagramName('graph TD\n A-->B'), 'Flowchart');
 assert.equal(diagramName('---\ntitle: T\n---\n%% note\n%%{init: {}}%%\nflowchart TB\n A'), 'Flowchart');
 assert.equal(diagramName('sequenceDiagram\n A->>B: hi'), 'Diagram');
+
+// Pasted code that is Mermaid and nothing else (M2).
+for (const code of [
+  CODE, 'graph TD;\n A-->B', 'graph LR; A-->B', 'flowchart\n  A --> B', '%% why\nflowchart TB\n A', '---\ntitle: T\n---\nflowchart TB\n A',
+  'sequenceDiagram\n  A->>B: hi', 'classDiagram\n  A <|-- B', 'stateDiagram-v2\n  [*] --> Still', 'erDiagram\n  A ||--o{ B : has',
+  'gantt\n  title Plan\n  section One\n  Task :a1, 2026-01-01, 3d', 'pie title Pets\n  "Dogs" : 386', 'journey\n  title Day\n  section Work\n    Tea: 5: Me',
+  'timeline\n  title T\n  2002 : LinkedIn', 'mindmap\n  root((map))\n    a', 'xychart-beta horizontal\n  bar [1,2]',
+]) assert.ok(looksMermaid(code), code);
+for (const words of [
+  'graph', 'graph TD', 'graph of sales\n- up', 'graph\n  buy milk', 'flowchart for the team\nA --> B', 'timeline\n- Monday: start',
+  'timeline\n  Monday', 'gantt\n  make one', 'pie\n  apple', 'journey\nto the west', 'mindmap\n  ideas', 'sequenceDiagram',
+  'classDiagram is what I mean\nmore', 'Title\nflowchart LR\n A-->B', '',
+]) assert.ok(!looksMermaid(words), words);
+assert.equal(asDiagramBlock(`\r\n\r\nflowchart LR\r\n  A --> B\r\n\r\n`), '```mermaid\nflowchart LR\n  A --> B\n```');
+assert.equal(asDiagramBlock(NOTE), null, 'already a block');
+assert.equal(asDiagramBlock('flowchart LR\n A-->B\n```\nmore'), null);
+assert.equal(asDiagramBlock('hello'), null);
+
+// Pasted on the space: one note with the diagram; "as plain text" keeps the code as it came.
+const made = (mode: 'note' | 'separate' | 'plain'): string[] => textToClipAs(CODE, mode).topics.map((t) => noteText(t));
+assert.deepEqual(made('note'), [NOTE]);
+assert.deepEqual(made('separate'), [NOTE]);
+assert.deepEqual(made('plain'), [CODE]);
+assert.equal(textToClipAs(CODE, 'map').topics[0].title, 'flowchart LR');
+
+// A code box of a web page: Mermaid keeps its language, named by the page or plain from its first line.
+assert.equal(htmlToMarkdown(`<pre><code class="hljs language-mermaid">${CODE.replace('-->', '--&gt;')}</code></pre>`), NOTE);
+assert.equal(htmlToMarkdown(`<pre><div>mermaid<button>Copy code</button></div><div><code class="language-mermaid">info</code></div></pre>`), '```mermaid\ninfo\n```');
+assert.equal(htmlToMarkdown(`<pre>${CODE.replace('-->', '--&gt;')}</pre>`), NOTE);
+assert.equal(htmlToMarkdown('<pre><code class="language-js">let a;</code></pre>'), '```\nlet a;\n```');
 
 assert.equal(wholeDiagram(NOTE), CODE);
 assert.equal(wholeDiagram(`\n\n${NOTE}\n\n`), CODE);
