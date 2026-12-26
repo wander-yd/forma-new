@@ -156,7 +156,7 @@ export class CalendarSource {
   async add(pasted: string): Promise<string[]> {
     await this.start();
     if (!this.deps.secrets) throw new CalendarError('store');
-    this.findLost();
+    this.lookAgain();
     if (isCode(pasted)) return this.take(pasted);
     const address = readAddress(pasted);
     if (!address) throw new CalendarError('no-address');
@@ -178,12 +178,12 @@ export class CalendarSource {
   private has(address: string): boolean { return [...this.calendars.values()].some((c) => c.address === address); }
   private known(address: string): Calendar | undefined { const of = calendarOf(address); return [...this.calendars.values()].find((c) => c.card.of === of); }
 
-  /** Is the address here one that Google does not know any more? It is asked: nobody may have looked since. Throws when it cannot be reached. */
+  /** Is the address here one that Google does not know any more? It is asked: nobody may have looked since. Throws when nobody can say. */
   private async dead({ address }: Calendar): Promise<boolean> {
     if (address === null) return true;
     try { await this.fetch(address); return false; } catch (e) {
-      if (e instanceof CalendarError && e.why === 'unreached') throw e;
-      return true;
+      if (e instanceof CalendarError && e.why === 'address') return true;
+      throw e;
     }
   }
 
@@ -241,7 +241,7 @@ export class CalendarSource {
 
   /** The text that carries the calendars to another device: a secret itself. [without]: those whose address is not here. */
   code(): { text: string; without: string[] } {
-    this.findLost();
+    this.lookAgain();
     const without = this.list.filter((c) => c.lost).map((c) => c.name);
     if (without.length === this.calendars.size) throw new CalendarError('lost');
     const text = writeCode([...this.calendars.values()].flatMap(({ card, address }) => (address ? [{ address, name: card.name, colour: card.colour, on: card.on }] : [])));
@@ -251,19 +251,22 @@ export class CalendarSource {
   /** Reads the calendars whose time has come; [now]: all that are on. */
   async refresh(now = false): Promise<void> {
     await this.start();
-    this.findLost();
+    this.lookAgain();
     for (const c of this.calendars.values()) if (c.owed) void this.save(c);
     await Promise.all([...this.calendars.values()].map((c) => (c.busy ?? (c.card.on && c.address && (now || this.due(c)) ? this.read(c) : undefined))));
   }
 
-  /** Obsidian may have refused the addresses for a while (a locked keychain). */
-  private findLost(): void {
-    const lost = [...this.calendars.values()].filter((c) => c.address === null);
-    if (!lost.length) return;
-    try {
-      const all = this.addresses();
-      for (const c of lost) c.address = all.get(c.card.id) ?? null;
-    } catch { /* still */ }
+  /** Which addresses are in the store now: one may have been deleted in Obsidian's settings, or be there again (a keychain that was locked). */
+  private lookAgain(): void {
+    if (!this.calendars.size) return;
+    let all: Map<string, string>;
+    try { all = this.addresses(); } catch { return; } // (nobody can say)
+    let other = false;
+    for (const c of this.calendars.values()) {
+      const address = all.get(c.card.id) ?? null;
+      if (c.address !== address) { Object.assign(c, { address, busy: null }); other = true; }
+    }
+    if (other) this.tell(false);
   }
 
   private due(c: Calendar): boolean {

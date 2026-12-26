@@ -271,6 +271,19 @@ async function run(): Promise<void> {
   assert.deepEqual([after.list[0].events, after.list[0].on], [3, false]);
   google.set(NEW, ical('Work', 'A', 'C'));
 
+  // An odd answer (a sign-in page) is no reason to let an old address take the place of a good one.
+  const good = new Disk(), g = device(good, google);
+  await g.add(NEW); google.set(NEW, '<html>Sign in');
+  await refused(g.add(writeCode([{ address: WORK, name: 'Work', colour: '', on: true }])), 'no-calendar');
+  assert.ok(good.secret!.includes('private-0fed'));
+
+  // Deleted in Obsidian's settings while Forma runs: it is not asked for any more, and not copied.
+  good.secret = '[]'; google.asked.length = 0;
+  await g.refresh(true);
+  assert.deepEqual([google.asked.length, g.list[0].lost, g.list[0].events], [0, true, 2], 'what was read stays');
+  await refused((async () => g.code())(), 'lost');
+  google.set(NEW, ical('Work', 'A', 'C'));
+
   // The new address comes while the old one is still being asked for: the old answer changes nothing.
   let answer = (): void => {};
   google.hold = new Promise((ok) => { answer = ok; });
