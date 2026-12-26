@@ -76,6 +76,37 @@ export function svgVideo(doc: Page, frame: string | null, name: string, size: Si
   return face;
 }
 
+/**
+ * A book's cover on the map (docs/design/read-books.md): the picture, and on it how far the book is read ([badge]). Until
+ * the picture is read ([url] null) a white page with the book's [name]. Placed like a picture, so a resize only moves it.
+ */
+export function svgCover(doc: Page, url: string | null, badge: string, name: string): SVGSVGElement {
+  const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
+    const e = doc.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const whole = { width: '100%', height: '100%' };
+  const face = el('svg', { overflow: 'hidden' });
+  face.appendChild(el('rect', { ...whole, fill: '#ffffff', stroke: '#bdbdbd' }));
+  if (url) face.appendChild(el('image', { ...whole, href: url, preserveAspectRatio: 'xMidYMid slice', draggable: 'false' }));
+  else {
+    const label = el('text', { x: '8', y: '18', 'font-size': '12', 'font-family': 'sans-serif', fill: '#555' });
+    label.textContent = name;
+    face.appendChild(label);
+  }
+  if (!badge) return face;
+  const foot = el('svg', { x: '50%', y: '100%', overflow: 'visible' });
+  // (No text can be measured here: about 6 px a letter at 11 px.)
+  const w = badge.length * 6 + 18;
+  foot.appendChild(el('rect', { x: `${-w / 2}`, y: '-30', width: `${w}`, height: '22', rx: '11', fill: 'rgba(0,0,0,0.7)' }));
+  const text = el('text', { x: '0', y: '-19', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': '11', 'font-family': 'sans-serif', fill: '#fff' });
+  text.textContent = badge;
+  foot.appendChild(text);
+  face.appendChild(foot);
+  return face;
+}
+
 /** A frame is never wider than this (px): sharp enough for a video drawn big, small enough to keep many. */
 const FRAME_MAX_WIDTH = 960;
 /** A file bigger than this is not read whole into memory for its frame (a phone has little to spare). */

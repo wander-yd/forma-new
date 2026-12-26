@@ -14,7 +14,7 @@
 // drawn and turned by pdfspots.ts: it then resizes like a picture, keeping the page's shape.
 
 import type { Box, BranchPanels } from '../../layout';
-import { type FrameReader, type MissingCard, SizeReader, putAt, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
+import { type FrameReader, type MissingCard, SizeReader, putAt, svgCover, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
 import { BLUE, gripAt, gripsFor, handleGroup, moveTo, pickFrame, roundHandle } from '../../attach/handles';
 import { cardBody } from '../../attach/markup';
 import { type Grip, type Rect, around, resizeRect, scaleGroup } from '../../attach/resize';
@@ -31,7 +31,8 @@ import {
   hasResetSize, isCropped, isFreeVideo, leastWidth, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { recrop } from '../../attach/crop';
-import { MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, isPdf, pageBox, pageEmbed, showsPage } from '../../attach/pdfline';
+import { COVER_WIDTH, MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, isEpub, isPdf, pageBox, pageEmbed, showsCover, showsPage } from '../../attach/pdfline';
+import type { BookShelf } from '../../books/shelf';
 import { troubleText } from '../../attach/pdfpages';
 import { writeEmbedLine } from '../../note/syntax/embed';
 import { type PdfSurface, PdfSpots } from './pdfspots';
@@ -42,7 +43,7 @@ import type { Command, MenuEntry } from '../../viewhost';
 import { goesInNote } from '../../attach/intonote';
 import { type FileOutItems, fileOutMenu } from '../../attach/fileout';
 import type { FileOut } from '../../core/platform';
-import { pictureMenu, pictureMoreMenu } from './filemenu';
+import { type PdfItems, pictureMenu, pictureMoreMenu } from './filemenu';
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** The top-left corner is the position (like a Sprint box). */
@@ -103,6 +104,8 @@ export interface FreeFileSurface {
   now(): number;
   /** What the pages of PDFs need (pdfspots.ts). */
   readonly pdf: PdfSurface;
+  /** How far books are read, and their covers (books/shelf.ts); null where books are not opened: a book is then its card. */
+  readonly books: Pick<BookShelf, 'look' | 'cover' | 'noCover'> | null;
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
@@ -163,14 +166,31 @@ export class FreeFiles implements SpaceObject {
     return this.pdfs.supported && showsPage(e) && !this.pdfs.troubleOf(id);
   }
 
-  /** Can Node [id] be resized: a picture, a video, or a PDF's page. */
+  /** Is Node [id], whose line is [e], drawn as its book's cover? Not where there is no book to read, nor without a cover. */
+  private coverMode(e: Embed): boolean {
+    const path = showsCover(e) && this.s.books ? this.s.vaultPath(e.target) : null;
+    return path !== null && this.s.books!.noCover(path) === null;
+  }
+
+  /** Can Node [id] be resized: a picture, a video, a PDF's page or a book's cover. */
   private resizes(id: string, e: Embed): boolean {
-    return canResize(e.target) || this.pageMode(id, e);
+    return canResize(e.target) || this.pageMode(id, e) || this.coverMode(e);
   }
 
   /** The least width a resize may give line [e]. */
   private least(e: Embed): number | undefined {
-    return showsPage(e) ? MIN_PAGE_WIDTH : leastWidth(e.target);
+    return showsPage(e) || showsCover(e) ? MIN_PAGE_WIDTH : leastWidth(e.target);
+  }
+
+  /** What the card or cover of the book of line [e] says and shows. */
+  private bookLook(e: Embed): ReturnType<BookShelf['look']> {
+    const path = this.s.books ? this.s.vaultPath(e.target) : null;
+    return path === null ? null : this.s.books!.look(path);
+  }
+
+  /** Does a card on this map show the book at [path]? */
+  showsBook(path: string): boolean {
+    return [...this.items.values()].some((e) => isEpub(e.target) && this.s.vaultPath(e.target) === path);
   }
 
   /** Is Node [id] drawn as a free picture now? */
@@ -225,7 +245,7 @@ export class FreeFiles implements SpaceObject {
         const e = this.items.get(t.id);
         // A picture child takes no children: nothing is let go into it.
         // (A page that cannot be shown here is its card, at a card's size.)
-        const size = e && (showsPage(e) && !this.pageMode(t.id, e) ? CARD_SIZE : fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)));
+        const size = e && ((showsPage(e) && !this.pageMode(t.id, e)) || (showsCover(e) && !this.coverMode(e)) ? CARD_SIZE : fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)));
         return e ? { ...size!, anchor: CORNER, ...(this.floating.has(t.id) ? {} : { leaf: true }) } : undefined;
       },
     };
@@ -258,15 +278,21 @@ export class FreeFiles implements SpaceObject {
       card = video as unknown as HTMLElement;
     } else if (shown.kind === 'card' && this.pageMode(b.id, e)) {
       face = this.pdfs.draw(doc, b.id, e.target, shown.name, { x: b.x, y: b.y, w: b.w, h: b.h }, selected && s.host.selectedIds.length === 1);
+    } else if (shown.kind === 'card' && this.coverMode(e)) {
+      const look = this.bookLook(e);
+      face = svgCover(doc, look?.cover?.url ?? null, look?.badge ?? '', shown.name);
     } else if (shown.kind === 'card') {
       const trouble = showsPage(e) ? this.pdfs.troubleOf(b.id) : null;
+      const words = isEpub(e.target) ? this.bookLook(e)?.words : undefined;
+      const path = showsCover(e) && this.s.books ? this.s.vaultPath(e.target) : null;
+      const why = path === null ? null : this.s.books!.noCover(path);
       if (trouble) this.pdfs.retry(b.id, e.target, { x: b.x, y: b.y, w: b.w, h: b.h });
       // The card of a note, without a link: its presses are the map's (this is the hit area's job), so it takes none.
       ensureNoteStyles(doc);
       const fo = el('foreignObject');
       fo.setAttribute('class', 'fn-fo');
       // The player (PlayerLayer) finds the file by data-play; only an audio file has one here.
-      card = toDom(hel('div', cardBody(trouble ? { ...shown, detail: troubleText(trouble) } : shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
+      card = toDom(hel('div', cardBody(trouble ? { ...shown, detail: troubleText(trouble) } : why ? { ...shown, detail: why } : words ? { ...shown, detail: words } : shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
       const wrap = doc.createElement('div');
       wrap.className = 'fn-note fn-free';
       wrap.appendChild(card);
@@ -488,8 +514,9 @@ export class FreeFiles implements SpaceObject {
   // ------------------------------------------------------------- the pages of a PDF
 
   /** The PDF items of Node [id]'s menus: 'card' offers Show pages, 'page' Start at this page and Show as card; else none. */
-  private pdfKind(id: string): 'card' | 'page' | undefined {
+  private pdfKind(id: string): PdfItems | undefined {
     const e = this.items.get(id);
+    if (e && this.s.books && isEpub(e.target) && this.s.vaultPath(e.target) !== null) return showsCover(e) ? 'cover' : 'book';
     if (!e || !this.pdfs.supported || !isPdf(e.target) || this.s.vaultPath(e.target) === null) return;
     return showsPage(e) ? 'page' : 'card';
   }
@@ -539,6 +566,20 @@ export class FreeFiles implements SpaceObject {
     if (!got) return; // (another file is shown by now)
     if ('trouble' in got) { this.s.notice(`Forma: ${troubleText(got.trouble)}`); return; }
     this.setLine(id, (now) => (now.target === e.target && !showsPage(now) ? pageEmbed(now, got.size) : now));
+  }
+
+  /** Show cover: the book is read for its cover's shape first, and only then is the line written. */
+  private async showCover(id: string): Promise<void> {
+    const e = this.items.get(id), path = e && this.s.vaultPath(e.target);
+    if (!e || !path || !this.s.books) return;
+    const got = await this.s.books.cover(path);
+    if ('trouble' in got) { this.s.notice(`Forma: ${got.trouble}`); return; }
+    // (Another file may be shown by now: setLine finds nothing then.)
+    this.setLine(id, (now) => {
+      if (now.target !== e.target) return now;
+      const { w, h } = pageBox(got.size, COVER_WIDTH);
+      return { ...now, width: w, height: h };
+    });
   }
 
   /** Can picture [id] be cropped (the ⋮ menu's Crop on a phone)? A picture only: not a video or another card, nor a missing file. */
@@ -605,6 +646,7 @@ export class FreeFiles implements SpaceObject {
     if (key === 'crop') this.startCrop(id);
     else if (key === 'reset-size') void this.resetSize(id);
     else if (key === 'show-pages') void this.showPages(id);
+    else if (key === 'show-cover') void this.showCover(id);
     else if (key === 'show-card') this.setLine(id, cardEmbed);
     else if (key === 'start-page') this.setLine(id, (e) => ({ ...e, target: atPage(e.target, this.pdfs.pageOf(id, e.target)) }));
     else if (key === 'to-note') this.s.putIntoNote(id);
@@ -689,6 +731,7 @@ export class FreeFiles implements SpaceObject {
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */
   resizable(id: string): boolean {
     const e = this.items.get(id);
+    if (e && showsCover(e)) return this.coverMode(e) && e.width !== COVER_WIDTH;
     if (!e || !showsPage(e)) return !!e && hasResetSize(e);
     return this.pageMode(id, e) && e.width !== PAGE_WIDTH;
   }
@@ -705,9 +748,9 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e || !this.resizable(id)) return false;
-    if (showsPage(e)) {
+    if (showsPage(e) || showsCover(e)) {
       const at = this.rects.get(id);
-      return !!at && this.write(id, { x: at.x, y: at.y, ...pageBox(at) });
+      return !!at && this.write(id, { x: at.x, y: at.y, ...pageBox(at, showsCover(e) ? COVER_WIDTH : PAGE_WIDTH) });
     }
     const video = isFreeVideo(e.target);
     const natural = video ? this.s.pictures.natural(e.target) : isCard(e.target) ? null : await this.sizes.ask(e.target);

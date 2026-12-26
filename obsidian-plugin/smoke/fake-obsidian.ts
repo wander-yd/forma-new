@@ -228,7 +228,9 @@ export class Vault {
   private readonly resourceUrls = new Map<string, string>();
   getAbstractFileByPath(p: string): TFile | null { return this.getFileByPath(p); }
   adapter = {
-    exists: async (p: string) => this.files.has(p),
+    exists: async (p: string) => this.files.has(p) || [...this.files.keys()].some((k) => k.startsWith(`${p}/`)),
+    list: async (folder: string) => ({ files: [...this.files.keys()].filter((k) => k.slice(0, Math.max(0, k.lastIndexOf('/'))) === folder), folders: [] }),
+    stat: async (p: string) => { const b = this.files.get(p); return b ? { type: 'file', size: b.length, ctime: 0, mtime: 0 } : null; },
     read: async (p: string) => {
       const b = this.files.get(p);
       if (!b) throw new Error(`ENOENT: no such file or directory, open '${p}'`);

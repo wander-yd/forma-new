@@ -13,6 +13,7 @@
 //   is there, which would end the Pitch), the back button ends it (PitchHost.catchBack), the path is pressed to go up, a
 //   swipe turns the page and a press beside everything does nothing.
 // - A change to the space (another device, another window) shows at once, at the same Node (samePlace).
+import type { BookShelf } from '../books/shelf';
 import type { FormaPlatform } from '../core/platform';
 import type { PdfService } from '../attach/pdfreads';
 import type { DaywheelMaker } from '../planner/platform';
@@ -34,6 +35,8 @@ export interface PitchHost {
   readonly index?: FormaIndex;
   /** The pages of PDFs, and the Daywheel of a box; left out: a card, and a plain Node. */
   readonly pdfs?: PdfService;
+  /** The covers and percents of books. */
+  readonly books?: BookShelf;
   readonly daywheel?: DaywheelMaker;
   onRestyle(f: () => void): () => void;
   /** Every key goes to [press], and to nothing else of the app, until what is returned is called. Left out: they are taken from the window. */
