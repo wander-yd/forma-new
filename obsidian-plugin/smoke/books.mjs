@@ -196,11 +196,19 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
-  await part('the book reader: what the other devices are told (desktop)', async () => {
+  /** A page with the reader, and what it tells the other devices. */
+  const telling = async () => {
     const { page, trouble } = await open(false);
     const told = () => page.evaluate(() => window.reading.told());
     const where = () => page.locator('.fn-book-where').textContent();
     const chapter = async (name) => { await page.locator('[data-book="contents"]').click(); await page.locator('.fn-book-line', { hasText: name }).click(); };
+    const height = (px) => page.evaluate((h) => { document.body.firstElementChild.style.height = `${h}px`; }, px);
+    const kept = (v) => page.evaluate((o) => { window.reading.kept.set('forma-book:m', JSON.stringify({ at: Date.now() - 86400000, ...o })); }, v);
+    return { page, trouble, told, where, chapter, height, kept };
+  };
+
+  await part('the book reader: what the other devices are told (desktop)', async () => {
+    const { page, trouble, told, where, chapter, height, kept } = await telling();
     await page.evaluate(async () => { await window.reading.read(true); window.reading.phoneRead(2, 0.5); await window.reading.read(); });
     await page.locator('[data-book="back"]').click();
     await page.locator('[data-book="go"]').click();
@@ -225,7 +233,6 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same((await told()).at(-1).finished, false, 'and a page back it is not');
 
     // The same book in another tab was read on since: a window that changes size does not put the older place back.
-    const height = (px) => page.evaluate((h) => { document.body.firstElementChild.style.height = `${h}px`; }, px);
     const others = (n) => page.waitForFunction((was) => !document.querySelector('.fn-book-where').textContent.includes(`/ ${was} `), n);
     await page.keyboard.press('ArrowRight');
     await height(350);
@@ -278,7 +285,6 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same(closing, [['OPS/c2.xhtml', true], ['OPS/c3.xhtml', true]], 'from the last words on to the closing pictures it stays read');
 
     // Kept by a Forma that did not ask whether it was the end: that is told once its pictures have come.
-    const kept = (v) => page.evaluate((o) => { window.reading.kept.set('forma-book:m', JSON.stringify({ at: Date.now() - 86400000, ...o })); }, v);
     await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99 });
     await page.evaluate(() => window.reading.read(false, 'closing'));
     await page.waitForFunction(() => window.reading.told().length > 0);
@@ -320,6 +326,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       await chapter('References');
       same((await told()).map((r) => r.finished), [true, true], `a book that was read stays so (${finished})`);
     }
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
+  await part('the book reader: when a book is finished (desktop)', async () => {
+    const { page, trouble, told, chapter, kept } = await telling();
     // As good as at the end here, and read to it on the phone since: there is nowhere to go, but it is read.
     for (const finished of [false, undefined]) {
       await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.95, finished });

@@ -46,8 +46,8 @@ const isFor = (e: Entry | null, md5: string): boolean => typeof e?.md5 === 'stri
 /** What to do with the file: write [text] ([aside]: first put away what is there, which nobody can read), or nothing. */
 export type Change = { text: string; aside: boolean } | null;
 
-/** The file [now] (null: there is none) with [r] in it. The other books, and what a later Forma may have added, stay as they are. */
-export function withReading(now: string | null, r: OwnReading, device: string | null, clock: number): Change {
+/** The file [now] (null: there is none) with [r] in it, which was told at [said] and is written at [clock]. The other books, and what a later Forma may have added, stay as they are. */
+export function withReading(now: string | null, r: OwnReading, device: string | null, clock: number, said = clock): Change {
   let data: Entry | null = null, aside = false;
   if (now !== null) {
     try { data = JSON.parse(now) as Entry | null; } catch { /* damaged */ }
@@ -57,7 +57,7 @@ export function withReading(now: string | null, r: OwnReading, device: string | 
   const books = (data?.books ?? []) as (Entry | null)[];
   const mine = books.filter((b) => isFor(b, r.md5)), there = Math.max(...mine.map(timeOf).filter(Number.isFinite), -Infinity);
   // (A time to come is from when the clock was ahead: when it was is not known. It is no later reading, and none is written.)
-  if (r.at > clock + CLOCK_SLACK || (there > r.at && there <= clock)) return null;
+  if (r.at > clock + CLOCK_SLACK || (there > r.at && there <= said)) return null;
   const entry: Entry = {
     ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at).toISOString(),
     finished: r.finished, href: r.href, spine: r.spine, progression: r.progression,
@@ -105,10 +105,13 @@ const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
 
+/** [said]: what the clock said when it was told; [turn]: later ones have a higher number. */
+interface Waiting { path: string; reading: OwnReading; said: number; turn: number }
+
 /** Writes the readings of this device: one after the other for a book, and for a file. A folder that does not answer holds up no other. */
 export class OwnProgress {
   /** What is still to be written, by book and where it lies (a copy may lie in a folder that no other device sees): the last page turned, until it is in the file. */
-  private readonly waiting = new Map<string, { path: string; reading: OwnReading }>();
+  private readonly waiting = new Map<string, Waiting>();
   /** When each is written, and how often in a row it could not be. A book in a folder that is locked holds up no other. */
   private readonly timers = new Map<string, () => void>();
   private readonly fails = new Map<string, number>();
@@ -117,6 +120,9 @@ export class OwnProgress {
   /** The books whose turn to be written is still to come, and what is being written of the others. */
   private readonly queued = new Set<string>();
   private readonly writing = new Map<string, unknown>();
+  private turns = 0;
+  /** The last one written of each book in each file: a copy of the book may have been read on while another one waited. */
+  private readonly wrote = new Map<string, number>();
   private told = false;
   private closed = false;
 
@@ -127,7 +133,7 @@ export class OwnProgress {
     if (this.closed) return;
     const key = `${reading.md5} ${path}`, at = this.waiting.get(key)?.reading.at ?? -Infinity;
     if (at > reading.at && at <= this.host.now()) return; // (one of a time to come: the clock was set right since)
-    this.waiting.set(key, { path, reading });
+    this.waiting.set(key, { path, reading, said: this.host.now(), turn: ++this.turns });
     if (!this.fails.has(key)) this.arm(key, QUIET);
   }
 
@@ -190,15 +196,17 @@ export class OwnProgress {
     }));
   }
 
-  private async write(w: { path: string; reading: OwnReading }): Promise<void> {
+  private async write(w: Waiting): Promise<void> {
     const file = await this.host.file(w.path);
     if (!file) return;
     // (Windows writes one path in several ways.)
     const key = file.path.replace(/\\/g, '/').toLowerCase();
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
-      const change = withReading(await file.read(), w.reading, this.host.device, this.host.now());
+      const book = `${w.reading.md5} ${key}`;
+      if ((this.wrote.get(book) ?? 0) > w.turn) return;
+      const change = withReading(await file.read(), w.reading, this.host.device, this.host.now(), w.said);
       if (change?.aside) await file.putAside();
-      if (change) await file.write(change.text);
+      if (change) { await file.write(change.text); this.wrote.set(book, w.turn); }
     });
     this.files.set(key, mine.catch(() => {}));
     await mine;

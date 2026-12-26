@@ -236,6 +236,32 @@ void (async () => {
     end();
     await closed;
   }
+  { // the clock was four minutes ahead and is set right; the write after that waits until the wrong time has passed
+    let text: string | null = written(null, reading({ at: NOW + 4 * MIN, percent: 50 })), now = NOW + MIN, busy = true;
+    const file: OwnFile = { path: 'own', read: async () => text, write: async (t) => { if (busy) throw new Error('in use'); text = t; }, putAside: async () => {} };
+    const own = new OwnProgress({ file: async () => file, device: 'PC', now: () => now, failed: () => {}, later: () => () => {} });
+    own.save('b', reading({ at: now, percent: 60 }));
+    own.flush();
+    await tick();
+    busy = false;
+    now = NOW + 6 * MIN;
+    void own.settled();
+    await tick();
+    assert.equal(json(text!).books[0].percent, 60);
+    // …but a copy of the book that was read on in between, and written, is later
+    busy = true;
+    own.save('b', reading({ at: now, percent: 70 }));
+    own.flush();
+    await tick();
+    busy = false;
+    now += MIN;
+    own.save('copy', reading({ at: now, percent: 80 }));
+    own.flush();
+    await tick();
+    void own.settled();
+    await tick();
+    assert.equal(json(text!).books[0].percent, 80);
+  }
   { // the same book also lies outside the folder that is kept in step, and is opened there
     let text: string | null = null, away = true;
     const file: OwnFile = { path: 'own', read: async () => text, write: async (t) => { if (away) throw new Error('in use'); text = t; }, putAside: async () => {} };
