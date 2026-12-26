@@ -122,6 +122,8 @@ export class BookReader {
   private own: OwnPlace | null;
   /** The page shown was kept as read: pictures that come later move it, and it is kept again. */
   private counted = false;
+  /** The book opened at this device's own place, and that is what is shown. */
+  private atOwn = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
   private offer: { offer: Offer; back: Left | null } | null = null;
   /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) */
@@ -274,10 +276,12 @@ export class BookReader {
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
+    this.atOwn = !opening.went;
     if (own && own.at > 0) {
       if (own.finished !== undefined) this.host.progress(own);
       else if (!opening.went) { this.unasked = own; this.answer(); }
     }
+    this.status();
     this.drawBar();
     // Opened by a link: its place is shown, and the way back leads to where the book would have opened.
     if (this.asked) {
@@ -349,7 +353,10 @@ export class BookReader {
   private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
 
   /** The last page is shown, and nobody was told: the book opened there. */
-  private get untold(): boolean { return !this.looked && this.own?.finished !== true && this.isEnd(); }
+  private get untold(): boolean {
+    const said = this.own?.finished === true && (this.counted || this.atOwn);
+    return !said && !this.looked && this.isEnd();
+  }
 
   private leave(): Left { return { ...this.place, ended: this.readToEnd, looked: this.looked, unasked: this.unasked }; }
 
@@ -391,7 +398,7 @@ export class BookReader {
     this.target = target;
     this.at = 'at' in target ? target.at : 'end' in target ? 1 : 0;
     this.drawn = null;
-    this.counted = false;
+    this.counted = this.atOwn = false;
     let trouble = '';
     try {
       this.drawn = drawChapter(this.doc, this.book.chapter(chapter), {

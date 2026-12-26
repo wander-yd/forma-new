@@ -377,6 +377,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     ok(await page.locator('[data-book="next"]').isDisabled(), '(once)');
     await page.keyboard.press('ArrowRight');
     same((await told()).map((r) => r.finished), [false, true], 'a book opened at its last page is read with Next');
+    // Finished here long ago, and read again on the phone, up to a last chapter that is one page here.
+    await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99, finished: true });
+    await page.evaluate(() => { window.reading.phoneRead(3, 0.5); const p = window.reading.read(); document.body.firstElementChild.style.height = '8000px'; return p; });
+    await page.waitForFunction(() => document.querySelector('.fn-book-where').textContent.startsWith('1 / 1 '));
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => [r.progression, r.finished]), [[0.99, true], [0.5, true]], 'read again, it is finished again with Next');
     // The clock was a day ahead and is set right while the book is open: what the phone read since is offered.
     await page.evaluate(async () => { window.reading.clock.ahead = 86400000; await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
