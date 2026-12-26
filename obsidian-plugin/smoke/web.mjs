@@ -286,6 +286,71 @@ await part('web on a computer: keys, search, menu, PDF', async () => {
 });
 
 // ================================================================ the page goes while a file write is running
+// The window of Forma's own app (web/desk/, docs/design/standalone-app.md A2): the file list, tabs, Quick switch, the commands.
+await part('web app window: list and tabs', async () => {
+  const page = await open(false);
+  await page.evaluate(async () => { await web.put('Home.forma', web.sample(['A', 'B'])); await web.put('notes/Trip.forma', web.sample(['T1'])); await web.put('photo.png', [1]); await web.put('.obsidian/app.json', '{}'); });
+  await page.evaluate((s) => web.startDesk(s), standIn);
+  await page.click('.fw-open-btn');
+  const lines = () => page.locator('.fw-list > :is(.fw-row, .fw-hidden)').allTextContents();
+  const tabs = () => page.evaluate(() => [...document.querySelectorAll('.fw-tab')].map((t) => `${t.classList.contains('is-front') ? '*' : ''}${t.querySelector('.fw-row-text').textContent.split(' · ')[0]}`)); // (the branch in view follows the name)
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'app: the list shows the folder');
+  same(await lines(), ['notes', 'Home', 'photopng'], 'app: every file, folders first, hidden folders left out');
+  await page.click('.fw-row.fw-file:has-text("Home")');
+  await until(page, () => web.drawn().includes('A'), null, 'app: a click opens the space');
+  await page.click('.fw-row.fw-folder:has-text("notes")');
+  await page.click('.fw-row.fw-file:has-text("Trip")', { button: 'middle' });
+  await until(page, () => web.drawn().includes('T1'), null, 'app: a middle click opens a new tab');
+  same(await tabs(), ['Home', '*Trip'], 'app: two tabs');
+  await page.keyboard.press('Control+Tab');
+  await until(page, () => web.drawn().includes('A') && !web.drawn().includes('T1'), null, 'app: Ctrl+Tab shows the other tab only');
+
+  // A title being typed when the tab is closed is saved.
+  const p = await page.evaluate(() => web.point('A'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Kept');
+  await page.keyboard.press('Control+w');
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('(Kept)'); }, null, 'app: closing a tab saves what was being typed in it');
+  same(await tabs(), ['*Trip'], 'app: Ctrl+W closes the tab in front');
+
+  await page.keyboard.press('Control+o');
+  await until(page, () => document.querySelector('.forma-quick input'), null, 'app: Ctrl+O opens Quick switch');
+  await page.keyboard.type('Kept');
+  await until(page, () => document.querySelector('.forma-quick .forma-search-row[data-path="Home.forma"][data-id]'), null, 'app: Quick switch finds a Node of another file');
+  await page.keyboard.press('Enter');
+  await until(page, () => web.drawn().includes('Kept'), null, 'app: and goes there');
+
+  await page.keyboard.press('Control+p');
+  await page.keyboard.type('outline');
+  await page.keyboard.press('Enter');
+  await until(page, () => [...document.querySelectorAll('.fw-outline .fn-orow')].some((r) => r.textContent.includes('Kept')), null, 'app: the outline command shows the outline of the space');
+
+  await page.click('.fw-display-btn');
+  await page.click('.fw-check:has-text("Pictures") input');
+  same((await lines()).at(-1), '1 picture hidden · Show', 'app: a hidden kind is said');
+  await page.click('.fw-hidden button');
+  ok((await lines()).includes('photopng'), 'app: Show lists them');
+
+  await page.click('.fw-row.fw-file:has-text("Home")', { modifiers: ['Control'] });
+  await page.click('.fw-row.fw-file:has-text("photo")', { modifiers: ['Shift'] });
+  ok(await page.locator('.fw-row.is-picked').count() >= 2, 'app: Ctrl and Shift select several');
+
+  await page.reload();
+  await page.waitForFunction(() => 'web' in window);
+  await page.evaluate((s) => web.startDesk(s), standIn);
+  await until(page, () => web.drawn().includes('Kept'), null, 'app: started again, the tabs are back');
+  same(await tabs(), ['*Home'], 'app: with the same tab');
+  ok(await page.locator('.fw-outline .fn-orow').count() > 0, 'app: and the outline');
+
+  // A file that goes is not written back.
+  await page.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('Home.forma'); window.dispatchEvent(new Event('focus')); });
+  await until(page, () => /no longer in the folder/.test(document.querySelector('.fw-screen:not([hidden])').textContent), null, 'app: a file that went is told of');
+  await page.close();
+});
+
 await part('web reload during a write', async () => {
   // Every write takes 400 ms to finish here; the page is reloaded right after the edit, so the write is still running when it goes.
   // The edit must not be lost: it is kept on the device and is in the space (and the file) when the page is back.

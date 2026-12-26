@@ -35,6 +35,7 @@ const locks = path.join(process.env.LOCALAPPDATA, 'Forma', 'locks');
 const remembered = path.join(process.env.APPDATA, 'forma.trial', 'folder.json');
 await fs.mkdir(at('旅行'), { recursive: true });
 await fs.writeFile(at('Home.forma'), sample(['A', 'B']));
+await fs.writeFile(at('bad.exe'), 'not a program');
 await fs.writeFile(at('旅行/Trip.forma'), sample(['T1']));
 await fs.copyFile('smoke/pdf/text.pdf', at('text.pdf'));
 await fs.writeFile(at('Chart.forma'), sample(['C'], ['```mermaid\nflowchart LR\n  A[Start] --> B[Finish]\n```', '![[text.pdf]]']));
@@ -75,22 +76,25 @@ async function close(end = false, ms = 9000) {
   await browser.close().catch(() => {});
   return ended ? Date.now() - from : -1;
 }
-const drawn = () => page.evaluate(() => [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''));
+const drawn = () => page.evaluate(() => [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].map((g) => g.textContent ?? ''));
 const click = async (title) => {
-  const p = await page.evaluate((t) => { const r = [...document.querySelectorAll('.fw-screen g[data-id]')].find((e) => e.textContent === t)?.querySelector('rect')?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, title);
+  const p = await page.evaluate((t) => { const r = [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].find((e) => e.textContent === t)?.querySelector('rect')?.getBoundingClientRect(); return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, title);
   if (!p) throw new Error(`no Node ${title} on the screen`);
   await page.mouse.click(p.x, p.y);
 };
 const typing = () => page.evaluate(() => { const a = document.activeElement; return !!a?.closest('.fw-screen') && (/^(INPUT|TEXTAREA)$/.test(a.tagName) || a.isContentEditable); });
 /** A new Node under [parent], its title still being typed. */
 const child_ = async (parent, words) => { await click(parent); await wait(450); await page.keyboard.press('Tab'); await until(typing, `a title under ${parent} is being typed`); await wait(100); await page.keyboard.type(words, { delay: 15 }); };
+/** The line of the file list for a file (the list says names without their extension). */
+const line = (name) => page.locator('.fw-row.fw-file', { hasText: name }).first();
+const tabs = () => page.evaluate(() => [...document.querySelectorAll('.fw-tab .fw-row-text')].map((t) => t.textContent.split(' · ')[0]));
 const picture = async (n) => { if (shots) { await fs.mkdir(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${n}.png`) }); } };
 const part = async (name, run) => { const t = Date.now(); console.log(name); try { await run(); } catch (e) { ok(false, `${name} stopped: ${e.stack ?? e}`); } console.log(`  ${((Date.now() - t) / 1000).toFixed(1)} s`); };
 
 try {
   await start();
   await part('open and edit', async () => {
-    await until(() => page.evaluate(() => document.querySelectorAll('.fw-row').length >= 5), 'the list shows the folder of last time');
+    await until(() => page.evaluate(() => document.querySelectorAll('.fw-row').length >= 5), 'the list shows every file of the folder of last time');
     // (28: the lowest title bar there is.)
     const [w, h, sw, sh] = await page.evaluate(() => [innerWidth, innerHeight, screen.availWidth, screen.availHeight]);
     console.log(`  the page is ${w} x ${h}, the screen without the taskbar ${sw} x ${sh}`);
@@ -100,10 +104,11 @@ try {
     await page.locator('.fw-aside').click({ button: 'right', position: { x: 60, y: 300 } });
     await page.locator('.fw-row.fw-file').first().click({ button: 'right' });
     ok(await page.evaluate(() => window.menus.length === 2 && window.menus.every(Boolean)), 'a right-click outside the map does not open the menu of the browser');
-    await page.getByText('Home.forma').first().click();
+    await page.keyboard.press('Escape');
+    await line('Home').click();
     await until(async () => (await drawn()).includes('A'), 'a space opens');
     // (The map's bar keeps every press to itself.)
-    await page.locator('.fw-screen').getByText('New note').first().click({ button: 'right' });
+    await page.locator('.fw-screen:not([hidden])').getByText('New note').first().click({ button: 'right' });
     ok(await page.evaluate(() => window.menus.length === 3 && window.menus.every(Boolean)), 'nor does one on the bar of the map');
     await page.keyboard.press('Escape');
     await child_('A', 'Child');
@@ -170,10 +175,28 @@ try {
   });
 
   await part('diagrams and PDFs', async () => {
-    await page.getByText('Chart.forma').first().click();
+    await line('Chart').click();
     await until(() => page.evaluate(() => !!document.querySelector('.fw-screen .fn-diagram > svg')), 'a flowchart is drawn');
     await until(() => page.evaluate(() => [...document.querySelectorAll('.fw-screen img, .fw-screen image, .fw-screen canvas')].length > 0), 'a page of a PDF is drawn', 20_000);
     await picture('chart-pdf');
+  });
+
+  // The window's own keys reach the page in a real window (A2): none of them is taken by the browser inside.
+  await part('tabs and keys', async () => {
+    await line('Home').click({ button: 'middle' });
+    await until(async () => (await tabs()).join() === 'Chart,Home', 'a middle click opens a second tab');
+    await page.keyboard.press('Control+w');
+    await until(async () => (await tabs()).join() === 'Chart', 'Ctrl+W closes the tab, not the window');
+    await page.keyboard.press('Control+t');
+    await until(async () => (await tabs()).length === 2, 'Ctrl+T opens a tab');
+    await page.keyboard.press('Control+w');
+    await page.keyboard.press('Control+o');
+    await until(() => page.evaluate(() => !!document.querySelector('.forma-quick input')), 'Ctrl+O opens Quick switch');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+p');
+    await until(() => page.evaluate(() => !!document.querySelector('.fw-palette input')), 'Ctrl+P opens the commands, not a print window');
+    await page.keyboard.press('Escape');
+    await picture('list-and-tabs');
   });
 
   await part('what the page cannot do', async () => {
@@ -184,6 +207,8 @@ try {
       const write = (path) => t.invoke('write', new Uint8Array([1]), { headers: { folder: id, path: encodeURIComponent(path) } });
       out.id = id ?? `none in ${Object.keys(localStorage)}`;
       await ask('a file it may write', () => write('page.txt'));
+      await ask('opening a program', () => t.invoke('open_file', { folder: id, path: 'bad.exe' }));
+      await ask('showing a file above', () => t.invoke('show_file', { folder: id, path: '../secret.txt' }));
       await ask('a file above', () => t.invoke('read', { folder: id, path: '../secret.txt' }));
       await ask('a file by its drive', () => t.invoke('read', { folder: id, path: 'C:/Windows/win.ini' }));
       await ask('a plugin of Obsidian', () => write('.obsidian/plugins/x/main.js'));
@@ -202,7 +227,7 @@ try {
 
   await part('closing in the middle of a word', async () => {
     await page.locator('.fw-folder').click();
-    await page.getByText('Trip.forma').first().click();
+    await line('Trip').click();
     await until(async () => (await drawn()).includes('T1'), 'a space in a folder');
     // The quick way from the page to the program is shut: Tauri goes on by its slower one, and everything is saved all the same.
     await page.evaluate(() => { window.fetch = () => Promise.reject(new Error('shut')); });

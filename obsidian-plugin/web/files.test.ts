@@ -43,6 +43,11 @@ import { FakeDir } from './fakefolder';
   assert.deepEqual(await files.list('missing'), []);
   assert.deepEqual((await files.entries('')).map((e) => `${e.kind}:${e.path}`), ['directory:notes', 'file:Plan.forma']);
 
+  // the whole folder, for the app's file list (web/desk/): every file and folder; names with a dot only when asked for
+  const walked = async (hidden: boolean): Promise<string[]> => (await files.walk(hidden)).items.map((i) => `${i.dir ? 'd' : 'f'} ${i.path}`).sort();
+  assert.deepEqual(await walked(false), ['d notes', 'f Plan.forma', 'f notes/Trip.forma']);
+  assert.ok((await walked(true)).includes('f .stversions/old.forma'));
+
   // a folder of many files: only the names asked for are looked at (each look is a slow step on a phone, blind spot 5)
   const big = new FakeDir();
   big.put('A.forma', 'a', 11);

@@ -2,6 +2,7 @@
 // the app's own window for the app (app/places.ts). The shell works with either and knows nothing of how the files are reached.
 
 import type { Files } from '../src/core/files';
+import type { Item } from './desk/tree';
 import { BrowserFiles, type DirLike, type Entry } from './files';
 import type { Memory } from './kv';
 import { watchFolder, type ObserverClass } from './observer';
@@ -14,6 +15,11 @@ export interface ShellFiles extends Files {
   entries(folder: string, look?: (name: string) => boolean): Promise<Entry[]>;
   /** The same, none of them looked at. */
   names(folder: string): Promise<Entry[]>;
+  /** Everything in the folder, for the file list of the app's window (web/desk/); [hidden]: names with a dot first too. [more]: there was more than is listed. */
+  walk(hidden: boolean): Promise<{ items: Item[]; more: boolean }>;
+  /** Opens a file with the program the computer has for it (documents only), or shows it in the file manager; absent in a browser. */
+  openOutside?(path: string): Promise<void>;
+  showInFolder?(path: string): Promise<void>;
 }
 
 /** Tells the vault of a file that was written (its bytes, and its time after that). */
