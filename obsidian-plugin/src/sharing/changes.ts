@@ -52,7 +52,9 @@ export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string,
     seen.set(root, n + 1);
     walk(b.sheet.rootTopic, '', `${root}\n${n}\n`);
   }
-  return { all: hashKey(textOf({ sheet: copy.sheet, files: copy.files, behind: copy.behind })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
+  // (Which files go is said beside them: a copy with none is told as a Forma before S6 told it.)
+  const files = copy.files.map(({ name, size }) => ({ name, size })), going = copy.files.filter((f) => !f.off).map((f) => f.name);
+  return { all: hashKey(textOf({ sheet: copy.sheet, files, going: going.length > 0 ? going : undefined, behind: copy.behind })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
 }
 
 function byNode(text: string): Map<string, string> {

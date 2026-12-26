@@ -8,7 +8,7 @@ import { ownerMark, ownerToken, readLink } from '../share/seal';
 import { ShareError, type Wire } from '../share/wire';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { COUNT_AFTER, ShareDesk } from './desk';
-import { CopyMaker } from './make';
+import { CopyMaker, choose } from './make';
 import { readSetupCode } from './setup';
 
 const ADDRESS = 'https://forma-share.test.workers.dev', JAPAN = 'Trips/Japan.forma';
@@ -415,7 +415,7 @@ const WHOLE = { 'talk.mp4': 'the whole talk', 'plan.pdf': '%PDF the plan' };
 void test('videos and files go along; a file behind a door only when it is ticked', async () => {
   const { server, pc, vault } = await withDoors(), { desk } = pc;
   const made = await desk.make(JAPAN);
-  assert.deepEqual(made.picks, [{ id: 'money', file: MONEY, title: 'Money', found: true, on: false }]);
+  assert.deepEqual(made.picks, [{ id: 'money', file: MONEY, title: 'Money', found: true, on: false, gone: [] }]);
   const { share, left } = await desk.send(JAPAN), link = await desk.linkOf(share);
   assert.deepEqual(left, []);
   assert.deepEqual(await all6(server, link), { maps: [], files: WHOLE });
@@ -426,7 +426,7 @@ void test('what was ticked is sent again by every device, and a change behind th
   const { server, pc, vault, set } = await withDoors(), { desk } = pc;
   const choices = { with: [TICK.money], without: [{ path: 'talk.mp4', size: utf8('the whole talk').length }] };
   const made = await desk.make(JAPAN, choices);
-  assert.deepEqual(made.picks, [{ id: 'money', file: MONEY, title: 'Money', found: true, on: true }, { id: 'bank', file: TICK.bank.file, title: 'Bank', found: true, on: false }]);
+  assert.deepEqual(made.picks, [{ id: 'money', file: MONEY, title: 'Money', found: true, on: true, gone: [] }, { id: 'bank', file: TICK.bank.file, title: 'Bank', found: true, on: false, gone: [] }]);
   assert.deepEqual(made.behind, [MONEY]);
   const { share } = await desk.send(JAPAN, undefined, choices), link = await desk.linkOf(share);
   assert.deepEqual(await all6(server, link), { maps: ['Money.forma'], files: { 'talk.mp4': null, 'plan.pdf': '%PDF the plan' } });
@@ -500,8 +500,12 @@ void test('a ticked file that is not there under its path is asked about, and no
   assert.equal(seen.lacks, true);
   assert.deepEqual(seen.made!.picks.map((p) => [p.file, p.on]), [[to, false]]);
   assert.ok(!JSON.stringify(seen.made!.copy).includes('euro') && seen.made!.behind.length === 0);
-  // Ticked under its new path it goes, and nothing is missing then.
-  const again = await pc.desk.make(JAPAN, { with: [TICK.money, { id: 'money', file: to }], without: [] });
+  // Ticked under its new path it goes, and the old tick is given up: unticked again, nothing is left to ask about.
+  const row = { kind: 'door' as const, key: 'money', file: to, gone: seen.made!.picks[0].gone };
+  const ticked = choose(seen.made!.choices, row, true);
+  assert.deepEqual(ticked.with, [{ id: 'money', file: to }]);
+  assert.deepEqual((await pc.desk.make(JAPAN, choose(ticked, row, false))).absent, []);
+  const again = await pc.desk.make(JAPAN, ticked);
   assert.deepEqual(again.absent, []);
   const { share } = await pc.desk.send(JAPAN, undefined, again.choices);
   assert.deepEqual((await all6(server, await pc.desk.linkOf(share))).maps, ['Money.forma']); // (named by its title in the copy)
@@ -522,4 +526,21 @@ void test('what was chosen is remembered here too: a Forma from before S6 drops 
   const { share } = await pc.desk.send(JAPAN, undefined, choices), without = { ...share };
   delete without.picked; // (as such a Forma writes the line of the list anew)
   assert.deepEqual(pc.desk.picked(without), choices);
+});
+
+void test('the central Node of a file behind a door named anew adds and removes nothing', async () => {
+  const { pc, vault } = await withDoors();
+  await pc.desk.send(JAPAN, undefined, { with: [TICK.money], without: [] });
+  node(vault, MONEY).title = 'Budget';
+  // (The central Node, and the door that leads to it by the new name. Nothing is counted as new or gone.)
+  assert.deepEqual((await pc.desk.look(await pc.desk.make(JAPAN))).changes, { added: 0, changed: 2, removed: 0, other: false });
+});
+
+void test('a ticked file that is gone is asked about also while a copy of it goes', async () => {
+  const { pc, vault } = await withDoors(), copy = 'Private/Money mine.forma';
+  vault.map(copy, { id: 'money', title: 'Money', children: { attached: [] } });
+  node(vault).children!.attached!.push({ id: 'd3', title: 'Money', formaDoor: { file: copy, id: 'money' } });
+  await pc.desk.send(JAPAN, undefined, { with: [TICK.money, { id: 'money', file: copy }], without: [] });
+  vault.docs.delete(MONEY);
+  assert.equal((await pc.desk.look(await pc.desk.make(JAPAN))).lacks, true);
 });

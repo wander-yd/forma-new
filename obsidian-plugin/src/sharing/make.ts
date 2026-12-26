@@ -39,12 +39,13 @@ export const staysHere = (without: Choices['without'], f: { path: string; size: 
 export const tooLarge = (size: number): boolean => size > LIMITS.file;
 
 /** One thing of the Share window that can be ticked: a file card's file ([key]: its path), or the file behind a door ([key]: the id of its central Node, [file]: its path). */
-export interface Choice { kind: 'file' | 'door'; key: string; size?: number; file?: string }
+export interface Choice { kind: 'file' | 'door'; key: string; size?: number; file?: string; /** Ticked files of that Node that are not there any more. */ gone?: readonly string[] }
 
 /** [choices] with [what] ticked ([on]) or not. */
 export function choose(choices: Choices, what: Choice, on: boolean): Choices {
   if (what.kind === 'door') {
-    const tick = { id: what.key, file: what.file ?? '' }, rest = choices.with.filter((w) => w.id !== tick.id || w.file !== tick.file);
+    // (A tick whose file is not there is given up with this: the owner has chosen anew.)
+    const tick = { id: what.key, file: what.file ?? '' }, rest = choices.with.filter((w) => w.id !== tick.id || (w.file !== tick.file && !what.gone?.includes(w.file)));
     return { with: on ? [...rest, tick] : rest, without: choices.without };
   }
   const f = { path: what.key, size: what.size ?? 0 };
@@ -52,7 +53,7 @@ export function choose(choices: Choices, what: Choice, on: boolean): Choices {
 }
 
 /** A door's file, as the Share window lists it. [on]: it goes along. */
-export interface DoorPick { id: string; file: string; title: string; found: boolean; on: boolean }
+export interface DoorPick { id: string; file: string; title: string; found: boolean; on: boolean; /** As Choice.gone. */ gone: string[] }
 
 export interface Made extends ShareCopy {
   /** What it was made with. */
@@ -129,13 +130,12 @@ export class CopyMaker {
             const to = places.get(key(door)) ?? null;
             const file = to ?? door.file, row = `${door.id}\n${file}`;
             if (to === path || picks.has(row)) continue; // (a door back to the space that is shared: that goes anyway)
-            picks.set(row, { id: door.id, file, title, found: to !== null, on: to !== null && going.has(to) });
+            const gone = choices.with.filter((w) => w.id === door.id && w.file !== file && !vault.get(w.file)).map((w) => w.file);
+            picks.set(row, { id: door.id, file, title, found: to !== null, on: to !== null && going.has(to), gone });
           }
           // Ticked, and not here under that path any more (not synced yet, deleted or renamed): no other file goes for
-          // it, and the owner is asked. Not when another file of that Node was ticked since.
-          for (const w of choices.with) {
-            if (!vault.get(w.file) && made.doors.some((d) => d.door.id === w.id) && ![...picks.values()].some((p) => p.id === w.id && p.on)) lost.push(w.file);
-          }
+          // it, and the owner is asked.
+          for (const w of choices.with) if (!vault.get(w.file) && made.doors.some((d) => d.door.id === w.id)) lost.push(w.file);
           const absent = [...made.absent, ...new Set(lost)];
           return {
             ...made, absent, report: { ...made.report, missing: absent.length }, file: path, space: sheet.rootTopic.id,

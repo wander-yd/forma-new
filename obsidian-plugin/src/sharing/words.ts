@@ -39,7 +39,7 @@ export function ticksOf(made: Pick<Made, 'files' | 'picks'>): { rows: Ticked[]; 
   }
   const titles = made.picks.map((d) => d.title);
   const doors = made.picks.map((d): Ticked => ({
-    kind: 'door', key: d.id, file: d.file, name: titles.indexOf(d.title) === titles.lastIndexOf(d.title) ? d.title : `${d.title} (${d.file})`, on: d.on, can: d.found,
+    kind: 'door', key: d.id, file: d.file, gone: d.gone, name: titles.indexOf(d.title) === titles.lastIndexOf(d.title) ? d.title : `${d.title} (${d.file})`, on: d.on, can: d.found,
     detail: !d.found ? 'its file is not found: only its name goes' : d.on ? 'the file behind this door goes, all of it' : 'a door: only its name goes',
   }));
   return { rows: [...files.values(), ...doors], over: sum > LIMITS.space ? `The files are more than ${mb(LIMITS.space)} together, which is too much to share. Untick some.` : '' };
