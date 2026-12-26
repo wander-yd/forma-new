@@ -158,7 +158,9 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | `spine`（可以不寫） | 這一章在書的閱讀順序裡排第幾，從 1 開始。KOReader 用這個數字認章 |
 | `progression` | 在那個檔案裡的位置，0 到 1 |
 
-只寫 EPUB。Forma `href` 和 `spine` 都寫。過去時先用 `href`，沒有就用 `spine`，兩個都沒有才用 `percent`。`spine` 把閱讀順序裡的每一項都算進去；標了「不在主要順序裡」（`linear="no"`）的，KOReader 算不算，E4 之前要和 Reading 專案對一次。
+只寫 EPUB。Forma `href` 和 `spine` 都寫。過去時先用 `href`，沒有就用 `spine`，兩個都沒有才用 `percent`。兩個不一樣就信 `href`。
+
+`spine` 怎麼數（Reading 專案讀 KOReader 2026.07 的程式得到的，沒有跑過）：照 EPUB 的 package 檔（`.opf`）裡 `<spine>` 的 `itemref` 順序，從 1 開始，`linear="no"` 的也算；只跳過 `idref` 在 manifest 裡找不到的。直接數 package 檔，不數閱讀程式庫給的章節表。
 
 **PDF 現在不這樣**：每台裝置各記各的頁（2026-12-24 Andrew 選的，見 [read-pdf.md](read-pdf.md)），**Start at this page** 可以把一頁寫進檔案給另一台。以後想要自動的，比 EPUB 容易，因為兩邊都是 Forma，不用改別的 app；但那是改掉已經決定的事，要另外問。
 
