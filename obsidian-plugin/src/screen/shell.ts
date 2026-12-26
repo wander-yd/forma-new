@@ -15,7 +15,7 @@ import type { FilterStore } from '../tasks/filters';
 import type { Mark } from '../sharing/desk';
 import type { Seen } from '../sharing/words';
 import type { MapStore } from '../store/mapstore';
-import type { XmindDoc } from '../xmind';
+import type { RawTopic, XmindDoc } from '../xmind';
 import type { DoorLook } from '../door';
 import type { DoorSheets } from '../doorsheets';
 
@@ -34,25 +34,31 @@ export interface ScreenKey {
   run(e: KeyboardEvent): boolean | void;
 }
 
-/** What is behind the doors of a space, as the tab that shows it has read it. */
-export interface TabDoors {
-  sheets: DoorSheets;
-  /** How each door looks, by its Node's id. */
-  looks(): ReadonlyMap<string, DoorLook>;
+/** A space as the tab that shows it has it now, for a Pitch of it: what is in the file, and what is not. */
+export interface TabSpace {
+  /** A copy of the map, saved or not; a board or Gantt that navigation closed for now is closed in it. */
+  doc(): XmindDoc;
+  /** Hide Done and the filters. */
+  look: LookOptions;
+  /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
+  shownAs: ReadonlyMap<string, unknown>;
+  /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */
+  alone: boolean;
+  /** What is behind the doors, as the tab has read it; and how each looks, by its Node's id. */
+  doors: DoorSheets;
+  doorLooks(): ReadonlyMap<string, DoorLook>;
+  /** Is it known that the .md that [t] shows is not there? */
+  docGone(t: RawTopic): boolean;
 }
 
 /** What to pitch (src/pitch/screen.ts). */
 export interface PitchAsk {
-  /** The space as it is in the tab now, saved or not. */
+  /** Where the changes to the space are told. */
   store: MapStore;
   file: ShownFile;
+  tab: TabSpace;
   /** Only this part of it; left out: all. */
   from?: string;
-  /** Hide Done and the filters of the tab. */
-  look: LookOptions;
-  /** What is opened, folded and scrolled in its boards and Gantts (SpaceObjects.shownAs). */
-  shownAs: ReadonlyMap<string, unknown>;
-  doors: TabDoors;
   /** Runs once, when it has ended by itself or was ended. */
   ended(): void;
 }
@@ -78,7 +84,7 @@ export interface ScreenShell {
    */
   take?(path: string, then?: () => void): boolean;
   /** The space itself, for a look-only screen that shows it step by step (a Pitch, screen/stage.ts): asked again when it changed. Left out: the file is read. */
-  readonly staged?: { doc(): XmindDoc; doors: TabDoors };
+  readonly staged?: TabSpace;
   /** Starts a Pitch, shown full screen part by part; null: there was nothing to show. Left out: nothing can be pitched here. */
   pitch?(ask: PitchAsk): PitchRun | null;
   /** A look-only screen's: back to the space whose door led here; false: there is none. */

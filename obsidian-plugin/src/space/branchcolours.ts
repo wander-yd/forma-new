@@ -58,15 +58,16 @@ export function branchColours(m: ColouredMap): (b: Box) => string {
 
 /**
  * The same colours for a part of the map laid out by itself (a step of a Pitch), told by the tree [whole] it is a part of,
- * so that each branch keeps the colour it has among all of them.
+ * so that each branch keeps the colour it has among all of them. [all]: the tree the main branches and the floating Nodes
+ * are counted in, when that is another (with one branch looked at alone the hidden ones count too).
  */
-export function coloursAmong(whole: RawTopic): (id: string) => string {
+export function coloursAmong(whole: RawTopic, all = whole): (id: string) => string {
   const { topics, parents } = indexTopics(whole), groups = new Map<string, Map<string, number>>();
   const among = (key: string, siblings: () => RawTopic[], id: string): string => {
     let group = groups.get(key);
     if (!group) {
-      const all = siblings(), colours = colourIndexes(all);
-      groups.set(key, group = new Map(all.map((t, i) => [t.id, colours[i]])));
+      const list = siblings(), colours = colourIndexes(list);
+      groups.set(key, group = new Map(list.map((t, i) => [t.id, colours[i]])));
     }
     return branchColour(group.get(id) ?? 0);
   };
@@ -74,8 +75,8 @@ export function coloursAmong(whole: RawTopic): (id: string) => string {
     for (let at = id; ;) {
       const up = parents.get(at);
       if (!up || up.parent === whole) {
-        if (up?.list === 'detached') return among('/floating', () => detachedOf(whole).filter((t) => !isFreeFrame(t)), at);
-        if (up?.list !== 'summary') return among('/main', () => attached(whole), at);
+        if (up?.list === 'detached') return among('/floating', () => detachedOf(all).filter((t) => !isFreeFrame(t)), at);
+        if (up?.list !== 'summary') return among('/main', () => attached(all), at);
       } else if (up.list === 'attached' && parents.get(up.parent.id)?.list === 'detached') return among(up.parent.id, () => attached(up.parent), at);
       // (A summary has the colour of the first Node it is about.)
       const first = up!.list === 'summary' ? spansOf(up!.parent).find((s) => s.topic?.id === at)?.ids[0] : undefined;

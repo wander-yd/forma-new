@@ -98,5 +98,9 @@ const only = (t: RawTopic, ids: string[], shut: Record<string, Partial<RawTopic>
   let n = 0;
   for (const b of boxes) { if (b.id === 'root' || b.id === 'frame') continue; n++; assert.equal(step(b.id), map(b), `the colour of ${b.id}`); }
   assert.ok(n > 12 && new Set(boxes.map((b) => step(b.id))).size >= 4);
+  // Hide Done took the first branch away: counted without it; with one branch looked at alone, with it.
+  const less = only(root, ['b', 'b1', 'c', 'free', 'f1']);
+  assert.deepEqual(['b', 'c', 'b1'].map(coloursAmong(less)), ['a', 'b', 'a'].map(step));
+  assert.deepEqual(['b', 'c', 'b1', 'free', 'f1'].map(coloursAmong(less, root)), ['b', 'c', 'b1', 'free', 'f1'].map(step));
 }
 console.log('space/pitchlayout.test.ts: ok');

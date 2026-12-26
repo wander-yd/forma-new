@@ -6,7 +6,7 @@ import { FLOATING_ID, FLOATING_LABEL } from '../floating';
 import { plainTitle } from '../note/words';
 import { labelOf } from '../outline/rows';
 import { type PitchScreen, type PitchStep, pitchSteps } from '../pitch/steps';
-import type { LookOptions } from '../space/hide';
+import { coloursAmong } from '../space/branchcolours';
 import { PitchLayout, type ShownStep, type StepLaid } from '../space/pitchlayout';
 import { branchLabel } from '../space/tabname';
 import type { Pan, Rect } from '../space/viewport';
@@ -28,6 +28,7 @@ export class ScreenStage {
   private laid = new Map<RawTopic, StepLaid>();
   private now: ShownStep | null = null;
   private drawing = false;
+  private colours: (id: string) => string = () => '';
 
   /** What is drawn. */
   get step(): ShownStep | null { return this.now; }
@@ -44,17 +45,18 @@ export class ScreenStage {
   /** The space is read again: it changed in the tab it is pitched from. ([stale] runs.) */
   refresh(): void { if (this.s.shell.staged) this.s.store?.reload(this.s.shell.staged.doc()); }
 
-  /** Its boards and Gantts are opened, folded and scrolled as in the tab it is pitched from (SpaceObjects.shownAs). */
-  showAs(as: ReadonlyMap<string, unknown>): void { this.s.objects.showAs(as); }
+  /** The map was loaded: its boards and Gantts are opened, folded and scrolled as in the tab it is pitched from. */
+  loaded(): void { if (this.s.shell.staged) this.s.objects.showAs(this.s.shell.staged.shownAs); }
 
-  /** The steps from [from] (absent: the whole space), with the Display options [look] of the tab it is pitched from. */
-  plan(from: string | undefined, look: LookOptions, screen: PitchScreen): PitchStep[] {
-    const root = this.root;
-    if (!root) return [];
+  /** The steps from [from] (absent: the whole space), with what Hide Done and the filters of the tab hide left out. */
+  plan(from: string | undefined, screen: PitchScreen): PitchStep[] {
+    const root = this.root, tab = this.s.shell.staged;
+    if (!root || !tab) return [];
     const { display } = this.s;
-    display.set(look);
+    display.set(tab.look);
     const hid = display.hide(root, root, from === undefined ? [] : [from], this.s.doorJoin.hungOf(this.s.host.doc?.sheets[0]) ?? undefined, (t) => this.s.objects.closedNow(t));
     const tree = hid?.tree ?? root, layout = this.layout = new PitchLayout(this.s, root, tree, hid ? (n) => hid.right(n) : undefined), { all } = layout;
+    this.colours = coloursAmong(tree, tab.alone ? root : tree);
     const laid = this.laid = new Map<RawTopic, StepLaid>();
     const layOf = (view: RawTopic): StepLaid => { let one = laid.get(view); if (!one) laid.set(view, one = view === tree ? all : layout.lay(view)); return one; };
     const steps = pitchSteps({
@@ -76,7 +78,7 @@ export class ScreenStage {
     let at = layout.extent(laid, ids, !step.part);
     if (at && step.part) at = { x: at.x + step.part.x, y: at.y + step.part.y, w: step.part.w, h: step.part.h };
     if (!at) return;
-    this.now = { laid, ids, frames: layout.frames(laid, ids), sight: layout.sight(laid, ids), whole: layout.whole, pan: place(at) };
+    this.now = { laid, ids, frames: layout.frames(laid, ids), sight: layout.sight(laid, ids), colours: this.colours, pan: place(at) };
     this.drawing = true;
     try { this.s.render(); } finally { this.drawing = false; }
   }

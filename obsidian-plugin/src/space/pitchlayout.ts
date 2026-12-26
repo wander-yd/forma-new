@@ -29,8 +29,8 @@ export interface ShownStep {
   frames: FramesLaid;
   /** Where the lines between things go. */
   sight: InSight;
-  /** All that is pitched from: a branch keeps the colour it has among the branches of this. */
-  whole: RawTopic;
+  /** The colour of Node [id]: the one it has on the whole map (branchcolours.ts, coloursAmong). */
+  colours(id: string): string;
   /** Where the map is on the screen. */
   pan: Pan;
 }
@@ -53,7 +53,7 @@ export class PitchLayout {
    * [root]: the map of the file; [whole]: the same without what Hide Done and the filters hide, and [right]: of so many of
    * the main branches, how many go on the right without those (HideResult.right).
    */
-  constructor(private readonly s: Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>, private readonly root: RawTopic, readonly whole: RawTopic, right: (n: number | null) => number | null = (n) => n) {
+  constructor(private readonly s: Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>, private readonly root: RawTopic, private readonly whole: RawTopic, right: (n: number | null) => number | null = (n) => n) {
     this.lines = new ConnectorLayer(s.measuring.boundaryName);
     this.title = s.measuring.titles(root);
     s.notes.prewarm(notesToMeasure(root));

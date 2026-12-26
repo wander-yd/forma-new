@@ -19,7 +19,7 @@ import { settleDocs } from '../docsettle';
 import { today as todayDay } from '../board/model';
 import type { MapStore } from '../store/mapstore';
 import type { ScreenParts } from './parts';
-import type { TabDoors } from './shell';
+import type { TabSpace } from './shell';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
@@ -141,10 +141,10 @@ export class ScreenOtherFiles {
 
   // (A look-only screen reads no other file: what is behind a door, and the master map's Sprints, stay where they are. A
   // Pitch has what the tab it was started from has read.)
-  readonly doorJoin = new DoorJoin(this.s.shell.staged?.doors.sheets ?? this.joinSheets, () => (this.s.host.viewOnly && !this.s.shell.staged ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
+  readonly doorJoin = new DoorJoin(this.s.shell.staged?.doors ?? this.joinSheets, () => (this.s.host.viewOnly && !this.s.shell.staged ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
 
   /** What is behind the doors, for a Pitch of this space. */
-  readonly tabDoors: TabDoors = { sheets: this.joinSheets, looks: () => this.doors.lookMap() };
+  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks'> = { doors: this.joinSheets, doorLooks: () => this.doors.lookMap() };
 
   /** Something behind a door changed: it shows here, and in the Pitch that runs. */
   private redraw(): void {

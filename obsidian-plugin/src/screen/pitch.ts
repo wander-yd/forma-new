@@ -3,7 +3,10 @@
 // in by the app (ScreenShell.pitch).
 import { hasFileKey } from '../filekey';
 import { isFreeFrame } from '../frame';
-import { attached, findTopic } from '../xmind';
+import { KANBAN_KEY } from '../board/display';
+import { GANTT_KEY } from '../ganttkey';
+import type { MapStore } from '../store/mapstore';
+import { type RawSheet, type XmindDoc, attached, findTopic, indexTopics } from '../xmind';
 import type { ScreenParts } from './parts';
 import type { PitchRun } from './shell';
 
@@ -29,8 +32,24 @@ export class ScreenPitch {
     if (from === store.doc.sheets[0].rootTopic.id) from = undefined; // (the central Node: all of it)
     this.s.host.finishEditing?.(true); // (what is being typed is shown too)
     this.s.reveal.cancel();
-    this.run = this.s.shell.pitch!({ store, file, from, look: this.s.display.options, shownAs: this.s.objects.shownAs(), doors: this.s.tabDoors, ended: () => { this.run = null; } });
+    this.run = this.s.shell.pitch!({
+      store, file, from, ended: () => { this.run = null; },
+      tab: {
+        doc: () => this.copy(store), docGone: (t) => store.saver.docGone?.(t) ?? false, ...this.s.tabDoors,
+        look: this.s.display.options, shownAs: this.s.objects.shownAs(), alone: this.s.where.id !== null,
+      },
+    });
     if (!this.run) this.s.shell.platform.notice('Nothing to pitch here');
+  }
+
+  /** The map as text and back: the file's own parts, words of its .md files included, as they are in the tab now. */
+  private copy(store: MapStore): XmindDoc {
+    const sheets = JSON.parse(JSON.stringify(store.doc.sheets)) as RawSheet[];
+    // (A board that navigation closed for now is a branch on the map, so it is one here.)
+    for (const t of indexTopics(sheets[0].rootTopic).topics.values()) {
+      if (this.s.objects.closedNow(t)) for (const key of [KANBAN_KEY, GANTT_KEY]) if (t[key]) t[key] = { ...(t[key] as object), open: false };
+    }
+    return { sheets, entries: {} };
   }
 
   /** The screen shows another file, or goes. */

@@ -57,8 +57,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
 
   const shell: ScreenShell = {
     viewOnly: true,
-    // (Text only: the file's own parts, words of its .md files included, as they are in the tab now.)
-    staged: { doc: () => ({ sheets: JSON.parse(JSON.stringify(ask.store.doc.sheets)), entries: {} }), doors: ask.doors },
+    staged: ask.tab,
     platform: host.platform,
     index: host.index,
     file: () => ask.file,
@@ -69,7 +68,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   };
   const screen = new MapScreen(map, shell, new MapStores(host.platform.files, () => {}));
 
-  const plan = (): PitchStep[] => screen.stage.plan(ask.from, ask.look, deskScreen(layer.clientWidth, layer.clientHeight));
+  const plan = (): PitchStep[] => screen.stage.plan(ask.from, deskScreen(layer.clientWidth, layer.clientHeight));
 
   /** Where [r] of the map goes: as large as planned, in the middle of what the buttons leave free. */
   const placed = (step: PitchStep, r: Rect): Pan => {
@@ -121,7 +120,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   until(() => { screen.unload(); screen.close(); });
   screen.open();
   void screen.load(ask.file);
-  screen.stage.showAs(ask.shownAs);
+  screen.stage.loaded();
   steps = plan();
   if (steps.length === 0) { end(); return null; }
   screen.stage.stale = soon;
@@ -165,14 +164,29 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   return { end, stale: soon };
 }
 
-/** The whole page goes full screen, when the browser lets it; [left] runs when it is left by another way than the end of the Pitch. */
+/** The pages that are leaving full screen now: it takes a moment. */
+const leaving = new WeakMap<Document, Promise<void>>();
+
+/** The whole page goes full screen, when the browser lets it; [left] runs when full screen is left by another way than the end of the Pitch. */
 function fullScreen(doc: Document, left: () => void, until: (f: () => void) => void): void {
   const page = doc.documentElement;
-  if (doc.fullscreenElement || typeof page.requestFullscreen !== 'function') return;
-  let over = false, on = false;
-  until(() => { over = true; if (on && doc.fullscreenElement === page) doc.exitFullscreen().catch(() => {}); });
-  listen(until, doc, 'fullscreenchange', () => { if (doc.fullscreenElement === page) on = true; else if (on) left(); });
-  page.requestFullscreen().then(() => { if (over && doc.fullscreenElement === page) doc.exitFullscreen().catch(() => {}); }, () => {}); // (no: it fills the window)
+  if (typeof page.requestFullscreen !== 'function') return;
+  let over = false, on = false, ours = false;
+  const leave = (): void => {
+    const gone = doc.exitFullscreen().catch(() => {}).then(() => { if (leaving.get(doc) === gone) leaving.delete(doc); });
+    leaving.set(doc, gone);
+  };
+  const enter = (): void => {
+    if (over) return;
+    if (doc.fullscreenElement) { on = true; return; } // (it was full screen before: it stays so after)
+    ours = true;
+    page.requestFullscreen().then(() => { if (over && doc.fullscreenElement === page) leave(); }, () => {}); // (no: it fills the window)
+  };
+  until(() => { over = true; if (ours && doc.fullscreenElement === page) leave(); });
+  listen(until, doc, 'fullscreenchange', () => { if (leaving.has(doc)) return; if (doc.fullscreenElement) on = true; else if (on) left(); });
+  // (One that ended just now is still leaving it.)
+  const last = leaving.get(doc);
+  if (last) void last.then(enter); else enter();
 }
 
 /** The screen does not go dark by itself while a Pitch runs, where that can be asked for. */

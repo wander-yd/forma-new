@@ -2465,7 +2465,7 @@ const map = {
     const world = (p.world as SVGGElement).getBoundingClientRect(), all = (p.host as ViewHost).doc!.sheets[0].rootTopic, r = (n: number): number => Math.round(n);
     return {
       path: el.querySelector('.forma-pitch-path')!.textContent, count: el.querySelector('.forma-pitch-count')!.textContent,
-      shown: ids.map((g) => { const t = findTopic(all, g.dataset.id!); return t ? (noteText(t) || (t.title ?? '')).split('\n')[0] || t.id : g.dataset.id!; }),
+      shown: [...new Map(ids.map((g) => [g.dataset.id, g])).values()].map((g) => { const t = findTopic(all, g.dataset.id!); return t ? (noteText(t) || (t.title ?? '')).split('\n')[0] || t.id : g.dataset.id!; }),
       scale: (p.viewport as Viewport).scale,
       room: { left: r(world.left), top: r(world.top), right: r(innerWidth - world.right), bottom: r(innerHeight - world.bottom) },
       full: document.fullscreenElement === document.documentElement,
@@ -2473,6 +2473,8 @@ const map = {
       words: Math.min(...ids.flatMap((g) => [...g.querySelectorAll('text')]).filter((t) => !/^\d+$/.test(t.textContent ?? '')).map((t) => parseFloat(getComputedStyle(t).fontSize) * (p.viewport as Viewport).scale)),
     };
   },
+  /** Goes to Node [id] as a search does: a board it is in is closed for now. */
+  jumpTo: (id: string): void => (sc.places as { show(id: string): void }).show(id),
   /** Every way the Pitch's own page differed from a full draw of its step. */
   pitchProblems: (): string[] => pitchFound,
   /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */

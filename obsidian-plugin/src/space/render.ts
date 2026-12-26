@@ -49,7 +49,7 @@ import { pageTitleOf, phoneStart, topPan } from './centre';
 import type { FarSource, RenderSurface } from './rendersurface';
 import { BoxDrawing, type DrawContext } from './drawbox';
 import { KeptElements } from './keptelements';
-import { branchColours, coloursAmong } from './branchcolours';
+import { branchColours } from './branchcolours';
 import { MapLayout, type Typing } from './maplayout';
 import { checkPage } from './pagecheck';
 
@@ -179,8 +179,8 @@ export class MapRender {
     host.selectedIds = s.freeFrames?.behind(inSight) ?? inSight;
     // What the objects show of the selection is set by the draw, laid out or not (I4).
     s.objects.drawing(host.selectedIds);
-    const step = s.step?.() ?? null, among = step && coloursAmong(step.whole);
-    const colourOf = among ? (b: Box): string => among(b.id) : branchColours({ root, boxes: this.boxes, laidOut: this.map.laidOut, byId, mainBranches: s.mainBranches, floatingTops: s.floatingTops });
+    const step = s.step?.() ?? null;
+    const colourOf = step ? (b: Box): string => step.colours(b.id) : branchColours({ root, boxes: this.boxes, laidOut: this.map.laidOut, byId, mainBranches: s.mainBranches, floatingTops: s.floatingTops });
 
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
     if (step) s.viewport.show(step.pan);

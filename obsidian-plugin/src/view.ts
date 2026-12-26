@@ -118,12 +118,16 @@ export class XmindView extends FileView {
       },
       pitch: (ask) => openPitch(ask, {
         over: this.contentEl, platform: shell.platform, index: shell.index, onRestyle: (f) => shell.onRestyle(f),
-        // (Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane.)
+        // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
+        // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
         holdKeys: (press) => {
-          const { keymap } = this.app, scope = new Scope();
+          const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
           scope.register(null, null, (e) => { press(e); return false; });
-          keymap.pushScope(scope);
-          return () => keymap.popScope(scope);
+          const drop = (): void => keymap.popScope(scope), hold = (): void => { drop(); keymap.pushScope(scope); };
+          win.addEventListener('focus', hold);
+          win.addEventListener('blur', drop);
+          hold();
+          return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', drop); drop(); };
         },
       }),
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place

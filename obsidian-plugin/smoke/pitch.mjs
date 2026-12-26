@@ -52,6 +52,14 @@ export async function pitchChecks({ part, open, ok, same }) {
     same([(await press('ArrowLeft')).count, (await press('Shift+Space')).count, (await press('Space')).count, (await press('PageUp')).count, (await press('PageDown')).count], ['5 / 6', '4 / 6', '5 / 6', '4 / 6', '5 / 6'], 'the arrows, Space and Page Up and Down go through it');
     same([(await press('ArrowUp')).count, (await press('ArrowRight')).count, (await press('Home')).count], ['1 / 6', '2 / 6', '1 / 6'], '↑ goes to the level above, Home to the start');
     same(await m(() => map.pitchProblems()), [], 'each step is drawn as a full draw would');
+    // Another window of the app has the keys: none of them is the Pitch's.
+    await m(() => window.dispatchEvent(new Event('blur')));
+    same((await press('ArrowRight')).count, '1 / 6', 'typed in another window');
+    await m(() => window.dispatchEvent(new Event('focus')));
+    same((await press('ArrowRight')).count, '2 / 6', 'back in this one');
+    await m(() => { document.querySelector('.forma-pitch-end').click(); map.command('pitch'); });
+    s = await o.seen();
+    same([s.count, s.full], ['1 / 6', true], 'started again at once: full screen too');
     await o.page.keyboard.press('Escape'); await o.settle();
     same(await m(() => [map.pitch(), document.fullscreenElement]), [null, null], 'Esc ends it, and full screen');
   });
@@ -130,6 +138,7 @@ export async function pitchChecks({ part, open, ok, same }) {
     ], detached: [
       { id: 'fr', title: 'My frame', position: { x: -1500, y: 500 }, formaFrame: { width: 500, height: 420 } },
       { ...N('In frame', N('i1')), position: { x: -1300, y: 640 } },
+      { id: 'lost', title: 'Lost', position: { x: 900, y: 1500 }, formaNote: true, formaDoc: { file: 'Lost.md', view: 'note' } },
     ] } };
     await m(async (root) => { map.putRoot('Trip.forma', root); await map.openPath('Trip.forma'); map.addNotes([{ text: 'A note', x: -1480, y: 760 }]); }, mixed);
     await page.waitForTimeout(450);
@@ -147,8 +156,13 @@ export async function pitchChecks({ part, open, ok, same }) {
     };
     same(await all(null), [
       ['', 'Everything, Plan, Folded, Dates, Framed'], ['Plan', 'Plan, Work, Leaf, Deeper'], ['Plan › Work', 'Work'], ['Dates', 'Dates'],
-      ['Framed', 'Framed, f1, f2, f3, f4'], ['My frame', 'In frame, i1, A note'],
+      ['Framed', 'Framed, f1, f2, f3, f4'], ['My frame', 'In frame, i1, A note'], ['Lost', 'Lost'],
     ], 'a board is a Node on its branch, then a step of its own; a folded branch stays folded; a frame with what is in it');
+    const lost = (over) => page.locator(`${over} g[data-id="lost"]`).first().textContent();
+    const was = await lost('body');
+    await m(() => map.send({ do: 'pitch', id: 'lost' })); await seen();
+    same([await lost('.forma-pitch'), was.includes('Cannot find')], [was, true], 'a note whose file is gone says so');
+    await page.keyboard.press('Escape');
     same(await all('fr'), [['', 'In frame, i1, A note']], 'a frame by itself');
     const key = await m(() => map.boundaryKeys()[0]);
     same(await all(key), [['', 'f1, f2']], 'a boundary by itself');
@@ -180,10 +194,18 @@ export async function pitchChecks({ part, open, ok, same }) {
       await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
       same(await words('.forma-pitch', name), was, `the ${name} of the Pitch is the tab's`);
     }
+    ok((await page.locator('.forma-pitch').textContent()).includes('Dates'), 'at the Gantt');
     await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(250);
     await m(() => map.editFile('Project.forma', 'Behind the door', { title: 'Changed behind it' }));
     for (let i = 0; i < 4; i++) await page.waitForTimeout(450);
     ok((await words('.forma-pitch', 'board'))[0].includes('Changed behind it'), 'a change behind the door shows');
     same(await m(() => map.pitchProblems()), [], 'each step is drawn as a full draw would');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+    // A search jumps into the board: it is closed on the map for now, so its Nodes are a branch in the Pitch too.
+    await m(() => map.jumpTo('Card a')); await page.waitForTimeout(450);
+    await m(() => map.command('pitch')); await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+    const s = await m(() => map.pitch());
+    same([s.path, s.shown.slice(0, 3)], ['Everything › Work', ['Work', 'Lane one', 'Card a']], 'a board closed for now is a branch');
+    same(JSON.parse(await m(() => map.current()))[0].rootTopic.children.attached[0].formaKanban, { open: true }, 'and a board still in the file');
   });
 }
