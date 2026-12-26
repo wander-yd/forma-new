@@ -53,7 +53,9 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   const xml = (path: string): El | null => { const t = text(path); return t === null ? null : readMarkup(t, false); };
 
   const container = xml('META-INF/container.xml');
-  const opf = zip.find((container && first(container, 'rootfile')?.attrs.get('full-path')) || '') ?? zip.names().find((n) => /\.opf$/i.test(n));
+  // (A book can come in more than one form, a PDF beside it for one: the one that says it is an EPUB, else the first.)
+  const roots = (container ? all(container, 'rootfile') : []).flatMap((r) => { const path = zip.find(r.attrs.get('full-path') ?? ''); return path === null ? [] : [{ path, epub: r.attrs.get('media-type')?.trim() === 'application/oebps-package+xml' }]; });
+  const opf = (roots.find((r) => r.epub) ?? roots.find((r) => /\.opf$/i.test(r.path)) ?? roots[0])?.path ?? zip.names().find((n) => /\.opf$/i.test(n));
   const pkg = opf === undefined ? null : xml(opf);
   if (opf === undefined || !pkg) throw new BookError('damaged');
 

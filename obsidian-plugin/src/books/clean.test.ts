@@ -55,6 +55,7 @@ assert.equal(clean('<svg><a xlink:href="c2.xhtml"><text>go</text></a><a href="ja
 assert.equal(clean('<object data="dot.png" title="x"><p>else</p></object><object data="gone.png"><p>else</p></object>'), '<img @OPS/text/dot.png></img><p>else</p>', 'a picture as an object');
 assert.equal(clean('<epub:switch><epub:case><math><mi>x</mi></math></epub:case><epub:default><p>x</p></epub:default></epub:switch>'), '<p>x</p>', 'of a switch only what is for everybody');
 assert.equal(clean('<p hidden="">note</p><nav hidden="hidden" id="pages"><i id="p1">1</i></nav><foo hidden="until-found">z</foo>y'), '<p hidden=>note</p><div hidden= #pages><i #p1>1</i></div><span hidden=>z</span>y', 'what the book hides stays hidden, and can be found by a link');
+assert.equal(clean('<svg hidden="" id="s"><text>Answer</text></svg><object hidden="" data="dot.png"></object><switch hidden=""><default><b>c</b></default></switch>'), '<span hidden=><span #s></span><span>Answer</span></span><span hidden=><img @OPS/text/dot.png></img></span><span hidden=><b>c</b></span>', 'a hidden drawing, picture and choice too');
 assert.equal(clean('<svg><image href="dot.png"/><text>Words</text></svg><svg><foreignObject><p>More<br/>words</p></foreignObject></svg>'), '<img @OPS/text/dot.png></img><span>Words</span><span>More words</span>', 'words beside a photo, and a page in a drawing');
 assert.equal(clean('<table><tr><td rowspan="120">x</td></tr></table>'), '<table><tr><td rowspan=120>x</td></tr></table>');
 

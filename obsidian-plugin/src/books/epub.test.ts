@@ -127,6 +127,11 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   const old = openBook(zipSync({ 'book.opf': strToU8('<package><manifest><item id="a" href="caf\u00e9.xhtml"/><item id="t" href="toc.xml" media-type="text/xml"/></manifest><spine toc="t"><itemref idref="a"/></spine></package>'), 'cafe\u0301.xhtml': strToU8('x'), 'toc.xml': strToU8(ncx) }), false);
   assert.deepEqual([old.toc.map((t) => [t.label, t.chapter]), old.chapters[0].name, old.chapters[0].heading], [[['One', 0]], 'One', '']);
 }
+{ // The same book as a PDF beside it, written first; one that says no kind
+  const roots = (r: string): string => openBook(zipSync({ 'META-INF/container.xml': strToU8(`<container><rootfiles>${r}</rootfiles></container>`), 'a.pdf': strToU8('%PDF'), 'book.xml': strToU8('<package><metadata><title>T</title></metadata><manifest><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/></spine></package>'), 'a.xhtml': strToU8(page('x')) }), false).title;
+  assert.equal(roots('<rootfile full-path="a.pdf" media-type="application/pdf"/><rootfile full-path="book.xml" media-type="application/oebps-package+xml"/>'), 'T');
+  assert.equal(roots('<rootfile full-path="book.xml"/>'), 'T');
+}
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
   const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);

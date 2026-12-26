@@ -108,13 +108,15 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
     if (typeof k === 'string') { to.push(k); continue; }
     if (GONE.has(k.tag)) continue;
     const anchor = k.attrs.get('id') || (k.tag === 'a' ? k.attrs.get('name') : '') || '';
-    if (k.tag === 'svg' || k.tag === 'image') { drawing(k, to, files); continue; }
-    if (k.tag === 'switch') { const other = first(k, 'default'); if (other) copy(other, to, files); continue; } // (its cases are for what is not drawn here)
+    // What a book hides is drawn hidden, not left out: it can be a note that a link shows. [out]: where what is made of [k] goes, when it is not an element of its own.
+    const hidden = k.attrs.has('hidden'), out: Clean[] = hidden ? [] : to;
+    const done = (): void => { if (hidden) to.push({ tag: 'span', attrs: { hidden: '' }, kids: out }); };
+    if (k.tag === 'svg' || k.tag === 'image') { drawing(k, out, files); done(); continue; }
+    if (k.tag === 'switch') { const other = first(k, 'default'); if (other) copy(other, out, files); done(); continue; } // (its cases are for what is not drawn here)
     const photo = k.tag === 'object' ? pictureAt(k.attrs.get('data'), files) : null;
-    if (photo !== null) { if (anchor) to.push(spot(anchor)); to.push({ tag: 'img', attrs: {}, picture: photo, kids: [] }); continue; }
+    if (photo !== null) { if (anchor) out.push(spot(anchor)); out.push({ tag: 'img', attrs: {}, picture: photo, kids: [] }); done(); continue; }
     const tag = Object.keys(NOW).includes(k.tag) ? NOW[k.tag] : BLOCK.has(k.tag) ? 'div' : k.tag;
-    // (What a book hides is drawn hidden, not left out: it can be a note that a link shows.)
-    if (!TAGS.has(tag) && !k.attrs.has('hidden')) {
+    if (!TAGS.has(tag) && !hidden) {
       if (anchor) to.push(spot(anchor));
       copy(k, to, files);
       continue;
