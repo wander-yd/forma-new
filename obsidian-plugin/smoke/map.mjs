@@ -3486,7 +3486,7 @@ await shareChecks({ part, open, same });
 await sharingChecks({ part, open, same, ok, makePng, out });
 await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out });
 await bookChecks({ part, browser, same, ok, phoneOptions, out });
-await wordChecks({ part, browser, same, ok, phoneOptions, out });
+await wordChecks({ part, open, browser, same, ok, phoneOptions, out });
 await pdfPageChecks({ part, browser, same, ok, phoneOptions, out });
 await pdfScreenChecks({ part, open, same, ok, out });
 await freePictureChecks({ part, open, ok, same, makePng });

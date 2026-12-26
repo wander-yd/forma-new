@@ -207,7 +207,7 @@ export class WordViewer {
       if (this.width === 0) {
         const was = this.zoomed.style.zoom;
         this.zoomed.style.zoom = '1';
-        this.width = this.zoomed.querySelector<HTMLElement>('section.docx')?.offsetWidth ?? 0;
+        this.width = Math.max(0, ...[...this.zoomed.querySelectorAll<HTMLElement>('section.docx')].map((s) => s.offsetWidth));
         this.zoomed.style.zoom = was;
       }
       if (this.width > 0) zoom *= Math.min(1, (this.area.clientWidth - 32) / this.width);

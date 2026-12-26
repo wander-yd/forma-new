@@ -284,7 +284,7 @@ export class NotePage {
     }
     const esc = (e: KeyboardEvent): void => {
       // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
-      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || this.cropper.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source, .fn-flows')) return;
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || this.cropper.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source, .fn-flows, .fn-word-screen')) return;
       e.stopPropagation();
       e.preventDefault();
       // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,

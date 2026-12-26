@@ -15,6 +15,8 @@ export const CSS = `
 .fn-word-btn svg { width: 20px; height: 20px; }
 .fn-word-area { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fn-word-paper { display: block; contain: paint; min-height: 100%; }
+.fn-word:not(.fn-word-phone) .fn-word-paper { width: max-content; min-width: 100%; }
+.fn-word-phone .fn-word-bar > input { height: 44px; }
 .fn-word-phone .fn-word-area, .fn-word-phone .fn-word-paper { background: #fff; }
 .fn-word-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--forma-text-muted, #666); text-align: center; }
 .fn-word-msg[hidden] { display: none; }
@@ -33,6 +35,7 @@ export const PAPER_CSS = `
 .fn-word-zoom .docx-comment-ref:hover ~ .docx-comment-popover { display: none; }
 .fn-word-zoom .docx-comment-popover.fn-open, .fn-word-zoom .docx-comment-ref:hover ~ .docx-comment-popover.fn-open { display: block; position: static; box-sizing: border-box; max-width: 100%; margin: 4px 0; border: 1px solid #ccc; font-size: 13px; text-align: left; text-indent: 0; }
 .fn-word-narrow .docx-wrapper { padding: 0; }
+.fn-word-narrow .docx-comment-ref { padding: 14px; margin: 0 -12px; }
 .fn-word-narrow .docx-wrapper > section.docx { display: block; box-sizing: border-box; width: auto !important; min-height: 0 !important; margin: 0; padding: 16px !important; box-shadow: none; overflow: visible; }
 .fn-word-narrow .docx-wrapper > section.docx + section.docx { padding-top: 0 !important; }
 .fn-word-narrow article { column-count: auto !important; }

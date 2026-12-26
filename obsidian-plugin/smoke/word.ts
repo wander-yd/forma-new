@@ -50,6 +50,7 @@ function everything(): Uint8Array {
       W.table([['班', '人數', '第一週平均', '第二週平均', '備註'], ['A', '30', '6.1', '7.4', '兩人缺席']]),
       W.table([Array.from({ length: 14 }, (_, i) => `column${i}`)]),
       long,
+      W.para(W.text('繁體中文', '<w:lang w:eastAsia="zh-TW" w:val="zh-TW"/>')),
       W.para(W.bookmark('later') + W.text('The last part, with a lighthouse.')),
     ].join(''),
   });

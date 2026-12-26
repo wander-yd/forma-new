@@ -26,7 +26,7 @@ async function host(out) {
   return { url: `http://localhost:${server.address().port}`, asked };
 }
 
-export async function wordChecks({ part, browser, same, ok, phoneOptions, out }) {
+export async function wordChecks({ part, open: openMap, browser, same, ok, phoneOptions, out }) {
   let hosted;
   const open = async (mobile) => {
     hosted ??= await host(out);
@@ -105,6 +105,7 @@ export async function wordChecks({ part, browser, same, ok, phoneOptions, out })
     const top = () => page.evaluate(() => Math.round(document.querySelector('.fn-word-area').scrollTop));
     await paper.getByRole('link', { name: 'to the last part' }).click();
     ok((await top()) > 500, 'a link to a place in the file goes there');
+    same(await page.locator('.fn-word-zoom [lang="zh-TW"]').count(), 1, 'the language of the words is kept, for the right shapes');
     await paper.getByRole('link', { name: 'web link' }).evaluate((a) => a.click());
     same(await page.evaluate(() => window.word.webs), ['https://a.example/x'], 'a web link is handed to the app, which asks');
 
@@ -126,6 +127,15 @@ export async function wordChecks({ part, browser, same, ok, phoneOptions, out })
     await page.locator('[data-word="size"]').click();
     for (let i = 0; i < 3; i++) await page.locator('[data-word="larger"]').click();
     ok((await height()) > before * 1.2 && (await page.evaluate(() => window.word.kept.get('forma-word-size'))) === '1.5', 'larger text, and the size is kept');
+    // The page is now wider than the tab: it can be dragged to its right edge.
+    same(await page.evaluate(() => {
+      const a = document.querySelector('.fn-word-area'), section = document.querySelector('.fn-word-paper').shadowRoot.querySelector('section.docx');
+      a.scrollLeft = a.scrollWidth;
+      const edge = section.getBoundingClientRect().right - a.getBoundingClientRect().right;
+      const wider = a.scrollWidth > a.clientWidth;
+      a.scrollLeft = 0;
+      return [wider, edge <= 1];
+    }), [true, true], 'a larger page is not cut off at the right');
     await page.locator('[data-word="size"]').click();
 
     // Word saved it again: the same words stay at the top of the screen.
@@ -156,6 +166,43 @@ export async function wordChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
+  await part('a Word file with a comment nobody signed (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const shown = await page.evaluate(async () => {
+      const { samples: W, view } = window.word;
+      const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+      return view(W.makeWord({ body: W.para(W.commented(0, 'words')), comments: { 0: 'x' }, files: { 'word/comments.xml': `<w:comments ${ns}><w:comment w:id="0">${W.p('unsigned')}</w:comment></w:comments>` } }));
+    });
+    ok(shown, 'the file is shown');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
+  await part('no key of the map is heard under a Word file full screen (desktop)', async () => {
+    const { page, m } = await openMap(false);
+    const [id] = await m(() => map.addNotes([{ text: 'Remove me', x: 200, y: 120 }]));
+    await page.waitForTimeout(450);
+    const press = async (covered) => {
+      await m((on) => {
+        map.select(['note:Remove me']);
+        map.focus();
+        document.querySelector('.fn-word-screen')?.remove();
+        if (on) {
+          const over = document.createElement('div');
+          over.className = 'fn-word-screen';
+          document.querySelector('svg').parentElement.append(over);
+        }
+      }, covered);
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(450);
+      return m((i) => map.noteIds().includes(i), id);
+    };
+    const kept = await press(true);
+    ok(kept, 'Delete does not reach the map under it');
+    if (kept) ok(!(await press(false)), 'and does without it (the check can fail)');
+    await page.close();
+  });
+
   await part('a Word file full screen (phone)', async () => {
     const { page, trouble } = await open(true);
     await page.evaluate(() => window.word.view(window.word.everything(), true));
@@ -176,8 +223,13 @@ export async function wordChecks({ part, browser, same, ok, phoneOptions, out })
     same(got.table, ['auto', true], 'a wide table is dragged sideways by itself');
     same(got.buttons, [['close', 44, 44], ['find', 44, 44], ['size', 44, 44]], '44 px to touch');
     ok(!got.words.includes('the page header'), 'no page headers');
+    const mark = await paper.locator('.docx-comment-ref').boundingBox();
+    ok(mark.width >= 44 && mark.height >= 44, `44 px to touch a comment (${Math.round(mark.width)} × ${Math.round(mark.height)})`);
     await paper.locator('.docx-comment-ref').tap();
     ok(await paper.locator('.docx-comment-popover').isVisible(), 'a tap opens a comment');
+    await page.locator('[data-word="find"]').tap();
+    ok((await page.locator('.fn-word-bar input').boundingBox()).height >= 44, '44 px to touch the box for find');
+    await page.locator('[data-word="find-close"]').tap();
     await page.screenshot({ path: join(out, 'word-phone.png') });
     await page.locator('[data-word="close"]').tap();
     same(await page.locator('.fn-word').count(), 0, '✕ closes it');

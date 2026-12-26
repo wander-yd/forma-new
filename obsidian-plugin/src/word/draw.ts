@@ -29,7 +29,8 @@ export interface DrawWord {
 
 /** docx-preview's own element builder, making the elements in [aside] (a document with no window). */
 const builder = (aside: Document) => function h(elem: HElement | Node | string): Node {
-  if (typeof elem === 'string') return aside.createTextNode(elem);
+  // (What a file leaves out, a comment's author for one, comes as nothing.)
+  if (elem === null || elem === undefined || typeof elem !== 'object') return aside.createTextNode(String(elem ?? ''));
   if ('nodeType' in elem) return elem as Node;
   const { ns, tagName, className, style, children, ...props } = elem as HElement;
   const kids = (to: Node): Node => { for (const c of children ?? []) to.appendChild(h(c)); return to; };
@@ -173,6 +174,9 @@ function copy(node: Node, to: Node, c: Copying): void {
 function look(from: HTMLElement, out: HTMLElement): void {
   const classes = from.getAttribute('class'), style = (from as Partial<HTMLElement>).style;
   if (classes) out.setAttribute('class', classes);
+  // (The language picks the shapes of Chinese and Japanese characters.)
+  const lang = from.getAttribute('lang');
+  if (lang && /^[a-z0-9-]{1,35}$/i.test(lang)) out.setAttribute('lang', lang);
   if (!style?.cssText || !safeCss(style.cssText)) return;
   out.setAttribute('style', style.cssText);
   if (style.position === 'relative' && style.width === '0px') out.classList.add('fn-word-float');

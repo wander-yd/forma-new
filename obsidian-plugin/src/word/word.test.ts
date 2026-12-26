@@ -64,6 +64,9 @@ for (const bad of [
   '--a: ur/**/l(x);',
   '--a: "unclosed;',
   'background: url("blob:x\\") ; color: url(https://evil.example);',
+  // The start of our own picture's address inside one quoted value, its end inside another: what lies between is real.
+  `font-family: "url('blob:"; background-image: url("https://evil.example/x"); --z: "')";`,
+  `--a: 'url("blob:'; background: url(https://evil.example/x); --b: '")';`,
 ]) assert.equal(safeCss(bad), false, bad);
 assert.equal(safeSelector('.docx-wrapper > section.docx'), true);
 assert.equal(safeSelector('p.docx_a\\:host'), true, 'a style that is only called so');

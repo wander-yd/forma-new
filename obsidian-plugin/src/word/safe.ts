@@ -31,14 +31,17 @@ export function linkOf(href: string): WordLink | null {
 
 /** The functions a style may call. Every other can be a way to load something (url, image-set, image, src …). */
 const FUNCTIONS = new Set(('attr calc clamp counter counters hsl hsla inset matrix max min rect rgb rgba rotate scale scalex scaley skew translate translatex translatey var').split(' '));
-/** A picture of the file itself, made in this window: the only address a style may have. */
-const OWN_PICTURE = /url\(\s*(?:"blob:[^"\\]*"|'blob:[^'\\]*'|blob:[^\s"'()\\]*)\s*\)/g;
-/** Words in quotes, with what is escaped in them. */
-const QUOTED = /"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'/g;
+/**
+ * What is taken out of a style before it is looked at, read from left to right so that whichever starts first wins: words in
+ * quotes (with what is escaped in them), and a picture of the file itself, made in this window: the only address a style may
+ * have. (Taken out one kind after the other, the start of such an address in one quoted value and its end in another would
+ * take what lies between with them.)
+ */
+const HARMLESS = /url\(\s*(?:"blob:[^"\\\n]*"|'blob:[^'\\\n]*'|blob:[^\s"'()\\]*)\s*\)|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'/g;
 
 /** Whether the declarations [css] can load nothing: outside quotes no escape, no comment, and only known functions. */
 export function safeCss(css: string): boolean {
-  const rest = css.replace(OWN_PICTURE, ' ').replace(QUOTED, ' ');
+  const rest = css.replace(HARMLESS, ' ');
   if (/["'\\<@]|\/\*/.test(rest)) return false;
   for (const m of rest.matchAll(/([-\w]*)\s*\(/g)) if (m[1] !== '' && !FUNCTIONS.has(m[1].toLowerCase())) return false;
   return true;
