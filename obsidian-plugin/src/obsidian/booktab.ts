@@ -16,6 +16,7 @@ import type { KeyValue } from '../space/viewmemory';
 import { plainDialogs } from '../ui/dialogs';
 import { diskReading, vaultReading } from './books';
 import { type NodeSide, obsidianFileOut, pageNodeSide } from './fileout';
+import { WORD_VIEW } from './wordtypes';
 
 export const BOOK_VIEW = 'forma-book-view';
 export const isBook = (path: string): boolean => /\.epub$/i.test(path);
@@ -29,9 +30,9 @@ export interface BookSetup {
   notice(message: string): void;
 }
 
-/** Shows the book at [path] beside what is shown now: the tab it has already, else with the other books, else a new split. */
-export async function openBookBeside(app: App, path: string): Promise<void> {
-  const open = app.workspace.getLeavesOfType(BOOK_VIEW);
+/** Shows the file at [path] in a tab of [type] beside what is shown now: the tab it has already, else with the other books and Word files, else a new split. */
+export async function openBeside(app: App, path: string, type: string): Promise<void> {
+  const open = [BOOK_VIEW, WORD_VIEW].flatMap((t) => app.workspace.getLeavesOfType(t));
   const same = open.find((l) => (l.getViewState().state as { file?: unknown } | undefined)?.file === path);
   if (same) {
     app.workspace.setActiveLeaf(same, { focus: true });
@@ -39,7 +40,7 @@ export async function openBookBeside(app: App, path: string): Promise<void> {
   }
   if (open[0]) app.workspace.setActiveLeaf(open[0]);
   const leaf = open[0] ? app.workspace.getLeaf('tab') : app.workspace.getLeaf('split', 'vertical');
-  await leaf.setViewState({ type: BOOK_VIEW, state: { file: path }, active: true });
+  await leaf.setViewState({ type, state: { file: path }, active: true });
 }
 
 /**
@@ -47,13 +48,13 @@ export async function openBookBeside(app: App, path: string): Promise<void> {
  * do that is not proven (design §9), so: the app's own "open with another app" first, the share sheet when that is not
  * there or fails, and words when neither can.
  */
-export async function handBook(app: App, out: FileOut, path: string, notice: (message: string) => void): Promise<void> {
+export async function handBook(app: App, out: FileOut, path: string, notice: (message: string) => void, failed = 'Forma: this phone did not take the book. Open it in the Reading app from there.'): Promise<void> {
   const open = (app as unknown as { openWithDefaultApp?(path: string): unknown }).openWithDefaultApp;
   if (open) {
     try { await open.call(app, path); return; } catch { /* the share sheet next */ }
   }
   const sent = out.caps.share ? await out.share(path) : 'unsupported';
-  if (sent !== 'shared' && sent !== 'cancelled') notice('Forma: this phone did not take the book. Open it in the Reading app from there.');
+  if (sent !== 'shared' && sent !== 'cancelled') notice(failed);
 }
 
 /** What the cards of books on the spaces say and show: one for the whole plugin. */

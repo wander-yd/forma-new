@@ -905,8 +905,8 @@ export class MapScreen {
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   private openInVault(link: string, newTab: boolean, from: string | null = null): void {
     if (this.viewOnly) { this.takeFile(link); return; }
-    // A book has Forma's own reader, also where another plugin took .epub for the file list.
-    const book = this.shell.readBook && /\.epub$/i.test(link) ? this.vaultPlatform.links.resolve(link, from ?? this.shell.file()?.path ?? '') : null;
+    // A book or a Word file has Forma's own reader, also where another plugin took it for the file list.
+    const book = this.shell.readBook && /\.(?:epub|docx)$/i.test(link) ? this.vaultPlatform.links.resolve(link, from ?? this.shell.file()?.path ?? '') : null;
     if (book !== null) { this.shell.readBook!(book); return; }
     this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
   }
