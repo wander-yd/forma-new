@@ -114,9 +114,49 @@ export function wholeDiagram(text: string): string | null {
   return lines.length > 1 && !!fence && lines[lines.length - 1].trim().startsWith(fence) ? b.text : null;
 }
 
+/** The code's lines that say something: its front matter, settings and comments left out. */
+function said(code: string): string[] {
+  const rest = code.replace(/^\s*---\s*\n[\s\S]*?\n\s*---[ \t]*\n/, '').replace(/%%\{[\s\S]*?\}%%/g, '');
+  return rest.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('%%'));
+}
+
 /** What a Node made of a note that is only this diagram is called. */
 export function diagramName(code: string): 'Flowchart' | 'Diagram' {
-  const rest = code.replace(/^\s*---\s*\n[\s\S]*?\n\s*---[ \t]*\n/, '').replace(/%%\{[\s\S]*?\}%%/g, '');
-  const first = rest.split('\n').map((l) => l.trim()).find((l) => l !== '' && !l.startsWith('%%')) ?? '';
-  return /^(flowchart(-elk)?|graph)\b/.test(first) ? 'Flowchart' : 'Diagram';
+  return /^(flowchart(-elk)?|graph)\b/.test(said(code)[0]?.trim() ?? '') ? 'Flowchart' : 'Diagram';
+}
+
+/** First lines that no ordinary text begins with. */
+const OWN_WORD = /^(sequenceDiagram|classDiagram(-v2)?|stateDiagram(-v2)?|erDiagram|requirementDiagram|gitGraph|quadrantChart|xychart(-beta)?|sankey(-beta)?|block-beta|packet-beta|architecture-beta|C4(Context|Container|Component|Dynamic|Deployment))( +(horizontal|LR|TB|BT):?)?;?$/;
+
+/** Diagrams named by an everyday word: the lines under it must look like that diagram too. */
+const EVERYDAY: [RegExp, RegExp][] = [
+  [/^(flowchart(-elk)?|graph)$/, /(-->|---|-\.->|==>)/],
+  [/^gantt$/, /^\s*dateFormat\s+\S|^\s+(title|section|axisFormat)\s/],
+  [/^pie( +showData)?( +title .*)?$/, /^\s*"[^"]*"\s*:\s*\d/],
+  [/^journey$/, /^\s*[^:]+:\s*\d+\s*:/],
+  [/^timeline$/, /^\s+\S.*\s:\s/],
+  [/^mindmap$/, /^\s+(root\b|\S*(\(\(|\{\{))/],
+];
+
+/**
+ * Is [code], with no ``` around it, Mermaid? Asked of pasted text, so it says yes only when the first line can hardly
+ * be anything else: a note that merely begins with "graph" or "timeline" stays words.
+ */
+export function looksMermaid(code: string): boolean {
+  const lines = said(code.replace(/\r\n?/g, '\n'));
+  const first = lines[0]?.trim() ?? '';
+  const under = lines.slice(1);
+  // ("graph TD" with nothing to draw stays words.)
+  if (/^(flowchart(-elk)?|graph) +(TB|TD|BT|RL|LR) *(;.*)?$/.test(first)) return under.length > 0 || /;\s*\S/.test(first);
+  if (OWN_WORD.test(first)) return under.length > 0;
+  return EVERYDAY.some(([word, line]) => word.test(first) && under.some((l) => line.test(l)));
+}
+
+/** Pasted [text] that is Mermaid code and nothing else, as the block that shows it as a diagram; else null. */
+export function asDiagramBlock(text: string): string | null {
+  const code = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+  // (A ``` or ~~~ line: it is Markdown already, or would close the block early. The gap of two blank lines that tells
+  // notes apart: it is more than one thing.)
+  if (/^ {0,3}(```|~~~)/m.test(code) || /\n([ \t\u00a0]*\n){2,}/.test(code) || !looksMermaid(code)) return null;
+  return `\`\`\`mermaid\n${code}\n\`\`\``;
 }

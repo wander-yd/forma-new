@@ -1,6 +1,7 @@
 // A ```mermaid block shown as a diagram (docs/design/flowchart.md, M1), drawn by the real Pele as Obsidian 1.15 has it
 // (fake-obsidian.ts loadMermaid): in a note box, fitted to its width; a mistake shows the code and the line; in the
-// editor the code opens under the diagram; full screen on a desktop and on the phone's note page.
+// editor the code opens under the diagram; full screen on a desktop and on the phone's note page. Pasted Mermaid code
+// becomes a diagram (Undo gives the words back), and the diagram is copied as a picture or as its code (M2).
 export async function diagramChecks({ part, open, ok, same }) {
   const settle = (page) => page.waitForTimeout(450);
   const GOOD = '```mermaid\nflowchart LR\n  A[Start of the whole thing] --> B{Is it all right?}\n  B -->|Yes| C([Done and dusted])\n```';
@@ -105,6 +106,84 @@ export async function diagramChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('pasting and copying a diagram', async () => {
+    const { page, m, at } = await open(false);
+    const CODE = 'flowchart LR\n  A[One] --> B[Two]';
+    const texts = () => m(() => map.addedTexts());
+    // Ctrl+V on empty space: a note box that shows the diagram.
+    await m(([code]) => { map.select([]); map.focus(); map.setClipboard(code); map.look(-20, -100, 1); }, [CODE]);
+    await page.mouse.move(700, 450);
+    await page.keyboard.press('Control+v');
+    await settle(page);
+    same((await texts()).at(-1), `\`\`\`mermaid\n${CODE}\n\`\`\``, 'paste: Mermaid on the space is a note box with its diagram');
+    ok(await page.evaluate(() => !!document.querySelector('foreignObject .fn-diagram > svg')), 'paste: …drawn');
+
+    // Into a note that is being typed in.
+    const [id] = await m(() => map.addNotes([{ text: 'Plan', x: 0, y: 1000 }]));
+    await m(() => map.look(-20, 900, 1));
+    await settle(page);
+    const box = await m(([i]) => map.noteBox(i), [id]);
+    await page.mouse.dblclick(box.left + 30, (box.top + box.bottom) / 2);
+    await settle(page);
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    const svg = () => page.evaluate(() => !!document.querySelector('.fn-editor .fn-diagram-edit > .fn-diagram > svg'));
+    const words = () => page.evaluate(() => document.querySelector('.fn-editor').innerText);
+    await m(([code]) => map.pasteHtml('', code), [CODE]);
+    await settle(page);
+    ok(await svg(), 'paste: Mermaid into a note is its diagram');
+    ok(await page.evaluate(() => document.querySelector('.fn-editor .fn-diagram-edit > pre').getBoundingClientRect().height === 0), 'paste: …with its code closed');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    ok(!await svg() && (await words()).includes('A[One] --> B[Two]'), 'paste: Undo gives the words back');
+    await page.keyboard.press('Control+Shift+z');
+    await settle(page);
+    ok(await svg(), 'paste: …and Redo the diagram');
+
+    const press = async (sel) => {
+      const r = await page.evaluate((q) => { const b = document.querySelector(q)?.getBoundingClientRect(); return b && b.width ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; }, sel);
+      if (r) { await page.mouse.click(r.x, r.y); await settle(page); }
+      return !!r;
+    };
+    await press('.fn-editor .fn-diagram > svg');
+    const over = await page.evaluate(() => {
+      const bar = document.querySelector('.fn-editor .fn-diagram-tools').getBoundingClientRect();
+      return bar.bottom - document.querySelector('.fn-editor .fn-diagram > svg').getBoundingClientRect().top;
+    });
+    ok(over <= 0, `copy: the buttons are above the diagram, not on it (${over} px)`);
+    ok(await press('.fn-editor [data-diagram="copy"]'), 'copy: a press on the diagram has Copy');
+    await page.waitForFunction(() => map.copiedImage() !== null, null, { timeout: 5000 }).catch(() => {});
+    // The picture that went on the clipboard, read back: its size and the colour of a corner.
+    const picture = await page.evaluate(async () => {
+      const data = map.copiedImageData();
+      if (!data) return null;
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, img.width, img.height).data;
+      let other = 0;
+      for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - px[0]) > 60) other++;
+      return { w: img.width, h: img.height, corner: [px[0], px[1], px[2], px[3]].join(), other };
+    });
+    const drawnWidth = await page.evaluate(() => document.querySelector('.fn-editor .fn-diagram > svg').viewBox.baseVal.width);
+    ok(picture && picture.w >= drawnWidth * 3 && picture.other > 100, `copy: a sharp picture with the drawing in it (${JSON.stringify(picture)})`);
+    same(picture?.corner, '17,17,17,255', 'copy: …on the background it has on screen (a dark theme here)');
+
+    await press('.fn-editor .fn-diagram > svg');
+    await press('.fn-editor [data-diagram="more"]');
+    ok(await press('.fn-editor [data-diagram="copy-code"]'), 'copy: ⋯ has Copy code');
+    same(await m(() => map.clipboard()), CODE, 'copy: …which is the code alone');
+    await press('.fn-editor .fn-diagram > svg');
+    await press('.fn-editor [data-diagram="more"]');
+    ok(await press('.fn-editor [data-diagram="delete"]'), 'copy: ⋯ has Delete');
+    ok(!await svg() && (await words()).includes('Plan'), 'copy: …which takes out the diagram alone');
+    await page.close();
+  });
+
   await part('diagrams on the note page (phone)', async () => {
     const { page, m, at } = await open(true);
     const [id] = await m(([good]) => map.addNotes([{ text: `Plan\n${good}`, x: 0, y: 1000 }]), [GOOD]);
@@ -128,6 +207,24 @@ export async function diagramChecks({ part, open, ok, same }) {
     });
     ok(full && full.w <= full.view, 'diagram (phone): a tap opens it full screen');
     same(await m(() => map.editing()), null, 'diagram (phone): …and nothing is typed in');
+    // Typing in the page: the buttons are whole and reachable (at the top of the page they lie on the diagram).
+    await page.keyboard.press('Escape'); await settle(page);
+    const centre = (find) => page.evaluate((q) => { const r = [...document.querySelectorAll(q.sel)].find((e) => !q.text || e.textContent === q.text)?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, find);
+    await tap(await centre({ sel: '[data-note-page] .fn-note *', text: 'Plan' }));
+    await tap(await centre({ sel: '.fn-editor .fn-diagram > svg' }));
+    const bar = await page.evaluate(() => [...document.querySelectorAll('.fn-editor .fn-diagram-tools > button')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return r.height >= 44 && [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.x + r.width / 2, y) === b);
+    }));
+    ok(bar.length === 4 && bar.every(Boolean), `diagram (phone): the buttons are whole and 44 px (${bar})`);
+    await tap(await centre({ sel: '.fn-editor [data-diagram="more"]' }));
+    const list = await page.evaluate(() => [...document.querySelectorAll('.fn-editor .fn-diagram-more > button')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return r.height >= 44 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+    }));
+    ok(list.length === 2 && list.every(Boolean), `diagram (phone): Copy code and Delete are in reach (${list})`);
+    await tap(await centre({ sel: '.fn-editor [data-diagram="copy-code"]' }));
+    ok((await m(() => map.notices())).includes('Copied'), 'diagram (phone): the note page says it copied');
     await page.close();
   });
 }
