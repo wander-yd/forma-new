@@ -1207,7 +1207,32 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.locator('.fpl-step', { hasText: 'August' }).click();
     await settle(page);
     same([await page.locator('.fpl-dots').count(), await page.locator('.fpl-cal').count()], [1, 0], 'too narrow for names: dots');
+    // Days that go on, taken from the list of one of them: they move by as far as they are carried, not to start there.
+    await box().locator('.fpl-dotday[data-col="2027-08-11"]').click();
+    await settle(page);
+    const held = async () => middle(box().locator('.fpl-daylist .ft-card[data-tcard=talk]'));
+    await mouseDrag(page, await held(), await middle(box().locator('.fpl-dotday[data-col="2027-08-11"]')));
+    same(await times(m, ['talk']), { talk: '2027-08-09/2027-08-20' }, 'let go on the day listed: nothing changes');
+    await mouseDrag(page, await held(), await middle(box().locator('.fpl-dotday[data-col="2027-08-12"]')));
+    same(await times(m, ['talk']), { talk: '2027-08-10/2027-08-21' }, 'a day further, as long as before');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // The month itself is a place to let a task go, also while it has none.
+    await m(() => map.graft('a', { id: 'solo', title: 'Solo', formaDate: { start: '2027-08-11' } }));
+    await settle(page);
+    await mouseDrag(page, await middle(box().locator('.fpl-daylist .ft-card[data-tcard=lit]').or(box().locator('.fpl-daygroup .ft-card[data-tcard=lit]')).first()), await middle(box().locator('.fpl-dotday[data-col="2027-08-13"]')));
+    same([await times(m, ['lit']), await box().locator('.fpl-daygroup[data-col="2027-08"]').count()], [{ lit: '2027-08-13' }, 1], 'the last task of the month goes to a day: the month stays as a place');
+    await box().locator('.fpl-dotday[data-col="2027-08-11"]').click();
+    await settle(page);
+    await mouseDrag(page, await middle(box().locator('.fpl-daylist .ft-card[data-tcard=solo]')), await middle(box().locator('.fpl-daygroup[data-col="2027-08"]')));
+    same(await times(m, ['solo']), { solo: '2027-08' }, 'let go there: some time in August');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await settle(page);
     // A task of the list carried to another day.
+    await box().locator('.fpl-dotday[data-col="2027-08-09"]').click();
+    await settle(page);
     const from = await middle(box().locator('.fpl-daylist .ft-card[data-tcard=ethics]'));
     await mouseDrag(page, from, await middle(box().locator('.fpl-dotday[data-col="2027-08-05"]')));
     same([await times(m, ['ethics']), (await small(page, '.fdw')).dots], [{ ethics: '2027-08-05' }, { '08-05': 1 }], 'and gets that day');

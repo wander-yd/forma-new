@@ -449,7 +449,10 @@ export class LevelScreen {
       },
     };
     if (listed === null) drawCalendar(parent, month, hooks);
-    else drawDots(parent, month, listed, { ...hooks, pick: (day) => { this.picked = { month: this.at, day }; this.redo(); } });
+    else {
+      const drags = !this.hooks.list && this.hooks.drags !== false;
+      drawDots(parent, month, listed, { ...hooks, pick: (day) => { this.picked = { month: this.at, day }; this.redo(); } }, drags);
+    }
   }
 
   /** Nothing is drawn any more. */
@@ -649,7 +652,8 @@ export class LevelScreen {
 
   /** Notes the day of a calendar that [card] was pressed on, until the press ends. */
   private grab(card: HTMLElement, e: PointerEvent): void {
-    const day = card.closest('.fpl-calweek') ? this.calendarDay(card, e.clientX)?.dataset.col : undefined;
+    // (In the list under a small calendar, the day listed is the one it is held by.)
+    const day = card.closest('.fpl-calweek') ? this.calendarDay(card, e.clientX)?.dataset.col : card.closest<HTMLElement>('.fpl-daylist')?.dataset.day;
     grabbed = day ? { id: card.dataset.tcard!, day } : null;
     const win = card.ownerDocument.defaultView;
     if (!day || !win) return;

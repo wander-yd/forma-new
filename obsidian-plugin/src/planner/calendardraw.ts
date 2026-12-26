@@ -79,9 +79,9 @@ const dayLabel = (day: string): string => `${WEEKDAYS[daysBetween(mondayOf(day),
 
 /**
  * The calendar with a dot for a task and a thin line for days that go on; under it the day [picked], a day of the page,
- * with all its tasks, then what has no day.
+ * with all its tasks, then what has no day. [drags]: cards can be let go here, so the month is a place also while empty.
  */
-export function drawDots(parent: HTMLElement, page: CalendarPage, picked: string, hooks: DotHooks): void {
+export function drawDots(parent: HTMLElement, page: CalendarPage, picked: string, hooks: DotHooks, drags: boolean): void {
   const root = part(parent, 'fpl-dots');
   root.dataset.list = 'cal-dots';
   const grid = part(root, 'fpl-dotgrid');
@@ -130,10 +130,12 @@ export function drawDots(parent: HTMLElement, page: CalendarPage, picked: string
   if (day) {
     hooks.into(root, `${dayLabel(day.day)} ›`, day.day).classList.add('fpl-dayhead');
     const list = part(root, 'fpl-daylist');
+    list.dataset.day = day.day;
     for (const c of day.all) hooks.card(list, c);
     if (day.all.length === 0) part(list, 'fpl-daynone', 'Nothing on this day.');
   }
-  for (const g of page.groups.filter((x) => x.cards.length > 0)) {
+  // (The first group is the month's.)
+  for (const g of page.groups.filter((x, i) => x.cards.length > 0 || (drags && i === 0))) {
     const box = part(root, 'fpl-daygroup');
     box.dataset.col = g.key;
     box.dataset.any = '';
