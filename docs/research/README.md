@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 看 EPUB 和 Word：現成的插件、程式庫、手機和電腦接著讀 | 2026-12-26 | Obsidian 插件 Book Reader（讀了原始碼）、Leaf Reader、Omni Book Reader、Tome Reader、Office Reader、Office Viewer、Word Viewer（只看插件頁）；foliate-js、epub.js、docx-preview、mammoth（跑過或打包過）；Reading Log、Liseur（讀了程式） | 沒有一個插件認得手機 Reading app 的進度；Book Reader 會把 PDF 也接過去；Reading Log 不用改就讀得到 Forma 寫的同格式檔案；docx-preview 最像 Word，但分頁不一樣；書裡的 script 放進 iframe 會跑到外面 | [read-books](../design/read-books.md) |
 | 做成自己的 app：外壳、安装、签名、更新、费用；两个程序同时存一个文件 | 2026-12-26 | Tauri 2、Electron、Capacitor（没有细读）、装在桌面的网页版；微软（签名、Smart App Control）、Android（开发者验证、所有文件）；Obsidian（Android、URI） | Tauri 一套外壳管 Windows 和 Android，费用 0；没有签名的 app 会被 Smart App Control 挡住；Android 2027 年起查开发者身份；两个程序开同一个文件，现在的保存会悄悄丢改动（模拟） | [standalone-app](../design/standalone-app.md) |
 | Obsidian 的 properties、tag 和 Bases 能不能在别的程序里用 | 2026-12-26 | Obsidian（Properties、Bases 的写法、函数、Views 帮助页）、obaq、mdbasequery（只读说明） | `.base` 是公开写明的 YAML 加 68 个函数，资料在笔记的 properties 里，别的程序能读同一份；引擎没有公开；两个公开的程序都还新，拿来对答案 | [standalone-app](../design/standalone-app.md) 第 8 节 |
 | 流程图和 Mermaid：代码变成图、点着改、手机上怎么做 | 2026-12-26 | Miro、draw.io、tldraw、Excalidraw、Whimsical、FigJam、XMind（教程）、Mermaid Flow 和 Advanced Canvas（Obsidian 插件）、Obsidian 1.15（Pele，npm 包实际跑过） | 只有 Miro 和 Mermaid Flow 让图和代码一直是同一份；别家变成形状后就和代码断开。Obsidian 1.15 起用 Pele 画，插件可以直接用 | [../design/flowchart.md](../design/flowchart.md) |
@@ -80,6 +81,7 @@
 | App | 看过的方面 | 文档 |
 |---|---|---|
 | Obsidian Canvas、Kanban、Tasks、Excalidraw 插件（和 `.md` 有关的部分） | 文字卡变成文件、卡片上的属性、看板的 Markdown 写法、`[/]` 状态、嵌入 `.md` 的大小、写笔记的接口 | [../design/embedded-markdown.md](../design/embedded-markdown.md) |
+| Obsidian 的 EPUB 和 Word 插件（Book Reader、Leaf Reader、Omni Book Reader、Tome Reader、Office Reader、Office Viewer、Word Viewer） | 支援的格式、手機、進度存在哪裡、接管哪些檔案 | [../design/read-books.md](../design/read-books.md) |
 | Obsidian Tasks、Dataview 插件 | 查询结果里打勾写回原文件、按文字找行、不能撤销 | [../design/master-behind-doors.md](../design/master-behind-doors.md) |
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |

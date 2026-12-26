@@ -1,0 +1,198 @@
+# 在 Forma 裡看 EPUB 和 Word
+
+**狀態（2026-12-26）：只有設計，沒有寫程式，也還沒有 go。** 第 8 節的使用選擇還在問 Andrew，正文先按建議的寫。EPUB 排第一，Word 第二，PowerPoint 以後再說。
+
+> 倉庫裡的這份是正本。相關：[read-pdf.md](read-pdf.md)（PDF）、[tables-and-excel.md](tables-and-excel.md)（Excel 和 CSV）、[standalone-app.md](standalone-app.md)（以後的 app）、[Reading Log](https://github.com/wander-yd/reading)（記錄讀了多少的插件，和手機的 Reading app 同一個倉庫）。讀的程式：`main` cf995f6（0.5.81）。圖是真的 Forma 畫面、真的排出來的書和 Word 檔，分頁和按鈕是畫的；書和檔案都是編的。
+
+![電腦](read-books/desktop.png)
+
+## 1. 一句話
+
+書放在 space 上，看得到讀了多少。在電腦上點兩下，書開在 space **旁邊**，可以一邊讀一邊寫 Node；手機上讀到哪裡，電腦接著讀。Word 檔用同一個畫面看，只看不改。
+
+## 2. 要不要放在 Forma 裡
+
+2026-12-23 的調查建議**不要**：書用現成的插件看，Forma 不管。這個建議有一半仍然對，所以先講清楚。
+
+| | 用現成的插件（Book Reader） | Forma 自己做一個簡單的 |
+|---|---|---|
+| 現在能不能用 | 可以，裝上就好 | 要做，EPUB 約五個 PR |
+| 功能 | 很多：畫重點、書庫、朗讀、AI | 只有看、目錄、找字、字的大小 |
+| 接著手機的進度讀 | **不行**。它用自己的格式，不認識 Reading app 的檔案 | 可以 |
+| 進 Reading Log | 要改 Reading Log 去讀它的檔案 | **不用改**，試過了（第 5 節） |
+| 會不會影響別的 | 會：它的程式也把 **PDF** 接過去，在 Obsidian 裡點 PDF 會開到它那裡。Reading Log 只認 Obsidian 自己的 PDF 畫面，那些就記不到 | 不會，只接 `.epub` |
+| 大小 | 4.8 MB，改得很快（10 月是 3.1，12 月是 5.0） | 估計加 0.03 MB |
+| 以後 Forma 自己的 app | 不能用，那裡沒有 Obsidian 插件 | 同一份程式 |
+
+所以分界是：**只想在電腦上看書，裝 Book Reader 就夠了；要和手機的進度接起來，現成的都做不到。** Andrew 要的是後面那個，所以建議自己做，但只做小的。
+
+仍然**不做**的，因為已經有了或別的專案說好了：手機和 Kindle 的 EPUB 閱讀器、第二份閱讀紀錄、讀了幾分鐘、畫重點、書庫。
+
+Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機上沒有好的，而 Forma 的檔案卡片手機上也看得到。
+
+## 3. 怎麼用
+
+| 做什麼 | 電腦 | 手機（直向） |
+|---|---|---|
+| 放進來 | 拖進來或 Ctrl+V，和現在一樣 | 點空白處 → Add files…，和現在一樣 |
+| 剛放進來 | 小卡片，第二行從檔案大小變成 `45% · 第四章 · yesterday` | 一樣 |
+| 看到封面 | 右鍵 → **Show cover**；變回去是 Show as card | ⋮ → 一樣 |
+| 打開 EPUB | 點兩下，開在旁邊的分頁 | 交給 Reading app（第 8 節第 2 題） |
+| 打開 Word | 一樣，開在旁邊 | 點一下，全屏 |
+| 翻頁 | `‹` `›`、左右鍵、滾輪、空白鍵 | Word 是往下捲 |
+| 目錄、找字、字的大小 | 上面的 ☰、放大鏡、Aa | 一樣，44 px |
+| 接著手機讀 | 上面一條：`On the phone: 45% · 第四章 · yesterday`，按 **Go there** | 不需要 |
+| 引用一段 | 選字，拖到 space 上，變成 note，下面有一行連結回到那一章 | 選字 → Copy，貼上時一樣帶連結 |
+| 用原來的程式開 | 右鍵 → Open in default app，和現在一樣 | 不變 |
+
+- **不會自己跳。** 別的裝置讀得比較新，只出現那一條，按了才過去。這台從來沒開過這本，才直接開在那裡。
+- 只看，**永遠不改、不改名、不搬**書和 Word 檔。改了書，進度就對不上了。
+- 在 note box、Node、看板裡一直是卡片。
+- Word 檔在 Word 裡存了，Forma 這邊自動更新，停在差不多的地方。
+- PDF 照 [read-pdf.md](read-pdf.md)，不變。
+
+![手機](read-books/phone.png)
+
+## 4. Word 能看到什麼程度
+
+用一個有中文、表格、圖、編號、頁首頁尾的 `.docx` 試過，和 LibreOffice 排出來的比：
+
+| | 電腦 | 手機 |
+|---|---|---|
+| 標題、粗體、顏色、對齊、編號、圖 | 一樣 | 一樣，字跟著螢幕寬重新排 |
+| 表格 | 一樣，**格子底色不見了** | 太寬的可以左右拖 |
+| 頁首頁尾 | 有 | 不顯示 |
+| **分頁** | 只在有寫明換頁的地方分，和 Word 的頁數不一樣 | 不分頁，一直往下 |
+| 沒裝那個字型 | 換一個，行會斷在別的地方 | 一樣 |
+
+- 所以：**看內容可以，看版面要用 Word。** 交出去之前檢查排版，用 Open in default app。
+- 沒有試的，可能不對：文字方塊、圖表、SmartArt、公式、追蹤修訂、註解。試 W1 時一樣一樣看，做不到的在那個位置寫一句話，不要悄悄不見。
+- 舊的 `.doc`、有密碼、壞掉的、超過 50 MB（手機 20 MB）：留著當卡片，寫一句原因。
+- Word 不進閱讀紀錄：檔案一改，紀錄就會多一行。
+
+**用什麼畫：[docx-preview](https://www.npmjs.com/package/docx-preview) 0.4.1**（Apache 2.0）。電腦和手機同一個，手機那邊蓋掉它的頁寬。
+
+| 做法 | 多大（壓縮後） | 結果 |
+|---|---|---|
+| **docx-preview** ✅ | 175 KB（51 KB）；它要的解壓程式換成 Forma 已有的 `fflate`，約 77 KB（21 KB） | 最像 Word |
+| mammoth 1.13.1 | 306 KB（92 KB） | 只留內容：顏色、對齊、表格線都不見 |
+| 先轉成 PDF | 要一整套 LibreOffice | 手機上不可能 |
+
+（Forma 現在是 2.08 MB，壓縮後 693 KB。）
+
+## 5. 和 Reading 接起來
+
+手機的 Reading app 會在它看著的資料夾裡寫 `.reading/progress-<裝置>.json`，由 Syncthing 帶到電腦：每本書的 MD5、書名、作者、百分比、最後讀的時間、讀完沒有，和讀到哪一章的哪裡（`href` 和 0 到 1 的 `progression`）。**Forma 讀同一種檔案，也寫自己的一份**，不發明新的。
+
+```
+手機 Reading app ──寫──▶ progress-<手機>.json ──┐
+                                               ├─▶ Forma 讀：卡片上的 %、Go there
+電腦 Forma ──────寫──▶ progress-forma-<id>.json ┘
+                                               └─▶ Reading Log 讀兩份，記最新的一份
+```
+
+**試過的：**
+
+1. **Reading Log 0.4.0 不用改。** 我用它現在的程式去讀一個資料夾，裡面有手機的一份和 Forma 的一份：同一本書只有一行，用了較新的 Forma 那份；百分比也照它自己的算法重算了（我寫 36，它算出 35）。
+2. **只用章和位置，手機和電腦對得上。** 三章、34 個手機頁：30 頁直接落在電腦打開的那一面裡，其餘 4 頁差不到一頁（最多 0.72 頁）。所以翻過去可能要往回看幾行，不會找不到。這是用同一個小閱讀器排兩種寬度量的，**真的 Reading app 沒有試過**。
+
+**規則：**
+
+- 一本書用 MD5 認，不看檔名。所以放進 vault 附件資料夾的一份，和手機上的那份，仍然是同一本。
+- 每台裝置只寫自己的那一份，不會衝突。以後 Forma 自己的 app 用另一個 id，和插件不搶同一個檔案。
+- **絕對不寫**手機的那份、不寫 KOReader 的 `.sdr`。
+- 百分比照 Reading Log 的算法（[progress.ts](https://github.com/wander-yd/reading/blob/HEAD/src/progress.ts)：按字數，書後的致謝和參考文獻不算），兩邊才會一樣。
+- 停下來 5 秒、關掉分頁、切走時才寫，不是每翻一頁寫一次。
+- 找 `.reading`：從書的資料夾往上找。找不到就用設定裡的 **Books folder**。兩個都沒有，就只記在這台裝置上，不自己建資料夾。
+- MOBI 轉來的書，手機不寫章和位置，只有百分比。那條就只寫百分比，沒有 Go there。
+
+**做不到的，要先知道：**
+
+- **手機不會接著電腦讀。** Reading app 只寫，不讀別的裝置的檔案。要兩邊都接，得改那個 app，由 Reading 專案決定。
+- **書要在 vault 裡**，Obsidian 才看得到。要接上手機，Reading app 看著的資料夾和 vault 裡的要是同一個（或者內容一樣的檔案，加上設定 Books folder）。
+- 手機 → Syncthing → Obsidian 這整條路，還沒有人在真的裝置上走過。所以 E1 之前先做一次（第 7 節的 E0），不用寫程式。
+- Kindle 的進度先不接，Reading Log 已經有。
+
+**PDF 也可以走同一條路**：把 PDF 的百分比也寫進 Forma 那份檔案，Reading Log 就會記到，不用再做一個讀 [read-pdf.md](read-pdf.md) 第 6 節 `api` 的功能（那個現在還沒有接）。上面的試驗裡放了一份 PDF，也記到了。這一步很小，但會讓工作上的 PDF 也進閱讀紀錄，所以不在這裡決定；E4 之後問。
+
+## 6. 裡面怎麼做
+
+**EPUB 自己寫一個小的**（我定的），不用現成的程式庫：
+
+| 做法 | 多大（壓縮後） | 為什麼 |
+|---|---|---|
+| **自己寫** ✅ | 估計 20 – 30 KB | EPUB 就是 zip 裡的網頁。試做的 60 行已經能開書、清乾淨、分頁、說出位置 |
+| foliate-js（MIT） | 49 KB（17 KB），三個需要的檔案 | 很好，但作者寫明還不穩定、隨時會改；而且它把書放在 iframe 裡，見下面 |
+| epub.js 0.3.93 | 361 KB（108 KB） | 2023 年之後 npm 沒有新版 |
+
+**安全是最重要的一條。** 書和 Word 檔是別人做的，而 Obsidian 電腦版裡的程式碼可以碰整台電腦的檔案。我試了：書裡的 script 照原樣放進 iframe，**會跑到外面的頁面**。所以：
+
+- 不用 iframe。只抄一張准許清單裡的標籤（段落、標題、表格、圖、ruby 等），其餘的丟掉；書自己的 CSS 第一版不用。試做的這樣清過，書裡的兩種 script 都沒有跑。
+- docx-preview 和 mammoth 都會把 Word 檔裡的 `javascript:` 連結**原樣留著**（試過）。畫完要再過一次清單：連結只留 `https:`、`http:`、`mailto:` 和檔案裡面的跳轉。
+- 不從網路載入任何東西，圖也不行：不然別人可以知道你打開了。
+- 解壓有上限，防壓縮炸彈：和 Excel 一樣，手機 40 MB、電腦 150 MB。
+
+**速度**（雲端電腦；「慢 4 倍」是假裝手機，真的手機沒試）：
+
+| | 平常 | 慢 4 倍 |
+|---|---|---|
+| 打開一本 60 章、109 萬字的書，數完每章的字 | 0.04 秒 | 0.14 秒 |
+| 排好一章（約 1.8 萬字） | 0.03 秒 | 0.06 秒 |
+| 打開試的 Word 檔（兩頁） | 0.07 秒 | 沒試 |
+
+那本書沒有很多圖，圖多的會慢一些。一次只排一章，讀過的章丟掉。
+
+**怎麼存：`.forma` 不加新欄位**，和 PDF 同一種寫法：`![[書.epub]]` 或卡片形狀的大小是卡片，`![[書.epub|200x287]]` 是封面。舊版 Forma 會畫成一張大卡片，不會丟東西。引用的連結寫成 `[[書.epub#chapter=OPS/text/c3.xhtml&at=0.42|書名，第三章]]`。讀到哪裡不寫進 `.forma`。
+
+**程式的位置**：`src/books/`，只計算的部分（`epub.ts` 拆書、`clean.ts` 清單、`percent.ts`、`progressfile.ts`）和畫的部分（`pages.ts`、`word.ts`、`reader.ts`）分開，都不靠 Obsidian。Obsidian 只給一個分頁外殼，以後的 app 和網頁版換外殼就能用。別的插件已經接了 `.epub` 時，不搶：Forma 裡點兩下仍然開自己的，檔案列表照那個插件的。
+
+**會出什麼事：**
+
+| 風險 | 怎麼辦 |
+|---|---|
+| 書的檔案清單寫得不標準（路徑大小寫、少檔案、沒有目錄） | 拿幾十本公開的書跑一遍；開不了就留著當卡片，說一句原因 |
+| 有 DRM 的書 | 不解，說一句「有鎖」 |
+| 直排、從右翻、固定版面（漫畫、繪本） | 第一版直排改成橫排；固定版面的說一句，請用別的程式開 |
+| 手機的時間不準，「最新的一份」選錯 | 只影響那一條提示，不會自己跳 |
+| Syncthing 正在寫，讀到半個檔案 | 讀不通就等下一次，不會寫回去 |
+| Reading 改了格式（`version` 不是 1） | 不讀也不猜，卡片只顯示自己的進度 |
+
+## 7. 分步
+
+每一步一個 PR。**全部等 go**，排在已經答應的後面（PDF R3 – R5 先做，R3 的全屏手勢 W1 會用到）。
+
+| 步 | 做什麼 | merge card | 模型和 effort |
+|---|---|---|---|
+| **E0** | 不寫程式：Andrew 用一本書走一次手機 → Syncthing → 電腦，看 `.reading` 有沒有過來；再在手機的 Forma 裡點一下 EPUB 卡片，看會不會問要用哪個 app 開（約 5 分鐘） | 沒有 | 不用 |
+| **E1** | 底層：拆書、清乾淨、算百分比、MD5、讀進度檔。測試用故意弄壞和帶 script 的書 | 不用（看不到） | Opus 5.6 high |
+| **E2** | 電腦的閱讀分頁：翻頁、目錄、找字、Aa、那一條 Go there | 不用 | Sonnet 5.6 high |
+| **E3** | 卡片上的進度、Show cover；手機點了交給 Reading app | 不用（用已有的寫法） | Sonnet 5.6 medium |
+| **E4** | 寫 Forma 自己的進度檔，Reading Log 就記得到 | **要**（在同步的資料夾裡寫檔案） | Opus 5.6 high |
+| **E5** | 選字拖到 space 上，帶連結回到那一章 | 不用 | Sonnet 5.6 high |
+| **W1** | Word：電腦的分頁、手機的全屏、清乾淨 | 不用 | Sonnet 5.6 high |
+
+- E2 之後就能看書，E4 之後才和 Reading 接上。用一陣子再決定要不要 E5。
+- W1 不靠 E3 – E5，Word 比較急的話，可以在 E2 之後先做。
+- PowerPoint 沒有試。現成的電腦插件有做，動畫和 SmartArt 都不行。等 Word 用過再看值不值得。
+
+## 8. 要 Andrew 決定的
+
+1. **電腦上的 EPUB 用什麼看？** Forma 自己做一個簡單的（建議），還是裝 Book Reader，Forma 只負責打開。選後者，E1、E2、E4、E5 都不做，也接不上手機的進度。
+2. **手機上點一本書，開哪裡？** Reading app（建議，已經有了），還是 Forma 裡面也能讀。要等 E0 看 Android 肯不肯交過去。
+
+我自己定的，不對就說：書開在旁邊的分頁，不是全屏蓋住 space；剛放進來是小卡片（和 PDF 一樣）；不做畫重點；Word 不進閱讀紀錄。
+
+## 9. 還沒確定的
+
+- 真的 Obsidian、真的手機、真的 Reading app 都沒有試過。
+- 手機上的 Obsidian 能不能把一個 EPUB 直接交給別的 app：只找到 2023 年的論壇帖子說沒有這個選單。Reading app 收得到「打開」，沒看到它收「分享」，所以用分享可能交不過去。交過去以後，它的程式會用內容認出已經有的書，照理不會多出一本（只讀了程式）。
+- Obsidian 不顯示點開頭的資料夾，但插件應該讀得到 `.reading`。推斷的，E1 先試。
+- 試的 EPUB 和 Word 檔是自己做的，很乾淨；真的檔案會亂得多。
+
+## 來源
+
+讀過（2026-12-26）：[Reading Log 0.4.0](https://github.com/wander-yd/reading) 的 `src/app.ts`、`progress.ts`、`pdf.ts`、`main.ts`，和 Android 部分的 `ProgressFile.kt` · [Liseur](https://github.com/chmouel/liseur) 的 manifest 和 `importBook` · [Book Reader](https://github.com/swayinfo/elton-reader) 5.0.4 的說明和 `src/main.js`（接 PDF 的那一段、`reading-progress.json`） · [foliate-js](https://github.com/johnfactotum/foliate-js) 的說明（「不穩定」、書裡的 script） · [論壇：手機上用別的 app 開](https://forum.obsidian.md/t/open-in-default-app-on-mobile/70726)。
+
+只看了插件頁：[Leaf Reader](https://community.obsidian.md/plugins/leaf-reader)（有繁體中文，61 次下載）、[Omni Book Reader](https://community.obsidian.md/plugins/omni-book-reader)（會把書搬走，對我們不合）、[Tome Reader](https://community.obsidian.md/plugins/tome-reader)；Word 的 [Office Reader](https://community.obsidian.md/plugins/word-reader) 和 [Office Viewer](https://community.obsidian.md/plugins/office-viewer)（都只有電腦）、[Word Viewer](https://community.obsidian.md/plugins/word-viewer)（手機可以，但不照 Word 的樣子畫）。都沒有裝來用過。
+
+跑過：docx-preview 0.4.1、mammoth 1.13.1、foliate-js（只打包量大小）、epub.js（同上）。做圖和試驗的程式在 `read-books/source/`。
