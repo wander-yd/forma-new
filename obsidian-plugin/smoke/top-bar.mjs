@@ -437,7 +437,7 @@ export async function topBarChecks({ part, open, ok, same }) {
       same([await page.locator('.fsb .fsb-add').getAttribute('aria-pressed'), await pressed('sw-add-cards')], ['true', 'true'], 'Add cards opens its column');
       await press('sw-add-cards');
       await press('more');
-      same(await menu(), ['End Sprint…', 'Connect to…', 'Boundary'], 'More: what the bar has no button for');
+      same(await menu(), ['Pitch', 'End Sprint…', 'Connect to…', 'Boundary'], 'More: what the bar has no button for');
       await m(() => map.pick(['Boundary'])); await settle();
       await m(() => map.send({ do: 'undo' })); await settle();
       await pick(sprint.id);

@@ -225,7 +225,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     const head = await boxAt();
     await page.mouse.click(head.x + head.width * 0.3, head.y + 12, { button: 'right' });
-    same(await titles(), ['Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], 'and so is a right-click on its title bar');
+    same(await titles(), ['Pitch', '---', 'Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], 'and so is a right-click on its title bar');
     await page.keyboard.press('Escape');
     await beside.locator('.fg-home').click();
     await settle();
