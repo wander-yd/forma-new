@@ -321,7 +321,7 @@ export class FriendPage {
     const s = this.shown!, got = s.opened.files.get(path)!;
     if (this.fetching === s) { this.notice('One file at a time: wait for the other one.'); return; }
     this.fetching = s;
-    const words = this.newFileBar(), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
+    const words = this.newFileBar(quiet), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
     say(formatSize(got.size));
     try {
       const bytes = await s.from.file(path, (done, of) => { if (of > 1) say(`${Math.floor((done / of) * 100)}%`); });
@@ -335,7 +335,8 @@ export class FriendPage {
       this.dropFileBar();
       const why = troubleOf(e);
       if (why === 'gone' || why === 'broken') this.say(why);
-      else if (why === 'newer') { this.offerNewer(); this.notice('This changed. Press Show first.'); }
+      // (The Show line waits under a Pitch.)
+      else if (why === 'newer') { this.offerNewer(); this.notice(this.pitching ? 'This changed. End the Pitch, then press Show.' : 'This changed. Press Show first.'); }
       else this.notice(messageOf(why).head);
     } finally {
       if (this.fetching === s) this.fetching = null;
@@ -344,9 +345,10 @@ export class FriendPage {
 
   private dropFileBar(): void { this.fileBar?.remove(); this.fileBar = null; }
 
-  private newFileBar(): HTMLElement {
+  /** [playing]: of a file that a Pitch waits for; any other line is put aside while a Pitch runs (share.css). */
+  private newFileBar(playing = false): HTMLElement {
     this.dropFileBar();
-    const bar = this.fileBar = this.root.createDiv({ cls: 'fs-file fs-chrome' });
+    const bar = this.fileBar = this.root.createDiv({ cls: playing ? 'fs-file fs-chrome is-playing' : 'fs-file fs-chrome' });
     bar.setAttribute('role', 'status');
     return bar.createSpan();
   }

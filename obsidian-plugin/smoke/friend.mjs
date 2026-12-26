@@ -331,8 +331,26 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
     await part(`friend page: a Pitch goes through a sent door, and fetches a video when its play is pressed${mobile ? ' (phone)' : ''}`, async () => {
       hosted ??= await host(out, makePng);
       const link = await hosted.shareMore();
-      const { page, done } = await open(`${link}&pitch`, mobile);
+      const { page, done } = await open(link, mobile);
       const layer = page.locator('.forma-pitch'), here = page.locator('.forma-pitch-map:not(.is-away)');
+      // A file fetched before the Pitch: its Save line does not lie over the Pitch, and is there again after it.
+      const card = page.locator('.fs-stage').getByText('Report.pdf').first();
+      const b = await card.boundingBox({ timeout: 4000 }), spot = [b.x + b.width / 2, b.y + b.height / 2];
+      if (mobile) {
+        await page.touchscreen.tap(...spot);
+        await page.waitForTimeout(450);
+        await page.touchscreen.tap(...spot);
+      } else await page.mouse.dblclick(...spot);
+      const save = page.locator('.fs-file').getByText('Save', { exact: true });
+      await save.waitFor({ timeout: 4000 });
+      const start = page.locator('.fs-pitch');
+      await (mobile ? start.tap() : start.click());
+      await layer.waitFor({ timeout: 4000 });
+      same(await save.isVisible(), false, 'no Save line over the Pitch');
+      await page.locator('.forma-pitch-end').click();
+      await layer.waitFor({ state: 'detached', timeout: 4000 });
+      same(await save.isVisible(), true, 'and it is there again after it');
+      await (mobile ? start.tap() : start.click());
       await layer.waitFor({ timeout: 4000 });
       await page.waitForTimeout(300);
       const press = async (at) => {
@@ -351,7 +369,7 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
       const player = page.locator('.forma-pitch [data-player="video"]');
       await player.waitFor({ timeout: 5000 });
       ok(hosted.asked.length > before && await player.locator('video').evaluate((v) => v.src.startsWith('blob:')), 'asked for at the press, then played here');
-      same(await page.locator('.fs-file').count(), 0, 'no line that offers to save it lies over the Pitch');
+      same(await page.locator('.fs-file:visible').count(), 0, 'no line that offers to save it lies over the Pitch');
       await done();
     });
   }

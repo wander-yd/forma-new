@@ -5,7 +5,7 @@
 
 import type { FormaPlatform, MenuItem, MenuPoint } from '../core/platform';
 import { MapScreen } from '../mapscreen';
-import { openPitch } from '../pitch/screen';
+import { type PitchHost, openPitch } from '../pitch/screen';
 import type { ScreenShell, ShownFile } from '../screen/shell';
 import { type Opened, platformOf } from '../share/shown';
 import { MapStores } from '../store/registry';
@@ -19,6 +19,8 @@ export interface PreviewHost {
   onRestyle(f: () => void): () => void;
   /** The back button of a phone, for a Pitch (pitch/screen.ts PitchHost). */
   catchBack?(back: () => void): () => void;
+  /** The app's hotkeys are kept off a Pitch over [over] until what is returned is called. */
+  holdKeys?(over: HTMLElement, press: (e: KeyboardEvent) => void): () => void;
 }
 
 /** Opens [opened] in a dialog on [doc]. [read]: the bytes of a file card's file, as it would go. [asPitch]: the link would open as a Pitch, so this does. */
@@ -77,6 +79,16 @@ export function openPreview(doc: Document, opened: Opened, host: PreviewHost, re
     });
     return true;
   };
+  /**
+   * The keys of a Pitch in the Preview. Obsidian's hotkeys are held off by [host], and the page's own listener takes what
+   * reaches the window: whichever hears a key first, it counts once.
+   */
+  const holdKeys: PitchHost['holdKeys'] = host.holdKeys && ((press) => {
+    const win = doc.defaultView!, release = host.holdKeys!(stage, press);
+    const take = (e: KeyboardEvent): void => { e.stopImmediatePropagation(); if (!e.defaultPrevented) { e.preventDefault(); press(e); } };
+    win.addEventListener('keydown', take, true);
+    return () => { win.removeEventListener('keydown', take, true); release(); };
+  });
   const shell: ScreenShell = {
     viewOnly: true,
     platform: { files: space.files, vault: space.vault, links: space.links, notice, icon, isPhone },
@@ -87,7 +99,7 @@ export function openPreview(doc: Document, opened: Opened, host: PreviewHost, re
     onFront: () => () => {},
     back,
     take,
-    pitch: (ask) => openPitch(ask, { over: stage, platform: shell.platform, onRestyle: (f) => host.onRestyle(f), catchBack: host.catchBack?.bind(host), take, missing: NOT_SHARED }),
+    pitch: (ask) => openPitch(ask, { over: stage, platform: shell.platform, onRestyle: (f) => host.onRestyle(f), catchBack: host.catchBack?.bind(host), holdKeys, take, missing: NOT_SHARED }),
   };
   screen = new MapScreen(stage, shell, new MapStores(space.files, (_path, message) => notice(message)));
   screen.open();
