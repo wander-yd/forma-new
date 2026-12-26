@@ -53,6 +53,7 @@ import type { ScreenBars } from './bars';
 import type { ScreenCommands } from './commands';
 import type { ScreenFiling } from './filing';
 import type { ScreenFitting } from './fitting';
+import type { ScreenInput } from './input';
 import type { ScreenKeys } from './keys';
 import type { ScreenLook } from './look';
 import type { ScreenMenus } from './menus';
@@ -62,6 +63,7 @@ import type { ScreenPageTurn } from './pageturn';
 import type { ScreenSharing } from './sharing';
 import type { ScreenPlaces } from './places';
 import type { ScreenReveal } from './reveal';
+import type { ScreenRoom } from './room';
 import type { ScreenPlace } from './tabplace';
 import type { ScreenShell } from './shell';
 
@@ -130,6 +132,8 @@ export interface ScreenParts {
   render(onlySelection?: boolean): void;
   /** Draws again in a moment (a burst makes one redraw). */
   drawSoon(): void;
+  /** Puts the map where the viewport says it is, with everything that follows it. */
+  applyTransform(): void;
   revealSoon(reason: RevealReason): void;
   cancelReveal(): void;
 
@@ -175,6 +179,7 @@ export interface ScreenParts {
   readonly commands: ScreenCommands;
   readonly filing: ScreenFiling;
   readonly fitting: ScreenFitting;
+  readonly input: ScreenInput;
   readonly keyboard: ScreenKeys;
   readonly look: ScreenLook;
   readonly menus: ScreenMenus;
@@ -184,6 +189,7 @@ export interface ScreenParts {
   readonly place: ScreenPlace;
   readonly places: ScreenPlaces;
   readonly reveal: ScreenReveal;
+  readonly room: ScreenRoom;
   readonly screenPictures: ScreenPictures;
   readonly sharing: ScreenSharing;
 }
