@@ -1,6 +1,6 @@
 # 在 Forma space 里读 PDF
 
-**状态（2026-12-24）：用法已定，还没写代码。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），排在图片工具和自由连线后面（第 8 节）。
+**状态（2026-12-26）：R1 做好了（底层，画面上还看不到；第 10 节），下一步 R2。** 两个用法问题 Andrew 都答了（第 7 节），正文按答案写。五步都已有 go（2026-12-24），照顺序做（第 8 节）。
 
 > 仓库里的这份是正本。相关：[attachments.md](attachments.md)（附件，A7 的 “PDF 打印件” 由这份代替）、[free-attachments.md](free-attachments.md)（自由的图片和文件）、[web-shell.md](web-shell.md)（网页版）。读的代码：`main` ea743b6（0.5.44）。图是真的 Forma 画面加上画上去的按钮，源文件在 `read-pdf/source/`；图里的论文是编的。
 
@@ -167,7 +167,7 @@ Reading Log 那边怎么用还没设计，所以只给这两样。
 
 | 步 | 做什么 | 看得到吗 | 改 `.forma` 格式吗 | 模型和 effort |
 |---|---|---|---|---|
-| R1 | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
+| R1（做好了，第 10 节） | 读 PDF 的底层：打开、画一页、关掉、内存上限、出错变回卡片。测试用真的 PDF.js 和文字、扫描、中文、有密码、坏掉的 PDF | 不 | 不 | Opus 5.6 high |
 | R2 | space 上看得到页：按钮条、翻页、跳页、记住页、改大小、Show as card / Show pages、Start at this page；手机点空白处的 Add files…；给 Reading Log 读的 `api`（第 6 节）。电脑和手机 | 看得到 | 不（用已有的写法） | Sonnet 5.6 high |
 | R3 | 全屏：电脑和手机，滑动翻页、放大。和图片的全屏共用手势 | 看得到 | 不 | Sonnet 5.6 high |
 | R4 | note box 和 Node 里的 Show pages，手机的 note 页也有 | 看得到 | 不（同上） | Sonnet 5.6 high |
@@ -184,6 +184,33 @@ Reading Log 那边怎么用还没设计，所以只给这两样。
 - 把一页拆出来当一张图片放在 space 上。
 - 阅读进度、书单、EPUB：是另一个计划（Reading Log），不在这里。Forma 只让它读得到页数（第 6 节）。
 
+## 10. R1 做好的（2026-12-26）
+
+代码：`src/attach/pdfpages.ts`（唯一碰 PDF.js 的地方）、`src/obsidian/pdf.ts`（向 Obsidian 要 PDF.js）、`core/platform.ts` 的 `pdf`。还没有画面用它，所以装了也看不出不同。
+
+**R2 怎么用：** 整个插件只做一个 `PdfPages`（上限是这台设备的，不是每个标签页的），`source` 用 `obsidianPdf(loadPdfJs, () => document.baseURI)`。每个显示 PDF 的位置拿一个 `place(told)`：
+
+- 每次画的时候说 `want({ path, stamp, bytes, page, sharp })`，看不见时说 `want(null)`。没有变化时再问一次不花钱。`stamp` 用修改时间，文件变了就重读。
+- 得到 `{ picture, page, pages, size, trouble }`。翻页时，新的一页画好以前 `picture` 还是旧的那页（看它自己的 `page`），画面不会闪。`trouble` 有值就画卡片，`troubleText` 是那一句原因。
+- 有新东西时叫 `told`，再问一次就好。
+- `read` 要给它**自己的一份**内容，PDF.js 会把那块内存拿走。Obsidian 的 `readBytes` 每次都是新的；朋友的网页（`share/shown.ts`）不是，要先复制。
+
+**写之前先想到的，都有测试：**
+
+| 会出什么事 | 怎么办 |
+|---|---|
+| 中文 PDF 没有内嵌字体：不给 PDF.js 字表，字全部不见，也不报错 | 给它 Obsidian 自己带的字表（`/lib/pdfjs/` 里的 cmaps、standard_fonts、wasm）。电脑版里有这个文件夹（别的插件作者写的）；手机上有没有没人说，R2 发布后要看 |
+| 有些扫描是 JPEG 2000 或 JBIG2，新版 PDF.js 要另外的解码文件 | 同一个文件夹给它；JPEG 2000 测过 |
+| 主窗口最小化、space 开在另一个窗口：PDF.js 等主窗口的下一帧，永远不画 | 先看主窗口有没有在画；没有就用印刷的画法，不用等 |
+| 手机睡着时读到一半，醒来像是 “太慢” | 太慢先再试一次，第二次才说 |
+| 同步到一半的 PDF 是坏的 | 坏的只记在那一版，文件变了就重读 |
+| 连按 `›` | 中间几页不画，直接画最后那页 |
+| 某一页坏了 | 只有那一页说看不到，别的页照样能翻 |
+
+**自己定的小事（Deviations）：** (1) 第 5 节的图片总量按解开后的像素算（一页 800 px 约 3.6 MB），不是 JPEG 的大小，因为手机吃紧的是前者；手机约留 16 页，电脑约 55 页。(2) 画面上同时看得到的页比上限还多时，照样全部画出来，只是不换清楚的，免得有几页一直空白。(3) “几秒没翻页” 是 5 秒；打开或画一页超过 30 秒算太慢；可能会好的问题 1 分钟后再问才重试。(4) 一页最长 8192 px（手机的画布更长会失败），很长的长条会比 800 px 窄。(5) 没有内嵌字表时中文是空白，分辨不出来，所以不会变回卡片。
+
+**测试：** `attach/pdfpages.test.ts`（假的 PDF.js：开几份、什么时候关、内存、出错）和 `smoke/pdf-pages.mjs`（真的 PDF.js 6.5，文件在 `smoke/pdf/`，都是编的）。同一套用 3.11 和 5.3 跑过，结果一样：`PDFJS=<那一版的文件夹>`。`pdfjs-dist` 只给测试用，不进插件；R5 会用它。
+
 ## 来源
 
-[Obsidian loadPdfJs](https://docs.obsidian.md/Reference/TypeScript+API/loadPdfJs) · [Linux 上 PDF 空白](https://forum.obsidian.md/t/pdf-viewer-fails-when-app-pdf-url-is-cross-origin-under-electron-39-8-10-cors-enforcement/114368) · [手机上 PDF 太多会关掉](https://forum.obsidian.md/t/mobile-settings-option-to-stop-auto-rendering-inline-pdfs-and-only-render-on-click/66383) · [Canvas 里 PDF 字糊](https://forum.obsidian.md/t/canvas-improve-pdf-files-rendering-quality/50461) · [PDF.js 的旧漏洞](https://github.com/advisories/GHSA-wgrm-67xf-hhpq) · [Miro 各翻各的](https://community.miro.com/ask-the-community-45/resolved-multipage-pdf-indepedent-paging-per-user-8437) · [Miro 拆页变慢](https://community.miro.com/ideas/pdf-extract-pages-feature-improve-miro-performance-10955) · [OneNote 打印件](https://support.microsoft.com/en-us/oneNote/onenote-for-mac-help-and-learning/insert-pdf-printouts-into-notes-in-onenote-for-mac) · [Heptabase PDF](https://wiki.heptabase.com/pdf-annotation)。Obsidian 和 Miro 的几条是论坛帖子，有的是 2022 – 2023 年的，现在可能已经不同。
+[Obsidian loadPdfJs](https://docs.obsidian.md/Reference/TypeScript+API/loadPdfJs) · [Linux 上 PDF 空白](https://forum.obsidian.md/t/pdf-viewer-fails-when-app-pdf-url-is-cross-origin-under-electron-39-8-10-cors-enforcement/114368) · [手机上 PDF 太多会关掉](https://forum.obsidian.md/t/mobile-settings-option-to-stop-auto-rendering-inline-pdfs-and-only-render-on-click/66383) · [Canvas 里 PDF 字糊](https://forum.obsidian.md/t/canvas-improve-pdf-files-rendering-quality/50461) · [手机上中文日文字不见（别的插件）](https://github.com/Joost-8/FineNotes/issues/49) · [Obsidian 的 `/lib/pdfjs/`（ZotLit）](https://github.com/aidenlx/zotlit-repo/pull/1854) · [PDF.js 的旧漏洞](https://github.com/advisories/GHSA-wgrm-67xf-hhpq) · [Miro 各翻各的](https://community.miro.com/ask-the-community-45/resolved-multipage-pdf-indepedent-paging-per-user-8437) · [Miro 拆页变慢](https://community.miro.com/ideas/pdf-extract-pages-feature-improve-miro-performance-10955) · [OneNote 打印件](https://support.microsoft.com/en-us/oneNote/onenote-for-mac-help-and-learning/insert-pdf-printouts-into-notes-in-onenote-for-mac) · [Heptabase PDF](https://wiki.heptabase.com/pdf-annotation)。Obsidian 和 Miro 的几条是论坛帖子，有的是 2022 – 2023 年的，现在可能已经不同。

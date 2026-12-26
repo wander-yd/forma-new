@@ -130,6 +130,7 @@
     "src/obsidian/commands.ts",
     "src/obsidian/dragged.ts",
     "src/obsidian/keys.ts",
+    "src/obsidian/pdf.ts",
     "src/obsidian/sharewire.ts",
     "src/obsidian/vault.ts",
     "src/outline/rows.ts",

@@ -137,6 +137,8 @@ for (const f of all.filter((x) => !inDir(x, 'src/attach'))) {
   assert.ok(!/\bnew Image\(/.test(text) || f === 'src/pictureclip.ts', `${f} loads a picture to read its size: use attach/draw.ts SizeReader`);
   assert.ok(!/\bcard(?:Icon|Detail)\b/.test(text), `${f} decides how a file card looks: ask attach/shown.ts shownAs`);
 }
+// PDF.js is called in one file: which version it is, how many PDFs are open and how much memory they take is its business.
+for (const f of all.filter((x) => x !== 'src/attach/pdfpages.ts')) assert.ok(!/\bgetDocument\(/.test(comments(readFileSync(f, 'utf8'))) || f === 'src/core/platform.ts', `${f} opens a PDF: ask attach/pdfpages.ts`);
 
 // ---------------------------------------------------------------- one writer of the shown .md files (EM2)
 
