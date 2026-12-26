@@ -1,0 +1,37 @@
+# TEMPORARY, removed before this PR is merged: the lock files on a real Windows disk.
+name: tmp windows lock
+on:
+  push:
+    branches: [claude/project-thread-6q9or4]
+jobs:
+  lock:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    defaults: { run: { working-directory: obsidian-plugin, shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund --ignore-scripts=false
+      - run: |
+          npx esbuild src/obsidian/turns.test.ts --bundle --platform=node --outfile=build/turns.cjs --log-level=error
+          for i in 1 2 3 4 5; do node build/turns.cjs; done
+      - run: |
+          cat > build/child.ts <<'TS'
+          import { FileTurns } from '../src/obsidian/turns';
+          import crypto from 'node:crypto'; import fs from 'node:fs/promises'; import path from 'node:path'; import timers from 'node:timers';
+          const [,, vault, locks, n, die] = process.argv;
+          (async () => {
+            const t = new FileTurns({ fs, path, crypto, timers }, vault, locks); const f = path.join(vault, 'n.txt'); let worst = 0; const b0 = performance.now();
+            for (let i = 0; i < +n; i++) { const b = performance.now(); await t.run('n.txt', async () => { const v = +(await fs.readFile(f, 'utf8')); if (die && i === 50) process.exit(1); await fs.writeFile(f, String(v + 1)); }); worst = Math.max(worst, performance.now() - b); }
+            console.log(`${n} turns, ${((performance.now() - b0) / +n).toFixed(2)} ms each, worst ${worst.toFixed(0)} ms`);
+          })();
+          TS
+          npx esbuild build/child.ts --bundle --platform=node --outfile=build/child.cjs --log-level=error
+          mkdir -p tv; printf 0 > tv/n.txt
+          echo alone; node build/child.cjs tv tl 500; cat tv/n.txt; echo
+          printf 0 > tv/n.txt
+          echo "four programs, one stops while it has the lock; want 950"
+          node build/child.cjs tv tl 300 & node build/child.cjs tv tl 300 & node build/child.cjs tv tl 300 & node build/child.cjs tv tl 300 die & wait
+          cat tv/n.txt; echo; ls tl
+          test "$(cat tv/n.txt)" = 950
