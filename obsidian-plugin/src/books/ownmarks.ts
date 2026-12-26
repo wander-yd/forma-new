@@ -248,8 +248,8 @@ export class OwnMarks {
       let change = withMarks(now, w.book, marks, this.host.device);
       // (Gone or damaged since it was last seen here: what was in it then is not lost.)
       let safe = true;
-      // (The file is whole again, but may be an older one: what was kept of it is put in too.)
-      if (now !== null && !change?.aside && rescue.has(key)) for (const b of booksIn(rescue.get(key)!, this.by.file)) change = withMarks(change?.text ?? now, b.book, b.marks, this.host.device) ?? change;
+      // (The file is whole, but not as it was last seen here: it may be an older one that was put back. What it lacks is put in.)
+      if (now !== null && !change?.aside && good !== null && good !== now) for (const b of booksIn(good, this.by.file)) change = withMarks(change?.text ?? now, b.book, b.marks, this.host.device) ?? change;
       if (good !== null && (now === null || change?.aside)) {
         change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
         try { this.host.kept.set(RESCUE_KEY, JSON.stringify([...rescue.set(key, good)])); } catch { safe = false; }

@@ -178,6 +178,18 @@ void (async () => {
     for (let i = 0; i < 30; i++) await b.pass(300_000);
     assert.deepEqual(b.told, ['the Books folder is not there now, or is empty true']);
   }
+  { // an older copy of the file is put in its place: what was made since is put back
+    const b = bench(), own = new OwnMarks(b.host);
+    own.save('b', book, [mark(1)]);
+    await b.pass(1000);
+    const old = b.state.text;
+    own.save('other', { ...book, md5: 'c'.repeat(32) }, [mark(2)]);
+    await b.pass(1000);
+    b.state.text = old;
+    own.save('b', book, [mark(3)]);
+    await b.pass(1000);
+    assert.deepEqual([idsIn(b.state.text), parseMarks(b.state.text!, 'f', 'c'.repeat(32))!.length], [['1', '3'], 1]);
+  }
   { // it is damaged before anything was written here, but was read: what showed is in the new one
     const b = bench(), first = new OwnMarks(b.host);
     first.save('b', book, [mark(1), mark(2)]);

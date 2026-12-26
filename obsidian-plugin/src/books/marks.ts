@@ -152,7 +152,7 @@ function byPlace<P>(all: Iterable<Mark>, find: (m: Mark) => { key: string; place
   for (const m of all) {
     const found = m.text === '' ? null : find(m);
     // (Not found: those with the same words all round are at the same place. A deletion without words is at none.)
-    const key = found?.key ?? (m.text === '' ? `id ${m.id}` : JSON.stringify([m.href, letters(m.text), letters(m.before), letters(m.after)]));
+    const key = found?.key ?? (m.text === '' ? `id ${m.id}` : JSON.stringify([m.href ?? m.spine, letters(m.text), letters(m.before), letters(m.after)]));
     const at = out.get(key) ?? { place: found?.place ?? null, live: [], gone: [] };
     (m.deleted ? at.gone : at.live).push(m);
     out.set(key, at);

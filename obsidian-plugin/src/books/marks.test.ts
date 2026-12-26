@@ -99,6 +99,9 @@ void (async () => {
   assert.deepEqual(shownMarks(latest(k1, k2, p1), none).length, 2, 'also when they are not found in the book');
   assert.equal(shownMarks(latest(k1, make('k3', 'same words', phone, NOW - 40), parseMark({ ...k2.raw, before: 'elsewhere' }, 'f', null)!), none).length, 2, 'the same words at another place are another one');
 
+  const noHref = (id: string, spine: number): Mark => parseMark({ id: `mark-${id}-x`, text: 'No.', spine, changed: '2026-01-01T00:00:00Z' }, 'f', null)!;
+  assert.deepEqual([shownMarks([noHref('a', 1), noHref('b', 2)], none).length, shownMarks([noHref('a', 1), noHref('b', 1)], none).length], [2, 1], 'nor in another chapter, by whatever that is named');
+
   // a third one turns up after that was deleted
   const [only] = edit([k1], { deleted: true }, NOW, [], me);
   assert.deepEqual(show([k1, only, k2]), [], 'nobody changed it since: deleted too');

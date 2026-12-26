@@ -130,6 +130,11 @@ void (async () => {
     answer(far);
     await rest();
     assert.match(cards.look('a.epub')!.badge, /^95%/);
+    near = [{ ...phone(1, 0.6, 30, NOW - 3600_000), file: 'progress-1.json' }];
+    cards.refresh();
+    await rest();
+    assert.match(cards.look('a.epub')!.badge, /^30%/, 'what is newer in the vault is said while the drive is still asked');
+    near = [];
     dead = true;
     cards.refresh();
     answer(far);

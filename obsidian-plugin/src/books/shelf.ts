@@ -194,6 +194,6 @@ export class BookShelf {
     // (A folder on a slow drive can come after the others, or not at all. What is known of it stays: of each file the newest.)
     let some: Progress[] = [];
     const known = (): Progress[] => [...some, ...e.others].sort((a, b) => b.at - a.at).filter((p, i, all) => all.findIndex((q) => q.file === p.file) === i);
-    take(await this.source.readings(path, e.book.md5, (s) => { some = s; if (e.others.length === 0) take(s); }).catch(known));
+    take(await this.source.readings(path, e.book.md5, (s) => { some = s; take(known()); }).catch(known));
   }
 }
