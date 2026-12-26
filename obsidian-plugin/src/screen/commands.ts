@@ -14,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'sharing' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'sharing' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -66,6 +66,7 @@ export class ScreenCommands {
       case 'balance': this.balance(c.id, c.on); break;
       case 'reset-width': this.resetWidth(); break;
       case 'add-note': this.s.noteFiles.pickAdd(); break;
+      case 'add-files': this.s.bars.attachTool?.pick(); break;
       case 'move-to': this.s.filing.moveTo(); break;
       case 'tags': this.s.filing.openTags(); break;
       case 'when-pick': this.s.filing.openWhen(); break;

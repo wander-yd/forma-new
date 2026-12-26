@@ -31,6 +31,7 @@ import { viewsOf } from './core/leaves';
 import type { Daywheels } from './obsidian/daywheel';
 import type { ShareDesk } from './sharing/desk';
 import { openShareWindow } from './sharing/window';
+import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
 
@@ -62,8 +63,8 @@ export class XmindView extends FileView {
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
   private focus: string | null = null;
 
-  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf) {
+  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. [pdfs]: its one for PDF pages. */
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null, daywheels?: Daywheels, filters?: FilterStore, sharing?: SharingOf, pdfs?: PdfService) {
     super(leaf);
     provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
@@ -91,6 +92,7 @@ export class XmindView extends FileView {
         out: obsidianFileOut(this.app, files, Platform.isMobile),
       },
       sizes,
+      pdfs,
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
       file: () => this.file,

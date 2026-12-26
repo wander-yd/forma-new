@@ -19,6 +19,7 @@ import { NoteBoxes } from '../space/objects/notes';
 import { FreeFiles } from '../space/objects/files';
 import { NotePictures } from '../mapview/notepictures';
 import { PictureViewer } from '../ui/pictureview';
+import { PdfPageMemory } from '../attach/pdfmemory';
 import { drawNote } from '../mapview/notebox';
 import { NOT_SHARED } from '../viewonly';
 import { isMasterMap } from '../sprint/master';
@@ -28,7 +29,7 @@ import type { MenuEntry } from '../viewhost';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
-  constructor(private readonly s: Pick<ScreenParts, 'screenPictures' | 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'playCard' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'screenPictures' | 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'playCard' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'viewSize' | 'pdfBar' | 'where' | 'world'>) {}
 
   /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
   private readonly cardEditing: CardEditorEffects = {
@@ -208,6 +209,20 @@ export class ScreenObjects {
     takeOut: (id) => this.notePictures.takeOut(id),
     notice: (message) => { this.s.shell.platform.notice(message); },
     now: () => Date.now(),
+    pdf: {
+      service: this.s.shell.pdfs ?? null,
+      file: (target) => {
+        const path = this.s.pictures.path(target), f = path === null ? null : this.s.vaultPlatform.vault.get(path);
+        return f && { path: f.path, stamp: `${f.mtime}`, bytes: f.size };
+      },
+      memory: new PdfPageMemory(this.s.kept),
+      mapPath: () => this.s.shell.file()?.path ?? '',
+      visible: () => { const size = this.s.viewSize(); return size && this.s.viewport.visible(size); },
+      density: () => this.s.scale * (this.s.contentEl.ownerDocument.defaultView?.devicePixelRatio ?? 1),
+      redraw: () => this.s.drawSoon(),
+      changed: () => this.s.pdfBar.update(),
+      later: (ms, f) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); },
+    },
   });
 
   /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */

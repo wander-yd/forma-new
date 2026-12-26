@@ -2,6 +2,7 @@
 // given and the keys it takes. Types only.
 import type { FileOut, FormaPlatform, MenuItem, MenuPoint } from '../core/platform';
 import type { Files } from '../core/files';
+import type { PdfService } from '../attach/pdfreads';
 import type { FormaIndex } from '../note/linkindex';
 import type { DeviceSizes } from '../store/devicesizes';
 import type { KeyValue } from '../space/viewmemory';
@@ -53,6 +54,8 @@ export interface ScreenShell {
   readonly index?: FormaIndex;
   /** Renaming (and moving), deleting a file the app's own way, and the vault's folders (the page list, page-tree.md §6, PT5). Left out: the list cannot rename, move or delete. */
   readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
+  /** The pages of PDFs, one for the whole app, and where a page turned is told. Left out: every PDF is a card. */
+  readonly pdfs?: PdfService;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */

@@ -7,7 +7,8 @@ import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '.
 import { newId } from '../edit';
 import { type Embed, parseEmbedLine, writeEmbedLine } from '../note/syntax/embed';
 import { fileKind } from './embed';
-import { isCard } from './card';
+import { CARD_SIZE, isCard } from './card';
+import { MIN_PAGE_WIDTH, showsPage } from './pdfline';
 import { isNoteAt } from '../note/model';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
@@ -25,8 +26,8 @@ interface Point { x: number; y: number }
 
 /** The space between pictures dropped together. */
 export const ROW_GAP = 16;
-/** The default size of the card of a video, audio, PDF or other file (F4). The words inside keep their size; the card is cut to the box. */
-export const CARD_SIZE: Size = { w: 260, h: 64 };
+// The card of a video, audio, PDF or other file (F4) has this size. The words inside keep their size; the card is cut to the box.
+export { CARD_SIZE };
 /** A card is never narrower than this: at the card's shape its two lines of words still fit in the height that gives (52). */
 export const MIN_CARD_WIDTH = 210;
 /** A free video is never drawn narrower than this: its ▶ and the player's controls stay usable. */
@@ -110,6 +111,8 @@ export function videoBox(e: Stored, natural: Size | null): Size {
 export function fileBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
   if (fileKind(e.target) === 'image') return pictureSize(e, natural, 'space', crop);
   if (isFreeVideo(e.target)) return videoBox(e, natural);
+  // A PDF that shows its page (pdfline.ts): its line's size, which keeps the page's shape.
+  if (showsPage(e)) return { w: Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_PAGE_WIDTH, e.width!)), h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height!)) };
   // A size written by hand stays within what a card can be drawn at.
   const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_CARD_WIDTH, e.width ?? CARD_SIZE.w));
   if (e.height !== undefined && e.width !== undefined) return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height)) };
