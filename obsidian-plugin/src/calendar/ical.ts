@@ -14,6 +14,8 @@ export interface Entry {
   start: Moment;
   /** How long, in milliseconds; whole days for a whole-day event. */
   length: number;
+  /** So many days on the wall before [length] begins, in milliseconds (DURATION:P1D: until the same time tomorrow). */
+  days?: number;
   /** An RRULE without its COUNT and UNTIL. */
   rule?: string;
   /** The last moment (or day) of the rule. */
@@ -37,11 +39,15 @@ export interface CalendarData {
   unread: number;
 }
 
-const WANTED = /^(?:UID|SUMMARY|LOCATION|DESCRIPTION|DTSTART|DTEND|DURATION|RRULE|RDATE|EXDATE|RECURRENCE-ID|STATUS)(?=[;:])/i;
-/** How many events are read between two pieces: few, because one that somebody made to be slow can take 30 ms. */
-const PIECE = 25;
+const WANTED = /^(?:UID|SUMMARY|LOCATION|DESCRIPTION|DTSTART|DTEND|DURATION|RRULE|EXRULE|RDATE|EXDATE|RECURRENCE-ID|STATUS)(?=[;:])/i;
+/** How many events are read between two pieces at most, and for how long (in milliseconds). */
+const PIECE = 25, TURN = 10;
 
 type Lines = Map<string, string[]>;
+function add<T>(to: Map<string, T[]>, key: string, one: T): void {
+  const list = to.get(key);
+  if (list) list.push(one); else to.set(key, [one]);
+}
 
 /** The events of the file, line by line without what is inside them, and its zones; null when it is no whole calendar. */
 function split(text: string): { name: string; events: Lines[]; zones: Map<string, string> } | null {
@@ -70,7 +76,7 @@ function split(text: string): { name: string; events: Lines[]; zones: Map<string
     } else if (inside[1] === 'VTIMEZONE') zone.push(line);
     else if (inside.length === 2 && inside[1] === 'VEVENT') {
       const key = WANTED.exec(line)?.[0].toUpperCase();
-      if (key) event.set(key, [...(event.get(key) ?? []), line]);
+      if (key) add(event, key, line);
     } else if (inside.length === 1 && /^X-WR-CALNAME[;:]/i.test(line)) {
       try { name = words([line]); } catch { /* then it has none */ }
     }
@@ -84,19 +90,24 @@ const LONGEST = 36_525 * DAY, LONGEST_REPEATED = 366 * DAY;
 const FIRST = wallOf('1000-01-01'), LAST = wallOf('8000-01-01');
 
 /** How long it is, and the zone of its end when nobody knows it. */
-function lengthOf(event: Lines, start: Moment, zones: Zones): { length: number; lostEnd?: string } {
+function lengthOf(event: Lines, start: Moment, zones: Zones): Pick<Entry, 'length' | 'days' | 'lostEnd'> {
   const [end] = moments(event.get('DTEND')?.slice(0, 1)), lasts = duration(event.get('DURATION'));
   if (start.day) return { length: Math.max(DAY, end ? startOfDay(end.at) - start.at : lasts ? lasts.days + startOfDay(lasts.time) : 0) };
-  const from = zones.toMoment(start.at, start.zone);
   if (end) {
-    const length = Math.max(0, start.zone || end.zone ? zones.toMoment(end.at, end.zone) - from : end.at - start.at);
+    const length = Math.max(0, start.zone || end.zone ? zones.toMoment(end.at, end.zone) - zones.toMoment(start.at, start.zone) : end.at - start.at);
     return zones.unknown(end.zone) ? { length, lostEnd: end.zone } : { length };
   }
-  return { length: lasts ? zones.toMoment(start.at + lasts.days, start.zone) - from + lasts.time : 0 };
+  return { length: lasts?.time ?? 0, ...(lasts?.days ? { days: lasts.days } : {}) };
 }
 
-/** One event. Throws when it cannot be read. */
-function entryOf(event: Lines, zones: Zones, nr: number): Entry {
+/** What says no zone is in that of the event: some programs write the end of a rule so, and what is taken out. */
+const inZone = (m: Moment, zone: string): Moment => (m.zone || m.day || !zone ? m : { ...m, zone });
+
+/** How long the longest of its repeats is. */
+export const longestOf = (e: Entry): number => (e.also ?? []).reduce((most, m) => Math.max(most, m.length ?? 0), e.length + (e.days ?? 0));
+
+/** One event; [of]: the one of the repeats of its uid that it takes the place of. Throws when it cannot be read. */
+function entryOf(event: Lines, zones: Zones, nr: number, of?: Moment): Entry {
   const [start] = moments(event.get('DTSTART')?.slice(0, 1));
   if (!start) throw new Error('no start');
   const entry: Entry = {
@@ -104,11 +115,12 @@ function entryOf(event: Lines, zones: Zones, nr: number): Entry {
     title: words(event.get('SUMMARY')), place: words(event.get('LOCATION')), notes: words(event.get('DESCRIPTION')),
     start, ...lengthOf(event, start, zones),
   };
-  // What says no zone is in that of the event: some programs write the end of a rule so, and what is taken out.
-  const here = (m: Moment): Moment => (m.zone || m.day || !start.zone ? m : { ...m, zone: start.zone });
-  const [of] = moments(event.get('RECURRENCE-ID')?.slice(0, 1)), line = event.get('RRULE')?.[0];
-  if (of) entry.of = here(of);
+  const here = (m: Moment): Moment => inZone(m, start.zone);
+  const rules = event.get('RRULE') ?? [], line = rules[0];
+  if (of) entry.of = of;
   else {
+    // Old forms that nobody should write: half of what it says would be wrong days.
+    if (rules.length > 1 || event.has('EXRULE')) throw new Error('more than one rule');
     if (line) {
       const { rule, count, until } = ruleLine(line);
       repeats(rule, start.at, start.at, start.at); // (throws when it is no rule)
@@ -117,11 +129,15 @@ function entryOf(event: Lines, zones: Zones, nr: number): Entry {
       if (until) entry.until = here(until);
       if (last !== null) entry.until = { at: last, zone: start.zone, ...(start.day ? { day: true as const } : {}) };
     }
-    const also = moments(event.get('RDATE')).map(here), not = moments(event.get('EXDATE')).map(here);
+    const also = moments(event.get('RDATE')).map((m) => {
+      const { end, ...one } = here(m);
+      return end === undefined ? one : { ...one, length: Math.max(0, zones.toMoment(end, one.zone) - zones.toMoment(one.at, one.zone)) };
+    });
+    const not = moments(event.get('EXDATE')).map(here);
     if (also.length) entry.also = also;
     if (not.length) entry.not = not;
   }
-  const longest = Math.max(entry.length, ...(entry.also ?? []).map((m) => m.length ?? 0));
+  const longest = longestOf(entry);
   if (start.at < FIRST || start.at + longest > LAST || longest > (entry.rule || entry.also ? LONGEST_REPEATED : LONGEST)) throw new Error('out of time');
   return entry;
 }
@@ -133,20 +149,24 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
   const data: CalendarData = { name: file.name, entries: [], zones: {}, unread: 0 };
   for (const [name, rules] of file.zones) if (!isKnownZone(name)) data.zones[name] = rules;
   const zones = new Zones(data.zones);
-  const changed = new Map<string, Moment[]>(), whole: Entry[] = [];
+  const changed = new Map<string, Moment[]>(), whole = new Map<string, Entry[]>();
+  let turn = Date.now(), read = 0;
   for (let i = 0; i < file.events.length; i++) {
-    if (i % PIECE === 0) yield undefined;
+    if (i === 0 || ++read >= PIECE || Date.now() - turn >= TURN) { yield undefined; turn = Date.now(); read = 0; }
+    const event = file.events[i];
     try {
-      const entry = entryOf(file.events[i], zones, i), cancelled = /^CANCELLED$/i.test(words(file.events[i].get('STATUS')));
-      if (entry.of) changed.set(entry.uid, [...(changed.get(entry.uid) ?? []), entry.of]);
-      else if (!cancelled) whole.push(entry);
-      if (!cancelled) data.entries.push(entry);
+      const [of] = moments(event.get('RECURRENCE-ID')?.slice(0, 1));
+      // Noted first: when the change cannot be read, the old time is still not right.
+      if (of) add(changed, words(event.get('UID')), of);
+      const entry = entryOf(event, zones, i, of);
+      if (/^CANCELLED$/i.test(words(event.get('STATUS')))) continue;
+      if (!of) add(whole, entry.uid, entry);
+      data.entries.push(entry);
     } catch { data.unread++; }
   }
-  for (const entry of whole) {
-    const not = changed.get(entry.uid);
-    if (not) entry.not = [...(entry.not ?? []), ...not];
-  }
+  // Which one is changed is said in the zone of those that repeat, when no zone is said.
+  for (const [uid, moved] of changed) for (const entry of whole.get(uid) ?? []) entry.not = [...(entry.not ?? []), ...moved.map((m) => inZone(m, entry.start.zone))];
+  for (const entry of data.entries) if (entry.of) entry.of = inZone(entry.of, (whole.get(entry.uid)?.[0] ?? entry).start.zone);
   return data;
 }
 

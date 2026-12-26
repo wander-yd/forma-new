@@ -2,7 +2,7 @@
 // name; a file's own rules (a VTIMEZONE) are for the names it does not know ("Eastern Standard Time"). ical.js is not asked:
 // it takes a zone whose rules are not in the file for the device's own, and Google's files have only the rules of today.
 import { type Moment, moments, ruleLine, words } from './lines';
-import { repeats } from './repeat';
+import { lastOf, repeats } from './repeat';
 import { DAY, wallOf } from './wall';
 
 const MINUTE = 60_000;
@@ -58,6 +58,9 @@ class KnownZone extends Zone {
 /** One change of the clocks and how it comes back: from which offset to which, first at [start] on the old clock. */
 interface Change { from: number; to: number; start: number; rule?: string; /** the last one, on the old clock */ until: number; also: number[] }
 
+/** So many changes a zone may have, and so many that come back: a real one with all its history has fewer. */
+const CHANGES = 400, RULES = 40;
+
 /** A zone from its rules in the file. Throws when they cannot be used. */
 class FileZone extends Zone {
   private readonly changes: Change[];
@@ -71,11 +74,14 @@ class FileZone extends Zone {
       const [start] = moments(of('DTSTART')).map(wall), line = of('RRULE')[0], also = moments(of('RDATE')).map(wall);
       if (start === undefined) throw new Error('no start');
       if (!line) return { from, to, start, until: Infinity, also };
-      const { rule, until } = ruleLine(line);
+      const { rule, count, until } = ruleLine(line);
+      // Once a year, or it is no zone's.
+      if (!/^FREQ=YEARLY(?!.*FREQ=)/i.test(rule)) throw new Error('no rule of a zone');
       repeats(rule, start, start, start); // (throws when it is no rule)
-      return { from, to, start, rule, until: until ? wall(until) + (until.day ? DAY - 1 : 0) : Infinity, also };
+      const last = count ? lastOf(rule, start, count) ?? Infinity : until ? wall(until) + (until.day ? DAY - 1 : 0) : Infinity;
+      return { from, to, start, rule, until: last, also };
     });
-    if (!this.changes.length) throw new Error('no rules');
+    if (!this.changes.length || this.changes.length > CHANGES || this.changes.filter((c) => c.rule).length > RULES) throw new Error('no zone');
   }
 
   /** The last time the clocks changed so, before a moment, or -Infinity. */
@@ -140,4 +146,16 @@ export class Zones {
 
   /** What the wall says on this device at a moment. */
   toWall(moment: number): number { return this.own.toWall(moment); }
+}
+
+const kept = new WeakMap<Readonly<Record<string, string>>, Map<string, Zones>>();
+/** The zones of a calendar with these rules, seen from [device]: the same ones each time, for they remember what they found. */
+export function zonesOf(rules: Readonly<Record<string, string>>, device?: string): Zones {
+  let all = kept.get(rules);
+  if (!all) kept.set(rules, all = new Map());
+  // (This device's own zone is asked each time: it can be carried to another.)
+  const name = device ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  let zones = all.get(name);
+  if (!zones) all.set(name, zones = new Zones(rules, name));
+  return zones;
 }

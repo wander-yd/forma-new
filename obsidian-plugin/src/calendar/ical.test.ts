@@ -76,6 +76,7 @@ assert.equal(readCalendar(`\uFEFF${file(one('DTSTART:20270811T060000Z')).replace
     one('DTSTART;VALUE=DATE:20270825'), one('DTSTART;VALUE=DATE:20270826', 'DTEND;VALUE=DATE:20270826'), one('DTSTART;VALUE=DATE:20270827', 'DURATION:P2D'),
   );
   for (const zone of [SG, CHICAGO, 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC']) same(data, '2027-08-01', '2027-08-31', ['08-11', '08-19..08-21', '08-25', '08-26', '08-27..08-28'], `whole days are the same days in ${zone}`, zone);
+  same(read(one('DTSTART:20270811', 'DTEND:20270813'), one('DTSTART;VALUE=DATE:20270815', 'DTEND:20270817')), '2027-08-01', '2027-08-31', ['08-11..08-12', '08-15..08-16'], 'days that do not say that they are days');
   same(data, '2027-08-20', '2027-08-20', ['08-19..08-21'], 'a day in the middle');
   same(data, '2027-08-22', '2027-08-24', [], 'its end is the day after it, not one of its days');
   // Whole days that repeat, with one taken out and one moved.
@@ -114,6 +115,8 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   same(read(one(`DTSTART;TZID=${NY}:20270313T013000`, `DTEND;TZID=${NY}:20270313T023000`, 'RRULE:FREQ=DAILY;COUNT=2')), '2027-03-13', '2027-03-14', ['03-13 01:30-02:30', '03-14 01:30-03:30'], 'an hour over the change', NY);
   // A day long is a day on the wall; a day's worth of hours is not.
   same(read(one(`DTSTART;TZID=${NY}:20270313T120000`, 'DURATION:P1D'), one(`DTSTART;TZID=${NY}:20270313T130000`, 'DURATION:PT24H')), '2027-03-13', '2027-03-13', ['03-13 12:00-03-14 12:00', '03-13 13:00-03-14 14:00'], 'P1D and PT24H over the change', NY);
+  same(read(one(`DTSTART;TZID=${NY}:20270313T120000`, 'DURATION:P1D', 'RRULE:FREQ=WEEKLY;COUNT=2')), '2027-03-13', '2027-03-21', ['03-13 12:00-03-14 12:00', '03-20 12:00-03-21 12:00'], 'and P1D again in a week without one', NY);
+  same(read(one(`DTSTART;TZID=${NY}:20270301T230000`, `RDATE;TZID=${NY};VALUE=PERIOD:20270313T230000/20270314T040000`)), '2027-03-13', '2027-03-14', ['03-13 23:00-03-14 04:00'], 'a period over the change', NY);
 }
 {
   // A zone the device does not know, with its rules in the file (Outlook writes such names).
@@ -124,6 +127,11 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   const data = read(weekly('Eastern Standard Time'), zone('Eastern Standard Time'));
   same(data, '2027-03-08', '2027-03-16', ['03-08 22:00-23:00', '03-15 21:00-22:00'], 'the rules in the file are used, wherever they stand in it');
   assert.equal(eventsOn(data, '2027-03-08', '2027-03-08', SG)[0].unknownZone, undefined);
+  // Rules that ended: with COUNT as with UNTIL.
+  for (const end of ['COUNT=1', 'UNTIL=20010311T070000Z']) {
+    const data = read(zone('Old').replace(/1601(?=0101T020000)/g, '2001').replace('RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3', `RRULE:FREQ=YEARLY;BYDAY=2SU;BYMONTH=3;${end}`).replace('DTSTART:20010101T020000\r\nTZOFFSETFROM:-0500', 'DTSTART:20010311T020000\r\nTZOFFSETFROM:-0500'), one('DTSTART;TZID=Old:20270701T090000'));
+    same(data, '2027-07-01', '2027-07-01', ['07-01 14:00-14:00'], `summer time stopped by ${end}`, 'UTC');
+  }
   // The hour that is not there, and the one that comes twice, are read as in a zone the device knows.
   for (const at of ['20270314T023000', '20270314T033000', '20271107T003000', '20271107T013000', '20271107T023000', '19980701T090000', '20600701T090000']) {
     const day = `${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)}`;
@@ -148,8 +156,9 @@ same(read(one(`DTSTART;TZID=${NY}:20270701T200000`)), '2027-07-01', '2027-07-01'
   }
   for (const odd of ['RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'RRULE:FREQ=YEARLY;FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30']) {
     const t = Date.now();
-    assert.equal(eventsOn(read(zone('Odd').replace(/RRULE:.*/, odd), weekly('Odd')), '2027-03-08', '2027-03-08', SG).length, 1, odd);
-    assert.ok(Date.now() - t < 500, `${odd} took ${Date.now() - t} ms`);
+    const parts = zone('Odd').replace(/RRULE:.*/, odd).replace(/BEGIN:STANDARD[^]*?END:STANDARD\r\n/, (part) => part.repeat(400));
+    assert.equal(eventsOn(read(parts, one('DTSTART;TZID=Odd:20270301T090000', 'RRULE:FREQ=DAILY')), '2027-03-01', '2027-03-31', SG).length, 31, odd);
+    assert.ok(Date.now() - t < 1000, `${odd} took ${Date.now() - t} ms`);
   }
 }
 
@@ -218,6 +227,12 @@ same(read(one('DTSTART:20270105T090000Z', 'DTEND:20270105T100000Z', 'RDATE;VALUE
   const far = event('UID:standup', 'SUMMARY:Far', `RECURRENCE-ID;TZID=${NY}:20270315T090000`, `DTSTART;TZID=${NY}:20270610T110000`);
   same(read(master(), far), '2027-06-09', '2027-06-13', ['06-10 11:00-11:00 Far'], 'moved to another month', NY);
   same(read(master(), far), '2027-03-15', '2027-03-15', [], 'and gone from its own day', NY);
+  // The changed one named without a zone: in that of the series, not of its own new time.
+  same(read(master(), event('UID:standup', 'SUMMARY:Moved', 'RECURRENCE-ID:20270308T090000', 'DTSTART:20270308T200000Z')), '2027-03-08', '2027-03-08', ['03-08 15:00-15:00 Moved'], 'not twice', NY);
+  // A change that cannot be read: the old time is wrong all the same.
+  const broken = read(master(), event('UID:standup', `RECURRENCE-ID;TZID=${NY}:20270308T090000`, `DTSTART;TZID=${NY}:20270308T100000`, 'DTEND:soon'));
+  same(broken, '2027-03-08', '2027-03-08', [], 'a change that cannot be read', NY);
+  assert.equal(broken.unread, 1);
   // Moved to the very time of another one: there are two.
   same(read(master(), event('UID:standup', 'SUMMARY:Extra', `RECURRENCE-ID;TZID=${NY}:20270308T090000`, `DTSTART;TZID=${NY}:20270315T090000`, `DTEND;TZID=${NY}:20270315T091500`)), '2027-03-08', '2027-03-15', ['03-15 09:00-09:15 Extra', '03-15 09:00-09:15 Stand-up'], 'two at one time', NY);
   // Invited to only one of them: the rest is not in the file.
@@ -245,7 +260,7 @@ same(read(event('UID:twice', 'DTSTART:20270811T060000Z'), event('UID:twice', 'DT
   const steps = readInPieces(text);
   let pieces = 0, got: CalendarData | null = null;
   for (;;) { const s = steps.next(); if (s.done) { got = s.value; break; } pieces++; }
-  assert.ok(pieces >= 4, 'a big calendar gives the screen a turn in between');
+  assert.ok(pieces >= 18, 'a big calendar gives the screen a turn in between');
   assert.deepEqual(got, readCalendar(text));
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
   assert.deepEqual(eventsOn(got as CalendarData, '2027-08-09', '2027-08-13'), eventsOn(got as CalendarData, '2027-08-09', '2027-08-13', here), 'no zone given: this device\u2019s');
@@ -255,7 +270,7 @@ same(read(event('UID:twice', 'DTSTART:20270811T060000Z'), event('UID:twice', 'DT
 
 // Anyone can send an invitation. A rule with no day in it, or with millions, thirty of them, or a length of a million
 // years, may not hold up the app or take the other events with it.
-for (const rule of ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=2', 'FREQ=WEEKLY;BYMONTH=2;BYDAY=MO;INTERVAL=5200', 'FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=31', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=5', 'FREQ=MONTHLY;INTERVAL=336;BYDAY=5MO', 'FREQ=DAILY;COUNT=999999999', 'FREQ=DAILY;INTERVAL=999999999;COUNT=5', 'FREQ=YEARLY;INTERVAL=99999',
+for (const rule of ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30;COUNT=2', 'FREQ=WEEKLY;BYMONTH=2;BYDAY=MO;INTERVAL=5200', 'FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=31', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30;COUNT=5', 'FREQ=MONTHLY;INTERVAL=336;BYDAY=5MO', 'FREQ=DAILY;COUNT=999999999', `FREQ=DAILY;BYHOUR=${Array.from({ length: 24 }, (_, i) => i).join()};COUNT=36000`, 'FREQ=DAILY;INTERVAL=999999999;COUNT=5', 'FREQ=YEARLY;INTERVAL=99999',
   `FREQ=DAILY;BYHOUR=${Array.from({ length: 24 }, (_, i) => i).join()};BYMINUTE=${Array.from({ length: 60 }, (_, i) => i).join()}`, 'FREQ=SECONDLY', 'FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=MONTHLY;BYDAY=0MO', 'FREQ=DAILY;COUNT=0', 'FREQ=DAILY;COUNT=x', 'UNTIL=20280101']) {
   const t = Date.now();
   const data = read(...Array.from({ length: 30 }, () => one('DTSTART:20000205T090000Z', 'DTEND:20001205T090000Z', `RRULE:${rule}`)), one('SUMMARY:Mine', 'DTSTART:20270811T060000Z').replace('SUMMARY:Event\r\n', ''));
@@ -265,6 +280,13 @@ for (const rule of ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=DAILY;BYMONTH=2;
 {
   // By the hour or shorter is no calendar's rule: counted as not read, not shown once as if that were all.
   assert.equal(read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=HOURLY')).unread, 1);
+  // Two rules, or one that takes days out (an old form): not half of it.
+  assert.equal(read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY;COUNT=3', 'EXRULE:FREQ=WEEKLY'), one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY;COUNT=3', 'RRULE:FREQ=WEEKLY')).unread, 2);
+  const t = Date.now(), many = read(one('DTSTART:20270811T060000Z', 'RRULE:FREQ=DAILY', ...Array.from({ length: 30_000 }, () => 'EXDATE:20270812T060000Z')));
+  same(many, '2027-08-11', '2027-08-13', ['08-11 14:00-14:00', '08-13 14:00-14:00'], 'thirty thousand taken out');
+  assert.ok(Date.now() - t < 1500, `thirty thousand lines took ${Date.now() - t} ms`);
+  // The most there can be in a day, for a whole month.
+  assert.equal(eventsOn(read(one('DTSTART:20270801T000000Z', `RRULE:FREQ=DAILY;BYHOUR=${Array.from({ length: 24 }, (_, i) => i).join()}`)), '2027-08-01', '2027-08-31', 'UTC').length, 31 * 24);
   const odd = read(one('DTSTART:20270811T060000Z', 'DURATION:P99999999W'), one('DTSTART:20270811T060000Z', 'DTEND:99991231T000000Z'), one('DTSTART:00010101T000000Z'), one('DTSTART;VALUE=DATE:99991231'),
     one('DTSTART:20270811T060000Z', 'DTEND:20300811T060000Z', 'RRULE:FREQ=DAILY'), one('DTSTART:20270811T010000Z', 'RRULE:FREQ=DAILY;UNTIL=99991231T235959Z', 'EXDATE:99991231T235959Z'));
   assert.equal(odd.unread, 5);

@@ -8,8 +8,8 @@ export interface Moment {
   at: number; zone: string;
   /** a whole day */
   day?: true;
-  /** An extra date can say how long it is itself, in milliseconds. */
-  length?: number;
+  /** An extra date can say itself how long it is (in milliseconds) or when it ends (on the wall, in its zone). */
+  length?: number; end?: number;
 }
 
 /** The text of the first of [lines], as it is meant (without the marks before a comma). */
@@ -17,7 +17,9 @@ export const words = (lines: string[] | undefined): string => (lines ? String(IC
 
 /** The times on [lines] (EXDATE can have several). Throws when one is none. */
 export function moments(lines: string[] | undefined): Moment[] {
-  return (lines ?? []).flatMap((line) => {
+  return (lines ?? []).flatMap((written) => {
+    // A day without VALUE=DATE is not right, and is written.
+    const line = written.replace(/^([\w-]+)((?:;(?!VALUE=)[^:;]*)*:)(?=\d{8}(?:,\d{8})*\s*$)/i, '$1;VALUE=DATE$2');
     const property = ICAL.Property.fromString(line);
     const zone = property.getFirstParameter('tzid') ?? '';
     const moment = (t: unknown): Moment => {
@@ -31,7 +33,7 @@ export function moments(lines: string[] | undefined): Moment[] {
     return (property.getValues() as unknown[]).map((value) => {
       if (!(value instanceof ICAL.Period)) return moment(value);
       const start = moment(value.start), end = value.end as ICAL.Time | null, duration = value.duration as ICAL.Duration | null;
-      return { ...start, length: Math.max(0, end ? moment(end).at - start.at : (duration?.toSeconds() ?? 0) * 1000) };
+      return end ? { ...start, end: moment(end).at } : { ...start, length: Math.max(0, (duration?.toSeconds() ?? 0) * 1000) };
     });
   });
 }
@@ -54,6 +56,6 @@ export function ruleLine(line: string): { rule: string; count?: number; until?: 
     out.count = Number(count);
     if (!Number.isInteger(out.count) || out.count < 1) throw new Error(`bad COUNT: ${line}`);
   }
-  if (until) [out.until] = moments([`DTSTART${until.length > 8 ? '' : ';VALUE=DATE'}:${until}`]);
+  if (until) [out.until] = moments([`DTSTART:${until}`]);
   return out;
 }

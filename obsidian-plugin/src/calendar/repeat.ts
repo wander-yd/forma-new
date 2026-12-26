@@ -9,10 +9,10 @@ import ICAL from 'ical.js';
 import { weekday } from '../core/days';
 import { DAY, dayOfWall, startOfDay, wallOf } from './wall';
 
-/** So many days are looked at for one question (a hundred years), and so many times given: more than any calendar has. */
-const LOOKS = 36_600, GIVEN = 2_000;
-/** So many times in one day. */
-const TIMES = 100;
+/** So many times in one day; a rule with more is not read. */
+const TIMES = 24;
+/** So many days are looked at for one question (a hundred years), and so many times given (more than a year of the most). */
+const LOOKS = 36_600, GIVEN = 10_000;
 
 const NAMES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 /** 0 for a Monday, of a day counted from 1970-01-01 (a Thursday). */
@@ -150,6 +150,7 @@ export function repeats(text: string, start: number, lo: number, hi: number): nu
 export function lastOf(text: string, start: number, count: number): number | null {
   let nr = 1, last = start;
   if (count <= 1) return start;
+  if (count > LOOKS) return null;
   for (const at of named(ruleOf(text, start), start, start, FAR)) { last = at; if (++nr >= count) return last; }
   return null;
 }
