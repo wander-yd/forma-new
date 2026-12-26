@@ -226,6 +226,60 @@ await part('web desktop', async () => {
   await page.close();
 });
 
+// ================================================================ on a computer, right after a space is opened (found by using Forma's own app)
+await part('web on a computer: keys, search, menu, PDF', async () => {
+  const page = await open(false);
+  await page.evaluate(([b]) => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('text.pdf', b)).then(() => web.put('Read.forma', web.sampleWithFile('![[text.pdf]]'))), [[...readFileSync(join(here, 'pdf', 'text.pdf'))]]);
+  await page.evaluate((s) => web.start(false, s), standIn);
+  await page.click('.fw-open-btn');
+
+  // ---- the keys are the map's as soon as a space is there, with no press on the map first ----
+  const searchOpens = async (what) => {
+    await page.keyboard.press('Control+f');
+    await until(page, () => document.activeElement?.closest('.forma-search'), null, `desktop: Ctrl+F opens the search ${what}`, 2000);
+  };
+  await page.click('.fw-row.fw-file:has-text("Home.forma")');
+  await until(page, () => web.drawn().includes('A'), null, 'desktop: a space picked in the list opens');
+  await searchOpens('right after a space was picked in the list');
+  const wide = await page.evaluate(() => { const m = document.querySelector('.forma-dialog .modal'); return m && [m.scrollWidth, m.clientWidth]; });
+  ok(wide && wide[0] <= wide[1], `desktop: the search box does not scroll sideways (${wide})`);
+  await page.keyboard.press('Escape');
+  await until(page, () => !document.querySelector('.forma-search'), null, 'desktop: Esc closes the search');
+  await page.click('.fw-new-map');
+  await until(page, () => web.drawn().includes('Central Node'), null, 'desktop: New mind map opens a new one');
+  await searchOpens('right after New mind map');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => web.open('Home.forma'));
+  await until(page, () => web.drawn().includes('A'), null, 'desktop: the first space is back');
+
+  // ---- every line of the menu of the space that has a picture in Obsidian has one here ----
+  await page.mouse.click(700, 650, { button: 'right' });
+  await until(page, () => document.querySelector('.fw-menu'), null, 'desktop: right-click on the space opens its menu');
+  ok(await page.locator('.fw-menu-item', { hasText: 'New flowchart' }).locator('.fw-menu-icon svg').count() === 1, 'desktop: New flowchart has its icon');
+  await page.keyboard.press('Escape');
+
+  // ---- a space opens where it was looked at last ----
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, 90);
+  await wait(900);
+  const was = await page.evaluate(() => web.point('A'));
+  await page.reload();
+  await page.waitForFunction(() => 'web' in window);
+  await page.evaluate((s) => web.start(false, s), standIn);
+  await until(page, () => web.drawn().includes('A'), null, 'desktop: the space is open again after a reload');
+  await until(page, (p) => { const q = web.point('A'); return q && Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 2; }, was, `desktop: it is where it was looked at last (${JSON.stringify(was)})`, 2000);
+
+  // ---- nothing else here reads a PDF: a double click on its card opens it full screen ----
+  await page.click('.fw-row.fw-file:has-text("Read.forma")');
+  const card = page.locator('.fw-screen g[data-id="file1"]');
+  await card.waitFor();
+  await wait(300);
+  const box = await card.boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  await until(page, () => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page === '1', null, "desktop: a double click on a PDF's card reads it full screen", 20000);
+  await page.close();
+});
+
 // ================================================================ the page goes while a file write is running
 await part('web reload during a write', async () => {
   // Every write takes 400 ms to finish here; the page is reloaded right after the edit, so the write is still running when it goes.

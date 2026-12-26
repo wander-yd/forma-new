@@ -256,6 +256,8 @@ fn main() {
                 .title("Forma Trial")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(480.0, 360.0)
+                .prevent_overflow_with_margin(tauri::LogicalSize::new(48.0, 48.0)) // (a laptop's screen is often lower than that: no part behind the taskbar)
+                .center()
                 .disable_drag_drop_handler() // (or a file dropped on the map never reaches the page)
                 .enable_clipboard_access()
                 .browser_accelerator_keys(false) // (F5 would load the page anew in the middle of a word; Ctrl+F, Ctrl+P are the browser's)

@@ -303,7 +303,7 @@ const OBSIDIAN_RUNTIME = [
 // nothing in src/ or web/ knows of it. That the disk is reached by the Rust side alone is said in app/files.ts.
 {
   const app = sources('app');
-  assert.deepEqual(app.sort(), ['app/files.ts', 'app/main.ts', 'app/places.ts'], 'the app is a shell: what it needs more belongs in web/ or src/, unless only an app can do it');
+  assert.deepEqual(app.sort(), ['app/files.ts', 'app/main.ts', 'app/menu.ts', 'app/places.ts'], 'the app is a shell: what it needs more belongs in web/ or src/, unless only an app can do it');
   for (const f of [...all, ...sources('web')]) for (const d of deps(f)) assert.ok(!inDir(resolve(f, d.spec), 'app'), `${f} imports ${d.spec}: nothing but the app knows the app`);
   for (const f of app) for (const d of deps(f)) {
     assert.ok(d.spec !== 'obsidian', `${f} imports Obsidian`);

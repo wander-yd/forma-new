@@ -390,6 +390,10 @@ export class WebApp {
     if (!this.screen) this.makeScreen();
     await this.screen!.load(shown);
     if (seq !== this.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
+    // The keys are the map's from here (Ctrl+F, the arrows), as in an Obsidian tab that was just opened: not the list's line that was
+    // pressed. (A line of the page list keeps the focus: it has keys of its own.)
+    const on = this.doc.activeElement;
+    if (!this.phone && (!on || on === this.doc.body || this.aside.contains(on))) this.screenEl.focus({ preventScroll: true });
     if (anchor) this.screen!.lookAt(`#^${anchor}`);
     this.setList(false);
     void this.memory.set('last:' + this.folderId, path);
@@ -478,7 +482,7 @@ export class WebApp {
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
       pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => this.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
-      pdfs: { pages: this.pdfPages!, read: () => {} }, // (what was read is told to other plugins: there are none here)
+      pdfs: { pages: this.pdfPages!, only: true, read: () => {} }, // (what was read is told to other plugins: there are none here)
     };
     const screen = new MapScreen(this.screenEl, shell, stores);
     this.screen = screen;

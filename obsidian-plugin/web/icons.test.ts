@@ -10,13 +10,13 @@ const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
   return f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.endsWith('.samples.ts') ? [p] : [];
 });
 
-// Every icon written as `icon: 'name'`, `setIcon(el, 'name')`, `button('name', ...)` or a menu item's icon in the sources. An icon the
+// Every icon written as `icon: 'name'`, `setIcon(el, 'name')`, `button('name', ...)` or a menu item's icon (`item('Cut', 'scissors', ...)`) in the sources. An icon the
 // page does not have draws nothing, so a menu line would show no picture: add it to web/icons-data.ts (Lucide, ISC licence).
 const asked = new Map<string, string>();
 for (const f of sources('src')) {
   const text = readFileSync(f, 'utf8');
-  for (const m of text.matchAll(/\bicon\s*[:=]\s*(?:[^'"\n;]*\?\s*)?'([a-z][a-z0-9-]*)'(?:\s*:\s*'([a-z][a-z0-9-]*)')?|\b(?:setIcon|icon)\(\s*[A-Za-z_.]+\s*,\s*'([a-z][a-z0-9-]*)'/g)) {
-    for (const name of [m[1], m[2], m[3]]) if (name) asked.set(name, f);
+  for (const m of text.matchAll(/\bicon\s*[:=]\s*(?:[^'"\n;]*\?\s*)?'([a-z][a-z0-9-]*)'(?:\s*:\s*'([a-z][a-z0-9-]*)')?|\b(?:setIcon|icon)\(\s*[A-Za-z_.]+\s*,\s*'([a-z][a-z0-9-]*)'|\bitem\(\s*(?:'[^']*'|`[^`]*`|[^,'`]*\?\s*'[^']*'\s*:\s*'[^']*')\s*,\s*'([a-z][a-z0-9-]*)'/g)) {
+    for (const name of [m[1], m[2], m[3], m[4]]) if (name) asked.set(name, f);
   }
 }
 assert.ok(asked.size > 40, `the icon names were found (${asked.size})`);
