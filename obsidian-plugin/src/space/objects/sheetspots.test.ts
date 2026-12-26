@@ -20,7 +20,7 @@ function made(read: () => Promise<Uint8Array>): { spots: SheetSpots; drawn(): nu
   return { spots: new SheetSpots(surface), drawn: () => redraws, later: (ms) => { now += ms; } };
 }
 
-test('a sheet file is kept while Show sheet waits for it, and read again after a failed read', async () => {
+void test('a sheet file is kept while Show sheet waits for it, and read again after a failed read', async () => {
   // Show sheet waits for the file; the map is laid out meanwhile, and no line shows the file yet.
   {
     let give!: (b: Uint8Array) => void;
