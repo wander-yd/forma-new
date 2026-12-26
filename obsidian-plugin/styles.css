@@ -948,6 +948,42 @@ body {
 :is(.fdw .has-levels, .pl-tab.has-levels) .fpl-page .fs-plus { flex: none; width: 24px; height: 24px; margin: -3px -3px 0 0; padding: 0; font-size: 16px; line-height: 1; color: var(--forma-text-accent); }
 /* Columns or a wheel (B3w, src/planner/levelwheel.ts): the switch, and the wheel beside its list (over it in a narrow box). */
 .fpl-looks { display: flex; margin-right: 4px; }
+/* The Calendar look of a month (planner/calendardraw.ts): a grid per week, the bars over the cells they span. A line is 22px. */
+.fpl-cal { flex: 1; display: flex; flex-direction: column; min-width: 486px; min-height: 0; }
+.fpl-calany { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; max-height: 58px; margin-bottom: 4px; overflow: hidden auto; overscroll-behavior: contain; }
+.fpl-calgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; border-radius: 8px; }
+.fpl-calgroupname { color: var(--forma-text-muted); font-size: 12px; white-space: nowrap; }
+.fpl-calnames, .fpl-calweek { display: grid; grid-template-columns: 44px repeat(7, minmax(0, 1fr)); }
+.fpl-calnames { flex: none; padding: 0 1px; color: var(--forma-text-muted); font-size: 12px; }
+.fpl-calname { padding: 2px 6px; }
+.fpl-calweeks { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--fb-line); border-radius: 8px; overflow: hidden auto; overscroll-behavior: contain; }
+.fpl-calweek { flex: 1 0 auto; min-height: 50px; border-top: 1px solid var(--fb-line); }
+.fpl-calweek:first-child { border-top: 0; }
+.fpl-calday { grid-row: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0 2px 2px; border-left: 1px solid var(--fb-line); }
+.fpl-calday[data-out] { background: var(--fb-soft); }
+.fpl-calday[data-current] { box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fdw .fdw-view .fpl-cal button.fpl-calwk { grid-column: 1; grid-row: 1; align-self: stretch; display: flex; justify-content: center; align-items: flex-start; padding: 3px 1px; border-radius: 0; background-color: var(--fb-soft); color: var(--forma-text-accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fdw .fdw-view .fpl-cal button.fpl-calwk.is-out { color: var(--forma-text-muted); font-size: 11px; font-weight: 400; }
+.fdw .fdw-view .fpl-cal button.fpl-calnum { flex: none; align-self: flex-start; height: 18px; min-width: 20px; margin-top: 2px; padding: 0 4px; border-radius: 9px; color: var(--forma-text-normal); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.fdw .fdw-view .fpl-cal .fpl-calday[data-out] button.fpl-calnum { color: var(--forma-text-muted); }
+.fdw .fdw-view .fpl-cal .fpl-calday[data-current] button.fpl-calnum { background: var(--fb-accent); color: var(--forma-text-on-accent); font-weight: 600; }
+.fdw .fdw-view .fpl-cal button.fpl-calmore { flex: none; align-self: flex-start; height: 18px; padding: 0 4px; color: var(--forma-text-accent); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.fpl-calgap { flex: none; }
+.fpl-calbar { grid-row: 1; align-self: start; min-width: 0; padding: 0 2px; }
+.fpl-calbar[data-before] { padding-left: 0; }
+.fpl-calbar[data-after] { padding-right: 0; }
+.fpl-calbar[data-before] .ft-card { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 1px; border-left-color: var(--fb-line); }
+.fpl-calbar[data-after] .ft-card { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* Where a card let go goes (a group, a day, the number of a week). */
+.fdw .fdw-view .fpl-cal :is(.fpl-calgroup, .fpl-calday, button.fpl-calwk).fpl-over { background: color-mix(in srgb, var(--fb-accent) 16%, var(--fb-soft)); box-shadow: inset 0 0 0 2px var(--fb-accent); }
+/* A task is one line: its tick and its title. */
+.fdw .fpl-cal .ft-card { box-sizing: border-box; flex: none; height: 20px; margin: 0; padding: 0 4px 0 5px; overflow: hidden; border-radius: 6px; font-size: 12px; }
+.fdw .fpl-calgroup .ft-card { max-width: 200px; }
+.fdw .fpl-cal .ft-card .fs-cardtop { align-items: center; gap: 4px; height: 100%; }
+.fdw .fpl-cal .ft-card .fs-title { overflow: hidden; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.fdw .fpl-cal .ft-card :is(.fs-foot, .fs-noteicon) { display: none; }
+.fdw .fdw-view .fpl-cal .ft-card button.fs-subtick { width: 16px; height: 16px; }
+.fdw .fpl-cal .ft-card[data-late] .fs-title { color: var(--forma-color-red); }
 .fpl-nav button { white-space: nowrap; }
 :is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button { border-radius: 0; color: var(--forma-text-muted); }
 :is(.fdw .has-levels, .pl-tab.has-levels) .fpl-looks button:first-child { border-radius: 6px 0 0 6px; }

@@ -25,6 +25,15 @@ export function movedTo(when: When | null, column: string, any: boolean): When |
   return { start: first, end: addDays(first, daysBetween(when.start, when.end)) };
 }
 
+/** A bar of days that go on, taken hold of on [day]. */
+export interface Grabbed { id: string; day: string }
+
+/** Days that go on, [n] days later (earlier when negative), as long as they were. */
+const shifted = (when: { start: string; end: string }, n: number): When => {
+  const start = addDays(when.start, n);
+  return { start, end: addDays(start, daysBetween(when.start, when.end)) };
+};
+
 /**
  * The part [to] of a page's column that [when] stands in, for a card in column [column] (a year's wheel has the months of
  * its quarters): that part, or the column when it is in another of its parts or says none.
@@ -41,8 +50,10 @@ export function broughtTo(when: When, page: string, today: string): When {
  * The times of the Nodes [ids] of the tree under [root] once they are let go on [column]; [standsIn] says the column a
  * Node stands in now, and one that is there already stays as it is (in [column] itself, or in that part of its column). Null when nothing would change, or when one of them
  * cannot go there (it takes no time; see movedTo): then none goes, as on a board.
+ * [grabbed]: the Node whose bar on a calendar was taken hold of on a day (not always its first): days that go on move by
+ * as far as that day is carried.
  */
-export function movesTo(root: RawTopic, ids: readonly string[], column: string, any: boolean, standsIn: (id: string) => string | undefined): Map<string, When> | null {
+export function movesTo(root: RawTopic, ids: readonly string[], column: string, any: boolean, standsIn: (id: string) => string | undefined, grabbed?: Grabbed | null): Map<string, When> | null {
   const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
   const out = new Map<string, When>();
   for (const id of ids) {
@@ -50,7 +61,7 @@ export function movesTo(root: RawTopic, ids: readonly string[], column: string, 
     if (!takesWhen(root, t, index)) return null;
     const was = whenOf(t);
     if (partOf(was, standsIn(id), column) === column) continue;
-    const now = movedTo(was, column, any);
+    const now = grabbed?.id === id && lasts(was) && levelOf(column) === 'day' ? shifted(was, daysBetween(grabbed.day, column)) : movedTo(was, column, any);
     if (!now) return null;
     if (!sameWhen(was, now)) out.set(id, now);
   }

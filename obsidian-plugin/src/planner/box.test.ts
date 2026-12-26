@@ -70,3 +70,17 @@ assert.ok(isWide(720, 440) && !isWide(360, 600));
 }
 
 console.log('daywheel box ok');
+
+// The Calendar look (docs/design/google-calendar.md, C1): a third value of the look. An older Forma reads it as columns,
+// and a newer one's value is kept when the size changes.
+{
+  const t: RawTopic = { id: 'c', title: 'Daywheel', [DAYWHEEL_BOX_KEY]: {} };
+  assert.equal(setDaywheelBoxLook(t, 'calendar'), true);
+  assert.deepEqual(t[DAYWHEEL_BOX_KEY], { look: 'calendar' });
+  assert.equal(daywheelBoxInfo(t)!.look, 'calendar');
+  assert.equal(setDaywheelBoxLook(t, 'calendar'), false);
+  assert.equal(setDaywheelBoxSize(t, { width: 900, height: 600 }), true);
+  assert.equal(daywheelBoxInfo(t)!.look, 'calendar');
+  assert.equal(setDaywheelBoxLook(t, 'columns'), true);
+  assert.deepEqual(t[DAYWHEEL_BOX_KEY], { width: 900, height: 600 });
+}

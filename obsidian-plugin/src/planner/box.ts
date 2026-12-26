@@ -15,9 +15,10 @@ const MIN = { width: 300, height: 320 }, MAX = { width: 3000, height: 3000 };
 
 /**
  * How the levels above the day are drawn (owner choice 1: both, with a switch on the box; each box remembers its own).
- * 'columns' is the one a new box has and is left out of the file. A day is always the Daywheel, so it has no switch.
+ * 'columns' is the one a new box has and is left out of the file. 'calendar' is a look of a month only (a day per cell,
+ * docs/design/google-calendar.md): the other levels show columns then. A day is always the Daywheel, so it has no switch.
  */
-export type DaywheelLook = 'columns' | 'wheel';
+export type DaywheelLook = 'columns' | 'wheel' | 'calendar';
 
 export interface DaywheelBoxInfo { width: number; height: number; look: DaywheelLook }
 
@@ -32,7 +33,7 @@ export function daywheelBoxInfo(t: RawTopic): DaywheelBoxInfo | null {
 
 /** The size and look that the values [v] of a box's field say (a view box keeps them too, board/branchview.ts). */
 export const boxInfo = (v: { width?: unknown; height?: unknown; look?: unknown }): DaywheelBoxInfo =>
-  ({ width: read(v.width, 'width'), height: read(v.height, 'height'), look: v.look === 'wheel' ? 'wheel' : 'columns' });
+  ({ width: read(v.width, 'width'), height: read(v.height, 'height'), look: v.look === 'wheel' || v.look === 'calendar' ? v.look : 'columns' });
 
 /** A size as the handles set it, kept in range. */
 export const clampDaywheelSize = (width: number, height: number): { width: number; height: number } =>

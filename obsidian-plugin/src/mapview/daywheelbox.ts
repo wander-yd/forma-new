@@ -47,7 +47,7 @@ import { type RawSheet, type RawTopic, findTopic } from '../xmind';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import type { KeyValue } from '../space/viewmemory';
 import { toggle } from '../selection';
-import { DAYWHEEL_BOX_KEY, type DaywheelBoxInfo, clampDaywheelSize, daywheelBoxInfo, daywheelBoxes, isWide } from '../planner/box';
+import { DAYWHEEL_BOX_KEY, type DaywheelBoxInfo, type DaywheelLook, clampDaywheelSize, daywheelBoxInfo, daywheelBoxes, isWide } from '../planner/box';
 
 export interface DaywheelBoxEffects {
   /** The space the map fills. */
@@ -106,8 +106,9 @@ const CARD = '[data-tcard]';
 const HANDLES = '.fdw-resize,.fdw-edge';
 const OWN = `${CONTROLS},${HANDLES},.ft-card`;
 /** What scrolls by itself inside a box. */
-const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks';
+const SCROLLS = '.pl-list,.pl-viewpanel,.pl-tpl-strip,.fpl-scroll,.fpl-cards,.fpl-tasks,.fpl-calany,.fpl-calweeks';
 const LEVEL_KEY = 'forma-daywheel-levels';
+const LOOK_ICONS: Record<DaywheelLook, string> = { columns: 'kanban', wheel: 'circle-dot', calendar: 'calendar' };
 /** The height of the row with the branch's name over a view box (styles.css .fdw-name has the same numbers). */
 const NAME = { desktop: 32, phone: 44 };
 
@@ -168,7 +169,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
       takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
-      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list') ?? null,
+      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list, .fdw .fpl-calweeks') ?? null,
       // (Only over the columns: beside them, the list of Add cards is not their edge.)
       scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
       started: () => { for (const { levels } of this.shown.values()) levels.hold(true); },
@@ -347,6 +348,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     const first = this.boxes.get(id)?.view ? 'month' : 'day';
     return new LevelScreen(doc, levelFor(this.fx.kept.get(LEVEL_KEY), id, first), {
       list: !this.fx.desktop,
+      calendar: this.fx.desktop,
       // (A box beside a branch has its ⋯ beside the branch's name, over the Daywheel.)
       more: this.fx.desktop && !this.boxes.get(id)?.view ? (x, y) => this.fx.viewDots(id, x, y) : undefined,
       read: () => this.read(id),
@@ -527,7 +529,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     this.markHour(put ? box! : null, put ? hour : null);
     if (put) return { times: new Map(put.time ? [[ids[0], put.time]] : []), hour: { box: box!, hour: hour! } };
     if (!at || !shown) return undefined;
-    const times = shown.levels.dropAt(ids, at);
+    const times = shown.levels.dropAt(ids, at, x);
     return times && { times };
   }
 
@@ -750,10 +752,8 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
   switches(id: string): BoxSwitch[] {
     const levels = this.fx.desktop ? this.shown.get(id)?.levels : undefined;
     if (!levels || levels.level === 'day') return [];
-    const look = this.boxes.get(id)?.look ?? 'columns';
     return [
-      { key: 'look:columns', label: 'Columns', icon: 'kanban', on: look === 'columns' },
-      { key: 'look:wheel', label: 'Wheel', icon: 'circle-dot', on: look === 'wheel' },
+      ...levels.looks.map(({ look, name, on }) => ({ key: `look:${look}`, label: name, icon: LOOK_ICONS[look], on })),
       { key: 'add-cards', label: 'Add cards', icon: 'plus', on: levels.addOpen },
     ];
   }
@@ -763,8 +763,11 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       const levels = this.shown.get(c.id)?.levels;
       if (!levels) return false;
       if (c.key === 'add-cards') { levels.toggleAdd(); this.fx.barChanged(); }
-      else if (c.key === 'look:columns' || c.key === 'look:wheel') this.host.setDaywheelBoxLook(c.id, c.key === 'look:wheel' ? 'wheel' : 'columns');
-      else return false;
+      else {
+        const picked = levels.looks.find(({ look }) => c.key === `look:${look}`);
+        if (!picked) return false;
+        levels.choose(picked.look);
+      }
       return true;
     }
     if (c.do !== 'daywheel-new') return false;
