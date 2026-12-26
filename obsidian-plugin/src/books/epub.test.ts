@@ -132,6 +132,15 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.equal(roots('<rootfile full-path="a.pdf" media-type="application/pdf"/><rootfile full-path="book.xml" media-type="application/oebps-package+xml"/>'), 'T');
   assert.equal(roots('<rootfile full-path="book.xml"/>'), 'T');
 }
+{ // The name to show and the heading that counts can come from two links: the log passes over one without letters
+  const two = (first: string, item = ''): (string | null)[] => {
+    const nav = `<nav epub:type="toc"><ol>${first}<li><a href="b.xhtml">Notes</a></li></ol></nav>`;
+    const b = openBook(zipSync({ 'book.opf': strToU8(`<package><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/>${item}<item id="n" href="nav.xhtml" properties="nav"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>`), 'a.xhtml': strToU8(page('x'.repeat(800))), 'b.xhtml': strToU8(page('y'.repeat(200))), 'nav.xhtml': strToU8(page(nav)), 't.ncx': strToU8('<ncx><navMap><navPoint><navLabel><text>Other</text></navLabel><content src="b.xhtml"/></navPoint></navMap></ncx>') }), false);
+    return [b.chapters[1].name, b.chapters[1].heading];
+  };
+  assert.deepEqual(two('<li><a href="b.xhtml"><img src="q.png" alt="Pic"/></a></li>'), ['Pic', 'Notes']);
+  assert.deepEqual(two('', '<item id="t" href="t.ncx" media-type="application/octet-stream"/>'), ['Other', 'Notes']);
+}
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
   const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);

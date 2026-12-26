@@ -112,17 +112,21 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   for (const nav of [true, false]) for (const [path, t] of tables) if (toc.length === 0 && t.nav === nav) toc = (nav ? navLines : ncxLines)(t.tree, (href) => from(path, href));
   // A chapter's own heading counts first (a table of contents is often wrong), then the first link to its file: the log
   // takes every link of both kinds of table, in the order of the package, and what is the end of a book hangs on it.
-  const labels = new Map<string, { heading: string; name: string }>();
+  // (It passes over a link without letters, that here can still give the name to show: a picture.)
+  const headings = new Map<string, string>(), names = new Map<string, string>();
   for (const [path, t] of tables) {
     const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: titleOf(a), letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
       : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: t.log ? l.label : '' }));
-    for (const l of links) if (l.chapter !== null && l.label && !labels.has(chapters[l.chapter].path)) labels.set(chapters[l.chapter].path, { heading: l.letters, name: l.label.slice(0, HEADING) });
+    for (const l of links) {
+      if (l.chapter === null) continue;
+      const file = chapters[l.chapter].path;
+      if (l.label && !names.has(file)) names.set(file, l.label.slice(0, HEADING));
+      if (l.letters && !headings.has(file)) headings.set(file, l.letters.slice(0, HEADING));
+    }
   }
   for (const c of chapters) {
-    const label = labels.get(c.path);
-    if (!label) continue;
-    if (!c.name) c.name = label.name;
-    if (!c.heading && !isPicture(c.path) && !SVG.test(c.path)) c.heading = label.heading.slice(0, HEADING);
+    if (!c.name) c.name = names.get(c.path) ?? '';
+    if (!c.heading && !isPicture(c.path) && !SVG.test(c.path)) c.heading = headings.get(c.path) ?? '';
   }
   if (toc.length === 0) toc = chapters.flatMap((c, i) => (c.name ? [{ label: c.name, level: 0, chapter: i, anchor: '' }] : []));
 

@@ -135,6 +135,10 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
   }
 }
 
+/** Whether there is anything to see in [el]. */
+const shows = (el: CleanEl): boolean => el.tag === 'img' || el.kids.some((k) => (typeof k === 'string' ? k.trim() !== '' : shows(k)));
+const links = (el: CleanEl): boolean => el.link !== undefined || el.kids.some((k) => typeof k !== 'string' && links(k));
+
 /** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown, and the words in it; else its title. */
 function drawing(svg: El, to: Clean[], files: BookFiles): void {
   const photos: CleanEl[] = [], words: CleanEl[] = [];
@@ -147,9 +151,20 @@ function drawing(svg: El, to: Clean[], files: BookFiles): void {
     const picture = e.tag === 'image' ? pictureAt(href, files) : null;
     if (picture !== null) photos.push(linked({ tag: 'img', attrs: {}, picture, kids: [] }));
     if (e.tag === 'title' && !title) title = wordsOf(e);
-    if (e.tag === 'text' || e.tag === 'foreignobject') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
+    if (e.tag === 'foreignobject') { // a piece of page in it
+      const page: CleanEl = { tag: 'div', attrs: {}, kids: [] };
+      copy(e, page.kids, files);
+      if (shows(page)) words.push(link && !links(page) ? linked(page) : page); else to.push(page);
+      return;
+    }
+    if (e.tag === 'text') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
     const goes = e.tag === 'a' && href !== undefined ? linkOf(href, files) : link;
-    for (const k of e.kids) if (typeof k !== 'string' && k.tag !== 'defs') look(k, goes);
+    for (const k of e.kids) {
+      if (typeof k === 'string' || k.tag === 'defs') continue;
+      const before = photos.length + words.length;
+      look(k, goes);
+      if (e.tag === 'switch' && photos.length + words.length > before) break; // the same thing in other ways: only one is shown
+    }
   };
   look(svg, null);
   const alt = title ? { alt: title.slice(0, ALT) } : null;
