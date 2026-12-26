@@ -43,7 +43,7 @@ await fs.writeFile(remembered, JSON.stringify(folder));
 const file = async (n) => new Uint8Array(await fs.readFile(at(n)));
 
 const PORT = 9333;
-let child, page, browser, blocked = [];
+let child, page, browser, blocked = [], heard = 0;
 /** The WebView2 programs that run, and how they were started: what to look at when the window cannot be reached. */
 const webviews = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' or Name='forma-app.exe'\" | ForEach-Object { $_.CommandLine }"], { encoding: 'utf8' });
 async function start() {
@@ -61,19 +61,25 @@ async function start() {
   await page.waitForFunction(() => location.host === 'tauri.localhost' && document.getElementById('app')?.childElementCount > 0);
   await page.exposeFunction('__told', (t) => { ok(false, `the app says: ${t}`); });
   await page.evaluate(() => { new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/^Forma: save failed/.test(n.textContent)) window.__told(n.textContent); }).observe(document.body, { childList: true, subtree: true }); });
+  // When the page hears that the window is to close: what comes before is the time Windows takes to start the program that asks for it.
+  await page.exposeFunction('__closing', () => { heard = Date.now(); });
+  await page.evaluate(() => window.__TAURI__.event.listen('closing', () => { void window.__closing(); }));
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text()); });
 }
 /**
  * Closes the window as its X does (a word to that window), or [end]s the program, which tells every window of it, those that
- * nobody sees too, so that it can be gone before the page has saved. How long it took (ms); -1 when it did not end by itself.
+ * nobody sees too, so that it can be gone before the page has saved. How long it took (ms) from when the page heard of it; -1 when
+ * it did not end by itself.
  */
 async function close(end = false, ms = 9000) {
   const from = Date.now();
+  heard = 0;
   if (end) await run('taskkill', ['/PID', String(child.pid)]);
   else await run('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`]);
-  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]);
+  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]), gone = Date.now();
+  console.log(`  closing: heard after ${heard ? heard - from : '?'} ms, gone after ${gone - from} ms`);
   await browser.close().catch(() => {});
-  return ended ? Date.now() - from : -1;
+  return ended ? gone - (heard || from) : -1;
 }
 const drawn = () => page.evaluate(() => [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''));
 const click = async (title) => {
