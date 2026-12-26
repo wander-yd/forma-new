@@ -7,7 +7,7 @@ import { drawKeySettings, obsidianKeys } from '../obsidian/keysettings';
 import type { FormaKeys } from '../obsidian/keys';
 import type { ShareDesk } from '../sharing/desk';
 import { drawShareSettings } from '../sharing/settings';
-import { drawCalendarSettings } from '../calendar/settings';
+import { calendarView, drawCalendarSettings } from '../calendar/settings';
 import type { CalendarSource } from '../calendar/source';
 import { plainDialogs } from '../ui/dialogs';
 import { Brush, palette, paintBox } from './editors';
@@ -61,12 +61,14 @@ export class PlannerSettings extends PluginSettingTab {
   private keyRows: { stop(): void } | null = null;
   private shareRows: { stop(): void } | null = null;
   private calendarRows: { stop(): void } | null = null;
+  private calendarView = calendarView();
 
   /** The settings close: a key being recorded stops being recorded. */
   hide(): void {
     this.keyRows?.stop();
     this.shareRows?.stop();
     this.calendarRows?.stop();
+    this.calendarView = calendarView(); // (an address that was pasted and not added is forgotten)
     super.hide();
   }
 
@@ -186,7 +188,7 @@ export class PlannerSettings extends PluginSettingTab {
     this.shareRows?.stop();
     this.shareRows = drawShareSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument), notice: (message, ms) => { new Notice(message, ms); } }, p.sharing);
     this.calendarRows?.stop();
-    this.calendarRows = drawCalendarSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument) }, p.calendars);
+    this.calendarRows = drawCalendarSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument) }, p.calendars, this.calendarView);
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')

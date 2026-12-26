@@ -29,7 +29,12 @@ export async function calendarSettingChecks({ part, open, same, ok }) {
     await field.fill('https://example.com/a.ics'); await press('Add');
     await until('not the address of a Google calendar');
     same([await asked(), await field.inputValue()], [0, 'https://example.com/a.ics'], 'nobody is asked, and what was pasted can be put right');
-    await field.fill(at('work')); await press('Add'); await until('Added: Work');
+    // (The page is drawn again while it is read, as another part of the settings makes it do.)
+    await m(() => map.webHold());
+    await field.fill(at('work')); await press('Add'); await until('Reading…');
+    await m(() => map.calendarSettings(true, true, true));
+    same([await field.inputValue(), await said.textContent(), await box.getByRole('button', { name: 'Add', exact: true }).isDisabled()], [at('work'), 'Reading…', true], 'what was pasted is still there');
+    await m(() => map.webRelease()); await until('Added: Work');
     same(await field.inputValue(), '', 'the address is gone from the field');
     await field.fill(at('home')); await field.press('Enter'); await until('Added: Home');
     same(await rows.locator('.setting-item-description').allTextContents(), ['Read just now · 2 events', 'Read just now · 1 event'], 'each says how it is');

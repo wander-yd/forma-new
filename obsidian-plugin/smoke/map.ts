@@ -27,7 +27,7 @@ import { drawKeySettings } from '../src/obsidian/keysettings';
 import { ShareDesk } from '../src/sharing/desk';
 import { CopyMaker } from '../src/sharing/make';
 import { drawShareSettings } from '../src/sharing/settings';
-import { drawCalendarSettings } from '../src/calendar/settings';
+import { calendarView, drawCalendarSettings } from '../src/calendar/settings';
 import { CalendarSource } from '../src/calendar/source';
 import { CalendarShelf, calendarAsk, calendarSecrets, newId } from '../src/obsidian/calendar';
 import { formaCommands, type CommandHost } from '../src/commands';
@@ -272,6 +272,7 @@ const makeCalendars = (able = true): CalendarSource => new CalendarSource({
 let calendarLater = 0;
 let calendars = makeCalendars();
 const readCalendars = (): void => { if (daywheels.inSight) void calendars.refresh().catch(() => {}); };
+let calendarPage = calendarView();
 let calendarSettings: { el: HTMLElement; stop(): void } | null = null;
 /** Shared spaces, as main.ts makes them; the server is asked through the test (smoke/sharing.mjs puts `shareAsk` on the page). */
 const inPage = window as unknown as { shareAsk?(method: string, path: string, body: string | null, token: string | null): Promise<{ status: number; body: string }> };
@@ -2059,7 +2060,8 @@ const map = {
     shareSettings = { el, stop: () => section.stop() };
   },
   /** The Google Calendar part of the settings, on a page of its own; false: away again. [able]: this Obsidian can keep a secret. */
-  calendarSettings(on = true, able = true): void {
+  calendarSettings(on = true, able = true, again = false): void {
+    if (!again) calendarPage = calendarView(); // (the settings were closed)
     calendarSettings?.stop();
     calendarSettings?.el.remove();
     calendarSettings = null;
@@ -2068,7 +2070,7 @@ const map = {
     const el = document.body.appendChild(document.createElement('div'));
     el.className = 'calendar-page';
     el.style.cssText = 'position:fixed;inset:0;z-index:40;overflow:auto;background:white;padding:12px';
-    const section = drawCalendarSettings(el, { Setting: Setting as never, dialogs: plainDialogs_(document) }, calendars);
+    const section = drawCalendarSettings(el, { Setting: Setting as never, dialogs: plainDialogs_(document) }, calendars, calendarPage);
     calendarSettings = { el, stop: () => section.stop() };
   },
   /** Obsidian closed and opened again: the calendars start from what the device kept. */

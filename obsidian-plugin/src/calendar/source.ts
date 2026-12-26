@@ -2,7 +2,7 @@
 // last, and which events there are on some days. The address of each is a secret and is kept apart from the rest ([Secrets]:
 // Obsidian's own store); what was read, the names and the colours are kept on this device ([Shelf]). Nothing of it goes into
 // the vault. Only calculates: the web, the stores and the clock are handed in (src/obsidian/calendar.ts).
-import { type Carried, calendarOf, isCode, isColour, nextColour, readAddress, readCode, writeCode } from './address';
+import { type Carried, calendarOf, isCode, isColour, isPublic, nextColour, readAddress, readCode, writeCode } from './address';
 import { type CalendarEvent, byTime, eventsOn } from './events';
 import { type CalendarData, readInPieces } from './ical';
 
@@ -28,7 +28,7 @@ export interface Shelf {
 /** Why a calendar could not be read: no (usable) answer, Google does not know the address, or what came is no calendar. */
 export type Trouble = 'unreached' | 'address' | 'no-calendar';
 /** Why nothing was added or changed. */
-export type Refused = Trouble | 'no-address' | 'code' | 'already' | 'store' | 'shelf';
+export type Refused = Trouble | 'no-address' | 'code' | 'already' | 'store' | 'shelf' | 'lost';
 /** Never says the address. */
 export class CalendarError extends Error {
   constructor(readonly why: Refused) { super(`calendar: ${why}`); this.name = 'CalendarError'; }
@@ -161,6 +161,9 @@ export class CalendarSource {
     const address = readAddress(pasted);
     if (!address) throw new CalendarError('no-address');
     if (this.has(address)) throw new CalendarError('already');
+    // (A public address may show less: it does not take the place of a secret one that works.)
+    const here = this.known(address);
+    if (here?.address && isPublic(address) && !isPublic(here.address) && !await this.dead(here)) throw new CalendarError('already');
     const data = await this.fetch(address);
     if (this.has(address)) throw new CalendarError('already'); // (added twice at once)
     const [c] = this.put([{ address, name: data.name, colour: '', on: true }]);
@@ -206,7 +209,7 @@ export class CalendarSource {
     const placed = ones.map((one) => ({ one, here: this.known(one.address), id: this.known(one.address)?.card.id ?? this.deps.newId() }));
     this.keep((all) => { for (const { one, id } of placed) all.set(id, one.address); });
     return placed.map(({ one: { address, name, colour, on }, here, id }) => {
-      if (here) { here.address = address; here.trouble = null; here.card.readAt = here.triedAt = 0; return here; }
+      if (here) { here.address = address; here.trouble = null; here.busy = null; here.card.readAt = here.triedAt = 0; return here; }
       const c: Calendar = { card: { id, name: name || NAMELESS, colour: colour || nextColour(this.colours()), on, of: calendarOf(address), readAt: 0 }, address, data: null, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 };
       this.calendars.set(id, c);
       return c;
@@ -216,11 +219,12 @@ export class CalendarSource {
   /** The address and everything read from it leave this device. */
   async remove(id: string): Promise<void> {
     await this.start();
-    if (!this.calendars.has(id)) return;
+    const c = this.calendars.get(id);
+    if (!c) return;
     this.keep((all) => all.delete(id));
-    this.calendars.delete(id);
-    this.tell(true);
-    try { await this.deps.shelf.drop(id); } catch { throw new CalendarError('shelf'); }
+    // (It is in the list until its events are gone from the device, so that it can be removed once more.)
+    Object.assign(c, { address: null, data: null, busy: null, owed: null });
+    try { await this.deps.shelf.drop(id); this.calendars.delete(id); } catch { throw new CalendarError('shelf'); } finally { this.tell(true); }
   }
 
   /** Off: it is neither shown nor read. */
@@ -235,9 +239,13 @@ export class CalendarSource {
     if (!kept) throw new CalendarError('shelf');
   }
 
-  /** The text that carries every calendar to another device: a secret itself. */
-  code(): string {
-    return writeCode([...this.calendars.values()].flatMap(({ card, address }) => (address ? [{ address, name: card.name, colour: card.colour, on: card.on }] : [])));
+  /** The text that carries the calendars to another device: a secret itself. [without]: those whose address is not here. */
+  code(): { text: string; without: string[] } {
+    this.findLost();
+    const without = this.list.filter((c) => c.lost).map((c) => c.name);
+    if (without.length === this.calendars.size) throw new CalendarError('lost');
+    const text = writeCode([...this.calendars.values()].flatMap(({ card, address }) => (address ? [{ address, name: card.name, colour: card.colour, on: card.on }] : [])));
+    return { text, without };
   }
 
   /** Reads the calendars whose time has come; [now]: all that are on. */
@@ -259,8 +267,8 @@ export class CalendarSource {
   }
 
   private due(c: Calendar): boolean {
-    const since = this.deps.now() - Math.max(c.card.readAt, c.triedAt);
-    return since < 0 || since >= (c.trouble === 'unreached' ? AGAIN : EVERY); // (below 0: the clock was put back)
+    const now = this.deps.now(), last = Math.max(0, ...[c.card.readAt, c.triedAt].filter((t) => t <= now)); // (one of later: the clock was put back)
+    return now - last >= (c.trouble === 'unreached' ? AGAIN : EVERY);
   }
 
   private read(c: Calendar): Promise<void> {
@@ -284,8 +292,8 @@ export class CalendarSource {
       } catch (e) {
         if (c.address === address) c.trouble = e instanceof CalendarError ? e.why as Trouble : 'no-calendar';
       } finally {
-        if (c.address === address) c.triedAt = this.deps.now(); // (with a new address meanwhile, that one is still to be read)
-        c.busy = null;
+        // (With another address meanwhile, that one is read by itself.)
+        if (c.address === address) { c.triedAt = this.deps.now(); c.busy = null; }
         this.tell(changed);
       }
     };

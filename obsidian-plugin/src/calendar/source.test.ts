@@ -170,13 +170,13 @@ async function run(): Promise<void> {
   await third.setOn(home, false);
   const phoneDisk = new Disk(), phone = device(phoneDisk, google);
   google.on = false;
-  assert.deepEqual(await phone.add(third.code()), ['Work', 'Home'], 'also without a network');
+  assert.deepEqual(await phone.add(third.code().text), ['Work', 'Home'], 'also without a network');
   await settled();
   assert.deepEqual(phone.list.map((c) => [c.name, c.colour, c.on]), third.list.map((c) => [c.name, c.colour, c.on]));
   google.on = true; await phone.refresh(true);
   assert.equal(phone.list[0].events, 3);
-  await refused(phone.add(third.code()), 'already');
-  await refused(phone.add(third.code().slice(0, -9)), 'code');
+  await refused(phone.add(third.code().text), 'already');
+  await refused(phone.add(third.code().text.slice(0, -9)), 'code');
 
   // Removed: the address and the events go, also when it is being read at that moment.
   let let_go = (): void => {};
@@ -229,6 +229,10 @@ async function run(): Promise<void> {
   assert.deepEqual(shut.list.map((c) => [c.name, c.on]), [['Home', false]], 'as it was left');
   disk.broken = true; await refused(shut.remove(shut.list[0].id), 'shelf'); disk.broken = false;
   assert.equal(disk.secret, '[]', 'the address is gone all the same');
+  assert.deepEqual([shut.list.length, names(shut)], [1, []], 'it is there to be removed once more, and shows nothing');
+  await refused((async () => shut.code())(), 'lost');
+  await shut.remove(shut.list[0].id);
+  assert.deepEqual([shut.list, disk.cards.size, disk.data.size], [[], 0, 0]);
 
   // A new secret for the same calendar: it stays what it was. Another calendar of the same name is another one.
   const d = new Disk(), s = device(d, google), NEW = at('work', 'private-0fedcba9876543210fedcba987654321'), OTHER = at('someone');
@@ -250,9 +254,9 @@ async function run(): Promise<void> {
   google.set(WORK, ical('Work', 'A'));
   await phone2.add(WORK); await phone2.setOn(phone2.list[0].id, false);
   google.has.delete(WORK);
-  google.on = false; await refused(phone2.add(s.code()), 'unreached'); google.on = true; // (nobody can say which is good)
+  google.on = false; await refused(phone2.add(s.code().text), 'unreached'); google.on = true; // (nobody can say which is good)
   assert.equal(phone2.list.length, 1);
-  assert.deepEqual(await phone2.add(s.code()), ['Work', 'Work']);
+  assert.deepEqual(await phone2.add(s.code().text), ['Work', 'Work']);
   await phone2.setOn(phone2.list[0].id, true);
   assert.deepEqual([phone2.list.length, phone2.list[0].events, phone2.list[0].trouble], [2, 2, null]);
 
@@ -275,12 +279,39 @@ async function run(): Promise<void> {
   await s.add(WORK); answer(); await slow;
   assert.deepEqual([s.list[0].events, s.list[0].trouble], [3, null]);
 
+  // The other device's new address is read at once, also while the old one is still being asked for.
+  const t = device(new Disk(), google);
+  await t.add(WORK);
+  google.set(NEW, ical('Work', 'A', 'New one'));
+  let late = (): void => {};
+  google.hold = new Promise((ok) => { late = ok; });
+  const before = t.refresh(true); await settled(); google.hold = null; google.has.delete(WORK);
+  await t.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])); await settled();
+  assert.deepEqual([t.list[0].events, t.list[0].reading], [2, false]);
+  late(); await before;
+  assert.deepEqual([t.list[0].events, t.list[0].trouble], [2, null]);
+
+  // A public address does not take the place of a secret one that works; of a dead one it does.
+  const PUBLIC = 'https://calendar.google.com/calendar/ical/work%40example.com/public/basic.ics';
+  google.set(PUBLIC, ical('Work', 'busy'));
+  await refused(t.add(PUBLIC), 'already');
+  assert.equal(t.list[0].events, 2);
+  google.has.delete(NEW); await t.add(PUBLIC);
+  assert.equal(t.list[0].events, 1);
+
+  // The clock was a day ahead and is put right: no network is no reason to ask all the time.
+  time.now += 24 * 60 * 60_000; await t.refresh(); time.now -= 24 * 60 * 60_000;
+  google.on = false; google.asked.length = 0;
+  await t.refresh(); await t.refresh(); await t.refresh();
+  assert.equal(google.asked.length, 1);
+  google.on = true;
+
   // The text of another device is taken as a whole or not at all.
   const half = new Disk(), h = device(half, google);
   let times = 0;
   const { set } = half.secrets;
   half.secrets.set = (t) => { if (++times > 1) throw new Error('full'); set(t); };
-  await h.add(s.code());
+  await h.add(s.code().text);
   assert.deepEqual([h.list.length, times], [2, 1], 'one writing for all');
 
   // The secret is in the store alone.

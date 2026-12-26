@@ -48,6 +48,7 @@ export function refusedWords(why: Refused): string {
     case 'address': return 'Google does not know this address. Copy it again, whole.';
     case 'no-calendar': return 'What came from this address is not a calendar. Copy it again.';
     case 'store': return 'Obsidian could not keep the address on this device, so nothing was changed.';
+    case 'lost': return 'The addresses of these calendars are not on this device any more. Paste them again first.';
     case 'shelf': return 'What Forma keeps of your calendars on this device could not be opened. Try again, or restart Obsidian.';
   }
 }

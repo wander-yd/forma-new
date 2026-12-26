@@ -16,8 +16,12 @@ export interface CalendarSettingsUi {
 const TICK = 30_000;
 const READING = 'Reading…';
 
+/** What the section says and holds while the settings are open: the page is drawn again when something else on it changes. */
+export interface CalendarView { pasted: string; said: string; busy: Set<'add' | 'read'>; show(): void }
+export const calendarView = (): CalendarView => ({ pasted: '', said: '', busy: new Set(), show: () => {} });
+
 /** Draws the section into [el]. `stop` ends it (the page closes or is drawn again). */
-export function drawCalendarSettings(el: HTMLElement, ui: CalendarSettingsUi, source: CalendarSource): { stop(): void } {
+export function drawCalendarSettings(el: HTMLElement, ui: CalendarSettingsUi, source: CalendarSource, view: CalendarView = calendarView()): { stop(): void } {
   const doc = el.ownerDocument, win = doc.defaultView ?? window;
   const div = (to: HTMLElement, cls: string): HTMLElement => { const d = to.appendChild(doc.createElement('div')); d.className = cls; return d; };
   const box = div(el, 'forma-cal-settings');
@@ -34,46 +38,57 @@ export function drawCalendarSettings(el: HTMLElement, ui: CalendarSettingsUi, so
   add.settingEl.classList.add('forma-cal-add');
   const said = div(box, 'forma-cal-said');
   said.setAttribute('role', 'status');
-  const say = (text: string): void => { said.textContent = text; };
-  /** Does [work], says what came of it, and why not when it did not. [b]: the button that waits for it; the others do not. */
-  const run = async (work: () => Promise<string>, b?: HTMLButtonElement): Promise<void> => {
-    if (b?.disabled) return;
-    if (b) { b.disabled = true; say(READING); }
+  const say = (text: string): void => { view.said = text; view.show(); };
+  /** Does [work], says what came of it, and why not when it did not. [as]: its button waits for it; the others do not. */
+  const run = async (work: () => Promise<string>, as?: 'add' | 'read'): Promise<void> => {
+    if (as && view.busy.has(as)) return;
+    if (as) { view.busy.add(as); say(READING); }
     let words: string;
     try { words = await work(); } catch (e) { words = e instanceof CalendarError ? refusedWords(e.why) : 'This did not work.'; } // (nothing of [e]: it could name the address)
-    if (b) b.disabled = false;
-    if (words || said.textContent === READING) say(words); // (what something else said meanwhile stays)
+    if (as) view.busy.delete(as);
+    if (words) say(words);
+    else if (as && view.said === READING && !view.busy.size) say(''); // (what something else said meanwhile stays)
+    else view.show();
   };
 
+  let field!: HTMLInputElement, addButton!: HTMLButtonElement, readButton!: HTMLButtonElement;
   add.addText((t) => {
     t.setPlaceholder('Paste the secret address');
-    const { inputEl: field } = t;
+    field = t.inputEl;
+    field.addEventListener('input', () => { view.pasted = field.value; });
     field.autocomplete = 'off';
     field.spellcheck = false;
-    let button: HTMLButtonElement;
     const go = (): void => {
-      const text = field.value;
+      const text = view.pasted;
       if (text.trim() === '') { say('Paste the address first.'); return; }
       void run(async () => {
         const names = await source.add(text);
-        if (field.value === text) field.value = ''; // (it is a secret, and is not needed here any more)
+        if (view.pasted === text) view.pasted = ''; // (it is a secret, and is not needed here any more)
         return `Added: ${names.join(', ')}`;
-      }, button);
+      }, 'add');
     };
     field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });
-    add.addButton((b) => { button = b.setButtonText('Add').setCta().onClick(go).buttonEl; });
+    add.addButton((b) => { addButton = b.setButtonText('Add').setCta().onClick(go).buttonEl; });
   });
 
   const foot = new ui.Setting(box);
-  foot.addButton((b) => b.setButtonText('Read now').onClick(() => void run(async () => { await source.refresh(true); return ''; }, b.buttonEl)));
+  foot.addButton((b) => { readButton = b.setButtonText('Read now').onClick(() => void run(async () => { await source.refresh(true); return ''; }, 'read')).buttonEl; });
   foot.addButton((b) => b.setButtonText('Copy for my other device').onClick(() => void (async () => {
     if (!await ui.dialogs.confirm('This copies the secret addresses of your calendars. Whoever has them can read those calendars. Bring them over with a password manager, not in a chat, and paste them in this same place there.', 'Copy', 'Cancel')) return;
     await run(async () => {
-      try { await win.navigator.clipboard.writeText(source.code()); } catch { return 'Could not copy.'; }
-      return 'Copied. Paste it in the settings of Forma on the other device.';
+      const { text, without } = source.code();
+      try { await win.navigator.clipboard.writeText(text); } catch { return 'Could not copy.'; }
+      return `Copied. Paste it in the settings of Forma on the other device.${without.length ? ` Not in it, as the address is not on this device any more: ${without.join(', ')}.` : ''}`;
     });
   })()));
 
+  view.show = () => {
+    said.textContent = view.said;
+    if (field.value !== view.pasted) field.value = view.pasted;
+    addButton.disabled = view.busy.has('add');
+    readButton.disabled = view.busy.has('read');
+  };
+  view.show();
   const draw = (): void => {
     if (stopped) return;
     const { list } = source, now = new Date();
