@@ -6,7 +6,7 @@
 // the note window find their Node in the layout, as they do for the SVG.
 
 import { farItems, farScene, type Curve, type FarItem, type FarScene, type Rect } from './far';
-import type { FarPainter, FarSource } from './render';
+import type { FarPainter, FarSource } from './rendersurface';
 import type { Viewport } from './viewport';
 import { FOLD_DISTANCE } from '../fold';
 
