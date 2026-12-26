@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 流程图和 Mermaid：代码变成图、点着改、手机上怎么做 | 2026-12-26 | Miro、draw.io、tldraw、Excalidraw、Whimsical、FigJam、XMind（教程）、Mermaid Flow 和 Advanced Canvas（Obsidian 插件）、Obsidian 1.15（Pele，npm 包实际跑过） | 只有 Miro 和 Mermaid Flow 让图和代码一直是同一份；别家变成形状后就和代码断开。Obsidian 1.15 起用 Pele 画，插件可以直接用 | [../design/flowchart.md](../design/flowchart.md) |
+| 几个人同时编辑一张图：谁的改动算、撤销、同一段字、没有账号的朋友 | 2026-12-26 | Figma（作者的文章）、Excalidraw（官方博客，早期）、tldraw sync（文档）、Liveblocks（撤销的文章）、Miro（访客帮助页）、XMind（分享说明）、OneNote（微软问答）；Obsidian 插件 Relay、Peerdraft、Live Share（插件页）；Cloudflare Durable Objects（价格、限制、WebSocket） | Figma 按每样东西的每一项算，后到的赢，同一段字不合并；撤销只撤自己的；OneNote 同一段字同时改会出冲突页；Peerdraft 的朋友用浏览器改、不用账号；XMind 没写两个人改同一个 topic 会怎样 | [../design/edit-together.md](../design/edit-together.md) 第 3 节 |
 | 界面和操作第二次检查：选中东西时的工具栏、几种视图的头部、缩放数字、手机上新建 | 2026-12-25 | OneNote（Format a table、缩放的帮助页）、Notion（Views, filters, sorts & groups；Workspaces on mobile）、XMind（Zoom 说明；手机版只找到 2018 年的官方博客） | OneNote 点进表格就多出表格的标签页；Notion 每种视图顶上是同一排控件和一个设置菜单；XMind 和 OneNote 都显示缩放百分比；Notion 手机底栏一直有新建。没查到：XMind 现在手机工具栏的官方说明、Notion 空白页提示的官方说明 | [../design/ui-ux-review-2.md](../design/ui-ux-review-2.md) 第 5 节 |
 | 打字认出时间（“明天下午 3 点”），Today、Upcoming、存下来的筛选 | 2026-12-24 | Todoist（认日子、日期写法、Today、Upcoming、Filters 五页帮助）；chrono-node（在本地跑过中文和英文） | Todoist 自动认，有底色，点一下变回字；Today 把过期的单独一段；chrono-node 的中文会把“两点心”“一点都不难”认成几点，也没有“整个星期” | [../design/todoist-style.md](../design/todoist-style.md) |
 | 优先级和 Sprint 的关系，Someday（以后再说）放哪里 | 2026-12-24 | Todoist（优先级帮助页）、Linear（cycle 帮助页）、Things 3（Today、Anytime、Upcoming、Someday 帮助页） | 三家都不把优先级当成 Sprint：Todoist 只排序，Linear 自动加进来的看“开始做了没有”；Things 的 Someday 单独一张清单，不混进平常的 | [priority-as-time](../design/priority-as-time.md) 第 3 节 |
@@ -89,7 +90,8 @@
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
 | tldraw | 代码分层、裁剪、工具栏、只画看得见的形状、只重画改了的形状、撤销存记录的差 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md)、[../design/share-link.md](../design/share-link.md)（同步） |
 | Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差；箭头怎样接在形状上 | [../design/connectors.md](../design/connectors.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md)、[../design/share-link.md](../design/share-link.md)（分享链接、一起编辑） |
-| Share Note、Relay（Obsidian 插件） | 分享一篇笔记的链接、更新和删除；几个人一起编辑、价格 | [../design/share-link.md](../design/share-link.md) |
+| Share Note、Relay（Obsidian 插件） | 分享一篇笔记的链接、更新和删除；几个人一起编辑、价格 | [../design/share-link.md](../design/share-link.md)、[../design/edit-together.md](../design/edit-together.md) |
+| Peerdraft、Live Share（Obsidian 插件）、Liveblocks | 朋友用浏览器一起编辑、角色；多人的撤销 | [../design/edit-together.md](../design/edit-together.md) |
 | GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径、block embed 和 reference 的区别 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view、map-levels |
