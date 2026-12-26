@@ -298,7 +298,10 @@ export class BookReader {
 
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
-    if (this.started) this.heard(await this.host.readings((some) => { this.heard(some); }).catch(() => []));
+    if (!this.started) return;
+    // (What a slow folder has can be the newest: the others count alone only when it does not answer.)
+    let some: Progress[] = [];
+    this.heard(await this.host.readings((s) => { some = s; }).catch(() => some));
   }
 
   private heard(readings: Progress[]): void {

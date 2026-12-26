@@ -275,9 +275,12 @@ void (async () => {
     const app = { vault: { adapter } } as unknown as Parameters<typeof ownBookProgress>[0], set = { folder: '' };
     (globalThis as { window?: unknown }).window ??= globalThis;
     let typing = false;
-    const computer = (on = node): OwnBookProgress => {
-      const memory = new Map<string, string>(), setup: Pick<BookSetup, 'kept' | 'folder' | 'folderNew' | 'notice'> = { kept: { get: (k) => memory.get(k) ?? null, set: (k, v) => { memory.set(k, v); } }, folder: () => set.folder, folderNew: () => typing, notice: (m) => { assert.fail(m); } };
-      return ownBookProgress(app, setup, on);
+    const memoryOf = new Map<OwnBookProgress, Map<string, string>>();
+    const computer = (on = node, memory = new Map<string, string>()): OwnBookProgress => {
+      const setup: Pick<BookSetup, 'kept' | 'folder' | 'folderNew' | 'notice'> = { kept: { get: (k) => memory.get(k) ?? null, set: (k, v) => { memory.set(k, v); } }, folder: () => set.folder, folderNew: () => typing, notice: (m) => { assert.fail(m); } };
+      const own = ownBookProgress(app, setup, on);
+      memoryOf.set(own, memory);
+      return own;
     };
     const tab = (own: OwnBookProgress, path = 'Books/Novels/a.epub'): BookMarks => new BookMarks(own.marks, path, book, finder(), id);
     const pc = computer(), laptop = computer(), at = `${vaultAt}/.reading`, name = ownMarksName(pc.id()!);
@@ -356,6 +359,19 @@ void (async () => {
     await patient.progress.settled();
     assert.deepEqual([fs.readdirSync(at), fs.existsSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`), fs.existsSync(`${outside}/.reading/${ownFileName(patient.id()!)}`)], [[], true, true]);
 
+    // Forma starts while the drive is away, and all there is is the empty folder it is shown in: that is not taken for it.
+    const again = computer(node, memoryOf.get(patient));
+    fs.renameSync(outside, `${outside} away`);
+    fs.mkdirSync(outside);
+    tab(again).add(place(2, 'clocks'), plain);
+    await again.marks.settled();
+    assert.deepEqual(fs.readdirSync(outside), []);
+    fs.rmdirSync(outside);
+    fs.renameSync(`${outside} away`, outside);
+    await again.marks.settled();
+    await again.marks.close();
+    assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
+
     // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
     const file1 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, copy = file1.replace('.json', '.sync-conflict-20261226-120000-ABCDEFG.json');
     fs.renameSync(file1, copy);
@@ -363,7 +379,7 @@ void (async () => {
     await tab(patient).refresh();
     await patient.marks.settled();
     fs.rmSync(copy);
-    assert.deepEqual(parseMarks(fs.readFileSync(file1, 'utf8'), 'f', A)!.map((m) => m.text), ['sea']);
+    assert.deepEqual(parseMarks(fs.readFileSync(file1, 'utf8'), 'f', A)!.map((m) => m.text).sort(), ['clocks', 'sea']);
 
     // The path is still being typed: no folder is made on the way there.
     fs.rmSync(`${outside}/.reading`, { recursive: true });

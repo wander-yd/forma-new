@@ -189,6 +189,9 @@ async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, 
   };
 }
 
+/** The Books folder in which a `.reading` folder was found, outside the vault. */
+const HAD_KEY = 'forma-books-had';
+
 /** What this computer writes for the other devices: [id] is in the names of its files (null when there can be none here). */
 export interface OwnBookProgress { id(): string | null; progress: OwnProgress; marks: OwnMarks }
 
@@ -213,7 +216,10 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     if (setup.folderNew?.()) throw new Away();
     if (own && set === '') return known(own);
     const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
-    if (at?.reading) return known(at.reading);
+    if (at?.reading) {
+      if (at.reading.disk && setup.kept.get(HAD_KEY) !== set) setup.kept.set(HAD_KEY, set);
+      return known(at.reading);
+    }
     if (at && own && !make) return own;
     const was = found.get(key), above = was?.folder.replace(/\/?[^/]*$/, '');
     // (The vault is here, so one that is gone from it was deleted; a drive may only be away.)
@@ -221,7 +227,8 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     // (Or what it was in has another name now.)
     if (was && make && !was.disk) found.delete(key); else if (was) throw new Away();
     if (set === '') return make ? { folder: '.reading', disk: false } : null;
-    if (!at || !make) throw new Away();
+    // (It had one before: this is the empty folder that a drive is shown in once it is there.)
+    if (!at || !make || (at.books.disk && setup.kept.get(HAD_KEY) === set)) throw new Away();
     return { folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading`, disk: at.books.disk };
   };
   return {
