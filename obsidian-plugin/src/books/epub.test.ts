@@ -101,6 +101,8 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
     assert.deepEqual(b.chapters.map((c) => [c.damaged, c.chars]), [[true, 0], [false, 400], [false, 200]]);
     assert.equal(why(() => b.chapter(0)), 'damaged');
     assert.ok(JSON.stringify(b.chapter(1)).includes('第二章'));
+    const drawn = openBook(lying(makeBook({ files: { 'cover.svg': '<svg><text>Cover</text></svg>', 'a.xhtml': page('x') } }), 'OPS/cover.svg', 5), false);
+    assert.deepEqual([drawn.chapters.map((c) => [c.damaged, c.chars]), drawn.cover], [[[true, 0], [false, 1]], null], 'a drawn first page too');
     assert.equal(why(() => openBook(lying(makeBook({ files: { 'a.xhtml': page('x') } }), 'OPS/a.xhtml', 5), false)), 'damaged', 'nothing of it can be read');
   }
   // Many files that are each not too big: they count together (the sizes are only written, that is what is added up).

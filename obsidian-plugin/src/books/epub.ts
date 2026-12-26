@@ -86,10 +86,11 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
     let c = counted.get(path);
     if (!c) {
       let b: Uint8Array | null = null, damaged = false;
-      try { if (!isPicture(path) && !SVG.test(path)) b = read(path); } catch (e) {
+      try { if (!isPicture(path)) b = read(path); } catch (e) {
         if (!(e instanceof BookError) || e.why !== 'damaged') throw e;
         damaged = true;
       }
+      if (SVG.test(path)) b = null; // (read only to know whether it can be)
       const html = b ? decodeText(b) : '', logged = b ? asLogged(b) : '';
       c = { damaged, chars: countedText(logged).length, heading: countedText(headingMarkup(logged)).slice(0, HEADING), name: titleOf(readMarkup(headingMarkup(withoutComments(html)), true)).slice(0, HEADING) };
       counted.set(path, c);
