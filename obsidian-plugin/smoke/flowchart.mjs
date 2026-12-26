@@ -301,6 +301,7 @@ export async function flowchartChecks({ part, open, ok, same }) {
     // Words typed and never said Done to are written when the screen closes.
     await twice('Write up');
     same(await typing(), 'Write up', 'a second tap on a step types its words');
+    ok(await page.evaluate(() => document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === 'Write up'.length), '…all of them picked');
     await page.keyboard.type('Send it');
     await press('close');
     ok(!await screen() && (await words(id)).includes('D(["Send it"])'), '✕: back on the note page, with the words written');

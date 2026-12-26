@@ -466,6 +466,9 @@ export class FlowScreen {
       if (!flow.press(e, performance.now(), REACH)) o.el.focus({ preventScroll: true });
       this.done();
     };
+    // A tap ends here: no mouse events made up after it. Safari aims them at what is under the finger by then, which is
+    // the box a second tap just opened, and they would undo its picked words.
+    stage.addEventListener('touchend', (e) => { if (!flow.owns(e.target)) e.preventDefault(); });
     stage.addEventListener('pointerup', up);
     stage.addEventListener('pointercancel', up);
     // (A mouse's wheel, on a touch screen that has one.)
