@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：只有设计，还没写代码。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
+**状态（2026-12-26）：只有设计，app 还没写代码；A0（保存）在插件里做好了，等合并。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
 
@@ -103,6 +103,8 @@
 `.md` 和 Daywheel 的日程文件也要用同一把锁。Daywheel 每天一个小文件、整个写，模拟没有包括它，A0 要一起测。
 
 另外模拟过一种：Syncthing 留下冲突副本，而两个程序**同时**发现、同时去合并。300 轮，内容都对，也没有多出来的文件。
+
+**A0 做好了（2026-12-26）**：第 1、2 点，连同 app 必须照做的锁的写法和新的数字，在 [file-sync.md](file-sync.md) §12。
 
 **没有测过的**：上面全是在内存里跑的，不是真的 Windows、真的 Obsidian、真的 Syncthing。A1 要在真的电脑上再跑一次。Android 上 Obsidian 插件拿不到这把锁；那里通常只有一个 app 在前面，靠第 1 点，加上切到后台前先存好。B1 要量。
 
@@ -233,7 +235,7 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 
 | 步 | 做什么 | 看得到吗 | 合并卡 | 模型和 effort |
 |---|---|---|---|---|
-| **A0** | 保存编号检查，加电脑上的锁。先写会失败的测试（第 5 节的三种，加 `.md` 和日程文件） | 不 | **要**（动保存） | Opus 5.6 high |
+| **A0**（做好了） | 保存编号检查，加电脑上的锁。先写会失败的测试（第 5 节的三种，加 `.md` 和日程文件） | 不 | **要**（动保存） | Opus 5.6 high |
 | **A1** | 试做 Windows 版：选文件夹、打开、改、存。在真的电脑上看：装不装得上、中文输入法、打开多快、和 Obsidian 同时开着改同一个文件。只用一个复制出来的测试文件夹 | 只有试用的安装包 | **要**（写文件） | Opus 5.6 high |
 | | **停下来看：好用才往下做。** 不好用就换 Electron，或者留在插件 | | | |
 | **A2** | 窗口：列表、分页、Quick switch、大纲、快捷键、浅色和深色 | app | 不用 | Sonnet 5.6 high |

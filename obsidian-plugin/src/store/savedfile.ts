@@ -5,9 +5,9 @@
 
 import type { XmindDoc } from '../xmind';
 import { speed } from '../core/speedlog';
-import type { Files } from '../core/files';
+import { type Files, inTurn } from '../core/files';
 import { readMap, writeMap } from '../forma';
-import { extOf, kb } from './mapcopy';
+import { extOf, kb, sameBytes } from './mapcopy';
 import type { Side } from './merge';
 import { type Versions, conflictPath, savesOf } from './saves';
 import type { Copies } from './savewords';
@@ -23,7 +23,7 @@ export class SavedFile {
   editedAt = 0;
   /** The file on disk cannot be read: nothing is saved over it until it can (FS10). */
   broken = false;
-  /** Edits made while nothing could be saved (the file unreadable or gone): merged in when the file can be read. */
+  /** Edits that could not be saved (the file unreadable or gone, a write that failed): merged in, or saved again, at the next look at the file. */
   unsaved = false;
   /**
    * Set when the file was deleted (or another file took its place): nothing more is written, since a save would make
@@ -56,9 +56,30 @@ export class SavedFile {
     return this.onDisk.doc;
   }
 
-  /** Writes [bytes] (the version with save id [id]) to the file: now the file has it. */
-  async put(bytes: Uint8Array, id: string | undefined): Promise<void> {
+  /**
+   * Writes [bytes] (the version with save id [id]) to the file, if the disk still has what Forma last knew there (FS5):
+   * looked at and written in one turn, so that no other program on this computer writes in between. Else what the disk has,
+   * or 'closed' when the file went away while the turn was waited for.
+   */
+  putOver(bytes: Uint8Array, id: string | undefined): Promise<Uint8Array | 'closed' | null> {
+    return inTurn(this.files, this.path, async () => {
+      if (this.closed) return 'closed';
+      const disk = await this.read();
+      if (disk !== null && this.known !== null && !sameBytes(disk, this.known)) return disk;
+      await this.put(bytes, id);
+      return null;
+    });
+  }
+
+  /** Is [bytes] the version with save id [id], as this device keeps it? */
+  async isVersion(id: string, bytes: Uint8Array): Promise<boolean> {
+    const kept = await this.versions.get(id).catch(() => null);
+    return kept !== null && sameBytes(kept, bytes);
+  }
+
+  private async put(bytes: Uint8Array, id: string | undefined): Promise<void> {
     const start = performance.now();
+    this.unsaved = true; // (until it is there: another program can have the file for a moment, and then the write fails)
     await this.files.writeBytes(this.path, bytes);
     speed.add('write', performance.now() - start, kb(bytes.length));
     this.known = bytes;
@@ -118,14 +139,21 @@ export class SavedFile {
     return out;
   }
 
+  /** Takes copies back that keepCopies just made ([theirs]: as given there), when the merge they are for was not used. */
+  async dropCopies(made: Copies, theirs: Uint8Array | string): Promise<void> {
+    for (const p of [made.mine, made.theirs]) if (p !== undefined && p !== theirs) await this.files.trash?.(p).catch(() => {});
+  }
+
   /** Writes [bytes] as a conflict copy beside the file; its path. */
   private async copyOf(bytes: Uint8Array): Promise<string> {
     const at = this.now();
     for (let n = 1; ; n++) {
       const p = conflictPath(this.path, at, n);
-      if (await this.files.exists(p)) continue;
-      await this.files.writeBytes(p, bytes);
-      return p;
+      if (await inTurn(this.files, p, async () => {
+        if (await this.files.exists(p)) return false;
+        await this.files.writeBytes(p, bytes);
+        return true;
+      })) return p;
     }
   }
 
