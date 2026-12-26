@@ -334,8 +334,9 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.locator('.fn-book-line mark').first().waitFor();
     await page.locator('.fn-book-line').first().click();
     ok((await page.evaluate(() => window.reading.seen().ids)).includes('2-59'), '(its last page)');
-    await chapter('References');
-    same((await told()).at(-1).finished, false, 'the sources, looked at after a search, are no end');
+    await page.keyboard.press('ArrowRight');
+    const next = (await told()).at(-1);
+    same([next.href, next.finished], ['OPS/c3.xhtml', false], 'the sources, looked at after a search, are no end');
     // Read to the end, then larger text: a page forward is still the end, a page back is not.
     await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.5, finished: true });
     await page.evaluate(() => window.reading.read());

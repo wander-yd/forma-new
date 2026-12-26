@@ -122,6 +122,8 @@ export class BookReader {
   private ended = false;
   /** The pages of the chapter shown were counted. */
   private measured = false;
+  /** A search or a link led to the page shown: it is looked at, not read. */
+  private looked = false;
   /** The place it opened at was kept before Forma asked whether a book was finished: told once the page shows whether it was. */
   private unasked: OwnPlace | null = null;
   private readonly told = new Set<string>();
@@ -246,6 +248,7 @@ export class BookReader {
   /** A page was turned here: this is where this device is now. */
   private remember(): void {
     this.counted = true;
+    this.looked = false;
     this.ended = this.isEnd();
     this.keep(this.host.now(), this.ended);
   }
@@ -265,7 +268,7 @@ export class BookReader {
   }
 
   /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
-  private get readToEnd(): boolean { return this.ended || (this.counted && this.isEnd()); }
+  private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
 
   private answer(): void {
     const own = this.unasked;
@@ -288,6 +291,7 @@ export class BookReader {
   /** Shows a chapter. [ended]: whether that place is the end of the book, as far as is known; without it, what is looked at from the end. */
   private go(chapter: number, target: Target, ended = this.readToEnd && chapter > lastChapter(this.book.chapters)): void {
     this.unasked = null;
+    this.looked = 'anchor' in target || 'found' in target;
     this.unmark();
     this.revoke();
     this.chapter = chapter;
@@ -387,7 +391,7 @@ export class BookReader {
 
   private turn(by: 1 | -1): void {
     if (!this.started) return;
-    const to = this.pages.page + by, was = this.isEnd(), last = lastChapter(this.book.chapters);
+    const to = this.pages.page + by, was = this.readToEnd, last = lastChapter(this.book.chapters);
     if (to >= 0 && to < this.pages.count) {
       this.unmark();
       this.pages.show(to);
@@ -423,7 +427,7 @@ export class BookReader {
     if ('web' in link) { this.host.web(link.web); return; }
     const chapter = this.book.chapters.findIndex((c) => c.path === link.path);
     if (chapter < 0) return;
-    this.go(chapter, link.anchor ? { anchor: link.anchor } : { at: 0 });
+    this.go(chapter, { anchor: link.anchor });
     this.focus();
   }
 
