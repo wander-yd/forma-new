@@ -51,6 +51,8 @@ export class PitchedSpace implements PitchSource {
   private readonly phone: boolean;
   /** The step that is shown, how two fingers zoomed into it, and the draw that waits for them. */
   private shown: PitchStep | null = null;
+  /** How many of its items are on the screen. */
+  private items = 0;
   private zoom: Zoom = NO_ZOOM;
   private zoomed = '';
   private redraw = 0;
@@ -141,8 +143,9 @@ export class PitchedSpace implements PitchSource {
     return { pan: { scale, tx: left - r.x * scale, ty: top - r.y * scale }, clip };
   }
 
-  /** Shows [step] of it, and it is the one that is seen. */
-  show(step: PitchStep, fade: boolean): void {
+  /** Shows [step] of it with [items] of its items, and it is the one that is seen. */
+  show(step: PitchStep, items: number, fade: boolean): void {
+    this.items = items;
     this.map.classList.remove('is-away');
     this.cover.classList.remove('is-hit');
     // (Another step, or the screen has another size: as planned again.)
@@ -155,7 +158,7 @@ export class PitchedSpace implements PitchSource {
 
   private draw(): void {
     const step = this.shown;
-    if (step) this.stage.show(step, (r) => this.placed(step, r));
+    if (step) this.stage.show(step, (r) => this.placed(step, r), this.items);
   }
 
   private zoomTo(zoom: Zoom): void {
