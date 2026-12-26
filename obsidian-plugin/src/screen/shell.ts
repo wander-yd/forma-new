@@ -44,7 +44,7 @@ export interface TabSpace {
   look: LookOptions;
   /** What shows there though those would hide it. */
   byHand: ByHand;
-  /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
+  /** What is opened, folded, found and scrolled in the boards, Gantts, Sprint boxes and Daywheels (SpaceObjects.shownAs). */
   shownAs: ReadonlyMap<string, unknown>;
   /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */
   alone: boolean;

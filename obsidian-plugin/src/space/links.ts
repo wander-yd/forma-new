@@ -178,6 +178,8 @@ export class Links {
     }
     const parts = parseWiki(wiki), { id } = parts, at = this.fileOf(from, note);
     if (!root || id === null) return null;
+    // (A copy of a file has the same ids: a link that names another file is not for the Node of this one.)
+    if (!(at !== null && parts.file === '') && !this.namesThisFile(parts, at) && this.view.files.resolve(parts, at ?? this.view.filePath())) return null;
     const ends = this.view.lineEnds?.(id), round = ends ? roundsOf(root).find((r) => r.entry.id === ends[0]) : undefined;
     const to = findTopic(root, id)?.id ?? (ends ? round?.topic?.id ?? round?.ids[0] ?? ends[0] : findLine(root, id)?.id ?? nodeOfLine(root, id)?.id) ?? null;
     // (A Node that came from another file since is here, whatever file the link names.)

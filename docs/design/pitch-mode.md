@@ -197,7 +197,7 @@
 - **影片在原地放**（`playerlayer.ts`），下一步就停。按键一直是 Pitch 的：→ 是下一步，不是快进。影片自己的全屏用 Esc 离开时，Pitch 不结束。
 - **PDF** 停在这台设备记着的那一页，下面的条可以翻页；翻了不记，也不算读过。
 - **长的东西怎么切**：笔记在两行中间切（`breaks`）；太宽的看板一次几栏（`columns`），最后一屏放满，几屏一样大。
-- 标签页的样子多带三样：`sprintDoors`、`master`、`kept`。`.md` 总是放全文，所以不再带“点过 Show all”。
+- 标签页的样子多带三样：`sprintDoors`、`master`、`kept`。`shownAs` 多了 Sprint 框（折起、找的字）和 Daywheel（翻到哪一天或哪个月）。`.md` 总是放全文，所以不再带“点过 Show all”。
 - 右键 Sprint 框、Daywheel 框、Add view 的框也有 Pitch；整个 space 一起放时照旧跳过 Sprint 和 Daywheel。
 
 要小心的：

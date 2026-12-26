@@ -495,6 +495,10 @@ export async function pitchChecks({ part, open, ok, same }) {
     await m(() => { map.setMaster(true); map.graft('a', { id: 'day', title: 'Wheel day', formaDate: { start: '2026-12-01', end: '2026-12-02' } }); });
     await menuAt({ page, m }, 330, 300); await m(() => map.pick(['Daywheel here'])); await settle();
     const wheel = async (name) => {
+      // Moved on from today: so is the Pitch.
+      const first = await page.locator('.fdw').last().textContent();
+      await page.locator('.fdw').last().locator('.fpl-arrow').last().click(); await settle();
+      ok(await page.locator('.fdw').last().textContent() !== first, `${name}: another day or month`);
       const box = page.locator('.fdw').last(), r = await box.boundingBox(), words = (el) => el.evaluate((e) => e.textContent.replace(/[⋯\s]+/g, ' ').trim()), was = await words(box);
       await menuAt({ page, m }, r.x + r.width / 2, r.y + 8);
       const files = await m(() => map.everyFile());

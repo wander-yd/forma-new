@@ -48,6 +48,8 @@ export class ScreenPdfBar {
     // The page is out of the pane: no bar at the edge pointing at nothing. (Not while a number is typed in it: a phone's
     // keyboard makes the pane small, and the bar is then held inside it.)
     if (!this.bar.typing && (box.y + box.h < top || box.y > pane.clientHeight || box.x + box.w < 0 || box.x > pane.clientWidth)) { this.bar.hide(); return; }
+    // (Of a long note only a part is seen in a Pitch: the page may be on another screen of it.)
+    if (pitched && !s.stage.sees(box)) { this.bar.hide(); return; }
     // (A phone's round buttons and the app's own bar are at the foot.)
     const foot = pitched ? PITCH_BAR : phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
     const w = dom.offsetWidth, h = dom.offsetHeight;

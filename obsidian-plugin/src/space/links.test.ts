@@ -220,6 +220,10 @@ void (async () => {
   assert.deepEqual(links.aim(wikiHref('#^nowhere')), { here: null }, 'gone');
   assert.equal(links.aim(wikiHref('Else#^nowhere')), null, 'in another file');
   assert.deepEqual(log, [], 'and nothing happened');
+  // A copy of this file has the same ids: a link that names it is for it.
+  const files = { ...make().links['view'].files, resolve: ({ file }: { file: string }) => (file === 'Own 2' ? { path: 'Dir/Own 2.forma' } : null) } as LinksSurface['files'];
+  const twin = make({ files }).links;
+  assert.deepEqual([twin.aim(wikiHref('Own 2#^a')), twin.aim(wikiHref('Own#^a')), twin.aim(wikiHref('Gone#^a'))], [null, { here: 'a' }, { here: 'a' }]);
 }
 {
   // An element of a pop-out window is no Element of this one (here there is none at all): its link and its Node are found.

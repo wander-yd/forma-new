@@ -229,6 +229,9 @@ assert.deepEqual(about(steps(page([at(note('tall 40', 40), 200, 800), at(note('s
   const tall = steps(root, { from: 'long 80', breaks: () => lines.filter((y) => y < 300 || y > 1200) }, PHONE).map((s) => s.part!);
   tall.slice(1).forEach((p, i) => assert.ok(p.y <= tall[i].y + tall[i].h + 1e-6, 'nothing is left out'));
   assert.ok(Math.abs(tall[tall.length - 1].y + tall[tall.length - 1].h - high) < 1e-6);
+  // The same with it at the top: the lines after it are cut between, as ever.
+  const under = lines.filter((y) => y > 700), first = steps(root, { from: 'long 80', breaks: () => under }, PHONE).map((s) => s.part!), after = first.filter((p) => p.y > 700);
+  assert.ok(first[0].y === 0 && after.length > 0 && after.slice(1).every((p) => under.includes(p.y)), JSON.stringify(first));
 }
 // Free frames: all in it together, or a look and then each; folded only its bar; a Sprint box in one stays out.
 {

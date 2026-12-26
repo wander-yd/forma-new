@@ -52,6 +52,8 @@ export class ScreenStage {
   private laid = new Map<RawTopic, StepLaid>();
   private now: ShownStep | null = null;
   private shown: PitchStep | null = null;
+  /** Where on the screen it is. */
+  private at: Rect = { x: 0, y: 0, w: 0, h: 0 };
   /** The Node whose PDF was clicked, in this step. */
   private picked: string | null = null;
   private drawing = false;
@@ -132,6 +134,7 @@ export class ScreenStage {
     if (was?.at !== step.at || was.turn !== step.turn) this.leave();
     this.shown = step;
     const { pan, clip } = place(at);
+    this.at = { x: at.x * pan.scale + pan.tx, y: at.y * pan.scale + pan.ty, w: at.w * pan.scale, h: at.h * pan.scale };
     this.s.svg.style.clipPath = clip;
     this.now = { laid, ids, frames: layout.frames(laid, ids), sight: layout.sight(laid, ids), colours: this.colours, pan };
     this.drawing = true;
@@ -151,6 +154,12 @@ export class ScreenStage {
   get page(): string | null {
     const id = this.picked ?? this.shown?.at ?? null;
     return id !== null && this.now?.ids.has(id) ? id : null;
+  }
+
+  /** Is some of [r] (px of the screen) in the part that is shown? */
+  sees(r: Rect): boolean {
+    const { at } = this;
+    return Math.min(r.x + r.w, at.x + at.w) - Math.max(r.x, at.x) > 4 && Math.min(r.y + r.h, at.y + at.h) - Math.max(r.y, at.y) > 4;
   }
 
   // ------------------------------------------------------------ what a click is for

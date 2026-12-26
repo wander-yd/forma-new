@@ -153,8 +153,7 @@ function down(h: number, page: number, breaks: readonly number[]): [number, numb
   if (last < 1) return [[0, Math.min(page, h)]];
   // (A cut that would leave half of the screen empty is none: something larger than a screen is there.)
   const cutAt = (from: number): number | undefined => breaks.filter((b) => b > from + page / 2 && b <= from + page).pop();
-  const both = page - Math.min(OVERLAP, page / 4), n = Math.ceil(last / both);
-  if (cutAt(0) === undefined) { for (let i = 0; i <= n; i++) out.push([Math.min(i * both, last), page]); return out; }
+  const both = page - Math.min(OVERLAP, page / 4);
   let y = 0;
   while (y < last) {
     const cut = cutAt(y);
