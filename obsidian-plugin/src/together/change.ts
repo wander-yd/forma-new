@@ -30,7 +30,7 @@ export type Op =
 export interface Change {
   /** The device that did it, one open space of one person: undo and "changed by somebody else" go by it. The room says who, not the sender. */
   by: string;
-  /** The how manyth change of that device it is, so one sent twice is known. */
+  /** The how manyth change of that device it is, so one sent twice is known. Counts on when the space is opened again under the same name (Mine). */
   c: number;
   /** The last number the device had when it was made: what came after it, it did not know of. */
   seen: number;
@@ -102,6 +102,18 @@ export function wordsIn(v: unknown): Set<string> | null {
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) return null;
   const out = new Set<string>(v);
   return out.size === v.length ? out : null;
+}
+
+/** Can [op] be read? What comes in from somebody else can be anything. */
+export function isOp(op: unknown): op is Op {
+  if (!isObject(op) || typeof op.id !== 'string') return false;
+  const none = (v: unknown): boolean => v === null || typeof v === 'string', place = typeof op.p === 'string' && LISTS.includes(op.l as List) && none(op.after) && none(op.before);
+  switch (op.k) {
+    case 'set': return Array.isArray(op.at) && op.at.length > 0 && op.at.every((x) => typeof x === 'string') && (op.after === undefined || none(op.after));
+    case 'put': return place && isObject(op.f);
+    case 'move': return place;
+    default: return op.k === 'del';
+  }
 }
 
 /** The fields of a Node or the sheet, without what is no field. */

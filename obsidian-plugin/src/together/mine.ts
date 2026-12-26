@@ -6,7 +6,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { type Frozen, Hints, share } from '../store/snapshot';
-import { type Change, type Numbered, type Op, LISTS, alike, fieldsOf, kidsOf, partOf } from './change';
+import { type Change, type Json, type Numbered, type Op, LISTS, alike, fieldsOf, isObject, kidsOf, partOf } from './change';
 import { WORDS, diff } from './diff';
 import { type Mark, Room } from './room';
 
@@ -21,12 +21,11 @@ export class Mine {
   private readonly hints = new Hints();
   private seenAs: Frozen<RawSheet>;
   private waiting: Change[] = [];
-  private count = 0;
   private undos: Step[] = [];
   private redos: Step[] = [];
 
-  /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has. */
-  constructor(private readonly agreed: Room, readonly me: string) {
+  /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has; [count]: how many changes the room was sent under that name, all of them, also those after that number. */
+  constructor(private readonly agreed: Room, readonly me: string, private count = 0) {
     this.room = agreed.copy();
     this.seenAs = share(null, this.room.sheet, this.hints);
   }
@@ -99,10 +98,18 @@ export class Mine {
   private back(from: Step[], to: Step[]): Taken {
     const step = from.pop();
     if (!step) return { change: null, left: 0 };
-    const before = this.sheet, { ops, left } = this.mine(diff(step.after, step.before), step);
+    const before = this.sheet, { ops, left } = this.mine(this.asNow(diff(step.after, step.before), step.n), step);
     const change = this.did(ops);
     if (change) to.push({ c: change.c, n: this.room.n, made: madeBy(change), before, after: this.sheet });
     return { change, left };
+  }
+
+  /** [ops], which take back a step with number [n]: a Boundary that goes back to where it was has the name that somebody gave it since. */
+  private asNow(ops: readonly Op[], n: number): Op[] {
+    return ops.map((op) => {
+      if (op.k === 'put') return { ...op, f: this.room.fresh(op.f, this.me, n) };
+      return op.k === 'set' && op.at.length === 2 && ['boundaries', 'summaries'].includes(op.at[0]) && isObject(op.v) ? { ...op, v: this.room.newest(op.at[0], op.v, this.me, n) } : op;
+    });
   }
 
   /**
@@ -118,6 +125,12 @@ export class Mine {
       const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
       return now !== undefined && then !== undefined && alike(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
     };
+    // The fields of [f], without the Boundaries that are on another Node than [t] now.
+    const here = (f: Json, t: RawTopic): Json => {
+      const out = fieldsOf(f);
+      for (const of of ['boundaries', 'summaries']) if (Array.isArray(out[of])) { out[of] = (out[of] as Json[]).filter((e) => typeof e.id !== 'string' || !room.elsewhere(e.id, t)); if ((out[of] as Json[]).length === 0) delete out[of]; }
+      return out;
+    };
     const ok = (op: Op): boolean => {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
@@ -132,12 +145,12 @@ export class Mine {
         // (Not with anything in it that the step did not make, or that somebody else changed or put there. As it is now: a Boundary may have gone from it here with the Node taken out of it.)
         case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
           const then = was.get(t.id)?.t;
-          return then !== undefined && made.has(t.id) && alike(fieldsOf(this.room.topic(t.id) ?? t), fieldsOf(then)) && !room.newer(t.id, this.me, n);
+          return then !== undefined && made.has(t.id) && alike(here(this.room.topic(t.id) ?? t, t), here(then, t)) && !room.newer(t.id, this.me, n);
         });
       }
     };
     const partIn = (r: Room, op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? r.sheet : r.topic(op.id); return t && partOf(t, op.at); };
-    const me: Numbered = { by: this.me, c: 0, seen: room.n, n: room.n, ops: [] };
+    const me: Numbered = { by: this.me, c: 0, seen: room.n, n: room.n + 1, ops: [] };
     // (Something that is there again, or in its Boundary, since a Node before it in [ops] is: done, with nothing to say.)
     const done = (op: Op): boolean => op.k === 'set' && op.v !== undefined && partIn(room, op) !== undefined && partIn(this.room, op) === undefined;
     let along = 0;
