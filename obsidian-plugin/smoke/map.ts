@@ -181,11 +181,16 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
   await frames();
   view.setEphemeralState(state?.eState);
 }
+const bookTabs: string[] = [];
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
   requestSaveLayout: () => { layoutSaves++; },
-  getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
+  getLeaf: () => ({
+    openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true),
+    setViewState: (s: { type: string; state: { file: string } }) => { bookTabs.push(`${s.type} ${s.state.file}`); },
+  }),
+  getLeavesOfType: () => [],
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
@@ -2011,6 +2016,8 @@ const map = {
   },
   /** Obsidian's css-change event (a theme, font or snippet changed). */
   cssChange(): void { for (const f of cssChange) f(); },
+  /** The tabs asked for to read a book (main.ts's book view): "type path". */
+  bookTabs: (): string[] => [...bookTabs],
   /** Vault links opened from notes (Obsidian's openLinkText), in order. */
   vaultLinks: (): string[] => [...vaultLinks],
   /** What another plugin can ask about the PDFs read, and what it was told. */

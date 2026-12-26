@@ -336,6 +336,24 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // A book card: a computer reads it in Forma's own tab beside the space; a phone hands it to Obsidian as any file (E3).
+  for (const phone of [false, true]) {
+    await part(`a book card opens ${phone ? 'as a file (phone)' : 'the reader (desktop)'}`, async () => {
+      const { page, m } = await open(phone);
+      const [id] = await m(() => { map.vaultPut('Attachments/Sea.epub', new Array(64).fill(1)); return map.addPictures([{ file: 'Sea.epub', x: 300, y: 80 }]); });
+      await m(([x, y]) => map.look(x, y, 1), phone ? [250, -100] : [-100, -200]);
+      await page.waitForTimeout(450);
+      const r = (await m(() => map.freePictures())).find((f) => f.id === id).rect;
+      const x = r.x + r.w / 2, y = r.y + r.h / 2;
+      if (phone) { await page.touchscreen.tap(x, y); await page.waitForTimeout(500); await page.touchscreen.tap(x, y); }
+      else await page.mouse.dblclick(x, y);
+      await page.waitForTimeout(100);
+      same(await m(() => map.bookTabs()), phone ? [] : ['forma-book-view Attachments/Sea.epub'], 'the reader tab');
+      same(await m(() => map.vaultLinks()), phone ? ['Sea.epub'] : [], 'Obsidian’s own opening');
+      await page.close();
+    });
+  }
+
   await part('free pictures resize together (phone)', async () => {
     const c = await begin(true);
     const { page, m, one, two, rect, settle } = c;

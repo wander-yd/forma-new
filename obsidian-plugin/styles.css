@@ -27,6 +27,7 @@ body {
   --forma-color-blue: var(--color-blue, #4285ef);
   --forma-font-interface: var(--font-interface, system-ui, -apple-system, 'Segoe UI', sans-serif);
   --forma-font-monospace: var(--font-monospace, ui-monospace, Menlo, Consolas, monospace);
+  --forma-font-text: var(--font-text, Georgia, 'Songti TC', serif);
   --forma-font-ui-small: var(--font-ui-small, 13px);
   --forma-font-ui-smaller: var(--font-ui-smaller, 12px);
   --forma-shadow-s: var(--shadow-s, 0 1px 3px rgba(0, 0, 0, 0.15));
