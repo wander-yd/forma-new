@@ -193,6 +193,7 @@
     "src/sharing/words.ts",
     "src/sides.ts",
     "src/space/arrange.ts",
+    "src/space/branchcolours.ts",
     "src/space/builtcache.ts",
     "src/space/centre.ts",
     "src/space/connectorlayer.ts",

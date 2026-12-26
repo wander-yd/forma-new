@@ -14,7 +14,8 @@ import { attached, detachedOf, findTopic, type RawTopic, type XmindDoc } from '.
 import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
-import { MapRender, type RenderSurface } from './render';
+import { MapRender } from './render';
+import type { RenderSurface } from './rendersurface';
 import { BRANCH_COLOURS, branchColour } from '../core/colours';
 import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
 import type { SpaceObject } from './objects/object';
@@ -1670,9 +1671,10 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   }
   // Drawing never writes the file (it sets the host's selection, and puts the typed text in for the layout only), never waits, never moves the map by itself (the first fit asks the
   // viewport), and knows nothing of Obsidian, the window or the page it is shown in.
-  const own = code('src/space/render.ts') + code('src/space/measure.ts');
+  const parts = ['render', 'drawbox', 'keptelements', 'branchcolours', 'measure'].map((n) => `src/space/${n}.ts`);
+  const own = parts.map(code).join('\n');
   for (const banned of [/\bsetTimeout\b/, /\bsetInterval\b/, /\brequestAnimationFrame\b/, /from 'obsidian'/, /\.(?:change|send|setNoteBody|undo|redo)\(/, /\.(?:panBy|zoomAt|pinch|jumpTo|reveal|revealSoon)\(/, /\bwindow\./, /\bdocument\./, /\bPlatform\b/]) {
-    assert.ok(!banned.test(own), `src/space/render.ts or measure.ts has ${banned}`);
+    assert.ok(!banned.test(own), `${parts.find((p) => banned.test(code(p)))} has ${banned}`);
   }
 }
 
