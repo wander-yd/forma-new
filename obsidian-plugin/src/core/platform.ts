@@ -118,6 +118,29 @@ export interface FileOut {
   share(path: string): Promise<'shared' | 'cancelled' | 'unsupported' | 'failed' | 'toobig'>;
 }
 
+/**
+ * What Forma uses of PDF.js: only what every version since 3 has, because Obsidian does not say which one it brings
+ * (docs/design/read-pdf.md §4). Only attach/pdfpages.ts calls it.
+ */
+export interface PdfJs {
+  /** Opens the PDF in `data`. The bytes are gone for the caller afterwards (they move to PDF.js's own thread). */
+  getDocument(from: { data: Uint8Array } & Record<string, unknown>): PdfTask;
+}
+export interface PdfTask { promise: Promise<PdfDocument>; destroy(): Promise<void> }
+export interface PdfDocument { numPages: number; getPage(n: number): Promise<PdfPage> }
+export interface PdfPage {
+  getViewport(o: { scale: number }): { width: number; height: number };
+  render(o: Record<string, unknown>): { promise: Promise<unknown>; cancel(): void };
+  cleanup(): unknown;
+}
+/**
+ * PDF.js, and `data`: the address of the folder with the tables it asks for only when a PDF needs them (cmaps/: Chinese
+ * and Japanese text without its own font, standard_fonts/, wasm/: some scans). Absent: such text and scans stay empty.
+ */
+export interface PdfKit { lib: PdfJs; data?: string }
+/** Loads PDF.js, the first time a page of a PDF is to be shown. */
+export type PdfSource = () => Promise<PdfKit>;
+
 /** The part of FormaPlatform that links, pictures and attachments use: the files' contents, the set of files, links. */
 export type VaultPlatform = Pick<FormaPlatform, 'files' | 'vault' | 'links'>;
 
@@ -135,4 +158,6 @@ export interface FormaPlatform {
   settings: Settings;
   /** For the titles of pasted links; absent: addresses stay as they are. */
   fetchPage?: PageFetch;
+  /** Reads the pages of a PDF; absent: every PDF is a card. */
+  pdf?: PdfSource;
 }

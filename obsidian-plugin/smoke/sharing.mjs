@@ -150,7 +150,8 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
       const ticked = () => box.locator('.forma-share-tick input').evaluateAll((all) => all.map((i) => i.checked));
       same(await ticked(), [true, false], 'a file goes along; what is behind a door does not until ticked');
       const press2 = async (at) => (mobile ? at.tap() : at.click());
-      if (mobile) ok((await row('Money').boundingBox()).height >= 44 && (await row('Report.pdf').boundingBox()).height >= 44, 'rows for a finger');
+      // (Measured in one go: the window is drawn anew when the server answers, and a row found just before that is gone.)
+      if (mobile) same(await box.locator('.forma-share-tick').evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height >= 44)), [true, true], 'rows for a finger');
       await press2(row('Money'));
       await press2(row('Report.pdf'));
       await page.waitForFunction(() => [...document.querySelectorAll('.forma-share-tick input')].map((i) => i.checked).join() === 'false,true', null, { timeout: 4000 });
