@@ -92,6 +92,7 @@ void (async () => {
     let text: string | null = null, broken = 0, writes = 0, clock = 0, aside = 0;
     const timers = new Set<{ run: () => void; at: number }>(), told: string[] = [];
     const file: OwnFile = {
+      path: 'own',
       read: async () => { await tick(); return text; },
       write: async (t) => { await tick(); if (broken > 0) { broken--; throw new Error('in use'); } writes++; text = t; },
       putAside: async () => { aside++; text = null; },
@@ -103,7 +104,7 @@ void (async () => {
     const pass = async (ms: number): Promise<void> => {
       clock += ms;
       for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
-      await (own as unknown as { tail: Promise<void> }).tail;
+      await (own as unknown as { running(): Promise<void> }).running();
     };
     for (let i = 0; i < 10; i++) { own.save('b', reading({ at: NOW - 100 + i, percent: i })); await pass(1000); }
     assert.equal(writes, 0, 'not while pages are turned');
@@ -127,7 +128,7 @@ void (async () => {
     await pass(5000);
     for (let i = 0; i < 5; i++) { own.flush(); await pass(1000); } // (going from window to window)
     assert.equal(broken, 2, 'it is not tried at every turn');
-    assert.equal(json(text!).books[0].percent, 51);
+    assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 51);
     await pass(25_000);
     assert.deepEqual(told, [], 'tried again, and nobody is troubled');
     await pass(60_000);
@@ -141,7 +142,7 @@ void (async () => {
     clock += 30_000;
     for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
     own.save('b', reading({ at: NOW, percent: 57 })); // (a page turned while it is written at last)
-    await (own as unknown as { tail: Promise<void> }).tail;
+    await (own as unknown as { running(): Promise<void> }).running();
     await pass(5000);
     assert.equal(json(text!).books[0].percent, 57);
 
@@ -172,7 +173,7 @@ void (async () => {
     await pass(5000);
     own.save('b', reading({ at: NOW, percent: 61 }));
     own.flush();
-    await (own as unknown as { tail: Promise<void> }).tail;
+    await (own as unknown as { running(): Promise<void> }).running();
     assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 61);
     own.save('b', reading({ at: NOW, percent: 62 }));
     await pass(5000);
@@ -198,16 +199,29 @@ void (async () => {
   }
   { // read on while a write that fails is going on, and the tab is left: the later page is the one that is tried again
     let broken = 2, text: string | null = null;
-    const file: OwnFile = { read: async () => text, write: async (t) => { await tick(); if (broken > 0) { broken--; throw new Error('in use'); } text = t; }, putAside: async () => {} };
+    const file: OwnFile = { path: 'own', read: async () => text, write: async (t) => { await tick(); if (broken > 0) { broken--; throw new Error('in use'); } text = t; }, putAside: async () => {} };
     const own = new OwnProgress({ file: async () => file, device: null, now: () => NOW, failed: () => {}, later: () => () => {} });
     own.save('b', reading({ at: NOW - 9, percent: 10 }));
     own.flush();
     await tick();
     own.save('b', reading({ at: NOW - 5, percent: 20 }));
     own.flush();
-    await (own as unknown as { tail: Promise<void> }).tail;
+    await (own as unknown as { running(): Promise<void> }).running();
     await own.settled();
     assert.equal(json(text!).books[0].percent, 20);
+  }
+  { // a drive that never answers holds up only the books on it
+    let text: string | null = null;
+    const near: OwnFile = { path: 'near', read: async () => text, write: async (t) => { text = t; }, putAside: async () => {} };
+    const far: OwnFile = { ...near, path: 'far', read: () => new Promise(() => {}) };
+    const own = new OwnProgress({ file: async (path) => (path === 'far' ? far : near), device: null, now: () => NOW, failed: () => {}, later: () => () => {} });
+    own.save('far', reading({ md5: B }));
+    own.flush();
+    await tick();
+    own.save('near', reading({ percent: 20 }));
+    own.flush();
+    await tick();
+    assert.deepEqual(json(text!).books.map((b) => b.percent), [20]);
   }
   { // a disk that never answers does not keep Forma from closing
     const own = new OwnProgress({ file: () => new Promise(() => {}), device: null, now: () => NOW, failed: () => {}, later: (run, ms) => { const t = setTimeout(run, ms / 100); return () => { clearTimeout(t); }; } });

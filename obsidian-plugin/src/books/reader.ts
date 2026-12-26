@@ -118,7 +118,7 @@ export class BookReader {
   private counted = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
   private offer: { offer: Offer; back: Place | null; ended?: boolean } | null = null;
-  /** The place shown is known to be the end of the book, or comes after it and was reached from there. For the place that Back goes to: [offer.ended]. */
+  /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) For the place that Back goes to: [offer.ended]. */
   private ended = false;
   /** The pages of the chapter shown were counted. */
   private measured = false;
@@ -180,8 +180,8 @@ export class BookReader {
     this.el.addEventListener('keydown', (e) => this.key(e));
     this.area.addEventListener('wheel', (e) => this.roll(e), { passive: false });
     // A picture that has loaded takes room: the pages are counted again.
-    this.flow.addEventListener('load', () => this.layout(), true);
-    this.flow.addEventListener('error', () => this.layout(), true);
+    this.flow.addEventListener('load', () => this.layout(true), true);
+    this.flow.addEventListener('error', () => this.layout(true), true);
   }
 
   /** Shows the book where it was last read, on whichever device that was. */
@@ -242,12 +242,12 @@ export class BookReader {
   /** A page was turned here: this is where this device is now. */
   private remember(): void {
     this.counted = true;
-    this.keep(this.host.now(), this.isEnd());
+    this.ended = this.isEnd();
+    this.keep(this.host.now(), this.ended);
   }
 
   private keep(at: number, finished: boolean): void {
     this.own = { ...ownAt(this.book.chapters, this.place, at), finished };
-    this.ended = finished;
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
     this.host.progress(this.own);
   }
@@ -300,8 +300,8 @@ export class BookReader {
     this.layout();
   }
 
-  /** Counts the pages for the size there is now, and shows the one meant. */
-  private layout(): void {
+  /** Counts the pages for the size there is now, and shows the one meant. [loaded]: a picture has come. */
+  private layout(loaded = false): void {
     if (this.gone || !this.started) return;
     const w = this.area.clientWidth, h = this.area.clientHeight;
     if (w < 40 || h < 80) return; // (a tab that is not in sight: it is measured when it shows)
@@ -319,8 +319,9 @@ export class BookReader {
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
     if (!('at' in target)) this.at = pages.page / pages.count;
     if (this.counted && this.own) {
-      // (A last page that was read stays so when larger text makes more pages.)
-      const own = this.own, finished = own.finished === true || this.isEnd();
+      // (All of the last chapter on one page is its end, but only for as long as it is: see [ended].)
+      const own = this.own, finished = this.isEnd();
+      if (loaded) this.ended = finished;
       // (Not over a later place that another tab of this book has kept meanwhile.)
       if ((this.at !== own.progression || finished !== own.finished) && (this.readOwn()?.at ?? 0) <= own.at) this.keep(own.at, finished);
     }

@@ -56,6 +56,7 @@ export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: n
   };
   const move = (from: string, to: string): Promise<void> => patient(() => disk.rename(from, to));
   return {
+    path,
     read: () => patient(() => disk.readFile(path, 'utf8')).catch((e: { code?: string }) => { if (e.code === 'ENOENT') return null; throw e; }),
     async write(text) {
       try {

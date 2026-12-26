@@ -71,6 +71,8 @@ export function withReading(now: string | null, r: OwnReading, device: string | 
 
 /** This device's file for a book, on the disk. */
 export interface OwnFile {
+  /** Which file it is: two writes of one never overlap. */
+  path: string;
   /** Null when there is none yet; throws when it cannot be read now. */
   read(): Promise<string | null>;
   /** All of [text] or nothing: nobody ever sees half a file. */
@@ -99,14 +101,15 @@ const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
 
-/** Writes the readings of this device, one after the other. */
+/** Writes the readings of this device: one after the other for a book, and for a file. A folder that does not answer holds up no other. */
 export class OwnProgress {
   /** What is still to be written, by book: the last page turned, until it is in the file. */
   private readonly waiting = new Map<string, { path: string; reading: OwnReading }>();
   /** When each is written, and how often in a row it could not be. A book in a folder that is locked holds up no other. */
   private readonly timers = new Map<string, () => void>();
   private readonly fails = new Map<string, number>();
-  private tail: Promise<void> = Promise.resolve();
+  private readonly books = new Map<string, Promise<void>>();
+  private readonly files = new Map<string, Promise<void>>();
   private told = false;
   private closed = false;
 
@@ -130,7 +133,7 @@ export class OwnProgress {
   settled(): Promise<void> {
     this.flush(true);
     // (What was being written already and could not be is tried once more.)
-    const all = this.tail.then(() => { this.flush(true); return this.tail; });
+    const all = this.running().then(() => { this.flush(true); return this.running(); });
     return Promise.race([all, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
 
@@ -139,6 +142,8 @@ export class OwnProgress {
     this.closed = this.told = true;
     return this.settled();
   }
+
+  private async running(): Promise<void> { await Promise.all(this.books.values()); }
 
   private disarm(md5: string): void {
     this.timers.get(md5)?.();
@@ -152,7 +157,7 @@ export class OwnProgress {
 
   private send(md5: string): void {
     this.disarm(md5);
-    this.tail = this.tail.then(async () => {
+    this.books.set(md5, (this.books.get(md5) ?? Promise.resolve()).then(async () => {
       const w = this.waiting.get(md5);
       if (!w) return;
       try {
@@ -168,13 +173,21 @@ export class OwnProgress {
         this.arm(md5, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
         if (fails >= TELL && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
-    });
+    }));
   }
 
   private async write(w: { path: string; reading: OwnReading }): Promise<void> {
-    const file = await this.host.file(w.path), change = file && withReading(await file.read(), w.reading, this.host.device, this.host.now());
-    if (file && change?.aside) await file.putAside();
-    if (file && change) await file.write(change.text);
+    const file = await this.host.file(w.path);
+    if (!file) return;
+    // (Windows writes one path in several ways.)
+    const key = file.path.replace(/\\/g, '/').toLowerCase();
+    const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
+      const change = withReading(await file.read(), w.reading, this.host.device, this.host.now());
+      if (change?.aside) await file.putAside();
+      if (change) await file.write(change.text);
+    });
+    this.files.set(key, mine.catch(() => {}));
+    await mine;
   }
 }
 

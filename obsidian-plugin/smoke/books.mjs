@@ -245,6 +245,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.locator('[data-book="next"][disabled]').waitFor(); // (its last page is in sight now)
     same(await page.evaluate(() => window.reading.kept.get('forma-book:m')), newer, 'the later place of another tab stays');
 
+    // The first page of the last chapter, in a window so high that all of it shows, and then not any more.
+    await page.evaluate(async () => { await window.reading.read(true); });
+    await chapter('Three');
+    await height(8000);
+    await page.locator('[data-book="next"][disabled]').waitFor();
+    const high = (await told()).at(-1).finished;
+    await height(600);
+    await page.locator('[data-book="next"]:not([disabled])').waitFor();
+    same([high, (await told()).at(-1).finished], [true, false], 'a window made higher and lower again is no reading');
+
     // A last chapter that is only pictures has one page until they have come.
     const early = await page.evaluate(async () => {
       await window.reading.read(true, 'last');
