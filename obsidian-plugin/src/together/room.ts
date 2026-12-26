@@ -1,0 +1,223 @@
+// A map as the changes make it (docs/design/edit-together.md §4 and §5, ET1). do() is the one rule all devices follow:
+// from the same map, the same changes in the same order give the same map, whatever is in them. So nothing here may ask
+// for the time, the person, or what this device has besides the room.
+//
+// Who changed the same part last wins. Two things need more than that, for no words may be lost without a trace:
+// - A branch is not deleted when somebody changed something in it that the one who deleted it had not seen yet. What
+//   is deleted is kept aside, so that it can come back when such a change arrives after it.
+// - A Node is never put under itself: two people who each put one under the other's: the second does nothing.
+// A pure calculation.
+
+import type { RawSheet, RawTopic } from '../xmind';
+import { type Json, type List, type Numbered, type Op, type Place, LISTS, NO_FIELD, fieldsOf, isObject, kidsOf, shapeOf } from './change';
+
+/** Who changed something last, with which number. */
+export interface Mark { n: number; by: string }
+/** The mark of where a Node is (it was made, moved, or came back). No field has this name. */
+export const PLACE = '\u0000';
+const keyOf = (at: readonly string[]): string => at.join('\u0000');
+
+/** A deleted Node: its fields and where it was. [as]: the Node that was deleted, which took it along. */
+interface Gone extends Mark, Place { as: string; f: Json }
+interface Where { t: RawTopic; p: string | null; l: List }
+
+export class Room {
+  private readonly at = new Map<string, Where>();
+  /** By Node ('': the sheet), then by part. Only of what was changed in the room. */
+  private readonly marks = new Map<string, Map<string, Mark>>();
+  /** Deleted Nodes, a parent before what was under it. */
+  private readonly gone = new Map<string, Gone>();
+
+  readonly sheet: RawSheet;
+
+  /** The map [sheet] at number [n]. It is copied as far as it will be changed: what a field holds never is, so that is shared. */
+  constructor(sheet: RawSheet, public n = 0) {
+    const topic = (from: RawTopic, p: string | null, l: List): RawTopic => {
+      const t: RawTopic = { ...from };
+      if (this.at.has(t.id)) throw new Error('together: an id is there twice');
+      this.at.set(t.id, { t, p, l });
+      if (from.children) {
+        const children: Record<string, unknown> = { ...from.children };
+        for (const k of LISTS) if (Array.isArray(children[k])) children[k] = kidsOf(from, k).map((c) => topic(c, t.id, k));
+        t.children = children;
+      }
+      return t;
+    };
+    this.sheet = { ...sheet, rootTopic: topic(sheet.rootTopic, null, 'attached') };
+  }
+
+  /** The same, on its own from now on. */
+  copy(): Room {
+    const out = new Room(this.sheet, this.n);
+    for (const [id, m] of this.marks) out.marks.set(id, new Map(m));
+    for (const [id, g] of this.gone) out.gone.set(id, g);
+    return out;
+  }
+
+  has(id: string): boolean { return this.at.has(id); }
+  topic(id: string): RawTopic | undefined { return this.at.get(id)?.t; }
+  placeOf(id: string): { p: string | null; l: List } | undefined { return this.at.get(id); }
+  /** Node [id] and all that is under it. */
+  under(id: string): RawTopic[] {
+    const out: RawTopic[] = [], walk = (t: RawTopic): void => { out.push(t); for (const l of LISTS) kidsOf(t, l).forEach(walk); };
+    const t = this.topic(id);
+    if (t) walk(t);
+    return out;
+  }
+  /** Is [id] the Node [top] or under it? */
+  within(id: string, top: string): boolean {
+    for (let x: string | null | undefined = id; x !== null && x !== undefined; x = this.at.get(x)?.p) if (x === top) return true;
+    return false;
+  }
+
+  /** Who changed part [at] of [id] last, or all of the field it is of, or a part of it; undefined: nobody in this room. */
+  last(id: string, at: readonly string[]): Mark | undefined {
+    const key = keyOf(at);
+    let out: Mark | undefined;
+    for (const [k, m] of this.marks.get(id) ?? []) if ((k === key || k.startsWith(`${key}\u0000`) || key.startsWith(`${k}\u0000`)) && (!out || m.n >= out.n)) out = m;
+    return out;
+  }
+  lastPlace(id: string): Mark | undefined { return this.marks.get(id)?.get(PLACE); }
+  /** Did somebody else than [by] change anything of Node [id] after number [seen]? */
+  private newer(id: string, by: string, seen: number): boolean {
+    for (const m of this.marks.get(id)?.values() ?? []) if (m.by !== by && m.n > seen) return true;
+    return false;
+  }
+  private mark(id: string, key: string, c: Mark): void {
+    let m = this.marks.get(id);
+    if (!m) this.marks.set(id, m = new Map());
+    m.set(key, { n: c.n, by: c.by });
+  }
+
+  /** Does change [c], the next one. */
+  do(c: Numbered): void {
+    this.n = c.n;
+    for (const op of c.ops) this.one(op, c);
+  }
+
+  private one(op: Op, c: Numbered): void {
+    switch (op.k) {
+      case 'set': if (op.id === '' || this.has(op.id) || this.comeBack(op.id, c)) this.set(op.id, op.at, op.v, c); return;
+      case 'put': {
+        if (op.id === '' || this.has(op.id) || !this.fits(op, c) || this.has(op.id)) return; // (asked again: it may have come back with what it is put in)
+        this.gone.delete(op.id);
+        this.marks.delete(op.id);
+        this.hang({ id: op.id, ...fieldsOf(op.f) }, op, c);
+        return;
+      }
+      case 'move': {
+        if ((!this.has(op.id) && !this.unseen(op.id, c)) || !this.fits(op, c)) return;
+        // Taken out of a branch that was deleted meanwhile: it is there again, the rest of the branch is not (unless it was put in that).
+        if (!this.has(op.id)) { this.revive(op.id, c, op); return; }
+        if (this.at.get(op.id)!.p === null || this.within(op.p, op.id)) return;
+        const { t } = this.at.get(op.id)!;
+        this.unhang(op.id);
+        this.hang(t, op, c);
+        return;
+      }
+      case 'del': {
+        const w = this.at.get(op.id);
+        if (!w || w.p === null) return;
+        const all = this.under(op.id);
+        if (all.some((t) => this.newer(t.id, c.by, c.seen))) return;
+        for (const t of all) {
+          const { p, l } = this.at.get(t.id)!, beside = kidsOf(this.topic(p!)!, l), i = beside.indexOf(t), { id } = t;
+          // (Told again when it was deleted before: the later one counts, after its parent.)
+          this.gone.delete(id);
+          this.gone.set(id, { n: c.n, by: c.by, as: op.id, f: fieldsOf(t), p: p!, l, after: beside[i - 1]?.id ?? null, before: beside[i + 1]?.id ?? null });
+        }
+        this.unhang(op.id);
+        for (const t of all) { this.at.delete(t.id); this.marks.delete(t.id); }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- fields
+
+  private set(id: string, at: readonly string[], v: unknown, c: Numbered): void {
+    const t = (id === '' ? this.sheet : this.topic(id)!) as Json, [key, part, more] = at, shape = shapeOf(key);
+    if (NO_FIELD.has(key) || at.length === 0 || at.length > (shape === 'items' ? 3 : shape ? 2 : 1) || part === '__proto__' || more === '__proto__' || more === 'id') return;
+    const put = (x: unknown): void => { if (x === undefined) delete t[key]; else t[key] = x; };
+    const now = t[key], list = Array.isArray(now) ? (now as unknown[]) : [], some = (x: unknown[]): unknown[] | undefined => (x.length > 0 ? x : undefined);
+    if (at.length === 1) put(v);
+    else if (shape === 'words') {
+      if (v === undefined) { if (list.includes(part)) put(some(list.filter((x) => x !== part))); } else if (!list.includes(part)) put([...list, part]);
+    } else if (shape === 'items') {
+      const i = list.findIndex((x) => isObject(x) && x.id === part);
+      if (at.length === 2) {
+        if (v === undefined) { if (i >= 0) put(some(list.filter((_, j) => j !== i))); }
+        else if (isObject(v) && v.id === part) put(i < 0 ? [...list, v] : list.map((x, j) => (j === i ? v : x)));
+        else return;
+      } else {
+        if (i < 0) return; // (somebody took it away)
+        put(list.map((x, j) => (j === i ? withPart(x as Json, more, v) : x)));
+      }
+    } else {
+      if (!isObject(now) && shape !== 'loose') return; // (it is no board any more)
+      const next = withPart(isObject(now) ? now : {}, part, v);
+      put(shape === 'loose' && Object.keys(next).length === 0 ? undefined : next);
+    }
+    this.mark(id, keyOf(at), c);
+  }
+
+  // ---------------------------------------------------------------- places
+
+  /** Can something hang at [to]? The Node there may have been deleted meanwhile: then it comes back for it. */
+  private fits(to: Place, c: Numbered): boolean {
+    return LISTS.includes(to.l) && (this.has(to.p) || this.comeBack(to.p, c));
+  }
+
+  private hang(t: RawTopic, to: Place, c: Mark): void {
+    const up = this.topic(to.p)!, list = [...kidsOf(up, to.l)];
+    const spot = (id: string | null, plus: number): number => { const i = id === null ? -1 : list.findIndex((x) => x.id === id); return i < 0 ? -1 : i + plus; };
+    let i = to.after === null ? 0 : spot(to.after, 1);
+    if (i < 0) i = spot(to.before, 0);
+    list.splice(i < 0 ? list.length : i, 0, t);
+    up.children = { ...up.children, [to.l]: list };
+    this.at.set(t.id, { t, p: to.p, l: to.l });
+    this.mark(t.id, PLACE, c);
+  }
+
+  private unhang(id: string): void {
+    const { t, p, l } = this.at.get(id)!, up = this.topic(p!)!, list = kidsOf(up, l).filter((x) => x !== t), rest = { ...up.children, [l]: list };
+    if (list.length === 0) delete (rest as Json)[l];
+    if (Object.keys(rest).length === 0) delete up.children; else up.children = rest;
+  }
+
+  // ---------------------------------------------------------------- deleted, and back
+
+  /** Was [id] deleted without the one who made [c] knowing? */
+  private unseen(id: string, c: Numbered): boolean {
+    const g = this.gone.get(id);
+    return g !== undefined && g.by !== c.by && g.n > c.seen;
+  }
+
+  /** [c] changes the deleted Node [id] and did not know that it was: all that was deleted with it is there again. Whether it is. */
+  private comeBack(id: string, c: Numbered): boolean {
+    if (!this.unseen(id, c)) return false;
+    this.revive(this.gone.get(id)!.as, c);
+    return this.has(id);
+  }
+
+  /** Puts the deleted Node [id] back where it was, or at [to], with all that went when it did. */
+  private revive(id: string, c: Numbered, to?: Place): void {
+    const top = this.gone.get(id);
+    if (!top) return;
+    // (What it was in was deleted after it: that is there again too.)
+    if (!to && !this.has(top.p)) { const up = this.gone.get(top.p); if (up) this.revive(up.as, c); }
+    const place = to ?? (this.has(top.p) ? top : { p: this.sheet.rootTopic.id, l: 'attached' as const, after: '', before: null });
+    const back = new Set<string>();
+    for (const [x, g] of [...this.gone]) {
+      if (g.as !== top.as || (x !== id && !back.has(g.p))) continue;
+      back.add(x);
+      this.gone.delete(x);
+      this.hang({ id: x, ...g.f }, x === id ? place : g, c);
+    }
+  }
+}
+
+function withPart(o: Json, k: string, v: unknown): Json {
+  const out = { ...o };
+  if (v === undefined) delete out[k]; else out[k] = v;
+  return out;
+}

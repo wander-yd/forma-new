@@ -94,6 +94,9 @@ const rules: Rule[] = [
   // The copy of a space that is shared (docs/design/share-link.md): made from the map alone, on the page or off it. It
   // cannot reach the vault, the view or a file being saved; which file a link means is handed to it.
   { dir: 'share', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'obsidian', 'store', 'vault', 'joined.ts'] },
+  // The changes of a space that is edited together (docs/design/edit-together.md): they are worked out from the map alone.
+  // Of the code that saves it sees only the snapshots.
+  { dir: 'together', noObsidian: true, forbid: [], only: ['together', 'share/copy', 'xmind', 'note/model', 'store/snapshot'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // The joined read of the master map (LV4a, docs/design/master-behind-doors.md §5) is never saved: the code that saves

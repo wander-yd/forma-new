@@ -1,0 +1,142 @@
+// What one device has of a space that is edited together (docs/design/edit-together.md §4 and §5, ET1): the map as the
+// room has it, the own changes that have no number yet on top of it, and an undo that takes back only what was done here.
+//
+// An own change is in sight at once. When somebody else's comes first, it is done first and the own ones again after it,
+// as the room will. A pure calculation: ET4 sends what edit(), undo() and redo() give, and hands in what arrives.
+
+import type { RawSheet, RawTopic } from '../xmind';
+import { type Frozen, Hints, share } from '../store/snapshot';
+import { type Change, type Numbered, type Op, LISTS, fieldsOf, kidsOf, partOf, same } from './change';
+import { WORDS, diff } from './diff';
+import { type Mark, Room } from './room';
+
+/** The map before and after something done here. */
+interface Step { before: RawSheet; after: RawSheet }
+/** What an undo or redo did. [change]: to be sent; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
+export interface Taken { change: Change | null; left: number }
+
+export class Mine {
+  /** The map with the own changes. */
+  private room: Room;
+  private readonly hints = new Hints();
+  private seenAs: Frozen<RawSheet>;
+  private waiting: Change[] = [];
+  private count = 0;
+  private undos: Step[] = [];
+  private redos: Step[] = [];
+
+  /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has. */
+  constructor(private readonly agreed: Room, readonly me: string) {
+    this.room = agreed.copy();
+    this.seenAs = share(null, this.room.sheet, this.hints);
+  }
+
+  /** The map as it is to be shown: a snapshot, the same object as before where nothing changed. */
+  get sheet(): RawSheet { return this.seenAs as unknown as RawSheet; }
+  /** The last number that arrived. */
+  get n(): number { return this.agreed.n; }
+  /** Own changes without a number, the first one first: after the line was cut they are sent again. */
+  get unsent(): readonly Change[] { return this.waiting; }
+  get canUndo(): boolean { return this.undos.length > 0; }
+  get canRedo(): boolean { return this.redos.length > 0; }
+
+  /** The person changed the map into [after]: the change to send; null when nothing changed. One undo step. */
+  edit(after: RawSheet): Change | null {
+    const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
+    if (!c) return null;
+    this.undos.push({ before, after: this.sheet });
+    if (this.undos.length > STEPS) this.undos.shift();
+    this.redos = [];
+    return c;
+  }
+
+  /** The room's change [c] arrived. 'gap': one before it is missing, and nothing was done; 'had': it was here already. */
+  hear(c: Numbered): 'done' | 'had' | 'gap' {
+    if (c.n <= this.agreed.n) return 'had';
+    if (c.n > this.agreed.n + 1) return 'gap';
+    this.agreed.do(c);
+    if (c.by === this.me && this.waiting[0]?.c === c.c) { this.waiting.shift(); return 'done'; } // (it is in sight since it was made)
+    if (this.waiting.length === 0) this.room.do(c);
+    else {
+      this.room = this.agreed.copy();
+      this.waiting.forEach((w) => this.on(w));
+    }
+    this.look();
+    return 'done';
+  }
+
+  undo(): Taken { return this.back(this.undos, this.redos); }
+  redo(): Taken { return this.back(this.redos, this.undos); }
+
+  /** Does [ops] here, as a change of its own. */
+  private did(ops: readonly Op[]): Change | null {
+    if (ops.length === 0) return null;
+    const c: Change = { by: this.me, c: ++this.count, seen: this.agreed.n, ops };
+    this.waiting.push(c);
+    this.on(c);
+    this.look();
+    return c;
+  }
+  /** Does the own change [c] on top of what is in sight, with the number it has when nobody comes first. */
+  private on(c: Change): void { this.room.do({ ...c, n: this.room.n + 1 }); }
+  private look(): void { this.seenAs = share(this.seenAs, this.room.sheet, this.hints); }
+
+  /** Takes back the last step of [from], as far as it is still as that step left it. */
+  private back(from: Step[], to: Step[]): Taken {
+    const step = from.pop();
+    if (!step) return { change: null, left: 0 };
+    const before = this.sheet, { ops, left } = this.mine(diff(step.after, step.before), step);
+    const change = this.did(ops);
+    if (change) to.push({ before, after: this.sheet });
+    return { change, left };
+  }
+
+  /**
+   * Of [ops], which take a step back that left the map as [after]: those about things that are still as it left them and that
+   * nobody else touched since. A step that made Nodes of words, or words of Nodes, is taken back whole or not at all:
+   * half of it would show the same words twice, or nowhere.
+   */
+  private mine(ops: readonly Op[], { before, after }: Step): { ops: Op[]; left: number } {
+    // Tried one after the other on a copy, for one may need the one before it (a Node out of the one that goes).
+    const room = this.room.copy(), to = placesIn(before), was = placesIn(after);
+    const others = (m: Mark | undefined): boolean => m !== undefined && m.by !== this.me;
+    const asLeft = (id: string, at: readonly string[]): boolean => {
+      const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
+      return now !== undefined && then !== undefined && same(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
+    };
+    const ok = (op: Op): boolean => {
+      switch (op.k) {
+        case 'set': return asLeft(op.id, op.at);
+        case 'put': return !room.has(op.id) && room.has(op.p);
+        case 'move': {
+          const now = room.placeOf(op.id), then = was.get(op.id);
+          return now !== undefined && now.p === then?.p && now.l === then.l && !others(room.lastPlace(op.id)) && room.has(op.p) && !room.within(op.p, op.id);
+        }
+        // (Not with anything in it that was there before the step, or that somebody else changed or put there.)
+        case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
+          const then = was.get(t.id)?.t;
+          return then !== undefined && !to.has(t.id) && same(fieldsOf(t), fieldsOf(then)) && !others(room.lastPlace(t.id));
+        });
+      }
+    };
+    const kept = ops.filter((op) => {
+      if (!ok(op)) return false;
+      room.do({ by: this.me, c: 0, seen: room.n, n: room.n, ops: [op] });
+      return true;
+    });
+    const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
+    const left = ops.length - kept.length, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
+    return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };
+  }
+}
+
+/** Every Node of [sheet] and where it hangs. */
+function placesIn(sheet: RawSheet): Map<string, { t: RawTopic; p: string | null; l: string }> {
+  const out = new Map<string, { t: RawTopic; p: string | null; l: string }>();
+  const walk = (t: RawTopic, p: string | null, l: string): void => { out.set(t.id, { t, p, l }); for (const k of LISTS) for (const c of kidsOf(t, k)) walk(c, t.id, k); };
+  walk(sheet.rootTopic, null, '');
+  return out;
+}
+
+/** How many steps can be taken back. */
+const STEPS = 100;

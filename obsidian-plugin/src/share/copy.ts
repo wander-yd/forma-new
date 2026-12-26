@@ -50,7 +50,8 @@ import { CENTRE_KEY, isCentre } from '../centre';
 import { type FloatKind, floatKind, floatingFallback, positionOf } from '../floating';
 import { IDS_KEY, type Round, roundsOf } from '../spans';
 import { FORMA_LINE, namedLines, placesOf } from '../connectors';
-import { type Embeds, cleanNote, cleanTitle, cleanWords, nameOf } from './text';
+import { type Embeds, cleanWords, nameOf } from './text';
+import { TextMemo } from './textmemo';
 
 // ---------------------------------------------------------------- what goes in and what comes out
 
@@ -75,6 +76,8 @@ export interface ShareSource {
   opens?(door: DoorRef): string | null;
   /** Does the card file [found] go? Left out: every one does. */
   sends?(found: FoundFile): boolean;
+  /** The cleaned texts of the copy made of it before, when many are made one after the other. */
+  memo?: TextMemo;
 }
 
 /** What goes out. */
@@ -303,6 +306,7 @@ const hasTable = (text: string): boolean => text.includes('\n') && text.includes
 /** What the spaces of one copy are made into together: the pictures and files are numbered across all of them. */
 interface Shared {
   files: Files;
+  texts: TextMemo;
   report: Report;
   withheld: Record<string, string[]>;
   doors: ShareCopy['doors'];
@@ -313,9 +317,10 @@ interface Shared {
 /** What the copy has of [source]. The source is only read. */
 export function makeCopy(source: ShareSource): ShareCopy {
   const all: Shared = {
-    files: new Files(source.look, source.sends), withheld: {}, doors: [], leading: [],
+    files: new Files(source.look, source.sends), texts: source.memo ?? new TextMemo(), withheld: {}, doors: [], leading: [],
     report: { doors: 0, daywheels: 0, links: 0, lines: 0, endedSprints: 0, views: 0, missing: 0, otherSheets: 0, folded: 0, notes: [], hiddenReference: 0 },
   };
+  all.texts.begin();
   const main = new Copier(source, { file: source.file, sheet: source.sheet, otherSheets: source.otherSheets }, null, all).space();
   // (A link written in a text of a file behind a door is looked for from that file.)
   const behind = (source.behind ?? []).map((b) => ({ file: b.file, ...new Copier(source, b, b.file, all).space() }));
@@ -353,6 +358,7 @@ export function mapName(title: string): string {
 class Copier {
   private readonly root: RawTopic;
   private readonly files: Files;
+  private readonly texts: TextMemo;
   private readonly rounds = new Map<RawTopic, Round[]>();
   /** The Sprints that go along: open ones with a box here. */
   private readonly sprints: Sprint[];
@@ -372,6 +378,7 @@ class Copier {
     const { sheet } = of;
     this.root = sheet.rootTopic;
     this.files = all.files;
+    this.texts = all.texts;
     this.report = all.report;
     this.withheld = all.withheld;
     this.report.otherSheets += of.otherSheets ?? 0;
@@ -517,31 +524,31 @@ class Copier {
 
   /** A picture or file straight on the space, or a picture under a Node. What else such a Node holds is not drawn. */
   private freeFile(t: RawTopic, out: RawTopic, file: string | null): void {
-    out.title = cleanTitle(t.title ?? '', this.files.of(file, cropOf(t)));
+    out.title = this.texts.title(t.title ?? '', this.files.of(file, cropOf(t)));
     out[FILE_KEY] = {};
     // (The vault has no such file: its name. On the space that is a note box; under a Node it still is no task.)
     if (detachedOf(this.root).includes(t) && !freeFile(out, true)) delete out[FILE_KEY];
   }
 
   private note(t: RawTopic, out: RawTopic, own: string | null): void {
-    const text = noteText(t), clean = cleanNote(text, this.files.of(own)), cut = clean.indexOf('\n');
-    this.report.links += linksIn(text);
+    const text = noteText(t), clean = this.texts.note(text, this.files.of(own)), cut = clean.indexOf('\n');
+    this.report.links += this.texts.links(text, linksIn);
     out.title = cut < 0 ? clean : clean.slice(0, cut);
     setNote(out, cut < 0 ? '' : clean.slice(cut + 1));
   }
 
   private node(t: RawTopic, out: RawTopic, file: string | null, own: string | null, page: boolean): void {
     const title = t.title ?? '', embeds = this.files.of(file);
-    this.report.links += linksIn(title);
-    out.title = drawnAsNote(t) || hasTable(title) ? cleanNote(title, embeds) : cleanTitle(title, embeds);
+    this.report.links += this.texts.links(title, linksIn);
+    out.title = drawnAsNote(t) || hasTable(title) ? this.texts.note(title, embeds) : this.texts.title(title, embeds);
     const note = page ? '' : noteOf(t);
     if (note === '') return;
-    this.report.links += linksIn(note);
-    setNote(out, cleanNote(note, this.files.of(own)));
+    this.report.links += this.texts.links(note, linksIn);
+    setNote(out, this.texts.note(note, this.files.of(own)));
   }
 
   private task(t: RawTopic, out: RawTopic): void {
-    const task = taken<TaskInfo>(t[TASK_KEY], TASK(this.sprintIds));
+    const task = t[TASK_KEY] === undefined ? undefined : taken<TaskInfo>(t[TASK_KEY], TASK(this.sprintIds));
     if (task) out[TASK_KEY] = task;
   }
 
@@ -575,7 +582,7 @@ class Copier {
 
   /** Is it a board or a Gantt, and how does that look? A door's own is empty here: its cards are in the other file. */
   private boards(t: RawTopic, out: RawTopic): void {
-    if (doorOf(t) && attached(t).length === 0) return;
+    if ((t[KANBAN_KEY] === undefined && t[GANTT_KEY] === undefined) || (doorOf(t) && attached(t).length === 0)) return;
     const board = readDisplay(t[KANBAN_KEY]), display = taken<Display>(writeDisplay({}, board), DISPLAY(this.has)), gantt = taken<GanttLook>(ganttOf(t), GANTT);
     // (A closed board says Auto in so many words: board/display.ts closeBoard.)
     const auto = !board.open && board.grouping === 'auto' && isObject(t[KANBAN_KEY]) && t[KANBAN_KEY].grouping === 'auto';
