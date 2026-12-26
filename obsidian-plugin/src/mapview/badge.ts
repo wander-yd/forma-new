@@ -151,3 +151,8 @@ export function linkBadge(count: number, id: string, cx: number, cy: number, tap
   g.appendChild(tip);
   return g;
 }
+
+/** The count of who links that [target] is in (a mouse click on it opens the list), or null. */
+export function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElement | null {
+  return target instanceof Element ? target.closest<SVGElement>('[data-forma="backlinks"]') : null;
+}

@@ -804,7 +804,7 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
     assert.ok(!kept.test(view), `the map screen (src/mapscreen.ts, src/screen/, src/view.ts) has ${kept}: that is src/space/gestures.ts, nodedrag.ts or widthdrag.ts`);
   }
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'contextmenu', 'touchstart', 'touchmove']) {
-    assert.ok(new RegExp(`listen\\(el, '${type}', \\(e\\) => this\\.gestures\\.`).test(view), `the view hands ${type} to the gestures`);
+    assert.ok(new RegExp(`listen\\(until, el, '${type}', \\(e\\) => this\\.s\\.gestures\\.`).test(view), `the view hands ${type} to the gestures`);
   }
 
   // The gestures read the page through the surface (no global page, no Obsidian), so they run here; and they do not
