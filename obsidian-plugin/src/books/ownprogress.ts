@@ -30,7 +30,7 @@ const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().
 export function readingOf(book: { title: string; author: string; chapters: Chapter[] }, md5: string, own: OwnPlace, name: string): OwnReading {
   const place = ownPlace(book.chapters, own);
   // (A book of pictures has no words to count: then its files are. One with a page of words is counted by that page, as
-  // Reading Log and the phone count it: the three must say the same, and the place itself is right.)
+  // Reading Log counts it: the two must say the same. The phone and the Kindle count its pictures too, and go by the place.)
   const fraction = readTo(book.chapters, place) ?? Math.min(1, (place.chapter + place.at) / Math.max(1, book.chapters.length));
   return {
     md5, title: whole((book.title || name).slice(0, LONGEST)), author: whole(book.author.slice(0, LONGEST)) || null,

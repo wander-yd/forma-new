@@ -9,7 +9,7 @@ import { fileKind } from '../src/attach/embed';
 import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
-import type { BrowserFiles } from './files';
+import type { ShellFiles } from './places';
 
 /** Files bigger than this are not loaded as a picture or video address (the page would hold the whole file). */
 export const MAX_BLOB = 80 * 1024 * 1024;
@@ -26,6 +26,9 @@ const MIME: Record<string, string> = {
 
 /** A file the page loads by address (a picture, video, sound or PDF): it needs a blob address before it is "there". */
 const needsAddress = (name: string): boolean => fileKind(name) !== 'file';
+
+/** Does a change of the file or folder [path] change what is in [folder]? A folder that was renamed or moved away is told of by its own name only. */
+export const touches = (path: string, folder: string): boolean => dirOf(path) === folder || folder === path || folder.startsWith(`${path}/`);
 
 /** Normalises "a//b/./c" and "../" in a vault path; null when it climbs out of the top. */
 export function cleanPath(path: string): string | null {
@@ -51,12 +54,14 @@ export class WebVault implements Vault {
   private readonly index = new Map<string, VaultFile>();
   private readonly blobs = new Map<string, string>();
   private readonly probing = new Set<string>();
+  /** Files the screen asked for that were not there: when one comes, it is told. */
+  private readonly missed = new Set<string>();
   private readonly listeners = new Set<(event: VaultEvent, file?: { name: string }) => void>();
   private readonly pathListeners = new Set<(event: VaultEvent, path: string) => void>();
   /** The read of Obsidian's attachment folder setting, started on the first use. */
   private attachment: Promise<unknown> | undefined;
 
-  constructor(private readonly files: BrowserFiles) {}
+  constructor(private readonly files: ShellFiles) {}
 
   // ------------------------------------------------------------ the Vault the screen uses
 
@@ -107,7 +112,7 @@ export class WebVault implements Vault {
    * of pictures would otherwise be hundreds of steps through a phone's file system, and as many pictures read, at every open.
    */
   async refresh(folder: string): Promise<void> {
-    const wanted = (name: string): boolean => MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md' || this.index.has(join(folder, name));
+    const wanted = (name: string): boolean => MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md' || this.index.has(join(folder, name)) || this.missed.has(join(folder, name));
     const entries = await this.files.entries(folder, wanted);
     const seen = new Set<string>();
     for (const e of entries) {
@@ -119,6 +124,12 @@ export class WebVault implements Vault {
       // A file that could not be read for a moment (replaced by a sync as we looked) is not a file that went: ask again.
       if (dirOf(path) === folder && !seen.has(path) && !(await this.files.stat(path))) this.forget(path);
     }
+  }
+
+  /** The folders with a file in the list that a change of [paths] (files or folders; 'all': of anything) touches. */
+  touched(paths: string[] | 'all'): string[] {
+    const known = [...new Set([...this.index.keys()].map(dirOf))];
+    return paths === 'all' ? known : known.filter((folder) => paths.some((p) => touches(p, folder)));
   }
 
   /** A file was written here (saved by the map, or a new attachment; [mtime]: the file's own time after the write): its entry and address follow at once. */
@@ -149,7 +160,7 @@ export class WebVault implements Vault {
    * folders already seen with that name, then a search of the whole folder by name (bounded). Null when there is none.
    */
   async find(text: string, from: string): Promise<string | null> {
-    for (const p of this.candidates(text, from)) if (await this.files.stat(p)) { await this.see(p); return p; }
+    for (const p of this.candidates(text, from)) if (await this.files.stat(p).catch(() => null)) { await this.see(p); return p; }
     const t = text.split('#')[0].trim();
     if (t === '') return null;
     const wanted = new Set([t, `${t}.forma`, `${t}.md`].map((n) => n.toLowerCase()));
@@ -164,7 +175,7 @@ export class WebVault implements Vault {
     let seen = 0;
     while (queue.length > 0 && seen < limit) {
       const folder = queue.shift()!;
-      for (const e of await this.files.names(folder)) {
+      for (const e of await this.files.names(folder).catch(() => [])) { // (one that cannot be read does not end the search)
         seen++;
         if (e.kind === 'directory') queue.push(e.path);
         else if (match(e.name)) { await this.see(e.path); return e.path; }
@@ -179,7 +190,7 @@ export class WebVault implements Vault {
   private look(path: string): void {
     if (this.probing.has(path) || path === '') return;
     this.probing.add(path);
-    void this.files.stat(path).then(async (s) => { if (s) await this.see(path, s.mtime, s.size); }, () => {}).finally(() => { setTimeout(() => this.probing.delete(path), 5000); });
+    void this.files.stat(path).then(async (s) => { if (s) await this.see(path, s.mtime, s.size); else this.missed.add(path); }, () => {}).finally(() => { setTimeout(() => this.probing.delete(path), 5000); });
   }
 
   /** Puts the file in the list (loading its address first when it needs one) and tells the screen about what changed. */
@@ -197,6 +208,7 @@ export class WebVault implements Vault {
       try { this.setBlob(path, await this.files.readBytes(path)); } catch { return; }
     }
     this.index.set(path, entry);
+    this.missed.delete(path);
     if (changed) this.fire(old ? 'modify' : 'create', path);
   }
 

@@ -14,6 +14,7 @@
 import { DOMOutputSpec, Mark, Node, Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 import { fillFromDom } from '../fill';
+import { parseFormula } from '../syntax/formula';
 import { DEPTH_PX } from '../htree';
 import { wikiOf } from '../wikilink';
 import { hlAttrs, hlOf } from '../syntax/highlight';
@@ -30,6 +31,21 @@ const cell = tableNodes({
       default: null,
       getFromDOM: (dom) => fillFromDom((dom as HTMLElement).getAttribute('data-fill')),
       setDOMAttr: (value, attrs) => { if (value) attrs['data-fill'] = value as string; },
+    },
+    // The formula whose answer the cell's words are (calc.ts), and the answer it last wrote there: words that differ
+    // from it were typed by someone, and the cell is then no formula any more (formulas.ts).
+    formula: {
+      default: null,
+      getFromDOM: (dom) => {
+        const f = (dom as HTMLElement).getAttribute('data-formula');
+        return f !== null && parseFormula(f) ? f : null;
+      },
+      setDOMAttr: (value, attrs) => { if (value) attrs['data-formula'] = value as string; },
+    },
+    shown: {
+      default: null,
+      getFromDOM: (dom) => (dom as HTMLElement).getAttribute('data-shown'),
+      setDOMAttr: (value, attrs) => { if (value !== null) attrs['data-shown'] = value as string; },
     },
     align: {
       default: null,

@@ -1,0 +1,16 @@
+[package]
+name = "forma-files"
+description = "The files of the folder that Forma's own app has open, and the turns at them (docs/design/file-sync.md section 12)"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
