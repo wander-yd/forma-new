@@ -142,11 +142,12 @@ export class FlowPart {
   private line(flow: Flow, index: number): Picked { const { from, to } = flow.lines[index]; return { line: index, from, to }; }
 
   /**
-   * A press of the mouse at [e]. False: it is on no step or line (the diagram as a whole). [time]: when; a second press on
-   * the same thing within DOUBLE_MS types its words.
+   * A press of the mouse, or a tap of a finger, at [e]. False: it is on no step or line (the diagram as a whole). [time]:
+   * when; a second press on the same thing within DOUBLE_MS types its words. [reach]: how far (screen px) from a line a
+   * press still takes it, more for a finger.
    */
-  press(e: { clientX: number; clientY: number }, time: number): boolean {
-    const n = this.now(), p = this.point(e), hit = n && p && drawnAt(n.drawn, p);
+  press(e: { clientX: number; clientY: number }, time: number, reach = 0): boolean {
+    const n = this.now(), p = this.point(e), hit = n && p && drawnAt(n.drawn, p, reach / (this.frame()?.k ?? 1));
     const line = n && hit && 'line' in hit ? n.flow.lines.findIndex((l) => l.id === hit.line) : -1;
     const step = hit && 'step' in hit ? hit.step : null;
     if (this.joining && this.sel && 'step' in this.sel) {

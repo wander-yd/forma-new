@@ -62,11 +62,11 @@ export function readDrawn(svg: Element, steps: readonly string[], lines: readonl
 
 const inside = (a: Area, p: Point): boolean => p.x >= a.x && p.x <= a.x + a.w && p.y >= a.y && p.y <= a.y + a.h;
 
-/** What a press at [p] is on: a step, else a line (its words, or near where it runs), else nothing. */
-export function drawnAt(drawn: Drawn, p: Point): { step: string } | { line: string } | null {
+/** What a press at [p] is on: a step, else a line (its words, or within [slack] of where it runs), else nothing. */
+export function drawnAt(drawn: Drawn, p: Point, slack = 0): { step: string } | { line: string } | null {
   for (const [step, a] of drawn.steps) if (inside(a, p)) return { step };
   for (const [line, l] of drawn.lines) if (l.words && inside(l.words, p)) return { line };
-  let best: string | null = null, near = LINE_SLACK;
+  let best: string | null = null, near = Math.max(LINE_SLACK, slack);
   for (const [line, l] of drawn.lines) for (const q of l.points) {
     const far = Math.hypot(q.x - p.x, q.y - p.y);
     if (far <= near) { near = far; best = line; }

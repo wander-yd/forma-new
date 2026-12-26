@@ -209,7 +209,7 @@ export async function diagramChecks({ part, open, ok, same }) {
     ok(on && on.right <= 411, `diagram (phone): on the note page, no wider than the phone (${on?.right})`);
     if (on) await tap(on);
     const full = await page.evaluate(() => {
-      const v = document.querySelector('[data-picture-view]'), svg = v?.querySelector('svg');
+      const v = document.querySelector('.fn-flows-stage'), svg = v?.querySelector('.fn-diagram > svg');
       return svg ? { w: svg.getBoundingClientRect().width, view: v.getBoundingClientRect().width } : null;
     });
     ok(full && full.w <= full.view, 'diagram (phone): a tap opens it full screen');

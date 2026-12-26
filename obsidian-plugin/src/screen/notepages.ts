@@ -6,7 +6,10 @@ import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
 import { copyLineLinkItem } from '../viewmenu';
 import { takesTags } from '../takes';
-import { NotePage } from '../mapview/notepage';
+import { NotePage, bottomBarRoom } from '../mapview/notepage';
+import { FlowScreen } from '../mapview/flowscreen';
+import { flowOf } from '../note/diagram';
+import { fingerUsed } from '../mapview/ui';
 import { readingOrder, toggleTask } from '../note/page';
 import type { Pan } from '../space/viewport';
 import type { Editing } from '../space/editing';
@@ -21,6 +24,9 @@ export class ScreenNotePages {
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   page = this.make();
 
+  /** A flowchart changed by tapping, over all of the view (a finger, mapview/flowscreen.ts). */
+  flow = new FlowScreen(this.flowHost());
+
   /** The note page was open when the shell was last told (pageChanged). */
   private wasOpen = false;
 
@@ -30,22 +36,89 @@ export class ScreenNotePages {
   /** Is [b] a note box with words to read (not one whose .md is missing or not read yet)? */
   private reads(b: Box): boolean { return !!b.noteLines && (!b.doc || b.doc.state === 'open'); }
 
-  private make(): NotePage {
-    const note = (id: string): Box | undefined => this.s.boxes.find((b) => b.id === id && this.reads(b));
-    const fileOf = (id: string | null): string | null => this.s.noteFiles.fileOf(id);
-    // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
-    const holder = (id: string): RawTopic | null => {
-      const root = this.s.host.doc?.sheets[0].rootTopic;
-      const t = root && !note(id) ? findTopic(root, id) : null;
-      return t && hasNote(t) ? t : null;
+  private noteBox(id: string): Box | undefined { return this.s.boxes.find((b) => b.id === id && this.reads(b)); }
+
+  /** A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3). */
+  private holder(id: string): RawTopic | null {
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    const t = root && !this.noteBox(id) ? findTopic(root, id) : null;
+    return t && hasNote(t) ? t : null;
+  }
+
+  private textOf(id: string): string | null {
+    if (!this.s.host.doc) return null;
+    const t = this.noteBox(id)?.noteText ?? null;
+    if (t !== null) return t;
+    const held = this.holder(id);
+    return held ? noteOf(held) : null;
+  }
+
+  private flowHost(): ConstructorParameters<typeof FlowScreen>[0] {
+    const s = this.s;
+    return {
+      get contentEl() { return s.contentEl; }, // (asked later: the screen is made before the view's element is)
+      text: (id) => this.textOf(id),
+      // As typed text is written: a note box left empty goes away; a Node's note goes, not the Node.
+      write: (id, text, before) => {
+        if (this.holder(id)) this.s.editing.nodeNoteTyped(id, text, before, true);
+        else this.s.editing.typed(id, text, before, true, null);
+      },
+      undo: () => this.s.host.undo(),
+      openCode: (id, nth) => {
+        const box = this.noteBox(id);
+        // A phone types in the note's page; a tablet on the map, as for any note.
+        if (box && !this.s.shell.platform.isPhone) {
+          this.s.editing.start(box);
+          this.s.editing.editorFor(id)?.openDiagramCode(nth);
+        } else {
+          this.typeIn(id);
+          this.page.openCode(nth);
+        }
+      },
+      notice: (message) => { this.s.shell.platform.notice(message); },
+      icon: (el, name) => this.s.shell.platform.icon(el, name),
+      room: () => bottomBarRoom(this.s.contentEl),
     };
+  }
+
+  /** A finger asked for diagram [nth] of note [id] full screen: a flowchart is changed there. False: it is only looked at. */
+  showDiagram(id: string, nth: number, code: string): boolean {
+    if (this.s.host.viewOnly || !flowOf(code)) return false;
+    this.s.host.finishEditing?.(true); // what is typed is in the note before the screen reads it
+    this.flow.open(id, nth);
+    return this.flow.isOpen;
+  }
+
+  /** New flowchart at [p] of the view: typed in the note with a mouse; for a finger made, and shown full screen, its first words typed. */
+  newFlowchartAt(p: { x: number; y: number }): void {
+    if (!fingerUsed(this.s.shell.platform)) { this.s.editing.newFlowchartAt(p); return; }
+    const id = this.s.editing.makeFlowchartAt(p);
+    if (!id) return;
+    this.s.host.selected = id;
+    this.s.render();
+    this.flow.open(id, 0, true);
+  }
+
+  /** Is something over the map: the note page, or a flowchart? */
+  get isOpen(): boolean { return this.page.isOpen || this.flow.isOpen; }
+
+  /** The one on top closes (a phone's Back). */
+  closeTop(): void {
+    if (this.flow.isOpen) this.flow.close(); else this.page.close();
+  }
+
+  private make(): NotePage {
+    const note = (id: string): Box | undefined => this.noteBox(id);
+    const fileOf = (id: string | null): string | null => this.s.noteFiles.fileOf(id);
+    const holder = (id: string): RawTopic | null => this.holder(id);
     const editing = (): Editing => this.s.editing;
     const host = (): ScreenParts['host'] => this.s.host;
     return new NotePage({
       contentEl: this.s.contentEl,
       pictures: (id) => (fileOf(id) === null ? this.s.pictures : this.s.pictures.of(fileOf(id))),
       filePath: (id) => fileOf(id) ?? this.s.shell.file()?.path ?? null,
-      text: (id) => (this.s.host.doc ? note(id)?.noteText ?? (holder(id) ? noteOf(holder(id)!) : null) : null),
+      text: (id) => this.textOf(id),
+      openDiagram: (id, nth, code) => this.showDiagram(id, nth, code),
       title: (id) => (note(id)?.title ?? plainTitle(holder(id)?.title ?? '')).split('\n')[0].trim(),
       nodeTitle: (id) => { const t = holder(id); return t ? plainTitle(t.title ?? '').trim() : null; },
       order: () => readingOrder(this.s.boxes.filter((b) => this.reads(b))),
@@ -151,11 +224,13 @@ export class ScreenNotePages {
   /** The view goes elsewhere (Show Sprint, another file): the page closes and nothing brings the view back. */
   leave(): void {
     this.forgetReturn();
+    this.flow.close();
     this.page.close();
   }
 
   /** The page follows the file (a tick, an undo, a note deleted) and the selection (a link, another note tapped). */
   sync(): void {
+    this.flow.sync();
     const page = this.page;
     if (!page.isOpen) return;
     const sel = this.s.host.selected;

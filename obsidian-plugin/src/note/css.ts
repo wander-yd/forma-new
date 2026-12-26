@@ -100,12 +100,12 @@ ${fillCss()}
 .fn-editor .fn-diagram-tools button[aria-pressed="true"] { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
 .fn-editor .fn-diagram-edit > .fn-diagram { position: relative; outline: none; }
 .fn-editor .fn-diagram.fn-joining { cursor: crosshair; }
-.fn-editor .fn-diagram > .fn-flow-over { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.fn-editor .fn-flow-over > .fn-flow-dot { pointer-events: all; cursor: crosshair; }
-.fn-editor .fn-flow-text { position: absolute; z-index: 6; transform: translate(-50%, -50%); box-sizing: border-box; display: grid; align-content: center; width: max-content; max-width: 260px; padding: 4px 8px; border: 1px solid #2ebdff; border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); line-height: 1.4; cursor: text; }
-.fn-editor .fn-flow-text::after { content: attr(data-value) " "; visibility: hidden; }
-.fn-editor .fn-flow-text::after, .fn-editor .fn-flow-text > textarea { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 0; border: none; font: inherit; line-height: inherit; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fn-editor .fn-flow-text > textarea { width: 100%; height: 100%; min-height: 0; resize: none; overflow: hidden; outline: none; box-shadow: none; background: transparent; color: inherit; user-select: text; -webkit-user-select: text; }
+:is(.fn-editor, .fn-flows) .fn-diagram > .fn-flow-over { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+:is(.fn-editor, .fn-flows) .fn-flow-over > .fn-flow-dot { pointer-events: all; cursor: crosshair; }
+:is(.fn-editor, .fn-flows) .fn-flow-text { position: absolute; z-index: 6; transform: translate(-50%, -50%); box-sizing: border-box; display: grid; align-content: center; width: max-content; max-width: 260px; padding: 4px 8px; border: 1px solid #2ebdff; border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); line-height: 1.4; cursor: text; }
+:is(.fn-editor, .fn-flows) .fn-flow-text::after { content: attr(data-value) " "; visibility: hidden; }
+:is(.fn-editor, .fn-flows) .fn-flow-text::after, :is(.fn-editor, .fn-flows) .fn-flow-text > textarea { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 0; border: none; font: inherit; line-height: inherit; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.fn-editor, .fn-flows) .fn-flow-text > textarea { width: 100%; height: 100%; min-height: 0; resize: none; overflow: hidden; outline: none; box-shadow: none; background: transparent; color: inherit; user-select: text; -webkit-user-select: text; }
 .fn-editor .fn-diagram-more { position: absolute; top: 100%; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
 .fn-editor .fn-diagram-more[hidden] { display: none; }
 .fn-editor .fn-diagram-more.fn-up { top: auto; bottom: 100%; margin: 0 0 4px; }

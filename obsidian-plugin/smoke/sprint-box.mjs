@@ -1779,7 +1779,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
 
       // ---- the empty-space menu offers Sprint; it takes the view to the box, as wide as the screen
       await tap({ x: 380, y: 800 });
-      same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Sprint', 'Share…'], 'a tap on empty space: Paste, Add Markdown file… and Sprint');
+      same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Sprint', 'Share…'], 'a tap on empty space: Paste, Add Markdown file… and Sprint');
       await tap(await centre(page.locator('button', { hasText: /^Sprint$/ })));
       same(await box().count(), 1, 'Sprint puts the box of the Sprint that runs on the map');
       ok(await box().evaluate((e) => e.classList.contains('fsb-phone')), 'drawn as the phone\'s list');

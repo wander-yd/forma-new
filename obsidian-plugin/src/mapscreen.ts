@@ -5,6 +5,7 @@
 // through MapHost. Everything it needs of the app comes through a ScreenShell: the files, the vault, links, notices,
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
+import { fingerUsed } from './mapview/ui';
 import { speed } from './core/speedlog';
 import { RawTopic, type XmindDoc } from './xmind';
 import { MapStore } from './store/mapstore';
@@ -419,7 +420,7 @@ export class MapScreen {
     notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     showPicture: (src, alt, crop) => this.kinds.viewer.open(src, alt, crop),
-    showDiagram: (svg) => this.kinds.viewer.openDiagram(svg),
+    showDiagram: (svg, at) => { if (!at || !fingerUsed(this.shell.platform) || !this.notePages.showDiagram(at.id, at.nth, at.code)) this.kinds.viewer.openDiagram(svg); },
     takeOutNote: (id) => { this.kinds.notePictures.takeOut(id); },
     placePicture: (out, at) => this.kinds.notePictures.place(out, at),
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),
@@ -754,6 +755,7 @@ export class MapScreen {
     this.notePages.forgetReturn();
     this.gestures.reset();
     this.kinds.viewer.close();
+    this.notePages.flow.close(); // (written into the file that is being left)
     this.boundaries.reset();
     this.connectors.reset();
     this.letGo();
@@ -798,15 +800,16 @@ export class MapScreen {
     this.place.readBranch();
   }
 
-  /** A phone's note page is open over the map. */
-  get pageOpen(): boolean { return this.notePages.page.isOpen; }
+  /** A phone's note page, or a flowchart full screen, is open over the map. */
+  get pageOpen(): boolean { return this.notePages.isOpen; }
 
-  /** Closes the note page (the Back gesture of a phone). */
-  closePage(): void { this.notePages.page.close(); }
+  /** Closes the one on top (the Back gesture of a phone). */
+  closePage(): void { this.notePages.closeTop(); }
 
   /** The page is going to the background or away (a phone switching apps): text still being typed is saved with the file now. */
   settle(): void {
     this.host.finishEditing?.(true);
+    this.notePages.flow.settle();
   }
 
   /** A command from outside the screen (the command palette), taken as a menu's is. */
