@@ -25,6 +25,10 @@ export interface CalendarDay {
   cards: LevelCard[];
   /** How many of the day are not shown ("+ N more"). */
   more: number;
+  /** The tasks of this one day, all of them: the dots of a small calendar. */
+  own: LevelCard[];
+  /** Every task of the day, those that go on over it too: the list under a small calendar. */
+  all: LevelCard[];
 }
 
 /** A task's days within one week: from column [from] to column [to] (0 is Monday). */
@@ -117,13 +121,14 @@ export function calendarPage(sheet: RawSheet, month: string, today: string, only
           const day = addDays(monday, i);
           const over = Math.max(0, ...lines.filter((b) => b.from <= i && i <= b.to).map((b) => b.line + 1));
           const cards = inOrder(days.get(day) ?? []);
+          const all = inOrder([...(days.get(day) ?? []), ...spans.filter((s) => s.start <= day && s.end >= day)]);
           const free = SLOTS - over;
           const fit = hidden[i] === 0 && cards.length <= free ? cards.length : Math.min(cards.length, free - 1);
           const d = +day.slice(8);
           return {
             day, name: d === 1 ? `1 ${monthShort(+day.slice(5, 7))}` : String(d),
             out: day.slice(0, 7) !== month, current: day === today,
-            lines: over, cards: cards.slice(0, fit), more: cards.length - fit + hidden[i],
+            lines: over, cards: cards.slice(0, fit), more: cards.length - fit + hidden[i], own: cards, all,
           };
         }),
       };

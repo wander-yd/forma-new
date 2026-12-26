@@ -1,8 +1,10 @@
 # 月历，和 Google Calendar 的约会
 
-**状态（2026-12-26）：C1 做好了（电脑上的 Month › Calendar，只有任务，能拖），C2–C5 还没做。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。C1 里定下的细节在 [decisions.md](../decisions.md)（2026-12-26）。
+**状态（2026-12-26）：C1 做好了（电脑上的 Month › Calendar，只有任务，能拖），C2 做好了（手机、Daywheel 标签页和窄框：一天是点，点那一天在下面列出），C3–C5 还没做。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。C1 里定下的细节在 [decisions.md](../decisions.md)（2026-12-26）。
 
-C1 的代码：`src/planner/calendar.ts`（只计算）、`calendardraw.ts`（画）、`moves.ts`（拖横条）。C2 要做的：`LevelHooks.calendar` 现在只有电脑上的框是开的。
+C1 的代码：`src/planner/calendar.ts`（只计算）、`calendardraw.ts`（画）、`moves.ts`（拖横条）。
+
+C2 里定下的：`calendardraw.ts` 的 `drawDots` 画小月历，什么时候用由 `LevelHooks.dots` 说（手机、标签页、比 520 px 窄的框）。一天最多四个点，再多是三个点和 `+`；做完的点变淡，过期的点是红圈；跨天的任务是一条细线，最多两条。点开的日子只记在这次打开里；没点过就是今天，不是这个月就是 1 日。只给了“这个月”或“这一周”的任务排在那一天的清单下面，让月历留在最上面。电脑上的窄框仍然可以把任务从清单拖到某一天。
 
 > 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（[todoist-style.md](todoist-style.md)）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
 

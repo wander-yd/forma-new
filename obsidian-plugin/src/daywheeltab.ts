@@ -114,6 +114,7 @@ export class DaywheelTabLevels {
     this.screen = new LevelScreen(d.root.ownerDocument, levelFor(d.kept.get(LEVEL_KEY), TAB), {
       list: d.phone,
       drags: false,
+      dots: () => true,
       read: () => this.read(),
       day: (day) => {
         d.root.classList.toggle('is-level', day === null);
@@ -269,7 +270,10 @@ export class DaywheelTabLevels {
     return { sheet: EMPTY, version: 0, notes: [NO_MASTER] };
   }
 
-  private look(): DaywheelLook { return this.d.kept.get(LOOK_KEY) === 'wheel' ? 'wheel' : 'columns'; }
+  private look(): DaywheelLook {
+    const kept = this.d.kept.get(LOOK_KEY);
+    return kept === 'wheel' || kept === 'calendar' ? kept : 'columns';
+  }
 
   // ------------------------------------------------------------ what is written
 
