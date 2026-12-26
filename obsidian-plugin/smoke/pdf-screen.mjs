@@ -86,6 +86,37 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     return { ...ctx, id, settle, until, rect, mid, title, pdfPage, shows, bar, full, at, showPages, fullButton };
   };
 
+  await part('PDF pages turn in a Pitch, the map keeps its own (desktop)', async () => {
+    const { page, m, id, settle, showPages, shows, pdfPage, title } = await begin(false);
+    await showPages();
+    const kept = () => m(() => [map.everyFile(), map.writes(), map.pdfReads()]), before = await kept();
+    await m((i) => map.send({ do: 'pitch', id: i }), id); await settle();
+    const bar = page.locator('.forma-pitch .fn-page-bar'), where = () => bar.locator('[data-page="where"]').textContent();
+    same([await where(), await bar.locator('[data-page="full"]').count()], ['1 / 12', 0], 'the bar of its pages is there, without its own full screen');
+    await bar.locator('[data-page="on"]').click(); await bar.locator('[data-page="on"]').click(); await settle();
+    same([await where(), (await m(() => map.pitch())).count], ['3 / 12', '1 / 1'], 'a page further each time, on the same step');
+    await page.keyboard.press('ArrowRight'); await settle();
+    same(await where(), '3 / 12', 'an arrow key is the Pitch\'s');
+    await page.keyboard.press('Escape'); await settle();
+    await shows(1);
+    same([(await pdfPage()).left, await kept()], [1, before], 'on the map it is at the page it was, and nothing was kept');
+    // In a long note the bar is there only on the screens that show the page.
+    const lines = Array.from({ length: 34 }, (_, i) => `row ${i + 1}`).join('\n');
+    const [long] = await m((text) => map.addNotes([{ text, x: 1300, y: 40 }]), `${lines}\n\n${await title()}\n\n${lines}`); await settle();
+    await m((i) => map.send({ do: 'pitch', id: i }), long); await settle(); await page.waitForTimeout(500);
+    const wrong = []; let there = 0;
+    for (let i = 0, n = +(await m(() => map.pitch())).count.split(' / ')[1]; i < n; i++) {
+      const [seen, on] = await page.evaluate(() => {
+        const root = document.querySelector('.forma-pitch'), [t, , u] = root.querySelector('.forma-pitch-map svg').style.clipPath.match(/[\d.]+(?=px)/g).map(Number), r = root.querySelector('.fn-note .fn-pdf').getBoundingClientRect(), b = root.querySelector('.fn-page-bar');
+        return [Math.min(r.bottom, innerHeight - u) - Math.max(r.top, t) > 5, !!b?.offsetParent];
+      });
+      if (seen !== on) wrong.push(i + 1);
+      if (on) there++;
+      await page.keyboard.press(' '); await page.waitForTimeout(120);
+    }
+    ok(wrong.length === 0 && there > 0, `the bar is on the screens with the page (${there}), wrong on ${JSON.stringify(wrong)}`);
+  });
+
   await part('PDF full screen (desktop)', async () => {
     const c = await begin(false);
     const { page, m, id, settle, mid, title, shows, bar, full, at, showPages, fullButton } = c;

@@ -8,6 +8,7 @@ import { contextItems, frameSwitches } from '../mapview/menus';
 import type { ContextItem } from '../mapview/host';
 import { Toolbar } from '../mapview/toolbar';
 import { NoteDrop } from '../mapview/notedrop';
+import { QuoteDrop } from '../mapview/quotedrop';
 import { TopBar } from '../mapview/topbar';
 import { BranchTabs, type PathBar } from '../mapview/branchtabs';
 import { dropItems, insideCount, sameLevel } from '../space/pathbar';
@@ -35,7 +36,7 @@ import type { ScreenParts } from './parts';
 
 /** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
 export class ScreenBars {
-  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'sharing' | 'shell' | 'sprintBoxes' | 'stage' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boundaries' | 'boxes' | 'connectors' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'freeFrames' | 'gantts' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'objects' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'pitch' | 'resized' | 'revealSoon' | 'scale' | 'sharing' | 'shell' | 'sprintBoxes' | 'stage' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
 
   toolbar: Toolbar | null = null;
 
@@ -114,6 +115,7 @@ export class ScreenBars {
       isCropping: (id) => s.freeFiles.isCropping(id),
       get canShowSprint() { return s.sprintBoxes.canShow; },
       get canShare() { return s.sharing.can; },
+      get canPitch() { return s.pitch.can; },
       get topBarShown() { return !!bars.topBar?.shown; },
       liftBottom: this.s.shell.liftBottom,
       layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
@@ -128,6 +130,7 @@ export class ScreenBars {
     const look = this.s.host.viewOnly;
     if (!look) {
       this.pasteTool = new PasteTool(host);
+      new QuoteDrop(host, (words, at) => this.pasteTool?.dropNote(words, at));
       new LinkTitles(host);
       this.attachTool = new AttachTool(host, {
         state: () => { const file = this.s.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },

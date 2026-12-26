@@ -67,6 +67,8 @@ export interface MapHost {
   readonly canShowSprint: boolean;
   /** The space can be shared by a link (Share…). */
   readonly canShare: boolean;
+  /** Can the space be pitched? */
+  readonly canPitch: boolean;
   /** The format bar fixed at the top of the space is showing: undo, redo and search live in it, not in the round buttons. */
   readonly topBarShown: boolean;
   /** Bottom offset clearing Obsidian mobile's nav bar. */

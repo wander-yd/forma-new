@@ -1,5 +1,7 @@
 // What the map screen needs of the app it runs in (Obsidian: src/view.ts; the web version: web/shell.ts), the file it is
 // given and the keys it takes. Types only.
+import type { BookShelf } from '../books/shelf';
+import type { BookSpot } from '../books/spot';
 import type { FileOut, FormaPlatform, MenuItem, MenuPoint } from '../core/platform';
 import type { Files } from '../core/files';
 import type { PdfService } from '../attach/pdfreads';
@@ -18,6 +20,7 @@ import type { Seen } from '../sharing/words';
 import type { MapStore } from '../store/mapstore';
 import type { RawTopic, XmindDoc } from '../xmind';
 import type { DoorLook } from '../door';
+import type { DoorRef } from '../doorkey';
 import type { DoorSheets } from '../doorsheets';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
@@ -43,25 +46,40 @@ export interface TabSpace {
   look: LookOptions;
   /** What shows there though those would hide it. */
   byHand: ByHand;
-  /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
+  /** What is opened, folded, found and scrolled in the boards, Gantts, Sprint boxes and Daywheels (SpaceObjects.shownAs). */
   shownAs: ReadonlyMap<string, unknown>;
-  /** The notes whose long .md is shown whole (Show all). */
-  whole: readonly string[];
   /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */
   alone: boolean;
   /** What is behind the doors, as the tab has read it; and how each looks, by its Node's id. */
   doors: DoorSheets;
   doorLooks(): ReadonlyMap<string, DoorLook>;
+  /** The same for its Sprint boxes, which only the master map has: is it that? */
+  sprintDoors: DoorSheets;
+  master: boolean;
+  /** What this device keeps (the page a PDF was left at, the level of a Daywheel box): read; the Pitch itself writes its one-by-one choice there. */
+  kept: KeyValue;
   /** Is it known that the .md that [t] shows is not there? */
   docGone(t: RawTopic): boolean;
 }
 
-/** What to pitch (src/pitch/screen.ts). */
-export interface PitchAsk {
+/** One file that a Pitch shows. */
+export interface PitchSpace {
   /** Where the changes to the space are told. */
   store: MapStore;
   file: ShownFile;
   tab: TabSpace;
+}
+
+/** The file behind a door, for a Pitch that went through it. */
+export interface PitchedDoor extends PitchSpace {
+  /** The Pitch shows it no more. */
+  release(): void;
+}
+
+/** What to pitch (src/pitch/screen.ts). */
+export interface PitchAsk extends PitchSpace {
+  /** Reads the file behind [door] of the file at [here]; null: it cannot be found or read. [stale]: what is behind its own doors changed. */
+  through(door: DoorRef, here: string, stale: () => void): Promise<PitchedDoor | null>;
   /** Only this part of it; left out: all. */
   from?: string;
   /** Runs once, when it has ended by itself or was ended. */
@@ -106,6 +124,10 @@ export interface ScreenShell {
   readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
   /** The pages of PDFs, one for the whole app, and where a page turned is told. Left out: every PDF is a card. */
   readonly pdfs?: PdfService;
+  /** Opens the book or Word file at the vault path [path] in Forma's reader, a book at [spot] when a link names one. Left out: a link to one opens as any file. */
+  readBook?(path: string, spot?: BookSpot): void;
+  /** How far books are read and their covers, one for the whole app. Left out: a book is a card like any file. */
+  readonly books?: BookShelf;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */

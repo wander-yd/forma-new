@@ -71,7 +71,7 @@ import type { ScreenPlaces } from './places';
 import type { ScreenReveal } from './reveal';
 import type { ScreenRoom } from './room';
 import type { ScreenPlace } from './tabplace';
-import type { ScreenShell, TabSpace } from './shell';
+import type { PitchAsk, ScreenShell, TabSpace } from './shell';
 
 export interface ScreenParts {
   // ---- the page and the app
@@ -177,7 +177,9 @@ export interface ScreenParts {
   readonly noteFiles: NoteFilesFlow;
   readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
-  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks'>;
+  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks' | 'sprintDoors'>;
+  /** Reads the file behind a door, for a Pitch that goes through it (screen/otherfiles.ts). */
+  readonly throughDoor: PitchAsk['through'];
   readonly outside: OutsideSprints;
   readonly doorSheets: DoorSheets;
   readonly doorWrites: DoorWrites;

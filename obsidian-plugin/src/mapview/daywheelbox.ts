@@ -32,7 +32,7 @@ import { holdsDoor } from '../board/doorboard';
 import { branchIds } from '../planner/levels';
 import { button, part as child } from '../cards/dom';
 import { dragResize } from '../ui/resize-drag';
-import { LevelScreen } from '../planner/levelscreen';
+import { LevelScreen, type LevelSession } from '../planner/levelscreen';
 import { type TaskSource, drawHourChoices, hourTasks, putInHour } from '../planner/hourput';
 import { hourPut } from '../planner/moves';
 import type { WhenExtra } from '../ui/whenpicker';
@@ -295,6 +295,11 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     el.classList.toggle('is-wide', isWide(w, h));
   }
 
+  /** How the boxes start on a screen that shows them as another does. */
+  private startAs: ReadonlyMap<string, LevelSession> = new Map();
+  shownAs(): ReadonlyMap<string, LevelSession> { return new Map([...this.shown].map(([id, { levels }]) => [id, levels.session])); }
+  showAs(as: ReadonlyMap<string, LevelSession>): void { this.startAs = as; }
+
   private make(id: string): Shown {
     const doc = this.fx.container.ownerDocument;
     const part = (cls: string, to: HTMLElement): HTMLElement => {
@@ -329,8 +334,9 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
     }
     const shown: Shown = { el, app, levels, tops: new Map(), stop: on };
     this.shown.set(id, shown);
-    void app.open();
-    levels.start();
+    const as = this.startAs.get(id), opened = app.open();
+    levels.start(as);
+    if (as && levels.level === 'day') void opened.then(() => app.go(as.at));
     return shown;
   }
 

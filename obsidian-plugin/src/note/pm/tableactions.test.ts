@@ -25,8 +25,8 @@ assert.equal(new Set(TABLE_ACTIONS.map((a) => a.label)).size, TABLE_ACTIONS.leng
 for (const a of TABLE_ACTIONS) assert.ok(a.glyph in TABLE_ICONS, `${a.label} has a picture (${a.glyph})`);
 assert.deepEqual(Object.keys(tableActions), TABLE_ACTIONS.map((a) => a.label), 'tableActions is the same list by name');
 
-// Groups sit together, in the order insert, size, delete; only the deleting tools are red.
-const order = ['insert', 'size', 'delete'];
+// Groups sit together, in the order insert, sort, size, delete; only the deleting tools are red.
+const order = ['insert', 'sort', 'size', 'delete'];
 const groups = TABLE_ACTIONS.map((a) => a.group);
 assert.deepEqual([...groups].sort((a, b) => order.indexOf(a) - order.indexOf(b)), groups, 'groups are in order, not mixed');
 assert.deepEqual(TABLE_ACTIONS.filter((a) => a.danger).map((a) => a.group), ['delete', 'delete', 'delete']);

@@ -203,7 +203,7 @@ export class Doors {
    * Where the file of a door is now: the path it names when the file there has its central Node [id]; else the file
    * that has that central Node (renamed or moved); null when none (lost: a file now at the old path is another file).
    */
-  private async whereIs(file: string, id: string, here: string): Promise<string | null> {
+  async whereIs(file: string, id: string, here: string): Promise<string | null> {
     const index = this.d.index();
     const peek = this.d.exists(file) ? await index.peekOf(file) : null;
     if (peek?.id === id) return file;

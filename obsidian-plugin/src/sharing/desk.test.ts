@@ -118,6 +118,19 @@ void test('Create link, look, Update, Stop sharing', async () => {
   assert.equal(vault.held, 0, 'every document was given back');
 });
 
+void test('Open as Pitch: only the link changes, on this device, and nothing is asked', async () => {
+  const { server, pc, set } = await start(), { desk } = pc;
+  assert.equal(desk.asPitch('r'), false);
+  const { share } = await desk.send(JAPAN), plain = await desk.linkOf(share), asked = pc.asked.length;
+  desk.setAsPitch(share.space, true);
+  desk.setAsPitch(share.space, true);
+  assert.deepEqual([desk.asPitch('r'), await desk.linkOf(share), pc.asked.length], [true, `${plain}&pitch`, asked]);
+  assert.deepEqual(await friend(server, await desk.linkOf(share)), await friend(server, plain), 'the same space');
+  assert.equal(await set().desk.linkOf(share), plain, 'another device has not ticked it');
+  desk.setAsPitch('r', false);
+  assert.deepEqual([desk.asPitch('r'), await desk.linkOf(share)], [false, plain]);
+});
+
 void test('what goes over the wire has no word of the space, its file or the setup code', async () => {
   const { server, pc, code } = await start();
   await pc.desk.send(JAPAN);

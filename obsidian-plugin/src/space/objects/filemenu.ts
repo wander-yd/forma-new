@@ -23,12 +23,14 @@ export function pictureMenu(selectedIds: string[], id: string, resizable = true,
   return m;
 }
 
-/** A PDF's own items: 'card' is one not showing its page yet, 'page' one that does. */
-export type PdfItems = 'card' | 'page';
+/** The items of a PDF ('card' is one not showing its page yet, 'page' one that does) or of a book ('book', 'cover' likewise). */
+export type PdfItems = 'card' | 'page' | 'book' | 'cover';
 
 function pdfEntries(id: string, pdf?: PdfItems): MenuEntry[] {
-  const item = (title: string, icon: string, key: 'show-pages' | 'show-card' | 'start-page'): MenuEntry => ({ title, icon, cmd: { do: 'file', key, id } });
+  const item = (title: string, icon: string, key: 'show-pages' | 'show-card' | 'start-page' | 'show-cover'): MenuEntry => ({ title, icon, cmd: { do: 'file', key, id } });
   if (pdf === 'card') return [item('Show pages', 'book-open', 'show-pages')];
+  if (pdf === 'book') return [item('Show cover', 'image', 'show-cover')];
+  if (pdf === 'cover') return [item('Show as card', 'file', 'show-card')];
   return pdf === 'page' ? [item('Start at this page', 'bookmark', 'start-page'), item('Show as card', 'file', 'show-card')] : [];
 }
 

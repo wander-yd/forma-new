@@ -2,6 +2,13 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
+import { bookShelf } from '../src/obsidian/booktab';
+import { BookReader } from '../src/books/reader';
+import { openBook } from '../src/books/epub';
+import { parseSpot } from '../src/books/spot';
+import { quoteNote } from '../src/bookquote';
+import { DOT, makeBook, page } from '../src/books/book.samples';
+import { md5 } from '../src/books/md5';
 import { sharedPicture } from '../src/share/pictures';
 import type { PictureFrom } from '../src/share/copy';
 import { ownerKeys, seal, unseal } from '../src/share/seal';
@@ -181,11 +188,20 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
   await frames();
   view.setEphemeralState(state?.eState);
 }
+const bookTabs: string[] = [];
+/** The place a link asked each of those tabs for, or null. */
+const bookAsked: (string | null)[] = [];
+/** A reader put over the right of the space (map.bookBeside). */
+let beside: BookReader | null = null;
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
   requestSaveLayout: () => { layoutSaves++; },
-  getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
+  getLeaf: () => ({
+    openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true),
+    setViewState: (s: { type: string; state: { file: string } }, e?: { subpath?: string }) => { bookTabs.push(`${s.type} ${s.state.file}`); bookAsked.push(e?.subpath ?? null); },
+  }),
+  getLeavesOfType: () => [],
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
@@ -277,7 +293,11 @@ const pdfPages = location.search.includes('pdf') ? new PdfPages({
   phone: location.search.includes('mobile'),
 }) : null;
 const pdfs: PdfService | undefined = pdfPages ? { pages: pdfPages, read: (path, page, pages) => pdfReads.read(path, page, pages) } : undefined;
-const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs);
+/** What the phone was asked to open with another app. */
+const handed: string[] = [];
+(leaf.app as unknown as { openWithDefaultApp(p: string): void }).openWithDefaultApp = (p) => { handed.push(p); };
+const books = bookShelf(leaf.app as never, new ObsidianFiles(vault as never), { kept: localStore(leaf.app as never), folder: () => '', own: { id: () => null } }, location.search.includes('mobile'));
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys, daywheels, filters, { desk: sharing, openSettings: () => map.shareSettings() }, pdfs, books);
 formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -397,14 +417,14 @@ const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display
 let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
 const pushed: Scope[] = [];
-/** The map screen of the Pitch that runs (or ran last), and what its draw check found. */
-let pitchScreen: MapScreen | null = null;
+/** The map screens of the Pitch that runs (or ran last: one for each file it shows), and what its draw check found. */
+let pitchScreens: MapScreen[] = [];
 const pitchFound: string[] = [];
 const openScreen = MapScreen.prototype.open;
 MapScreen.prototype.open = function (this: MapScreen): void {
   openScreen.call(this);
   if (!this.stage.on) return;
-  pitchScreen = this;
+  pitchScreens = [...pitchScreens.filter((s) => s.contentEl.isConnected), this];
   if (drawCheckOn) ((this as unknown as Record<string, unknown>).drawing as Checked).check = (problem) => { pitchFound.push(problem); };
 };
 let keysPage: { el: HTMLElement; stop(): void } | null = null;
@@ -483,6 +503,8 @@ const map = {
     vault.files.set(path, writeMap(doc, 'forma'));
     vault.emit('modify', new TFile(path));
   },
+  /** main.ts: file [path] was changed by something else, so what is open of it is read again. */
+  fileChanged(path: string): void { stores.changedOutside(path); },
   /** Pins Node [id] of the Forma file [path] to the first Sprint of this map, in [status] (what Add to Sprint does there, once a card behind a door can be changed). */
   pinInFile(path: string, id: string, status: 'backlog' | 'wip' | 'done' = 'backlog'): void {
     map.editFile(path, id, { formaTask: { sprint: map.sprintIds()[0], status } });
@@ -955,6 +977,10 @@ const map = {
   },
   /** Closes the open capture panel (what Escape does in Obsidian, whose modal keys the fake has none of). */
   closeCapture(): void { openModals[openModals.length - 1]?.close(); },
+  /** Android's back button: Obsidian closes the window of its own that was opened last (a Pitch has one, not seen). */
+  androidBack(): void { openModals[openModals.length - 1]?.close(); },
+  /** How many windows of Obsidian's are open. */
+  openWindows: (): number => openModals.length,
   /** The Daywheel's file of [day] as it is written, or null. */
   dayFile: (day: string): unknown => { const text = dayFiles.get(`planner/${day}.json`); return text === undefined ? null : JSON.parse(text); },
   /** The capture notice's Undo. */
@@ -1346,6 +1372,15 @@ const map = {
   vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
   /** Puts a file in the vault (as if it were synced in). */
   vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
+  /** A book with a cover in Attachments, and the progress file a phone wrote for it: [percent] of it, yesterday. */
+  vaultBook(name: string, percent: number): void {
+    const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${'<p>The keeper of the clocks walked by the sea and counted the waves.</p>'.repeat(40)}`);
+    const bytes = makeBook({ files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2), 'dot.png': DOT }, metadata: '<meta name="cover" content="dot.png"/>' });
+    vault.files.set(`Attachments/${name}`, bytes);
+    const read = { md5: md5(bytes), title: name, author: null, percent, lastRead: new Date(Date.now() - 86400000).toISOString(), finished: false, href: 'OPS/c2.xhtml', spine: 2, progression: 0.5 };
+    vault.files.set('Attachments/.reading/progress-phone.json', new TextEncoder().encode(JSON.stringify({ format: 'reading-app-progress', version: 1, books: [read] })));
+  },
+  handed: (): string[] => handed,
   /** A file of the vault is deleted, as from Obsidian's file list. */
   vaultDelete: (p: string): Promise<void> => vault.trash(new TFile(p)),
   vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },
@@ -1854,6 +1889,11 @@ const map = {
     }
     if (held) heldFiles.add(path); else heldFiles.delete(path);
   },
+  /** File [path] takes long to read: it is not there until what is kept in the page as `openSlow` is called. */
+  slowFile(path: string): void {
+    const read = vault.readBinary.bind(vault), gate = new Promise<void>((done) => { (window as unknown as { openSlow: () => void }).openSlow = done; });
+    vault.readBinary = async (f) => { if (f.path === path) await gate; return read(f); };
+  },
   /** The saved filters as their file has them (undefined: none written). */
   filtersFile: (): { name: string; chips: unknown[] }[] | undefined => { const text = dayFiles.get('planner/filters.json'); return text === undefined ? undefined : (JSON.parse(text) as { filters: { name: string; chips: unknown[] }[] }).filters; },
   /** The Tasks tab's look at the clock. */
@@ -2009,6 +2049,25 @@ const map = {
   },
   /** Obsidian's css-change event (a theme, font or snippet changed). */
   cssChange(): void { for (const f of cssChange) f(); },
+  /** The tabs asked for to read a book (main.ts's book view): "type path". */
+  bookTabs: (): string[] => [...bookTabs],
+  bookAsked: (): (string | null)[] => [...bookAsked],
+  /** A made-up book at Attachments/[name], read by the real reader over the right of the space, as its tab beside it would be. */
+  async bookBeside(name: string): Promise<void> {
+    const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${Array.from({ length: 60 }, (_, i) => `<p id="p${n}-${i}">${n}-${i} The keeper counted the waves.</p>`).join('')}`);
+    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2) } });
+    vault.files.set(`Attachments/${name}`, bytes);
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;right:0;top:0;width:420px;height:600px;z-index:1000;background:#fff';
+    document.body.append(el);
+    beside = new BookReader(el, openBook(bytes, false), md5(bytes), {
+      kept: { get: () => null, set: () => {} }, readings: async () => [], progress: () => {}, icon: (e, icon) => { e.textContent = icon; }, web: () => {}, now: () => Date.now(),
+      quote: (q) => quoteNote(q, name),
+    });
+    await beside.start();
+  },
+  /** The reader is told the place a link named, as its tab is. */
+  bookOpenAt(subpath: string): void { beside!.openAt(parseSpot(subpath).spot!); },
   /** Vault links opened from notes (Obsidian's openLinkText), in order. */
   vaultLinks: (): string[] => [...vaultLinks],
   /** What another plugin can ask about the PDFs read, and what it was told. */
@@ -2476,8 +2535,9 @@ const map = {
    */
   pitch() {
     const el = document.querySelector<HTMLElement>('.forma-pitch');
-    if (!el || !pitchScreen) return null;
-    const p = pitchScreen as unknown as Record<string, unknown>, ids = [...el.querySelectorAll<SVGGElement>('g[data-id]')];
+    const seen = pitchScreens.find((s) => s.contentEl.isConnected && !s.contentEl.closest('.is-away'));
+    if (!el || !seen) return null;
+    const p = seen as unknown as Record<string, unknown>, ids = [...seen.contentEl.querySelectorAll<SVGGElement>('g[data-id]')];
     const world = (p.world as SVGGElement).getBoundingClientRect(), all = (p.host as ViewHost).doc!.sheets[0].rootTopic, r = (n: number): number => Math.round(n);
     return {
       path: el.querySelector('.forma-pitch-path')!.textContent, count: el.querySelector('.forma-pitch-count')!.textContent,
@@ -2488,6 +2548,21 @@ const map = {
       // px on the screen of the smallest words (the small number of a Node whose own come later is left out)
       words: Math.min(...ids.flatMap((g) => [...g.querySelectorAll('text')]).filter((t) => !/^\d+$/.test(t.textContent ?? '')).map((t) => parseFloat(getComputedStyle(t).fontSize) * (p.viewport as Viewport).scale)),
     };
+  },
+  /**
+   * The middle of what a click in the Pitch would find of Node [id] (screen/stage.ts under): its number ('fold', 'later'),
+   * 'door', 'link' (or a part of its address), 'play', 'note', 'page'. null: not there.
+   */
+  pitchSpot(what: string, id: string): { x: number; y: number } | null {
+    const seen = pitchScreens.find((s) => s.contentEl.isConnected && !s.contentEl.closest('.is-away')), el = seen?.contentEl.querySelector(`g[data-id="${id}"], [data-frame="${id}"]`), found: [number, number][] = [];
+    if (!seen || !el) return null;
+    const r = el.getBoundingClientRect(), step = Math.max(3, Math.min(r.width, r.height) / 24);
+    for (let y = r.top - 30; y <= r.bottom + 30; y += step) for (let x = r.left - 60; x <= r.right + 60; x += step) {
+      const hit = seen.stage.under({ clientX: x, clientY: y });
+      if (hit && (hit.do === what ? !('id' in hit) || hit.id === id : hit.do === 'link' && hit.href.includes(what))) found.push([x, y]);
+    }
+    const mid = (i: 0 | 1): number => found.reduce((n, p) => n + p[i], 0) / found.length;
+    return found.length > 0 ? { x: mid(0), y: mid(1) } : null;
   },
   /** A dialog of the app's opens, with a field that has the focus: it takes Escape, and the other keys go to the field. */
   appDialog(): void {

@@ -278,6 +278,102 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
     });
   }
 
+  for (const mobile of [false, true]) {
+    await part(`friend page: Pitch, from the button and from a link that opens as one${mobile ? ' (phone)' : ''}`, async () => {
+      hosted ??= await host(out, makePng);
+      const shared = await hosted.share('Ueno park');
+      const { page, done } = await open(`${shared.link}&pitch`, mobile);
+      const layer = page.locator('.forma-pitch'), count = page.locator('.forma-pitch-count'), path = page.locator('.forma-pitch-path');
+      const shot = async (name) => { if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/${name}${mobile ? '-phone' : ''}.png` }); };
+      const at = () => count.textContent({ timeout: 4000 });
+      const next = async () => { await (mobile ? page.locator('.forma-pitch-next').tap() : page.keyboard.press('ArrowRight')); await page.waitForTimeout(250); };
+      await layer.waitFor({ timeout: 4000 });
+      await page.waitForTimeout(300);
+      same([(await at()).startsWith('1 / '), await path.textContent()], [true, 'Japan trip'], 'the link starts the Pitch at the whole space');
+      await shot('friend-pitch');
+      const steps = Number((await at()).split('/')[1]);
+      ok(steps > 1, `more than one step: ${steps}`);
+      await next();
+      same(await at(), `2 / ${steps}`, 'the next part');
+      // A newer version waits until the Pitch has ended.
+      await shared.update('Asakusa early');
+      await comeBack(page);
+      await page.locator('.fs-newer').waitFor({ state: 'attached', timeout: 4000 });
+      same([await page.locator('.fs-newer').isVisible(), await layer.count()], [false, 1], 'the Pitch is not interrupted');
+      if (mobile) {
+        await page.goBack();
+        await layer.waitFor({ state: 'detached', timeout: 4000 });
+        same(await page.evaluate(() => location.href), `${shared.link}&pitch`, 'Back ends the Pitch and stays on the link');
+      } else {
+        await page.keyboard.press('Escape');
+        await layer.waitFor({ state: 'detached', timeout: 4000 });
+      }
+      ok(await words(page, 'Ueno park').isVisible() && await page.locator('.fs-newer').isVisible(), 'the space is there as before, and now says there is a newer version');
+      await page.locator('.fs-newer button').click();
+      await words(page, 'Asakusa early').waitFor({ timeout: 4000 });
+      same(await layer.count(), 0, 'a newer version does not start a Pitch by itself');
+      const button = page.locator('.fs-pitch');
+      if (mobile) ok((await button.boundingBox()).height >= 44, 'Pitch is large enough to tap');
+      await (mobile ? button.tap() : button.click());
+      await layer.waitFor({ timeout: 4000 });
+      if (!mobile) {
+        // Space after it is the Pitch's, and does not press the button that started it.
+        await page.keyboard.press('Space');
+        same([(await at()).startsWith('2 / '), await layer.count()], [true, 1], 'one Pitch');
+      }
+      await shared.stop();
+      await comeBack(page);
+      same(await message(page), 'This link has stopped', 'a stopped link ends the Pitch');
+      same([await layer.count(), /Asakusa|Tokyo|Japan/.test(await page.locator('body').innerText())], [0, false], 'and nothing of the space stays');
+      await done();
+    });
+
+    await part(`friend page: a Pitch goes through a sent door, and fetches a video when its play is pressed${mobile ? ' (phone)' : ''}`, async () => {
+      hosted ??= await host(out, makePng);
+      const link = await hosted.shareMore();
+      const { page, done } = await open(link, mobile);
+      const layer = page.locator('.forma-pitch'), here = page.locator('.forma-pitch-map:not(.is-away)');
+      // A file fetched before the Pitch: its Save line does not lie over the Pitch, and is there again after it.
+      const card = page.locator('.fs-stage').getByText('Report.pdf').first();
+      const b = await card.boundingBox({ timeout: 4000 }), spot = [b.x + b.width / 2, b.y + b.height / 2];
+      if (mobile) {
+        await page.touchscreen.tap(...spot);
+        await page.waitForTimeout(450);
+        await page.touchscreen.tap(...spot);
+      } else await page.mouse.dblclick(...spot);
+      const save = page.locator('.fs-file').getByText('Save', { exact: true });
+      await save.waitFor({ timeout: 4000 });
+      const start = page.locator('.fs-pitch');
+      await (mobile ? start.tap() : start.click());
+      await layer.waitFor({ timeout: 4000 });
+      same(await save.isVisible(), false, 'no Save line over the Pitch');
+      await page.locator('.forma-pitch-end').click();
+      await layer.waitFor({ state: 'detached', timeout: 4000 });
+      same(await save.isVisible(), true, 'and it is there again after it');
+      await (mobile ? start.tap() : start.click());
+      await layer.waitFor({ timeout: 4000 });
+      await page.waitForTimeout(300);
+      const press = async (at) => {
+        const b = await at.boundingBox({ timeout: 4000 }), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+        await page.waitForTimeout(350);
+      };
+      await press(here.locator('[data-forma="door-mark"][data-door="d"]'));
+      await here.locator('svg text', { hasText: 'Yen rate' }).first().waitFor({ timeout: 4000 });
+      same(await page.locator('.forma-pitch-path').textContent(), 'Trip › Money', 'through the door');
+      // On to the step with the video.
+      const video = here.locator('[data-video-play], .fn-media[data-play="clip.webm"]').first();
+      for (let i = 0; i < 8 && !(await video.isVisible()); i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250); }
+      const before = hosted.asked.length;
+      await press(video);
+      const player = page.locator('.forma-pitch [data-player="video"]');
+      await player.waitFor({ timeout: 5000 });
+      ok(hosted.asked.length > before && await player.locator('video').evaluate((v) => v.src.startsWith('blob:')), 'asked for at the press, then played here');
+      same(await page.locator('.fs-file:visible').count(), 0, 'no line that offers to save it lies over the Pitch');
+      await done();
+    });
+  }
+
   await part('friend page: links that do not work', async () => {
     hosted ??= await host(out, makePng);
     const shared = await hosted.share('Ueno park');
