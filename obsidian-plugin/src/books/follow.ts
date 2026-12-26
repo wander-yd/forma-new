@@ -30,6 +30,8 @@ export interface Offer {
   percent: number;
   /** When a page was last turned there (ms). */
   at: number;
+  /** It was read to the end there. */
+  finished: boolean;
   /** What it calls itself, or what its file is from. */
   from: string;
   /** Which reading this is: the same one is offered once while a book is open. */
@@ -65,7 +67,7 @@ export const ownAt = (chapters: Chapter[], place: Place, at: number): OwnPlace =
 const fromOf = (p: Progress): string => p.device ?? (/^progress-forma-/i.test(p.file) ? 'another computer' : 'the phone');
 
 export function offerOf(chapters: Chapter[], p: Progress): Offer {
-  return { place: placeOf(chapters, p), percent: p.percent, at: p.at, from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
+  return { place: placeOf(chapters, p), percent: p.percent, at: p.at, finished: p.finished, from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
 }
 
 /** What to open at. [others]: the readings of this book, the newest first (progressfile.ts). */

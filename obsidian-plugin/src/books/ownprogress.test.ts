@@ -57,7 +57,7 @@ void (async () => {
 
   // …and one that was a few minutes ahead
   assert.equal(json(written(written(null, reading({ at: NOW + 4 * MIN })), reading({ at: NOW - 1, percent: 50 }))).books[0].percent, 50, 'a page turned after the clock was set right counts');
-  assert.equal(json(written(null, reading({ at: NOW + DAY }))).books[0].lastRead, '2026-12-26T12:00:00.000Z', 'no time to come is written');
+  assert.equal(withReading(null, reading({ at: NOW + DAY }), 'PC', NOW), null, 'no time to come is written');
 
   // ---------------------------------------------------------------- how far a book is read
   const chapter = (path: string, chars: number, heading = '', linear = true): Chapter => ({ path, spine: Number(/\d+/.exec(path)?.[0] ?? 1), linear, chars, heading });
@@ -94,7 +94,7 @@ void (async () => {
       putAside: async () => { aside++; text = null; },
     };
     const own = new OwnProgress({
-      file: async (path) => (path === 'nowhere' ? null : file), device: 'PC', now: () => NOW, failed: (why) => { told.push(why); },
+      file: async (path) => { if (path === 'locked') throw new Error('read only'); return path === 'nowhere' ? null : file; }, device: 'PC', now: () => NOW, failed: (why) => { told.push(why); },
       later: (run, ms) => { const t = { run, at: clock + ms }; timers.add(t); return () => { timers.delete(t); }; },
     });
     const pass = async (ms: number): Promise<void> => {
@@ -163,6 +163,17 @@ void (async () => {
     own.flush();
     await own.settled();
     assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 59, 'it was being written as Forma closed, and failed: once more');
+
+    // one book's folder is locked: the others are written as ever
+    own.save('locked', reading({ md5: 'd'.repeat(32), at: NOW }));
+    await pass(5000);
+    own.save('b', reading({ at: NOW, percent: 61 }));
+    own.flush();
+    await (own as unknown as { tail: Promise<void> }).tail;
+    assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 61);
+    own.save('b', reading({ at: NOW, percent: 62 }));
+    await pass(5000);
+    assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 62);
 
     writes = 5;
     own.save('nowhere', reading({ at: NOW }));

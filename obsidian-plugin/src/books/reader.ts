@@ -117,7 +117,9 @@ export class BookReader {
   /** The page shown was kept as read: pictures that come later move it, and it is kept again. */
   private counted = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
-  private offer: { offer: Offer; back: Place | null } | null = null;
+  private offer: { offer: Offer; back: Place | null; ended?: boolean } | null = null;
+  /** The book was read to its end before what is shown now: only what comes after it counts as the end then. For the place that Back goes to: [offer.ended]. */
+  private ended = false;
   private readonly told = new Set<string>();
   private open: Panel | null = null;
   private query = '';
@@ -193,7 +195,9 @@ export class BookReader {
     if (this.gone) return;
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const offer = opening.went ?? (opening.ask && { offer: opening.ask, back: null });
+    const mine = this.own?.finished === true;
+    this.ended = opening.went ? opening.went.offer.finished : mine;
+    const offer = opening.went ? { ...opening.went, ended: mine } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
     if (this.own && this.own.at > 0) this.host.progress(this.own);
@@ -241,6 +245,7 @@ export class BookReader {
 
   private keep(at: number, finished: boolean): void {
     this.own = { ...ownAt(this.book.chapters, this.place, at), finished };
+    this.ended = finished;
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
     this.host.progress(this.own);
   }
@@ -248,7 +253,7 @@ export class BookReader {
   /** The last page of the book itself is shown, or what comes after it once that was (a look at the notes from the middle of the book is no end of it). */
   private atEnd(): boolean {
     const all = this.book.chapters;
-    if (this.chapter >= bodyEnd(all)) return this.own?.finished === true;
+    if (this.chapter >= bodyEnd(all)) return this.ended;
     // (Pictures that have not loaded take no room yet: there may be more pages.)
     return this.pages.page >= this.pages.count - 1 && endsWith(all, this.chapter) && [...this.flow.querySelectorAll('img')].every((i) => i.complete);
   }
@@ -263,6 +268,7 @@ export class BookReader {
   private go(chapter: number, target: Target): void {
     this.unmark();
     this.revoke();
+    if (chapter < bodyEnd(this.book.chapters)) this.ended = false;
     this.chapter = chapter;
     this.target = target;
     this.at = 'at' in target ? target.at : 'end' in target ? 1 : 0;
@@ -408,20 +414,22 @@ export class BookReader {
     bar.textContent = '';
     bar.hidden = !shown;
     if (!shown) return;
-    const { offer, back } = shown, words = this.doc.createElement('span');
+    const { offer, back, ended = false } = shown, words = this.doc.createElement('span');
     if (back) {
       words.textContent = `From ${offer.from}: ${offer.percent}%`;
       const start = startOf(this.book.chapters);
       const to = !canCount(this.book.chapters) ? '' : back.chapter === start.chapter && back.at === 0 ? 'start' : percentWords(this.book.chapters, back);
       bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
+        this.ended = ended;
         this.go(back.chapter, { at: back.at });
         this.drawBar();
       }));
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
-        this.offer = { offer, back: this.place };
+        this.offer = { offer, back: this.place, ended: this.ended };
+        this.ended = offer.finished;
         this.go(offer.place.chapter, { at: offer.place.at });
         this.drawBar();
       }));

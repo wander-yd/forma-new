@@ -55,10 +55,10 @@ export function withReading(now: string | null, r: OwnReading, device: string | 
   }
   const books = (data?.books ?? []) as (Entry | null)[];
   const mine = books.filter((b) => isFor(b, r.md5)), there = Math.max(...mine.map(timeOf).filter(Number.isFinite), -Infinity);
-  // (A time to come is from when the clock was ahead: it is no later reading, and none is written.)
-  if (there > r.at && there <= clock) return null;
+  // (A time to come is from when the clock was ahead: when it was is not known. It is no later reading, and none is written.)
+  if (r.at > clock + CLOCK_SLACK || (there > r.at && there <= clock)) return null;
   const entry: Entry = {
-    ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at > clock + CLOCK_SLACK ? clock : r.at).toISOString(),
+    ...mine[0], md5: r.md5, title: r.title, author: r.author, percent: r.percent, fraction: r.fraction, lastRead: new Date(r.at).toISOString(),
     finished: r.finished, href: r.href, spine: r.spine, progression: r.progression,
   };
   const rest = books.filter((b) => !isFor(b, r.md5)); // (with their times, also odd ones: it may be the clock of now that is wrong)
@@ -103,9 +103,10 @@ const LAST = 3000;
 export class OwnProgress {
   /** What is still to be written, by book. */
   private readonly waiting = new Map<string, { path: string; reading: OwnReading }>();
-  private stop: (() => void) | null = null;
+  /** When each is written, and how often in a row it could not be. A book in a folder that is locked holds up no other. */
+  private readonly timers = new Map<string, () => void>();
+  private readonly fails = new Map<string, number>();
   private tail: Promise<void> = Promise.resolve();
-  private fails = 0;
   private told = false;
   private closed = false;
 
@@ -114,27 +115,15 @@ export class OwnProgress {
   /** The book at [path] is read as far as [reading]: written once no page is turned for a while. */
   save(path: string, reading: OwnReading): void {
     if (this.closed) return;
-    const at = this.waiting.get(reading.md5)?.reading.at ?? -Infinity;
+    const md5 = reading.md5, at = this.waiting.get(md5)?.reading.at ?? -Infinity;
     if (at > reading.at && at <= this.host.now()) return; // (one of a time to come: the clock was set right since)
-    this.waiting.set(reading.md5, { path, reading });
-    if (this.fails === 0) this.arm(QUIET);
+    this.waiting.set(md5, { path, reading });
+    if (!this.fails.has(md5)) this.arm(md5, QUIET);
   }
 
-  /** The tab or the window is left: what waits is written now. While it cannot be written, only when its time comes, or for the [last] time. */
+  /** The tab or the window is left: what waits is written now. What could not be written waits for its time, but for the [last] time. */
   flush(last = false): void {
-    if (this.fails > 0 && this.stop !== null && !last) return;
-    this.stop?.();
-    this.stop = null;
-    if (this.waiting.size === 0) return;
-    const now = [...this.waiting.values()];
-    this.waiting.clear();
-    this.tail = this.tail.then(async () => {
-      let why: string | null = null;
-      for (const w of now) why = (await this.write(w)) ?? why;
-      this.fails = why === null ? 0 : this.fails + 1;
-      if (this.waiting.size > 0 && this.stop === null) this.arm(why === null ? QUIET : Math.min(AGAIN_MOST, AGAIN * 2 ** (this.fails - 1)));
-      if (why !== null && this.fails >= TELL && !this.told) { this.told = true; this.host.failed(why); }
-    });
+    for (const md5 of [...this.waiting.keys()]) if (last || !(this.fails.has(md5) && this.timers.has(md5))) this.send(md5);
   }
 
   /** Resolves when all is written, or could not be. */
@@ -151,25 +140,42 @@ export class OwnProgress {
     return this.settled();
   }
 
-  private arm(ms: number): void {
-    this.stop?.();
-    this.stop = null;
-    if (this.closed) return;
-    this.stop = this.host.later(() => { this.stop = null; this.flush(); }, ms);
+  private disarm(md5: string): void {
+    this.timers.get(md5)?.();
+    this.timers.delete(md5);
   }
 
-  /** Null, or why it could not be written: then it waits again. */
-  private async write(w: { path: string; reading: OwnReading }): Promise<string | null> {
-    try {
-      const file = await this.host.file(w.path), change = file && withReading(await file.read(), w.reading, this.host.device, this.host.now());
-      if (file && change?.aside) await file.putAside();
-      if (file && change) await file.write(change.text);
-      return null;
-    } catch (e) {
-      // Another program has the file open, or the disk is away. The place is kept on this device all the same.
-      if (!this.waiting.has(w.reading.md5)) this.waiting.set(w.reading.md5, w);
-      return e instanceof Error ? e.message : String(e);
-    }
+  private arm(md5: string, ms: number): void {
+    this.disarm(md5);
+    if (!this.closed) this.timers.set(md5, this.host.later(() => { this.timers.delete(md5); this.send(md5); }, ms));
+  }
+
+  private send(md5: string): void {
+    this.disarm(md5);
+    const w = this.waiting.get(md5);
+    if (!w) return;
+    this.waiting.delete(md5);
+    this.tail = this.tail.then(async () => {
+      try {
+        await this.write(w);
+        this.fails.delete(md5);
+        // (Turned on while it was written after a failure: then nothing was set for it.)
+        if (this.waiting.has(md5) && !this.timers.has(md5)) this.arm(md5, QUIET);
+      } catch (e) {
+        // Another program has the file open, or the disk is away. The place is kept on this device all the same.
+        const fails = (this.fails.get(md5) ?? 0) + 1;
+        this.fails.set(md5, fails);
+        if (!this.waiting.has(md5)) this.waiting.set(md5, w);
+        this.arm(md5, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
+        if (fails >= TELL && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+      }
+    });
+  }
+
+  private async write(w: { path: string; reading: OwnReading }): Promise<void> {
+    const file = await this.host.file(w.path), change = file && withReading(await file.read(), w.reading, this.host.device, this.host.now());
+    if (file && change?.aside) await file.putAside();
+    if (file && change) await file.write(change.text);
   }
 }
 

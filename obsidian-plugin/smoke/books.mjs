@@ -267,6 +267,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       const last = (await told()).at(-1);
       same([last.href, last.percent, last.finished], ['OPS/c3.xhtml', 100, finished], `the sources, after ${at} of the last chapter`);
     }
+    // Read to its end here long ago, and again from the start on the phone.
+    await page.evaluate(async () => {
+      const old = JSON.stringify({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.99, at: Date.now() - 86400000, finished: true });
+      await window.reading.read(true, 'sources');
+      window.reading.kept.set('forma-book:m', old);
+      window.reading.phoneRead(1, 0.4);
+      await window.reading.read(false, 'sources');
+    });
+    await chapter('References');
+    same((await told()).map((r) => r.finished), [true, false], 'its sources, looked at from there, are no end');
     await page.evaluate(async () => { await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
 
