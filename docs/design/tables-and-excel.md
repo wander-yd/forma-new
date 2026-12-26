@@ -1,6 +1,6 @@
 # 表格排序和计算，在 Forma 里看 Excel
 
-**状态（2026-12-26）：T1（排序）和 C1（计算底层，第 6 节；PR 等 merge card）做好了。** Andrew 2026-12-24 go 了 T1、C1、C2、E1 到 E3；计算做到哪一步他选了简单加总（第 7 节）。C2、E1 到 E3 还没做。
+**状态（2026-12-26）：T1（排序）和 C1（计算底层，第 6 节；PR 577）做好了。** Andrew 2026-12-24 go 了 T1、C1、C2、E1 到 E3；计算做到哪一步他选了简单加总（第 7 节）。C2、E1 到 E3 还没做。
 
 > 仓库里的这份是正本。相关：[table-tools.md](table-tools.md)（表格按钮）、[read-pdf.md](read-pdf.md)（先是卡片，要看才打开）、[attachments.md](attachments.md)。读的代码：`main` 733205e（0.5.46）。
 
