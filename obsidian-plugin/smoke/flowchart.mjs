@@ -220,20 +220,152 @@ export async function flowchartChecks({ part, open, ok, same }) {
     await page.close();
   });
 
-  // A tablet, or a computer whose main pointer is a finger: no clicking in a flowchart yet (M5).
+  // A tablet, or a computer whose main pointer is a finger: the note stays as it was, and Full screen is where a flowchart is changed.
   await part('flowchart: a touch screen (desktop)', async () => {
-    const { page, m, click, chart, settle, bar } = await desk(() => {
+    const { page, m, click, button, chart, settle, bar } = await desk(() => {
       const real = window.matchMedia.bind(window);
       window.matchMedia = (q) => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q);
     });
     await chart();
     await page.mouse.click(700, 200, { button: 'right' }); await settle();
-    ok(!(await m(() => map.menu())).some((i) => i.title === 'New flowchart'), 'touch: no New flowchart');
+    ok((await m(() => map.menu())).some((i) => i.title === 'New flowchart'), 'touch: New flowchart');
     await m(() => map.closeMenu()); await settle();
-    await click('Interview');
-    same((await bar()).filter((b) => ['text', 'next', 'shape'].includes(b)), [], 'touch: a press selects no step');
-    await page.keyboard.press('Escape'); await settle(); await page.keyboard.press('Escape'); await settle();
-    ok(await page.evaluate(() => !document.querySelector('.fn-editor')), 'touch: the note opens and closes as before');
+    await click('Interview'); await click('Interview'); // (the note opens; then a press on its diagram)
+    same((await bar()).filter((b) => ['text', 'next', 'shape'].includes(b)), [], 'touch: a press in the note selects no step');
+    ok(await button('full'), 'touch: Full screen');
+    ok(await page.evaluate(() => !!document.querySelector('.fn-flows') && !document.querySelector('.fn-editor')), 'touch: …is where the flowchart is changed, and the note is closed');
+    await page.close();
+  });
+
+  const phone = async () => {
+    const o = await open(true), { page, m } = o;
+    const settle = () => page.waitForTimeout(450);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    /** The middle of the first element [sel] finds that is on screen. */
+    const centre = (sel) => page.evaluate((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, sel);
+    const press = async (id) => { const p = await centre(`.fn-flows [data-flow="${id}"]`); if (p) await tap(p); return !!p; };
+    /** A tap on the step, or the words of a line, that say [words], full screen. */
+    const spot = (words) => page.evaluate((w) => {
+      const g = [...document.querySelectorAll('.fn-flows .pele-nodes > g, .fn-flows .pele-edge-labels > g')].find((e) => [...e.querySelectorAll('text, tspan')].some((t) => t.textContent === w));
+      const r = g.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, words);
+    const onChart = async (words) => tap(await spot(words));
+    const twice = async (words) => { const p = await spot(words); await page.touchscreen.tap(p.x, p.y); await tap(p); };
+    /** The buttons of the bar that show, and are they all whole, in reach and at least 44 px? */
+    const bar = () => page.evaluate(() => [...document.querySelectorAll('.fn-flows-bar > button')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
+      const r = b.getBoundingClientRect(), whole = r.width >= 44 && r.height >= 44 && r.right <= innerWidth && r.left >= 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      return whole ? b.dataset.flow : `${b.dataset.flow} (cut)`;
+    }));
+    const typing = () => page.evaluate(() => document.activeElement?.matches('.fn-flows .fn-flow-text > textarea') ? document.activeElement.value : null);
+    /** The text of note [id], new steps' random names as n1, n2, … */
+    const words = async (id) => {
+      const names = new Map();
+      return (await m(([i]) => map.noteTextOf(i), [id]))?.replace(/\bs[\da-z]{5}\b/g, (n) => { if (!names.has(n)) names.set(n, `n${names.size + 1}`); return names.get(n); });
+    };
+    const screen = () => page.evaluate(() => !!document.querySelector('.fn-flows'));
+    return { ...o, settle, tap, centre, press, onChart, twice, bar, typing, words, screen };
+  };
+
+  await part('flowchart: tap to change it full screen (phone)', async () => {
+    const { page, m, at, tap, centre, press, onChart, twice, bar, typing, words, screen } = await phone();
+    const [id] = await m(([t]) => map.addNotes([{ text: `Plan\n${t}`, x: 0, y: 1000 }]), [CHART]);
+    await m(() => map.look(-10, 950, 0.6));
+    await tap(await at('note:Plan'));
+    await tap(await at('note:Plan'));
+    await tap(await centre('[data-note-page] .fn-diagram > svg'));
+    ok(await screen(), 'a tap on the flowchart: full screen');
+    same(await bar(), [], 'nothing selected: no buttons');
+    await page.keyboard.press('Control+x'); await page.keyboard.press('Delete');
+    same(await words(id), `Plan\n${CHART}`, 'keys do not reach the note box under it');
+    await onChart('Interview');
+    same(await bar(), ['text', 'next', 'shape', 'connect', 'delete'], 'a step: its buttons, 44 px');
+    await press('next');
+    same(await typing(), 'New step', 'Next step: typed at once');
+    await page.keyboard.type('Book a room');
+    same(await bar(), ['done', 'next'], 'while typing: Done and Next step');
+    await press('done');
+    same(await words(id), `Plan\n${CHART.replace('\n```', '\n  C --> n1["Book a room"]\n```')}`, 'the note has the step');
+    await press('undo');
+    same(await words(id), `Plan\n${CHART}`, '↶ takes away the step with its words');
+    await onChart('Approved?');
+    await press('shape'); await press('shape-step');
+    ok((await words(id)).includes('B["Approved?"]'), 'Shape: the decision is a step now');
+    await press('connect');
+    await onChart('Write up');
+    ok((await words(id)).includes('B --> D'), 'Connect, then a tap on the other step');
+    await onChart('Yes');
+    same(await bar(), ['text', 'delete'], 'a line: Text and Delete');
+    await press('delete');
+    ok(!(await words(id)).includes('Yes'), 'Delete takes the line away');
+    // Words typed and never said Done to are written when the screen closes.
+    await twice('Write up');
+    same(await typing(), 'Write up', 'a second tap on a step types its words');
+    ok(await page.evaluate(() => document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === 'Write up'.length), '…all of them picked');
+    await page.keyboard.type('Send it');
+    await press('close');
+    ok(!await screen() && (await words(id)).includes('D(["Send it"])'), '✕: back on the note page, with the words written');
+    ok(await page.evaluate(() => [...document.querySelectorAll('[data-note-page] .fn-diagram text, [data-note-page] .fn-diagram tspan')].some((t) => t.textContent === 'Send it')), '…which shows them');
+    await page.close();
+  });
+
+  await part('flowchart: one finger moves it, two make it larger (phone)', async () => {
+    const { page, m, at, tap, centre, bar, words, screen, settle } = await phone();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })) });
+    const [id] = await m(([t]) => map.addNotes([{ text: `Plan\n${t}`, x: 0, y: 1000 }]), [CHART]);
+    await m(() => map.look(-10, 950, 0.6));
+    await tap(await at('note:Plan'));
+    await tap(await at('note:Plan'));
+    await tap(await centre('[data-note-page] .fn-diagram > svg'));
+    ok(await screen(), 'full screen');
+    const box = () => page.evaluate(() => { const r = document.querySelector('.fn-flows .fn-diagram > svg').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
+    const was = await box();
+    // A drag that begins on a step moves the chart and selects nothing.
+    const from = { x: was.x + was.w / 2, y: was.y + 20 };
+    await touch('touchStart', from);
+    for (const d of [20, 40, 60]) await touch('touchMove', { x: from.x + d, y: from.y + d });
+    await touch('touchEnd'); await settle();
+    const moved = await box();
+    ok(Math.abs(moved.x - was.x - 60) < 2 && Math.abs(moved.y - was.y - 60) < 2, `one finger: the chart moved with it (${moved.x - was.x}, ${moved.y - was.y})`);
+    same(await bar(), [], '…and nothing is selected');
+    const mid = { x: 200, y: 400 }, pair = (d) => [{ x: mid.x - d, y: mid.y }, { x: mid.x + d, y: mid.y }];
+    await touch('touchStart', pair(40)[0]); await touch('touchStart', ...pair(40));
+    for (const d of [55, 70, 80]) await touch('touchMove', ...pair(d));
+    await touch('touchEnd'); await settle();
+    const larger = await box();
+    ok(larger.w / moved.w > 1.7 && larger.w / moved.w < 2.3, `two fingers apart: twice as large (${larger.w / moved.w})`);
+    same(await bar(), [], '…and still nothing is selected');
+    same(await words(id), `Plan\n${CHART}`, 'the note is as it was');
+    await page.close();
+  });
+
+  await part('flowchart: New flowchart, Code and other diagrams (phone)', async () => {
+    const { page, m, tap, centre, press, typing, words, screen } = await phone();
+    await m(() => map.look(-300, 900, 1));
+    await tap({ x: 200, y: 300 });
+    const pick = await page.evaluate(() => { const r = [...document.querySelectorAll('button')].find((b) => b.textContent === 'New flowchart' && b.getBoundingClientRect().width)?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+    ok(!!pick, 'a tap on empty space offers New flowchart');
+    await tap(pick);
+    same(await typing(), 'New step', 'its first step is typed, full screen');
+    await page.keyboard.type('Draft'); await press('done');
+    const [id] = await m(() => map.selectedIds());
+    same(await words(id), '```mermaid\nflowchart TD\n  n1["Draft"]\n```', 'the note box is on the space');
+    await press('more'); await press('code');
+    ok(!await screen() && await page.evaluate(() => !!document.querySelector('[data-note-page] .fn-editor .fn-diagram-edit.fn-in')), '⋮ → Code: the note opens in its code');
+    await page.close();
+  });
+
+  await part('flowchart: another kind of diagram (phone)', async () => {
+    const { page, m, at, tap, centre, screen } = await phone();
+    await m(() => map.addNotes([{ text: 'Talk\n```mermaid\nsequenceDiagram\n  A->>B: hi\n```', x: 0, y: 1000 }]));
+    await m(() => map.look(-10, 950, 0.6));
+    await tap(await at('note:Talk'));
+    await tap(await at('note:Talk'));
+    await tap(await centre('[data-note-page] .fn-diagram > svg'));
+    ok(!await screen() && await page.evaluate(() => !!document.querySelector('[data-picture-view] svg')), 'full screen, to look at');
+    await tap(await centre('[data-picture-view] [data-pic="code"]'));
+    ok(await page.evaluate(() => !document.querySelector('[data-picture-view]') && !!document.querySelector('[data-note-page] .fn-editor .fn-diagram-edit.fn-in')), 'Code: the note opens in its code');
     await page.close();
   });
 }

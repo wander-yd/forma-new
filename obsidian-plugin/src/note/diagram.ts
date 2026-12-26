@@ -3,7 +3,7 @@
 // page, so it is tested without a browser.
 
 import { type Flow, type FlowParser, NEW_STEP, newFlow, readFlow } from './flow/edit';
-import { readMarkdown } from './markdown';
+import { type MdDoc, readMarkdown, writeMarkdown } from './markdown';
 
 /** What an app's diagram drawer gives: an SVG, or it throws with the line (from 1, 0: unknown) that is wrong. */
 export interface DiagramEngine {
@@ -121,6 +121,40 @@ export function drawDiagram(code: string): Drawn {
 /** [code] as a flowchart to change by clicking (flow/edit.ts); null when only its code can be changed. */
 export function flowOf(code: string): Flow | null {
   return engine && engine !== 'old' && engine.parse ? readFlow(code, engine.parse) : null;
+}
+
+/** Where the diagram blocks of a note are, among its blocks. */
+const diagramBlocks = (doc: MdDoc): number[] => doc.blocks.flatMap((b, i) => (b.type === 'code' && isDiagramLang(b.lang) ? [i] : []));
+
+/** Which diagram of note [text] its block [index] is (from 0); -1 when that block is none. */
+export const diagramNumber = (text: string, index: number): number => diagramBlocks(readMarkdown(text)).indexOf(index);
+
+/** The Mermaid code of diagram [nth] of note [text]; null when it has no such one. */
+export function diagramCodeAt(text: string, nth: number): string | null {
+  const doc = readMarkdown(text), b = doc.blocks[diagramBlocks(doc)[nth]];
+  return b?.type === 'code' ? b.text : null;
+}
+
+/**
+ * [text] with diagram [nth] holding [code] (null: the diagram is taken out; a note that was only it is then empty).
+ * Only that block changes: the other lines stay as they were typed. null when there is no such diagram.
+ */
+export function setDiagramAt(text: string, nth: number, code: string | null): string | null {
+  const doc = readMarkdown(text), at = diagramBlocks(doc)[nth], b = doc.blocks[at];
+  if (b?.type !== 'code') return null;
+  if (code === null) doc.blocks.splice(at, 1); else b.text = code;
+  return doc.blocks.every((x) => x.type === 'blank') ? '' : writeMarkdown(doc);
+}
+
+/**
+ * Note [before] is now [after] (changed from elsewhere): which of its diagrams is the one that was number [nth]? The one
+ * with the same code, wherever it went; else the one in its place, when there are as many as before; else -1.
+ */
+export function followDiagram(before: string, after: string, nth: number): number {
+  const codes = (text: string): string[] => { const doc = readMarkdown(text); return diagramBlocks(doc).map((i) => (doc.blocks[i] as { text: string }).text); };
+  const was = codes(before), now = codes(after), same = now.indexOf(was[nth]);
+  if (now[nth] !== undefined && (now[nth] === was[nth] || (same < 0 && now.length === was.length))) return nth;
+  return same;
 }
 
 /** The diagram's code when [text] is one diagram block and nothing else (but blank lines), else null. */

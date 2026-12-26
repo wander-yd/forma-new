@@ -17,7 +17,6 @@ import type { MenuItem } from '../core/platform';
 import { isMasterMap } from '../sprint/master';
 import { isPage } from '../page';
 import { makesFlowcharts } from '../note/diagram';
-import { fingerUsed } from '../mapview/ui';
 import { MAX_OPEN, openSprints } from '../sprint/model';
 import { sprintsWithoutBox } from '../sprint/box';
 import { openKeySheet } from '../ui/keysheetdialog';
@@ -101,7 +100,7 @@ export class ScreenMenus {
       this.s.render();
       const sheet = this.s.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.s.shell.file()?.path) && !this.s.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null, this.s.where.id === null, this.s.sharing.can, !fingerUsed(this.s.shell.platform) && makesFlowcharts());
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet), daywheel: this.s.daywheelBoxes.canAdd } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null, this.s.where.id === null, this.s.sharing.can, makesFlowcharts());
     }
     this.show(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }

@@ -79,7 +79,7 @@ const TAKEN_GAP = 20;
 
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'embedLine' | 'tokens' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle' | 'caretRect' | 'typeFirstStep'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'embedLine' | 'tokens' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle' | 'caretRect' | 'typeFirstStep' | 'openDiagramCode'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -138,7 +138,7 @@ export interface EditingSurface {
   /** A picture full screen, over the whole view (ui/pictureview.ts). */
   showPicture(src: string, alt: string, crop?: Crop): void;
   /** A diagram's drawing full screen, in the same viewer. */
-  showDiagram(svg: Element): void;
+  showDiagram(svg: Element, at?: { id: string; nth: number; code: string }): void;
   /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
   takeOutNote(id: string): void;
   /**
@@ -483,10 +483,29 @@ export class Editing {
     if (this.newNote(p, newFlowchart())) this.richEditor?.typeFirstStep();
   }
 
+  /** The same for a finger, which changes it full screen (mapview/flowscreen.ts): the note is made, as one undo step, and not opened. Its id. */
+  makeFlowchartAt(p: { x: number; y: number }): string | null {
+    const pending = this.addNewNote(p, newFlowchart());
+    if (pending) this.view.host.commitNewNote(pending);
+    return pending?.id ?? null;
+  }
+
   /** A new note with [text] in it at [p], open for typing. */
   private newNote(p: { x: number; y: number }, text: string, from?: string): boolean {
+    const pending = this.addNewNote(p, text, from);
+    if (!pending) return false;
+    this.pendingNote = pending;
+    this.view.render();
+    const box = this.view.boxes().find((b) => b.id === pending.id);
+    if (box) this.start(box);
+    else this.discardPendingNote();
+    return !!box;
+  }
+
+  /** Puts a new note with [text] into the sheet at [p]; not in history until it is committed. */
+  private addNewNote(p: { x: number; y: number }, text: string, from?: string): PendingNote | null {
     const host = this.view.host;
-    if (!host.doc || host.viewOnly) return false;
+    if (!host.doc || host.viewOnly) return null;
     host.finishEditing?.(true);
     this.view.cancelReveal();
     host.bus.emit('change');
@@ -506,14 +525,7 @@ export class Editing {
       if (from !== undefined) addLine(sheet, from, id, newId());
       return id;
     });
-    if (!pending) return false;
-    const id = pending.id;
-    this.pendingNote = pending;
-    this.view.render();
-    const box = this.view.boxes().find((b) => b.id === id);
-    if (box) this.start(box);
-    else this.discardPendingNote();
-    return !!box;
+    return pending;
   }
 
   /** Takes a new note that was never typed in out of the sheet, leaving no undo step. */
@@ -948,9 +960,9 @@ export class Editing {
         takeOut: (pos: number) => this.takeOutOfNote(box.id, pos),
         open: (target: string) => this.view.openLink(target, true, this.editingPreview?.id),
       } }),
-      showDiagram: (svg) => {
+      showDiagram: (svg, at) => {
         finish(true); // the viewer has the keys: nothing is typed under it
-        this.view.showDiagram(svg);
+        this.view.showDiagram(svg, at && box.noteLines ? { id: box.id, ...at } : undefined); // (a title's chart is only looked at)
       },
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),

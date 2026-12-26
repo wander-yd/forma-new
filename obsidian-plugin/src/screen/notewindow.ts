@@ -1,5 +1,6 @@
 // The window with a Node's note while the mouse rests on it (mapview/notepreview.ts) as the map screen uses it: which Node or
 // card the mouse is on, where the window stands, and typing in it. Part of the map screen (src/mapscreen.ts).
+import { fingerUsed } from '../mapview/ui';
 import { hasNote } from '../layout';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
@@ -58,7 +59,7 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     otherLineIds: (id) => s.otherLineIds(id),
     pastePictures: (files, id) => s.bars.attachTool?.pastedLines(files, fileOf(id) ?? undefined) ?? Promise.resolve([]),
     notice: (m) => s.shell.platform.notice(m),
-    showDiagram: (svg) => s.viewer.openDiagram(svg),
+    showDiagram: (svg, at) => { if (!at || !fingerUsed(s.shell.platform) || !s.notePages.showDiagram(at.id, at.nth, at.code)) s.viewer.openDiagram(svg); },
     topInset: () => s.bars.topCover,
     icon: (el, name) => s.shell.platform.icon(el, name),
     pictureTools: (id) => {

@@ -56,7 +56,7 @@ export class ScreenCommands {
         // (The app's drawer is got ready first: without it there would be only code to look at.)
         if (at) void flowchartsReady().then((can) => {
           if (!can) this.s.shell.platform.notice('Update Obsidian to make a flowchart');
-          else if (this.s.host.doc === doc) this.s.editing.newFlowchartAt(this.s.viewport.toScreen(at));
+          else if (this.s.host.doc === doc) this.s.notePages.newFlowchartAt(this.s.viewport.toScreen(at));
         });
         break;
       }

@@ -40,8 +40,8 @@ export const diagramCaret = (): Plugin => new Plugin({
 export interface DiagramHost {
   /** Its height changed with no edit of the text (it was drawn late). */
   resized?(): void;
-  /** Shows the drawing full screen. Not given: no Full screen button. */
-  showDiagram?(svg: Element): void;
+  /** Shows the drawing full screen. Not given: no Full screen button. [at]: which diagram of the note it is, and its code. */
+  showDiagram?(svg: Element, at?: { nth: number; code: string }): void;
   /** A short message: what was copied, or that it could not be. */
   notice?(message: string): void;
   /** A flowchart is changed by clicking in it (a mouse). Not given: a press is on the diagram as a whole. */
@@ -142,7 +142,10 @@ export class CodeView implements NodeView {
     /** From a list: it closes. */
     const pickOne = (run: () => void) => (): void => { this.openList(null); run(); };
     button('code', 'Code', ['all'], once(() => this.openCode()));
-    if (host.showDiagram) button('full', 'Full screen', ['all'], once(() => { const svg = this.drawing!.querySelector('svg'); if (svg) host.showDiagram!(svg); }));
+    if (host.showDiagram) button('full', 'Full screen', ['all'], once(() => {
+      const svg = this.drawing!.querySelector('svg'), nth = [...this.view.dom.querySelectorAll('.fn-diagram-edit')].indexOf(this.dom);
+      if (svg) host.showDiagram!(svg, { nth, code: this.node.textContent });
+    }));
     button('copy', COPY.title, ['all'], once(() => this.copyPicture()));
     if (this.flow) {
       button('text', CONNECTOR_TEXT.title, ['step', 'line'], () => flow.type());

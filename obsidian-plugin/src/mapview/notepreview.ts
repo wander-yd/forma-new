@@ -54,7 +54,7 @@ export interface PreviewHost {
   otherLineIds(id: string): Set<string>;
   pastePictures?(files: File[], id: string): Promise<string[]>;
   /** A diagram's drawing full screen. */
-  showDiagram?(svg: Element): void;
+  showDiagram?(svg: Element, at?: { id: string; nth: number; code: string }): void;
   notice?(message: string): void;
   /** How far the format bar at the top covers the view. */
   topInset(): number;

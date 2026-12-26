@@ -32,7 +32,7 @@ import { EmbedView, type SourceHost, embedViewAt } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
-import { asDiagramBlock, wholeDiagram } from './diagram';
+import { asDiagramBlock, isDiagramLang, wholeDiagram } from './diagram';
 import { liftPictures, onlyPictures, pictureFiles, placePictures } from './pastedpictures';
 import { exactCopy, rememberCopy, shareInline, shareText } from './share';
 import { withOwnText } from './tohtml';
@@ -111,7 +111,7 @@ export interface NoteEditorHost {
    */
   resized?(): void;
   /** Shows a diagram's drawing full screen (the Full screen button over it; not given: no button). */
-  showDiagram?(svg: Element): void;
+  showDiagram?(svg: Element, at?: { nth: number; code: string }): void;
   /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
@@ -439,6 +439,16 @@ export class NoteEditor {
     if (at) return at;
     const c = this.view.coordsAtPos(this.view.state.selection.head);
     return { left: c.left, top: c.top, width: 0, height: c.bottom - c.top };
+  }
+
+  /** The caret goes into the code of diagram [nth] of the note (from 0), which opens it. */
+  openDiagramCode(nth: number): void {
+    const { state } = this.view;
+    let at = -1, seen = 0;
+    state.doc.descendants((n, pos) => { if (n.type === nodes.code_block && isDiagramLang(n.attrs.lang as string) && seen++ === nth) at = pos + n.nodeSize - 1; });
+    if (at < 0) return;
+    this.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)).scrollIntoView());
+    this.view.focus();
   }
 
   /** The note is a flowchart just made (New flowchart): the words of its first step are typed. */
