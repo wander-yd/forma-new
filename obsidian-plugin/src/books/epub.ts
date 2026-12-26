@@ -217,7 +217,8 @@ type Goes = (href: string | undefined) => Pick<TocLine, 'chapter' | 'anchor'>;
 /** EPUB 3: a page with lists in lists. */
 function navLines(root: El, goes: Goes): TocLine[] {
   const navs = all(root, 'nav');
-  const nav = navs.find((n) => (n.attrs.get('epub:type') ?? '').split(/\s+/).includes('toc')) ?? navs[0] ?? root;
+  // (One that says it is something else, as places or page numbers, is not taken for it.)
+  const nav = navs.find((n) => said(n, 'epub:type').split(/\s+/).includes('toc')) ?? navs.find((n) => said(n, 'epub:type') === '') ?? (navs.length === 0 ? root : null);
   const out: TocLine[] = [];
   const list = (ol: El, level: number): void => {
     for (const li of ol.kids) {
@@ -228,7 +229,7 @@ function navLines(root: El, goes: Goes): TocLine[] {
       if (inner) list(inner, label ? level + 1 : level);
     }
   };
-  const ol = first(nav, 'ol');
+  const ol = nav && first(nav, 'ol');
   if (ol) list(ol, 0);
   return out;
 }

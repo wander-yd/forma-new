@@ -193,6 +193,11 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.deepEqual(b.chapters.map((c) => c.heading), Array(2).fill(new TextDecoder().decode(Uint8Array.from(words))));
   assert.ok(JSON.stringify(b.chapter(1)).includes('中'));
 }
+{ // A nav file without a table of contents: its other lists are none; one that does not say what it is, is
+  const toc = (nav: string): string[] => openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(nav), 'toc.ncx': '<ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src="a.xhtml"/></navPoint></navMap></ncx>' } }), false).toc.map((t) => t.label);
+  const list = '<ol><li><a href="a.xhtml">Start</a></li></ol>', marks = `<nav epub:type="landmarks">${list}</nav><nav epub:type="page-list">${list}</nav>`;
+  assert.deepEqual([toc(marks), toc(`${marks}<nav>${list}</nav>`), toc(list)], [['One'], ['Start'], ['Start']]);
+}
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';
   const own = openBook(makeBook({ files: { 'a.xhtml': page(h) } }), false), line = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'nav.xhtml': page(`<nav epub:type="toc"><ol><li><a href="a.xhtml">1<br/>The sea</a></li></ol></nav>`) } }), false);
