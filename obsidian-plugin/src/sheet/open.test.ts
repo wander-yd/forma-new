@@ -169,6 +169,18 @@ why(() => openSheetFile(new Uint8Array(0), 'a.xlsx', false), 'damaged', 'an empt
   const merged = sheet(data(row(1)) + `<mergeCells>${'<mergeCell ref="A1:CV5000"/>'.repeat(50_000)}</mergeCells>`);
   assert.equal(merged.merges.length, 1);
 }
+// A small file made to cost a lot: merged cells that are refused only after a long look, a format longer than Excel
+// allows, and one long text shown in very many cells.
+{
+  const start = Date.now();
+  const merged = sheet(data('<row><c><v>1</v></c></row>') + `<mergeCells><mergeCell ref="CU5000:CV5000"/>${'<mergeCell ref="A1:CV5000"/>'.repeat(59_000)}</mergeCells>`);
+  assert.equal(merged.merges.length, 1);
+  assert.ok(Date.now() - start < 5_000, `${Date.now() - start} ms`);
+  const styles = `<numFmts><numFmt numFmtId="164" formatCode="&quot;${'x'.repeat(100_000)}&quot;0"/></numFmts><cellXfs><xf numFmtId="164"/></cellXfs>`;
+  assert.equal(sheet(data('<row><c s="0"><v>5</v></c></row>'), { styles }).rows[0].cells[0]!.text, '5', 'a format too long to be one counts as none');
+  const row = `<row>${'<c t="s"><v>0</v></c>'.repeat(100)}</row>`;
+  why(() => sheet(data(row.repeat(40)), { shared: `<si><t>${'长'.repeat(10_000)}</t></si>` }), 'toobig', 'more words than any real sheet shows');
+}
 // Files over the limit are not read at all, a phone's sooner.
 assert.equal(sheetTooBig(6 * 1024 * 1024, true), true);
 assert.equal(sheetTooBig(6 * 1024 * 1024, false), false);
@@ -190,11 +202,16 @@ assert.deepEqual(grid(csv([208, 213, 195, 251, 44, 189, 240, 182, 238, 13, 10, 2
   [['姓名', '金额'], ['张三', '￥1,000']]);
 // The same on a Western Windows: "café;£5" in Windows-1252.
 assert.deepEqual(grid(csv([99, 97, 102, 233, 59, 163, 53, 13, 10])), [['café', '£5']]);
+// Western letters that GBK would read as Chinese ones: "Müller,Zoë Ång" in Windows-1252.
+assert.deepEqual(grid(csv([77, 252, 108, 108, 101, 114, 44, 90, 111, 235, 32, 197, 110, 103, 13, 10])), [['Müller', 'Zoë Ång']]);
 // "Unicode Text": UTF-16 with tabs.
 {
   const s = '名\t数\r\n甲\t1\r\n';
   assert.deepEqual(grid(csv([0xff, 0xfe, ...[...s].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])])), [['名', '数'], ['甲', '1']]);
 }
+// Every line has one comma and one semicolon: the semicolon parts the fields, the comma is in the numbers.
+assert.deepEqual(grid(csv('1,5;2,3\r\n4,1;5,2\r\n')), [['1,5', '2,3'], ['4,1', '5,2']]);
+assert.deepEqual(grid(csv('a,b\r\n1,x; y\r\n2,z\r\n')), [['a', 'b'], ['1', 'x; y'], ['2', 'z']]);
 // Where the comma is the decimal sign, Excel parts the fields with semicolons; "sep=" says so outright.
 assert.deepEqual(grid(csv('a;b;c\r\n1,5;2,5;3\r\n')), [['a', 'b', 'c'], ['1,5', '2,5', '3']]);
 assert.deepEqual(grid(csv('sep=|\r\na|b,c\r\n')), [['a', 'b,c']]);

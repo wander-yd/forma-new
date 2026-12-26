@@ -5,6 +5,22 @@
 import { MAX_COLS, MAX_ROWS, SheetError } from './model';
 import type { SheetCell, SheetTable } from './model';
 
+/**
+ * Chinese in GBK is mostly high bytes side by side; the accented letters of Western Windows stand alone between plain
+ * ones. GB18030 reads many of those without complaint ("Müller" as "M黮ler"), so it cannot be asked first.
+ */
+function looksChinese(bytes: Uint8Array): boolean {
+  let paired = 0, alone = 0;
+  for (let i = 0; i < bytes.length;) {
+    let n = 0;
+    while (bytes[i + n] >= 0x80) n++;
+    if (n === 1) alone++;
+    else paired += n;
+    i += n || 1;
+  }
+  return paired >= alone;
+}
+
 /** The words of the file, whatever it was saved as. */
 export function csvText(bytes: Uint8Array): string {
   const starts = (...m: number[]): boolean => m.every((b, i) => bytes[i] === b);
@@ -17,7 +33,7 @@ export function csvText(bytes: Uint8Array): string {
   // A zero byte is in no text of these: this is some other kind of file.
   if (bytes.includes(0)) throw new SheetError('damaged');
   // Not UTF-8: a Chinese Windows' GBK (GB18030 reads that), else Western Windows.
-  return as('utf-8') ?? as('gb18030') ?? new TextDecoder('windows-1252').decode(bytes);
+  return as('utf-8') ?? (looksChinese(bytes) ? as('gb18030') : null) ?? new TextDecoder('windows-1252').decode(bytes);
 }
 
 /** The records of [text] as fields, up to [most] records; [more] when there are others after them. */
@@ -66,7 +82,8 @@ function records(text: string, sep: string, most: number): { out: string[][]; mo
 function separatorOf(text: string): string {
   const head = text.slice(0, 64 * 1024);
   let best = ',', score = 0;
-  for (const sep of [',', ';', '\t']) {
+  // Where two split the lines equally well, the comma is the one in the numbers ("1,5;2,3").
+  for (const sep of [';', '\t', ',']) {
     const counts = records(head, sep, 20).out.map((r) => r.length).filter((l) => l > 1);
     const same = new Map<number, number>();
     for (const c of counts) same.set(c, (same.get(c) ?? 0) + 1);

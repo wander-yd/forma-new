@@ -10,8 +10,10 @@ import type { CellKind, SheetCell, SheetFile, SheetMerge, SheetTable } from './m
 import { builtInFormat, formatNumber, formatText } from './numfmt';
 import { attrsOf, decode, scanXml } from './xml';
 
-/** A sheet's merged cells looked at, and cells they cover, at most: no real sheet comes near. */
+/** A sheet's merged cells looked at, and the cells they say they cover (refused ones too), at most: no real sheet comes near. */
 const MERGES_MOST = 60_000, COVERED_MOST = 2_000_000;
+/** The words of one sheet, in characters, at most. A real sheet has a few million; a made-up file can repeat one text half a million times. */
+const WORDS_MOST = 30_000_000;
 
 function textOf(zip: Zip, path: string): string | null {
   const name = zip.find(path), bytes = name === null ? null : zip.read(name);
@@ -144,6 +146,8 @@ function readSheet(book: Book, path: string): SheetTable {
   const xml = textOf(book.zip, path);
   if (xml === null) throw new SheetError('damaged');
   const rows: (Kept | undefined)[][] = [];
+  let chars = 0;
+  const count = (text: string): void => { if ((chars += text.length) > WORDS_MOST) throw new SheetError('toobig'); };
   const hiddenRows = new Set<number>(), seenRows = new Set<number>(), hiddenCols = new Set<number>();
   const widths = new Map<number, number>();
   const merges: [number, number, number, number][] = [];
@@ -175,6 +179,7 @@ function readSheet(book: Book, path: string): SheetTable {
     }
     if (row < 0 || col < 0) return;
     if ('shared' in kept) wanted.add(kept.shared);
+    else count(kept.text);
     (rows[row] ??= [])[col] = kept;
   };
 
@@ -247,6 +252,7 @@ function readSheet(book: Book, path: string): SheetTable {
         if (found === undefined) throw new SheetError('damaged');
         const format = book.formats[k.style] ?? 'General';
         const text = format === 'General' ? found : formatText(found, format);
+        count(text);
         r[c] = text === '' ? undefined : { text, kind: 'text' };
       }
     }
@@ -284,9 +290,11 @@ function table(cells: (SheetCell | undefined)[][], merges: [number, number, numb
   const rowPlace = places(rowAt, lastRow), colPlace = places(colAt, lastCol);
   const out: SheetMerge[] = [];
   const covered = new Set<number>();
+  let claimed = 0;
   for (const [r1, c1, r2, c2] of merges) {
     const row = rowPlace[r1], col = colPlace[c1], h = rowPlace[r2 + 1] - row, w = colPlace[c2 + 1] - col;
-    if (h < 1 || w < 1 || covered.size + h * w > COVERED_MOST) continue;
+    if (h < 1 || w < 1 || claimed + h * w > COVERED_MOST) continue;
+    claimed += h * w;
     // Two merged cells that overlap are a damaged file: the first one counts.
     let free = true;
     for (let r = row; r < row + h && free; r++) for (let c = col; c < col + w && free; c++) free = !covered.has(r * MAX_COLS + c);

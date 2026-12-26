@@ -83,8 +83,12 @@ function parse(code: string): Section[] {
   return sections;
 }
 
+/** The longest format Excel takes. A longer one (only a made-up file has it) counts as none. */
+const LONGEST = 255;
+
 const parsed = new Map<string, Section[]>();
-function sectionsOf(code: string): Section[] {
+function sectionsOf(written: string): Section[] {
+  const code = written.length > LONGEST ? 'General' : written;
   let s = parsed.get(code);
   if (!s) {
     if (parsed.size > 500) parsed.clear();
@@ -401,6 +405,8 @@ export function formatNumber(value: number, code: string, date1904 = false): Sho
 
 /** Words in a cell with the format [code]: its section for words, where it has one. */
 export function formatText(words: string, code: string): string {
+  // (no cell of Excel's holds more; a format that repeats such words must not multiply them)
+  if (words.length > 32_767) return words;
   const sections = sectionsOf(code), last = sections[sections.length - 1];
   // A format that is nothing but words ("hi") says those for words too.
   const s = sections.length > 3 ? sections[3] : last.tokens.some((t) => t.t === 'at') || (sections.length === 1 && last.tokens.length > 0 && last.tokens.every((t) => t.t === 'lit')) ? last : null;
