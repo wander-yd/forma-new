@@ -25,6 +25,9 @@ export function startSheet(target: string): string | null {
   return i < 0 ? null : target.slice(i + 1) || null;
 }
 
+/** [r] as a sheet's frame is written: a corner let go at a card's shape must not turn the sheet into its card. */
+export const sheetRect = <R extends Size>(r: R): R => ({ ...r, ...sheetSize(r.w, r.h) });
+
 /** [w] by [h] within what a frame can be drawn at, and never a card's shape, which would be read as one. */
 export function sheetSize(w: number, h: number): Size {
   const wide = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_SHEET_WIDTH, Math.round(w)));

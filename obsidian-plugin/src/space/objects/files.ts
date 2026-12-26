@@ -39,7 +39,7 @@ import { troubleText } from '../../attach/pdfpages';
 import { writeEmbedLine } from '../../note/syntax/embed';
 import { type PdfSurface, PdfSpots } from './pdfspots';
 import { type SheetSurface, SheetSpots } from './sheetspots';
-import { MIN_SHEET_HEIGHT, MIN_SHEET_WIDTH, isSheet, showsSheet } from '../../attach/sheetline';
+import { MIN_SHEET_HEIGHT, MIN_SHEET_WIDTH, isSheet, sheetRect, showsSheet } from '../../attach/sheetline';
 import type { Reading } from '../../ui/pdfview';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -820,7 +820,7 @@ export class FreeFiles implements SpaceObject {
       if (!t || !e) return null;
       const mark = (): string => JSON.stringify([t.title, t.position, t[FILE_KEY]]);
       const before = mark();
-      setPictureRect(t, e, rect, floating);
+      setPictureRect(t, e, showsSheet(e) ? sheetRect(rect) : rect, floating);
       if (crop) setPictureCrop(t, crop);
       any = mark() !== before;
       return any ? id : null;
@@ -837,7 +837,7 @@ export class FreeFiles implements SpaceObject {
       const before = JSON.stringify(root);
       for (const [id, rect] of rects) {
         const t = findTopic(root, id), e = freeFile(t, true);
-        if (t && e) setPictureRect(t, e, rect, true);
+        if (t && e) setPictureRect(t, e, showsSheet(e) ? sheetRect(rect) : rect, true);
       }
       any = JSON.stringify(root) !== before;
       return any ? [...rects.keys()][0] : null;

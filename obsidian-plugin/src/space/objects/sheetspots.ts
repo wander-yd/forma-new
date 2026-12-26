@@ -25,6 +25,8 @@ export interface SheetSurface {
   /** Draws the map again in a moment (a file was read, or another sheet is shown). */
   redraw(): void;
   menu(items: MenuItem[], at: MenuPoint): void;
+  /** The time now (ms), for trying a failed read again. */
+  now?(): number;
 }
 
 /** A file as it was read at [stamp]; [why]: the sentence that says why it cannot be shown. */
@@ -36,9 +38,13 @@ interface Read {
   tables: Map<number, SheetTable | string>;
   /** What was shown before the file changed: it stays while the new one is read. */
   before: Read | null;
+  /** The bytes could not be had: when it may be tried again (a sync tool may have held the file), else never. */
+  again: number;
 }
 
 const UNREAD = 'This file could not be read.';
+/** A failed read is tried again this long after it (ms). */
+const RETRY = 60_000;
 
 const whyOf = (e: unknown): string => (e instanceof SheetError ? e.message : sheetTroubleText('damaged'));
 
@@ -46,18 +52,25 @@ export class SheetSpots {
   private readonly files = new Map<string, Read>();
   /** The link of each frame drawn, by its Node's id. */
   private readonly targets = new Map<string, string>();
+  /** The files Show sheet is waiting for: no line shows them yet. */
+  private readonly asked = new Set<string>();
 
   constructor(private readonly s: SheetSurface) {}
 
   get supported(): boolean { return this.s.supported; }
+
+  private now(): number { return this.s.now ? this.s.now() : Date.now(); }
+
+  /** Is [read] still what there is of the file that is now [stamp]? */
+  private fresh(read: Read, stamp: string): boolean { return read.stamp === stamp && this.now() < read.again; }
 
   /** The read of the file [target] means, as it is now: started when there is none; null when the vault has no such file. */
   private fileOf(target: string): Read | null {
     const at = this.s.file(fileOfTarget(target));
     if (!at) return null;
     const had = this.files.get(at.path);
-    if (had && had.stamp === at.stamp) return had;
-    const read: Read = { stamp: at.stamp, done: Promise.resolve(), file: null, why: null, tables: new Map(), before: had?.file ? had : (had?.before ?? null) };
+    if (had && this.fresh(had, at.stamp)) return had;
+    const read: Read = { stamp: at.stamp, done: Promise.resolve(), file: null, why: null, tables: new Map(), before: had?.file ? had : (had?.before ?? null), again: Infinity };
     this.files.set(at.path, read);
     read.done = this.load(at, read);
     return read;
@@ -68,7 +81,11 @@ export class SheetSpots {
     try {
       if (sheetTooBig(at.bytes, phone)) throw new SheetError('toobig');
       let bytes: Uint8Array;
-      try { bytes = await this.s.read(at.path); } catch { read.why = UNREAD; return; }
+      try { bytes = await this.s.read(at.path); } catch {
+        read.why = UNREAD;
+        read.again = this.now() + RETRY;
+        return;
+      }
       read.file = openSheetFile(bytes, at.path, phone);
     } catch (e) {
       read.why = whyOf(e);
@@ -82,7 +99,7 @@ export class SheetSpots {
   trouble(target: string): string | null {
     const at = this.s.file(fileOfTarget(target));
     const read = at && this.files.get(at.path);
-    return read && read.stamp === at.stamp ? read.why : null;
+    return read && this.fresh(read, at.stamp) ? read.why : null;
   }
 
   private table(read: Read, i: number): SheetTable | string {
@@ -156,7 +173,9 @@ export class SheetSpots {
     // (Asked for by hand: a file that could not be read before is tried again.)
     if (this.files.get(at.path)?.why) this.files.delete(at.path);
     const read = this.fileOf(target)!;
+    this.asked.add(at.path);
     await read.done;
+    this.asked.delete(at.path);
     if (this.files.get(at.path) !== read) return null;
     if (!read.file) return { why: read.why ?? UNREAD };
     const table = this.table(read, this.current(id, target, read.file));
@@ -166,7 +185,7 @@ export class SheetSpots {
   /** Only the files of [targets] are still shown: what was read of the others is let go. */
   keep(targets: readonly string[]): void {
     const paths = new Set(targets.map((t) => this.s.file(fileOfTarget(t))?.path));
-    for (const path of [...this.files.keys()]) if (!paths.has(path)) this.files.delete(path);
+    for (const path of [...this.files.keys()]) if (!paths.has(path) && !this.asked.has(path)) this.files.delete(path);
   }
 
   /** Another file, or the screen goes. */

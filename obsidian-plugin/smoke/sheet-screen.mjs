@@ -88,6 +88,13 @@ export async function sheetScreenChecks({ part, open, same, ok }) {
     same([Math.round(after.w - r.w), Math.round(after.h - r.h)], [250, 100], 'each side follows the pointer');
     ok(during.rows.length > before.rows && v.rows.length === during.rows.length && v.rows[0].length > before.cols, `more of the sheet shows (${before.rows} to ${v.rows.length} rows, ${before.cols} to ${v.rows[0].length} columns), already while dragging`);
 
+    // Let go at a card's own shape, the frame is still the sheet's.
+    const q = (await one()).rect;
+    await page.mouse.move(q.x + q.w, q.y + q.h); await page.mouse.down();
+    await page.mouse.move(q.x + 480, q.y + 118, { steps: 5 });
+    await page.mouse.up(); await settle();
+    ok((await sheet()) !== null && (await one()).rect.w === 480, `a frame shaped like a card stays a sheet (${await title()})`);
+
     await menu('Show as card');
     same([await title(), await sheet(), (await one()).card?.name], ['![[money.xlsx]]', null, 'money.xlsx'], 'Show as card');
     await m(() => map.undo()); await settle();
