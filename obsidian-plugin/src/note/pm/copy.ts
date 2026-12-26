@@ -7,7 +7,7 @@ import { Fill, fillSolid } from '../fill';
 import { hlCopyAttrs } from '../syntax/highlight';
 import { numberItems } from '../markdown';
 import { shownMarker } from '../html';
-import { blocksOf } from './convert';
+import { answered, blocksOf } from './convert';
 import { schema } from './schema';
 
 function build(): DOMSerializer {
@@ -35,7 +35,8 @@ function build(): DOMSerializer {
  */
 class MarkedSerializer extends DOMSerializer {
   serializeFragment(fragment: Fragment, options?: { document?: Document }, target?: HTMLElement | DocumentFragment): HTMLElement | DocumentFragment {
-    const out = super.serializeFragment(fragment, options, target);
+    // A formula's cell goes out as the answer it shows, not as the formula it holds while typed.
+    const out = super.serializeFragment(answered(fragment), options, target);
     // Also called for each node's content (text, cells); only a run of blocks with list items in it has markers.
     let hasItem = false;
     fragment.forEach((n) => { if (n.type.name === 'item') hasItem = true; });

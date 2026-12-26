@@ -167,6 +167,8 @@ ${fillCss()}
 .fn-editor .fn-resize-right { cursor: ew-resize; }
 .fn-editor .fn-resize-corner { cursor: nwse-resize; }
 .fn-editor .ProseMirror-selectednode { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); }
+/* A formula's cell away from the caret: the formula is hidden and its answer drawn there (pm/formulas.ts). */
+.fn-editor .fn-src { display: none; }
 .fn-editor .selectedCell { box-shadow: inset 0 0 0 9999px var(--forma-text-selection, rgba(91, 70, 199, 0.25)); }
 .fn-editor.ProseMirror-hideselection *::selection { background: transparent; }
 .fn-editor.ProseMirror-hideselection { caret-color: transparent; }
@@ -194,6 +196,8 @@ ${fillCss()}
 .fn-table-menu.fn-ctx { bottom: auto; }
 /* The small bar beside selected words (select-bar.ts): under the table list (19), which opens over it. */
 .fn-sel-bar { position: absolute; z-index: 18; display: flex; gap: 1px; align-items: center; padding: 2px; font: 13px sans-serif; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.fn-page-calc { flex: none; position: relative; height: 0; z-index: 1; }
+.fn-page-calc span { position: absolute; right: 8px; bottom: 4px; padding: 2px 8px; white-space: nowrap; font: 12px sans-serif; pointer-events: none; color: var(--forma-text-muted, #5c5c66); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 .fn-hl-row { flex: none; display: flex; gap: 6px; align-items: center; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; padding: 4px 8px; border-top: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); }
 .fn-hl-row[hidden] { display: none; }
 .fn-hl-row button.fn-hl-sw { flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 8px; }
@@ -267,6 +271,9 @@ ${fillCss()}
 .fn-top-lbl > span { line-height: 1; }
 .fn-top-ctx.fn-compact .fn-top-lbl { gap: 3px; padding: 0 6px; }
 .fn-top-ctx.fn-compact .fn-top-lbl:not(.fn-words) > span:not(.fn-top-caret) { display: none; }
+/* "3 counted, 1 skipped", under the table buttons while the caret is in a formula's cell. */
+.fn-top-calc { position: absolute; top: calc(100% + 2px); padding: 2px 8px; white-space: nowrap; font-size: 12px; pointer-events: none; color: var(--forma-text-muted, #5c5c66); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
+.fn-top-calc[hidden] { display: none; }
 .fn-top-head { padding: 5px 10px 2px; font-size: 11px; opacity: .6; }
 .fn-top-sep { height: 1px; margin: 3px 4px; background: var(--forma-background-modifier-border, #d8d8de); }
 .fn-top-item.fn-sub { padding-left: 20px; }

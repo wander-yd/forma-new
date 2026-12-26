@@ -12,10 +12,11 @@ import { closeHistory, redo, redoDepth, undo, undoDepth } from 'prosemirror-hist
 import type { EditorView } from 'prosemirror-view';
 import type { NoteEditor } from '../note/editor';
 import { highlightGrid } from '../note/palette';
-import { inCell, insertTable, setFill, TABLE_ACTIONS, TableAction } from '../note/pm/table-tools';
+import { inCell, insertSum, insertTable, setFill, TABLE_ACTIONS, TableAction } from '../note/pm/table-tools';
 import { DROP_ORDER, STYLES, TOP_BUTTONS, TopButton, setHeading, styleLabel, tableAt, topFormatAt } from '../note/pm/topbar';
 import { highlightColourAt, lastHighlight, rememberHighlight, setHighlight } from '../note/pm/selection-tools';
 import { ensureNoteStyles } from '../note/css';
+import { calcNote } from '../note/pm/formulas';
 import { fillAtCaret, lastShade, rememberShade } from '../note/table-bar';
 import { tableIcon } from '../note/tableicons';
 import { Fill, fillLabel } from '../note/fill';
@@ -93,6 +94,8 @@ export class TopBar {
   /** The group of table tools (design table-tools.md): there while the caret is in a table. */
   private readonly tbl: HTMLElement;
   private readonly tblSwatch: HTMLElement;
+  /** "3 counted, 1 skipped" under the table's buttons. */
+  private readonly calc: HTMLElement;
   private tblShown = false;
   private readonly expand: HTMLElement;
   /** The buttons that may be hidden when the bar is narrow, with their groups. */
@@ -237,6 +240,7 @@ export class TopBar {
     this.tbl.appendChild(arrow);
     this.add('table', { id: 'tbl-shade-more', el: arrow, label: 'Shading colours', fire: () => this.tableMenu(arrow, 'colours') });
     arrow.addEventListener('click', () => this.controlFor('tbl-shade-more')?.fire());
+    tblBtn('tbl-sum', 'Σ Sum', 'sum', () => this.runTable(tool('Σ Sum')));
     tblBtn('tbl-sort', 'Sort', 'sort', (b) => this.tableMenu(b, 'sort'), true);
     tblBtn('tbl-size', 'Column width', 'width', (b) => this.tableMenu(b, 'size'), true);
     // Too narrow for those: one button with the whole list (colours, rows and columns, size, delete).
@@ -267,7 +271,11 @@ export class TopBar {
     this.menu.className = 'fn-top-menu';
     this.menu.hidden = true;
     this.menu.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
-    this.dom.append(left, this.mid, this.ctxEl, right, this.menu);
+    this.calc = doc.createElement('div');
+    this.calc.className = 'fn-top-calc';
+    this.calc.setAttribute('role', 'status');
+    this.calc.hidden = true;
+    this.dom.append(left, this.mid, this.ctxEl, right, this.menu, this.calc);
     el.appendChild(this.dom);
 
     // Folded: one small button at the top right shows the bar again.
@@ -595,6 +603,7 @@ export class TopBar {
     const colour = v ? (highlightColourAt(v.state) ?? lastHighlight() ?? 'yellow') : (lastHighlight() ?? 'yellow');
     this.swatch.dataset.fill = colour;
     if (tbl.show) this.lightTable(tbl.edit);
+    this.showCalc(v);
     off(this.undoBtn, v ? undoDepth(v.state) === 0 : !this.host.view.canUndo);
     off(this.redoBtn, v ? redoDepth(v.state) === 0 : !this.host.view.canRedo);
     if (!v) this.closeMenu();
@@ -606,10 +615,24 @@ export class TopBar {
       const c = this.controlFor(id);
       if (c) off(c.el, !edit);
     }
+    const sum = this.controlFor('tbl-sum');
+    const v = this.deps.editor()?.view;
+    if (sum) off(sum.el, !v || !insertSum(v.state));
     const last = lastShade();
     if (last) this.tblSwatch.dataset.fill = last; else delete this.tblSwatch.dataset.fill;
     const main = this.controlFor('tbl-shade');
     if (main) { const label = last ? `Shading: ${fillLabel(last)}` : 'Shading'; main.el.title = label; main.el.setAttribute('aria-label', label); }
+  }
+
+  /** How many cells the caret's formula counted and skipped, under the table's buttons (or under "⋯", where they went). */
+  private showCalc(v: EditorView | null): void {
+    const note = v ? calcNote(v.state) : null;
+    this.calc.hidden = note === null;
+    if (note === null) return;
+    if (this.calc.textContent !== note) this.calc.textContent = note;
+    const under = this.tbl.offsetParent !== null ? this.tbl : this.more;
+    const left = under.getBoundingClientRect().left - this.dom.getBoundingClientRect().left;
+    this.calc.style.left = `${Math.max(4, Math.min(left, this.dom.clientWidth - this.calc.offsetWidth - 4))}px`;
   }
 
   /** The context buttons, made again only when the set of buttons changes (a press reads the newest [items], so lists are never stale). */

@@ -75,3 +75,22 @@ export function parseFormula(body: string): Formula | null {
   if (words) return { fn: words[1] as Aggregate, dir: words[2] as 'above' | 'left' };
   return arithmetic(body);
 }
+
+/**
+ * What typing [text] in a cell asks for: "=sum" (or avg, count, min, max; above unless it says left) or "=" and plain
+ * arithmetic, as the body of its marker. Null when it is not a formula: the words are only words.
+ */
+export function typedFormula(text: string): string | null {
+  const start = /^\s*=/.exec(text);
+  if (!start) return null;
+  let body = text.slice(start[0].length).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/^(sum|avg|count|min|max)$/.test(body)) body += ' above';
+  body = body.replace(/-(?=-)/g, '- '); // "--" would end the marker's comment in other apps
+  return parseFormula(body) ? body : null;
+}
+
+/** The formula of [body] as a cell shows it while it is typed in: "=sum", "=sum left", "=12*3+5". */
+export const formulaSource = (body: string): string => `=${body.replace(/ above$/, '')}`;
+
+/** Do [words] still say formula [body]? (Its source, however it is spaced or capitalised.) */
+export const isSourceOf = (words: string, body: string): boolean => typedFormula(words) === typedFormula(formulaSource(body));
