@@ -151,6 +151,7 @@
     "src/pagetree.ts",
     "src/paste.ts",
     "src/pasteoptions.ts",
+    "src/pitch/steps.ts",
     "src/placement.ts",
     "src/planner/box.ts",
     "src/planner/circle.ts",

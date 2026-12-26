@@ -340,7 +340,8 @@ export function detached(t: RawTopic): RawTopic[] {
 
 export { positionOf };
 
-function descendants(t: RawTopic): number {
+/** How many Nodes are under [t], as the number on a fold says. */
+export function descendants(t: RawTopic): number {
   return attached(t).reduce((n, c) => n + 1 + descendants(c), 0);
 }
 
