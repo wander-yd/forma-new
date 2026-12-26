@@ -6,9 +6,11 @@
 
 ![電腦](read-books/desktop.png)
 
+圖上那一條是「書開著時，手機的新進度才到」的樣子。
+
 ## 1. 一句話
 
-書放在 space 上，看得到讀了多少。在電腦上點兩下，書開在 space **旁邊**，可以一邊讀一邊寫 Node；手機上讀到哪裡，電腦接著讀。Word 檔用同一個畫面看，只看不改。
+書放在 space 上，看得到讀了多少。在電腦上點兩下，書開在 space **旁邊**，可以一邊讀一邊寫 Node；手機上讀到哪裡，電腦接著讀；反過來也要，但手機的 Reading app 要小改（第 5 節「兩邊都接」）。Word 檔用同一個畫面看，只看不改。
 
 ## 2. 要不要放在 Forma 裡
 
@@ -41,11 +43,12 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | 打開 Word | 一樣，開在旁邊 | 點一下，全屏 |
 | 翻頁 | `‹` `›`、左右鍵、滾輪、空白鍵 | Word 是往下捲 |
 | 目錄、找字、字的大小 | 上面的 ☰、放大鏡、Aa | 一樣，44 px |
-| 接著手機讀 | 上面一條：`On the phone: 45% · 第四章 · yesterday`，按 **Go there** | 不需要 |
+| 接著另一台讀 | 打開就在最新的地方，上面一條 `From the phone: 45%`，按 **Back to 32%** 回到這台原來的地方 | 一樣，由 Reading app 做（還沒有，見第 5 節） |
+| 書開著時，另一台有了更新的 | 不動，上面一條 `On the phone: 45% · 第四章`，按 **Go there** 才過去 | 一樣 |
 | 引用一段 | 選字，拖到 space 上，變成 note，下面有一行連結回到那一章 | 選字 → Copy，貼上時一樣帶連結 |
 | 用原來的程式開 | 右鍵 → Open in default app，和現在一樣 | 不變 |
 
-- **不會自己跳。** 別的裝置讀得比較新，只出現那一條，按了才過去。這台從來沒開過這本，才直接開在那裡。
+- **正在看的書不會自己跳。** 只有打開的那一下會去最新的地方，而且一定有路回來。
 - 只看，**永遠不改、不改名、不搬**書和 Word 檔。改了書，進度就對不上了。
 - 在 note box、Node、看板裡一直是卡片。
 - Word 檔在 Word 裡存了，Forma 這邊自動更新，停在差不多的地方。
@@ -85,10 +88,9 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 手機的 Reading app 會在它看著的資料夾裡寫 `.reading/progress-<裝置>.json`，由 Syncthing 帶到電腦：每本書的 MD5、書名、作者、百分比、最後讀的時間、讀完沒有，和讀到哪一章的哪裡（`href` 和 0 到 1 的 `progression`）。**Forma 讀同一種檔案，也寫自己的一份**，不發明新的。
 
 ```
-手機 Reading app ──寫──▶ progress-<手機>.json ──┐
-                                               ├─▶ Forma 讀：卡片上的 %、Go there
-電腦 Forma ──────寫──▶ progress-forma-<id>.json ┘
-                                               └─▶ Reading Log 讀兩份，記最新的一份
+手機 Reading app ──寫──▶ progress-<手機>.json ─────▶ Forma 讀：卡片上的 %、打開在哪裡
+電腦 Forma ──────寫──▶ progress-forma-<id>.json ──▶ Reading app 讀（還沒有，要改）
+                       兩份 ──▶ Reading Log 讀，記最新的一份
 ```
 
 **試過的：**
@@ -104,16 +106,49 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 - 百分比照 Reading Log 的算法（[progress.ts](https://github.com/wander-yd/reading/blob/HEAD/src/progress.ts)：按字數，書後的致謝和參考文獻不算），兩邊才會一樣。
 - 停下來 5 秒、關掉分頁、切走時才寫，不是每翻一頁寫一次。
 - 找 `.reading`：從書的資料夾往上找。找不到就用設定裡的 **Books folder**。兩個都沒有，就只記在這台裝置上，不自己建資料夾。
-- MOBI 轉來的書，手機不寫章和位置，只有百分比。那條就只寫百分比，沒有 Go there。
+- MOBI 轉來的書，手機不寫章和位置，只有百分比。那條就只寫百分比，不會跳過去。
+
+### 兩邊都接（2026-12-26 Andrew 問：電腦手機進度同步可以嗎？）
+
+| 方向 | 現在 | 要做什麼 |
+|---|---|---|
+| 手機 → 電腦 | 手機已經在寫檔案 | Forma 自己的閱讀器（E1、E2）。用 Book Reader 就沒有 |
+| 電腦 → 手機 | **沒有**：Reading app 只寫自己的檔案，不讀別人的 | E4 讓 Forma 寫檔案，**再加上** Reading app 去讀 |
+
+**Reading app 要加的**（由 Reading 專案決定和做，這裡只說需要什麼）：
+
+1. app 回到前面、打開一本書之前，讀同一個 `.reading` 裡**不是自己的** `progress-*.json`。
+2. 用 MD5 找到書，取最新的一份。比自己的新，才移到那一章的那個位置。
+3. 記下的時間用**原來讀的時間**，不是「現在」。不然兩台會一直覺得對方比較新，互相改個不停。
+4. 正在看的書不動；移過以後有一個 Back。
+
+看起來是小改。它的 `LithiumImport.kt` 已經做了第 2 – 4 點的大半：用 MD5 認書、從章和位置算出地方、自己讀得比較晚就不動、開著的書不動、保留原來的時間。只是現在的來源是手動選的 Lithium 備份檔。這是讀程式看出來的，沒有改過、也沒有跑過。
+
+**兩邊都讀過，聽誰的？最後讀的那個，不是讀得最遠的那個。** 往回重看一章的時候，才不會被拉回後面。
+
+| 情況 | 結果 |
+|---|---|
+| 手機讀到 45%，之後電腦讀到 50% | 手機打開在 50% |
+| 電腦讀到 50%，之後在手機回頭重看第二章 | 電腦打開在第二章，Back 回到 50% |
+| 還沒同步，兩邊各讀了一段 | 都同步以後，兩邊都去比較晚讀的那個；另一個地方用 Back 回去 |
+| 只是打開看一眼，沒有翻頁 | 不算讀，不改時間 |
+| 書正開著，新的進度才到 | 不動，只出現那一條 |
+| 一台的時鐘快了 | 時間在未來的，當作現在。還是可能選錯，所以一定有 Back |
+
+- Back 留到關掉那本書為止。關掉之前翻過頁，這台的舊位置就不再留著。
+- **要等 Syncthing 傳過去。** 電腦看完馬上關機，或者手機的 Syncthing 沒在跑，手機就還在舊的地方。傳到以後，下次打開才對。
+- 第二支手機或平板裝了改過的 Reading app，也會一起接上，不用再做。
+
+**PDF 現在不這樣**：每台裝置各記各的頁（2026-12-24 Andrew 選的，見 [read-pdf.md](read-pdf.md)），**Start at this page** 可以把一頁寫進檔案給另一台。以後想要自動的，比 EPUB 容易，因為兩邊都是 Forma，不用改別的 app；但那是改掉已經決定的事，要另外問。
 
 **做不到的，要先知道：**
 
-- **手機不會接著電腦讀。** Reading app 只寫，不讀別的裝置的檔案。要兩邊都接，得改那個 app，由 Reading 專案決定。
+- **在 Reading app 改好以前，手機不會接著電腦讀**，只有手機 → 電腦。
 - **書要在 vault 裡**，Obsidian 才看得到。要接上手機，Reading app 看著的資料夾和 vault 裡的要是同一個（或者內容一樣的檔案，加上設定 Books folder）。
 - 手機 → Syncthing → Obsidian 這整條路，還沒有人在真的裝置上走過。所以 E1 之前先做一次（第 7 節的 E0），不用寫程式。
 - Kindle 的進度先不接，Reading Log 已經有。
 
-**PDF 也可以走同一條路**：把 PDF 的百分比也寫進 Forma 那份檔案，Reading Log 就會記到，不用再做一個讀 [read-pdf.md](read-pdf.md) 第 6 節 `api` 的功能（那個現在還沒有接）。上面的試驗裡放了一份 PDF，也記到了。這一步很小，但會讓工作上的 PDF 也進閱讀紀錄，所以不在這裡決定；E4 之後問。
+**在 Forma 裡看的 PDF，Reading Log 0.5.0 已經會記了**（2026-12-26 發的版，用 read-pdf.md 第 6 節的 `api`，只限那台電腦上看的）。所以 PDF 不用寫進這份進度檔，不然同一件事有兩條路。
 
 ## 6. 裡面怎麼做
 
@@ -153,7 +188,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | 書的檔案清單寫得不標準（路徑大小寫、少檔案、沒有目錄） | 拿幾十本公開的書跑一遍；開不了就留著當卡片，說一句原因 |
 | 有 DRM 的書 | 不解，說一句「有鎖」 |
 | 直排、從右翻、固定版面（漫畫、繪本） | 第一版直排改成橫排；固定版面的說一句，請用別的程式開 |
-| 手機的時間不準，「最新的一份」選錯 | 只影響那一條提示，不會自己跳 |
+| 一台的時間不準，「最新的一份」選錯 | 打開在舊的地方，按 Back 就回來；開著的書不會跳 |
 | Syncthing 正在寫，讀到半個檔案 | 讀不通就等下一次，不會寫回去 |
 | Reading 改了格式（`version` 不是 1） | 不讀也不猜，卡片只顯示自己的進度 |
 
@@ -165,20 +200,21 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 |---|---|---|---|
 | **E0** | 不寫程式：Andrew 用一本書走一次手機 → Syncthing → 電腦，看 `.reading` 有沒有過來；再在手機的 Forma 裡點一下 EPUB 卡片，看會不會問要用哪個 app 開（約 5 分鐘） | 沒有 | 不用 |
 | **E1** | 底層：拆書、清乾淨、算百分比、MD5、讀進度檔。測試用故意弄壞和帶 script 的書 | 不用（看不到） | Opus 5.6 high |
-| **E2** | 電腦的閱讀分頁：翻頁、目錄、找字、Aa、那一條 Go there | 不用 | Sonnet 5.6 high |
+| **E2** | 電腦的閱讀分頁：翻頁、目錄、找字、Aa、接著手機讀（Back、Go there） | 不用 | Sonnet 5.6 high |
 | **E3** | 卡片上的進度、Show cover；手機點了交給 Reading app | 不用（用已有的寫法） | Sonnet 5.6 medium |
 | **E4** | 寫 Forma 自己的進度檔，Reading Log 就記得到 | **要**（在同步的資料夾裡寫檔案） | Opus 5.6 high |
+| **手機那邊** | Reading app 讀 Forma 寫的進度，電腦 → 手機才通。**不在這個倉庫**，要 Reading 專案答應；E4 之後才有東西可以讀 | 看那邊 | 看那邊 |
 | **E5** | 選字拖到 space 上，帶連結回到那一章 | 不用 | Sonnet 5.6 high |
 | **W1** | Word：電腦的分頁、手機的全屏、清乾淨 | 不用 | Sonnet 5.6 high |
 
-- E2 之後就能看書，E4 之後才和 Reading 接上。用一陣子再決定要不要 E5。
+- E2 之後就能看書，E4 之後才和 Reading Log 接上，手機那邊改好以後才兩邊都接。用一陣子再決定要不要 E5。
 - W1 不靠 E3 – E5，Word 比較急的話，可以在 E2 之後先做。
 - PowerPoint 沒有試。現成的電腦插件有做，動畫和 SmartArt 都不行。等 Word 用過再看值不值得。
 
 ## 8. 要 Andrew 決定的
 
-1. **電腦上的 EPUB 用什麼看？** Forma 自己做一個簡單的（建議），還是裝 Book Reader，Forma 只負責打開。選後者，E1、E2、E4、E5 都不做，也接不上手機的進度。
-2. **手機上點一本書，開哪裡？** Reading app（建議，已經有了），還是 Forma 裡面也能讀。要等 E0 看 Android 肯不肯交過去。
+1. **電腦上的 EPUB 用什麼看？** Forma 自己做一個簡單的（建議），還是裝 Book Reader，Forma 只負責打開。選後者，E1、E2、E4、E5 都不做，電腦和手機的進度兩個方向都接不上。
+2. **手機上點一本書，開哪裡？** Reading app（建議，已經有了），還是 Forma 裡面也能讀。Forma 裡讀的好處是不用等 Reading app 改；壞處是手機上有兩個地方讀同一本書，而且要多做一個手機閱讀器。要等 E0 看 Android 肯不肯交過去。
 
 我自己定的，不對就說：書開在旁邊的分頁，不是全屏蓋住 space；剛放進來是小卡片（和 PDF 一樣）；不做畫重點；Word 不進閱讀紀錄。
 
@@ -191,7 +227,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 
 ## 來源
 
-讀過（2026-12-26）：[Reading Log 0.4.0](https://github.com/wander-yd/reading) 的 `src/app.ts`、`progress.ts`、`pdf.ts`、`main.ts`，和 Android 部分的 `ProgressFile.kt` · [Liseur](https://github.com/chmouel/liseur) 的 manifest 和 `importBook` · [Book Reader](https://github.com/swayinfo/elton-reader) 5.0.4 的說明和 `src/main.js`（接 PDF 的那一段、`reading-progress.json`） · [foliate-js](https://github.com/johnfactotum/foliate-js) 的說明（「不穩定」、書裡的 script） · [論壇：手機上用別的 app 開](https://forum.obsidian.md/t/open-in-default-app-on-mobile/70726)。
+讀過（2026-12-26）：Reading Log 0.5.0 的 `src/main.ts`、`pdf.ts`，和手機 app 的 `LithiumImport.kt` · [Reading Log 0.4.0](https://github.com/wander-yd/reading) 的 `src/app.ts`、`progress.ts`、`pdf.ts`、`main.ts`，和 Android 部分的 `ProgressFile.kt` · [Liseur](https://github.com/chmouel/liseur) 的 manifest 和 `importBook` · [Book Reader](https://github.com/swayinfo/elton-reader) 5.0.4 的說明和 `src/main.js`（接 PDF 的那一段、`reading-progress.json`） · [foliate-js](https://github.com/johnfactotum/foliate-js) 的說明（「不穩定」、書裡的 script） · [論壇：手機上用別的 app 開](https://forum.obsidian.md/t/open-in-default-app-on-mobile/70726)。
 
 只看了插件頁：[Leaf Reader](https://community.obsidian.md/plugins/leaf-reader)（有繁體中文，61 次下載）、[Omni Book Reader](https://community.obsidian.md/plugins/omni-book-reader)（會把書搬走，對我們不合）、[Tome Reader](https://community.obsidian.md/plugins/tome-reader)；Word 的 [Office Reader](https://community.obsidian.md/plugins/word-reader) 和 [Office Viewer](https://community.obsidian.md/plugins/office-viewer)（都只有電腦）、[Word Viewer](https://community.obsidian.md/plugins/word-viewer)（手機可以，但不照 Word 的樣子畫）。都沒有裝來用過。
 
