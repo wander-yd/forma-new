@@ -58,10 +58,12 @@ export class SavedFile {
 
   /**
    * Writes [bytes] (the version with save id [id]) to the file, if the disk still has what Forma last knew there (FS5):
-   * looked at and written in one turn, so that no other program on this computer writes in between. Else what the disk has.
+   * looked at and written in one turn, so that no other program on this computer writes in between. Else what the disk has,
+   * or 'closed' when the file went away while the turn was waited for.
    */
-  putOver(bytes: Uint8Array, id: string | undefined): Promise<Uint8Array | null> {
+  putOver(bytes: Uint8Array, id: string | undefined): Promise<Uint8Array | 'closed' | null> {
     return inTurn(this.files, this.path, async () => {
+      if (this.closed) return 'closed';
       const disk = await this.read();
       if (disk !== null && this.known !== null && !sameBytes(disk, this.known)) return disk;
       await this.put(bytes, id);

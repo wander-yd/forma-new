@@ -134,13 +134,7 @@ export class FileSaver implements Saver {
 
   save(doc: XmindDoc, sheets?: Kept): void {
     this.file.editedAt = this.now().getTime();
-    if (this.closed) {
-      this.failed++;
-      this.file.unsaved = true; // if the file comes back (Syncthing may delete and make it again), this is merged in
-      if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
-      this.toldClosed = true;
-      return;
-    }
+    if (this.closed) { this.notSaved(); return; }
     // The map is taken now (its frozen snapshot, the save id, the names): a later edit does not change what this save
     // writes. Making its text and compressing it wait until the screen has been drawn (Q2, I7c).
     const snap = this.stamp(doc, sheets);
@@ -155,13 +149,8 @@ export class FileSaver implements Saver {
       this.waitingSaves.shift();
       try {
         await frame; // the edit is drawn; the queue keeps the saves in order meanwhile
-        if (this.closed) {
-          // The file went away after this save was asked for: not saved, and merged in if the file comes back.
-          this.failed++;
-          this.file.unsaved = true;
-          if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
-          this.toldClosed = true;
-        } else if (generation === this.generation) {
+        if (this.closed) this.notSaved(); // the file went away after this save was asked for
+        else if (generation === this.generation) {
           // made into text and compressed here, after the frame
           if (await this.writeStamped(snap)) this.title.wrote(title.words); // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
@@ -171,6 +160,14 @@ export class FileSaver implements Saver {
       }
     });
     if (title.changed) this.queue.add(() => this.title.renameNow());
+  }
+
+  /** The file is gone: the edit is not saved, which is said once. If the file comes back (Syncthing may delete and make it again), it is merged in. */
+  private notSaved(): void {
+    this.failed++;
+    this.file.unsaved = true;
+    if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
+    this.toldClosed = true;
   }
 
   /** The map as it is now is written by whoever calls this: the saves waiting from before have older ones, and are dropped. */
@@ -319,6 +316,7 @@ export class FileSaver implements Saver {
   private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
     const disk = await this.file.putOver(bytes, id);
     if (disk === null) return;
+    if (disk === 'closed') { this.notSaved(); return; }
     // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
     if (this.store?.typing) {
       // FS11: not under the typing; it is merged in with what is typed when the editor closes. A caller waiting for

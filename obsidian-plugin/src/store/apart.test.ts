@@ -6,6 +6,7 @@ import type { Files } from '../core/files';
 import { newForma, readMap, writeMap } from '../forma';
 import { ViewHost, type ViewEffects } from '../viewhost';
 import { type RawTopic, type XmindDoc, attached, findTopic } from '../xmind';
+import { MemoryDrafts } from './drafts';
 import { MapStores } from './registry';
 import type { MapStore } from './mapstore';
 import { CHAIN, MemoryVersions, setSaves, wentApart } from './saves';
@@ -17,14 +18,21 @@ class Disk implements Files {
   writes: string[] = [];
   trashed: string[] = [];
   at = 0;
+  /** What happens while the next file is written that is not the map, and while a turn at the map is waited for. */
+  meanwhile: (() => void) | null = null;
+  waited: (() => void) | null = null;
+  async exclusive<T>(p: string, work: () => Promise<T>): Promise<T> { if (p === LIFE) { const f = this.waited; this.waited = null; await null; f?.(); } return work(); }
   /** So many writes fail: another program has the file. */
   locked = 0;
+  /** The map as it was last read here, and whether a write went over another one: Syncthing takes no turns, so it can change the file between the two. */
+  private seen: Uint8Array | null = null;
+  over = false;
   async exists(p: string) { return this.data.has(p); }
   async read(): Promise<string> { throw new Error('no text'); }
   async write(): Promise<void> { throw new Error('no text'); }
   async mkdir(): Promise<void> {}
-  async readBytes(p: string) { const f = this.data.get(p); if (!f) throw new Error(`${p} not found`); return f.bytes; }
-  async writeBytes(p: string, b: Uint8Array) { if (this.locked > 0) { this.locked--; throw new Error('EBUSY'); } this.writes.push(p); this.put(p, b); }
+  async readBytes(p: string) { const f = this.data.get(p); if (!f) throw new Error(`${p} not found`); if (p === LIFE) this.seen = f.bytes; return f.bytes; }
+  async writeBytes(p: string, b: Uint8Array) { if (this.locked > 0) { this.locked--; throw new Error('EBUSY'); } if (p === LIFE && this.seen !== (this.data.get(p)?.bytes ?? null)) this.over = true; this.writes.push(p); this.put(p, b); if (p !== LIFE) { const f = this.meanwhile; this.meanwhile = null; f?.(); } }
   async modified(p: string) { return this.data.get(p)?.at ?? null; }
   async list() { return [...this.data.keys()]; }
   async trash(p: string) { this.trashed.push(p); this.data.delete(p); }
@@ -47,10 +55,10 @@ const effects: ViewEffects = {
 const ids = (doc: XmindDoc): string => attached(doc.sheets[0].rootTopic).map((t) => t.id).join(' ');
 
 interface Open { disk: Disk; stores: MapStores; store: MapStore; host: ViewHost; told: string[]; add(id: string, under?: string): void; remove(id: string): void; heard(...paths: string[]): Promise<void> }
-async function open(disk: Disk, name = 'here'): Promise<Open> {
+async function open(disk: Disk, name = 'here', drafts?: MemoryDrafts): Promise<Open> {
   const told: string[] = [];
   let n = 0;
-  const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => new Date(1_800_000_000_000 + disk.at), versions: new MemoryVersions(), newId: () => `${name}${++n}` });
+  const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => new Date(1_800_000_000_000 + disk.at), versions: new MemoryVersions(), newId: () => `${name}${++n}`, drafts });
   const store = await stores.open(LIFE), host = new ViewHost(effects);
   host.attach(store);
   return {
@@ -114,13 +122,15 @@ async function cases(): Promise<void> {
   }
   // Syncthing keeps the phone's file and makes ours a conflict copy, which may be heard of first: merged once, and the copy
   // goes to the trash. A copy that is not our save as it was stays.
-  for (const [first, odd] of [[LIFE, false], [COPY, false], [COPY, true]] as const) {
+  // (The third: the phone's file is put back after the merge, so what was here is in the copy alone.)
+  for (const [first, odd, back] of [[LIFE, false, false], [COPY, false, false], [LIFE, false, true], [COPY, true, false]] as const) {
     const o = await saved(), ours = o.disk.data.get(LIFE)!.bytes;
     const phone = mapOf(['phone1', 'v0'], node('a'), node('b'), node('phone'));
     o.disk.put(COPY, odd ? mapOf(['here1', 'v0'], node('a'), node('odd')) : ours);
     if (first === LIFE) o.disk.put(LIFE, phone); else o.disk.data.delete(LIFE);
     await o.heard(first);
-    o.disk.put(LIFE, phone);
+    if (first === COPY || back) o.disk.put(LIFE, phone);
+    if (back) await o.heard(LIFE);
     await o.heard(first === LIFE ? COPY : LIFE);
     assert.equal(ids(o.disk.doc()).split(' ').sort().join(' '), 'a b mine phone', `both are in (${first} heard first)`);
     assert.deepEqual(o.disk.trashed, odd ? [] : [COPY]);
@@ -136,6 +146,72 @@ async function cases(): Promise<void> {
     if (newer) o.disk.put(LIFE, mapOf(['phone1', 'here1', 'v0'], node('a'), node('b'), node('mine'), node('phone')));
     await o.heard(LIFE);
     assert.equal(ids(o.disk.doc()).split(' ').sort().join(' '), newer ? 'a b late mine phone' : 'a b late mine');
+  }
+  // Both changed the same Node and the phone's change is the later one: our map is in a copy of Forma's, once, and
+  // Syncthing's copy of the same map goes to the trash.
+  {
+    const o = await saved();
+    o.host.setTitle('a', 'A here');
+    await o.store.idle();
+    const ours = o.disk.data.get(LIFE)!.bytes;
+    o.disk.at = 1_800_000_000_000 * 2;
+    const phone = (): RawTopic => ({ ...node('a'), title: 'A phone' });
+    o.disk.put(LIFE, mapOf(['phone1', 'here1', 'v0'], phone(), node('b'), node('mine')));
+    await o.heard(LIFE);
+    o.disk.put(COPY, ours);
+    await o.heard(COPY);
+    assert.equal(findTopic(o.disk.doc().sheets[0].rootTopic, 'a')!.title, 'A phone');
+    assert.deepEqual([...o.disk.data.keys()].filter((p) => p !== LIFE).length, 1, `one copy: ${[...o.disk.data.keys()].join(', ')}`);
+    assert.deepEqual(o.disk.trashed, [COPY]);
+    assert.equal(o.told.filter((m) => m.includes('Both changed')).length, 1, 'said once');
+  }
+  // An edit made, or typing begun, while the copy of the side that lost is written: the edit is in, and nothing changes under the typing.
+  for (const typing of [false, true]) {
+    const o = await saved();
+    o.host.setTitle('a', 'A here');
+    await o.store.idle();
+    o.disk.at = 1_800_000_000_000 * 2;
+    o.disk.put(LIFE, mapOf(['phone1', 'here1', 'v0'], { ...node('a'), title: 'A phone' }, node('b'), node('mine')));
+    o.disk.meanwhile = () => {
+      if (!typing) { o.add('meanwhile'); return; }
+      o.host.finishEditing = (save) => { o.host.finishEditing = null; if (save) o.add('meanwhile'); };
+    };
+    await o.heard(LIFE);
+    if (typing) {
+      assert.equal(findTopic(o.host.doc!.sheets[0].rootTopic, 'a')!.title, 'A here', 'FS11: not under the typing');
+      o.host.finishEditing!(true);
+      await o.heard();
+    }
+    for (const doc of [o.disk.doc(), o.host.doc!]) assert.equal(ids(doc), 'a b mine meanwhile', typing ? 'what was typed is in' : 'the edit made meanwhile is in');
+    assert.equal(findTopic(o.disk.doc().sheets[0].rootTopic, 'a')!.title, typing ? 'A here' : 'A phone', 'the side that was changed last, when the file came or when the typing ended');
+  }
+  // The file is deleted while a save waits for its turn: it is not made again.
+  {
+    const o = await saved();
+    o.disk.waited = () => { o.disk.data.delete(LIFE); o.stores.deleted(LIFE); };
+    o.add('late');
+    await o.stores.settled();
+    assert.ok(!o.disk.data.has(LIFE));
+    assert.ok(o.told.some((m) => /deleted, so this change is not saved/.test(m)));
+  }
+  // A map that was merged with a draft, or with Syncthing's copy, and could not be saved (the file changed once more, and
+  // something is typed): the draft and the copy stay.
+  for (const what of ['draft', 'copy']) {
+    const disk = new Disk(), drafts = new MemoryDrafts();
+    disk.put(LIFE, mapOf(['v0'], node('a')));
+    const other = mapOf(['x1', 'v0'], node('a'), node('kept'));
+    if (what === 'draft') drafts.put(LIFE, { bytes: other, at: 5 }); else disk.put(COPY, other);
+    let o: Open | null = null;
+    disk.waited = () => { disk.put(LIFE, mapOf(['phone1', 'v0'], node('a'), node('phone'))); o!.host.finishEditing = () => { o!.host.finishEditing = null; }; };
+    o = await open(disk, 'here', drafts);
+    await o.heard();
+    assert.equal(ids(disk.doc()), 'a phone');
+    if (what === 'draft') assert.ok(await drafts.get(LIFE), 'the draft stays');
+    else assert.ok(disk.data.has(COPY), 'the copy stays');
+    o.host.finishEditing!(false);
+    o.store.saver.typingEnded!();
+    await o.heard();
+    assert.equal(ids(disk.doc()).split(' ').sort().join(' '), 'a kept phone', 'and it goes in after the typing');
   }
   console.log('ok - a file that went its own way (FS17)');
 }
@@ -198,7 +274,9 @@ async function devices(rounds: number, below: (n: number) => number): Promise<{ 
       out.lost.push(...words.filter((w) => !text.includes(`"${w}"`)));
       out.back.push(...deleted.filter((id) => text.includes(`"${id}"`)).map((id) => `${id} in ${round}`));
     }
-    out.left += [...all[0].data.keys()].length - 1;
+    // A write over the version Syncthing put there a moment before: that version comes again from the other device, and
+    // the conflict copy may stay. It holds nothing the map has not.
+    if (!all.some((d) => d.over)) out.left += [...all[0].data.keys()].length - 1;
   }
   return out;
 }

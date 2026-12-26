@@ -65,6 +65,16 @@ async function run(): Promise<void> {
     await program().run('n.txt', count);
     assert.ok(performance.now() - soon < 1000);
 
+    // The folder goes away while Forma runs: it is made again. Where it cannot be, nobody waits long, and not each time.
+    const p = program();
+    await p.run('n.txt', count);
+    await fs.rm(locks, { recursive: true });
+    const from = performance.now();
+    await p.run('n.txt', async () => { assert.equal((await fs.readdir(locks)).length, 1); });
+    await fs.rm(locks, { recursive: true });
+    await fs.writeFile(locks, 'a file in its place');
+    for (let i = 0; i < 5; i++) await p.run('n.txt', count);
+    assert.ok(performance.now() - from < 2500, `${Math.round(performance.now() - from)} ms`);
     // Where no lock can be had the work is done all the same.
     assert.equal(await new FileTurns(node, vault, path.join(file, 'no folder')).run('n.txt', async () => 'done'), 'done');
     assert.equal(fileTurns({ req: null, os: null }, vault), null, 'a phone has none');

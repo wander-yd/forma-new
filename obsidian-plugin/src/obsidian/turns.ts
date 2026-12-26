@@ -21,6 +21,10 @@ export const STALE = 5000;
 const LOOKS = 20;
 /** Nobody waits longer than this (ms). */
 export const GIVE_UP = 12_000;
+/** So often in a row the lock file could not be made though nobody has it: it cannot be made here now. */
+const REFUSED = 25;
+/** Then nobody tries for this long (ms): a save does not wait each time. */
+const PAUSE = 60_000;
 /** What was left in the folder longer than this (ms) goes when Forma starts. */
 const OLD = 60 * 60 * 1000;
 
@@ -28,6 +32,8 @@ export class FileTurns {
   /** In this program they wait for each other here, without looking at the disk. */
   private readonly tails = new Map<string, Promise<unknown>>();
   private ready: Promise<string | null> | null = null;
+  /** Till when no lock is asked for (performance.now()). */
+  private paused = 0;
 
   /** [vault]: the vault's folder; [folder]: where the lock files are (turnsFolder); [stale]: a test does not wait so long. */
   constructor(private readonly node: { fs: Fs; path: Path; crypto: Crypto; timers: Timers }, private readonly vault: string, private readonly folder: string, private readonly stale = STALE) {}
@@ -55,7 +61,7 @@ export class FileTurns {
   /** The lock file for [path]; null when there can be none here. */
   private async lockOf(path: string): Promise<string | null> {
     const vault = await (this.ready ??= this.start());
-    if (vault === null) return null;
+    if (vault === null || performance.now() < this.paused) return null;
     const name = `${vault}/${path}`.replace(/\\/g, '/').normalize('NFC').toLowerCase();
     return this.node.path.join(this.folder, `${this.node.crypto.createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 32)}.lock`);
   }
@@ -82,17 +88,20 @@ export class FileTurns {
   /** Makes the lock file; what is written in it, or null when it could not be had. */
   private async take(lock: string): Promise<string | null> {
     const { fs, crypto } = this.node, token = crypto.randomUUID(), begun = performance.now();
-    let seen: string | null = null, since = begun, looks = 0;
+    let seen: string | null = null, since = begun, looks = 0, refused = 0;
     for (;;) {
       try {
         await fs.writeFile(lock, token, { flag: 'wx' });
         return token;
-      } catch { /* someone has it (Windows says so in more than one way while a file is being taken away) */ }
+      } catch (e) { // someone has it (Windows says so in more than one way while a file is being taken away), or the folder is gone
+        if ((e as { code?: string }).code === 'ENOENT') await fs.mkdir(this.folder, { recursive: true }).catch(() => {});
+      }
       const now = performance.now(), holder = await fs.readFile(lock, 'utf8').catch(() => null);
       if (holder !== seen) { seen = holder; since = now; looks = 0; }
       if (holder !== null && ++looks > LOOKS && now - since > this.stale) { await this.clear(lock, holder); looks = 0; since = now; }
-      if (now - begun > GIVE_UP) return null;
-      await this.wait(Math.min(2 + looks, 20));
+      refused = holder === null ? refused + 1 : 0;
+      if (now - begun > GIVE_UP || refused > REFUSED) { this.paused = now + PAUSE; return null; }
+      await this.wait(Math.min(2 + looks + refused, 20));
     }
   }
 
