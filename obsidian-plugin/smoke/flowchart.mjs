@@ -276,6 +276,8 @@ export async function flowchartChecks({ part, open, ok, same }) {
     await tap(await centre('[data-note-page] .fn-diagram > svg'));
     ok(await screen(), 'a tap on the flowchart: full screen');
     same(await bar(), [], 'nothing selected: no buttons');
+    await page.keyboard.press('Control+x'); await page.keyboard.press('Delete');
+    same(await words(id), `Plan\n${CHART}`, 'keys do not reach the note box under it');
     await onChart('Interview');
     same(await bar(), ['text', 'next', 'shape', 'connect', 'delete'], 'a step: its buttons, 44 px');
     await press('next');
@@ -303,6 +305,37 @@ export async function flowchartChecks({ part, open, ok, same }) {
     await press('close');
     ok(!await screen() && (await words(id)).includes('D(["Send it"])'), '✕: back on the note page, with the words written');
     ok(await page.evaluate(() => [...document.querySelectorAll('[data-note-page] .fn-diagram text, [data-note-page] .fn-diagram tspan')].some((t) => t.textContent === 'Send it')), '…which shows them');
+    await page.close();
+  });
+
+  await part('flowchart: one finger moves it, two make it larger (phone)', async () => {
+    const { page, m, at, tap, centre, bar, words, screen, settle } = await phone();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ ...p, id: i + 1 })) });
+    const [id] = await m(([t]) => map.addNotes([{ text: `Plan\n${t}`, x: 0, y: 1000 }]), [CHART]);
+    await m(() => map.look(-10, 950, 0.6));
+    await tap(await at('note:Plan'));
+    await tap(await at('note:Plan'));
+    await tap(await centre('[data-note-page] .fn-diagram > svg'));
+    ok(await screen(), 'full screen');
+    const box = () => page.evaluate(() => { const r = document.querySelector('.fn-flows .fn-diagram > svg').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
+    const was = await box();
+    // A drag that begins on a step moves the chart and selects nothing.
+    const from = { x: was.x + was.w / 2, y: was.y + 20 };
+    await touch('touchStart', from);
+    for (const d of [20, 40, 60]) await touch('touchMove', { x: from.x + d, y: from.y + d });
+    await touch('touchEnd'); await settle();
+    const moved = await box();
+    ok(Math.abs(moved.x - was.x - 60) < 2 && Math.abs(moved.y - was.y - 60) < 2, `one finger: the chart moved with it (${moved.x - was.x}, ${moved.y - was.y})`);
+    same(await bar(), [], '…and nothing is selected');
+    const mid = { x: 200, y: 400 }, pair = (d) => [{ x: mid.x - d, y: mid.y }, { x: mid.x + d, y: mid.y }];
+    await touch('touchStart', pair(40)[0]); await touch('touchStart', ...pair(40));
+    for (const d of [55, 70, 80]) await touch('touchMove', ...pair(d));
+    await touch('touchEnd'); await settle();
+    const larger = await box();
+    ok(larger.w / moved.w > 1.7 && larger.w / moved.w < 2.3, `two fingers apart: twice as large (${larger.w / moved.w})`);
+    same(await bar(), [], '…and still nothing is selected');
+    same(await words(id), `Plan\n${CHART}`, 'the note is as it was');
     await page.close();
   });
 

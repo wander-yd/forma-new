@@ -962,7 +962,7 @@ export class Editing {
       } }),
       showDiagram: (svg, at) => {
         finish(true); // the viewer has the keys: nothing is typed under it
-        this.view.showDiagram(svg, at && { id: box.id, ...at });
+        this.view.showDiagram(svg, at && box.noteLines ? { id: box.id, ...at } : undefined); // (a title's chart is only looked at)
       },
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),

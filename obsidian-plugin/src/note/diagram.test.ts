@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { parse } from 'pele';
 import { textToClipAs } from '../paste';
 import { htmlToMarkdown } from './pasted';
-import { diagramCodeAt, diagramNumber, setDiagramAt, flowchartsReady, makesFlowcharts, newFlowchart, OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
+import { diagramCodeAt, diagramNumber, followDiagram, setDiagramAt, flowchartsReady, makesFlowcharts, newFlowchart, OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
 import { htmlOf } from './htree';
 import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
@@ -29,6 +29,13 @@ const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
   assert.equal(setDiagramAt(two, 0, null), two.replace(`\`\`\`mermaid\n${CODE}\n\`\`\`\n`, ''));
   assert.equal(setDiagramAt(two, 2, 'x'), null);
   assert.equal(setDiagramAt(NOTE, 0, null), '', 'a note that was only the diagram is left empty');
+  const note = (...codes: string[]): string => codes.map((c) => `\`\`\`mermaid\n${c}\n\`\`\``).join('\n');
+  assert.equal(followDiagram(note('a', 'b', 'c'), `more words\n${note('a', 'b', 'c')}`, 1), 1);
+  assert.equal(followDiagram(note('a', 'b', 'c'), note('b', 'c'), 1), 0, 'an earlier one went: the same chart is followed');
+  assert.equal(followDiagram(note('a', 'b'), note('x', 'a', 'b'), 1), 2, 'one came before it');
+  assert.equal(followDiagram(note('a', 'b'), note('a', 'B2'), 1), 1, 'it was changed where it is');
+  assert.equal(followDiagram(note('a', 'b'), note('a'), 1), -1, 'it went');
+  assert.equal(followDiagram(note('a', 'b', 'c'), note('b2', 'c'), 1), -1, 'not another chart in its place');
 }
 
 assert.ok(isDiagramLang('mermaid'));

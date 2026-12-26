@@ -8,7 +8,7 @@
 
 import type { IconFn } from '../core/platform';
 import { ensureNoteStyles } from '../note/css';
-import { diagramCodeAt, drawDiagram, setDiagramAt } from '../note/diagram';
+import { diagramCodeAt, drawDiagram, followDiagram, setDiagramAt } from '../note/diagram';
 import { sizeOf } from '../note/flow/drawn';
 import type { Shape } from '../note/flow/edit';
 import { svgDom } from '../note/htree';
@@ -181,6 +181,8 @@ export class FlowScreen {
       if (e.key === 'Tab' && flow.typing) { e.preventDefault(); if (!e.shiftKey) this.next(); this.done(); }
       else if (flow.key(e)) { e.preventDefault(); this.done(); }
     });
+    // The map would paste, and copy what is selected there; words being typed have their own clipboard.
+    for (const what of ['cut', 'copy', 'paste']) el.addEventListener(what, (e) => { e.stopPropagation(); if (!flow.typing) e.preventDefault(); });
     // A press on a button leaves the keys, and a phone's keyboard, where they are.
     el.addEventListener('mousedown', (e) => { if (!flow.owns(e.target)) e.preventDefault(); });
     const esc = (e: KeyboardEvent): void => {
@@ -247,12 +249,21 @@ export class FlowScreen {
     if (!o || this.writing) return;
     const text = this.host.text(o.id);
     if (text === o.saved) return;
-    const code = text === null ? null : diagramCodeAt(text, o.nth);
-    if (text === null || code === null) { this.drop(); return; }
-    // (A step just made, with words still being typed, was not in the note yet: the note from elsewhere wins.)
-    if (o.code !== diagramCodeAt(o.saved, o.nth)) this.host.notice('The note changed meanwhile, so the flowchart was left as it is.');
+    const nth = text === null ? -1 : followDiagram(o.saved, text, o.nth);
+    if (text === null || nth < 0) {
+      if (text !== null) this.host.notice('The note changed meanwhile, so the flowchart was closed.');
+      this.drop();
+      return;
+    }
+    const was = diagramCodeAt(o.saved, o.nth), code = diagramCodeAt(text, nth)!;
+    const unwritten = o.code !== was;
     o.saved = text;
-    if (code !== o.code && !this.redraw(code)) { this.drop(); return; }
+    o.nth = nth;
+    // Only other lines changed: a step just made, with words still being typed, stays. A changed chart wins.
+    if (code !== was) {
+      if (unwritten) this.host.notice('The note changed meanwhile, so the flowchart was left as it is.');
+      if (code !== o.code && !this.redraw(code)) { this.drop(); return; }
+    }
     this.show();
   }
 
@@ -293,7 +304,12 @@ export class FlowScreen {
   private write(code: string | null): void {
     const o = this.open_;
     if (!o) return;
-    if (this.host.text(o.id) !== o.saved) { this.sync(); return; } // changed from elsewhere: not written over
+    if (this.host.text(o.id) !== o.saved) {
+      // Changed from elsewhere. Another line: ours is written into the note as it is now. The chart: not written over.
+      const chart = diagramCodeAt(o.saved, o.nth);
+      this.sync();
+      if (this.open_ !== o || diagramCodeAt(o.saved, o.nth) !== chart) return;
+    }
     const before = o.saved, next = setDiagramAt(before, o.nth, code);
     if (next === null || next === before) return;
     this.writing = true;

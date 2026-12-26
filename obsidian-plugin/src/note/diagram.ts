@@ -146,6 +146,17 @@ export function setDiagramAt(text: string, nth: number, code: string | null): st
   return doc.blocks.every((x) => x.type === 'blank') ? '' : writeMarkdown(doc);
 }
 
+/**
+ * Note [before] is now [after] (changed from elsewhere): which of its diagrams is the one that was number [nth]? The one
+ * with the same code, wherever it went; else the one in its place, when there are as many as before; else -1.
+ */
+export function followDiagram(before: string, after: string, nth: number): number {
+  const codes = (text: string): string[] => { const doc = readMarkdown(text); return diagramBlocks(doc).map((i) => (doc.blocks[i] as { text: string }).text); };
+  const was = codes(before), now = codes(after), same = now.indexOf(was[nth]);
+  if (now[nth] !== undefined && (now[nth] === was[nth] || (same < 0 && now.length === was.length))) return nth;
+  return same;
+}
+
 /** The diagram's code when [text] is one diagram block and nothing else (but blank lines), else null. */
 export function wholeDiagram(text: string): string | null {
   if (!text.includes('mermaid')) return null;
