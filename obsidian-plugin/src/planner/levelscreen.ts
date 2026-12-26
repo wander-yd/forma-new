@@ -84,6 +84,9 @@ const ADD = 'add', LEFT = 'left';
 const DOUBLE_MS = 500, DOUBLE_PX = 10;
 const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel']];
 
+/** What a level screen shows for this session only. */
+export interface LevelSession { at: string; whole: string[] }
+
 export class LevelScreen {
   readonly head: HTMLElement;
   readonly page: HTMLElement;
@@ -130,10 +133,14 @@ export class LevelScreen {
   /** The level shown. */
   get level(): Level { return levelOf(this.at)!; }
 
-  /** Draws it for the first time, on the period of today. (The Daywheel opens on today by itself.) */
-  start(): void {
+  /** What is shown for now, for another screen that shows the same ([start]): the period, and the lists opened whole. */
+  get session(): LevelSession { return { at: this.at, whole: [...this.whole] }; }
+
+  /** Draws it for the first time, on the period of today, or as [as] says. (The Daywheel opens on today by itself: another day it has to be told.) */
+  start(as?: LevelSession): void {
     this.day = this.hooks.today();
-    this.at = periodAt(this.first, this.day);
+    this.at = as && levelOf(as.at) !== 'day' ? as.at : periodAt(as ? 'day' : this.first, this.day);
+    for (const key of as?.whole ?? []) this.whole.add(key);
     this.look = this.hooks.look();
     if (this.level !== 'day') this.hooks.day(null);
     this.drawHead();

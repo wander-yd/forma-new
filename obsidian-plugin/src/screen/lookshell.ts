@@ -32,6 +32,9 @@ export function lookOnlyShell(shell: ScreenShell): ScreenShell {
       icon: (el, name) => p.icon(el, name),
     },
     staged: shell.staged,
+    // (The app's own, for a Pitch: what a friend was sent has neither.)
+    pdfs: shell.staged && shell.pdfs,
+    daywheel: shell.staged && shell.daywheel,
     index: shell.index,
     file: () => shell.file(),
     menu: (items, at, hidden) => shell.menu(items, at, hidden),

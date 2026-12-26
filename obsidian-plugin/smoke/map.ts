@@ -397,14 +397,14 @@ const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display
 let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
 const pushed: Scope[] = [];
-/** The map screen of the Pitch that runs (or ran last), and what its draw check found. */
-let pitchScreen: MapScreen | null = null;
+/** The map screens of the Pitch that runs (or ran last: one for each file it shows), and what its draw check found. */
+let pitchScreens: MapScreen[] = [];
 const pitchFound: string[] = [];
 const openScreen = MapScreen.prototype.open;
 MapScreen.prototype.open = function (this: MapScreen): void {
   openScreen.call(this);
   if (!this.stage.on) return;
-  pitchScreen = this;
+  pitchScreens = [...pitchScreens.filter((s) => s.contentEl.isConnected), this];
   if (drawCheckOn) ((this as unknown as Record<string, unknown>).drawing as Checked).check = (problem) => { pitchFound.push(problem); };
 };
 let keysPage: { el: HTMLElement; stop(): void } | null = null;
@@ -483,6 +483,8 @@ const map = {
     vault.files.set(path, writeMap(doc, 'forma'));
     vault.emit('modify', new TFile(path));
   },
+  /** main.ts: file [path] was changed by something else, so what is open of it is read again. */
+  fileChanged(path: string): void { stores.changedOutside(path); },
   /** Pins Node [id] of the Forma file [path] to the first Sprint of this map, in [status] (what Add to Sprint does there, once a card behind a door can be changed). */
   pinInFile(path: string, id: string, status: 'backlog' | 'wip' | 'done' = 'backlog'): void {
     map.editFile(path, id, { formaTask: { sprint: map.sprintIds()[0], status } });
@@ -2476,8 +2478,9 @@ const map = {
    */
   pitch() {
     const el = document.querySelector<HTMLElement>('.forma-pitch');
-    if (!el || !pitchScreen) return null;
-    const p = pitchScreen as unknown as Record<string, unknown>, ids = [...el.querySelectorAll<SVGGElement>('g[data-id]')];
+    const seen = pitchScreens.find((s) => s.contentEl.isConnected && !s.contentEl.closest('.is-away'));
+    if (!el || !seen) return null;
+    const p = seen as unknown as Record<string, unknown>, ids = [...seen.contentEl.querySelectorAll<SVGGElement>('g[data-id]')];
     const world = (p.world as SVGGElement).getBoundingClientRect(), all = (p.host as ViewHost).doc!.sheets[0].rootTopic, r = (n: number): number => Math.round(n);
     return {
       path: el.querySelector('.forma-pitch-path')!.textContent, count: el.querySelector('.forma-pitch-count')!.textContent,
@@ -2488,6 +2491,21 @@ const map = {
       // px on the screen of the smallest words (the small number of a Node whose own come later is left out)
       words: Math.min(...ids.flatMap((g) => [...g.querySelectorAll('text')]).filter((t) => !/^\d+$/.test(t.textContent ?? '')).map((t) => parseFloat(getComputedStyle(t).fontSize) * (p.viewport as Viewport).scale)),
     };
+  },
+  /**
+   * The middle of what a click in the Pitch would find of Node [id] (screen/stage.ts under): its number ('fold', 'later'),
+   * 'door', 'link' (or a part of its address), 'play', 'note', 'page'. null: not there.
+   */
+  pitchSpot(what: string, id: string): { x: number; y: number } | null {
+    const seen = pitchScreens.find((s) => s.contentEl.isConnected && !s.contentEl.closest('.is-away')), el = seen?.contentEl.querySelector(`g[data-id="${id}"], [data-frame="${id}"]`), found: [number, number][] = [];
+    if (!seen || !el) return null;
+    const r = el.getBoundingClientRect(), step = Math.max(3, Math.min(r.width, r.height) / 24);
+    for (let y = r.top - 30; y <= r.bottom + 30; y += step) for (let x = r.left - 60; x <= r.right + 60; x += step) {
+      const hit = seen.stage.under({ clientX: x, clientY: y });
+      if (hit && (hit.do === what ? !('id' in hit) || hit.id === id : hit.do === 'link' && hit.href.includes(what))) found.push([x, y]);
+    }
+    const mid = (i: 0 | 1): number => found.reduce((n, p) => n + p[i], 0) / found.length;
+    return found.length > 0 ? { x: mid(0), y: mid(1) } : null;
   },
   /** A dialog of the app's opens, with a field that has the focus: it takes Escape, and the other keys go to the field. */
   appDialog(): void {

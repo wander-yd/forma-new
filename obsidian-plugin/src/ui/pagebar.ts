@@ -101,6 +101,9 @@ export class PageBar {
     this.dom.hidden = false;
   }
 
+  /** The numbers are only read: every key is somebody else's (a Pitch's). */
+  fixed(): void { this.where.style.pointerEvents = 'none'; }
+
   hide(): void {
     this.endTyping(false);
     this.dom.hidden = true;

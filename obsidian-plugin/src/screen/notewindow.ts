@@ -1,5 +1,6 @@
 // The window with a Node's note while the mouse rests on it (mapview/notepreview.ts) as the map screen uses it: which Node or
 // card the mouse is on, where the window stands, and typing in it. Part of the map screen (src/mapscreen.ts).
+import { CLEAR } from '../pitch/steps';
 import { fingerUsed } from '../mapview/ui';
 import { hasNote } from '../layout';
 import { noteOf } from '../note';
@@ -11,7 +12,7 @@ import { baseName } from '../attach/embed';
 import type { ScreenParts } from './parts';
 
 /** The note window over the map [s]. */
-export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'screenPictures' | 'shell' | 'viewer' | 'viewport' | 'widthDrag'>): NotePreview {
+export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'noteFiles' | 'notePages' | 'otherLineIds' | 'pictures' | 'screenPictures' | 'shell' | 'stage' | 'viewer' | 'viewport' | 'widthDrag'>): NotePreview {
   /** The page icon of a card the mouse was last on (anchors the window). */
   let iconOver: HTMLElement | null = null;
   const fileOf = (id: string): string | null => s.noteFiles.fileOf(id);
@@ -51,7 +52,10 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
     // of who links here is open, or a note page covers the map.
     busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menus.isOpen
       || s.backlinks.isOpen || s.notePages.page.isOpen || s.screenPictures.row.cropping,
-    openLink: (href, id) => s.links.open(href, false, id, true),
+    stays: s.stage.on,
+    scale: () => s.stage.enlarged,
+    clear: s.stage.on ? CLEAR : undefined,
+    openLink: (href, id) => { if (s.stage.on) s.stage.link(href, id, true); else s.links.open(href, false, id, true); },
     built: (note, id) => s.links.mark(note, id),
     // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
     links: (id) => { const file = fileOf(id); return file === null ? s.linkFiles : s.linkFiles.of(file); },

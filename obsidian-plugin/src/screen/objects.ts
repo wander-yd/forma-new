@@ -118,8 +118,7 @@ export class ScreenObjects {
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   readonly sprintBoxes = new SprintBoxes(this.s.host, {
     ...this.cardEditing, desktop: !this.s.shell.platform.isPhone, colours: BRANCH_COLOURS,
-    // (A look-only screen shows the copy it was given, under whatever name: the Sprint boxes that are in it are drawn.)
-    master: () => this.s.host.viewOnly || isMasterMap(this.s.shell.file()?.path),
+    master: () => this.master(),
     outsideSprints: () => this.s.outside.open,
     redraw: () => { this.s.render(); this.s.contentEl.focus({ preventScroll: true }); },
     render: () => this.s.render(),
@@ -133,7 +132,7 @@ export class ScreenObjects {
     viewWidth: () => this.s.mapSpace().w,
     jumpTo: pan => this.s.viewport.jumpTo(pan),
     openMap: id => { this.s.places.show(id); },
-    doors: this.s.host.viewOnly ? null : this.s.doorSheets,
+    doors: this.s.host.viewOnly && !this.s.shell.staged ? null : this.s.doorSheets,
     writes: this.s.doorWrites,
     openIn: (path, id) => this.s.links.open(wikiHref(`${path}#^${id}`)),
     tagBox: (root, ids, toggle) => this.s.filing.tagBox(root, ids, toggle),
@@ -158,8 +157,8 @@ export class ScreenObjects {
   readonly daywheelBoxes = new DaywheelBoxes(this.s.host, {
     container: this.s.contentEl,
     desktop: !this.s.shell.platform.isPhone,
-    master: () => this.s.host.viewOnly || isMasterMap(this.s.shell.file()?.path),
-    notShared: this.s.host.viewOnly,
+    master: () => this.master(),
+    notShared: this.s.host.viewOnly && !this.s.shell.staged,
     make: this.s.shell.daywheel,
     onFront: (f) => this.s.shell.onFront(f),
     here: () => this.s.gestures.floatingPoint,
@@ -181,6 +180,9 @@ export class ScreenObjects {
     viewDots: (id, x, y) => this.panelMenu(id, x, y, this.registry.moreMenu(id, false)),
     kept: this.s.kept,
   });
+
+  /** Are the Sprint and Daywheel boxes of the file drawn: is it the master map? (A look-only screen shows a copy, under whatever name.) */
+  private master(): boolean { return this.s.shell.staged ? this.s.shell.staged.master : this.s.host.viewOnly || isMasterMap(this.s.shell.file()?.path); }
 
   /** A phone's view goes to a box: the note page closes, nothing waits to be brought on screen, the last blank tap is forgotten. */
   private leave(): void {

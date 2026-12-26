@@ -172,7 +172,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.tree()), tree, 'a Node let go on its bar stays where it was');
     // Its menu.
     const d = await box().locator('.fpl-sep').first().boundingBox();
-    same(await rightClick(page, m, d.x + 4, d.y + 6), ['Delete', 'Connect to…', 'Boundary'], 'its menu');
+    same(await rightClick(page, m, d.x + 4, d.y + 6), ['Pitch', 'Delete', 'Connect to…', 'Boundary'], 'its menu');
     await m(() => map.pick(['Delete']));
     await settle(page);
     same(await box().count(), 0, 'Delete takes it away');
@@ -340,7 +340,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     const blank = await page.locator('.fpl-col').nth(3).boundingBox();
     const at = { x: blank.x + blank.width / 2, y: blank.y + blank.height - 30 };
     await page.mouse.click(at.x, at.y);
-    same([await m(() => map.selected()), await rightClick(page, m, at.x, at.y)], [['Daywheel'], ['Delete', 'Connect to…', 'Boundary']], 'elsewhere on the page it is the box');
+    same([await m(() => map.selected()), await rightClick(page, m, at.x, at.y)], [['Daywheel'], ['Pitch', 'Delete', 'Connect to…', 'Boundary']], 'elsewhere on the page it is the box');
     await m(() => map.closeMenu());
     // Double click: to the Node on the map.
     await card('ethics').dblclick();
@@ -872,7 +872,7 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
 
     // Its menu; Remove view leaves the branch.
     const row = await box().locator('.fdw-viewkind').boundingBox();
-    same(await rightClick(page, m, row.x + 4, row.y + 6), ['Open in map', 'Remove view', 'Connect to…', 'Boundary'], 'its menu');
+    same(await rightClick(page, m, row.x + 4, row.y + 6), ['Pitch', 'Open in map', 'Remove view', 'Connect to…', 'Boundary'], 'its menu');
     await m(() => map.pick(['Remove view']));
     await settle(page);
     same([await box().count(), await view() ?? null, (await m(() => map.tree())).includes('Interviews')], [0, null, true], 'Remove view takes the box only');
