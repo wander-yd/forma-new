@@ -526,6 +526,20 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await tap(await pt('.fn-page-undo', 0));
     await tap(await pt('.fn-page-undo', 0));
 
+    // …and sorting: an empty row put above "c" goes under it again.
+    await finger({ x: td.x, y: td.y }, [], { hold: 400 });
+    await tap(await pt('.fn-ctx button', 0, 'Insert row above'));
+    const gap = await text();
+    const empty = await pt('.fn-editor td', 0);
+    await finger({ x: empty.x, y: empty.y }, [], { hold: 400 });
+    ok(await m(() => { const sorts = [...document.querySelectorAll('[data-note-page] .fn-ctx button')].filter((b) => /^Sort /.test(b.textContent)); return sorts.length === 2 && sorts.every((b) => b.getBoundingClientRect().height >= 44); }), 'touch: the menu has Sort A→Z and Sort Z→A, 44 px tall');
+    await tap(await pt('.fn-ctx button', 0, 'Sort A→Z'));
+    const firstCells = async () => (await text()).split('\n').filter((l) => l.startsWith('|')).map((l) => l.split('|')[1].trim());
+    same(await firstCells(), ['A', '---', 'c', ''], 'touch: Sort A→Z puts the empty row last');
+    await tap(await pt('.fn-page-undo', 0));
+    same(await text(), gap, 'touch: one undo takes the sort back');
+    await tap(await pt('.fn-page-undo', 0));
+
     // The same menu sets the widths, as a finger cannot drag a border: Distribute columns evenly, then Fit to content.
     const head = async () => (await text()).split('\n').find((l) => l.includes('A'));
     const widthsOf = (l) => [...l.matchAll(/<!--w:(\d+)-->/g)].map((x) => Number(x[1]));

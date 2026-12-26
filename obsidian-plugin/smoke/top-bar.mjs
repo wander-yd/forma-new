@@ -196,11 +196,24 @@ export async function topBarChecks({ part, open, ok, same }) {
     await page.locator('.fn-top-menu').getByRole('button', { name: 'Delete row', exact: true }).click(); await settle();
     same(await rows(), 2, 'Delete row takes a row away');
 
+    // Sort is a menu: with two filled rows, A→Z by the caret's column moves the rows and keeps the header.
+    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+    await page.keyboard.type('aa'); await settle();
+    const first = () => page.locator('.fn-editor tr').evaluateAll((t) => t.map((r) => r.cells[0].textContent));
+    const unsorted = await first();
+    await click(page, 'tbl-sort'); await settle();
+    same(await page.locator('.fn-top-menu:visible .fn-act').allTextContents(), ['Sort A→Z', 'Sort Z→A'], 'Sort lists both ways');
+    await page.locator('.fn-top-menu').getByRole('button', { name: 'Sort A→Z', exact: true }).click(); await settle();
+    same(await first(), [unsorted[0], 'aa', unsorted[1]], `A→Z sorts the rows under the header (${unsorted})`);
+    same(await focused(page), true, 'the note keeps the focus after a sort');
+    await page.keyboard.press('Control+z'); await settle();
+    same(await first(), unsorted, 'one undo puts the order back');
+
     // Too narrow for the buttons one by one: one Table button holds the whole list.
     await page.setViewportSize({ width: 560, height: 700 }); await settle();
     ok(await btn(page, 'tbl-menu').isVisible() && !(await btn(page, 'tbl-row-below').isVisible()), 'a narrow bar has one Table button instead');
     await click(page, 'tbl-menu'); await settle();
-    ok((await page.locator('.fn-top-menu:visible .fn-act').count()) >= 11, 'its menu has every tool');
+    ok((await page.locator('.fn-top-menu:visible .fn-act').count()) >= 13, 'its menu has every tool');
     await page.keyboard.press('Escape'); await settle();
     await page.setViewportSize({ width: 1280, height: 720 }); await settle();
     ok(await btn(page, 'tbl-row-below').isVisible(), 'wide again: the buttons one by one');
