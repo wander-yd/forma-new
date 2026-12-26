@@ -6,6 +6,8 @@ import type { App, TFile } from 'obsidian';
 import type { Files } from '../core/files';
 import type { FileOut, IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
+import { type BookSpot, spotPart } from '../books/spot';
+import { quoteNote } from '../bookquote';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
@@ -30,17 +32,22 @@ export interface BookSetup {
   notice(message: string): void;
 }
 
-/** Shows the file at [path] in a tab of [type] beside what is shown now: the tab it has already, else with the other books and Word files, else a new split. */
-export async function openBeside(app: App, path: string, type: string): Promise<void> {
+/** Shows the file at [path] in a tab of [type] beside what is shown now: the tab it has already, else with the other books and Word files, else a new split. A book opens at [spot]. */
+export async function openBeside(app: App, path: string, type: string, spot?: BookSpot): Promise<void> {
   const open = [BOOK_VIEW, WORD_VIEW].flatMap((t) => app.workspace.getLeavesOfType(t));
   const same = open.find((l) => (l.getViewState().state as { file?: unknown } | undefined)?.file === path);
+  // (Said to the tab as Obsidian says it for a link clicked in a note: BookView.setEphemeralState.)
+  const at = spot && { subpath: spotPart(spot) };
   if (same) {
+    // (A tab not looked at since the app started has no reader yet.)
+    await (same as { loadIfDeferred?(): Promise<void> }).loadIfDeferred?.();
     app.workspace.setActiveLeaf(same, { focus: true });
+    if (at) same.setEphemeralState(at);
     return;
   }
   if (open[0]) app.workspace.setActiveLeaf(open[0]);
   const leaf = open[0] ? app.workspace.getLeaf('tab') : app.workspace.getLeaf('split', 'vertical');
-  await leaf.setViewState({ type, state: { file: path }, active: true });
+  await leaf.setViewState({ type, state: { file: path }, active: true }, at);
 }
 
 /**
@@ -119,6 +126,7 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     kept: setup.kept,
     readings: () => bookReadings(app, node, file.path, setup.folder(), md5, Date.now()),
     icon,
+    quote: (q) => quoteNote(q, app.metadataCache.fileToLinktext?.(file, '', false) ?? file.path),
     web: (url) => {
       void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });
     },

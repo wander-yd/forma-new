@@ -37,6 +37,7 @@ import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
 import { BOOK_VIEW, type BookSetup, handBook, openBeside, showBook } from './obsidian/booktab';
+import { type BookSpot, parseSpot } from './books/spot';
 import { type WordTab, showWord } from './obsidian/wordtab';
 import { WORD_VIEW, isWord } from './obsidian/wordtypes';
 import type { BookShelf } from './books/shelf';
@@ -139,12 +140,12 @@ export class XmindView extends FileView {
       books,
       // A book or a Word file opens beside the space (desktop). A phone hands a book to another app, the Reading app, and
       // reads a Word file full screen.
-      readBook: (path) => {
+      readBook: (path, spot) => {
         if (isWord(path)) {
           if (Platform.isMobile) this.readWord(path);
           else void openBeside(this.app, path, WORD_VIEW);
         } else if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
-        else void openBeside(this.app, path, BOOK_VIEW);
+        else void openBeside(this.app, path, BOOK_VIEW, spot);
       },
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -449,6 +450,8 @@ export class BookView extends FileView {
   private reader: BookReader | null = null;
   /** Counts the files this tab was given: what is still being read for an earlier one is dropped. */
   private loads = 0;
+  /** A link's place that was asked for while the book was still being read. */
+  private spot: BookSpot | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly setup: BookSetup) {
     super(leaf);
@@ -476,10 +479,24 @@ export class BookView extends FileView {
     if (gone()) { reader?.destroy(); return; }
     this.reader = reader;
     if (this.app.workspace.getActiveViewOfType(BookView) === this) reader?.focus();
+    if (this.spot) reader?.openAt(this.spot);
+    this.spot = null;
+  }
+
+  /** A link to words of the book: from a space (openBeside), or Obsidian's own for a link in a note. */
+  setEphemeralState(state: unknown): void {
+    super.setEphemeralState?.(state);
+    const subpath = (state as { subpath?: unknown } | null)?.subpath;
+    const spot = typeof subpath === 'string' ? parseSpot(subpath).spot : null;
+    if (!spot) return;
+    if (this.reader) this.reader.openAt(spot);
+    else this.spot = spot;
   }
 
   async onUnloadFile(): Promise<void> {
     this.loads++;
+    // (A place asked for in this book is nothing in the next one.)
+    this.spot = null;
     this.drop();
   }
 

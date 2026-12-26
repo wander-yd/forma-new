@@ -7,10 +7,12 @@ import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
-import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, onOpen, ownAt, parseOwn, percentWords, startOf, whileOpen } from './follow';
+import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, whileOpen } from './follow';
 import { Pages } from './pages';
 import type { Place } from './percent';
 import type { Progress } from './progressfile';
+import { quoteLines, rangeAt, shareOf } from './quote';
+import { type BookQuote, type BookSpot, QUOTE_TYPE } from './spot';
 
 export interface ReaderHost {
   /** What this device keeps. */
@@ -20,13 +22,15 @@ export interface ReaderHost {
   icon(el: HTMLElement, name: string): void;
   /** A web link of the book was pressed: say where it goes before going. */
   web(url: string): void;
+  /** Words of the book as they go to a note, with a link back. Left out: they are copied and dragged as they are. */
+  quote?(q: BookQuote): string;
   /** Open the file in the computer's own app. */
   elsewhere?(): void;
   now(): number;
 }
 
 /** Where to show a chapter: a share of it, its last page, a named place in it, or the words found. */
-type Target = { at: number } | { end: true } | { anchor: string } | { found: Match };
+type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number };
 type Panel = 'contents' | 'find' | 'size';
 
 const SIZES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -116,6 +120,13 @@ export class BookReader {
   /** The bar over the page: the book went to another device's place, or one is offered. */
   private offer: { offer: Offer; back: Place | null } | null = null;
   private readonly told = new Set<string>();
+  /** A link to words of the book: asked for before the book showed; the place left for it, for the way back. */
+  private asked: BookSpot | null = null;
+  private left: Place | null = null;
+  /** The place a link names is not in this copy of the book. */
+  private missing = false;
+  /** A page was turned since a link was followed: the next link's way back leads to where the reading is now. */
+  private readOn = false;
   private open: Panel | null = null;
   private query = '';
   private readonly texts = new Map<number, ChapterText | null>();
@@ -174,6 +185,59 @@ export class BookReader {
     this.area.addEventListener('wheel', (e) => this.roll(e), { passive: false });
     // A picture that has loaded takes room: the pages are counted again.
     this.flow.addEventListener('load', () => this.layout(), true);
+    // Words copied or dragged out of the book take a link back to their chapter (§3).
+    this.el.addEventListener('copy', (e) => {
+      const words = (e.target as HTMLElement).tagName === 'INPUT' ? null : this.selected();
+      if (words === null || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', words);
+    });
+    this.flow.addEventListener('dragstart', (e) => {
+      const words = this.selected(e.target as Node);
+      if (words === null || !e.dataTransfer) return;
+      e.dataTransfer.clearData();
+      e.dataTransfer.setData('text/plain', words);
+      e.dataTransfer.setData(QUOTE_TYPE, words);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
+  }
+
+  /** The words selected on the page, as they go to a note; null when none are. [dragged]: what is being dragged, which must be among them. */
+  private selected(dragged?: Node): string | null {
+    const selection = this.doc.defaultView!.getSelection(), page = this.drawn;
+    if (!this.host.quote || !page || !selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    // (It must begin or end in the text: "select all" is of the whole window, not of words of the book.)
+    if (!page.contains(selection.anchorNode) && !page.contains(selection.focusNode)) return null;
+    const range = selection.getRangeAt(0).cloneRange();
+    if (dragged && !range.intersectsNode(dragged)) return null;
+    if (!page.contains(range.startContainer)) range.setStart(page, 0);
+    if (!page.contains(range.endContainer)) range.setEnd(page, page.childNodes.length);
+    const around = range.commonAncestorContainer;
+    const inPre = !!(around.nodeType === 1 ? around as Element : around.parentElement)?.closest('pre');
+    const lines = quoteLines(range.cloneContents(), inPre);
+    if (lines.length === 0) return null;
+    return this.host.quote({
+      lines, title: this.book.title, name: this.nameOf(this.chapter),
+      chapter: this.book.chapters[this.chapter].path, at: shareOf(page, range.startContainer, range.startOffset),
+    });
+  }
+
+  /** A link to words of this book was followed: their page shows, with the way back. */
+  openAt(spot: BookSpot): void {
+    if (!this.started) { this.asked = spot; return; }
+    const chapter = this.book.chapters.findIndex((c) => c.path === spot.chapter);
+    const from = this.place;
+    this.close();
+    this.offer = null;
+    this.missing = chapter < 0;
+    if (chapter >= 0) {
+      this.go(chapter, { words: spot.at });
+      // (Where the way back led already is kept when one link is followed after another with nothing read in between.)
+      if (this.readOn || !this.left) this.left = samePlace(this.book.chapters, from, this.place) ? null : from;
+      this.readOn = false;
+    }
+    this.drawBar();
+    this.focus();
   }
 
   /** Shows the book where it was last read, on whichever device that was. */
@@ -194,6 +258,12 @@ export class BookReader {
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at });
     this.drawBar();
+    // Opened by a link: its place is shown, and the way back leads to where the book would have opened.
+    if (this.asked) {
+      const spot = this.asked;
+      this.asked = null;
+      this.openAt(spot);
+    }
     const Observer = (this.doc.defaultView as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (Observer) { this.watched = new Observer(() => this.layout()); this.watched.observe(this.area); }
   }
@@ -287,6 +357,7 @@ export class BookReader {
     if ('end' in target) page = pages.count - 1;
     else if ('anchor' in target) page = this.anchorPage(target.anchor);
     else if ('found' in target) page = this.foundPage(target.found);
+    else if ('words' in target) page = this.wordsPage(target.words);
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
     if (!('at' in target)) {
@@ -315,6 +386,11 @@ export class BookReader {
     if (win.Highlight && win.CSS?.highlights) win.CSS.highlights.set(this.mark, new win.Highlight(range));
     const rect = range.getClientRects()[0];
     return rect ? this.pages.pageAt(rect) : null;
+  }
+
+  private wordsPage(share: number): number | null {
+    const range = this.drawn && rangeAt(this.drawn, share);
+    return range ? this.pages.pageAt(range.getClientRects()[0]) : null;
   }
 
   private rangeOf(m: Match): Range | null {
@@ -350,6 +426,7 @@ export class BookReader {
       if (chapter < 0) return;
       this.go(chapter, by > 0 ? { at: 0 } : { end: true });
     }
+    this.readOn = true;
     this.remember();
     this.close();
   }
@@ -389,13 +466,15 @@ export class BookReader {
   private drawBar(): void {
     const bar = this.bar, shown = this.offer;
     bar.textContent = '';
-    bar.hidden = !shown;
-    if (!shown) return;
+    bar.hidden = !shown && !this.left && !this.missing;
+    if (!shown) {
+      if (!bar.hidden) this.quoteBar();
+      return;
+    }
     const { offer, back } = shown, words = this.doc.createElement('span');
     if (back) {
       words.textContent = `From ${offer.from}: ${offer.percent}%`;
-      const start = startOf(this.book.chapters);
-      const to = !canCount(this.book.chapters) ? '' : back.chapter === start.chapter && back.at === 0 ? 'start' : percentWords(this.book.chapters, back);
+      const to = this.backWords(back);
       bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
         this.go(back.chapter, { at: back.at });
@@ -405,11 +484,33 @@ export class BookReader {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
         this.offer = { offer, back: this.place };
+        this.left = null;
+        this.missing = false;
         this.go(offer.place.chapter, { at: offer.place.at });
         this.drawBar();
       }));
     }
     bar.append(this.button('dismiss', 'Close', 'x', () => { this.offer = null; this.drawBar(); }));
+  }
+
+  /** The bar after a link: the way back to where the book was. */
+  private quoteBar(): void {
+    const words = this.doc.createElement('span'), back = this.left;
+    const shut = (): void => { this.left = null; this.missing = false; this.drawBar(); };
+    words.textContent = this.missing ? 'The place the link names is not in this book.' : 'From a link';
+    this.bar.append(words);
+    if (back) {
+      const to = this.backWords(back);
+      this.bar.append(this.button('back', to ? `Back to ${to}` : 'Back', '', () => { this.go(back.chapter, { at: back.at }); shut(); }));
+    }
+    this.bar.append(this.button('dismiss', 'Close', 'x', shut));
+  }
+
+  /** How "Back to …" names [place]; '' when there is nothing to count. */
+  private backWords(place: Place): string {
+    const start = startOf(this.book.chapters);
+    if (!canCount(this.book.chapters)) return '';
+    return place.chapter === start.chapter && place.at === 0 ? 'start' : percentWords(this.book.chapters, place);
   }
 
   // ------------------------------------------------------------- contents, find, text size
