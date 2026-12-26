@@ -2,12 +2,13 @@
 // a folder on the real disk, a real keyboard and mouse, and beside it another program that saves the same file as the Obsidian
 // plugin does (smoke/winapp-other.ts). Run by .github/workflows/app.yml: node smoke/winapp.mjs <forma-app.exe> [folder for pictures]
 // It uses this computer's own folder of locks and what the app remembers: not for a computer where the app is in use.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
@@ -16,6 +17,7 @@ const [exe, shots] = process.argv.slice(2);
 await build({ entryPoints: ['smoke/winapp-other.ts'], bundle: true, platform: 'node', format: 'esm', outfile: 'build/app-other.mjs', logLevel: 'warning' });
 const { Other, sample, titles } = await import(pathToFileURL(path.resolve('build/app-other.mjs')).href);
 
+const run = promisify(execFile);
 const fails = [];
 let checks = 0;
 const ok = (cond, what) => { checks++; if (!cond) { fails.push(what); console.log(`  FAILED: ${what}`); } };
@@ -64,8 +66,8 @@ async function start() {
  */
 async function close(end = false, ms = 9000) {
   const from = Date.now();
-  if (end) execFileSync('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' });
-  else execFileSync('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`], { stdio: 'ignore' });
+  if (end) await run('taskkill', ['/PID', String(child.pid)]);
+  else await run('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`]);
   const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]);
   await browser.close().catch(() => {});
   return ended ? Date.now() - from : -1;
@@ -190,10 +192,11 @@ try {
     // What the page asks the other side for while it closes, told when this fails.
     const asked = [], from = Date.now();
     await page.exposeFunction('__asked', (t) => { asked.push(`${Date.now() - from} ${t}`); });
+    const ipc = (what) => (q) => { const u = (q.request?.() ?? q).url(); if (u.includes('ipc.localhost')) asked.push(`${Date.now() - from} ${decodeURIComponent(u.split('/').pop())} ${what}${q.status ? ` ${q.status()} ${q.headers()['tauri-response'] ?? ''}` : ''}`); };
+    page.on('request', ipc('...'));
+    page.on('response', ipc('done'));
+    page.on('requestfailed', ipc('failed'));
     await page.evaluate(() => {
-      const core = window.__TAURI__.core, was = core.invoke;
-      try { core.invoke = (c, a, o) => { const r = was(c, a, o); window.__asked(`${c}...`); r.then(() => window.__asked(`${c} done`), (e) => window.__asked(`${c}: ${e}`)); return r; }; } catch (e) { window.__asked(`not told: ${e}`); }
-      if (core.invoke === was) window.__asked('not told');
       for (const e of ['blur', 'pagehide', 'error', 'unhandledrejection']) window.addEventListener(e, (x) => window.__asked(`${e} ${x.message ?? x.reason ?? ''}`));
       document.addEventListener('visibilitychange', () => window.__asked(document.visibilityState));
       return window.__TAURI__.event.listen('closing', () => window.__asked(`closing; ${document.activeElement?.className}`)).then(() => {});
