@@ -113,6 +113,9 @@ export class OwnProgress {
   private readonly fails = new Map<string, number>();
   private readonly books = new Map<string, Promise<void>>();
   private readonly files = new Map<string, Promise<void>>();
+  /** The books whose turn to be written is still to come, and what is being written of the others. */
+  private readonly queued = new Set<string>();
+  private readonly writing = new Map<string, unknown>();
   private told = false;
   private closed = false;
 
@@ -159,12 +162,17 @@ export class OwnProgress {
   }
 
   private send(md5: string): void {
+    // (Several things say at once that the tab is left: that is one write.)
+    if (this.queued.has(md5) || (this.writing.has(md5) && this.writing.get(md5) === this.waiting.get(md5))) return;
     this.disarm(md5);
+    this.queued.add(md5);
     this.books.set(md5, (this.books.get(md5) ?? Promise.resolve()).then(async () => {
       const w = this.waiting.get(md5);
+      this.queued.delete(md5);
       if (!w) return;
+      this.writing.set(md5, w);
       try {
-        await this.write(w);
+        await this.write(w).finally(() => { this.writing.delete(md5); });
         this.fails.delete(md5);
         if (this.waiting.get(md5) === w) { this.waiting.delete(md5); this.disarm(md5); }
         // (Turned on while it was written after a failure: then nothing was set for it.)

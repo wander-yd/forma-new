@@ -71,6 +71,9 @@ void (async () => {
   assert.equal(endsWith([chapter('c1', 9), chapter('n2', 9, '', false)], 1), false, 'a note that pops up is not the end');
   const comic = [chapter('p1', 0), chapter('p2', 40), ...Array.from({ length: 200 }, (_, i) => chapter(`p${i + 3}`, 0))];
   assert.deepEqual([lastChapter(comic), endsWith(comic, 1), endsWith(comic, 100), endsWith(comic, 201)], [201, false, false, true], 'a comic with a page of words in front ends with its last picture');
+  const credits = [chapter('p1', 0), chapter('p2', 60), chapter('p3', 50, 'Copyright'), ...Array.from({ length: 200 }, (_, i) => chapter(`p${i + 4}`, 0))];
+  assert.deepEqual([lastChapter(credits), endsWith(credits, 1), endsWith(credits, 2), endsWith(credits, 202)], [202, false, false, true], 'also with its copyright page there');
+  assert.equal(lastChapter([...chapters, chapter('c5', 0), chapter('c6', 0)]), 1, 'pictures after the sources of a book of words');
   assert.deepEqual([lastChapter([chapter('n1', 9, '', false)]), lastChapter([])], [-1, -1]);
 
   // ---------------------------------------------------------------- the id
@@ -219,6 +222,17 @@ void (async () => {
     while (runs.length > 0) { runs.shift()!(); await tick(); }
     assert.deepEqual([json(text!).books[0].percent, waits], [20, [5000, 30_000, 60_000, 120_000, 240_000, 300_000]]);
   }
+  { // the tab is closed while the first write is still kept waiting: that is one failure, not three
+    const waits: number[] = [];
+    const own = new OwnProgress({ file: async () => { await tick(); throw new Error('in use'); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (_run, ms) => { waits.push(ms); return () => {}; } });
+    own.save('b', reading());
+    own.flush();
+    own.flush();
+    await new Promise<void>((r) => { setImmediate(r); });
+    own.flush();
+    await (own as unknown as { running(): Promise<void> }).running();
+    assert.deepEqual(waits, [5000, 30_000]);
+  }
   { // a drive that never answers holds up only the books on it
     let text: string | null = null;
     const near: OwnFile = { path: 'near', read: async () => text, write: async (t) => { text = t; }, putAside: async () => {} };
@@ -278,6 +292,16 @@ void (async () => {
     assert.equal(await share.read(), 'three', 'held for a moment while it is read');
     await share.write('five');
     assert.equal(await share.read(), 'five', 'a drive that cannot say when it is written');
+
+    // Forma was updated while the one before still writes: its half file is left alone. One left by a crash is not in the way.
+    const half = `${folder}/forma-some-id-1.tmp`;
+    fs.writeFileSync(half, 'ha');
+    await assert.rejects(share.write('six'), /EEXIST/);
+    assert.deepEqual([fs.readFileSync(half, 'utf8'), await share.read()], ['ha', 'five']);
+    const old = new Date(Date.now() - 2 * MIN);
+    fs.utimesSync(half, old, old);
+    await share.write('six');
+    assert.deepEqual([fs.existsSync(half), await share.read()], [false, 'six']);
     fs.unlinkSync(`${folder}/${ownFileName('some-id-1')}`);
     assert.equal(ownFile({ req: null, os: null }, folder, 'x', wait), null, 'a phone writes none');
 

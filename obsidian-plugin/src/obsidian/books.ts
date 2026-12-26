@@ -33,10 +33,13 @@ export function diskReading(node: NodeSide): ReadingFolder | null {
   };
 }
 
-type WriteFs = Pick<typeof import('node:fs/promises'), 'open' | 'readFile' | 'rename' | 'unlink'>;
+type WriteFs = Pick<typeof import('node:fs/promises'), 'open' | 'readFile' | 'rename' | 'stat' | 'unlink'>;
 
 /** How long another program (Syncthing, a virus scanner) that has the file open is waited for (ms), each time it is in the way. */
 const BUSY = [50, 200, 600];
+
+/** A half file that nothing was written to for so long was left by a crash (ms). */
+const LEFT = 60_000;
 
 /** This computer's file [id] in the `.reading` folder at [folder], a whole path. Null where there is no Node (a phone). */
 export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: number) => Promise<void>): OwnFile | null {
@@ -59,8 +62,11 @@ export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: n
     path,
     read: () => patient(() => disk.readFile(path, 'utf8')).catch((e: { code?: string }) => { if (e.code === 'ENOENT') return null; throw e; }),
     async write(text) {
+      // (Forma that was just updated may still be writing: its half file is not taken from it.)
+      const left = await disk.stat(half).then((s) => Math.abs(Date.now() - s.mtimeMs) > LEFT, () => false);
+      if (left) await disk.unlink(half);
+      const f = await disk.open(half, 'wx');
       try {
-        const f = await disk.open(half, 'w');
         // (On the disk before it gets its name, or a computer that loses its power now has an empty file. Not every drive can say so.)
         try { await f.writeFile(text, 'utf8'); await f.sync().catch(() => {}); } finally { await f.close(); }
         await move(half, path);
