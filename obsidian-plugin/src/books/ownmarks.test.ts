@@ -178,6 +178,16 @@ void (async () => {
     for (let i = 0; i < 30; i++) await b.pass(300_000);
     assert.deepEqual(b.told, ['the Books folder is not there now, or is empty true']);
   }
+  { // on a Mac one file can be written with other capitals: the two writes wait for each other
+    const b = bench(), own = new OwnMarks(b.host), file = await b.host.file('b', A), host = b.host.file;
+    b.host.file = async (path, md5) => (path === 'b' ? { ...file, path: '/Users/Ann/f' } : path === 'c' ? { ...file, path: '/users/ann/f' } : host(path, md5));
+    own.save('b', book, [mark(1)]);
+    own.save('c', { ...book, md5: 'c'.repeat(32) }, [mark(2)]);
+    own.flush();
+    await b.pass(0);
+    await b.pass(0);
+    assert.deepEqual([idsIn(b.state.text), parseMarks(b.state.text!, 'f', 'c'.repeat(32))!.length], [['1'], 1]);
+  }
   { // an older copy of the file is put in its place: what was made since is put back
     const b = bench(), own = new OwnMarks(b.host);
     own.save('b', book, [mark(1)]);

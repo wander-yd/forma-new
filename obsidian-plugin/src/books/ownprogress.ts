@@ -87,6 +87,8 @@ export class Away extends Error { /** [tell]: false when nothing is wrong, only 
 /** (Some 45 minutes: then it can also be a setting that is wrong.) */
 export const TELL_AWAY = 12;
 
+/** For whose turn it is to write: two paths that may be one file (a Mac does not tell capitals either) wait for each other. */
+export const turnKey = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
 /** One file or folder, however its path is written: Windows does not tell capitals from small letters, others can. */
 export const fileKey = (path: string): string => (/^(?:[a-z]:|\\\\|\/\/)/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path);
 
@@ -204,7 +206,7 @@ export class OwnProgress {
   private async write(w: Waiting): Promise<void> {
     const file = await this.host.file(w.path);
     if (!file) return;
-    const key = fileKey(file.path);
+    const key = turnKey(file.path);
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
       const book = `${w.reading.md5} ${key}`;
       if ((this.wrote.get(book) ?? 0) > w.turn) return;

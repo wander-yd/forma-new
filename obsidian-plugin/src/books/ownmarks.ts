@@ -4,7 +4,7 @@
 
 import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, booksIn, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
 import { type MarkFinder, type Passage, compareSpots } from './markplace';
-import { Away, type OwnFile, TELL_AWAY, fileKey } from './ownprogress';
+import { Away, type OwnFile, TELL_AWAY, fileKey, turnKey } from './ownprogress';
 
 export interface MarkedBook { md5: string; title: string; author: string }
 
@@ -242,8 +242,8 @@ export class OwnMarks {
   }
 
   private async write(w: Waiting, marks: Mark[]): Promise<void> {
-    const file = await this.host.file(w.path, w.book.md5), key = fileKey(file.path);
-    const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
+    const file = await this.host.file(w.path, w.book.md5), key = fileKey(file.path), turn = turnKey(file.path);
+    const mine = (this.files.get(turn) ?? Promise.resolve()).then(async () => {
       const now = await file.read(), rescue = this.rescued(), good = this.good.get(key) ?? rescue.get(key) ?? null;
       let change = withMarks(now, w.book, marks, this.host.device);
       // (Gone or damaged since it was last seen here: what was in it then is not lost.)
@@ -266,7 +266,7 @@ export class OwnMarks {
       const text = change?.text ?? now;
       if (text !== null) this.good.set(key, text);
     });
-    this.files.set(key, mine.catch(() => {}));
+    this.files.set(turn, mine.catch(() => {}));
     await mine;
   }
 }
