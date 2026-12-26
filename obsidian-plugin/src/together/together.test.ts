@@ -101,6 +101,8 @@ function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null): 
 function whole(s: RawSheet, why: string): void {
   const ids = all(s.rootTopic).map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length, `${why}: an id is there twice`);
+  const rounds = all(s.rootTopic).flatMap(bracketsOn);
+  assert.equal(new Set(rounds).size, rounds.length, `${why}: a Boundary is there twice`);
   const ends = endsAlong([s.rootTopic]);
   for (const l of linesOf(s)) assert.ok(ends.has(l.end1Id as string) && ends.has(l.end2Id as string), `${why}: line ${l.id} has no end`);
   for (const t of all(s.rootTopic)) if (t.children) assert.ok(Object.keys(t.children).length > 0 && Object.values(t.children).every((l) => (l as unknown[]).length > 0), `${why}: ${t.id} has an empty list`);
@@ -624,6 +626,44 @@ for (const first of [0, 1]) {
   assert.equal(get(t.who(0).sheet, 'v').title, 'Tour · Kanban view');
   t.edit(0, drop('v')); t.edit(1, named('Trip')); t.send(first); t.send(1 - first);
   assert.deepEqual([find(t.settle(), 'v'), get(t.who(0).sheet, 'b').title], [undefined, 'Trip']);
+}
+// What was changed in a branch that another one had just deleted: undo takes back the change, and never the branch.
+{
+  const edits: [string, (s: RawSheet) => void, (s: RawSheet) => void][] = [
+    ['title', title('b1', 'X'), () => {}], ['new', add('n', 'b1'), () => {}], ['line', line('l2', 'c', 'b11'), () => {}],
+    ['moved in', into('a1', 'b1'), () => {}], ['moved out', into('b11', 'c'), (s) => { drop('b')(s); add('b11', 'c')(s); }],
+  ];
+  for (const [what, how, end] of edits) for (const first of [0, 1]) {
+    const t = table(), want = withFloats();
+    t.edit(0, how); t.edit(1, drop('b')); t.send(first); t.send(1 - first); t.settle();
+    t.who(0).undo();
+    if (what === 'moved out') { const was = clone(want); end(want); settle(want, was); }
+    assert.equal(text(t.settle()), text(want), `${what}, ${first} first`);
+  }
+}
+{ // Lines without an id (another tool's): two people each draw one, and both are there; such a line comes back with its Node.
+  const s0 = withFloats();
+  s0.relationships = [{ end1Id: 'a1', end2Id: 'c' }];
+  const t = new Table(s0, ['ann', 'ben']);
+  t.edit(0, line('l2', 'a', 'b')); t.edit(1, line('l3', 'b', 'c'));
+  assert.deepEqual(lines(t.settle()), ['undefined a1-c', 'l2 a-b', 'l3 b-c']);
+  t.edit(0, drop('a1')); t.edit(1, title('a1', 'ben')); t.send(0); t.send(1);
+  assert.deepEqual(lines(t.settle()).sort(), ['l2 a-b', 'l3 b-c', 'undefined a1-c']);
+}
+// A Boundary that went to another Node with all it was round, while somebody put a Node in it: it is there once.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, (s) => { into('b1', 'c')(s); into('b2', 'c')(s); });
+  t.edit(1, (s) => { add('b3', 'b')(s); (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1', 'b2', 'b3']; });
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([all(s.rootTopic).flatMap(bracketsOn), kids(s, 'b')], [['f1'], ['b3']]);
+}
+{ // Dragged into a branch, and by somebody else into another: undo leaves it there, without a place on the space.
+  const t = table();
+  t.edit(0, (s) => { into('n2', 'a')(s); delete get(s, 'n2').position; }); t.settle(); t.edit(1, into('n2', 'c')); t.settle();
+  assert.equal(t.who(0).undo().change, null);
+  assert.equal(get(t.settle(), 'n2').position, undefined);
 }
 { // Two people each put a Node in one Boundary: both are in it. What it is counted from says nothing by itself.
   const t = table(), more = (id: string) => (s: RawSheet): void => { add(id, 'b')(s); const f = (get(s, 'b').boundaries as Json[])[0]; f.formaIds = [...(f.formaIds as string[]), id]; };

@@ -142,7 +142,9 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, kids, go
         break;
       }
       case 'items': {
-        const p = itemsIn(x), q = itemsIn(y);
+        // (One without an id, of another tool, is let be while it is as it was, or went with its Nodes.)
+        const ided = (v: unknown, yes: boolean): unknown => (Array.isArray(v) ? (v as unknown[]).filter((e) => (isObject(e) && typeof e.id === 'string') === yes) : v), rest = ided(y ?? [], false) as Json[];
+        const p = same((ided(x ?? [], false) as Json[]).filter((e) => rest.some((o) => same(o, e)) || !isObject(e) || !goes(k, e)), rest) ? itemsIn(ided(x, true)) : null, q = itemsIn(ided(y, true));
         // (An empty list is as good as none.)
         if (!p || !q || !inOrder([...p.keys()], [...q.keys()])) break;
         for (const [i, e] of p) if (!q.has(i) && !goes(k, e)) set([k, i], undefined);

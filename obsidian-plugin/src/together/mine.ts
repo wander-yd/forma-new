@@ -10,8 +10,8 @@ import { type Change, type Numbered, type Op, LISTS, alike, fieldsOf, kidsOf, pa
 import { WORDS, diff } from './diff';
 import { type Mark, Room } from './room';
 
-/** The map before and after something done here, by the own change with the count [c], and the number that has. */
-interface Step { c: number; n: number; before: RawSheet; after: RawSheet }
+/** The map before and after something done here, by the own change with the count [c], and the number that has. [made]: the Nodes that change put there. */
+interface Step { c: number; n: number; made: ReadonlySet<string>; before: RawSheet; after: RawSheet }
 /** What an undo or redo did. [change]: to be sent; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
 export interface Taken { change: Change | null; left: number }
 
@@ -44,7 +44,7 @@ export class Mine {
   edit(after: RawSheet): Change | null {
     const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
     if (!c) return null;
-    this.undos.push({ c: c.c, n: this.room.n, before, after: this.sheet });
+    this.undos.push({ c: c.c, n: this.room.n, made: madeBy(c), before, after: this.sheet });
     if (this.undos.length > STEPS) this.undos.shift();
     this.redos = [];
     return c;
@@ -62,8 +62,15 @@ export class Mine {
       // What a step is taken back to is what was there before it in the room's order: with [c] in it.
       this.look();
       for (const w of this.waiting) {
-        const before = this.sheet;
+        let before = this.sheet;
+        const was = this.room.asleep(w) ? this.room.copy() : null;
         this.on(w);
+        // (It brought back what somebody else deleted: that is no part of the step. Without it, an undo would delete all of that.)
+        if (was && this.room.woke.length > 0) {
+          was.wake(this.room.woke, { ...w, n: this.room.n });
+          this.seenAs = share(this.seenAs, was.sheet, this.hints);
+          before = this.sheet;
+        }
         this.look();
         for (const s of [...this.undos, ...this.redos]) if (s.c === w.c) Object.assign(s, { n: this.room.n, before, after: this.sheet });
       }
@@ -94,7 +101,7 @@ export class Mine {
     if (!step) return { change: null, left: 0 };
     const before = this.sheet, { ops, left } = this.mine(diff(step.after, step.before), step);
     const change = this.did(ops);
-    if (change) to.push({ c: change.c, n: this.room.n, before, after: this.sheet });
+    if (change) to.push({ c: change.c, n: this.room.n, made: madeBy(change), before, after: this.sheet });
     return { change, left };
   }
 
@@ -103,9 +110,9 @@ export class Mine {
    * nobody else touched since. A step that made Nodes of words, or words of Nodes, is taken back whole or not at all:
    * half of it would show the same words twice, or nowhere.
    */
-  private mine(ops: readonly Op[], { n, before, after }: Step): { ops: Op[]; left: number } {
+  private mine(ops: readonly Op[], { n, made, before, after }: Step): { ops: Op[]; left: number } {
     // Tried one after the other on a copy, for one may need the one before it (a Node out of the one that goes).
-    const room = this.room.copy(), to = placesIn(before), was = placesIn(after);
+    const room = this.room.copy(), was = placesIn(after);
     const others = (m: Mark | undefined): boolean => m !== undefined && m.by !== this.me && m.n > n;
     const asLeft = (id: string, at: readonly string[]): boolean => {
       const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
@@ -113,7 +120,8 @@ export class Mine {
     };
     const ok = (op: Op): boolean => {
       switch (op.k) {
-        case 'set': return asLeft(op.id, op.at);
+        // (Where it is on the space is of no use when it does not go back there.)
+        case 'set': return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
         case 'put': return !room.has(op.id) && room.has(op.p);
         case 'move': {
           const now = room.placeOf(op.id), then = was.get(op.id);
@@ -121,10 +129,10 @@ export class Mine {
             // (One that floats is where its position says.)
             && !(now.l === 'detached' && others(room.last(op.id, ['position']))) && room.has(op.p) && !room.within(op.p, op.id);
         }
-        // (Not with anything in it that was there before the step, or that somebody else changed or put there. As it is now: a Boundary may have gone from it here with the Node taken out of it.)
+        // (Not with anything in it that the step did not make, or that somebody else changed or put there. As it is now: a Boundary may have gone from it here with the Node taken out of it.)
         case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
           const then = was.get(t.id)?.t;
-          return then !== undefined && !to.has(t.id) && alike(fieldsOf(this.room.topic(t.id) ?? t), fieldsOf(then)) && !room.newer(t.id, this.me, n);
+          return then !== undefined && made.has(t.id) && alike(fieldsOf(this.room.topic(t.id) ?? t), fieldsOf(then)) && !room.newer(t.id, this.me, n);
         });
       }
     };
@@ -133,7 +141,8 @@ export class Mine {
     // (Something that is there again, or in its Boundary, since a Node before it in [ops] is: done, with nothing to say.)
     const done = (op: Op): boolean => op.k === 'set' && op.v !== undefined && partIn(room, op) !== undefined && partIn(this.room, op) === undefined;
     let along = 0;
-    const could = ops.filter((op) => { if (done(op)) { along++; return false; } const now = ok(op); if (now) room.one(op, me); return now; });
+    const stuck = new Set<string>();
+    const could = ops.filter((op) => { if (done(op)) { along++; return false; } const now = ok(op); if (now) room.one(op, me); else if (op.k === 'move') stuck.add(op.id); return now; });
     room.end();
     const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || alike(partIn(room, op), op.v)); // (no line to a Node that could not come back)
     const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
@@ -141,6 +150,8 @@ export class Mine {
     return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };
   }
 }
+
+const madeBy = (c: Change): ReadonlySet<string> => new Set(c.ops.flatMap((o) => (o.k === 'put' ? [o.id] : [])));
 
 /** Every Node of [sheet] and where it hangs. */
 function placesIn(sheet: RawSheet): Map<string, { t: RawTopic; p: string | null; l: string }> {

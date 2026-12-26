@@ -11,8 +11,8 @@
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
-import { bracketsOn, endsAlong, linesOf } from '../connectors';
-import { type Json, type List, type Numbered, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, kidsOf, same, shapeOf, withOne } from './change';
+import { bracketsOn, endsAlong, lineKey, linesOf } from '../connectors';
+import { type Change, type Json, type List, type Numbered, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, kidsOf, same, shapeOf, withOne } from './change';
 
 /** Who changed something last, with which number. */
 export interface Mark { n: number; by: string }
@@ -37,7 +37,7 @@ export class Room {
   private readonly marks = new Map<string, Map<string, Mark>>();
   /** Deleted Nodes, a parent before what was under it. */
   private readonly gone = new Map<string, Gone>();
-  /** Lines that went with an end of theirs. */
+  /** Lines that went with an end of theirs, by lineKey. */
   private readonly lost = new Map<string, Json>();
   /** Boundaries and summaries that went with the last of their Nodes, by "parent, list, id". What is said of one meanwhile is done to it here. */
   private readonly emptied = new Map<string, Json>();
@@ -46,6 +46,8 @@ export class Room {
   private back = false;
   /** Also in it: Nodes whose summaries may be about nothing now. */
   private readonly heads = new Set<string>();
+  /** Deleted Nodes that the last change brought back to where they were. */
+  woke: string[] = [];
 
   readonly sheet: RawSheet;
 
@@ -113,6 +115,7 @@ export class Room {
   /** Does change [c], the next one. */
   do(c: Numbered): void {
     this.n = c.n;
+    this.woke = [];
     for (const op of c.ops) this.one(op, c);
     this.end();
   }
@@ -139,6 +142,7 @@ export class Room {
         if (was) this.marks.set(op.id, new Map(was.marks)); else this.marks.delete(op.id);
         // (Where it was: nobody gave it another place.)
         this.hang({ id: op.id, ...fieldsOf(op.f) }, op, was && was.p === op.p && was.l === op.l ? null : c);
+        this.onlyOn(this.topic(op.id)!, bracketsOn(this.topic(op.id)!));
         // (Somebody takes back that it was deleted.)
         if (was) this.isBack(op.id, was);
         return;
@@ -192,8 +196,8 @@ export class Room {
       if (key === 'summaries' || key === 'boundaries') this.heads.add(id);
       // (Round a Node that is not under it any more, or never came: nothing.)
       if (one !== undefined && v !== undefined && !kidsOf(t as RawTopic, 'attached').some((x) => x.id === one)) return;
-      const name = `${id} ${key} ${part}`, away = this.emptied.get(name);
-      if (at.length === 2) this.emptied.delete(name);
+      const name = `${id} ${key} ${part}`, away = this.waits(name, part);
+      if (at.length === 2) { this.emptied.delete(name); if (key !== 'relationships' && isObject(v)) this.onlyOn(t as RawTopic, [part]); }
       // One that went with its Nodes: it is there again when a Node is put in it, and otherwise waits with what is said of it.
       else if (away && one !== undefined && v !== undefined) { this.emptied.delete(name); this.back = true; t[key] = [...(Array.isArray(t[key]) ? (t[key] as unknown[]) : []), { ...away, [MEMBERS]: [] }]; } else if (away && one === undefined) this.emptied.set(name, withPart(away, more, v));
     }
@@ -243,8 +247,8 @@ export class Room {
     this.back = false;
     if (lines.length === 0 && !(back && this.lost.size > 0)) return;
     const there = endsAlong([this.sheet.rootTopic]), whole = (l: Json): boolean => [l.end1Id, l.end2Id].every((x) => typeof x !== 'string' || there.has(x)), kept = lines.filter(whole);
-    for (const l of lines) if (typeof l.id === 'string' && !whole(l)) this.lost.set(l.id, l);
-    if (back) for (const [id, l] of [...this.lost]) if (whole(l)) { this.lost.delete(id); if (!kept.some((x) => x.id === id)) kept.push(l); }
+    for (const l of lines) if (!whole(l)) this.lost.set(lineKey(l), l);
+    if (back) for (const [id, l] of [...this.lost]) if (whole(l)) { this.lost.delete(id); if (!kept.some((x) => lineKey(x) === id)) kept.push(l); }
     if (kept.length === lines.length && kept.every((l, k) => l === lines[k])) return;
     if (kept.length > 0) this.sheet.relationships = kept; else delete this.sheet.relationships;
   }
@@ -305,6 +309,28 @@ export class Room {
     this.swept = false;
   }
 
+  /** The Boundaries and summaries [ids] are on [t] now: not on another Node any more, where somebody else still used one. */
+  private onlyOn(t: RawTopic, ids: readonly string[]): void {
+    if (ids.length === 0) return;
+    for (const { t: x } of this.at.values()) {
+      if (x === t || !bracketsOn(x).some((id) => ids.includes(id))) continue;
+      for (const of of ROUNDS) if (Array.isArray(x[of])) x[of] = (x[of] as unknown[]).filter((e) => !isObject(e) || !ids.includes(e.id as string));
+      for (const of of ROUNDS) if ((x[of] as unknown[] | undefined)?.length === 0) delete x[of];
+      this.heads.add(x.id);
+    }
+  }
+
+  /** Is the Boundary or summary [id] on a Node? */
+  private elsewhere(id: string): boolean { return [...this.at.values()].some((w) => bracketsOn(w.t).includes(id)); }
+
+  /** The Boundary or summary [id] that went with its Nodes, by its [name]; not when it is on another Node now, with those that were put there. */
+  private waits(name: string, id: unknown): Json | undefined {
+    const e = this.emptied.get(name);
+    if (!e || !this.elsewhere(id as string)) return e;
+    this.emptied.delete(name);
+    return undefined;
+  }
+
   /** Node [id], back in its place, is in them again: in those that are still there, and in those that went with the last Node. */
   private joinRounds(id: string, rounds: Rounds): void {
     const up = this.topic(this.at.get(id)!.p!)!;
@@ -312,7 +338,7 @@ export class Room {
       const list = Array.isArray(up[of]) ? (up[of] as unknown[]) : [], i = list.findIndex((x) => isObject(x) && x.id === e.id), mine = e.topicId !== id;
       if (i >= 0) { if (mine) up[of] = list.map((x, j) => (j === i ? { ...(x as Json), [MEMBERS]: withOne((x as Json)[MEMBERS], id, true) } : x)); }
       else {
-        const name = `${up.id} ${of} ${String(e.id)}`, away = this.emptied.get(name);
+        const name = `${up.id} ${of} ${String(e.id)}`, away = this.waits(name, e.id);
         if (away && this.emptied.delete(name)) up[of] = [...list, mine ? { ...away, [MEMBERS]: [id] } : away];
       }
     }
@@ -347,6 +373,17 @@ export class Room {
     }
     this.heads.clear();
   }
+  /** Was anything deleted without the one who made [c] knowing? */
+  asleep(c: Change): boolean {
+    for (const g of this.gone.values()) if (g.by !== c.by && g.n > c.seen) return true;
+    return false;
+  }
+  /** Brings the deleted Nodes [ids] back as change [c] did (woke), without the rest of what it said. */
+  wake(ids: readonly string[], c: Numbered): void {
+    for (const id of ids) this.revive(id, c);
+    this.end();
+  }
+
   /** Was [id] deleted without the one who made [c] knowing? */
   private unseen(id: string, c: Numbered): boolean {
     const g = this.gone.get(id);
@@ -367,13 +404,18 @@ export class Room {
     // (What it was in was deleted after it: that is there again too.)
     if (!to && !this.has(top.p)) { const up = this.gone.get(top.p); if (up) this.revive(up.as, c); }
     const place = to ?? (this.has(top.p) ? top : { p: this.sheet.rootTopic.id, l: 'attached' as const, after: '', before: null });
+    if (!to) this.woke.push(id);
     const back = new Set<string>();
     for (const [x, g] of [...this.gone]) {
       if (g.as !== top.as || (x !== id && !back.has(g.p))) continue;
       back.add(x);
       this.gone.delete(x);
       this.marks.set(x, new Map(g.marks));
-      this.hang({ id: x, ...g.f }, x === id ? place : g, x === id && place !== top ? c : null);
+      const t: RawTopic = { id: x, ...g.f };
+      // (What went to another Node meanwhile is there.)
+      for (const of of ROUNDS) if (Array.isArray(t[of])) t[of] = (t[of] as unknown[]).filter((e) => !isObject(e) || typeof e.id !== 'string' || !this.elsewhere(e.id));
+      for (const of of ROUNDS) if ((t[of] as unknown[] | undefined)?.length === 0) delete t[of];
+      this.hang(t, x === id ? place : g, x === id && place !== top ? c : null);
     }
     this.isBack(id, top);
   }
