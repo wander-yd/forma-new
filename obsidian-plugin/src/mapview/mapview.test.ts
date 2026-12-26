@@ -268,6 +268,8 @@ assert.deepEqual(item(onA1, 'Boundary'), { do: 'boundary', act: 'make' });
 assert.ok(!names(topicMenu(root, boxes, ['a', 'root'], box('a'))).includes('Boundary'), 'not with the central Node among them');
 assert.ok(!names(topicMenu(root, boxes, ['root'], box('root'))).includes('Boundary'), 'not on the central Node');
 assert.ok(names(blankMenu(null, false, null, true)).includes('Boundary here') && !names(blankMenu()).includes('Boundary here'), 'an empty frame from empty space');
+assert.deepEqual(item(blankMenu(null, false, null, true, true), 'Share…'), { do: 'share' });
+assert.ok(!names(blankMenu()).includes('Share…'), 'only where the space can be shared');
 assert.ok(names(topicMenu(root, boxes, ['note'], box('note'))).includes('Boundary') && !names(topicMenu(root, boxes, ['note'], box('note'))).includes('Summary'), 'a note box takes a free frame (B4), and no summary');
 // A free frame (B4): its own menu; the bar and the menus are for what is selected with it.
 const COLOURS = ['Colour', ['Grey', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink']];

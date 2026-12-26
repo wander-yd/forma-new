@@ -1509,3 +1509,34 @@ body {
    box stays, to show what is done, and takes no press (data-shows). A new button is hidden until it is marked. */
 .forma-view-only :is([data-local-board], [data-sprint-box]) button:not([data-look], [data-shows]) { display: none; }
 .forma-view-only :is([data-local-board], [data-sprint-box]) [data-shows] { pointer-events: none; }
+
+/* The Share window, its Preview and the Sharing part of the settings (src/sharing/). */
+.modal-content.forma-share { min-width: min(480px, 100%); }
+@media (min-width: 701px) { .modal-content.forma-share { max-width: 540px; } }
+.forma-share h3 { margin: 0 24px 2px 0; overflow-wrap: anywhere; }
+.forma-share h4 { margin: 14px 0 4px; font-size: .85em; color: var(--forma-text-muted, #777); }
+.forma-share-sub { margin: 0 0 4px; color: var(--forma-text-muted, #777); }
+.forma-share-row { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--forma-background-modifier-border, #e3e3e3); }
+.forma-share-name { flex: 1 1 45%; min-width: 0; overflow-wrap: anywhere; }
+.forma-share-detail { flex: 1 1 55%; min-width: 0; overflow-wrap: anywhere; text-align: right; color: var(--forma-text-muted, #777); }
+.forma-share-link { display: flex; flex-wrap: wrap; gap: 8px; }
+.forma-share-link input { flex: 1 1 200px; min-width: 0; height: 36px; font-size: 14px; }
+.forma-share-more { margin-top: 10px; }
+.forma-share-more > summary { padding: 6px 0; cursor: pointer; color: var(--forma-text-muted, #777); }
+.forma-share-note { margin-top: 10px; overflow-wrap: anywhere; }
+.forma-share-note.is-warning { padding: 8px 12px; border-radius: 6px; background: rgba(224, 172, 0, .16); }
+.forma-share-note.is-error { color: var(--forma-text-error, #c43a3a); }
+.forma-share progress { width: 100%; margin-top: 12px; }
+.forma-share-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.forma-share-gap { flex: 1 1 0; }
+.forma-share-foot button, .forma-share-link button { min-height: 36px; }
+.forma-share button.forma-share-stop { color: var(--forma-text-error, #c43a3a); }
+@media (pointer: coarse) {
+  .forma-share-foot button, .forma-share-link button, .forma-share-link input { min-height: 44px; }
+  .forma-share-more > summary { padding: 12px 0; }
+}
+.modal.forma-share-previewbox { display: flex; flex-direction: column; width: min(1100px, 92vw); max-width: none; height: min(800px, 88vh); max-height: none; padding: 12px; overflow: hidden; }
+.modal-content.forma-share-preview { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; overflow: hidden; }
+.forma-share-previewhead { flex: none; margin-right: 32px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
+@media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }

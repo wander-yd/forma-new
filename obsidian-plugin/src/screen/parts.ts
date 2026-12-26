@@ -58,6 +58,7 @@ import type { ScreenMenus } from './menus';
 import type { ScreenNotePages } from './notepages';
 import type { ScreenOutline } from './outline';
 import type { ScreenPageTurn } from './pageturn';
+import type { ScreenSharing } from './sharing';
 import type { ScreenPlaces } from './places';
 import type { ScreenShell } from './shell';
 
@@ -178,4 +179,5 @@ export interface ScreenParts {
   readonly pageTurn: ScreenPageTurn;
   readonly places: ScreenPlaces;
   readonly screenPictures: ScreenPictures;
+  readonly sharing: ScreenSharing;
 }

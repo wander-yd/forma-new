@@ -11,6 +11,8 @@ import type { OwnKey } from '../keysheet';
 import type { Clock } from '../whenwords';
 import type { WrittenTime } from '../whentake';
 import type { FilterStore } from '../tasks/filters';
+import type { Mark } from '../sharing/desk';
+import type { Seen } from '../sharing/words';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -71,6 +73,16 @@ export interface ScreenShell {
   };
   /** The saved filters of the Tasks tab, which the search box adds to. Left out: there is no Tasks tab. */
   readonly filters?: Pick<FilterStore, 'change'>;
+  /** Sharing by a link (src/sharing/). Left out: this space cannot be shared here, and nothing says that it is. */
+  readonly sharing?: {
+    /** Opens the Share window of the file at [path] on [doc]; [seen]: what only this screen knows of it. */
+    open(path: string, seen: Seen, doc: Document): void;
+    /** The space at [path] is on the screen: what it says of itself is kept up to date. Returns the way to end it. */
+    follow(path: string): () => void;
+    markOf(path: string): Mark | null;
+    /** Tells [f] when a mark may have changed. Returns the way to stop. */
+    watch(f: () => void): () => void;
+  };
   /** Makes the Daywheel of a box in the space, sharing its days with every other Daywheel of the app. Left out: there are no Daywheel boxes. */
   readonly daywheel?: DaywheelMaker;
   /** The user's own keys on Forma's commands, for the "Keys" window. Left out: there are none (the web version). */

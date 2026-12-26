@@ -10,7 +10,7 @@ import { setMasterMap } from './sprint/master';
 async function main(): Promise<void> {
 const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
-  file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false, isPage: false, canTurnIntoPage: false, canTurnBack: false, turnIntoPage: () => log.push('into-page'), turnBack: () => log.push('turn-back'),
+  file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false, canShare: true, share: () => log.push('share'), isPage: false, canTurnIntoPage: false, canTurnBack: false, turnIntoPage: () => log.push('into-page'), turnBack: () => log.push('turn-back'),
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
   noteSizeReport: () => 'report', speedReport: () => 'speed', moveTo: () => log.push('move'), openTags: () => log.push('tags'), addNote: () => log.push('addnote'), addBoundary: () => log.push('boundary'), addSummary: () => log.push('summary'), connectTo: () => log.push('connectto'), connectSelected: () => log.push('connect'), openWhen: () => log.push('when'), searchSpace: () => log.push('search'), showKeys: () => log.push('keys'), recentre: () => log.push('recentre'), fitAll: () => log.push('fitall'), fitSelection: () => log.push('fitsel'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), toggleHideDone: () => log.push('hidedone'), ...over,
 });
@@ -27,7 +27,7 @@ const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'add-note', 'move-to', 'tags', 'boundary', 'summary', 'connect-to', 'connect', 'when', 'search-space', 'show-keys', 'quick-switch', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'rebuild-search-copies', 'open-outline']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'add-note', 'move-to', 'tags', 'boundary', 'summary', 'connect-to', 'connect', 'when', 'search-space', 'show-keys', 'share', 'quick-switch', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'rebuild-search-copies', 'open-outline']);
 assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-switch', 'quick-capture', 'open-day-planner', 'open-tasks', 'rebuild-search-copies']);
 
 // Quick switch works from anywhere (no map needed) and is the one command with a key of its own.
@@ -78,6 +78,13 @@ assert.equal(by('name-tab').available!(), true);
 assert.equal(by('name-tab').name, 'Name this tab…');
 by('name-tab').run();
 assert.deepEqual(log.splice(0), ['nametab']);
+
+// Share…: where the space can be shared
+active = target({ canShare: false });
+assert.equal(by('share').available!(), false);
+active = target();
+by('share').run();
+assert.deepEqual(log.splice(0), ['share']);
 
 // Show Sprint
 active = target();

@@ -94,6 +94,8 @@ const rules: Rule[] = [
   // The copy of a space that is shared (docs/design/share-link.md): made from the map alone, on the page or off it. It
   // cannot reach the vault, the view or a file being saved; which file a link means is handed to it.
   { dir: 'share', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'obsidian', 'store', 'vault', 'joined.ts'] },
+  // The owner's side of sharing: no Obsidian at run time, and not the view.
+  { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // The joined read of the master map (LV4a, docs/design/master-behind-doors.md §5) is never saved: the code that saves
   // maps does not even see it (src/joined.ts also makes it throw when it is turned into text).
   { dir: 'store', forbid: ['joined.ts'] },
@@ -280,6 +282,9 @@ const OBSIDIAN_RUNTIME = [
     const to = target(f, d.spec);
     assert.ok(inDir(to, 'share-server') || ['src/share/wire', 'src/share/seal'].includes(to), `${f} imports ${d.spec}: the share server knows only share/wire.ts and share/seal.ts`);
   }
+  // Only one thing in the plugin sends: src/sharing/desk.ts, from a press.
+  const senders = all.filter((f) => !f.endsWith('.test.ts') && deps(f).some((d) => !d.typeOnly && target(f, d.spec) === 'src/share/send'));
+  assert.deepEqual(senders, ['src/sharing/desk.ts'], 'who can send a space');
   const page = sources('web').filter((f) => inDir(f, 'web/share'));
   assert.ok(page.includes('web/share/page.ts'), 'the friend\u2019s page was found');
   for (const f of ['src/share/receive.ts', 'src/share/seal.ts', 'src/share/wire.ts', ...page]) for (const d of deps(f)) assert.notEqual(target(f, d.spec), 'src/share/send', `${f} imports the code that sends: the friend's page would carry it`);

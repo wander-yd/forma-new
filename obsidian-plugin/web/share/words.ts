@@ -1,5 +1,5 @@
-// What the friend's page says (docs/design/share-link.md §9.4): why a link shows no space, the date in its head, the
-// name its map goes by. No page here, so a test can check it.
+// What the friend's page says (docs/design/share-link.md §9.4): why a link shows no space, the date in its head. No page
+// here, so a test can check it.
 
 import { readLink } from '../../src/share/seal';
 import type { Why } from '../../src/share/wire';
@@ -32,10 +32,4 @@ export function dayOf(iso: string): string {
 /** What the address of this page says: the share and its key, or why there is none. */
 export function linkIn(href: string): ReturnType<typeof readLink> | 'cut' | 'nothing' {
   return readLink(href) ?? (/^https?:\/\/[^/?#]+\/s\/[^/?#]/.test(href) ? 'cut' : 'nothing');
-}
-
-/** The file name the map goes by on this page: a page space shows it as its title. */
-export function mapName(title: string): string {
-  const name = title.replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '').slice(0, 120).trim();
-  return `${name || 'Shared'}.forma`;
 }

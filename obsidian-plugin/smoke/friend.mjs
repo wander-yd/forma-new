@@ -12,7 +12,7 @@ import { PAGE_HEADERS, buildPage } from '../web/share/build.mjs';
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' };
 
 /** The page and a server with nothing shared on it yet. */
-async function host(out, makePng) {
+export async function host(out, makePng) {
   await buildPage(join(out, 'public'));
   await build({
     stdin: { contents: "export * from './send'; export * from './copy'; export * from './seal'; export { FakeServer } from '../../share-server/fakestate';", resolveDir: 'src/share', loader: 'ts' },
@@ -71,7 +71,7 @@ async function host(out, makePng) {
       stop: () => owner.stop(made.id),
     };
   };
-  return { address, asked, share };
+  return { address, asked, share, fake };
 }
 
 export async function friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out }) {

@@ -106,6 +106,8 @@ export type Command =
   | { do: 'box-switch'; id: string; key: string }
   /** The "Keys" window: every key and mouse action of a space (src/keysheet.ts). */
   | { do: 'keys' }
+  /** The Share window (src/sharing/window.ts). */
+  | { do: 'share' }
   /** Turn the mind map into a page, or the page made from one back into a mind map (src/centre.ts, the right-click menu and the commands). */
   | { do: 'turn'; to: 'page' | 'map' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */

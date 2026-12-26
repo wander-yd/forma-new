@@ -19,6 +19,8 @@ export const ADD_NOTE = item('Add Markdown file…', 'file-plus', { do: 'add-not
 export const NEW_NOTE = item('New note', 'sticky-note', { do: 'new-note' });
 export const SEARCH = item('Search', 'search', { do: 'search' });
 export const FIT_ALL = item('Fit whole map', 'maximize', { do: 'fit-all' });
+/** The Share window: a link that opens this space in a browser, to look at only (docs/design/share-link.md). */
+export const SHARE = item('Share…', 'share-2', { do: 'share' });
 export const DUPLICATE = item('Duplicate', 'copy-plus', { do: 'duplicate' });
 export const DELETE = item('Delete', 'trash-2', { do: 'delete' });
 export const EDIT = item('Edit', 'pencil', { do: 'edit' });

@@ -2,9 +2,12 @@
 // templates grouped into week plans (drag to reorder or move between plans).
 
 import { parsePad, type PagePad } from '../space/pagepad';
-import { App, Menu, Plugin, PluginSettingTab, Scope, Setting, setIcon } from 'obsidian';
+import { App, Menu, Notice, Plugin, PluginSettingTab, Scope, Setting, setIcon } from 'obsidian';
 import { drawKeySettings, obsidianKeys } from '../obsidian/keysettings';
 import type { FormaKeys } from '../obsidian/keys';
+import type { ShareDesk } from '../sharing/desk';
+import { drawShareSettings } from '../sharing/settings';
+import { plainDialogs } from '../ui/dialogs';
 import { Brush, palette, paintBox } from './editors';
 import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
 import { halfIcon } from './icons';
@@ -33,6 +36,8 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   savePagePad(pad: PagePad): void;
   /** Keys that work only in a Forma space (src/formakeys.ts). */
   keys: FormaKeys;
+  /** Everything about shared spaces (src/sharing/desk.ts). */
+  sharing: ShareDesk;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -47,10 +52,12 @@ export class PlannerSettings extends PluginSettingTab {
   /** "Keys in Forma": folded to the rows with a key, or every function. */
   private readonly keyView = { all: false };
   private keyRows: { stop(): void } | null = null;
+  private shareRows: { stop(): void } | null = null;
 
   /** The settings close: a key being recorded stops being recorded. */
   hide(): void {
     this.keyRows?.stop();
+    this.shareRows?.stop();
     super.hide();
   }
 
@@ -161,6 +168,8 @@ export class PlannerSettings extends PluginSettingTab {
         .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
     this.keyRows?.stop();
     this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app, this.plugin.manifest.id), this.keyView);
+    this.shareRows?.stop();
+    this.shareRows = drawShareSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument), notice: (message, ms) => { new Notice(message, ms); } }, p.sharing);
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')
