@@ -86,7 +86,7 @@ export class DocSaver {
    * - a Node that moved from one file to another (a card dragged out of a board): the .forma has the new texts too
    *   before any file is written, and lets go of them after.
    */
-  async write(s: Stamped, content: string, put: boolean, always: boolean): Promise<boolean> {
+  async write(s: Stamped, content: string, always: boolean): Promise<boolean> {
     const docs = this.docs!; // (shows(content) said so)
     const at = this.file.editedAt;
     const sheets = JSON.parse(content) as RawSheet[];
@@ -101,7 +101,7 @@ export class DocSaver {
       const id = this.s.newId();
       const doc: XmindDoc = { sheets: [], entries: { ...entries } };
       setSaves(doc, [id, ...savesOf(doc).filter((x) => x !== s.id)]);
-      if (!(await this.s.send(doc.entries, JSON.stringify(both), id, put))) return false; // the file is newer: merged with it, all is written there
+      if (!(await this.s.send(doc.entries, JSON.stringify(both), id))) return false; // the file is newer: merged with it, all is written there
       // The save after it comes from it, and so does the map.
       setSaves(doc, [...(s.id ? [s.id] : []), ...savesOf(doc)]);
       entries = doc.entries;
@@ -131,7 +131,7 @@ export class DocSaver {
       }
     }
     docs.keepDrafts(sheets, failed, at);
-    if (!(await this.s.send(entries, JSON.stringify(sheets), s.id, put))) return false;
+    if (!(await this.s.send(entries, JSON.stringify(sheets), s.id))) return false;
     this.places = places;
     await this.sync(false);
     return true;

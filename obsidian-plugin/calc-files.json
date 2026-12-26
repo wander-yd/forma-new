@@ -136,6 +136,7 @@
     "src/obsidian/keys.ts",
     "src/obsidian/pdf.ts",
     "src/obsidian/sharewire.ts",
+    "src/obsidian/turns.ts",
     "src/obsidian/vault.ts",
     "src/outline/rows.ts",
     "src/page.ts",

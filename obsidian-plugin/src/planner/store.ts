@@ -1,7 +1,7 @@
 // Day Planner storage: one platform-neutral JSON file per day, `<folder>/YYYY-MM-DD.json`.
 // Saves through Forma Core's file interface (src/core/files.ts): Obsidian's adapter in the app, fakes in tests.
 
-import { TextFiles } from '../core/files';
+import { TextFiles, inTurn } from '../core/files';
 import { Day, emptyDay, parseDay } from './model';
 
 /** The files the store needs (Core's text files). */
@@ -76,7 +76,8 @@ export class PlannerStore {
     // checked against what the screen's version was based on when it was saved, not when the save gets its turn
     const checked = this.known.has(path), base = this.known.get(path);
     if (checked) this.known.set(path, isEmpty(day) && base === null ? null : text);
-    return this.queue(async () => {
+    // (looked at and written in one turn: another program on this computer may save the same day)
+    return this.queue(() => inTurn(this.files, path, async () => {
       const now = await this.current(path);
       if (checked && base !== now) return 'changed';
       if (!checked && !this.known.has(path)) this.known.set(path, now === null && isEmpty(day) ? null : text); // checked from now on
@@ -85,6 +86,6 @@ export class PlannerStore {
       if (!(await this.files.exists(this.folder))) await this.files.mkdir(this.folder);
       await this.files.write(path, text);
       return 'saved';
-    });
+    }));
   }
 }

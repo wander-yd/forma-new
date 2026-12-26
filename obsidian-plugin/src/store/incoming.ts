@@ -11,18 +11,23 @@ import { nameOf, rootIdOf, sameDoc } from './mapcopy';
 import { mergeMaps } from './merge';
 import type { SavedFile } from './savedfile';
 import type { SaverParts } from './saverparts';
-import { joinChains, savesOf, setSaves, syncOriginal } from './saves';
+import { CHAIN, joinChains, savesOf, setSaves, syncOriginal, wentApart } from './saves';
 import { clashNote } from './savewords';
 
 export class Incoming {
   private readonly file: SavedFile;
+  /** The saves of this device that were merged with a file that had gone its own way: Syncthing's copy of one holds nothing more. */
+  private readonly merged = new Set<string>();
+  /** The conflict copies that came before that file did, by the save each holds. */
+  private readonly early = new Map<string, string>();
 
-  constructor(private readonly s: Pick<SaverParts, 'file' | 'store' | 'docs' | 'title' | 'tell' | 'drop' | 'putNow'>) { this.file = s.file; }
+  constructor(private readonly s: Pick<SaverParts, 'file' | 'store' | 'docs' | 'title' | 'tell' | 'drop' | 'writeNow'>) { this.file = s.file; }
 
   /**
    * The file on disk is a newer version from elsewhere ([disk], changed at [theirsAt], ms). [local]: edits made here are not in the file. Nothing
-   * here: the map shows the newer version (FS10). Edits here too: the two are merged into one map and saved (§7);
-   * where both changed the same thing the later one is kept, and the other side's whole map goes into a copy.
+   * here: the map shows the newer version (FS10). Edits here too, or saved here and not known to whoever wrote the file
+   * (FS17): the two are merged into one map and saved (§7); where both changed the same thing the later one is kept,
+   * and the other side's whole map goes into a copy.
    */
   async newer(disk: Uint8Array, local: boolean, theirsAt: number): Promise<void> {
     const store = this.s.store;
@@ -38,7 +43,8 @@ export class Incoming {
     }
     this.file.broken = false;
     const name = nameOf(this.file.path);
-    if (!local && !this.file.unsaved) {
+    const edits = local || this.file.unsaved, before = savesOf(this.file.doc() ?? next)[0];
+    if (!edits && !this.apart(next)) {
       this.s.drop();
       this.file.known = disk;
       this.file.outside = disk;
@@ -56,15 +62,47 @@ export class Incoming {
     // Where both changed the same thing, the side that lost keeps its whole map in a copy (and so does a side whose change
     // to a Node now in a door's file was left out).
     const copy = await this.file.keepCopies(r.keep, mine, disk);
-    setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
-    setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
+    // The file has it all (the other program merged the two as well): it is not written again, or the two would go on for ever.
+    const there = !edits && sameDoc(r.doc, next);
+    if (there) r.doc = next;
+    else setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
+    if (!there) setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
     this.s.drop();
     this.file.known = disk;
     this.file.unsaved = false;
-    this.s.docs.show(store, r.doc, texts, theirsAt);
+    const had = this.s.docs.show(store, r.doc, texts, theirsAt);
     this.s.title.saw(r.doc);
-    await this.s.putNow(store.doc);
-    this.s.tell(this.file.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
+    if (!there) await this.s.writeNow(store.doc);
+    if (!there || had || r.keep.length > 0) this.s.tell(this.file.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
+    if (!before) return;
+    this.merged.add(before);
+    const early = this.early.get(before);
+    if (early !== undefined) await this.away(early, before);
+  }
+
+  /**
+   * Was [next], now on disk, written by someone who had not seen what this device last read or wrote there (FS17)? Two
+   * programs that saved at the same moment, or a sync that keeps the later file and leaves no copy.
+   */
+  private apart(next: XmindDoc): boolean {
+    const known = this.file.doc();
+    if (!known) return false;
+    const theirs = savesOf(next), apart = wentApart(savesOf(known), theirs);
+    if (apart !== 'unknown') return apart;
+    // No save in common: another map was put in its place, or there were more saves since than a file lists. But the first
+    // save of each may have gone on from a file that had none yet.
+    const { outside } = this.file;
+    return savesOf(known).length > 0 && theirs.length > 0 && theirs.length < CHAIN && rootIdOf(known) === rootIdOf(next)
+      && outside !== null && savesOf(readMap(outside)).length === 0;
+  }
+
+  /** Syncthing's conflict copy [path] is the save [id] of this device, which is merged in: it goes to the trash. */
+  private async away(path: string, id: string): Promise<void> {
+    this.early.delete(id);
+    const bytes = await this.file.files.readBytes(path).catch(() => null);
+    if (!bytes || !(await this.file.isVersion(id, bytes))) return;
+    const gone = this.file.files.trash ? await this.file.files.trash(path).then(() => true, () => false) : false;
+    this.s.tell(this.file.path, `${nameOf(path)} (Syncthing's conflict copy of ${nameOf(this.file.path)}) is merged in${gone ? ' and moved to the trash' : '; it can be deleted'}.`);
   }
 
   /**
@@ -99,7 +137,7 @@ export class Incoming {
       this.s.drop();
       this.s.docs.show(store, r.doc, texts, draft.at);
       this.s.title.saw(r.doc);
-      await this.s.putNow(store.doc);
+      await this.s.writeNow(store.doc);
       this.s.tell(this.file.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
     } else if (lost.theirs) {
       // All the draft changed was left out (it is in a door's file now, X3): it is in a copy, and that is said.
@@ -140,7 +178,11 @@ export class Incoming {
     }
     // Merged before (its newest save is in the map's chain): a copy kept after a clash is not merged again.
     const id = savesOf(other)[0];
-    if (id && savesOf(store.doc).includes(id)) return;
+    if (id && savesOf(store.doc).includes(id)) {
+      if (this.merged.has(id)) await this.away(path, id);
+      else this.early.set(id, path); // (the file it lost to may still be on its way)
+      return;
+    }
     const mainAt = Math.max((await this.file.files.modified?.(this.file.path)) ?? 0, this.file.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.file.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
@@ -155,11 +197,11 @@ export class Incoming {
       this.s.drop();
       this.s.docs.show(store, r.doc, texts, copyAt);
       this.s.title.saw(r.doc);
-      await this.s.putNow(store.doc);
+      await this.s.writeNow(store.doc);
     } else if (id) {
       // Nothing new from the copy, but the file remembers it was merged (its chain takes the copy's ids).
       setSaves(store.doc, joinChains(savesOf(store.doc), savesOf(other)));
-      await this.s.putNow(store.doc);
+      await this.s.writeNow(store.doc);
     }
     const what = free
       ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`

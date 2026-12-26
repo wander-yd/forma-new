@@ -2,10 +2,23 @@
 // Text goes through vault.adapter (as the Daywheel always did); binary goes through the vault (readBinary,
 // modifyBinary, createBinary) so Obsidian's file list and sync see .xmind changes.
 
-import { FileManager, TFile, Vault, requireApiVersion } from 'obsidian';
+import { FileManager, Platform, TFile, Vault, requireApiVersion } from 'obsidian';
 import { Files } from '../core/files';
+import { pageNodeSide } from './fileout';
+import { type FileTurns, fileTurns } from './turns';
 
 const buffer = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+
+/** The turns at the files of each vault: one for all that write there. Null on a phone. */
+const turns = new WeakMap<Vault, FileTurns | { none: true }>();
+function turnsOf(vault: Vault): FileTurns | null {
+  let t = turns.get(vault);
+  if (!t) {
+    const folder = (vault.adapter as { getBasePath?(): string }).getBasePath?.();
+    turns.set(vault, (t = (Platform.isMobile ? null : fileTurns(pageNodeSide(), folder)) ?? { none: true }));
+  }
+  return 'none' in t ? null : t;
+}
 
 export class ObsidianFiles implements Files {
   /** [fileManager]: only needed to move files to the trash (it follows the person's trash setting). */
@@ -15,6 +28,11 @@ export class ObsidianFiles implements Files {
   read(path: string): Promise<string> { return this.vault.adapter.read(path); }
   write(path: string, data: string): Promise<void> { return this.vault.adapter.write(path, data); }
   mkdir(path: string): Promise<void> { return this.vault.adapter.mkdir(path); }
+
+  exclusive<T>(path: string, work: () => Promise<T>): Promise<T> {
+    const t = turnsOf(this.vault);
+    return t ? t.run(path, work) : work();
+  }
 
   async readBytes(path: string): Promise<Uint8Array> {
     const file = this.vault.getFileByPath(path);

@@ -7,7 +7,16 @@ export interface TextFiles {
   read(path: string): Promise<string>;
   write(path: string, data: string): Promise<void>;
   mkdir(path: string): Promise<void>;
+  /**
+   * Runs [work] while no other Forma on this computer (another program with the same file open) is in an exclusive of the
+   * same [path]: for looking at a file and then writing it. Short work only, never one inside another of the same path.
+   * Left out where programs cannot take turns: use inTurn().
+   */
+  exclusive?<T>(path: string, work: () => Promise<T>): Promise<T>;
 }
+
+/** [work], which looks at the file at [path] and then writes it, in turn with other programs where that can be. */
+export const inTurn = <T>(files: Pick<TextFiles, 'exclusive'>, path: string, work: () => Promise<T>): Promise<T> => (files.exclusive ? files.exclusive(path, work) : work());
 
 /** Text and binary files (binary: .xmind mind maps). writeBytes creates the file if it is missing. */
 export interface Files extends TextFiles {

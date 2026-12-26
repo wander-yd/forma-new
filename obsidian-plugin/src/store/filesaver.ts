@@ -93,9 +93,8 @@ export class FileSaver implements Saver {
       look: () => this.look(),
       newer: (disk, local, at) => this.incoming.newer(disk, local, at),
       drop: () => this.drop(),
-      send: (entries, content, id, put) => this.send(entries, content, id, put),
+      send: (entries, content, id) => this.send(entries, content, id),
       writeNow: (doc, always) => this.writeNow(doc, always),
-      putNow: (doc) => this.putNow(doc),
     };
   }
 
@@ -287,55 +286,49 @@ export class FileSaver implements Saver {
 
   /**
    * Writes a stamped map (the costly part of a save). A snapshot is made into text here: the same text the map had at its
-   * edit, since a snapshot reads as the map did and nothing can change it. [put]: without looking at the disk first (the
-   * map was just merged with the file). [always]: also when only .md files changed. Whether the file has the map now.
+   * edit, since a snapshot reads as the map did and nothing can change it. [always]: also when only .md files changed.
+   * Whether the file has the map now.
    */
-  private async writeStamped(s: Stamped, put = false, always = false): Promise<boolean> {
+  private async writeStamped(s: Stamped, always = false): Promise<boolean> {
     const start = performance.now();
     const content = typeof s.sheets === 'string' ? s.sheets : JSON.stringify(s.sheets);
     if (typeof s.sheets !== 'string') speed.add('save text', performance.now() - start);
-    if (this.docs.shows(content)) return this.docs.write(s, content, put, always);
+    if (this.docs.shows(content)) return this.docs.write(s, content, always);
     this.docs.none();
-    return this.send(s.entries, content, s.id, put);
+    return this.send(s.entries, content, s.id);
   }
 
   /** Compresses and writes one version of the map. Whether the file has it now. */
-  private async send(entries: Record<string, Uint8Array>, content: string, id: string | undefined, put: boolean): Promise<boolean> {
+  private async send(entries: Record<string, Uint8Array>, content: string, id: string | undefined): Promise<boolean> {
     const start = performance.now();
     const bytes = packMap({ entries, content });
     speed.add('compress', performance.now() - start, kb(bytes.length));
-    if (put) await this.file.put(bytes, id);
-    else await this.write(bytes, id);
+    await this.write(bytes, id);
     return this.known === bytes;
   }
 
-  /** Stamps [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). [always]: see writeStamped. */
+  /**
+   * Stamps [doc] and writes it with the usual check of the disk first: for a save made right away (a rename, a map just
+   * merged with the file: when the file changed again meanwhile, it is merged again). [always]: see writeStamped.
+   */
   private async writeNow(doc: XmindDoc, always = true): Promise<void> {
-    await this.writeStamped(this.stamp(doc), false, always);
-  }
-
-  /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
-  private async putNow(doc: XmindDoc): Promise<void> {
-    await this.writeStamped(this.stamp(doc), true, true);
+    await this.writeStamped(this.stamp(doc), always);
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
   private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
-    const disk = await this.file.read();
-    if (disk !== null && this.known !== null && !sameBytes(disk, this.known)) {
-      // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
-      if (this.store?.typing) {
-        // FS11: not under the typing; it is merged in with what is typed when the editor closes. A caller waiting for
-        // its save (quick capture) learns it did not go in yet.
-        this.failed++;
-        this.file.unsaved = true;
-        this.waiting = true;
-        return;
-      }
-      await this.incoming.newer(disk, true, await this.file.changedAt());
+    const disk = await this.file.putOver(bytes, id);
+    if (disk === null) return;
+    // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
+    if (this.store?.typing) {
+      // FS11: not under the typing; it is merged in with what is typed when the editor closes. A caller waiting for
+      // its save (quick capture) learns it did not go in yet.
+      this.failed++;
+      this.file.unsaved = true;
+      this.waiting = true;
       return;
     }
-    await this.file.put(bytes, id);
+    await this.incoming.newer(disk, true, await this.file.changedAt());
   }
 
   /** A check (FS7, FS8): our own write, or nothing new, is left alone; a newer file is read in. */
