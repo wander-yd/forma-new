@@ -88,6 +88,12 @@ assert.equal(calcTable([['A'], ['1'], ['about 5']], [[null], [null], ['sum above
   assert.deepEqual(readMarks(`${lead}5`, 2, 0), { marks: { fill: 'green', w: null, h: 40, f: 'sum above' }, lead, rest: '5' });
   for (const f of ['12*3+5', '(80-20)*6%', '5- -3', '2*3*4', '5--3']) assert.equal(readMarks(`<!--f:${f}-->x`).marks.f, f, f);
   assert.equal(readMarks('<!--f:median above-->1').lead, '');
+  // Every sum the calculator reads is read from a note too, a thousands comma included.
+  for (const [f, want] of sums) {
+    const table = readMarkdown(`| A |\n| --- |\n| <!--f:${f}-->0 |`).blocks[0];
+    assert.ok(table.type === 'table');
+    assert.equal(table.rows[1][0][0].text, want, f);
+  }
   assert.equal(readMarks('<!--f:sum above--><!--f:1+1-->2').marks.f, 'sum above');
 }
 

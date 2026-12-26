@@ -6,7 +6,7 @@
 import { Fill, isFill } from '../fill';
 import { FORMULA_MAX, parseFormula } from './formula';
 
-const MARKER = new RegExp(`^<!--(?:(bg|w|h):([a-z0-9]+)|f:([a-z0-9+\\-*/(). %]{1,${FORMULA_MAX}}?))-->`);
+const MARKER = new RegExp(`^<!--(?:(bg|w|h):([a-z0-9]+)|f:([a-z0-9+\\-*/().,% ]{1,${FORMULA_MAX}}?))-->`);
 /** Limits of a column width and a row height, in px (the Markdown reads and writes only numbers inside them). */
 export const WIDTH_MIN = 20, WIDTH_MAX = 3000, HEIGHT_MIN = 10, HEIGHT_MAX = 2000;
 

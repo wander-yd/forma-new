@@ -106,6 +106,11 @@ const caretIn = (e: Ed, i: number): Ed => apply(e, e.state.tr.setSelection(TextS
   assert.ok(!part.includes('<!--'), part);
   assert.ok(shareText(part).includes('7'), 'the number seen, not one added up again');
   assert.equal(shareInline(textFromSlice(new CellSelection(e.state.doc.resolve(cellPos(e, 7))).content())), '7');
+  // A drag over every cell is the whole table: it keeps its formulas. A selection starting inside it does not.
+  const every = new CellSelection(e.state.doc.resolve(cellPos(e, 0)), e.state.doc.resolve(cellPos(e, 7)));
+  assert.equal(textFromSlice(every.content()), start);
+  const tail = e.state.doc.slice(cellPos(e, 4) + 1, cellPos(e, 7) + 2);
+  assert.ok(!textFromSlice(tail).includes('<!--'), textFromSlice(tail));
 }
 
 console.log('table formulas: ok');

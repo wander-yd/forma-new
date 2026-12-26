@@ -367,9 +367,10 @@ export function textFromSlice(slice: Slice, keepIds = false, asInline = same, as
   let content = slice.content;
   let openStart = slice.openStart, openEnd = slice.openEnd;
   // Part of a table (selected cells, or cut into from the middle) goes as the values it shows: its formulas would add
-  // up other cells there than here.
+  // up other cells there than here. (A drag over every cell is the table itself, opened 1 deep; a text selection that
+  // starts inside one is opened 3 deep.)
   const top = content.firstChild;
-  if (top && (top.type === nodes.table_cell || top.type === nodes.table_header || top.type === nodes.table_row || (top.type === nodes.table && openStart > 0))) content = valuesOnly(content);
+  if (top && (top.type === nodes.table_cell || top.type === nodes.table_header || top.type === nodes.table_row || (top.type === nodes.table && openStart > 1))) content = valuesOnly(content);
   // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
   while (content.childCount === 1 && openStart > 0 && openEnd > 0 && !content.firstChild!.isTextblock) {
     content = content.firstChild!.content;
