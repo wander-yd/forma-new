@@ -8,7 +8,7 @@ import type { RawSheet, RawTopic } from '../xmind';
 import { type Frozen, Hints, share } from '../store/snapshot';
 import { type Change, type Json, type Numbered, type Op, LISTS, alike, fieldsOf, isObject, kidsOf, partOf } from './change';
 import { WORDS, diff } from './diff';
-import { type Mark, Room } from './room';
+import { type Mark, ORDER, Room } from './room';
 
 /** The map before and after something done here, by the own change with the count [c], and the number that has. [made]: the Nodes that change put there. */
 interface Step { c: number; n: number; made: ReadonlySet<string>; before: RawSheet; after: RawSheet }
@@ -135,6 +135,7 @@ export class Mine {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
+        case 'order': return (op.id === '' || room.has(op.id)) && !others(room.last(op.id, [op.at[0], ORDER]));
         case 'put': return !room.has(op.id) && room.has(op.p);
         case 'move': {
           const now = room.placeOf(op.id), then = was.get(op.id);

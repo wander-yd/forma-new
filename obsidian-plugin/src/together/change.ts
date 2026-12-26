@@ -20,6 +20,8 @@ export type Op =
    * [after]: a new item or word of a list comes after that one (null: first); not said, or gone: at the end.
    */
   | { k: 'set'; id: string; at: readonly string[]; v?: unknown; after?: string | null }
+  /** The items or words [ids] of list [at] of Node [id] are in this order now. It adds none and takes none away. */
+  | { k: 'order'; id: string; at: readonly [string]; ids: readonly string[] }
   /** A new Node with fields [f]. Its children come as their own. */
   | ({ k: 'put'; id: string; f: Json } & Place)
   | ({ k: 'move'; id: string } & Place)
@@ -43,6 +45,7 @@ export interface Numbered extends Change { n: number }
  * 'parts': an object, each of its fields on its own ([field, part]); 'loose': the same, and no object is as good as an empty one;
  * 'items': a list of things with ids, each on its own ([field, id] or [field, id, part]); 'words': a list of words, a set ([field, word], true).
  * The Nodes a Boundary or summary is round (MEMBERS) are a set too: [field, id, MEMBERS, Node]; its range is counted from them, so nobody says it.
+ * Both lists are never told as a whole, so nobody's item goes with another one's: a new order is told on its own (order).
  * A field that is not here goes as a whole ([field]). Every device must have the same table: it is part of the rules of a room.
  */
 export const SHAPES: Readonly<Record<string, 'parts' | 'loose' | 'items' | 'words'>> = {
@@ -88,14 +91,38 @@ export function alike(a: unknown, b: unknown): boolean {
 /** The list [v] with [x] in it, or without. */
 export const withOne = (v: unknown, x: string, there: boolean): string[] => { const list = Array.isArray(v) ? (v as string[]) : []; return there ? (list.includes(x) ? list : [...list, x]) : list.filter((y) => y !== x); };
 
-/** The items of a list field when each can be told by its id; null when not (one without an id, or two with the same). No field: none. */
-export function itemsIn(v: unknown): Map<string, Json> | null {
-  if (v === undefined) return new Map();
-  if (!Array.isArray(v)) return null;
-  const out = new Map<string, Json>();
-  for (const x of v) { if (!isObject(x) || typeof x.id !== 'string' || out.has(x.id)) return null; out.set(x.id, x); }
-  return out;
+/**
+ * The list [v] of 'items' or 'words' in field [key] of [holder] as a room has it: each item with an id of its own, each word once; undefined when nothing is in it.
+ * An item without an id (of another tool) or with one that is there already gets one from what it is about: the same on every device, and the same after its words changed.
+ */
+export function listOf(key: string, v: unknown, holder: string): unknown[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: unknown[] = [], had = new Set<unknown>();
+  let clean = true;
+  for (const x of v as unknown[]) {
+    if (shapeOf(key) === 'words' ? typeof x !== 'string' || had.has(x) : !isObject(x)) { clean = false; continue; }
+    if (!isObject(x)) { had.add(x); out.push(x); continue; }
+    let { id } = x;
+    if (typeof id !== 'string' || had.has(id)) {
+      clean = false;
+      const about = JSON.stringify([holder, x.end1Id ?? x.topicId ?? (Array.isArray(x[MEMBERS]) ? (x[MEMBERS] as unknown[])[0] : x.range), x.end2Id]);
+      for (let i = 0; typeof id !== 'string' || had.has(id); i++) id = `${key} ${about} ${i}`;
+    }
+    had.add(id);
+    out.push(id === x.id ? x : { ...x, id });
+  }
+  return out.length === 0 ? undefined : clean ? (v as unknown[]) : out;
 }
+const LISTED = Object.keys(SHAPES).filter((k) => SHAPES[k] === 'items' || SHAPES[k] === 'words');
+/** The fields [t] of [holder] with their lists as listOf() has them. Changes [t]. */
+export function listed<T extends object>(t: T, holder: string): T {
+  const f = t as Json;
+  for (const k of LISTED) if (f[k] !== undefined) { const v = listOf(k, f[k], holder); if (v === undefined) delete f[k]; else f[k] = v; }
+  return t;
+}
+/** What an item or word of such a list is called. */
+export const nameOf = (x: unknown): unknown => (isObject(x) ? x.id : x);
+
 /** The words of a list field; null when it is no set of words. No field: none. */
 export function wordsIn(v: unknown): Set<string> | null {
   if (v === undefined) return new Set();
@@ -110,6 +137,7 @@ export function isOp(op: unknown): op is Op {
   const none = (v: unknown): boolean => v === null || typeof v === 'string', place = typeof op.p === 'string' && LISTS.includes(op.l as List) && none(op.after) && none(op.before);
   switch (op.k) {
     case 'set': return Array.isArray(op.at) && op.at.length > 0 && op.at.every((x) => typeof x === 'string') && (op.after === undefined || none(op.after));
+    case 'order': return Array.isArray(op.at) && op.at.length === 1 && LISTED.includes(op.at[0] as string) && Array.isArray(op.ids) && op.ids.every((x) => typeof x === 'string');
     case 'put': return place && isObject(op.f);
     case 'move': return place;
     default: return op.k === 'del';

@@ -9,7 +9,7 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { bracketsOn } from '../connectors';
 import { isNoteBox } from '../note/model';
-import { type Json, type List, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, itemsIn, kidsOf, same, shapeOf, wordsIn } from './change';
+import { type Json, type List, type Op, type Place, LISTS, MEMBERS, NO_FIELD, fieldsOf, isObject, kidsOf, listOf, nameOf, same, shapeOf, wordsIn } from './change';
 
 /** A Node of one version, where it hangs there. */
 interface At { t: RawTopic; p: string | null; l: List | null }
@@ -141,21 +141,15 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, kids, go
         if (isObject(p) && isObject(q) && !(loose && [x, y].some((v) => isObject(v) && Object.keys(v).length === 0))) { parts([k], p, q); continue; }
         break;
       }
-      case 'items': {
-        // (One without an id, of another tool, is let be while it is as it was, or went with its Nodes.)
-        const ided = (v: unknown, yes: boolean): unknown => (Array.isArray(v) ? (v as unknown[]).filter((e) => (isObject(e) && typeof e.id === 'string') === yes) : v), rest = ided(y ?? [], false) as Json[];
-        const p = same((ided(x ?? [], false) as Json[]).filter((e) => rest.some((o) => same(o, e)) || !isObject(e) || !goes(k, e)), rest) ? itemsIn(ided(x, true)) : null, q = itemsIn(ided(y, true));
-        // (An empty list is as good as none.)
-        if (!p || !q || !inOrder([...p.keys()], [...q.keys()])) break;
-        for (const [i, e] of p) if (!q.has(i) && !goes(k, e)) set([k, i], undefined);
-        for (const [i, v] of q) { const o = p.get(i); if (!o) set([k, i], v, spot(i, [...q.keys()], p)); else parts([k, i], o, v); }
-        continue;
-      }
-      case 'words': {
-        const p = wordsIn(x), q = wordsIn(y);
-        if (!p || !q || (y !== undefined && q.size === 0) || !inOrder([...p], [...q])) break;
-        for (const w of p) if (!q.has(w)) set([k, w], undefined);
-        for (const w of q) if (!p.has(w)) set([k, w], true, spot(w, [...q], p));
+      case 'items': case 'words': {
+        const [p, q] = [x, y].map((v) => new Map((listOf(k, v, id) ?? []).map((e) => [nameOf(e) as string, e])));
+        for (const [i, e] of p) if (!q.has(i) && !(isObject(e) && goes(k, e))) set([k, i], undefined);
+        const kept = [...q.keys()].filter((i) => p.has(i));
+        if (!inOrder([...p.keys()], kept)) ops.push({ k: 'order', id, at: [k], ids: kept });
+        for (const [i, v] of q) {
+          const o = p.get(i);
+          if (o === undefined) set([k, i], isObject(v) ? v : true, spot(i, [...q.keys()], p)); else if (isObject(o) && isObject(v)) parts([k, i], o, v);
+        }
         continue;
       }
       default:
@@ -164,8 +158,8 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, kids, go
   }
 }
 
-/** Are those that are in both [from] and [to] in the same order? */
-function inOrder(from: readonly string[], to: readonly string[]): boolean {
-  const next = new Set(to), had = new Set(from), kept = to.filter((x) => had.has(x));
+/** Are those of [from] that are in [kept] in the same order there? */
+function inOrder(from: readonly string[], kept: readonly string[]): boolean {
+  const next = new Set(kept);
   return from.filter((x) => next.has(x)).every((x, i) => x === kept[i]);
 }

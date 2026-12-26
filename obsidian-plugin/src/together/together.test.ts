@@ -7,7 +7,7 @@ import type { RawSheet, RawTopic } from '../xmind';
 import { bracketsOn, endsAlong, linesOf, settleLines } from '../connectors';
 import { makeCopy } from '../share/copy';
 import { addSummaries, settleSpans } from '../spans';
-import { type Change, type Json, type List, type Numbered, type Op, LISTS, fieldsOf, itemsIn, kidsOf, same } from './change';
+import { type Change, type Json, type List, type Numbered, type Op, LISTS, fieldsOf, kidsOf, same } from './change';
 import { diff } from './diff';
 import { Mine } from './mine';
 import { Room } from './room';
@@ -46,9 +46,9 @@ const start = (): RawSheet => sheetOf(node('r', 'Trip', {},
 const withFloats = (): RawSheet => { const s = start(); s.rootTopic.children!.detached = [node('n1', 'A note', { formaNote: true, position: { x: 1, y: 2 }, ...note('second line') }), node('n2', 'Loose', { position: { x: 5, y: 5 } })]; return s; };
 
 /** One edit of [s], and what the map screen does after each: Boundaries and lines are put right. */
-function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null = null): void {
+function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null = null, first = Infinity): void {
   const before = clone(s);
-  edits(s, d, fresh, only);
+  edits(s, d, fresh, only, first);
   settle(s, before);
 }
 function settle(s: RawSheet, before: RawSheet): void { settleSpans(s.rootTopic, before.rootTopic); settleLines(s, before); }
@@ -62,11 +62,11 @@ function tidy(s: RawSheet): RawSheet {
   return s;
 }
 
-/** Every Node under [only] of [s] can be edited; null: all. */
-function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null): void {
+/** Every Node under [only] of [s] can be edited; null: all. Of those the [first] so many. */
+function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null, first: number): void {
   const top = only === null ? s.rootTopic : find(s, only);
   if (!top) return;
-  const inside = all(top), t = d.pick(inside), up = (x: RawTopic): { p: RawTopic; l: List } | null => { for (const p of all(s.rootTopic)) for (const l of LISTS) if (kidsOf(p, l).includes(x)) return { p, l }; return null; };
+  const inside = all(top), t = d.pick(inside.slice(0, first)), up = (x: RawTopic): { p: RawTopic; l: List } | null => { for (const p of all(s.rootTopic)) for (const l of LISTS) if (kidsOf(p, l).includes(x)) return { p, l }; return null; };
   const take = (x: RawTopic): void => { const w = up(x)!, list = kidsOf(w.p, w.l).filter((y) => y !== x); (w.p.children as Json)[w.l] = list; if (list.length === 0) delete (w.p.children as Json)[w.l]; if (Object.keys(w.p.children!).length === 0) delete w.p.children; };
   const put = (x: RawTopic, p: RawTopic, l: List = 'attached'): void => { const list = [...kidsOf(p, l)]; list.splice(d.upTo(list.length + 1), 0, x); p.children = { ...p.children, [l]: list }; };
   const task = (k: string, v: unknown): void => { const o: Json = { ...(t.formaTask as Json) }; if (v === undefined) delete o[k]; else o[k] = v; if (Object.keys(o).length) t.formaTask = o; else delete t.formaTask; };
@@ -81,7 +81,7 @@ function edits(s: RawSheet, d: Dice, fresh: () => string, only: string | null): 
     case 10: if (d.rnd() < 0.1) t.formaTask = {}; else task('status', d.pick(['wip', 'done', undefined])); break;
     case 11: task('rank', d.pick(['a1', 'b', undefined])); break;
     case 12: { const w = d.pick(['x', 'y', 'z']), had = (t.labels as string[] | undefined) ?? [], now = had.includes(w) ? had.filter((x) => x !== w) : d.rnd() < 0.8 ? [...had, w] : [w, ...had]; if (now.length) t.labels = now; else delete t.labels; break; }
-    case 13: if (d.rnd() < 0.3) { const k = kidsOf(t, 'attached'), i = d.upTo(k.length); addSummaries(s.rootTopic, k.slice(i, i + 1 + d.upTo(2)).map((x) => x.id), 'sum', fresh); break; } else { const now = [...(itemsIn(t.boundaries) ?? new Map<string, Json>()).values()], r = d.rnd(); if (r < 0.5 || !now.length) { const k = kidsOf(t, 'attached').map((x) => x.id), from = d.upTo(k.length); now.push(k.length && d.rnd() < 0.8 ? { id: fresh(), formaIds: k.slice(from, from + 1 + d.upTo(3)) } : { id: fresh(), range: 'master' }); } else if (r < 0.7) now[0] = { ...now[0], title: fresh() }; else now.shift(); if (now.length) t.boundaries = now; else delete t.boundaries; break; }
+    case 13: if (d.rnd() < 0.3) { const k = kidsOf(t, 'attached'), i = d.upTo(k.length); addSummaries(s.rootTopic, k.slice(i, i + 1 + d.upTo(2)).map((x) => x.id), 'sum', fresh); break; } else { const now = [...((t.boundaries as Json[] | undefined) ?? [])], r = d.rnd(); if (r < 0.5 || !now.length) { const k = kidsOf(t, 'attached').map((x) => x.id), from = d.upTo(k.length); now.push(k.length && d.rnd() < 0.8 ? { id: fresh(), formaIds: k.slice(from, from + 1 + d.upTo(3)) } : { id: fresh(), range: 'master' }); } else if (r < 0.7) now[0] = { ...now[0], title: fresh() }; else now.shift(); if (now.length) t.boundaries = now; else delete t.boundaries; break; }
     case 14: { // A new Node round one that is there, or the two change places.
       const w = t === top ? null : up(t)!;
       if (!w || w.l === 'summary' || up(w.p)?.l === 'summary') break; // (a summary's Node: its bracket is told by the commands themselves)
@@ -157,13 +157,16 @@ for (let seed = FROM; seed < FROM + N; seed++) {
   try {
     for (let k = 0; k < 60; k++) {
       const p = d.upTo(4), r = d.rnd(), who = t.who(p);
-      if (r < 0.35) t.edit(p, (s) => change(s, d, fresh));
+      if (r < 0.35) t.edit(p, (s) => change(s, d, fresh, null, seed % 2 ? 6 : Infinity)); // (every other time all at the first six Nodes: they meet more often)
       else if (r < 0.45) {
-        const before = who.sheet, redo = d.rnd() < 0.4, { change: c, left } = redo ? who.redo() : who.undo();
-        if (c) taken++;
-        alone += left;
-        if (!c) assert.equal(who.sheet, before);
-        whole(who.sheet, 'undo');
+        // (Several at once: far enough back for somebody else to have changed the same.)
+        for (let far = d.upTo(6), redo = d.rnd() < 0.4; far >= 0; far--) {
+          const before = who.sheet, { change: c, left } = redo ? who.redo() : who.undo();
+          if (c) taken++;
+          alone += left;
+          if (!c) assert.equal(who.sheet, before);
+          whole(who.sheet, 'undo');
+        }
       } else if (r < 0.7) t.send(p);
       else { if (who.unsent.length > 0) crossed++; t.hear(p); }
     }
@@ -174,6 +177,7 @@ for (let seed = FROM; seed < FROM + N; seed++) {
     assert.equal(text(late.sheet), text(t.who(0).sheet), 'read from the start');
   } catch (e) { (e as Error).message = `seed ${seed}: ${(e as Error).message}`; throw e; }
 }
+if (process.env.N) console.log(`crossed ${crossed}, undone ${taken}, left alone ${alone}`);
 if (N >= 100) assert.ok(crossed > N && taken > N && alone > 0, `the rounds had changes that crossed (${crossed}), undos (${taken}) and things left alone (${alone})`);
 
 // Undo alone: all steps back is the map from before, all steps again is the one after.
@@ -400,10 +404,16 @@ for (const first of [0, 1]) {
   t.edit(0, (s) => { get(s, 'a').children = { attached: [...kidsOf(get(s, 'a'), 'attached'), node('n')] }; }); t.settle(); t.edit(1, into('n', 'c')); t.settle();
   assert.deepEqual(t.who(0).undo(), { change: null, left: 1 }, 'a new Node that Ben found a place for');
 }
-{ // Ben said the whole field anew, with Ann's word in it.
+{ // Ben put the tags in another order, with Ann's in it: she takes hers out, and the order stays his; which she cannot take back.
   const t = table();
   t.edit(0, (s) => { get(s, 'a').labels = ['x', 'y', 'z']; }); t.settle();
   t.edit(1, (s) => { get(s, 'a').labels = ['z', 'y', 'x']; }); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.deepEqual(get(t.settle(), 'a').labels, ['y', 'x']);
+  t.edit(0, (s) => { get(s, 'a').labels = ['x', 'y']; }); t.settle(); t.edit(0, (s) => { get(s, 'a').labels = ['y', 'x']; }); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.deepEqual(get(t.settle(), 'a').labels, ['x', 'y']);
+  t.who(0).redo(); t.settle(); t.edit(1, (s) => { get(s, 'a').labels = ['x', 'y']; }); t.settle();
   assert.deepEqual(t.who(0).undo(), { change: null, left: 1 });
 }
 { // A new edit after an undo: nothing to do again. A change of this device from another day is not the one that waits.
@@ -502,7 +512,7 @@ for (const what of [['b'], ['b1', 'b2']]) {
 { // A line said anew with other ends while an end of the old one was away: it is there once.
   const room = new Room(withFloats()), l1 = { id: 'l1', end1Id: 'c', end2Id: 'b2' };
   room.do({ by: 'ann', c: 1, seen: 0, n: 1, ops: [{ k: 'del', id: 'a1' }] });
-  room.do({ by: 'ben', c: 1, seen: 0, n: 2, ops: [{ k: 'set', id: '', at: ['relationships'], v: [l1] }] });
+  room.do({ by: 'ben', c: 1, seen: 0, n: 2, ops: [{ k: 'set', id: '', at: ['relationships', 'l1'], v: l1 }] });
   room.do({ by: 'ben', c: 2, seen: 0, n: 3, ops: [{ k: 'set', id: 'a1', at: ['title'], v: 'ben' }] });
   assert.deepEqual(room.sheet.relationships, [l1]);
 }
@@ -641,14 +651,88 @@ for (const first of [0, 1]) {
     assert.equal(text(t.settle()), text(want), `${what}, ${first} first`);
   }
 }
+// What each did to another line without an id, or to the order of a list, does not undo what the other did.
+for (const first of [0, 1]) {
+  const s0 = withFloats(), run = (a: (s: RawSheet) => void, b: (s: RawSheet) => void): RawSheet => { const t = new Table(clone(s0), ['ann', 'ben']); t.edit(0, a); t.edit(1, b); t.send(first); t.send(1 - first); return t.settle(); };
+  s0.relationships = [{ end1Id: 'a', end2Id: 'b' }, { end1Id: 'b', end2Id: 'c' }];
+  const words = (s: RawSheet): string[] => linesOf(s).map((l) => `${String(l.end1Id)}-${String(l.end2Id)} ${String(l.title)}`).sort();
+  const name = (i: number, to: string) => (s: RawSheet): void => { linesOf(s)[i].title = to; };
+  assert.deepEqual(words(run(name(0, 'ANN'), name(1, 'BEN'))), ['a-b ANN', 'b-c BEN']);
+  assert.deepEqual(words(run((s) => { s.relationships = linesOf(s).slice(1); }, name(1, 'BEN'))), ['b-c BEN']);
+  const kept = run(drop('a'), name(0, 'BEN'));
+  assert.deepEqual([words(kept), find(kept, 'a')?.title], [['a-b BEN', 'b-c undefined'], 'Food']);
+  const tags = run((s) => { get(s, 'a').labels = ['y', 'x', 'ann']; }, (s) => { get(s, 'a').labels = ['y', 'x', 'ben']; });
+  assert.deepEqual([...(get(tags, 'a').labels as string[])].sort(), ['ann', 'ben', 'x', 'y']);
+}
+const boxed = (s: RawSheet): void => { const b = get(s, 'b'); b.children = { attached: [node('box', 'box', {}, ...kidsOf(b, 'attached'))] }; };
+{ // A new Node round what is in a Boundary, taken back, and done again after somebody named the Boundary: it has that name.
+  const t = table();
+  t.edit(0, boxed); t.settle(); t.who(0).undo(); t.settle();
+  t.edit(1, (s) => { (get(s, 'b').boundaries as Json[])[0].title = 'Nara'; }); t.settle();
+  assert.equal(t.who(0).redo().left, 0);
+  assert.deepEqual((get(t.settle(), 'box').boundaries as Json[]).map((e) => e.title), ['Nara']);
+}
+{ // The same new Node, by one who did not know that the Boundary was taken away: it is there with it, and so is the line drawn to it.
+  const t = table();
+  t.edit(1, (s) => { delete get(s, 'b').boundaries; }); t.edit(0, line('l2', 'c', 'f1')); t.edit(0, boxed); t.send(1); t.send(0); t.send(0);
+  const s = t.settle();
+  assert.deepEqual([bracketsOn(get(s, 'box')), lines(s).sort()], [['f1'], ['l1 a1-b2 then', 'l2 c-f1']]);
+}
+// The tags of a Node in another order, while somebody deletes it: it stays.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, drop('a')); t.edit(1, (s) => { get(s, 'a').labels = ['y', 'x']; });
+  t.send(first); t.send(1 - first);
+  assert.deepEqual(get(t.settle(), 'a').labels, ['y', 'x']);
+}
+{ // An order that names some that are not there, one twice, and not all: those it names change places.
+  const s0 = withFloats();
+  get(s0, 'a').labels = ['x', 'mine', 'y', 'z'];
+  const room = new Room(s0);
+  room.do({ by: 'ben', c: 1, seen: 0, n: 1, ops: [{ k: 'order', id: 'a', at: ['labels'], ids: ['gone', 'z', 'z', 'x', 'y'] }] });
+  assert.deepEqual(room.topic('a')!.labels, ['z', 'mine', 'x', 'y']);
+}
+// A Boundary goes to another branch with its Nodes, while somebody puts the Boundaries of the old one in another order: it is there once.
+for (const first of [0, 1]) {
+  const s0 = withFloats();
+  (get(s0, 'b').boundaries as Json[]).push({ id: 'f2', range: 'master' });
+  const t = new Table(s0, ['ann', 'ben']);
+  t.edit(0, (s) => { into('b1', 'c')(s); into('b2', 'c')(s); });
+  t.edit(1, (s) => { add('b3', 'b')(s); const b = get(s, 'b'), [f1, f2] = b.boundaries as Json[]; b.boundaries = [f2, { ...f1, formaIds: ['b1', 'b2', 'b3'] }]; });
+  t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual(all(s.rootTopic).flatMap(bracketsOn).sort(), ['f1', 'f2']);
+}
+// The Node of a summary is deleted while somebody puts one more Node in the summary: it is still about the others, when that Node comes back.
+for (const first of [0, 1]) for (const back of ['renamed', 'undone']) {
+  const s0 = withFloats();
+  s0.rootTopic.children!.summary = [node('t')];
+  s0.rootTopic.summaries = [{ id: 's1', topicId: 't', range: '(0,1)', formaIds: ['a', 'b'] }];
+  const t = new Table(s0, ['ann', 'ben']);
+  t.edit(0, drop('t')); t.edit(1, (s) => { (s.rootTopic.summaries as Json[])[0].formaIds = ['a', 'b', 'c']; if (back === 'renamed') title('t', 'BEN')(s); });
+  t.send(first); t.send(1 - first); t.settle();
+  if (back === 'undone') t.who(0).undo();
+  assert.deepEqual([...((t.settle().rootTopic.summaries as Json[])[0].formaIds as string[])].sort(), ['a', 'b', 'c'], `${first} first, ${back}`);
+}
+{ // A list as another tool may leave it: words twice, things without an id or with the same one. Each is told on its own, by the same name everywhere.
+  const s0 = withFloats();
+  get(s0, 'a').labels = ['x', 'x', 3, 'y'];
+  s0.relationships = [{ id: 'l1', end1Id: 'a1', end2Id: 'b2' }, { id: 'l1', end1Id: 'a', end2Id: 'c' }, null];
+  const s = new Room(s0).sheet, ids = linesOf(s).map((l) => l.id), other = clone(s0);
+  linesOf(other)[1].title = 'words';
+  assert.deepEqual([get(s, 'a').labels, ids.length, new Set(ids).size, linesOf(new Room(clone(s0)).sheet).map((l) => l.id)], [['x', 'y'], 2, 2, ids]);
+  assert.deepEqual(diff(s, other), [{ k: 'set', id: '', at: ['relationships', ids[1], 'title'], v: 'words' }]);
+  assert.deepEqual([(s0.relationships as unknown[]).length, get(s0, 'a').labels], [3, ['x', 'x', 3, 'y']], 'what was handed in is as it was');
+}
 { // Lines without an id (another tool's): two people each draw one, and both are there; such a line comes back with its Node.
+  const named = (s: RawSheet): string[] => lines(s).map((l) => l.replace(/^relationships .* (?=a1-c)/, 'ID '));
   const s0 = withFloats();
   s0.relationships = [{ end1Id: 'a1', end2Id: 'c' }];
   const t = new Table(s0, ['ann', 'ben']);
   t.edit(0, line('l2', 'a', 'b')); t.edit(1, line('l3', 'b', 'c'));
-  assert.deepEqual(lines(t.settle()), ['undefined a1-c', 'l2 a-b', 'l3 b-c']);
+  assert.deepEqual(named(t.settle()), ['ID a1-c', 'l2 a-b', 'l3 b-c']);
   t.edit(0, drop('a1')); t.edit(1, title('a1', 'ben')); t.send(0); t.send(1);
-  assert.deepEqual(lines(t.settle()).sort(), ['l2 a-b', 'l3 b-c', 'undefined a1-c']);
+  assert.deepEqual(named(t.settle()).sort(), ['ID a1-c', 'l2 a-b', 'l3 b-c']);
 }
 // A Boundary that went to another Node with all it was round, while somebody put a Node in it: it is there once.
 for (const first of [0, 1]) {
@@ -700,7 +784,7 @@ for (const first of [0, 1]) for (const how of [(s: RawSheet): void => { into('b1
   s0.relationships = [{ end1Id: 'a1', end2Id: 'c' }];
   const u = new Table(s0, ['ann', 'ben']);
   u.edit(1, line('l3', 'b', 'c')); u.edit(0, (s) => { Object.assign(linesOf(s)[0], { id: 'l9', title: 'words' }); }); u.send(1); u.send(0);
-  assert.deepEqual(lines(u.settle()), ['l9 a1-c words', 'l3 b-c']);
+  assert.deepEqual(lines(u.settle()).sort(), ['l3 b-c', 'l9 a1-c words']);
 }
 { // Opened again under the same name: the changes of the last time are not taken for the one that waits.
   const room = new Room(withFloats()), ann = new Mine(room, 'ann', 1), s = clone(ann.sheet);
@@ -786,7 +870,7 @@ for (const first of [0, 1]) for (const how of [(s: RawSheet): void => { into('b1
   const room = new Room(withFloats()), at = { p: 'a', l: 'attached' as const, after: null, before: null }, was = text(room.sheet);
   const bad = [{ k: 'del', id: 'r' }, { k: 'del', id: '' }, { k: 'move', id: 'r', ...at }, { k: 'move', id: 'a', ...at }, { k: 'move', id: 'a', ...at, p: 'a1' }, { k: 'move', id: 'c', ...at, l: 'other' }, { k: 'put', id: 'z', f: {}, ...at, p: 'nowhere' }, { k: 'put', id: 'a', f: { title: 'x' }, ...at },
     { k: 'set', id: 'a', at: ['id'], v: 'b' }, { k: 'set', id: 'a', at: ['children'] }, { k: 'set', id: '', at: ['rootTopic'] }, { k: 'set', id: 'a', at: [] }, { k: 'set', id: 'a', at: ['title', 'x'], v: 1 }, { k: 'set', id: 'a', at: ['__proto__'], v: { x: 1 } }, { k: 'set', id: 'a', at: ['formaTask', '__proto__'], v: { x: 1 } },
-    { k: 'set', id: 'b', at: ['boundaries', 'f1', 'id'], v: 'g' }, { k: 'set', id: 'b', at: ['boundaries', 'f2'], v: { id: 'f3' } }, { k: 'set', id: 'nobody', at: ['title'], v: 'x' }, { k: 'set', id: 'a', at: [['children']], v: { attached: [{ id: 'r' }] } }, { k: 'set', id: 'a' }, { k: 'put', id: 'z', ...at }, { k: 'put', id: 'z', f: [], ...at }, { k: 'move', id: 'c' }, null, 'del', { k: 'other', id: 'a' }] as unknown as Op[];
+    { k: 'set', id: 'b', at: ['boundaries', 'f1', 'id'], v: 'g' }, { k: 'set', id: 'b', at: ['boundaries', 'f2'], v: { id: 'f3' } }, { k: 'set', id: 'nobody', at: ['title'], v: 'x' }, { k: 'set', id: 'a', at: [['children']], v: { attached: [{ id: 'r' }] } }, { k: 'set', id: 'a' }, { k: 'put', id: 'z', ...at }, { k: 'put', id: 'z', f: [], ...at }, { k: 'move', id: 'c' }, { k: 'order', id: 'a', at: ['labels'], ids: 3 }, { k: 'order', id: 'a', at: ['title'], ids: ['x'] }, null, 'del', { k: 'other', id: 'a' }] as unknown as Op[];
   bad.forEach((op, i) => room.do({ by: 'x', c: i, seen: i, n: i + 1, ops: [op] }));
   assert.equal(text(room.sheet), was);
   room.do({ by: 'x', c: 99, seen: 99, n: 99, ops: [{ k: 'put', id: 'z', f: { title: 'z', children: { attached: [{ id: 'a' }] }, id: 'q' }, ...at }] });
@@ -814,7 +898,7 @@ for (let seed = FROM; seed < FROM + N; seed++) {
   const or = (v: unknown): unknown => (d.rnd() < 0.05 ? any() : v);
   for (let n = 1; n < 25; n++) {
     const ops = Array.from({ length: 1 + d.upTo(4) }, () => or({
-      k: or(d.pick(['set', 'set', 'put', 'move', 'del'])), id: or(d.pick(ids)), at: or(Array.from({ length: 1 + d.upTo(4) }, (_, i) => or(d.pick(i % 2 ? ids : keys)))), v: any(), after: d.pick([undefined, null, d.pick(ids)]), before: or(null),
+      k: or(d.pick(['set', 'set', 'put', 'move', 'del', 'order'])), id: or(d.pick(ids)), at: or(Array.from({ length: 1 + d.upTo(4) }, (_, i) => or(d.pick(i % 2 ? ids : keys)))), ids: or([d.pick(ids), d.pick(ids), d.pick(ids)]), v: any(), after: d.pick([undefined, null, d.pick(ids)]), before: or(null),
       f: or({ [d.pick(keys)]: any(), [d.pick(keys)]: any() }), p: or(d.pick(ids)), l: or(d.pick(LISTS)),
     }));
     const c = { by: d.pick(['x', 'y', 'z']), c: n, seen: d.upTo(n), n, ops: or(ops) } as unknown as Numbered;
