@@ -106,10 +106,11 @@ Two ideas hold it together. **The data does not depend on the screen:** the map 
 
 ## Network use
 
-Forma works without a network. It connects in two cases:
+Forma works without a network. It connects in three cases:
 
 - **Pasted web addresses**: it reads the page at that address for its title (Settings, on by default).
 - **Share…** (off until you set it up): it sends an encrypted copy of one Forma space to a small server on **your own** Cloudflare account, only when you press **Create link** or **Update**. Opening the Share window, and Check, Refresh and Stop sharing in the settings, also ask that server. The server cannot read the copy; the key is in the link. How to set it up: [docs/share-setup.md](docs/share-setup.md) (Chinese).
+- **Google Calendar** (off until you add a calendar in the settings): it reads the calendars you added from `calendar.google.com`, by the secret address of each, while a Daywheel or the settings are open. It only reads. The addresses are kept in Obsidian's secret storage and the events on the device, not in your vault.
 
 ## Contributing, and AI assistants
 
@@ -120,3 +121,5 @@ The Flutter app in `lib/`, `android/` and `windows/` is an old prototype and is 
 ## Licence
 
 [MIT](LICENSE). Forma is not affiliated with XMind or Microsoft; "XMind" and "OneNote" are used only to describe what Forma is like.
+
+Forma includes [ical.js](https://github.com/kewisch/ical.js) 2.2.1, unchanged, under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); its source is at that address.

@@ -97,6 +97,9 @@ const rules: Rule[] = [
   // The changes of a space that is edited together (docs/design/edit-together.md): they are worked out from the map alone.
   // Of the code that saves it sees only the snapshots.
   { dir: 'together', noObsidian: true, forbid: [], only: ['together', 'share/copy', 'xmind', 'connectors', 'note/model', 'store/snapshot'] },
+  // Excel and CSV files (docs/design/tables-and-excel.md §10): read from their bytes alone, unzipped within the books'
+  // limits, and never written.
+  { dir: 'sheet', noObsidian: true, forbid: [], only: ['sheet', 'books/zip', 'core/days'] },
   // Books (docs/design/read-books.md): taken apart and cleaned from their bytes alone, for the plugin, the web version and an app of
   // our own alike.
   // (The reader also takes the wheel rule of the PDF reader, which only calculates; days are counted in core/ only.)
@@ -105,7 +108,7 @@ const rules: Rule[] = [
   { dir: 'word', noObsidian: true, forbid: [], only: ['word', 'books/zip', 'books/markup', 'books/picture', 'books/find', 'books/book.samples', 'core/platform'] },
   // Events of Google Calendar (docs/design/google-calendar.md): never in a map, a day file or a shared copy, so it knows none
   // of them; days are counted in core/ only.
-  { dir: 'calendar', noObsidian: true, forbid: [], only: ['calendar', 'core/days'] },
+  { dir: 'calendar', noObsidian: true, forbid: [], only: ['calendar', 'core/days', 'core/platform'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).

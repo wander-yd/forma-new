@@ -43,6 +43,9 @@ async function readOnce<T>(handle: FileLike, read: (f: Awaited<ReturnType<FileLi
   }
 }
 
+/** So many files and folders walk() lists at most (as app/files/src/folder.rs does). */
+const LISTED = 50_000;
+
 const split = (path: string): string[] => path.split('/').filter((p) => p !== '');
 const parentOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
@@ -144,6 +147,27 @@ export class BrowserFiles implements Files {
       }
     }
     return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1));
+  }
+
+  /** Everything in the folder (web/places.ts), the nearest folders first. A file that cannot be looked at is listed without its time. */
+  async walk(hidden: boolean): Promise<{ items: { path: string; dir: boolean; mtime: number; size: number }[]; more: boolean }> {
+    const items: { path: string; dir: boolean; mtime: number; size: number }[] = [];
+    const queue: { path: string; dir: DirLike }[] = [{ path: '', dir: this.root }];
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      try {
+        for await (const h of next.dir.values()) {
+          if (!hidden && h.name.startsWith('.')) continue;
+          if (items.length >= LISTED) return { items, more: true };
+          const path = next.path === '' ? h.name : `${next.path}/${h.name}`;
+          if (h.kind === 'directory') { queue.push({ path, dir: h }); items.push({ path, dir: true, mtime: 0, size: 0 }); continue; }
+          const f = await h.getFile().catch(() => null);
+          items.push({ path, dir: false, mtime: f?.lastModified ?? 0, size: f?.size ?? 0 });
+        }
+      } catch (e) {
+        if (next.path === '') throw e; // (a folder in it that cannot be read is left empty)
+      }
+    }
+    return { items, more: false };
   }
 
   /** The names directly in [folder], none of them looked at (the file list needs no more). */

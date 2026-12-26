@@ -1632,6 +1632,13 @@ body {
 .forma-share-stage { flex: 1 1 0; min-height: 0; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; }
 @media (max-width: 700px) { .modal.forma-share-previewbox { width: 96vw; height: 86vh; } }
 
+/* Settings, Google Calendar (src/calendar/settings.ts). */
+.forma-cal-dot { flex: none; width: 14px; height: 14px; margin-inline-end: 10px; border-radius: 4px; }
+.forma-cal-add { flex-wrap: wrap; row-gap: 8px; }
+.forma-cal-add .setting-item-control { flex: 1 1 260px; }
+.forma-cal-add input[type="text"] { flex: 1 1 0; min-width: 0; width: 100%; }
+.forma-cal-said { min-height: 1.5em; color: var(--forma-text-muted); font-size: var(--forma-font-ui-smaller); }
+
 /* Try drawing (src/drawtry.ts): a sheet to feel the delay of the pen, nothing on it is kept. */
 .view-content.fdt, .fdt { position: relative; padding: 0; overflow: hidden; height: 100%; background: var(--forma-background-primary); }
 .fdt-paper { position: absolute; inset: 0; overflow: hidden; color: var(--forma-text-normal); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }

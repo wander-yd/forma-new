@@ -126,6 +126,21 @@ export class WebVault implements Vault {
     }
   }
 
+  /**
+   * Maps and notes that the app's file list found (web/desk/), not all of them looked at through refresh(): the screen can
+   * link to any of them, and quick switch reads their Nodes. One that is known already is left to refresh().
+   */
+  known(files: readonly { path: string; mtime: number; size: number }[]): void {
+    let added = 0;
+    for (const f of files) {
+      const name = nameOf(f.path);
+      if (this.index.has(f.path) || !(MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md')) continue;
+      this.index.set(f.path, entryOf(f.path, f.mtime, f.size));
+      added++;
+    }
+    if (added > 0) for (const l of [...this.listeners]) l('index');
+  }
+
   /** The folders with a file in the list that a change of [paths] (files or folders; 'all': of anything) touches. */
   touched(paths: string[] | 'all'): string[] {
     const known = [...new Set([...this.index.keys()].map(dirOf))];
@@ -248,22 +263,24 @@ function* uniqueNames(name: string): Generator<string> {
 
 /**
  * Links (src/core/platform.ts Links) over the vault. [open]: shows a Forma file (and a place in it); other files are
- * not opened here: a note (.md) belongs to Obsidian, a picture or PDF has no page of its own in this version.
+ * not opened here: a note (.md) belongs to Obsidian, a picture or PDF has no page of its own in this version. The app
+ * hands them to the computer's own programs ([elsewhere]).
  */
-export function webLinks(vault: WebVault, open: (path: string, anchor?: string) => void, notice: (message: string) => void): Links {
-  const show = (path: string, anchor?: string): void => {
+export function webLinks(vault: WebVault, open: (path: string, anchor?: string, newTab?: boolean) => void, notice: (message: string) => void, elsewhere?: (path: string) => void): Links {
+  const show = (path: string, anchor?: string, newTab?: boolean): void => {
     const ext = extOf(nameOf(path));
-    if (ext === 'forma' || ext === 'xmind') open(path, anchor);
+    if (ext === 'forma' || ext === 'xmind') open(path, anchor, newTab);
+    else if (elsewhere) elsewhere(path);
     else if (ext === 'md') notice(`Open ${nameOf(path)} in Obsidian: notes are not opened here.`);
     else notice(`${nameOf(path)} cannot be opened here.`);
   };
   return {
-    open: (target) => show(target.path, target.anchor),
-    follow(link, from) {
+    open: (target, newTab) => show(target.path, target.anchor, newTab),
+    follow(link, from, newTab) {
       const hash = link.indexOf('#^');
       void vault.find(link, from).then((path) => {
         if (path === null) notice(`Not found: ${link.split('#')[0]}`);
-        else show(path, hash >= 0 ? link.slice(hash + 2) : undefined);
+        else show(path, hash >= 0 ? link.slice(hash + 2) : undefined, newTab);
       }, () => notice(`Could not look for ${link.split('#')[0]}`));
     },
     resolve(text, from) {

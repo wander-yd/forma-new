@@ -41,9 +41,15 @@ export const DRAW_TRY_VIEW = 'forma-try-drawing';
  * the settings, and all follow when a setting changes.
  */
 export class Daywheels {
-  private readonly open = new Set<DaywheelApp>();
+  private readonly open = new Map<DaywheelApp, HTMLElement>();
 
-  constructor(private readonly host: PlannerHost, private readonly days: SharedDays) {}
+  /** [opened]: one was opened (it is on the page a moment later). */
+  constructor(private readonly host: PlannerHost, private readonly days: SharedDays, private readonly opened: () => void = () => {}) {}
+
+  /** Is one of them on a page that is looked at? */
+  get inSight(): boolean {
+    return [...this.open.values()].some((root) => root.isConnected && root.getClientRects().length > 0 && root.ownerDocument.visibilityState === 'visible');
+  }
 
   /** Where a time typed in a title or card of a space puts its hour (TD3). */
   hours(app: App, stores: MapStores): NonNullable<ScreenShell['hours']> {
@@ -59,15 +65,16 @@ export class Daywheels {
       closed: () => { this.open.delete(app); },
       ...o,
     });
-    this.open.add(app);
+    this.open.set(app, root);
+    this.opened();
     return app;
   }
 
   /** Redraw after a setting changed (templates, colours, the Sun/Night split). */
-  redraw(): void { for (const d of this.open) d.redraw(); }
+  redraw(): void { for (const d of this.open.keys()) d.redraw(); }
 
   /** Settings → Debug readout turned on or off. */
-  syncDebug(): void { for (const d of this.open) d.syncDebug(); }
+  syncDebug(): void { for (const d of this.open.keys()) d.syncDebug(); }
 }
 
 /** What a tab that reads and writes maps without showing one needs of Obsidian, drawn in [root]. */

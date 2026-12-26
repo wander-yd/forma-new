@@ -236,3 +236,58 @@ fn what_changed_is_told_by_its_path() {
     assert_eq!(p.folder.inside(&root), None);
     assert_eq!(p.folder.inside(p.top.path()), None);
 }
+
+#[test]
+fn walks_the_whole_folder() {
+    let p = place();
+    p.folder.write("b/c/d.forma", b"12").unwrap();
+    p.folder.write("a.md", b"1").unwrap();
+    fs::create_dir(p.root.join("empty")).unwrap();
+    fs::create_dir(p.root.join(".obsidian")).unwrap();
+    fs::write(p.root.join(".obsidian/app.json"), "{}").unwrap();
+    fs::write(p.root.join("b/.hidden"), "x").unwrap();
+    let paths = |hidden: bool| {
+        let w = p.folder.walk(hidden).unwrap();
+        assert!(!w.more);
+        let mut n: Vec<_> = w.items.iter().map(|f| format!("{}{}", f.path, if f.dir { "/" } else { "" })).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(paths(false), ["a.md", "b/", "b/c/", "b/c/d.forma", "empty/"]);
+    assert_eq!(paths(true), [".obsidian/", ".obsidian/app.json", "a.md", "b/", "b/.hidden", "b/c/", "b/c/d.forma", "empty/"]);
+    let d = p.folder.walk(false).unwrap().items.into_iter().find(|f| f.path == "b/c/d.forma").unwrap();
+    assert_eq!((d.size, d.mtime > 0), (2, true));
+}
+
+#[cfg(unix)]
+#[test]
+fn walks_links_without_going_round() {
+    use std::os::unix::fs::symlink;
+    let p = place();
+    p.folder.write("real/a.md", b"1").unwrap();
+    symlink(&p.root, p.root.join("real/top")).unwrap();
+    symlink(p.root.join("real"), p.root.join("also")).unwrap();
+    symlink(p.top.path(), p.root.join("out")).unwrap();
+    let w = p.folder.walk(false).unwrap();
+    let mut n: Vec<_> = w.items.iter().map(|f| f.path.clone()).collect();
+    n.sort();
+    assert!(!w.more);
+    assert!(n.contains(&"real/a.md".to_string()) && n.contains(&"also/a.md".to_string()), "{n:?}");
+    assert!(n.len() < 12 && !n.iter().any(|p| p.starts_with("out")), "{n:?}");
+}
+
+#[test]
+fn opens_only_documents() {
+    let p = place();
+    for name in ["a.md", "b.PDF", "c.jpg", "run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "old.doc", "old.xls", "old.ppt", "plain", "a.md.exe"] {
+        p.folder.write(name, b"x").unwrap();
+    }
+    for name in ["a.md", "b.PDF", "c.jpg"] {
+        assert!(p.folder.openable(name).is_ok(), "{name}");
+    }
+    for name in ["run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "old.doc", "old.xls", "old.ppt", "plain", "a.md.exe", "none.md", "../secret.txt", ""] {
+        assert!(p.folder.openable(name).is_err(), "{name}");
+    }
+    assert!(p.folder.place("run.exe").is_ok(), "it can still be shown");
+    assert!(p.folder.place("../secret.txt").is_err());
+}
