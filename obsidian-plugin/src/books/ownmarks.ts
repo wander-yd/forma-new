@@ -30,6 +30,8 @@ export interface OwnMarksHost {
   read(path: string, md5: string, early: (marks: Mark[]) => void): Promise<MarksRead>;
   /** The file for the book at [path] (in the vault); a folder is made when there is none. Throws [Away] when there is one that is not there now, and [Moved]. */
   file(path: string, md5: string): Promise<OwnFile>;
+  /** Whether the vault has no book at [path] any more. */
+  gone(path: string): Promise<boolean>;
   now(): number;
   later(run: () => void, ms: number): () => void;
   /** They could not be written. [kept]: they are kept on the device; told once, after several times. Not kept: told at once. */
@@ -68,7 +70,7 @@ export class OwnMarks {
   private readonly files = new Map<string, Promise<void>>();
   /** Each file as it was last read or written here, for when it is found damaged or gone. */
   private readonly good = new Map<string, string>();
-  /** Every version made or changed here since Forma started, by book: another tab of the book has not read it yet. */
+  /** Every version made or changed here since Forma started, by book and path: another tab of the book has not read it yet. */
   private readonly here = new Map<string, Map<string, Mark>>();
   /** Whether the device keeps what waits; [why]: what stood in the way of the last write. */
   private keeps = true;
@@ -100,15 +102,16 @@ export class OwnMarks {
   now(): number { return this.host.now(); }
   /** Whether the file called [name] is this device's, or a copy Syncthing made of it. */
   mine(name: string): boolean { const id = this.host.id(); return id !== null && isOwnMarks(name, id); }
-  /** What was made or changed here in the book [md5], in any tab. */
-  latest(md5: string): Iterable<Mark> { return this.here.get(md5)?.values() ?? []; }
+  /** What was made or changed here in the book [md5] at [path], in any tab. (Not in a second copy of it: that one's folder may be shared with others.) */
+  latest(path: string, md5: string): Iterable<Mark> { return this.here.get(`${md5} ${path}`)?.values() ?? []; }
 
   /** Forma has started: what waited since the last time is written. */
   start(): void { for (const key of this.waiting.keys()) this.arm(key, QUIET); }
 
   /** What is known of [book] now: the files, and what still waits to be written. */
   async read(path: string, book: MarkedBook, early: (marks: Mark[]) => void = () => {}): Promise<MarksRead> {
-    const waits = (): Mark[] => [...this.waiting.values()].filter((w) => w.book.md5 === book.md5).flatMap((w) => [...w.marks.values()]);
+    for (const [k, w] of [...this.waiting]) if (w.book.md5 === book.md5 && w.path !== path && await this.host.gone(w.path)) this.moved.add(k);
+    const waits = (): Mark[] => [...this.waiting].filter(([k, w]) => w.book.md5 === book.md5 && (w.path === path || this.moved.has(k))).flatMap(([, w]) => [...w.marks.values()]);
     // (Also before: what is written while the files are read could be missed in both.)
     const before = waits();
     early(before);
@@ -128,12 +131,13 @@ export class OwnMarks {
       if (was) takeIn(w.marks, was.marks.values());
       this.waiting.delete(k);
       this.moved.delete(k);
+      this.fails.delete(k);
     }
     this.moved.delete(key);
     this.waiting.set(key, w);
-    const here = this.here.get(book.md5) ?? new Map<string, Mark>();
+    const here = this.here.get(key) ?? new Map<string, Mark>();
     takeIn(here, marks);
-    this.here.set(book.md5, here);
+    this.here.set(key, here);
     this.keep();
     if (!this.fails.has(key) && !this.closed) this.arm(key, QUIET);
   }
@@ -212,6 +216,7 @@ export class OwnMarks {
     }, (e: unknown) => {
       if (e instanceof Moved) {
         this.moved.add(key);
+        this.fails.delete(key);
         this.writing.delete(key);
         this.why = e.message;
         this.tellLost();
@@ -326,7 +331,7 @@ export class BookMarks {
   }
 
   /** What another tab of the book did is known here before anything is done on top of it. */
-  private sync(): void { takeIn(this.all, this.own.latest(this.book.md5)); }
+  private sync(): void { takeIn(this.all, this.own.latest(this.path(), this.book.md5)); }
 
   private put(marks: Mark[]): void {
     takeIn(this.all, marks);

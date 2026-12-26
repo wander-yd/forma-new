@@ -11,7 +11,7 @@ import { makeBook, page } from './book.samples';
 import { openBook } from './epub';
 import { MarkFinder } from './markplace';
 import { type Mark, newMark, ownMarksName, parseMarks, withMarks } from './marks';
-import { BookMarks, OwnMarks, type OwnMarksHost } from './ownmarks';
+import { BookMarks, Moved, OwnMarks, type OwnMarksHost } from './ownmarks';
 import { Away, type OwnFile, ownFileName } from './ownprogress';
 import type { Progress } from './progressfile';
 
@@ -22,8 +22,8 @@ const mark = (n: number, words = `words ${n}`, at = NOW): Mark => newMark(`mark-
 const idsIn = (text: string | null): string[] => (text === null ? [] : parseMarks(text, 'f', A)!.map((m) => m.id.slice(12)));
 
 /** A host without a disk: [state] is what its one file has, and how it fares. */
-function bench(kept = new Map<string, string>()): { host: OwnMarksHost; state: { text: string | null; broken: number; writes: number; aside: number; away: boolean; full: boolean }; told: string[]; pass(ms: number): Promise<void>; kept: Map<string, string>; waits: number[] } {
-  const state = { text: null as string | null, broken: 0, writes: 0, aside: 0, away: false, full: false }, told: string[] = [], waits: number[] = [];
+function bench(kept = new Map<string, string>()): { host: OwnMarksHost; state: { text: string | null; broken: number; writes: number; aside: number; away: boolean; full: boolean; gone: string }; told: string[]; pass(ms: number): Promise<void>; kept: Map<string, string>; waits: number[] } {
+  const state = { text: null as string | null, broken: 0, writes: 0, aside: 0, away: false, full: false, gone: '' }, told: string[] = [], waits: number[] = [];
   const timers = new Set<{ run: () => void; at: number }>();
   let clock = 0;
   const file: OwnFile = {
@@ -43,7 +43,8 @@ function bench(kept = new Map<string, string>()): { host: OwnMarksHost; state: {
       kept: { get: (k) => kept.get(k) ?? null, set: (k, v) => { if (state.full) throw new Error('full'); kept.set(k, v); } },
       id: () => ID, device: 'PC', now: () => NOW,
       read: async () => { const all = state.text === null ? [] : parseMarks(state.text, ownMarksName(ID), A); return { marks: all ?? [], own: all, file: 'own' }; },
-      file: async (path) => { if (state.away) throw new Away(); if (path === 'locked') throw new Error('read only'); return file; },
+      gone: async (path) => state.gone === path,
+      file: async (path) => { if (state.gone === path) throw new Moved(); if (state.away) throw new Away(); if (path === 'locked') throw new Error('read only'); return file; },
       later: (run, ms) => { const t = { run, at: clock + ms }; waits.push(ms); timers.add(t); return () => { timers.delete(t); }; },
       failed: (why, safe) => { told.push(`${why} ${safe}`); }, damaged: () => { told.push('damaged'); },
     },
@@ -288,6 +289,32 @@ void (async () => {
     assert.equal(idsIn(b.state.text).length, 4, 'and is written again');
   }
 
+  { // two copies of a book: what is made in one is not told to the other, waiting or not, unless the first is gone
+    const b = bench(), own = new OwnMarks(b.host), at = (path: string): BookMarks => new BookMarks(own, () => path, book, finder(), id), one = at('Private/b'), two = at('Shared/b');
+    b.host.read = async () => ({ marks: [], own: [], file: null });
+    one.add(place(1, 'tide'), { ...plain, note: 'secret' });
+    await two.refresh();
+    two.add(place(1, 'keeper'), plain);
+    assert.deepEqual([say(one), say(two)], [['tide yellow secret'], ['keeper yellow']]);
+    b.state.broken = 1;
+    own.flush();
+    await b.pass(0);
+    b.state.gone = 'Private/b';
+    await b.pass(30_000);
+    await two.refresh();
+    assert.deepEqual(say(two), ['keeper yellow', 'tide yellow secret']);
+    // it failed, was moved, and is back: written as soon as ever
+    const c = bench(), back = new OwnMarks(c.host);
+    c.state.broken = 1;
+    back.save('b', book, [mark(1)]);
+    await c.pass(1000);
+    c.state.gone = 'b';
+    await c.pass(30_000);
+    c.state.gone = '';
+    back.save('b', book, [mark(2)]);
+    await c.pass(1000);
+    assert.deepEqual(idsIn(c.state.text), ['1', '2']);
+  }
   { // two tabs of a book, and a device whose clock is ahead
     const b = bench(), own = new OwnMarks(b.host), one = new BookMarks(own, () => 'b', book, finder(), id), two = new BookMarks(own, () => 'b', book, finder(), id);
     const phone = (at: number, more: object): Mark => parseMarks(JSON.stringify({ format: 'reading-app-marks', version: 1, device: 'Pixel', books: [{ md5: A, marks: [{ id: 'from-the-phone', text: 'tide', href: 'OPS/c1.xhtml', changed: new Date(at).toISOString(), ...more }] }] }), 'marks-phone.json', A)![0];

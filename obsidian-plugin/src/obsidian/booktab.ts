@@ -244,6 +244,7 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
   /** The folder in the vault that was found for a book since Forma started, by the setting it was found with. */
   const found = new Map<string, ReadingPlace>();
   const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
+  const gone = async (path: string): Promise<boolean> => !await app.vault.adapter.exists(path);
   const wait = (ms: number): Promise<void> => new Promise((r) => { window.setTimeout(r, ms); });
   const later = (run: () => void, ms: number): (() => void) => { const t = window.setTimeout(run, ms); return () => { window.clearTimeout(t); }; };
   /**
@@ -283,6 +284,7 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       failed: (why) => { setup.notice(`Forma: your place in the book could not be written for your other devices. It is kept on this computer. (${why})`); },
     }),
     marks: new OwnMarks({
+      gone,
       kept: setup.kept,
       id,
       device: computer || null,
@@ -293,7 +295,7 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       async file(path, md5) {
         const own = id();
         if (own === null) throw new Error('this device keeps nothing for Forma');
-        if (!await app.vault.adapter.exists(path)) throw new Moved();
+        if (await gone(path)) throw new Moved();
         const at = await place(path, true), whole = at && wholePath(app, at), file = whole && ownMarksFile(node, whole, own, wait);
         if (!at || !file) throw new Error('the vault is not a folder of this computer');
         wrote(setup.kept, md5, { path, folder: at.folder, disk: at.disk });
