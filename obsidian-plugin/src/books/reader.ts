@@ -267,7 +267,7 @@ export class BookReader {
     const win = this.doc.defaultView!;
     let timer = 0;
     let some: Progress[] = [];
-    const asked = this.host.readings((s) => { some = s; }).catch((): Progress[] => []);
+    const asked = this.host.readings((s) => { some = s; }).catch(() => some);
     const all = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
     win.clearTimeout(timer);
     if (this.gone) return;
@@ -298,7 +298,7 @@ export class BookReader {
 
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
-    if (this.started) this.heard(await this.host.readings().catch(() => []));
+    if (this.started) this.heard(await this.host.readings((some) => { this.heard(some); }).catch(() => []));
   }
 
   private heard(readings: Progress[]): void {

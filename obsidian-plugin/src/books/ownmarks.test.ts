@@ -384,19 +384,24 @@ void (async () => {
 
     // A Books folder on a drive that never answers: a book with a folder of its own does not wait for it.
     fs.mkdirSync(`${vaultAt}/Books/.reading`);
-    fs.writeFileSync(`${vaultAt}/Books/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
-    const hangs = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: () => new Promise(() => {}) } } : node.req(n)) };
-    assert.deepEqual(await new Promise((early) => { void bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now(), null, (some) => { early(some.map((p) => p.percent)); }); }), [45]);
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(`${at}/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
+    let wake = (): void => {};
+    const sleep = new Promise<void>((done) => { wake = done; });
+    const hangs = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async () => { await sleep; throw new Error('gone'); } } } : node.req(n)) };
+    assert.deepEqual(await new Promise((early) => { void bookReadings(app, hangs, 'a.epub', outside, A, Date.now(), null, (some) => { early(some.map((p) => p.percent)); }); }), [45]);
     // One that only takes long to wake: the rest is told before, and all when it comes.
     fs.writeFileSync(`${outside}/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 60, lastRead: '2026-12-25T11:00:00Z' }] }));
     const slow = { ...node, req: (n: string): unknown => (n === 'fs' ? { ...fs, promises: { ...fs.promises, access: async (p: string) => { await new Promise((r) => { setTimeout(r, 100); }); await fs.promises.access(p); } } } : node.req(n)) };
     let some: Progress[] = [];
-    const all = await bookReadings(app, slow, 'Books/Novels/a.epub', outside, A, Date.now(), null, (s) => { some = s; });
+    const all = await bookReadings(app, slow, 'a.epub', outside, A, Date.now(), null, (s) => { some = s; });
     assert.deepEqual([some, all].map((l) => l.map((p) => p.percent)), [[45], [60, 45]]);
     const net = computer(hangs);
     tab(net).add(place(1, 'sea'), plain);
     await net.marks.settled();
-    assert.equal(fs.readdirSync(`${vaultAt}/Books/.reading`).length, 2);
+    assert.deepEqual(fs.readdirSync(`${vaultAt}/Books/.reading`), [ownMarksName(net.id()!)]);
+    assert.deepEqual(await bookReadings(app, hangs, 'Books/Novels/a.epub', outside, A, Date.now()), [], 'nor is that asked how far others read');
+    wake();
     fs.rmSync(`${vaultAt}/Books/.reading`, { recursive: true });
     for (const c of [pc, laptop, fresh, waits, patient, typed, net]) await c.marks.close();
 
@@ -412,10 +417,24 @@ void (async () => {
       assert.deepEqual(fs.readdirSync(at), [ownMarksName(last.id()!)]);
       fs.rmSync(at, { recursive: true });
     }
-    fs.mkdirSync(at);
+    // What it was in got another name: at the top of the vault. A folder beside the book turns up later: what was made before is not lost.
+    fs.mkdirSync(`${vaultAt}/Books/Old/.reading`, { recursive: true });
+    for (const words of ['sea', 'tide']) {
+      tab(last, 'Books/Old/b.epub').add(place(1, words), plain);
+      await last.marks.settled();
+      if (words === 'sea') fs.renameSync(`${vaultAt}/Books/Old`, `${vaultAt}/Books/New`);
+    }
+    assert.deepEqual(fs.readdirSync(at), [ownMarksName(last.id()!)]);
+    const moved = tab(last, 'Books/New/b.epub');
+    await moved.refresh();
+    assert.deepEqual(say(moved), ['sea yellow', 'tide yellow', 'clocks yellow', 'stopped yellow']);
+    await last.marks.settled();
+    assert.equal(parseMarks(fs.readFileSync(`${vaultAt}/Books/New/.reading/${ownMarksName(last.id()!)}`, 'utf8'), 'f', A)!.length, 4);
     await last.marks.close();
 
     // Damaged twice: both are kept.
+    fs.rmSync(at, { recursive: true });
+    fs.mkdirSync(at);
     const file = ownMarksFile(node, at, 'x-y-z', async () => {})!;
     await file.write('one');
     await file.putAside();

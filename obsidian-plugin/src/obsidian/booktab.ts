@@ -13,7 +13,7 @@ import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
 import { ownMarksName, readMarks } from '../books/marks';
-import { OwnMarks } from '../books/ownmarks';
+import { type MarksRead, OwnMarks } from '../books/ownmarks';
 import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
@@ -107,17 +107,28 @@ async function bookPlace(app: Pick<App, 'vault'>, path: string): Promise<Reading
   return folder === null ? null : { files, folder, disk: false };
 }
 
-/** The Books folder [set] itself, and the `.reading` folder in it or above it; null when it is not there now (a drive that is away). */
-async function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<{ books: ReadingPlace; reading: ReadingPlace | null } | null> {
-  let books: ReadingPlace | null = null;
-  for (const p of setPlaces(app, node, set)) {
-    // (What is above a folder that is not there is another one's.)
-    if (p.folder !== '' && !await p.files.exists(p.folder).catch(() => false)) continue;
-    const folder = await findReading(p.files, p.folder);
-    if (folder !== null) return { books: p, reading: { ...p, folder } };
-    books ??= p;
-  }
-  return books && { books, reading: null };
+/** The Books folder itself, and the `.reading` folder in it or above it. */
+interface Books { books: ReadingPlace; reading: ReadingPlace | null }
+/** The questions a drive has not answered yet: many cards ask at once, and each would hold up what else is read and saved. */
+const asking = new WeakMap<NodeSide, Map<string, Promise<Books | null>>>();
+
+/** Where the Books folder [set] is now; null when it is not there (a drive that is away). */
+function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<Books | null> {
+  const open = asking.get(node) ?? new Map<string, Promise<Books | null>>(), look = async (): Promise<Books | null> => {
+    let books: ReadingPlace | null = null;
+    for (const p of setPlaces(app, node, set)) {
+      // (What is above a folder that is not there is another one's.)
+      if (p.folder !== '' && !await p.files.exists(p.folder).catch(() => false)) continue;
+      const folder = await findReading(p.files, p.folder);
+      if (folder !== null) return { books: p, reading: { ...p, folder } };
+      books ??= p;
+    }
+    return books && { books, reading: null };
+  };
+  asking.set(node, open);
+  let asked = open.get(set);
+  if (!asked) { asked = look().finally(() => { open.delete(set); }); open.set(set, asked); }
+  return asked;
 }
 
 /** At the top of the vault: it may be Forma's own, made for a highlight before the Books folder was set, and must not stand for the one the phone writes in. */
@@ -130,30 +141,8 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
   try { return await Promise.race([work, late]); } finally { window.clearTimeout(timer); }
 }
 
-interface Found<T> { got: T; ours: boolean }
-/**
- * What [read] finds in the `.reading` folders for the book at [path]: the one of the book, and the one of the Books folder
- * [books]. The second can be slow to answer: what the first has is told to [early], and after [ms] it is all there is.
- * [ours]: this computer writes there (see `place`).
- */
-async function fromPlaces<T>(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, ms: number, read: (p: ReadingPlace) => Promise<T>, early?: (got: T) => void): Promise<Found<T>[]> {
-  const set = cleanFolder(books), asked = bookPlace(app, path);
-  // (The Books folder can be in the vault, by either kind of path.)
-  const whole = (p: ReadingPlace): string => (wholePath(app, p) ?? p.folder).replace(/\\/g, '/').toLowerCase();
-  const second = async (): Promise<{ same: true } | { same: false; got: T } | null> => {
-    const at = set === '' ? null : (await booksPlace(app, node, set))?.reading, own = await asked;
-    if (!at) return null;
-    return own && whole(at) === whole(own) ? { same: true } : { same: false, got: await read(at) };
-  };
-  // (Both at once.)
-  const other = second().catch(() => null), own = await asked, first = own && { at: own, got: await read(own) };
-  if (first) early?.(first.got);
-  const theirs = await within(other, ms);
-  return [
-    ...(first ? [{ got: first.got, ours: !atTop(first.at) || set === '' || theirs?.same === true }] : []),
-    ...(theirs?.same === false ? [{ got: theirs.got, ours: !first || atTop(first.at) }] : []),
-  ];
-}
+/** [p] as one path, however it is written. */
+const pathOf = (app: Pick<App, 'vault'>, p: ReadingPlace): string => (wholePath(app, p) ?? p.folder).replace(/\\/g, '/').toLowerCase();
 
 /** [p] as a path of this computer; null when the vault has none. */
 const wholePath = (app: Pick<App, 'vault'>, p: Pick<ReadingPlace, 'folder' | 'disk'>): string | null =>
@@ -162,11 +151,42 @@ const wholePath = (app: Pick<App, 'vault'>, p: Pick<ReadingPlace, 'folder' | 'di
 /** So long is waited for a Books folder that does not answer (ms): for what others have read, and for highlights or a write. */
 const SLOW = 30_000, PATIENT = 10_000;
 
-/** What the progress files of other devices say about the book at [path] (its [md5]), the newest first. [books]: the Books folder setting; [own]: the id of this device's file, which is passed over. [early]: hears what the book's own folder has, while the Books folder is still asked. */
+/**
+ * What the progress files of other devices say about the book at [path] (its [md5]), the newest first: those in the folder of
+ * the book or above it, and where that is none or the one at the top of the vault, those of the Books folder [books] too.
+ * [own]: the id of this device's file, which is passed over. [early]: hears what is known while the Books folder is still
+ * asked. Throws [Away] when that does not answer.
+ */
 export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, now: number, own: string | null = null, early?: (some: Progress[]) => void): Promise<Progress[]> {
+  const read = async (p: ReadingPlace): Promise<Progress[]> => (await readProgress(p.files, p.folder, now)).get(md5) ?? [];
   const theirs = (all: Progress[]): Progress[] => all.filter((p) => own === null || !isOwnFile(p.file, own)).sort((a, b) => b.at - a.at);
-  const all = await fromPlaces(app, node, path, books, SLOW, async (at) => (await readProgress(at.files, at.folder, now)).get(md5) ?? [], (some) => { early?.(theirs(some)); });
-  return theirs(all.flatMap((r) => r.got));
+  const set = cleanFolder(books), near = await bookPlace(app, path);
+  if (near && (set === '' || !atTop(near))) return theirs(await read(near));
+  // (Both at once.)
+  const other = set === '' ? Promise.resolve([]) : booksPlace(app, node, set).then((at) => (at?.reading && !(near && pathOf(app, at.reading) === pathOf(app, near)) ? read(at.reading) : []));
+  const first = near ? await read(near) : [];
+  if (near) early?.(theirs(first));
+  const second = await within(other, SLOW);
+  if (second === null) throw new Away();
+  return theirs([...first, ...second]);
+}
+
+/**
+ * The highlights of the book [md5] at [path]. They are the person's own work, so every folder is looked in where this computer
+ * may have written some: that of the book, the Books folder's, and the one at the top of the vault. [file]: this computer's.
+ */
+async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, file: string | null): Promise<MarksRead> {
+  const read = (p: ReadingPlace | null): ReturnType<typeof readMarks> | null => p && readMarks(p.files, p.folder, md5);
+  const set = cleanFolder(books), near = await bookPlace(app, path), top = near && !atTop(near) ? await bookPlace(app, '') : null;
+  const other = set === '' ? null : within(booksPlace(app, node, set).then(async (at) => at?.reading && { at: at.reading, got: await readMarks(at.reading.files, at.reading.folder, md5) }), PATIENT);
+  const [first, second, last] = await Promise.all([read(near), other, read(top)]);
+  // (Where it writes now: see `place`.)
+  const ours = near && (set === '' || !atTop(near)) ? first : second?.got ?? null;
+  return {
+    marks: [first, second?.got, last].flatMap((r) => r?.marks ?? []),
+    // (Only the very file: a copy that Syncthing made of it can be all that has a highlight, and people delete those.)
+    own: file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file),
+  };
 }
 
 /** What this computer writes for the other devices: [id] is in the names of its files (null when there can be none here). */
@@ -195,10 +215,11 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
     if (at?.reading) return known(at.reading);
     if (at && own && !make) return own;
-    const was = found.get(key);
+    const was = found.get(key), above = was?.folder.replace(/\/?[^/]*$/, '');
     // (The vault is here, so one that is gone from it was deleted; a drive may only be away.)
-    if (was && make && !was.disk) return was;
-    if (was) throw new Away();
+    if (was && make && !was.disk && (above === '' || await was.files.exists(above!).catch(() => false))) return was;
+    // (Or what it was in has another name now.)
+    if (was && make && !was.disk) found.delete(key); else if (was) throw new Away();
     if (set === '') return make ? { folder: '.reading', disk: false } : null;
     if (!at || !make) throw new Away();
     return { folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading`, disk: at.books.disk };
@@ -220,10 +241,8 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       id,
       device: computer || null,
       async read(path, md5) {
-        const own = id(), all = await fromPlaces(app, node, path, setup.folder(), PATIENT, (p) => readMarks(p.files, p.folder, md5));
-        // (Only the very file: a copy that Syncthing made of it can be all that has a highlight, and people delete those.)
-        const file = own === null ? null : ownMarksName(own), ours = all.find((r) => r.ours)?.got;
-        return { marks: all.flatMap((r) => r.got.marks), own: file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file) };
+        const own = id();
+        return bookMarks(app, node, path, setup.folder(), md5, own === null ? null : ownMarksName(own));
       },
       async file(path) {
         const own = id();

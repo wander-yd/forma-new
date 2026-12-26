@@ -191,7 +191,7 @@ export class BookShelf {
       e.others = others;
       this.told([path]);
     };
-    // (A folder on a slow drive can come after the others. Until then what is known stays.)
+    // (A folder on a slow drive can come after the others, or not at all. Until then what is known stays.)
     take(await this.source.readings(path, e.book.md5, (some) => { if (e.others.length === 0) take(some); }).catch(() => e.others));
   }
 }
