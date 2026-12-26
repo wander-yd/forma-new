@@ -225,9 +225,9 @@ export class CalendarSource {
     const c = this.calendars.get(id);
     if (!c) return;
     this.keep((all) => all.delete(id));
-    // (It is in the list until its events are gone from the device, so that it can be removed once more.)
+    // (It is in the list until its events are gone from the device, so that it can be removed once more. Added again meanwhile, it stays.)
     Object.assign(c, { address: null, data: null, busy: null, owed: null });
-    try { await this.deps.shelf.drop(id); this.calendars.delete(id); } catch { throw new CalendarError('shelf'); } finally { this.tell(true); }
+    try { await this.deps.shelf.drop(id); if (c.address === null) this.calendars.delete(id); } catch { throw new CalendarError('shelf'); } finally { this.tell(true); }
   }
 
   /** Off: it is neither shown nor read. */

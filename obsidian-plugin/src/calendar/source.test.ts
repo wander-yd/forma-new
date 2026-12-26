@@ -316,6 +316,17 @@ async function run(): Promise<void> {
   await t.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])); await settled();
   assert.deepEqual([t.list.length, t.list[0].events], [1, 2]);
 
+  // Added again while its events are still being taken off the device: it stays.
+  const q = new Disk(), r = device(q, google);
+  await r.add(PUBLIC); await settled();
+  let gone = (): void => {};
+  const { drop } = q.shelf;
+  q.shelf.drop = async (id) => { await drop(id); await new Promise<void>((ok) => { gone = ok; }); };
+  const removing = r.remove(r.list[0].id); await settled();
+  const back = r.add(NEW); await settled(); gone();
+  await Promise.all([removing, back]); await settled();
+  assert.deepEqual([r.list.map((c) => [c.lost, c.events]), q.secret!.includes('private-0fed')], [[[false, 2]], true]);
+
   // The clock was a day ahead and is put right: no network is no reason to ask all the time.
   time.now += 24 * 60 * 60_000; await t.refresh(); time.now -= 24 * 60 * 60_000;
   google.on = false; google.asked.length = 0;
