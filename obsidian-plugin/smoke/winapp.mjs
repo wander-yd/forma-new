@@ -197,7 +197,9 @@ try {
     await page.evaluate(() => {
       for (const e of ['blur', 'pagehide', 'error', 'unhandledrejection']) window.addEventListener(e, (x) => window.__asked(`${e} ${x.message ?? x.reason ?? ''}`));
       document.addEventListener('visibilitychange', () => window.__asked(document.visibilityState));
-      new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__asked(`${decodeURIComponent(e.name)} ${Math.round(e.duration)} ms, ${e.responseStatus}`); }).observe({ type: 'resource' });
+      const was = window.fetch;
+      window.fetch = (u, o) => { const n = decodeURIComponent(String(u?.url ?? u).split('/').pop()), r = was(u, o); window.__asked(`${n}...`); r.then((x) => window.__asked(`${n} ${x.status} ${x.headers.get('tauri-response')}`), (e) => window.__asked(`${n}: ${e}`)); return r; };
+      new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/^Forma: /.test(n.textContent)) window.__asked(n.textContent); }).observe(document.body, { childList: true, subtree: true });
       return window.__TAURI__.event.listen('closing', () => window.__asked(`closing; ${document.activeElement?.className}`)).then(() => {});
     });
     const ms = await close();
