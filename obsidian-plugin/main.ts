@@ -49,6 +49,8 @@ import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
 import { obsidianLinks, obsidianVault } from './src/obsidian/vault';
 import { shareWire } from './src/obsidian/sharewire';
 import { ShareDesk } from './src/sharing/desk';
+import { CalendarSource } from './src/calendar/source';
+import { CalendarShelf, calendarAsk, calendarSecrets, newId } from './src/obsidian/calendar';
 import { CopyMaker } from './src/sharing/make';
 import { sharedPicture } from './src/share/pictures';
 import type { MapStore } from './src/store/mapstore';
@@ -100,7 +102,18 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   readonly days = new SharedDays(new ObsidianFiles(this.app.vault));
   /** The saved filters of the Tasks tab, which the search box of a space adds to. */
   readonly filters = new FilterStore(new ObsidianFiles(this.app.vault));
-  private readonly daywheels = new Daywheels(this, this.days);
+  private readonly daywheels = new Daywheels(this, this.days, () => { window.setTimeout(this.readCalendars, 500); });
+  /** The calendars of Google Calendar on this device (docs/design/google-calendar.md): without one nobody is asked. */
+  readonly calendars = new CalendarSource({
+    secrets: calendarSecrets(this.app, localStore(this.app)),
+    shelf: new CalendarShelf((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
+    ask: calendarAsk(requestUrl, later),
+    now: () => Date.now(),
+    rest: () => later(0),
+    newId,
+  });
+  /** While a Daywheel is looked at, the calendars whose time has come are read (every 15 minutes). */
+  private readonly readCalendars = (): void => { if (this.daywheels.inSight) void this.calendars.refresh().catch(() => {}); };
   private readonly copies = new SearchCopies(obsidianCopyHost(
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
@@ -303,7 +316,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       this.registerDomEvent(win, 'pagehide', this.flushSaves);
       this.registerDomEvent(win, 'beforeunload', this.flushSaves);
       this.registerDomEvent(win, 'blur', this.flushSaves);
-      this.registerDomEvent(win.document, 'visibilitychange', () => { if (win.document.visibilityState === 'hidden') this.flushSaves(); });
+      this.registerDomEvent(win.document, 'visibilitychange', () => { if (win.document.visibilityState === 'hidden') this.flushSaves(); else this.readCalendars(); });
     };
     flushOn(window);
     this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
@@ -461,6 +474,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this.daywheels, this.stores));
     this.registerView(DRAW_TRY_VIEW, (leaf) => new DrawTryView(leaf));
     this.registerView(TASKS_VIEW, (leaf) => new TasksView(leaf, this.stores, this.days, this.filters, () => this.plannerSplit, (when) => capture('', when)));
+    this.registerInterval(window.setInterval(this.readCalendars, 60_000));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', this.readCalendars));
     this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addRibbonIcon('list-checks', 'Open Tasks', () => void openTasks());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));

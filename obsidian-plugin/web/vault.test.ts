@@ -126,5 +126,17 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.equal(links.textFor('Home.forma', 'x'), 'Home.forma');
   assert.deepEqual(links.placeLinks(), []);
 
+  // the app's window: what its file list found can be linked to, and a followed link to another file goes outside
+  events.length = 0;
+  vault.known([{ path: 'far/away/Plan.forma', mtime: 1, size: 1 }, { path: 'far/away/photo.png', mtime: 1, size: 1 }]);
+  assert.ok(vault.list().some((f) => f.path === 'far/away/Plan.forma'));
+  assert.equal(vault.list().some((f) => f.path === 'far/away/photo.png'), false, 'spaces and notes only');
+  assert.deepEqual(events, ['index:undefined']);
+  const outside: string[] = [], tabs: string[] = [];
+  const app = webLinks(vault, (p, _a, newTab) => tabs.push(`${p} ${newTab}`), () => {}, (p) => outside.push(p));
+  app.open({ path: 'notes/Other.md' });
+  app.open({ path: 'Home.forma' }, true);
+  assert.deepEqual([outside, tabs], [['notes/Other.md'], ['Home.forma true']]);
+
   console.log('web vault ok');
 })().catch((e) => { console.error(e); process.exit(1); });

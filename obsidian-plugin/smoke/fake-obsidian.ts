@@ -145,6 +145,7 @@ export class Setting {
       setIcon: (name: string) => { buttonEl.dataset.icon = name; buttonEl.textContent = name; return b; },
       setTooltip: (t: string) => { buttonEl.setAttribute('aria-label', t); return b; },
       onClick: (f: () => void) => { buttonEl.addEventListener('click', f); return b; },
+      setCta: () => b,
     };
     cb(b);
     return this;
@@ -157,6 +158,18 @@ export class Setting {
       setPlaceholder: (p: string) => { inputEl.placeholder = p; return t; },
       setValue: (v: string) => { inputEl.value = v; return t; },
       onChange: (f: (v: string) => void) => { inputEl.addEventListener('input', () => f(inputEl.value)); return t; },
+    };
+    (cb as (t: unknown) => void)(t);
+    return this;
+  }
+  addToggle(cb: (t: never) => void): this {
+    const toggleEl = this.control.appendChild(document.createElement('input'));
+    toggleEl.type = 'checkbox';
+    const t = {
+      toggleEl,
+      setValue: (on: boolean) => { toggleEl.checked = on; return t; },
+      setTooltip: (words: string) => { toggleEl.setAttribute('aria-label', words); return t; },
+      onChange: (f: (on: boolean) => void) => { toggleEl.addEventListener('change', () => f(toggleEl.checked)); return t; },
     };
     (cb as (t: unknown) => void)(t);
     return this;
@@ -352,10 +365,12 @@ export const apiVersion = '1.15.0';
 export async function loadMermaid(): Promise<void> { (window as unknown as { pele?: unknown }).pele = pele; }
 
 /** The web as the tests see it: a page's title by its address; while [hold] is on, answers wait for release(). */
-export const web = { titles: {} as Record<string, string>, asked: [] as string[], hold: false, waiting: [] as (() => void)[] };
+export const web = { /** what stands at an address, as it is */ texts: {} as Record<string, { status: number; text: string }>, titles: {} as Record<string, string>, asked: [] as string[], hold: false, waiting: [] as (() => void)[] };
 export async function requestUrl(p: { url: string; method: string }): Promise<{ status: number; headers: Record<string, string>; arrayBuffer: ArrayBuffer }> {
   web.asked.push(`${p.method} ${p.url}`);
   if (web.hold) await new Promise<void>((ok) => web.waiting.push(ok));
+  const whole = web.texts[p.url];
+  if (whole) return { status: whole.status, headers: {}, arrayBuffer: new TextEncoder().encode(whole.text).buffer as ArrayBuffer };
   const title = web.titles[p.url];
   return { status: title === undefined ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, arrayBuffer: new TextEncoder().encode(`<title>${title ?? ''}</title>`).buffer as ArrayBuffer };
 }

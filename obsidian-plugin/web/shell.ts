@@ -54,6 +54,17 @@ function localStorageStore(win: Window): TimingStore {
   };
 }
 
+/** One map screen with what it shows. The web version has one; the app's window has one for each tab (web/desk/). */
+export interface Pane {
+  readonly el: HTMLElement;
+  screen: MapScreen | null;
+  shown: ShownFile | null;
+  /** Counts opens, so one that was overtaken by a later one (two quick taps) stops at its next step. */
+  openSeq: number;
+  /** Who wants to hear that this screen is in front again. */
+  readonly front: Set<() => void>;
+}
+
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
@@ -75,31 +86,30 @@ export interface WebAppOptions {
 }
 
 export class WebApp {
-  private readonly doc: Document;
-  private readonly phone: boolean;
-  private readonly bar: HTMLElement;
-  private readonly title: HTMLElement;
-  private readonly list: HTMLElement;
-  private readonly stage: HTMLElement;
-  private readonly screenEl: HTMLElement;
-  private readonly aside: HTMLElement;
+  protected readonly doc: Document;
+  protected readonly phone: boolean;
+  protected readonly bar: HTMLElement;
+  protected title: HTMLElement;
+  protected readonly list: HTMLElement;
+  protected readonly stage: HTMLElement;
+  protected readonly aside: HTMLElement;
+  /** The screen in front. */
+  protected pane: Pane;
   private toast: HTMLElement | null = null;
   private toastTimer = 0;
 
-  private place: Place | null = null;
-  private folderId = '';
-  private files: ShellFiles | null = null;
-  private vault: WebVault | null = null;
-  private stores: MapStores | null = null;
-  private screen: MapScreen | null = null;
+  protected place: Place | null = null;
+  protected folderId = '';
+  protected files: ShellFiles | null = null;
+  protected vault: WebVault | null = null;
+  protected stores: MapStores | null = null;
   /** The pages of PDFs as pictures, one for the folder (the same path in another folder is another PDF). */
   private pdfPages: PdfPages | null = null;
   private readonly pdfSource = webPdf(() => this.doc.baseURI);
-  private shown: ShownFile | null = null;
   /** The folder the file list shows. */
-  private listing = '';
-  /** Counts opens, so one that was overtaken by a later one (two quick taps) stops at its next step. */
-  private openSeq = 0;
+  protected listing = '';
+  /** Counts the watches asked for, so that one that comes late is stopped. */
+  private watchSeq = 0;
   private pollTimer = 0;
   private polling = false;
   /** What was told to have changed since the last look ('all': too much to be named). */
@@ -107,9 +117,8 @@ export class WebApp {
   private listSeq = 0;
   private sizes: DeviceSizes | undefined;
   private stopChanges: (() => void) | null = null;
-  private readonly front = new Set<() => void>();
   private readonly restyle = new Set<() => void>();
-  private readonly memory: Memory;
+  protected readonly memory: Memory;
   private readonly places: Places;
   /** The back gesture of a phone: what is open on top of the map closes first (web/layers.ts). */
   private readonly layers: Layers;
@@ -120,7 +129,7 @@ export class WebApp {
   private stopWatching: (() => void) | null = null;
   private timingPanel: HTMLElement | null = null;
 
-  constructor(private readonly root: HTMLElement, private readonly options: WebAppOptions = {}) {
+  constructor(protected readonly root: HTMLElement, protected readonly options: WebAppOptions = {}) {
     installDomHelpers();
     provideDiagrams(scriptDiagrams('diagrams.js', root.ownerDocument));
     this.memory = options.memory ?? deviceMemory;
@@ -147,15 +156,15 @@ export class WebApp {
     this.stage = el('div', 'fw-stage');
     this.aside = el('div', 'fw-aside fw-chrome', this.stage);
     this.list = el('div', 'fw-list', this.aside);
-    this.screenEl = el('div', 'fw-screen', this.stage);
+    this.pane = this.newPane();
     this.title = this.buildBar();
     this.showEmpty('Open a folder with Forma files in it.');
     win.addEventListener('keydown', (e) => this.onKey(e), true);
     this.doc.addEventListener('visibilitychange', () => {
-      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); void this.timed('resume'); } else { this.screen?.settle(); this.stores?.flush(); this.stopPolling(); }
+      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); void this.timed('resume'); } else { this.settleScreens(); this.stores?.flush(); this.stopPolling(); }
     });
     // Chrome may freeze or end a page in the background (a phone switching apps): the words being typed are saved first (blind spot 16).
-    win.addEventListener('pagehide', () => { this.screen?.settle(); this.stores?.flush(); }); // and what waits for the next frame is written (Q2)
+    win.addEventListener('pagehide', () => { this.settleScreens(); this.stores?.flush(); }); // and what waits for the next frame is written (Q2)
     win.addEventListener('focus', () => this.fireFront());
     win.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const f of [...this.restyle]) f(); });
     void navigator.storage?.persist?.().catch(() => false); // keep the remembered folder when the phone is short of room (blind spot 10)
@@ -194,13 +203,20 @@ export class WebApp {
     return title;
   }
 
-  private showEmpty(message: string): void {
-    this.screenEl.replaceChildren();
-    this.screenEl.classList.remove('fw-has-map');
+  protected newPane(): Pane {
+    const el = this.doc.createElement('div');
+    el.className = 'fw-screen';
+    this.stage.appendChild(el);
+    return { el, screen: null, shown: null, openSeq: 0, front: new Set() };
+  }
+
+  protected showEmpty(message: string, pane: Pane = this.pane): void {
+    pane.el.replaceChildren();
+    pane.el.classList.remove('fw-has-map');
     const p = this.doc.createElement('div');
     p.className = 'fw-empty';
     p.textContent = message;
-    this.screenEl.appendChild(p);
+    pane.el.appendChild(p);
   }
 
   /** A short message at the bottom (the screen's notices). */
@@ -221,15 +237,12 @@ export class WebApp {
     const saved = await this.places.saved();
     if (!saved) return;
     const { place, allow } = saved;
-    const last = async (): Promise<string | null> => {
-      const path = await this.memory.get<string>('last:' + place.id);
-      return path && (await this.files?.stat(path).catch(() => null)) ? path : null;
-    };
     if (!allow) {
       await this.useFolder(place);
       this.timings.add('folder', performance.now() - t0, `${this.listed} names listed`);
-      const path = await last();
-      if (path) { this.cold = true; await this.openFile(path); this.cold = false; }
+      this.cold = true;
+      await this.reopen();
+      this.cold = false;
       return;
     }
     // The browser asks again once per visit unless the page is installed: one button, which is a tap the browser accepts.
@@ -242,11 +255,16 @@ export class WebApp {
       void (async () => {
         if (!(await allow())) { this.notice('The folder was not allowed.'); return; }
         await this.useFolder(place);
-        const path = await last();
-        if (path) await this.openFile(path);
+        await this.reopen();
       })();
     });
-    this.screenEl.firstElementChild?.appendChild(b);
+    this.pane.el.firstElementChild?.appendChild(b);
+  }
+
+  /** Shows what was open last in the folder just taken. */
+  protected async reopen(): Promise<void> {
+    const path = await this.memory.get<string>('last:' + this.folderId);
+    if (path && (await this.files?.stat(path).catch(() => null))) await this.openFile(path);
   }
 
   /** The person picks a folder. */
@@ -261,7 +279,7 @@ export class WebApp {
     if (place) await this.useFolder(place);
   }
 
-  private async useFolder(place: Place): Promise<void> {
+  protected async useFolder(place: Place): Promise<void> {
     const { id } = place;
     await this.settled(); // (what was changed in the folder left behind is written there first)
     this.closeScreen();
@@ -292,7 +310,7 @@ export class WebApp {
       if (event === 'delete') { this.stores?.deleted(path); new LookMemory(this.kept).deleted(path); }
       else this.stores?.changedOutside(path);
     });
-    this.shown = null;
+    this.pane.shown = null;
     this.title.textContent = place.name;
     this.listing = '';
     await this.renderList();
@@ -304,17 +322,17 @@ export class WebApp {
   // ------------------------------------------------------------ the file list
 
   /** How many names the file list read last (for the timing panel). */
-  private listed = 0;
+  protected listed = 0;
 
   /** Shows or hides the file list. On a phone the list covers the map, and with a map open Back closes it (a layer). */
-  private setList(open: boolean): void {
+  protected setList(open: boolean): void {
     this.root.classList.toggle('fw-list-open', open);
     if (!this.phone) return;
-    if (open && this.shown) this.layers.open('list', () => this.root.classList.remove('fw-list-open'));
+    if (open && this.pane.shown) this.layers.open('list', () => this.root.classList.remove('fw-list-open'));
     else if (!open) this.layers.closed('list');
   }
 
-  private async renderList(): Promise<void> {
+  protected async renderList(): Promise<void> {
     const files = this.files;
     if (!files) return;
     const seq = ++this.listSeq;
@@ -346,15 +364,15 @@ export class WebApp {
     if (this.listing !== '') row('..', 'chevron-left', () => { this.listing = dirOf(this.listing); void this.renderList(); });
     for (const e of entries) {
       if (e.kind === 'directory') row(e.name, 'folder', () => { this.listing = e.path; void this.renderList(); }, 'fw-folder');
-      else row(e.name, 'file-text', () => void this.openFile(e.path), `fw-file${this.shown?.path === e.path ? ' is-open' : ''}`);
+      else row(e.name, 'file-text', () => void this.openFile(e.path), `fw-file${this.pane.shown?.path === e.path ? ' is-open' : ''}`);
     }
   }
 
   /** A new Forma space in the folder shown: a page (docs/design/page-space.md), or with [centre] a mind map with a central Node. */
-  private async newSpace(centre = false): Promise<void> {
+  protected async newSpace(centre = false, folder = this.listing): Promise<void> {
     const files = this.files;
     if (!files) return;
-    const base = this.listing === '' ? '' : `${this.listing}/`;
+    const base = folder === '' ? '' : `${folder}/`;
     let path = `${base}Untitled.forma`;
     for (let i = 1; await files.exists(path); i++) path = `${base}Untitled ${i}.forma`;
     try { await files.writeBytes(path, centre ? newForma() : newFormaPage()); } catch (e) { this.notice(`Could not make the file: ${(e as Error).message}`); return; }
@@ -363,38 +381,39 @@ export class WebApp {
 
   // ------------------------------------------------------------ one file
 
-  /** Shows the Forma file at [path] (and the place [anchor], the id of a note or Node, in it). */
+  /** Shows the Forma file at [path] (and the place [anchor], the id of a note or Node, in it) in the screen in front. */
   async openFile(path: string, anchor?: string): Promise<void> {
-    const files = this.files, vault = this.vault, stores = this.stores;
+    const files = this.files, vault = this.vault, stores = this.stores, pane = this.pane;
     if (!files || !vault || !stores) return;
-    if (this.shown?.path === path && !anchor) { this.setList(false); return; }
-    const seq = ++this.openSeq;
+    if (pane.shown?.path === path && !anchor) { this.setList(false); return; }
+    const seq = ++pane.openSeq;
     const t0 = performance.now();
     const cold = this.cold;
     // The file must read before the screen takes it (blind spot 2: Android may leave half a file).
     try {
       readMap(await files.readBytes(path));
     } catch (e) {
-      if (seq === this.openSeq) this.showDamaged(path, e as Error);
+      if (seq === pane.openSeq) this.showDamaged(path, e as Error, pane);
       return;
     }
     const shown: ShownFile = { path, name: nameOf(path), extension: nameOf(path).slice(nameOf(path).lastIndexOf('.') + 1).toLowerCase() };
     await vault.refresh(dirOf(path)).catch(() => {}); // the small list: what is next to the file (blind spot 5)
-    if (seq !== this.openSeq) return;
-    this.screen?.unload();
-    if (this.screen && !this.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
-    this.shown = shown;
-    this.title.textContent = `${this.place?.name ?? ''} / ${path}`;
+    if (seq !== pane.openSeq) return;
+    pane.screen?.unload();
+    if (pane.screen && !pane.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
+    pane.shown = shown;
+    if (pane === this.pane) this.showTitle(path);
     this.listing = dirOf(path);
-    this.screenEl.classList.add('fw-has-map');
-    if (!this.screen) this.makeScreen();
-    await this.screen!.load(shown);
-    if (seq !== this.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
+    pane.el.classList.add('fw-has-map');
+    if (!pane.screen) this.makeScreen(pane);
+    this.beforeLoad(pane, path);
+    await pane.screen!.load(shown);
+    if (seq !== pane.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
     // The keys are the map's from here (Ctrl+F, the arrows), as in an Obsidian tab that was just opened: not the list's line that was
     // pressed. (A line of the page list keeps the focus: it has keys of its own.)
     const on = this.doc.activeElement;
-    if (!this.phone && (!on || on === this.doc.body || this.aside.contains(on))) this.screenEl.focus({ preventScroll: true });
-    if (anchor) this.screen!.lookAt(`#^${anchor}`);
+    if (!this.phone && pane === this.pane && (!on || on === this.doc.body || this.aside.contains(on))) pane.el.focus({ preventScroll: true });
+    if (anchor) pane.screen!.lookAt(`#^${anchor}`);
     this.setList(false);
     void this.memory.set('last:' + this.folderId, path);
     await this.renderList();
@@ -403,6 +422,14 @@ export class WebApp {
     const drawn = await this.painted(), since = cold && drawn ? await (this.options.sinceStart?.().catch(() => null) ?? null) : null;
     if (drawn) this.timings.add(cold ? 'load' : 'open', cold ? since ?? performance.now() : performance.now() - t0, cold ? `script ready at ${Math.round(this.scriptReady)} ms, ${path}` : path);
   }
+
+  /** The bar says which file is in front. */
+  protected showTitle(path: string): void {
+    this.title.textContent = `${this.place?.name ?? ''} / ${path}`;
+  }
+
+  /** The screen of [pane] is about to load [path]. */
+  protected beforeLoad(_pane: Pane, _path: string): void {}
 
   /** Resolves true when the page has drawn two frames (what is on the screen is what was asked for); false when it is in the background (no frames come). */
   private painted(): Promise<boolean> {
@@ -416,17 +443,17 @@ export class WebApp {
   /** Times the way back to the front: from now until the map has drawn again. */
   private async timed(kind: RunKind): Promise<void> {
     const t0 = performance.now();
-    if (this.shown && (await this.painted())) this.timings.add(kind, performance.now() - t0);
+    if (this.pane.shown && (await this.painted())) this.timings.add(kind, performance.now() - t0);
   }
 
   /** Where the system tells of changes in a folder (a computer), it is looked at when it does, besides the look every few seconds. */
   private watchOpenFolder(folder: string): void {
     this.stopWatching?.();
     this.stopWatching = null;
-    const place = this.place, seq = this.openSeq;
+    const place = this.place, seq = ++this.watchSeq;
     if (!place) return;
     void place.watch(folder, (paths) => void this.poll(paths)).then((stop) => {
-      if (this.place === place && this.openSeq === seq) this.stopWatching = stop; else stop?.(); // (another file was opened meanwhile)
+      if (this.place === place && this.watchSeq === seq) this.stopWatching = stop; else stop?.(); // (another file was opened meanwhile)
     }, () => {});
   }
 
@@ -462,55 +489,71 @@ export class WebApp {
   }
 
   /** What this device keeps for the open folder (where each file was seen, its Display options). */
-  private readonly kept: KeyValue = {
+  protected readonly kept: KeyValue = {
     get: (k) => window.localStorage.getItem(`forma-web:${this.folderId}:${k}`),
     set: (k, v) => { window.localStorage.setItem(`forma-web:${this.folderId}:${k}`, v); },
   };
 
-  private makeScreen(): void {
+  private makeScreen(pane: Pane): void {
     const vault = this.vault!, files = this.files!, stores = this.stores!;
     const phone = this.phone;
-    const links = webLinks(vault, (path, anchor) => void this.openFile(path, anchor), (m) => this.notice(m));
+    const links = webLinks(vault, (path, anchor, newTab) => void this.follow(path, anchor, newTab), (m) => this.notice(m), this.elsewhere());
     const shell: ScreenShell = {
       index: sharedVaultIndex(vault, files, vault, restAWhile),
       platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
       sizes: this.sizes,
-      file: () => this.shown,
+      file: () => pane.shown,
       menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },
       liftBottom: '16px',
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
-      onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
-      pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => this.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
+      onFront: (f) => { pane.front.add(f); return () => { pane.front.delete(f); }; },
+      pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => pane.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
       sheets: true,
       pdfs: { pages: this.pdfPages!, only: !phone, read: () => {} }, // (on a phone Back would leave the page, not the reader: a PDF there is read from its page; what was read is told to other plugins: there are none here)
+      ...this.shellFor(pane),
     };
-    const screen = new MapScreen(this.screenEl, shell, stores);
-    this.screen = screen;
+    const screen = new MapScreen(pane.el, shell, stores);
+    pane.screen = screen;
     screen.open();
   }
 
-  private closeScreen(): void {
-    if (this.screen) { this.screen.unload(); this.screen.close(); this.screen = null; }
-    this.shown = null;
+  /** What more the app's window gives the screen of [pane] (web/desk/). */
+  protected shellFor(_pane: Pane): Partial<ScreenShell> {
+    return {};
+  }
+
+  /** What a followed link to a file that is not a Forma file does; left out: it says that it is not opened here. */
+  protected elsewhere(): ((path: string) => void) | undefined {
+    return undefined;
+  }
+
+  /** A link to a Forma file was followed. */
+  protected follow(path: string, anchor?: string, _newTab?: boolean): Promise<void> {
+    return this.openFile(path, anchor);
+  }
+
+  /** The screen of [pane] goes for good. */
+  protected closeScreen(pane: Pane = this.pane): void {
+    pane.openSeq++; // (an open on its way stops)
+    if (pane.screen) { pane.screen.unload(); pane.screen.close(); pane.screen = null; }
+    pane.shown = null;
     this.layers.closed('flow');
     this.layers.closed('page');
     this.layers.closed('list');
   }
 
   /** The file cannot be read: it is not opened; the person can bring back the version this device kept last. */
-  private showDamaged(path: string, error: Error): void {
-    this.screen?.unload();
-    this.shown = null;
-    this.closeScreen();
-    this.screenEl.classList.remove('fw-has-map');
-    this.screenEl.replaceChildren();
+  private showDamaged(path: string, error: Error, pane: Pane): void {
+    this.closeScreen(pane);
+    pane.el.classList.remove('fw-has-map');
+    pane.el.replaceChildren();
     const box = this.doc.createElement('div');
     box.className = 'fw-empty fw-damaged';
     const msg = this.doc.createElement('p');
     msg.textContent = `${nameOf(path)} cannot be read: ${error.message}. It was not opened, and nothing was changed.`;
     box.appendChild(msg);
-    this.screenEl.appendChild(box);
+    pane.el.appendChild(box);
     void lastReadable(`web-${this.folderId}`, path).then((v) => {
       if (!v) { const p = this.doc.createElement('p'); p.textContent = 'This device keeps no earlier version of it.'; box.appendChild(p); return; }
       const b = this.doc.createElement('button');
@@ -559,10 +602,11 @@ export class WebApp {
    */
   async poll(paths: string[] | 'all' = []): Promise<void> {
     this.changedPaths = paths === 'all' || this.changedPaths === 'all' ? 'all' : [...this.changedPaths, ...paths];
-    if (this.polling || !this.vault || !this.shown) return;
+    if (this.polling || !this.vault || !this.pane.shown) return;
     this.polling = true;
     try {
-      const here = dirOf(this.shown.path);
+      const shown = this.pane.shown;
+      const here = dirOf(shown.path);
       let failed: unknown = null;
       await this.vault.refresh(here).catch((e: unknown) => { failed = e; });
       // The others that were told of: a note or picture the space shows from there. (One nobody has asked for is left alone.)
@@ -575,7 +619,7 @@ export class WebApp {
       if (failed) return; // not readable this time: the next look
       // A conflict copy that was there before the file was opened: the store takes it in when it is opened (registry.ts); one
       // that is still not merged is told again here, so a copy that arrives while the map is open is not missed.
-      for (const f of this.vault.list(MAP_EXTENSIONS)) if (syncOriginal(f.path) === this.shown.path) this.stores?.changedOutside(f.path);
+      for (const f of this.vault.list(MAP_EXTENSIONS)) if (syncOriginal(f.path) === shown.path) this.stores?.changedOutside(f.path);
     } catch { /* the folder was not readable this time: the next look */ } finally {
       this.polling = false;
     }
@@ -583,20 +627,25 @@ export class WebApp {
 
   /** The window is about to close: resolves when the words being typed and every save asked for are in the files (or could not be written: they are kept on this device). */
   async settled(): Promise<void> {
-    this.screen?.settle();
+    this.settleScreens();
     await this.stores?.settled();
   }
 
-  private fireFront(): void {
-    for (const f of [...this.front]) f();
+  /** The words being typed, on any screen, go into their file. */
+  protected settleScreens(): void {
+    this.pane.screen?.settle();
+  }
+
+  protected fireFront(): void {
+    for (const f of [...this.pane.front]) f();
   }
 
   // ------------------------------------------------------------ keys
 
   /** The keys the map screen takes first (Ctrl+C on a Node, Ctrl+Enter, Tab in a note box ...). */
-  private onKey(e: KeyboardEvent): void {
-    const screen = this.screen;
-    if (!screen || !this.shown) return;
+  protected onKey(e: KeyboardEvent): void {
+    const screen = this.pane.screen;
+    if (!screen || !this.pane.shown) return;
     const target = e.target as Element | null;
     if (target?.closest?.('.fw-chrome')) return; // the bar and the list are not the map's
     for (const k of screen.keys) {

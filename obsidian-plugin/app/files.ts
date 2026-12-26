@@ -3,6 +3,7 @@
 // or not at all. Every ask names the folder by its id, so a save that is still on its way when another folder is picked
 // goes to the folder it is of. No page here, so a test can check it.
 
+import type { Item } from '../web/desk/tree';
 import type { Entry } from '../web/files';
 import type { ShellFiles, Written } from '../web/places';
 
@@ -81,5 +82,8 @@ export class AppFiles implements ShellFiles {
   }
 
   names(folder: string): Promise<Entry[]> { return this.entries(folder, () => false); }
+  walk(hidden: boolean): Promise<{ items: Item[]; more: boolean }> { return this.ask('walk', { hidden }); }
+  openOutside(path: string): Promise<void> { return this.ask('open_file', { path }); }
+  showInFolder(path: string): Promise<void> { return this.ask('show_file', { path }); }
   async list(folder: string): Promise<string[]> { return (await this.entries(folder)).filter((e) => e.kind === 'file').map((e) => e.path); }
 }
