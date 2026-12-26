@@ -1,6 +1,8 @@
 # 月历，和 Google Calendar 的约会
 
-**状态（2026-12-24）：设计决定好了，还没写代码。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。
+**状态（2026-12-26）：C1 做好了（电脑上的 Month › Calendar，只有任务，能拖），C2–C5 还没做。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。C1 里定下的细节在 [decisions.md](../decisions.md)（2026-12-26）。
+
+C1 的代码：`src/planner/calendar.ts`（只计算）、`calendardraw.ts`（画）、`moves.ts`（拖横条）。C2 要做的：`LevelHooks.calendar` 现在只有电脑上的框是开的。
 
 > 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（[todoist-style.md](todoist-style.md)）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
 

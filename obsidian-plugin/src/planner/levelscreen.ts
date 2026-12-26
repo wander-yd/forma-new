@@ -9,7 +9,8 @@
 // The times are given to the caller, which writes them.
 //
 // A page has two looks (step B3w), with a switch in its head: columns, or a wheel (levelwheel.ts) with the same columns as
-// one list beside it. The list leaves out the empty ones: the wheel has a place for each.
+// one list beside it. The list leaves out the empty ones: the wheel has a place for each. A month of a box on a computer
+// has a third, the calendar (calendar.ts, drawn by calendardraw.ts).
 
 import { MORE_HEAD } from '../menuitems';
 import type { RawSheet } from '../xmind';
@@ -23,8 +24,10 @@ import { noteOf } from '../note';
 import { drawAddCards } from '../cards/addcards';
 import { type CandidateFilter, NO_FILTER, usableFilter } from '../sprint/cards';
 import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, hoursLabel, leftOver, levelPage, rangeLabel, untimedCards } from './levels';
-import { broughtTo, movedTo, movesTo } from './moves';
+import { type Grabbed, broughtTo, movedTo, movesTo } from './moves';
 import { renderLevelWheel } from './levelwheel';
+import { type CalendarPage, calendarPage } from './calendar';
+import { drawCalendar } from './calendardraw';
 import type { DaywheelLook } from './box';
 
 export interface LevelHooks {
@@ -42,6 +45,8 @@ export interface LevelHooks {
   more?(x: number, y: number): void;
   /** How the levels above the day are drawn, and another choice of it (the caller keeps it, and draws again). */
   look(): DaywheelLook;
+  /** A month can be a calendar here (a box on a computer; a phone and the tab: step C2). */
+  calendar?: boolean;
   setLook(look: DaywheelLook): void;
   menu(items: MenuItem[], at: MenuPoint): void;
   /** The tick of card [id], which shows [status] now. */
@@ -82,7 +87,13 @@ const OVER = 'fpl-over';
 const ADD = 'add', LEFT = 'left';
 /** Two presses in one place within this time (ms, px) are a double click. */
 const DOUBLE_MS = 500, DOUBLE_PX = 10;
-const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel']];
+const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel'], ['calendar', 'Calendar']];
+
+/**
+ * The day of a calendar on which the card under the pointer was taken hold of, while the press lasts. Of no one screen:
+ * it may be let go on another box's calendar.
+ */
+let grabbed: Grabbed | null = null;
 
 /** What a level screen shows for this session only. */
 export interface LevelSession { at: string; whole: string[] }
@@ -132,6 +143,23 @@ export class LevelScreen {
 
   /** The level shown. */
   get level(): Level { return levelOf(this.at)!; }
+
+  /** Can the page shown be a calendar. */
+  private get hasCalendar(): boolean { return !!this.hooks.calendar && this.level === 'month'; }
+
+  /** The look the page shown has: the chosen one, but columns for a calendar where there is none. */
+  private get drawnLook(): DaywheelLook { return this.look === 'calendar' && !this.hasCalendar ? 'columns' : this.look; }
+
+  /** The looks the page shown can have, and which it has. */
+  get looks(): { look: DaywheelLook; name: string; on: boolean }[] {
+    return LOOKS.filter(([look]) => look !== 'calendar' || this.hasCalendar)
+      .map(([look, name]) => ({ look, name: look === 'columns' && this.hooks.list ? 'List' : name, on: look === this.drawnLook }));
+  }
+
+  /** A look was pressed. The one shown already changes nothing: a chosen calendar is not lost on a page that has none. */
+  choose(look: DaywheelLook): void {
+    if (look !== this.drawnLook) this.hooks.setLook(look);
+  }
 
   /** What is shown for now, for another screen that shows the same ([start]): the period, and the lists opened whole. */
   get session(): LevelSession { return { at: this.at, whole: [...this.whole] }; }
@@ -228,12 +256,13 @@ export class LevelScreen {
       step.setAttribute('aria-haspopup', 'menu');
       step.setAttribute('aria-current', 'true');
     }
-    const range = rangeLabel(at);
+    // (A calendar has more days than the month, each with its number.)
+    const range = this.drawnLook === 'calendar' ? '' : rangeLabel(at);
     if (range) part(head, 'fpl-range', range);
     const nav = part(head, 'fpl-nav');
     if (this.level !== 'day') {
       const looks = part(nav, 'fpl-looks');
-      for (const [look, name] of LOOKS) this.press(looks, look === 'columns' && this.hooks.list ? 'List' : name, () => this.hooks.setLook(look)).setAttribute('aria-pressed', String(look === this.look));
+      for (const { look, name, on } of this.looks) this.press(looks, name, () => this.choose(look)).setAttribute('aria-pressed', String(on));
     }
     if (this.level !== 'day' && !this.hooks.list) {
       const add = this.press(nav, '+ Add cards', () => { this.toggleAdd(); this.hooks.changed?.(); });
@@ -312,17 +341,19 @@ export class LevelScreen {
     const left = now && leftOver(now.sheet, this.at, this.day, now.only);
     const here = new Set(columns.flatMap((c) => c.cards.map((k) => k.card.topic.id)));
     const untimed = now && this.adding ? untimedCards(now.sheet, usableFilter(now.sheet, this.filter), here, now.only) : null;
-    if (this.same([columns, left, untimed, this.filter, now?.notes])) return;
+    const look = this.drawnLook;
+    const calendar = now && look === 'calendar' ? calendarPage(now.sheet, this.at, this.day, now.only) : null;
+    if (this.same([calendar ?? columns, left, untimed, this.filter, now?.notes])) return;
     this.clear();
     this.tasks.replaceChildren();
-    const { page } = this, wheel = this.look === 'wheel';
+    const { page } = this, wheel = look === 'wheel';
     // The same page drawn again stays where it was scrolled.
-    const stays = page.dataset.at === this.at && page.dataset.look === this.look;
+    const stays = page.dataset.at === this.at && page.dataset.look === look;
     const pane = stays ? page.querySelector('.fpl-scroll') : null;
     const was = { left: pane?.scrollLeft ?? 0, top: pane?.scrollTop ?? 0 };
     const tops = new Map(stays ? [...page.querySelectorAll<HTMLElement>('[data-list]')].map((l) => [l.dataset.list, l.scrollTop]) : []);
     page.dataset.at = this.at;
-    page.dataset.look = this.look;
+    page.dataset.look = look;
     page.classList.toggle('is-list', !!this.hooks.list);
     page.replaceChildren();
     if (left) this.drawLeft(page, left);
@@ -330,10 +361,11 @@ export class LevelScreen {
     if (now && untimed) this.drawAdd(body, now.sheet, untimed);
     if (wheel && columns.length) part(body, 'fpw').innerHTML = renderLevelWheel(this.at, columns, this.day);
     const scroll = part(body, 'fpl-scroll');
-    const row = part(scroll, 'fpl-cols');
-    for (const c of columns) {
+    if (calendar) this.drawMonth(scroll, calendar);
+    const row = calendar ? null : part(scroll, 'fpl-cols');
+    for (const c of row ? columns : []) {
       if (wheel && c.cards.length === 0) continue;
-      const col = part(row, 'fpl-col');
+      const col = part(row!, 'fpl-col');
       col.dataset.col = c.key;
       if (c.any) col.dataset.any = '';
       if (c.current) col.dataset.current = '';
@@ -363,7 +395,7 @@ export class LevelScreen {
       // A long list ends in "+ N more": it opens the period, where they stand in columns; where there is none below, the rest shows.
       this.cards(list, c.cards, c.key, MOST, c.any || childrenOf(c.key).length === 0 ? null : () => this.go(c.key));
     }
-    if (columns.length && here.size === 0) {
+    if (columns.length && here.size === 0 && !calendar) {
       const how = this.hooks.list ? 'Give a Node a time with When.' : this.hooks.drags === false ? 'Press + Add cards, or give a Node a time with When.' : `Drag a Node ${wheel ? 'onto the wheel' : 'into a column'}, or press + Add cards.`;
       part(scroll, 'fpl-empty', `Nothing here yet. ${how}`);
     }
@@ -371,6 +403,30 @@ export class LevelScreen {
     scroll.scrollLeft = was.left;
     scroll.scrollTop = was.top;
     for (const list of page.querySelectorAll<HTMLElement>('[data-list]')) { const top = tops.get(list.dataset.list); if (top) list.scrollTop = top; }
+  }
+
+  /** The calendar of a month: its cards are as small as a cell, and a day or a week goes in. */
+  private drawMonth(parent: HTMLElement, month: CalendarPage): void {
+    for (const g of month.groups) for (const k of g.cards) this.standsIn.set(k.card.topic.id, g.key);
+    // (Days that go on stand in no one day: a drop asks whether their days change.)
+    for (const d of month.weeks.flatMap((w) => w.days)) for (const k of d.cards) this.standsIn.set(k.card.topic.id, d.day);
+    drawCalendar(parent, month, {
+      card: (into, c) => {
+        const el = drawTimeCard(into, c, this.hooks.colours, (id, status) => this.hooks.tick(id, status));
+        if (c.time?.late) el.dataset.late = '';
+        if (!c.card.folded) this.nodes.add(c.card.topic.id);
+      },
+      into: (into, label, key) => {
+        const b = button(into, label, () => {});
+        b.title = pathTo(key).map(pathLabel).join(' › ');
+        b.addEventListener('click', (e) => {
+          b.blur();
+          this.go(key);
+          if (this.level === 'day') this.spare(e);
+        });
+        return b;
+      },
+    });
   }
 
   /** Nothing is drawn any more. */
@@ -480,7 +536,14 @@ export class LevelScreen {
     if (!this.toCurrent || !scroll?.isConnected || scroll.clientWidth === 0) return;
     this.toCurrent = false;
     if (this.look === 'wheel') return; // (one list, from its start: the wheel shows where today is)
-    const col = this.page.querySelector<HTMLElement>('.fpl-col[data-current]');
+    // A calendar lower than its weeks has the week of today in view too.
+    const week = this.page.querySelector<HTMLElement>('.fpl-calday[data-current]')?.parentElement;
+    const weeks = week?.parentElement;
+    if (week && weeks) {
+      const under = week.offsetTop + week.offsetHeight - weeks.clientHeight;
+      if (under > weeks.scrollTop) weeks.scrollTop = under;
+    }
+    const col = this.page.querySelector<HTMLElement>('.fpl-col[data-current], .fpl-calday[data-current]');
     if (!col) return;
     const right = col.offsetLeft + col.offsetWidth - scroll.clientWidth;
     if (right > scroll.scrollLeft) scroll.scrollLeft = right;
@@ -488,22 +551,31 @@ export class LevelScreen {
 
   // ------------------------------------------------------------ Nodes carried over it
 
+  /** The day of the calendar at client x [x] in the week that [at] is in: what a bar lies over. */
+  private calendarDay(at: Element, x: number): HTMLElement | null {
+    const week = at.closest('.fpl-calweek');
+    return [...(week?.querySelectorAll<HTMLElement>('.fpl-calday') ?? [])].find((c) => {
+      const r = c.getBoundingClientRect();
+      return x >= r.left && x < r.right;
+    }) ?? null;
+  }
+
   /**
-   * Nodes [ids] carried over [at], a part of this screen or of the Daywheel under it: the times they get when they are let
+   * Nodes [ids] carried over [at], a part of this screen or of the Daywheel under it, at client x [x]: the times they get when they are let
    * go there, with the column (or the piece of the wheel) marked; null (and no mark) where they cannot go or nothing would change. A day is one place
    * (the wheel and the hours), beside its list for any day of the week.
    */
-  dropAt(ids: readonly string[], at: Element): Map<string, When> | null {
+  dropAt(ids: readonly string[], at: Element, x: number): Map<string, When> | null {
     this.endDrop();
     const now = this.hooks.read(), root = now?.sheet.rootTopic;
     // A view of one branch takes only the Nodes of that branch: one from elsewhere would not be seen here.
     if (now?.only && ids.some((id) => !now.only!.has(id))) return null;
-    const col = at.closest<HTMLElement | SVGElement>('[data-col]');
+    const col = at.closest<HTMLElement | SVGElement>('[data-col]') ?? (at.closest('.fpl-calbar') ? this.calendarDay(at, x) : null);
     const el = col ?? (this.level === 'day' && !at.closest('.fdw-name,.pl-bar,.fpl-left') ? this.tasks.parentElement : null);
     if (!root || !el) return null;
     const key = col?.dataset.col ?? this.at;
-    const any = this.level === 'day' ? key !== this.at : key === this.at;
-    const times = movesTo(root, ids, key, any, (id) => this.standsIn.get(id));
+    const any = this.level === 'day' ? key !== this.at : key === this.at || col?.dataset.any !== undefined;
+    const times = movesTo(root, ids, key, any, (id) => this.standsIn.get(id), grabbed);
     if (!times) return null;
     this.over = el;
     el.classList.add(OVER);
@@ -552,6 +624,22 @@ export class LevelScreen {
     doc.addEventListener('pointerdown', press, true);
   }
 
+  /** Notes the day of a calendar that [card] was pressed on, until the press ends. */
+  private grab(card: HTMLElement, e: PointerEvent): void {
+    const day = card.closest('.fpl-calweek') ? this.calendarDay(card, e.clientX)?.dataset.col : undefined;
+    grabbed = day ? { id: card.dataset.tcard!, day } : null;
+    const win = card.ownerDocument.defaultView;
+    if (!day || !win) return;
+    // (After whoever lets the card go has asked where it went.)
+    const done = (): void => {
+      win.removeEventListener('pointerup', done, true);
+      win.removeEventListener('pointercancel', done, true);
+      win.setTimeout(() => { if (grabbed?.day === day) grabbed = null; });
+    };
+    win.addEventListener('pointerup', done, true);
+    win.addEventListener('pointercancel', done, true);
+  }
+
   private listen(list: HTMLElement): void {
     let link: ReturnType<typeof linkPress> | null = null;
     let down = { x: 0, y: 0 };
@@ -559,7 +647,10 @@ export class LevelScreen {
       down = { x: e.clientX, y: e.clientY };
       const card = (e.target as Element).closest<HTMLElement>(CARD);
       link = linkPress(e);
-      if (card && e.button === 0 && !(e.target as Element).closest('button')) this.hooks.press(card.dataset.tcard!, e, 'shadow' in card.dataset ? null : card);
+      if (card && e.button === 0 && !(e.target as Element).closest('button')) {
+        this.grab(card, e);
+        this.hooks.press(card.dataset.tcard!, e, 'shadow' in card.dataset ? null : card);
+      }
     });
     list.addEventListener('click', (e) => {
       const at = e.target as Element, id = at.closest<HTMLElement>(CARD)?.dataset.tcard;

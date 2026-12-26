@@ -1797,6 +1797,7 @@ const map = {
   addDaywheel: (x: number, y: number): string => host.addDaywheelBox({ x, y })!,
   /** Gives a Daywheel box a size, as its corner does. */
   resizeDaywheel: (id: string, width: number, height: number): boolean => host.setDaywheelBoxSize(id, { width, height }),
+  setDaywheelLook: (id: string, look: 'columns' | 'wheel' | 'calendar'): boolean => host.setDaywheelBoxLook(id, look),
   /** The day files, by path. */
   dayFiles: (): Record<string, string> => Object.fromEntries(dayFiles),
   /** Opens the Daywheel tab beside the map (its own part of the page), sharing the days with the boxes. */

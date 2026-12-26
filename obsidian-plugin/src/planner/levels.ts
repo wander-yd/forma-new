@@ -56,7 +56,7 @@ export const runsIn = (s: Span, week: string): boolean => s.start <= spanOf(week
 export const anyDayIn = (when: When | null, week: string): boolean => !when || ('in' in when && holds(daysOf(when), spanOf(week)));
 
 /** How a card is found again when the tree is walked once for a page. */
-interface Entry { at: LevelCard; when: When | null; order: number }
+export interface Entry { at: LevelCard; when: When | null; order: number }
 
 /**
  * The Nodes of the branch of Node [id], by id: itself, everything under it, and the cards its notes keep (Add view >
@@ -76,7 +76,7 @@ export function branchIds(root: RawTopic, id: string): ReadonlySet<string> | nul
 }
 
 /** What a page reads of the map: every card with a time, and what the marks and pins of the Nodes are. */
-class Reading {
+export class Reading {
   private readonly root: RawTopic;
   private readonly marks: Map<string, TimeMark>;
   /** The open Sprints with their cards. */
@@ -118,7 +118,7 @@ class Reading {
 }
 
 /** Not done first; then what starts first, what lasts longest, the priority, the order of the map. One with no time after those with one. */
-const inOrder = (list: Entry[]): LevelCard[] => list
+export const inOrder = (list: Entry[]): LevelCard[] => list
   .sort((a, b) => {
     const done = Number(a.at.card.status === 'done') - Number(b.at.card.status === 'done');
     if (done) return done;

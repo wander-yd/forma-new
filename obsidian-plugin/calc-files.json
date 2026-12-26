@@ -176,6 +176,7 @@
     "src/pitch/zoom.ts",
     "src/placement.ts",
     "src/planner/box.ts",
+    "src/planner/calendar.ts",
     "src/planner/circle.ts",
     "src/planner/clock.ts",
     "src/planner/colours.ts",

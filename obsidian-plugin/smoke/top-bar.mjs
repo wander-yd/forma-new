@@ -417,6 +417,10 @@ export async function topBarChecks({ part, open, ok, same }) {
       same([await pressed('sw-add-cards'), await page.locator('.fdw .fpl-add').getAttribute('aria-pressed')], ['true', 'true'], 'Add cards opens in the box');
       await press('sw-look:wheel');
       same([await pressed('sw-look:wheel'), (await boxes()).find((t) => t.formaDaywheel).formaDaywheel.look], ['true', 'wheel'], 'the Wheel');
+      await page.locator('.fdw .fpl-path .fpl-step').nth(2).click(); await settle(); // (the month)
+      await pick(wheel.id);
+      await press('sw-look:calendar');
+      same([await pressed('sw-look:calendar'), (await boxes()).find((t) => t.formaDaywheel).formaDaywheel.look], ['true', 'calendar'], 'a month has a Calendar too');
       await press('remove');
       same((await boxes()).some((t) => t.formaDaywheel), false, 'Delete takes the Daywheel box');
 

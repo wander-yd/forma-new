@@ -499,6 +499,135 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     return { x: c.x, y: c.y };
   });
 
+  // The Calendar look of a month (docs/design/google-calendar.md, C1). Today is Monday 9 August 2027.
+  await scenario('levels: the calendar', async ({ page, m, box, file, at }) => {
+    await plan(page, m);
+    await m(() => { map.addDaywheel(0, 200); map.resizeDaywheel(map.daywheelBoxIds()[0], 900, 560); map.look(-60, 140, 1); });
+    await settle(page);
+    const look = (name) => page.locator('.fpl-looks button', { hasText: name });
+    const step = (name) => page.locator('.fpl-step', { hasText: name });
+    await step('2027').click();
+    await settle(page);
+    same(await look('Calendar').count(), 0, 'a year has no calendar');
+    await step('2027').click(); // (its list; a month is reached by the column below)
+    await page.keyboard.press('Escape');
+    await page.locator('.fpl-colname[data-go="2027-Q3"]').click();
+    await page.locator('.fpl-colname[data-go="2027-08"]').click();
+    await settle(page);
+    await look('Calendar').click();
+    await settle(page);
+    same([(await file()).formaDaywheel.look, await look('Calendar').getAttribute('aria-pressed')], ['calendar', 'true'], 'the box keeps the choice in the file');
+    /** What each day, group or week label holds, by its data-col; bars by the days they lie over. */
+    const cells = () => page.locator('.fpl-calday, .fpl-calgroup').evaluateAll((list) => Object.fromEntries(list.filter((c) => c.querySelector('.ft-card'))
+      .map((c) => [c.dataset.col, [...c.querySelectorAll('.ft-card')].map((k) => k.dataset.tcard)])));
+    const bars = () => page.locator('.fpl-calbar').evaluateAll((list) => list.map((b) => {
+      const r = b.getBoundingClientRect(), days = [...b.parentElement.querySelectorAll('.fpl-calday')].filter((d) => { const x = d.getBoundingClientRect(); return x.left + x.width / 2 > r.left && x.left + x.width / 2 < r.right; });
+      return `${b.querySelector('.ft-card').dataset.tcard} ${days[0].dataset.col.slice(5)} ${days[days.length - 1].dataset.col.slice(5)}`;
+    }));
+    same(await page.locator('.fpl-calwk').allTextContents(), ['Jul W5', 'W1', 'W2', 'W3', 'W4', 'Sep W1'], 'every week with a day of August');
+    same(await cells(), { '2027-08': ['lit'], '2027-W32': ['pass'], '2027-08-09': ['ethics'] }, 'each task in its day; what has no day, above');
+    same(await bars(), ['talk 08-09 08-15', 'talk 08-16 08-20'], 'days that go on are a bar, on each of its weeks, over those days');
+    const day = (d) => page.locator(`.fpl-calday[data-col="${d}"]`);
+    const spot = async (d) => { const r = await day(d).boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height - 6 }; };
+    const card = (id) => page.locator(`.fdw .ft-card[data-tcard=${id}]`).first();
+    const over = () => page.locator('.fpl-over').evaluateAll((l) => l.map((x) => x.dataset.col));
+    // To a day of a week that is September's (the thing to try first): the list scrolls to it if it has to.
+    await day('2027-08-30').scrollIntoViewIfNeeded();
+    const from = await middle(card('ethics')), to = await spot('2027-08-30');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    same(await over(), ['2027-08-30'], 'carried over 30 August, that day lights up');
+    await page.mouse.up();
+    await settle(page);
+    same([await times(m, ['ethics']), (await cells())['2027-08-30']], [{ ethics: '2027-08-30' }, ['ethics']], 'and gets that day');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // A bar taken hold of on Wednesday and let go on Thursday: a day later, as long as it was.
+    await day('2027-08-09').scrollIntoViewIfNeeded();
+    const bar = await page.locator('.fpl-calbar .ft-card').first().boundingBox(), wed = await spot('2027-08-11'), thu = await spot('2027-08-12');
+    await mouseDrag(page, { x: wed.x, y: bar.y + bar.height / 2 }, { x: thu.x, y: bar.y + bar.height / 2 });
+    same(await times(m, ['talk']), { talk: '2027-08-10/2027-08-21' }, 'let go on the bar\'s own line, a day further');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // The same from one box's calendar into another's: it still moves by as far as it was carried.
+    const second = await m(() => { const i = map.addDaywheel(940, 200); map.resizeDaywheel(i, 900, 560); map.setDaywheelLook(i, 'calendar'); map.look(-20, 140, 0.6); return i; });
+    await settle(page);
+    const other = page.locator(`.fdw[data-daywheel-box="${second}"]`), first = page.locator('.fdw').first();
+    await other.locator('.fpl-step', { hasText: 'Q3' }).click();
+    await other.locator('.fpl-colname[data-go="2027-08"]').click();
+    await settle(page);
+    const held = await first.locator('.fpl-calday[data-col="2027-08-11"]').boundingBox();
+    const row = await first.locator('.fpl-calbar .ft-card').first().boundingBox();
+    const there = await other.locator('.fpl-calday[data-col="2027-08-12"]').boundingBox();
+    await mouseDrag(page, { x: held.x + held.width / 2, y: row.y + row.height / 2 }, { x: there.x + there.width / 2, y: there.y + there.height - 6 });
+    same(await times(m, ['talk']), { talk: '2027-08-10/2027-08-21' }, 'a bar let go in another box moves a day, not to that day');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await m(() => { map.undo(); map.undo(); map.undo(); map.look(-60, 140, 1); }); // (the second box: added, sized, its look)
+    await settle(page);
+    // A Node of the map: onto a day, and after the drag of a bar it starts where it is let go.
+    await day('2027-08-12').scrollIntoViewIfNeeded();
+    await m(() => map.look(-300, -90, 0.7)); // (the Node and the box both in sight)
+    await settle(page);
+    await day('2027-08-12').scrollIntoViewIfNeeded();
+    await mouseDrag(page, await at('Answer emails'), await spot('2027-08-12'));
+    same(await times(m, ['email']), { email: '2027-08-12' }, 'a Node of the map let go on a day');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await m(() => map.look(-60, 140, 1));
+    await settle(page);
+    // The number of a week takes some time in it.
+    await mouseDrag(page, await middle(card('ethics')), await middle(page.locator('.fpl-calwk[data-col="2027-W33"]')));
+    same(await times(m, ['ethics']), { ethics: '2027-W33' }, 'let go on W3: some time in it');
+    same((await cells())['2027-W33'], ['ethics'], 'it stands above, under that week');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    // A tick, and a press selects the Node.
+    await card('ethics').locator('.fs-subtick').click();
+    await settle(page);
+    same(await card('ethics').getAttribute('data-status'), 'done', 'ticked');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await card('ethics').locator('.fs-title').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['Ethics form'], 'a click selects its Node');
+    // In by a date and by a week's number; other levels show columns and leave the choice.
+    await day('2027-08-10').locator('.fpl-calnum').click();
+    await settle(page);
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W2 › Tue 10', 'a date opens its day');
+    await step('August').click();
+    await settle(page);
+    await page.locator('.fpl-calwk[data-col="2027-W32"]').click();
+    await settle(page);
+    same([await path(page), await look('Calendar').count(), await look('Columns').getAttribute('aria-pressed'), await page.locator('.fpl-col').count()],
+      ['2027 › Q3 Jul – Sep › August › W2', 0, 'true', 8], 'a week: columns');
+    await look('Columns').click();
+    await settle(page);
+    same((await file()).formaDaywheel.look, 'calendar', 'pressing the look shown loses nothing');
+    await step('August').click();
+    await settle(page);
+    same(await page.locator('.fpl-calweek').count(), 6, 'back on the month: the calendar');
+    // A full day says how many more, and goes in.
+    await m(() => ['m1', 'm2', 'm3', 'm4', 'm5'].forEach((id) => map.graft('a', { id, title: id, formaDate: { start: '2027-08-04' } })));
+    await settle(page);
+    same(await day('2027-08-04').locator('.fpl-calmore').textContent(), '+ 3 more', 'three lines a day');
+    await day('2027-08-04').locator('.fpl-calmore').click();
+    await settle(page);
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W1 › Wed 4', 'more opens the day');
+  });
+
+  await scenario('levels: the calendar, a list on the phone', async ({ page, m, file }) => {
+    if (isWebkit) return; // (no box there)
+    await plan(page, m);
+    await m(() => { const i = map.addDaywheel(0, 200); map.setDaywheelLook(i, 'calendar'); map.look(-20, 100, 0.55); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).tap();
+    await settle(page);
+    same([await page.locator('.fpl-cal').count(), await page.locator('.fpl-looks button').allTextContents(), (await file()).formaDaywheel.look],
+      [0, ['List', 'Wheel'], 'calendar'], 'a phone shows the list (its calendar is the next step), and keeps the choice');
+  }, true);
+
   await scenario('levels: the wheel', async ({ page, m, box, file, at }) => {
     await plan(page, m);
     await m(() => { map.addDaywheel(0, 260); map.look(-160, -60, 1); });
