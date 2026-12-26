@@ -169,7 +169,7 @@ const tests: Record<string, () => Promise<void>> = {
     assert.equal(behind.filter((s) => s.now.picture).length, 9, 'the file has 9 pages: the rest are its last one');
     const small = t.spot(ask('b', 1, { sharp: true }));
     await t.pass(1000);
-    assert.ok(!t.log.includes('b1!') || t.log.includes('b1'), 'b is drawn');
+    assert.ok(small.now.picture, `b is drawn (${t.log})`);
     let go = (): void => undefined;
     t.w.held = new Promise((r) => { go = r; });
     const waiting = [t.spot(ask('c', 1)), t.spot(ask('d', 1))];

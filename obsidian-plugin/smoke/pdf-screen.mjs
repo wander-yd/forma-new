@@ -128,12 +128,26 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     await roll(5000);
     v = await full();
     ok(v.page === 2 && Math.abs(v.under + 16) <= 1, `the roll that reaches the bottom stays on the page (${v.page}, ${v.under})`);
-    await roll(100); await at(3);
+    // A page that takes long to draw: rolling again meanwhile does not pass it by.
+    await page.evaluate(() => {
+      const real = HTMLCanvasElement.prototype.toBlob, held = [];
+      HTMLCanvasElement.prototype.toBlob = function (...args) { held.push(() => real.apply(this, args)); };
+      window.releasePages = () => { HTMLCanvasElement.prototype.toBlob = real; held.forEach((f) => f()); };
+    });
+    await roll(100);
+    await roll(100);
+    same((await full()).words, '3 / 12', 'a second roll while the page is drawn turns nothing');
+    await page.evaluate(() => window.releasePages());
+    await at(3);
     v = await full();
     ok(Math.abs(v.top - 16) <= 1, `the next page starts at its top (${v.top})`);
     await roll(-100); await at(2);
     v = await full();
     ok(Math.abs(v.under + 16) <= 1, `going back shows the bottom of the page before (${v.under})`);
+    // Another tab in front, then this one again: the pane had no size in between.
+    const pane = (display) => page.evaluate((d) => { document.querySelector('[data-pdf-read]').parentElement.style.display = d; }, display);
+    await pane('none'); await page.waitForTimeout(300); await pane(''); await page.waitForTimeout(300);
+    same((await full()).top, v.top, 'a tab hidden and shown again keeps its place on the page');
     await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await settle();
     ok((await full()).w > 1000, 'Ctrl and the wheel zoom in');
     await page.close();
@@ -158,6 +172,15 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     same((await m(() => map.pdfReads())).list[0].page, 7, '…and so is what the api says');
     same(await title(), written, 'reading changes nothing in the file');
     same(await m(() => map.selectedIds()), [id], 'the page stays selected');
+
+    // A number half typed is dropped when the full screen is closed.
+    b = await fullButton();
+    await page.mouse.click(b.x, b.y); await at(7);
+    v = await full();
+    await page.mouse.click(v.where.x, v.where.y); await settle();
+    await page.keyboard.type('12');
+    await page.mouse.click(v.close.x, v.close.y); await settle();
+    same([(await bar()).words, (await m(() => map.pdfReads())).list[0].page], ['7 / 12', 7], 'closing with a number half typed turns nothing');
 
     // A double click opens it too; ✕ closes; Open in Obsidian goes to the same page.
     const p = await mid();

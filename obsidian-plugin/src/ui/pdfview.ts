@@ -242,8 +242,11 @@ export class PdfView {
         return;
       }
       const by = wheel.roll(dy, e.timeStamp, atTop(size(), page(), view, gap), atBottom(size(), page(), view, gap));
-      if (by) turn(by, by < 0);
-      else if (!wheel.spent) hold({ zoom: view.zoom, x: view.x - dx, y: view.y - dy });
+      if (by) {
+        // While a page is still drawn the one before is in sight, at its end: a roll then must not pass the new one by.
+        const now = book.now();
+        if (now.trouble || shown === now.page) turn(by, by < 0);
+      } else if (!wheel.spent) hold({ zoom: view.zoom, x: view.x - dx, y: view.y - dy });
     }, { passive: false });
 
     // ------------------------------------------------------------- the keys
@@ -279,13 +282,15 @@ export class PdfView {
     el.addEventListener('touchmove', (e) => { e.stopPropagation(); e.preventDefault(); }, { passive: false });
 
     const before = doc.activeElement as HTMLElement | null;
-    const watch = new win.ResizeObserver(() => hold());
+    // (A tab that is hidden has no size: the page stays where it was for when it is back.)
+    const watch = new win.ResizeObserver(() => { if (area.clientWidth && area.clientHeight) hold(); });
     this.shut = () => {
       this.shut = null;
       live = false;
       watch.disconnect();
       doc.removeEventListener('keydown', key, true);
       const held = el.contains(doc.activeElement) || doc.activeElement === doc.body;
+      bar.hide(); // (a number half typed is dropped: taking the box away would else turn to it)
       el.remove();
       book.close();
       if (held && before?.isConnected) before.focus({ preventScroll: true });
