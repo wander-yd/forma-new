@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：只有设计，还没写代码。** 第 9 节有两个选择等 Andrew 答，正文先按建议的写。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 10 节）。
+**状态（2026-12-26）：只有设计，还没写代码。** 第 9 节的第 1 个选择 Andrew 答了，第 2 个等他，正文先按建议的写。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 10 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表和手机页是画的，文件是编的。
 
@@ -137,7 +137,7 @@
 
 | | 问题 | 建议 | 答案 |
 |---|---|---|---|
-| 1 | 电脑的窗口：左边文件列表加上面分页，还是一个窗口只放一个 space（下面两张图） | 列表加分页，和 Obsidian 一样 | 等他 |
+| 1 | 电脑的窗口：左边文件列表加上面分页，还是一个窗口只放一个 space（下面两张图） | 列表加分页，和 Obsidian 一样 | **列表加分页**（12-26） |
 | 2 | 点一个指到 `.md` 笔记的链接 | 在 Obsidian 里打开那篇 | 等他 |
 
 ![列表加分页](standalone-app/choice-tabs.png)
