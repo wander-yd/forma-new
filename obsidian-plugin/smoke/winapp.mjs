@@ -65,15 +65,23 @@ async function start() {
 }
 /**
  * Closes the window as its X does (a word to that window), or [end]s the program, which tells every window of it, those that
- * nobody sees too, so that it can be gone before the page has saved. How long it took (ms); -1 when it did not end by itself.
+ * nobody sees too, so that it can be gone before the page has saved. How long it took (ms) from when the window was
+ * asked; -1 when it did not end by itself.
  */
 async function close(end = false, ms = 9000) {
-  const from = Date.now();
+  let from = Date.now();
   if (end) await run('taskkill', ['/PID', String(child.pid)]);
-  else await run('powershell', ['-NoProfile', '-Command', `if (-not (Get-Process -Id ${child.pid}).CloseMainWindow()) { exit 1 }`]);
-  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]);
+  else {
+    // (It says when it asks: PowerShell itself has taken from 1 to 8 seconds to start on GitHub's computers.)
+    const { stdout } = await run('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${child.pid}; [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); if (-not $p.CloseMainWindow()) { exit 1 }`]);
+    const asked = Number(stdout.trim());
+    if (!(asked >= from)) throw new Error(`when the window was asked to close: ${stdout}`);
+    console.log(`  PowerShell took ${asked - from} ms to start`);
+    from = asked;
+  }
+  const ended = await Promise.race([child.gone.then(() => true), wait(ms).then(() => false)]), gone = Date.now();
   await browser.close().catch(() => {});
-  return ended ? Date.now() - from : -1;
+  return ended ? gone - from : -1;
 }
 const drawn = () => page.evaluate(() => [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''));
 const click = async (title) => {
