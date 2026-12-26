@@ -155,9 +155,10 @@ Mermaid 代码在 Forma 里直接变成图。流程图还可以点着做：点�
 ### M1 做的时候（2026-12-26）
 
 - M1 已经带两个按钮 **Code** 和 **Full screen**（在编辑 note box 时点图出现）。没有 Code 就改不了图里的代码。M2 再加 Copy、⋯ 和贴上。
-- 电脑上全屏：先进入编辑，再点图。在 space 上点一下仍然是选中 note box。手机在笔记页里点图。
+- 电脑上全屏：先进入编辑（note box 或悬停出现的 note 小窗），再点图。在 space 上点一下仍然是选中 note box。手机在笔记页里点图。
 - 图里 `click` 写的链接暂时点不了（`links: false`），免得绕开 Forma 自己开链接的路。
 - 图里的字是 13 px，和 note 的字一样大。
 - 画图的程序第一次用到时才载入，打开文件时可能先闪一下代码。
 - 把只有图的 note box **拖到 Node 上**，标题仍是第一行（和以前一样）；只有 Turn into map、Turn into Kanban 会写 Flowchart / Diagram。
 - 缩得很小时，图照样缩小，没有变成灰块。
+- 自动写的 Flowchart / Diagram 标题，只有在它单独一个、下面没有子 Node 时才不写进文字。旁边有别的 Node 或下面有子 Node 时会写出来，否则再读回来结构会乱。
