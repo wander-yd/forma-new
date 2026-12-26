@@ -139,8 +139,12 @@ export class OwnProgress {
   /** Resolves when all is written, or could not be. */
   settled(): Promise<void> {
     this.flush(true);
-    // (What was being written already and could not be is tried once more.)
-    const all = this.running().then(() => { this.flush(true); return this.running(); });
+    // (What was being written already and could not be is tried once more, without waiting for the other books.)
+    const all = Promise.all([...this.books].map(async ([md5, writing]) => {
+      await writing;
+      if (this.waiting.has(md5)) this.send(md5);
+      await this.books.get(md5);
+    })).then(() => {});
     return Promise.race([all, new Promise<void>((done) => { this.host.later(done, LAST); })]);
   }
 
@@ -149,8 +153,6 @@ export class OwnProgress {
     this.closed = this.told = true;
     return this.settled();
   }
-
-  private async running(): Promise<void> { await Promise.all(this.books.values()); }
 
   private disarm(md5: string): void {
     this.timers.get(md5)?.();

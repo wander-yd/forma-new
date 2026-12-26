@@ -34,6 +34,8 @@ export interface ReaderHost {
 
 /** Where to show a chapter: a share of it, its last page, a named place in it, or the words found. */
 type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number };
+/** A place that was left, for the way back: whether it was the end of the book, or only looked at ([BookReader.ended], [looked]). */
+type Left = Place & { ended: boolean; looked: boolean };
 type Panel = 'contents' | 'find' | 'size';
 
 const SIZES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -121,8 +123,8 @@ export class BookReader {
   /** The page shown was kept as read: pictures that come later move it, and it is kept again. */
   private counted = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
-  private offer: { offer: Offer; back: Place | null; ended?: boolean } | null = null;
-  /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) For the place that Back goes to: [offer.ended]. */
+  private offer: { offer: Offer; back: Left | null } | null = null;
+  /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) */
   private ended = false;
   /** The pages of the chapter shown were counted. */
   private measured = false;
@@ -133,7 +135,7 @@ export class BookReader {
   private readonly told = new Set<string>();
   /** A link to words of the book: asked for before the book showed; the place left for it, for the way back. */
   private asked: BookSpot | null = null;
-  private left: (Place & { ended: boolean }) | null = null;
+  private left: Left | null = null;
   /** The place a link names is not in this copy of the book. */
   private missing = false;
   /** A page was turned since a link was followed: the next link's way back leads to where the reading is now. */
@@ -238,14 +240,14 @@ export class BookReader {
   openAt(spot: BookSpot): void {
     if (!this.started) { this.asked = spot; return; }
     const chapter = this.book.chapters.findIndex((c) => c.path === spot.chapter);
-    const from = this.place, ended = this.readToEnd;
+    const from = this.leave();
     this.close();
     this.offer = null;
     this.missing = chapter < 0;
     if (chapter >= 0) {
       this.go(chapter, { words: spot.at });
       // (Where the way back led already is kept when one link is followed after another with nothing read in between.)
-      if (this.readOn || !this.left) this.left = samePlace(this.book.chapters, from, this.place) ? null : { ...from, ended };
+      if (this.readOn || !this.left) this.left = samePlace(this.book.chapters, from, this.place) ? null : from;
       this.readOn = false;
     }
     this.drawBar();
@@ -266,7 +268,7 @@ export class BookReader {
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
     const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
-    const offer = opening.went ? { ...opening.went, ended: mine } : opening.ask && { offer: opening.ask, back: null };
+    const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false } } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
@@ -339,6 +341,13 @@ export class BookReader {
 
   /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
   private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
+
+  private leave(): Left { return { ...this.place, ended: this.readToEnd, looked: this.looked }; }
+
+  private goBack(to: Left): void {
+    this.go(to.chapter, { at: to.at }, to.ended);
+    this.looked = to.looked;
+  }
 
   private answer(): void {
     const own = this.unasked;
@@ -526,19 +535,19 @@ export class BookReader {
       if (!bar.hidden) this.quoteBar();
       return;
     }
-    const { offer, back, ended = false } = shown, words = this.doc.createElement('span');
+    const { offer, back } = shown, words = this.doc.createElement('span');
     if (back) {
       words.textContent = `From ${offer.from}: ${offer.percent}%`;
       const to = this.backWords(back);
       bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
-        this.go(back.chapter, { at: back.at }, ended);
+        this.goBack(back);
         this.drawBar();
       }));
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
-        this.offer = { offer, back: this.place, ended: this.readToEnd };
+        this.offer = { offer, back: this.leave() };
         this.left = null;
         this.missing = false;
         this.go(offer.place.chapter, { at: offer.place.at }, offer.finished);
@@ -556,7 +565,7 @@ export class BookReader {
     this.bar.append(words);
     if (back) {
       const to = this.backWords(back);
-      this.bar.append(this.button('back', to ? `Back to ${to}` : 'Back', '', () => { this.go(back.chapter, { at: back.at }, back.ended); shut(); }));
+      this.bar.append(this.button('back', to ? `Back to ${to}` : 'Back', '', () => { this.goBack(back); shut(); }));
     }
     this.bar.append(this.button('dismiss', 'Close', 'x', shut));
   }

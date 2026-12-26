@@ -73,8 +73,8 @@ void (async () => {
   assert.deepEqual([lastChapter(comic), endsWith(comic, 1), endsWith(comic, 100), endsWith(comic, 201)], [201, false, false, true], 'a comic with a page of words in front ends with its last picture');
   const credits = [chapter('p1', 0), chapter('p2', 60), chapter('p3', 50, 'Copyright'), ...Array.from({ length: 200 }, (_, i) => chapter(`p${i + 4}`, 0))];
   assert.deepEqual([lastChapter(credits), endsWith(credits, 1), endsWith(credits, 2), endsWith(credits, 202)], [202, false, false, true], 'also with its copyright page there');
-  const plates = [chapter('p0', 0), ...Array.from({ length: 10 }, (_, i) => [chapter(`p${2 * i + 1}`, 0), chapter(`c${2 * i + 2}`, 100)]).flat()];
-  assert.deepEqual([lastChapter(plates), endsWith(plates, 19), endsWith(plates, 20)], [20, false, true], 'a novel with a picture before each chapter');
+  const plates = [chapter('p0', 0), ...Array.from({ length: 10 }, (_, i) => [chapter(`p${2 * i + 1}`, 0), chapter(`c${2 * i + 2}`, 9000)]).flat(), chapter('c21', 900, 'References'), chapter('p22', 0)];
+  assert.deepEqual([lastChapter(plates), endsWith(plates, 19), endsWith(plates, 20)], [20, false, true], 'a novel with a picture before each chapter, and one after its sources');
   assert.equal(lastChapter([...chapters, chapter('c5', 0), chapter('c6', 0)]), 1, 'pictures after the sources of a book of words');
   assert.deepEqual([lastChapter([chapter('n1', 9, '', false)]), lastChapter([])], [-1, -1]);
 
@@ -109,7 +109,7 @@ void (async () => {
     const pass = async (ms: number): Promise<void> => {
       clock += ms;
       for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
-      await (own as unknown as { running(): Promise<void> }).running();
+      await Promise.all((own as unknown as { books: Map<string, Promise<void>> }).books.values());
     };
     for (let i = 0; i < 10; i++) { own.save('b', reading({ at: NOW - 100 + i, percent: i })); await pass(1000); }
     assert.equal(writes, 0, 'not while pages are turned');
@@ -147,7 +147,7 @@ void (async () => {
     clock += 30_000;
     for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
     own.save('b', reading({ at: NOW, percent: 57 })); // (a page turned while it is written at last)
-    await (own as unknown as { running(): Promise<void> }).running();
+    await Promise.all((own as unknown as { books: Map<string, Promise<void>> }).books.values());
     await pass(5000);
     assert.equal(json(text!).books[0].percent, 57);
 
@@ -178,7 +178,7 @@ void (async () => {
     await pass(5000);
     own.save('b', reading({ at: NOW, percent: 61 }));
     own.flush();
-    await (own as unknown as { running(): Promise<void> }).running();
+    await Promise.all((own as unknown as { books: Map<string, Promise<void>> }).books.values());
     assert.equal(json(text!).books.find((b) => b.md5 === A)?.percent, 61);
     own.save('b', reading({ at: NOW, percent: 62 }));
     await pass(5000);
@@ -211,7 +211,7 @@ void (async () => {
     await tick();
     own.save('b', reading({ at: NOW - 5, percent: 20 }));
     own.flush();
-    await (own as unknown as { running(): Promise<void> }).running();
+    await Promise.all((own as unknown as { books: Map<string, Promise<void>> }).books.values());
     await own.settled();
     assert.equal(json(text!).books[0].percent, 20);
   }
@@ -224,6 +224,18 @@ void (async () => {
     while (runs.length > 0) { runs.shift()!(); await tick(); }
     assert.deepEqual([json(text!).books[0].percent, waits], [20, [5000, 30_000, 60_000, 120_000, 240_000, 300_000]]);
   }
+  { // Forma closes while a drive does not answer: what failed on another one is tried once more all the same
+    let tries = 0, end = (): void => {};
+    const own = new OwnProgress({ file: (path) => (path === 'far' ? new Promise(() => {}) : tick().then(() => { tries++; throw new Error('in use'); })), device: null, now: () => NOW, failed: () => {}, later: (run, ms) => { if (ms === 3000) end = run; return () => {}; } });
+    own.save('far', reading({ md5: B }));
+    own.save('near', reading());
+    own.flush();
+    const closed = own.close();
+    for (let i = 0; i < 5; i++) await tick();
+    assert.equal(tries, 2);
+    end();
+    await closed;
+  }
   { // the tab is closed while the first write is still kept waiting: that is one failure, not three
     const waits: number[] = [];
     const own = new OwnProgress({ file: async () => { await tick(); throw new Error('in use'); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (_run, ms) => { waits.push(ms); return () => {}; } });
@@ -232,7 +244,7 @@ void (async () => {
     own.flush();
     await new Promise<void>((r) => { setImmediate(r); });
     own.flush();
-    await (own as unknown as { running(): Promise<void> }).running();
+    await Promise.all((own as unknown as { books: Map<string, Promise<void>> }).books.values());
     assert.deepEqual(waits, [5000, 30_000]);
   }
   { // a drive that never answers holds up only the books on it

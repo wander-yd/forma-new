@@ -348,6 +348,14 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.locator('[data-book="back"]').click();
     await chapter('References');
     same((await told()).map((r) => r.finished), [true, true], 'nor does a link followed and left again take the end away');
+    // A search to the last page, a link followed from there, and back: it is still only looked at.
+    await page.evaluate(() => window.reading.read(true, 'sources'));
+    await page.evaluate(() => window.reading.openAt('OPS/c2.xhtml', 0.999));
+    await page.locator('[data-book="dismiss"]').click();
+    await page.evaluate(() => window.reading.openAt('OPS/c1.xhtml', 0.5));
+    await page.locator('[data-book="back"]').click();
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => [r.href, r.finished]), [['OPS/c3.xhtml', false]], 'back at a page that was only looked at');
     // Read to the end, then larger text: a page forward is still the end, a page back is not.
     await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.5, finished: true });
     await page.evaluate(() => window.reading.read());

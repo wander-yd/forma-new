@@ -59,12 +59,17 @@ export function percentAt(chapters: Chapter[], place: Place): number | null {
   return read === null ? null : Math.round(read * 100);
 }
 
+/** Characters for each picture that a book of pictures may have beside them. */
+const CAPTION = 200;
+
 /** The chapter a book ends with: after its last page only thanks, sources and a closing picture come. -1 when nothing is read in passing. */
 export function lastChapter(chapters: Chapter[]): number {
   const read = chapters.map((c, i) => ({ c, i })).filter((x) => x.c.linear), pictures = read.filter((x) => x.c.chars === 0);
   const end = bodyEnd(chapters), words = read.filter((x) => x.c.chars > 0 && x.i < end), last = words[words.length - 1]?.i ?? -1;
-  // (A book of pictures, which may have a page of words in front, does not end before the last of them.)
-  return pictures.length > read.length / 2 ? Math.max(last, pictures[pictures.length - 1].i) : last;
+  // (A book of pictures, with a page of words here and there, does not end before the last of them. A novel with a plate
+  // before each chapter is none.)
+  const comic = pictures.length > read.length / 2 && read.reduce((sum, x) => sum + x.c.chars, 0) < pictures.length * CAPTION;
+  return comic ? Math.max(last, pictures[pictures.length - 1].i) : last;
 }
 
 /** Whether the last page of [chapter] is an end of the book: its last chapter, or a closing picture after it. */
