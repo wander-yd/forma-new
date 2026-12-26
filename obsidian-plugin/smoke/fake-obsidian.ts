@@ -45,15 +45,17 @@ export abstract class SuggestModal<T> {
 /** A dialog: its contentEl sits in the page while it is open. The last one opened is [openModals]' last. */
 export const openModals: Modal[] = [];
 export class Modal {
-  modalEl = document.createElement('div');
+  containerEl = document.createElement('div');
+  modalEl = this.containerEl.appendChild(document.createElement('div'));
   contentEl: HTMLElement;
   constructor(public app: unknown) {
+    this.containerEl.className = 'modal-container';
     // On top of the map, as Obsidian's modal container is.
     this.modalEl.style.cssText = 'position:fixed;left:0;right:0;top:40px;z-index:1000;background:#fff;padding:8px';
     this.contentEl = this.modalEl.appendChild(document.createElement('div'));
   }
-  open(): void { document.body.appendChild(this.modalEl); openModals.push(this); this.onOpen(); }
-  close(): void { this.onClose(); this.modalEl.remove(); openModals.splice(openModals.indexOf(this), 1); }
+  open(): void { document.body.appendChild(this.containerEl); openModals.push(this); this.onOpen(); }
+  close(): void { this.onClose(); this.containerEl.remove(); openModals.splice(openModals.indexOf(this), 1); }
   onOpen(): void {}
   onClose(): void {}
 }

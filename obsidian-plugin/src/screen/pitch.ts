@@ -18,8 +18,8 @@ export class ScreenPitch {
 
   private run: PitchRun | null = null;
 
-  /** Can the open file be pitched: in an app that can, on a computer. */
-  get can(): boolean { return !!this.s.shell.pitch && !!this.s.host.doc && !this.s.shell.platform.isPhone; }
+  /** Can the open file be pitched: in an app that can. */
+  get can(): boolean { return !!this.s.shell.pitch && !!this.s.host.doc; }
 
   /** Does the menu of [id] have it: a Node with something under it, or a boundary (its key, or the frame's id)? */
   offers(id: string): boolean {

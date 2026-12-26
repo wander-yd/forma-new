@@ -3,7 +3,7 @@
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
 import type { Priority } from './board/priority';
-import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, apiVersion, loadMermaid, requestUrl, requireApiVersion, setIcon } from 'obsidian';
+import { EventRef, FileView, ItemView, Menu, Modal, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, apiVersion, loadMermaid, requestUrl, requireApiVersion, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import type { DeviceSizes } from './store/devicesizes';
@@ -118,12 +118,21 @@ export class XmindView extends FileView {
       },
       pitch: (ask) => openPitch(ask, {
         over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
+        // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
+        catchBack: Platform.isMobile ? (back) => {
+          let over = false;
+          const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
+          const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
+          window.containerEl.addClass('forma-pitch-catch');
+          window.open();
+          return () => done(() => window.close());
+        } : undefined,
         // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
         // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
         holdKeys: (press) => {
           const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
           scope.register(null, null, (e) => { press(e); return false; });
-          const page = win.document, dialog = (): boolean => !!page.querySelector('.modal-container');
+          const page = win.document, dialog = (): boolean => !!page.querySelector('.modal-container:not(.forma-pitch-catch)');
           let held = false;
           const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
           // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.

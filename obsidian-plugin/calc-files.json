@@ -166,6 +166,7 @@
     "src/pitch/keys.ts",
     "src/pitch/playlist.ts",
     "src/pitch/steps.ts",
+    "src/pitch/zoom.ts",
     "src/placement.ts",
     "src/planner/box.ts",
     "src/planner/circle.ts",

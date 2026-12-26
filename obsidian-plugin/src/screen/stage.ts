@@ -82,8 +82,8 @@ export class ScreenStage {
     this.s.noteFiles.allWhole = true;
   }
 
-  /** The steps from [from] (absent: the whole space), with what Hide Done and the filters of the tab hide left out. */
-  plan(from: string | undefined, screen: PitchScreen): PitchStep[] {
+  /** The steps from [from] (absent: the whole space), with what Hide Done and the filters of the tab hide left out; [right]: every main branch on the right. */
+  plan(from: string | undefined, screen: PitchScreen, right = false): PitchStep[] {
     const root = this.root, tab = this.s.shell.staged;
     if (!root || !tab) return [];
     const { display } = this.s;
@@ -94,7 +94,7 @@ export class ScreenStage {
     const laid = this.laid = new Map<RawTopic, StepLaid>();
     const layOf = (view: RawTopic): StepLaid => { let one = laid.get(view); if (!one) laid.set(view, one = view === tree ? all : layout.lay(view)); return one; };
     this.input = {
-      root, tree, gone: hid?.behindFolds(), from, screen,
+      root, tree, gone: hid?.behindFolds(), from, screen, right,
       size: (view, ids) => layout.extent(layOf(view), new Set(ids)) ?? { w: 0, h: 0 },
       area: (id) => PitchLayout.area(all, id),
       home: (id) => all.free.things.get(id)?.home,

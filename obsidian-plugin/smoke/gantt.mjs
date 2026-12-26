@@ -276,7 +276,7 @@ export async function ganttChecks({ part, open, same, ok }) {
     await settle();
     same(await m(() => map.selected()), ['Thesis'], 'and goes to the branch');
     await m(([box]) => { map.selectIds([box]); map.clickButton('⋮'); }, [id]);
-    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], '⋮ on the box');
+    same((await m(() => map.menu())).map((i) => i.title ?? i), ['Pitch', '---', 'Open in map', '---', 'Remove view', '---', 'Connect to…', 'Boundary'], '⋮ on the box');
     await page.close();
   });
 

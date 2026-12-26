@@ -48,8 +48,11 @@ export const CLEAR = { top: 68, bottom: 76, side: 70 };
 /** The screen of a computer, or of a projector: words from 1/40 of its height, so that the last row can read them. The margins are for the path and the buttons. */
 export const deskScreen = (w: number, h: number): PitchScreen => { const least = Math.max(LOW, h) / 40; return { ...room(w - 2 * CLEAR.side, h - CLEAR.top - CLEAR.bottom), least, bold: least, most: least * 2.2 }; };
 
+/** The same on a phone, where the screen is narrow and what is pressed is 44 px. */
+export const CLEAR_PHONE = { top: 72, bottom: 84, side: 16 };
+
 /** A phone held upright. */
-export const phoneScreen = (w: number, h: number): PitchScreen => ({ ...room(w - 32, h - 156), least: 15, bold: 12, most: 33 });
+export const phoneScreen = (w: number, h: number): PitchScreen => ({ ...room(w - 2 * CLEAR_PHONE.side, h - CLEAR_PHONE.top - CLEAR_PHONE.bottom), least: 15, bold: 12, most: 33 });
 
 export interface PitchInput {
   /** The central Node of the file. */
