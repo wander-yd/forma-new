@@ -92,6 +92,15 @@ const api = {
     root.children.detached = [n];
     return [...writeMap(doc, 'forma')];
   },
+  /** A space with one file put straight on it (a PDF's card: docs/design/free-attachments.md). */
+  sampleWithFile(line: string): number[] {
+    const doc = readMap(newForma());
+    const root = doc.sheets[0].rootTopic;
+    root.title = 'Central';
+    root.children ??= {};
+    root.children.detached = [{ id: 'file1', title: line, position: { x: 300, y: 150 }, formaFile: {} } as RawTopic];
+    return [...writeMap(doc, 'forma')];
+  },
   /** The sample plus one more child, made from [bytes] (what another device's copy of the file looks like). */
   withChild(bytes: number[], title: string): number[] {
     const doc = readMap(new Uint8Array(bytes));

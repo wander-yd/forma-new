@@ -47,7 +47,7 @@ export class ScreenPdfNotes {
   /** Made when first asked for: the screen's own parts are not all there before. */
   private get spots(): PdfSpots { return (this.made ??= new PdfSpots(this.s.pdfSurface)); }
 
-  /** Where there is no PDF.js (the web version, a shared link) every PDF is its card. */
+  /** Where there is no PDF.js (a shared link) every PDF is its card. */
   get supported(): boolean { return !!this.s.shell.pdfs; }
 
   /** Is one of them open full screen? */
