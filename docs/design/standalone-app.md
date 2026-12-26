@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：只有设计，app 还没写代码；A0（保存）在插件里做好了，等合并。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
+**状态（2026-12-26）：只有设计，app 还没写代码；A0（保存）已经在插件里（PR 550）。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
 
@@ -26,8 +26,9 @@
 | 地图、note box、看板、Sprint 框、Gantt、连线、Boundary、标签、搜索 | 不靠 | 直接能用 | A1 |
 | 放在 `.md` 里的 note 和看板（文字在 space 里显示） | 不靠 | 直接能用 | A1 |
 | 分页、分页名字、记得看到哪里 | 工作区 | 自己的分页 | A2 |
-| 文件夹列表 | Notebook Navigator | 自己的简单列表：`.forma`、`.md`、`.base` | A2 |
+| 文件夹列表 | Notebook Navigator | 自己的列表：全部文件，藏什么自己选（第 13 节） | A2 |
 | Quick switch、大纲面板、快捷键、命令 | 命令和热键 | 同一份命令单（`src/commands.ts` 已经不靠 Obsidian），接上键盘 | A2 |
+| 一次选几个文件，搬走或删掉 | Obsidian 手机版没有；电脑有 | 手机和电脑都有，可以撤销（第 13 节） | A3、B2 |
 | 右边页面列表的新建、改名、移动、删除；改名后别的笔记里的链接跟着改 | 文件管理（`renameFile`） | Rust 层做；删除照 Obsidian 的设置，进回收站或 `.trash` | A3 |
 | 贴网址自动拿标题 | `requestUrl` | Rust 层去拿 | A3 |
 | Copy file、Show in folder、Open in default app | Electron | Rust 层做 | A3 |
@@ -132,7 +133,7 @@
 ![手机](standalone-app/phone.png)
 
 - 选文件夹：和 Obsidian、Syncthing 用同一个。要“所有文件”的允许，这也是 Obsidian 放在手机文件夹里时要的那个。`Android/data` 里面的文件夹选不到。
-- 首页是列表：最近的，然后是文件夹。下面四个：Spaces、Tasks、Daywheel、Capture，都在拇指够得到的地方，都是 44 px 以上。
+- 首页是列表：最近的，然后是文件夹。长按就能选几个一起搬（第 13 节）。下面四个：Files、Tasks、Daywheel、Capture，都在拇指够得到的地方，都是 44 px 以上。
 - 打开一个 space 就是现在的画面，只读得多、记得快；大搬动用电脑（老规矩）。画面左上角现在给 Obsidian 按钮留的空位，app 里不留。
 - 手机的返回：先关菜单，再关 note 页，再回列表，最后才离开。note 页和列表这两层，网页版已经有。
 - **真正的好处可能是打开的速度**：不用先等 Obsidian 和它的插件。这还没有量过，B1 第一件事就是量，差不多快的话就不值得做 Android 版。
@@ -222,6 +223,7 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 | 1 | 电脑的窗口：左边文件列表加上面分页，还是一个窗口只放一个 space（下面的图） | 列表加分页，和 Obsidian 一样 | **列表加分页**（12-26） |
 | 2 | 点一个指到 `.md` 笔记的链接 | 在 Obsidian 里打开那篇 | 先选了跳过去，几秒后改：**在 app 里打开**，跳过去很麻烦 |
 | 3 | （他自己加的） | | **tag、properties 之类也要；Bases 也看**（第 8 节） |
+| 4 | （他自己加的） | | **一次选几个文件和移动，手机一定要有；显示哪些文件自己决定**（第 13 节） |
 
 没选的：一个窗口只放一个 space。
 
@@ -238,8 +240,8 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 | **A0**（做好了） | 保存编号检查，加电脑上的锁。先写会失败的测试（第 5 节的三种，加 `.md` 和日程文件） | 不 | **要**（动保存） | Opus 5.6 high |
 | **A1** | 试做 Windows 版：选文件夹、打开、改、存。在真的电脑上看：装不装得上、中文输入法、打开多快、和 Obsidian 同时开着改同一个文件。只用一个复制出来的测试文件夹 | 只有试用的安装包 | **要**（写文件） | Opus 5.6 high |
 | | **停下来看：好用才往下做。** 不好用就换 Electron，或者留在插件 | | | |
-| **A2** | 窗口：列表、分页、Quick switch、大纲、快捷键、浅色和深色 | app | 不用 | Sonnet 5.6 high |
-| **A3** | 文件：新建、改名、移动、回收站、拖进来、Show in folder、网址标题；改名时链接跟着改，插件认得外面的改名 | app，插件一点点 | **要**（会移动和删除文件） | Opus 5.6 high |
+| **A2** | 窗口：列表（全部文件、Display、选几个）、分页、Quick switch、大纲、快捷键、浅色和深色 | app | 不用 | Sonnet 5.6 high |
+| **A3** | 文件：新建、改名、移动和删除（一次几个）、撤销、回收站、拖进来、Show in folder、网址标题；改名时链接跟着改，插件认得外面的改名 | app，插件一点点 | **要**（会移动和删除文件） | Opus 5.6 high |
 | **N1** | 笔记页，只看：`.md` 开成分页，画出引用、callout、分隔线、`#tag`、脚注；Open in Obsidian | app | 不用 | Sonnet 5.6 high |
 | **N2** | 在笔记页里改字和 properties；和 Obsidian 同时开着同一篇的测试 | app | **要**（写 `.md`） | Opus 5.6 high |
 | **A4** | Tasks、Daywheel、Quick capture、设置；共用的设置搬到 `planner/settings.json` | app，插件不变 | **要**（设置换地方存） | Opus 5.6 high |
@@ -251,8 +253,8 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 | **N5** | 打开 `.base`，只看：表格、列表、卡片、筛选、公式、合计；和 Obsidian 的 CSV 比 | app | 不用 | Opus 5.6 high |
 | **N6** | 在格子里改值、New、Kanban | app | **要**（写 `.md`） | Sonnet 5.6 high |
 | **N7** | 点着改 view，存回 `.base`；笔记里嵌的 base | app | **要**（写 `.base`） | Sonnet 5.6 high |
-| **B1** | 试做 Android 版：允许、文件、返回、存好才去后台；量打开速度，和 Obsidian 比 | 只有试用的 APK | **要**（写文件） | Opus 5.6 high |
-| **B2** | 手机的列表、笔记页、Tasks、Daywheel、Capture（做好了 Bases 的话也有） | app | 不用 | Sonnet 5.6 high |
+| **B1** | 试做 Android 版：允许、文件、返回、存好才去后台、一次搬 100 个文件；量打开速度，和 Obsidian 比 | 只有试用的 APK | **要**（写文件） | Opus 5.6 high |
+| **B2** | 手机的列表（选几个、Move、Display）、笔记页、Tasks、Daywheel、Capture（做好了 Bases 的话也有） | app | **要**（会移动文件） | Sonnet 5.6 high |
 | **B3** | 签名的 APK、更新、从别的 app 分享进来 | app 第一次正式出 | **要** | Opus 5.6 high |
 
 - 次序：A0、A1、A2、A3、N1、N2、A4、A5、A6。N3 到 N7 和 B1 到 B3 谁先都行，互相不挡。
@@ -269,10 +271,106 @@ Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、propertie
 - Forma 的手机画面在 app 里会不会比在 Obsidian 里快，没有数字。
 - Bases 的公式语言有多少小地方和文档不同，要拿真的 `.base` 对了才知道。Andrew 用了哪些函数、有几篇笔记，不知道。
 - Obsidian 开着一篇笔记时，外面的程序改了它，Obsidian 会怎么做，没有试过。
+- Syncthing 在搬文件和改文件撞上时到底留下什么，只读了说明，A3 用真的 Syncthing 试。Explorer Multi-Select 没有装过；它的源码页当天打不开，只看了插件页和论坛。
+- Android 上用外面的 app 打开一个文件：Tauri 的 opener 插件写着支持 Android，没有写本机文件行不行，B1 试。
 - 大小和内存的数字是一篇文章在 macOS 上量的，Windows 上会不同。
+
+## 13. 文件列表：一次选几个、搬走、显示什么
+
+Andrew 12-26：“一定要可以 multi select 和移动 file，Obsidian 手机不可以，超麻烦”；“还有就是什么 file 可以显示，Obsidian 总是隐藏一些”。两样都是**必须有**，手机和电脑都要。
+
+### 手机
+
+![手机：选几个、搬走、选显示什么](standalone-app/files-phone.png)
+
+- **开始选**：长按一行（300 ms），或 ⋮ 里的 Select。那一行打上勾，每行左边出现勾选框。之后点一行就是选或不选；手指沿着勾选框往下划，一次选一串。Select all 选这个文件夹里看得到的全部。
+- **可以跨文件夹选**：选的时候点文件夹的名字是进去，点它的勾选框是选整个文件夹。上面一直写着选了几个。
+- **下面三个按钮**：Move、Delete、More（Copy to…、Share、Copy links；只选一个时还有 Rename）。
+- **Move**：打开文件夹列表，最上面是最近搬去过的，可以打字找，可以当场建新文件夹。点一个，按下面的大按钮。选一次、按三下就搬完。
+- 手机的返回和 ✕ 都是不选了。不做拖动：手机上长按拖很容易放错地方。
+- 和 space 右边的页面列表不同：那里长按是拿起来排次序，这里长按是选，因为这个列表不能自己排次序。
+
+### 电脑
+
+![电脑：选几个拖走、撤销、选显示什么](standalone-app/files-desktop.png)
+
+- Ctrl+点加一个，Shift+点选一串，Shift+↑↓，Ctrl+A 选这个文件夹。单点照旧是打开，中键在新分页打开。
+- 搬：拖到文件夹；或 Ctrl+X、Ctrl+V；或右键 Move to…（和手机同一个列表）。
+
+### 搬的规则
+
+1. **先算再搬。** 有名字撞到的、读不了的、正在同步的，先说出来。撞名字的默认两个都留，新来的加 “ 1”（和页面列表的 Move or Copy 一样），绝不盖掉。
+2. **选了文件夹又选了里面的文件**，只算一次。文件夹不能搬进自己里面。
+3. **子页跟着上级页一起搬**，层次不变（页面列表已经这样）。图片和附件**不**跟着走，除非也选了它们。
+4. 开着的文件先存好再搬，分页跟过去，不用重开。
+5. **搬到一半断掉**：开始前把整张清单记在这台设备上，下次打开接着做完。有一个搬不动，其他的照搬，最后说哪几个没搬。
+6. **一次把链接算好才写**，搬 20 个文件不会把同一篇笔记写 20 次。
+
+### 链接和 ↘ 入口会不会断
+
+**规则：搬完以后，每个链接仍然指到原来那个文件。只改那些不改就会指错的。**
+
+| 什么指着被搬的文件 | 会怎样 |
+|---|---|
+| `[[名字]]`，全库只有一个这个名字 | 不用改，Obsidian 和 Forma 都按名字找得到 |
+| `[[文件夹/名字]]`、`../名字`，或者有几个同名的 | 改成新的写法，照 Obsidian 的 New link format 设置。`.md` 和 `.forma` 里的都改 |
+| ↘ 入口（Node 指到另一个 `.forma`）、指到某个 Node 的链接 | 不用改。它们记着那张图的编号，搬了、改名了都找得到 |
+| space 里显示的 `.md`（note、看板） | 改 `.forma` 里记的路径 |
+| space 和 Node 里的图片、PDF | 写着文件夹的才改。**这点比现在好**：Obsidian 只改 `.md` 里的链接，看不到 `.forma` 里面的（读程序的结论，没有在真的 Obsidian 上试） |
+| 被搬的文件自己里面的 `./`、`../` | 从新的地方重新写 |
+| Master map、最近打开、看到哪里 | 跟着走 |
+| Obsidian 的书签、Canvas，Base 里写着的文件夹名 | 不改，搬之前说有几个 |
+
+Obsidian 的 Automatically update internal links 关着的话，app 也先问，不自己改。超过 20 个文件要改，先说数目再做。
+
+### 撤销
+
+- 搬完下面出现 **Moved 3 files · Undo**。电脑上点着列表按 Ctrl+Z 也行。文件搬回去，改过的链接写回来。
+- 只撤最近那一次，而且只在这台设备上、app 没关以前。某个文件之后又被搬走、改名、或者原来的地方有了别的文件，那一个就不动，说出来。
+- 它和 space 里的 Ctrl+Z 是两件事：在 space 里按不会动到文件。
+- 删除也一样：一次选几个只问一次，照 Obsidian 的设置进 `.trash` 或系统的回收站。进 `.trash` 的可以 Undo；进系统回收站的，电脑上去那里找回。手机没有系统回收站，一律进 `.trash`。
+
+### Syncthing
+
+- 搬一个文件，别的设备看到的是“旧的没了，新的来了”。Syncthing 的说明写它认得出只是改了名字，不会重传内容；论坛有人在搬很大的文件夹时遇到重传。
+- **会出事的是两台设备同时动。** 手机把 A 搬走，电脑那时没连线、又在旧地方改了 A。连上以后可能旧地方又出现一个 A，或者一个冲突副本，两边各有一半改动。app 记得自己最近 30 天搬了什么：旧地方又出现同一张图（同一个编号），就用现在的合并并到新地方，旧的进回收站。`.md` 没有编号，只有内容一样才自动收掉，不一样就两个都留、告诉他。**先写会失败的测试**。
+- 搬文件夹等于一次搬很多个。正在从别的设备收文件时先等一等。
+
+### 显示什么
+
+**规则：全部显示。要藏什么由他选，而且藏了一定看得到“藏了几个”。**
+
+- 默认每一种文件都在列表里，app 打不开的也在（`docx`、`xlsx`、`zip`……），空文件夹也在。右边小字写是什么类型。
+- **Display** 里一种一行，写有几个，关掉就不显示。类型是照库里真的有的列出来的。Show all 一按全回来。每台设备自己记：手机上可以藏图片，电脑上照样显示。
+- 藏了东西的文件夹，最下面写 **268 pictures hidden · Show**。不会不声不响少掉。
+- **System files** 默认关：名字以点开头的（`.obsidian`、`.trash`、`.stfolder`、`.stversions`、`.stignore`）、Syncthing 传到一半的临时文件、`desktop.ini`、`Thumbs.db`。打开后灰色显示，可以看，不能一起选去搬或删：动了 `.stfolder`，Syncthing 会停；动了 `.obsidian`，设置会没了。
+- **冲突副本不算系统文件**，一直显示，标 conflict copy，因为那里可能有他的改动。
+- 点一个文件：`.forma`、`.md`、`.base`、图片、声音、视频、PDF 在 app 里打开（各自做好之前先用外面的）；`.canvas` 用 Obsidian 打开；其他的用电脑或手机里管那种文件的 app 打开。没有 app 能开，就给 Share（手机）或 Show in folder（电脑），不会按了没反应。
+- 找文件（Quick switch）也找得到全部类型，藏起来的也找得到。
+
+**Obsidian 为什么总是少一些**：它默认只列自己认识的类型（`md`、`base`、`canvas`、图片、声音、视频、`pdf`，加上插件登记的，例如 `forma`）；点开头的，就算打开了 Show all file types 也看不到。
+
+### 放在哪一步
+
+| 步 | 加什么 |
+|---|---|
+| **A2** | 全部显示、Display、藏了几个；电脑上选几个的手势；点了用外面的 app 打开。只看，不动文件 |
+| **A3** | 移动、删除几个、撤销、链接跟着改、断掉后接着做、和 Syncthing 撞上的测试。电脑先能用 |
+| **B1** | 试 Android 上一次搬 100 个文件，和用外面的 app 打开 |
+| **B2** | 手机的选、Move、Display。因为会搬文件，**B2 也要合并卡** |
+
+搬的计算（谁去哪里、哪些链接要改、怎么撤）写成不靠外壳的一份，电脑和手机共用。手机版是最后一段，所以手机上要等最久。
+
+### 在 Obsidian 里能不能先有
+
+**可以，而且不用我们做**（他还没有要求，这里先记着）：
+
+- **选几个和搬**：社区插件 [Explorer Multi-Select](https://community.obsidian.md/plugins/explorer-multi-select)（免费、MIT、2026-10 出的，1.4.0），手机上长按就能选，下面有 Move、Delete。搬是 Obsidian 自己搬，所以链接照旧会跟。要 Obsidian 1.15.1 以上。它只在 Obsidian 自己的 Files 列表里有用，不在 Notebook Navigator 里。**只读了说明，没有试过。**
+- **显示全部类型**：Obsidian 的 Settings → Files and links → Show all file types。Notebook Navigator 另外有自己的显示和隐藏设置。
+- **要 Forma 自己做的话**：在 space 的页面列表（手机的 📑）加 Select 和 Move，搬的程序已经有一半（现在一次搬一页和它的子页）。大约一个 PR，Sonnet 5.6 high，要合并卡（会搬文件）。但那里只有 Forma 文件，`.md` 和图片搬不了；要管全部文件就等于自己做一个文件列表，12-16 决定过在 Obsidian 里先不做。所以建议先试上面那个插件，不够用再说。
 
 ## 来源
 
-读过（2026-12-26）：[Tauri 版本](https://v2.tauri.app/release/tauri/) · [Tauri 更新](https://v2.tauri.app/plugin/updater/) · [Tauri 的 Android 返回](https://github.com/tauri-apps/tauri/pull/16548) · [tauri-plugin-android-fs](https://docs.rs/crate/tauri-plugin-android-fs/28.0.0/source/README.md) · [Electron 更新](https://www.electronjs.org/docs/latest/tutorial/updates) · [Tauri 和 Electron 的大小（Better Stack）](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun.md) · [网页 app 打开文件](https://developer.chrome.com/docs/capabilities/web-apis/file-handling) · [Windows 签名的几种方法](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) · [Android 开发者验证](https://developer.android.com/developer-verification/guides/faq) · [Android 博客 2026-06](https://android-developers.googleblog.com/2026/06/android-developer-verification.html) · [r/tauri 的帖子](https://reddit.zackpollard.pro/r/tauri/comments/1maezph/tauri_is_unsuitable_for_mobile) · [Android 所有文件](https://developer.android.com/training/data-storage/manage-all-files) · [Obsidian Android](https://obsidian.md/help/android) · [Obsidian URI](https://obsidian.md/help/uri) · [Properties](https://obsidian.md/help/properties) · [Bases](https://obsidian.md/help/bases) · [Bases 的写法](https://obsidian.md/help/bases/syntax) · [函数](https://obsidian.md/help/bases/functions) · [Views](https://obsidian.md/help/bases/views) · [obaq](https://awesome.ecosyste.ms/projects/github.com%2Fknu%2Fobaq) · [mdbasequery](https://raw.githubusercontent.com/intellectronica/mdbasequery/main/README.md) · [论坛：Windows 命令行打开失败](https://forum.obsidian.md/t/starting-obsidian-from-command-line-with-uri-open-path-is-not-working-under-windows/107025) · [Playwright 和 WebView2](https://playwright.dev/docs/webview2)
+读过（2026-12-26）：[Tauri 版本](https://v2.tauri.app/release/tauri/) · [Tauri 更新](https://v2.tauri.app/plugin/updater/) · [Tauri 的 Android 返回](https://github.com/tauri-apps/tauri/pull/16548) · [tauri-plugin-android-fs](https://docs.rs/crate/tauri-plugin-android-fs/28.0.0/source/README.md) · [Electron 更新](https://www.electronjs.org/docs/latest/tutorial/updates) · [Tauri 和 Electron 的大小（Better Stack）](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun.md) · [网页 app 打开文件](https://developer.chrome.com/docs/capabilities/web-apis/file-handling) · [Windows 签名的几种方法](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) · [Android 开发者验证](https://developer.android.com/developer-verification/guides/faq) · [Android 博客 2026-06](https://android-developers.googleblog.com/2026/06/android-developer-verification.html) · [r/tauri 的帖子](https://reddit.zackpollard.pro/r/tauri/comments/1maezph/tauri_is_unsuitable_for_mobile) · [Android 所有文件](https://developer.android.com/training/data-storage/manage-all-files) · [Obsidian Android](https://obsidian.md/help/android) · [Obsidian URI](https://obsidian.md/help/uri) · [Properties](https://obsidian.md/help/properties) · [Bases](https://obsidian.md/help/bases) · [Bases 的写法](https://obsidian.md/help/bases/syntax) · [函数](https://obsidian.md/help/bases/functions) · [Views](https://obsidian.md/help/bases/views) · [obaq](https://awesome.ecosyste.ms/projects/github.com%2Fknu%2Fobaq) · [mdbasequery](https://raw.githubusercontent.com/intellectronica/mdbasequery/main/README.md) · [论坛：Windows 命令行打开失败](https://forum.obsidian.md/t/starting-obsidian-from-command-line-with-uri-open-path-is-not-working-under-windows/107025) · [论坛：手机上选几个文件](https://forum.obsidian.md/t/file-explorer-selecting-multiple-notes-in-the-mobile-app-tap-and-hold/86756) · [Explorer Multi-Select](https://community.obsidian.md/plugins/explorer-multi-select) · [Obsidian 认识的类型](https://obsidian.md/help/file-formats) · [Obsidian 的设置](https://obsidian.md/help/settings) · [论坛：点开头的看不到](https://forum.obsidian.md/t/hidden-folders-dotfiles-not-showing-in-file-explorer-despite-detect-all-file-types-being-enabled/106685) · [Syncthing 的问答](https://manpages.ubuntu.com/manpages/noble/man7/syncthing-faq.7.html) · [Syncthing 的冲突](https://docs.syncthing.net/users/syncing) · [Tauri opener](https://docs.rs/crate/tauri-plugin-opener/2.5.4/source/README.md) · [Playwright 和 WebView2](https://playwright.dev/docs/webview2)
 
 推断的，不是读到的：Rust 层几百行；锁放在 `%LOCALAPPDATA%`；更新用一个单独的小文件；release 里多放文件不影响 BRAT。
