@@ -203,33 +203,35 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
   const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
   const wait = (ms: number): Promise<void> => new Promise((r) => { window.setTimeout(r, ms); });
   const later = (run: () => void, ms: number): (() => void) => { const t = window.setTimeout(run, ms); return () => { window.clearTimeout(t); }; };
+  const remember = (path: string, set: string, p: ReadingPlace): void => {
+    found.set(JSON.stringify([set, path]), p);
+    // (Only a help for the next start: not when the device can keep nothing more.)
+    try { if (p.disk && setup.kept.get(HAD_KEY) !== set) setup.kept.set(HAD_KEY, set); } catch { /* full */ }
+  };
   /**
    * The folder to write in for the book at [path]: the one in its folder or above it, else the Books folder's when one is set,
    * else the one at the top of the vault. Where there is none it is null, or with [make] the one to make. Throws [Away] when
    * the Books folder, or a folder outside the vault that was found before, is not there now: what is to be written waits for it.
    */
-  const place = async (path: string, make: boolean): Promise<Pick<ReadingPlace, 'folder' | 'disk'> | null> => {
+  const place = async (path: string, make: boolean): Promise<ReadingPlace | null> => {
     const own = await bookPlace(app, path), set = cleanFolder(setup.folder()), key = JSON.stringify([set, path]);
-    const known = (p: ReadingPlace): ReadingPlace => { found.set(key, p); return p; };
+    const known = (p: ReadingPlace): ReadingPlace => { remember(path, set, p); return p; };
     if (own && !atTop(own)) return known(own);
     // (A path that is being typed is that of another folder, and one that was cleared is about to be.)
     if (setup.folderNew?.()) throw new Away();
     if (own && set === '') return known(own);
     const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
-    if (at?.reading) {
-      if (at.reading.disk && setup.kept.get(HAD_KEY) !== set) setup.kept.set(HAD_KEY, set);
-      return known(at.reading);
-    }
+    if (at?.reading) return known(at.reading);
     if (at && own && !make) return own;
     const was = found.get(key), above = was?.folder.replace(/\/?[^/]*$/, '');
     // (The vault is here, so one that is gone from it was deleted; a drive may only be away.)
     if (was && make && !was.disk && (above === '' || await was.files.exists(above!).catch(() => false))) return was;
     // (Or what it was in has another name now.)
     if (was && make && !was.disk) found.delete(key); else if (was) throw new Away();
-    if (set === '') return make ? { folder: '.reading', disk: false } : null;
+    if (set === '') return make ? { files: vaultReading(app.vault.adapter), folder: '.reading', disk: false } : null;
     // (It had one before: this is the empty folder that a drive is shown in once it is there.)
     if (!at || !make || (at.books.disk && setup.kept.get(HAD_KEY) === set)) throw new Away();
-    return { folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading`, disk: at.books.disk };
+    return { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
   };
   return {
     id,
@@ -254,9 +256,10 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       async file(path) {
         const own = id();
         if (own === null) throw new Error('this device keeps nothing for Forma');
-        const at = await place(path, true), whole = at && wholePath(app, at), file = whole && ownMarksFile(node, whole, own, wait);
-        if (!file) throw new Error('the vault is not a folder of this computer');
-        return file;
+        const set = cleanFolder(setup.folder()), at = await place(path, true), whole = at && wholePath(app, at), file = whole && ownMarksFile(node, whole, own, wait);
+        if (!at || !file) throw new Error('the vault is not a folder of this computer');
+        // (The folder may have been made just now.)
+        return { ...file, write: async (text) => { await file.write(text); remember(path, set, at); } };
       },
       now: () => Date.now(),
       later,

@@ -66,6 +66,8 @@ function bestIn(all: string, words: string, before: string, after: string, progr
 export class MarkFinder {
   /** The letters of a chapter by view; null: it is damaged. */
   private readonly views = new Map<number, (Letters | null)[]>();
+  /** The paths of what each hides. */
+  private readonly hidden = new Map<number, number[][]>();
   private readonly found = new Map<string, Passage | null>();
 
   /** [tree]: the cleaned chapter; it may throw (a chapter that is damaged). */
@@ -87,7 +89,9 @@ export class MarkFinder {
 
   /** What to write down of the words of [chapter] between two places on its page; null when there are none, or they could not be found again. */
   name(chapter: number, from: Spot, to: Spot): MarkPlace | null {
-    for (const view of WRITTEN) {
+    // (From or into a note that a link has shown: what is hidden counts. Between two places on the page it may not show.)
+    const shown = [from, to].some((s) => this.inHidden(chapter, s));
+    for (const view of shown ? [...WRITTEN].reverse() : WRITTEN) {
       const l = this.letters(chapter, view), a = l ? this.behind(l, from) : 0, b = l ? this.behind(l, to) : 0;
       if (!l || a >= b) continue;
       const c = this.chapters[chapter], plain = l.text.plain, start = l.at[a], end = l.at[b - 1] + 1;
@@ -136,6 +140,12 @@ export class MarkFinder {
     return lo;
   }
 
+  /** Whether [spot] is in something that the book hides. */
+  private inHidden(chapter: number, spot: Spot): boolean {
+    this.letters(chapter, 0);
+    return this.hidden.get(chapter)?.some((h) => h.every((n, i) => spot.path[i] === n)) === true;
+  }
+
   private letters(chapter: number, view: number): Letters | null {
     let views = this.views.get(chapter);
     if (!views) {
@@ -143,9 +153,19 @@ export class MarkFinder {
       let tree: CleanEl | null = null;
       try { tree = this.tree(chapter); } catch { /* damaged */ }
       const of = (v: number): Letters | null => tree && lettersOf(chapterText(tree, VIEWS[v]));
+      const hidden: number[][] = [];
+      let ruby = false;
+      const walk = (el: CleanEl, path: number[]): void => { el.kids.forEach((k, i) => {
+        if (typeof k === 'string') return;
+        if ('hidden' in k.attrs) hidden.push([...path, i]);
+        ruby ||= k.tag === 'rt' || k.tag === 'rp';
+        walk(k, [...path, i]);
+      }); };
+      if (tree) walk(tree, []);
       // (Most chapters have neither ruby nor what is hidden: then all four are one.)
-      const plain = of(0), all = of(3), one = plain?.all.length === all?.all.length;
-      views = one ? [plain, plain, plain, plain] : [plain, of(1), of(2), all].map((l) => (l?.all.length === plain?.all.length ? plain : l));
+      const plain = of(0), read = ruby ? of(1) : plain, notes = hidden.length > 0 ? of(2) : plain;
+      views = [plain, read, notes, !ruby ? notes : hidden.length > 0 ? of(3) : read];
+      this.hidden.set(chapter, hidden);
       this.views.set(chapter, views);
     }
     return views[view];

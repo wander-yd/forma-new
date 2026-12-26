@@ -370,7 +370,29 @@ void (async () => {
     fs.renameSync(`${outside} away`, outside);
     await again.marks.settled();
     await again.marks.close();
+    const file0 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, whole0 = fs.readFileSync(file0, 'utf8');
     assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
+
+    // The same right after the folder was made there; and a device that can keep nothing more still writes.
+    fs.rmSync(`${outside}/.reading`, { recursive: true });
+    const full = new Map<string, string>(), made1 = computer(node, full), set2 = full.set.bind(full);
+    made1.id();
+    full.set = (k, v) => { if (k !== 'forma-reading-id') throw new Error('full'); return set2(k, v); };
+    tab(made1).add(place(1, 'sea'), plain);
+    await made1.marks.settled();
+    assert.equal(fs.readdirSync(`${outside}/.reading`).length, 1);
+    fs.renameSync(outside, `${outside} away`);
+    fs.mkdirSync(outside);
+    full.set = set2;
+    tab(made1).add(place(2, 'clocks'), plain);
+    await made1.marks.settled();
+    assert.deepEqual(fs.readdirSync(outside), []);
+    fs.rmdirSync(outside);
+    fs.renameSync(`${outside} away`, outside);
+    await made1.marks.settled();
+    await made1.marks.close();
+    fs.rmSync(`${outside}/.reading/${ownMarksName(made1.id()!)}`);
+    fs.writeFileSync(file0, whole0);
 
     // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
     const file1 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, copy = file1.replace('.json', '.sync-conflict-20261226-120000-ABCDEFG.json');

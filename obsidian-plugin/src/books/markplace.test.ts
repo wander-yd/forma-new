@@ -87,6 +87,19 @@ assert.equal(new MarkFinder(book.chapters, () => { throw new Error('damaged'); }
   for (let i = 1; i <= 20; i++) slow.find({ ...none, ...One, text: 'a'.repeat(i * 10), before: 'a'.repeat(64), after: 'a'.repeat(64), progression: 0.5 });
   assert.ok(Date.now() - t < 10_000, `took ${Date.now() - t} ms`);
 }
+{ // over the edge of a note that a link has shown, either way; and over one that may not show
+  const edge = openBook(makeBook({ files: { 'c1.xhtml': page('<p>Before it.</p><aside id="n" hidden=""><p>The note says so.</p></aside><p>After it.</p>') } }), false), f = new MarkFinder(edge.chapters, (i) => edge.chapter(i));
+  const kids = edge.chapter(0).kids, [p, n] = ['p', 'aside'].map((tag) => kids.findIndex((k) => typeof k !== 'string' && k.tag === tag)), last = kids.findLastIndex((k) => typeof k !== 'string' && k.tag === 'p');
+  const text = (from: Spot, to: Spot): string | undefined => { const m = f.name(0, from, to); assert.ok(m && f.find(m)); return m.text; };
+  assert.equal(text({ path: [n, 0, 0], offset: 4 }, { path: [last, 0], offset: 5 }), 'note says so.\nAfter');
+  assert.equal(text({ path: [p, 0], offset: 0 }, { path: [n, 0, 0], offset: 8 }), 'Before it.\nThe note');
+  assert.equal(text({ path: [p, 0], offset: 0 }, { path: [last, 0], offset: 5 }), 'Before it.\nAfter');
+}
+{ // a whole book in one chapter
+  const long: CleanEl = { tag: 'div', attrs: {}, kids: Array.from({ length: 8000 }, (_, i) => ({ tag: 'p', attrs: {}, kids: [`Paragraph ${i} has some words of its own, and then a few more that are the same.`] })) }, f = new MarkFinder(book.chapters, () => long), t = Date.now();
+  assert.equal(f.name(0, { path: [7000, 0], offset: 0 }, { path: [7000, 0], offset: 14 })?.text, 'Paragraph 7000');
+  assert.ok(Date.now() - t < 3000, `took ${Date.now() - t} ms`);
+}
 { // a chapter is unpacked once, also when all are looked through in every way
   let opened = 0;
   const f = new MarkFinder(book.chapters, (i) => { opened++; if (i === 2) throw new Error('damaged'); return book.chapter(i); });
