@@ -82,8 +82,10 @@ export interface OwnFile {
   putAside(): Promise<void>;
 }
 
-/** The folder that is kept in step with other devices is not there now: tried again, but nobody is told. */
-export class Away extends Error {}
+/** The folder that is kept in step with other devices is not there now: tried again. A drive may be away, so the person is told only after TELL_AWAY tries. */
+export class Away extends Error { constructor() { super('the Books folder is not there now, or is empty'); } }
+/** (Some 45 minutes: then it can also be a setting that is wrong.) */
+export const TELL_AWAY = 12;
 
 export interface OwnProgressHost {
   /** The file for the book at [path] (in the vault); null when no folder is kept in step with other devices: then nothing is written. Throws [Away] when there is one that is not there now. */
@@ -191,7 +193,7 @@ export class OwnProgress {
         const fails = (this.fails.get(key) ?? 0) + 1;
         this.fails.set(key, fails);
         this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-        if (fails >= TELL && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+        if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
     }));
   }

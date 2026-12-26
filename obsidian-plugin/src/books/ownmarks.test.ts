@@ -151,7 +151,7 @@ void (async () => {
     c.state.away = c.state.full = true;
     later.save('b', book, [mark(2)]);
     await c.pass(1000);
-    assert.deepEqual(c.told.slice(1), ['their folder is not there now false'], 'at once');
+    assert.deepEqual(c.told.slice(1), ['the Books folder is not there now, or is empty false'], 'at once');
     // kept at first, then the device is full: nobody waits for the next try to be told
     const d = bench(), third = new OwnMarks(d.host);
     d.state.away = true;
@@ -175,7 +175,18 @@ void (async () => {
     b.state.away = true;
     own.save('b', book, [mark(2)]);
     for (let i = 0; i < 30; i++) await b.pass(300_000);
-    assert.deepEqual(b.told, ['their folder is not there now true']);
+    assert.deepEqual(b.told, ['the Books folder is not there now, or is empty true']);
+  }
+  { // it is damaged before anything was written here, but was read: what showed is in the new one
+    const b = bench(), first = new OwnMarks(b.host);
+    first.save('b', book, [mark(1), mark(2)]);
+    await b.pass(1000);
+    const own = new OwnMarks(b.host);
+    await own.read('b', book);
+    b.state.text = '{"half';
+    own.save('b', book, [mark(3)]);
+    await b.pass(1000);
+    assert.deepEqual([idsIn(b.state.text).sort(), b.told], [['1', '2', '3'], ['damaged']]);
   }
   { // the file is damaged, the new one cannot be written, and Forma closes: nothing is lost
     const kept = new Map<string, string>(), b = bench(kept), own = new OwnMarks(b.host);
@@ -402,6 +413,19 @@ void (async () => {
     await again.marks.close();
     await again.progress.close();
     assert.equal(parseMarks(fs.readFileSync(`${outside}/.reading/${ownMarksName(patient.id()!)}`, 'utf8'), 'f', A)!.length, 2);
+
+    // An empty folder in the vault is no drive, by whatever path it is set.
+    fs.mkdirSync(`${vaultAt}/Empty`);
+    set.folder = `${vaultAt}/Empty`;
+    const inside = computer();
+    tab(inside).add(place(1, 'sea'), plain);
+    await inside.marks.settled();
+    await inside.marks.close();
+    assert.deepEqual(fs.readdirSync(at), [ownMarksName(inside.id()!)]);
+    fs.rmSync(`${vaultAt}/Empty`, { recursive: true });
+    fs.rmSync(at, { recursive: true });
+    fs.mkdirSync(at);
+    set.folder = outside;
 
     // Syncthing put an older file in place of this computer's, and only its copy has a highlight: back into the file.
     const file1 = `${outside}/.reading/${ownMarksName(patient.id()!)}`, copy = file1.replace('.json', '.sync-conflict-20261226-120000-ABCDEFG.json');

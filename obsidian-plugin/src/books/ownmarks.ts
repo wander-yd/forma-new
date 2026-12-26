@@ -4,7 +4,7 @@
 
 import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
 import { type MarkFinder, type Passage, compareSpots } from './markplace';
-import { Away, type OwnFile } from './ownprogress';
+import { Away, type OwnFile, TELL_AWAY } from './ownprogress';
 
 export interface MarkedBook { md5: string; title: string; author: string }
 
@@ -39,8 +39,8 @@ const RESCUE_KEY = 'forma-marks-rescue';
 const QUIET = 1000;
 /** Tried again after this long, and longer each time (ms). */
 const AGAIN = 30_000, AGAIN_MOST = 5 * 60_000;
-/** So often it fails before the person is told; a folder that is not there may only be on a drive that is away (some 45 minutes). */
-const TELL = 3, TELL_AWAY = 12;
+/** So often it fails before the person is told. */
+const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
 
@@ -61,6 +61,8 @@ export class OwnMarks {
   private readonly here = new Map<string, Map<string, Mark>>();
   /** Whether the device keeps what waits; [why]: what stood in the way of the last write. */
   private keeps = true;
+  /** This device's highlights as its file last had them, by book (md5): some help when that is found damaged or gone. */
+  private readonly seen = new Map<string, { book: MarkedBook; marks: Mark[] }>();
   private why: string | null = null;
   private told = false;
   private toldLost = false;
@@ -98,6 +100,7 @@ export class OwnMarks {
     const waits = (): Mark[] => [...this.waiting.values()].filter((w) => w.book.md5 === book.md5).flatMap((w) => [...w.marks.values()]);
     // (Also before: what is written while the files are read could be missed in both.)
     const before = waits(), read = await this.host.read(path, book.md5);
+    if (read.own && read.own.length > 0) this.seen.set(book.md5, { book, marks: read.own });
     return { ...read, marks: [...read.marks, ...before, ...waits()] };
   }
 
@@ -191,7 +194,7 @@ export class OwnMarks {
       this.fails.set(key, fails);
       this.writing.delete(key);
       this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-      this.why = e instanceof Away ? 'their folder is not there now' : e instanceof Error ? e.message : String(e);
+      this.why = e instanceof Error ? e.message : String(e);
       this.tellLost();
       if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && this.keeps && !this.told) { this.told = true; this.host.failed(this.why, true); }
     });
@@ -221,6 +224,8 @@ export class OwnMarks {
         change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
         try { this.host.kept.set(RESCUE_KEY, JSON.stringify([key, good])); } catch { safe = false; }
       }
+      // (Not written here yet, only read: what shows is put in the new one.)
+      if (good === null && change && (now === null || change.aside)) for (const s of this.seen.values()) change.text = withMarks(change.text, s.book, s.marks, this.host.device)?.text ?? change.text;
       if (change?.aside) { await file.putAside(); if (good === null) this.host.damaged(); }
       try { if (change) await file.write(change.text); } catch (e) {
         // (Forma may close before it can be written.)

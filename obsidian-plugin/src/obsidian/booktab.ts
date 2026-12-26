@@ -127,12 +127,13 @@ const asking = new WeakMap<NodeSide, Map<string, Promise<Books | null>>>();
 /** Where the Books folder [set] is now; null when it is not there (a drive that is away). */
 function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<Books | null> {
   const open = asking.get(node) ?? new Map<string, Promise<Books | null>>(), look = async (): Promise<Books | null> => {
+    const top = wholePath(app, { folder: '', disk: false })?.replace(/\/+$/, ''), inVault = (folder: string): boolean => top !== undefined && `${folder}/`.startsWith(`${top}/`);
     let books: ReadingPlace | null = null;
     for (const p of setPlaces(app, node, set)) {
       // (What is above a folder that is not there is another one's.)
       if (p.folder !== '' && !await p.files.exists(p.folder).catch(() => false)) continue;
-      // (Outside the vault, with nothing in it: the folder that a drive is shown in once it is there.)
-      if (p.disk && (await p.files.names(p.folder).catch(() => [])).length === 0) continue;
+      // (Outside the vault, with nothing in it: the folder that a drive is shown in once it is there. On Windows a drive has a letter.)
+      if (p.disk && p.folder.startsWith('/') && !inVault(p.folder) && (await p.files.names(p.folder).catch(() => [])).length === 0) continue;
       const folder = await findReading(p.files, p.folder);
       if (folder !== null) return { books: p, reading: { ...p, folder } };
       books ??= p;

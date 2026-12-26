@@ -223,6 +223,11 @@ void (async () => {
     own.save('b', reading({ percent: 20 }));
     while (runs.length > 0) { runs.shift()!(); await tick(); }
     assert.deepEqual([json(text!).books[0].percent, waits], [20, [5000, 30_000, 60_000, 120_000, 240_000, 300_000]]);
+    // for very long (the setting may be wrong): told once
+    const told: string[] = [], never = new OwnProgress({ file: async () => { throw new Away(); }, device: null, now: () => NOW, failed: (why) => { told.push(why); }, later: (run) => { runs.push(run); return () => {}; } });
+    never.save('b', reading({ percent: 20 }));
+    for (let i = 0; i < 30; i++) { runs.shift()!(); await tick(); if (i === 9) assert.deepEqual(told, []); }
+    assert.equal(told.length, 1);
   }
   { // Forma closes while a drive does not answer: what failed on another one is tried once more all the same
     let tries = 0, end = (): void => {};
