@@ -29,7 +29,7 @@
 | 文件夹列表 | Notebook Navigator | 自己的列表：全部文件，藏什么自己选（第 13 节） | A2 |
 | Quick switch、大纲面板、快捷键、命令 | 命令和热键 | 同一份命令单（`src/commands.ts` 已经不靠 Obsidian），接上键盘 | A2 |
 | 一次选几个文件，搬走或删掉 | Obsidian 手机版没有；电脑有 | 手机和电脑都有，可以撤销（第 13 节） | A3、B2 |
-| 右边页面列表的新建、改名、移动、删除；改名后别的笔记里的链接跟着改 | 文件管理（`renameFile`） | Rust 层做；删除照 Obsidian 的设置，进回收站或 `.trash` | A3 |
+| 右边页面列表的新建、改名、移动、删除；改名后别的笔记里的链接跟着改 | 文件管理（`renameFile`） | Rust 层做；删除照 Obsidian 的设置，进回收站或 `.trash`，不直接抹掉 | A3 |
 | 贴网址自动拿标题 | `requestUrl` | Rust 层去拿 | A3 |
 | Copy file、Show in folder、Open in default app | Electron | Rust 层做 | A3 |
 | 打开和改 `.md` | Obsidian 自己打开 | app 自己的笔记页（第 8 节） | N1、N2 |
@@ -334,7 +334,7 @@ Obsidian 的 Automatically update internal links 关着的话，app 也先问，
 - 搬完下面出现 **Moved 3 files · Undo**。电脑上点着列表按 Ctrl+Z 也行。文件搬回去；链接是读现在的内容、只把那几个链接改回来，不是放回旧的整篇，所以之后打的字都在。那个链接已经不在了就跳过。
 - 只撤最近那一次，而且只在这台设备上、app 没关以前。某个文件之后又被搬走、改名、或者原来的地方有了别的文件，那一个就不动，说出来。
 - 它和 space 里的 Ctrl+Z 是两件事：在 space 里按不会动到文件。
-- 删除：一次选几个只问一次，写明几个。**只删选了的**：上级页删掉，它的子页留着、升一层（页面列表的规则）；Undo 会把它们放回原来的层次。照 Obsidian 的设置进 `.trash` 或系统的回收站。进 `.trash` 的可以 Undo；进系统回收站的，电脑上去那里找回。手机没有系统回收站，一律进 `.trash`。
+- 删除：一次选几个只问一次，写明几个。**只删选了的**：上级页删掉，它的子页留着、升一层（页面列表的规则）；Undo 会把它们放回原来的层次。照 Obsidian 的设置进 `.trash` 或系统的回收站。进 `.trash` 的可以 Undo；进系统回收站的，电脑上去那里找回。手机没有系统回收站，一律进 `.trash`。设置是 Permanently delete 的，app 也改进 `.trash`，不直接抹掉：一次选几个，选错的代价太大。
 
 ### Syncthing
 
