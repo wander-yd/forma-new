@@ -16,6 +16,8 @@ import type { Mark } from '../sharing/desk';
 import type { Seen } from '../sharing/words';
 import type { MapStore } from '../store/mapstore';
 import type { XmindDoc } from '../xmind';
+import type { DoorLook } from '../door';
+import type { DoorSheets } from '../doorsheets';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -32,6 +34,13 @@ export interface ScreenKey {
   run(e: KeyboardEvent): boolean | void;
 }
 
+/** What is behind the doors of a space, as the tab that shows it has read it. */
+export interface TabDoors {
+  sheets: DoorSheets;
+  /** How each door looks, by its Node's id. */
+  looks(): ReadonlyMap<string, DoorLook>;
+}
+
 /** What to pitch (src/pitch/screen.ts). */
 export interface PitchAsk {
   /** The space as it is in the tab now, saved or not. */
@@ -41,8 +50,19 @@ export interface PitchAsk {
   from?: string;
   /** Hide Done and the filters of the tab. */
   look: LookOptions;
+  /** What is opened, folded and scrolled in its boards and Gantts (SpaceObjects.shownAs). */
+  shownAs: ReadonlyMap<string, unknown>;
+  doors: TabDoors;
   /** Runs once, when it has ended by itself or was ended. */
   ended(): void;
+}
+
+/** A Pitch that runs. */
+export interface PitchRun {
+  /** Ends it (more than once does nothing more). */
+  end(): void;
+  /** Something it shows that is not in the space itself changed: what is behind a door. */
+  stale(): void;
 }
 
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
@@ -58,9 +78,9 @@ export interface ScreenShell {
    */
   take?(path: string, then?: () => void): boolean;
   /** The space itself, for a look-only screen that shows it step by step (a Pitch, screen/stage.ts): asked again when it changed. Left out: the file is read. */
-  readonly staged?: () => XmindDoc;
-  /** Starts a Pitch, shown full screen part by part. Returns what ends it; null: there was nothing to show. Left out: nothing can be pitched here. */
-  pitch?(ask: PitchAsk): (() => void) | null;
+  readonly staged?: { doc(): XmindDoc; doors: TabDoors };
+  /** Starts a Pitch, shown full screen part by part; null: there was nothing to show. Left out: nothing can be pitched here. */
+  pitch?(ask: PitchAsk): PitchRun | null;
   /** A look-only screen's: back to the space whose door led here; false: there is none. */
   back?(): boolean;
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */

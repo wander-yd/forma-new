@@ -60,11 +60,17 @@ function framesAt(root: RawTopic): FrameAt[] {
 /** The free frames of [root] and what is in each, as [laid], with nothing known from before (a step of a Pitch). */
 export const framesOn = (root: RawTopic, laid: Laid): FramesNow => layFrames(framesAt(root), thingsIn(laid), null);
 
-/** [topics], the free frames of a space that are in sight, as drawn in [now], the larger ones first. [naming]: the one whose name is being typed. */
-export function framesDrawn(topics: readonly RawTopic[], now: FramesNow, widthOf: (name: string) => number, naming: { key: string; text: string } | null = null): TreeFrame[] {
+/** How many things are in frame [id]. */
+const inIt = (now: FramesNow, id: string): number => [...now.things.values()].filter((x) => x.home === id).length;
+
+/**
+ * [topics], the free frames of a space that are in sight, as drawn in [now], the larger ones first. [naming]: the one whose
+ * name is being typed. [count]: how many things a folded one holds.
+ */
+export function framesDrawn(topics: readonly RawTopic[], now: FramesNow, widthOf: (name: string) => number, naming: { key: string; text: string } | null = null, count = (id: string): number => inIt(now, id)): TreeFrame[] {
   const size = (a: Area): number => a.w * a.h;
   return topics.map((t) => {
-    const folded = foldedOf(t) ? [...now.things.values()].filter((x) => x.home === t.id).length : undefined;
+    const folded = foldedOf(t) ? count(t.id) : undefined;
     const full = now.drawn.get(t.id)!, at = folded === undefined ? full : barOf(full), typed = naming?.key === t.id;
     // (The arrow is before the name, and of a folded one the count after it.)
     const room = at.w - 2 * FRAME.nameX - FRAME.fold - (folded === undefined ? 0 : FRAME.count);

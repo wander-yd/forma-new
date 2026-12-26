@@ -176,15 +176,16 @@
 **PM2 怎么做的**：
 
 - **一份副本，不是同一个 `MapStore`。** Pitch 的画面拿到的是 space 现在样子的副本（`ScreenShell.staged`），所以里面不管发生什么，都碰不到文件、撤销和存档。原来的 store 只用来听有没有改动：改了就重新拿一份、重新算，用 `samePlace` 停在同一个 Node。
+- **不在文件里的样子也带过去**（`PitchAsk`）：Display 的选择、看板和 Gantt 里折了什么、滚到哪里（`SpaceObjects.shownAs`）、门后面的文件（`TabDoors`，用标签页已经读好的，门后面改了也跟着变）。
 - **什么时候画由 Pitch 决定。** `ScreenStage.plan` 算步子，`show` 画一步。别的地方要求重画（图片晚到、字体换了），`render()` 不画，改为叫 `stale`，60 ms 后重新算一次。
-- **算的和画的是同一次排版。** `PitchLayout.lay` 排一步，`maplayout.ts` 直接用它，只留下 `ShownStep.ids`，上面几层排了但不画。看板等只量一次。颜色从整张图算（`coloursAmong`），所以每个分支的颜色和平常一样。
+- **算的和画的是同一次排版。** `PitchLayout.lay` 排一步，`maplayout.ts` 直接用它，只留下 `ShownStep.ids`，上面几层排了但不画。看板等只量一次。`extent` 把两头都在的连线和它的字也算进去，弯出去的线不会跑到画面外。收起来的 Boundary 里有几样，从整张图数。颜色从整张图算（`coloursAmong`），所以每个分支的颜色和平常一样。
 - **按键**：Obsidian 里推一个自己的 `Scope`，别处直接在 `window` 上拿。`keysheet.ts` 的 “During a Pitch” 和 `pitch/keys.ts` 由测试对着。
 - **全屏时的 Esc 被浏览器拿走**，所以离开全屏就结束。不给全屏时铺满窗口，一样能用。
 - **盖着一层透明的**，所以点哪里都是下一步，图上的东西点不到、选不到。PM3 要让数字、门和链接能点，从 `.forma-pitch-cover` 开始改。
 - 一步最多放大到多少、字至少多大：`deskScreen` 留的边和 `screen.ts` 的 `CLEAR` 要一起改。
 - 测试：`smoke/pitch.mjs`（真的鼠标和按键；每一步和完整重画的结果一样；结束后位置、大小、选中、收起、文件、撤销都没变）。2,000 个 Node 的图，按下 Pitch 到第一步约 0.2 秒，之后每一步不到 10 ms（没有画面的 Chromium）。
 
-PM3 还差的：点收起来的数字、门、链接；`.md` 放全文；宽的看板一次几栏（`columns`）；影片播放；PDF 停在那一页；长的笔记框在两行中间切开的地方。
+PM3 还差的：点收起来的数字、门、链接；`.md` 放全文；宽的看板一次几栏（`columns`）；影片播放；PDF 停在那一页；长的笔记框在两行中间切开的地方；右键 Sprint 框、Daywheel 框的 Pitch。
 
 要小心的：
 

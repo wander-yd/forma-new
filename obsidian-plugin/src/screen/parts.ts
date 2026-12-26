@@ -68,7 +68,7 @@ import type { ScreenPlaces } from './places';
 import type { ScreenReveal } from './reveal';
 import type { ScreenRoom } from './room';
 import type { ScreenPlace } from './tabplace';
-import type { ScreenShell } from './shell';
+import type { ScreenShell, TabDoors } from './shell';
 
 export interface ScreenParts {
   // ---- the page and the app
@@ -174,6 +174,7 @@ export interface ScreenParts {
   readonly noteFiles: NoteFilesFlow;
   readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
+  readonly tabDoors: TabDoors;
   readonly outside: OutsideSprints;
   readonly doorSheets: DoorSheets;
   readonly doorWrites: DoorWrites;

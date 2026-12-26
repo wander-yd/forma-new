@@ -137,8 +137,8 @@ export class MapLayout {
     this.laidOut = laid.boxes;
     this.boxes = laid.boxes.filter((b) => ids.has(b.id));
     this.frames = frames;
-    const byId = new Map(this.boxes.map((b) => [b.id, b])), out = new Set(laid.boxes.map((b) => b.id));
-    this.connectors.lay(this.s.host.doc!.sheets[0], { root, shown: laid.view, boxes: byId, frames: frames.frames, hidden: (id) => out.has(id) && !ids.has(id) });
+    const byId = new Map(this.boxes.map((b) => [b.id, b]));
+    this.layConnectors(root, byId);
     return { again: false, pinned: null, byId };
   }
 
@@ -317,8 +317,9 @@ export class MapLayout {
 
   /** Where the lines between things go now, with the boxes and boundaries where they are drawn. */
   layConnectors(root: RawTopic, boxes: ReadonlyMap<string, Box>, layer = this.connectors): void {
-    const hid = this.hid;
-    layer.lay(this.s.host.doc!.sheets[0], {
+    const hid = this.hid, sheet = this.s.host.doc!.sheets[0], step = this.s.step?.();
+    if (step) { layer.lay(sheet, step.sight); return; }
+    layer.lay(sheet, {
       root, shown: this.s.shown?.(root) ?? root, boxes, frames: this.frames.frames,
       hidden: (id) => !!hid && (hid.hidden.has(id) || hid.away.has(id) || hid.behindFolds().has(id)),
     });

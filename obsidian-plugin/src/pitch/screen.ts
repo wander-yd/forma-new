@@ -9,7 +9,7 @@
 // - A change to the space (another device, another window) shows at once, at the same Node (samePlace).
 import type { FormaPlatform } from '../core/platform';
 import { MapScreen } from '../mapscreen';
-import type { PitchAsk, ScreenShell } from '../screen/shell';
+import type { PitchAsk, PitchRun, ScreenShell } from '../screen/shell';
 import type { FormaIndex } from '../note/linkindex';
 import { MapStores } from '../store/registry';
 import type { StoreView } from '../store/mapstore';
@@ -36,8 +36,8 @@ const CLEAR = { top: 68, bottom: 76, side: 70 };
 const SETTLE = 60;
 const FADE = 160;
 
-/** Pitches what [ask] names. Returns what ends it (more than once does nothing more), or null when there is nothing to show. */
-export function openPitch(ask: PitchAsk, host: PitchHost): (() => void) | null {
+/** Pitches what [ask] names; null: there is nothing to show. */
+export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   const doc = host.over.ownerDocument, win = doc.defaultView!;
   const cleanups: (() => void)[] = [], until = (f: () => void): void => { cleanups.push(f); };
   const layer = doc.createElement('div');
@@ -58,7 +58,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): (() => void) | null {
   const shell: ScreenShell = {
     viewOnly: true,
     // (Text only: the file's own parts, words of its .md files included, as they are in the tab now.)
-    staged: () => ({ sheets: JSON.parse(JSON.stringify(ask.store.doc.sheets)), entries: {} }),
+    staged: { doc: () => ({ sheets: JSON.parse(JSON.stringify(ask.store.doc.sheets)), entries: {} }), doors: ask.doors },
     platform: host.platform,
     index: host.index,
     file: () => ask.file,
@@ -121,6 +121,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): (() => void) | null {
   until(() => { screen.unload(); screen.close(); });
   screen.open();
   void screen.load(ask.file);
+  screen.stage.showAs(ask.shownAs);
   steps = plan();
   if (steps.length === 0) { end(); return null; }
   screen.stage.stale = soon;
@@ -161,7 +162,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): (() => void) | null {
 
   fullScreen(doc, end, until);
   stayAwake(doc, until);
-  return end;
+  return { end, stale: soon };
 }
 
 /** The whole page goes full screen, when the browser lets it; [left] runs when it is left by another way than the end of the Pitch. */

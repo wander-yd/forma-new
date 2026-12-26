@@ -15,7 +15,7 @@ import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import type { ScreenParts } from './parts';
 
 export class ScreenStage {
-  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'measuring' | 'notes' | 'objects' | 'render' | 'shell' | 'store'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'display' | 'doorJoin' | 'host' | 'measuring' | 'notes' | 'objects' | 'render' | 'shell' | 'store'>) {}
 
   /** Is this the screen of a Pitch? */
   get on(): boolean { return this.s.shell.staged !== undefined; }
@@ -42,7 +42,10 @@ export class ScreenStage {
   }
 
   /** The space is read again: it changed in the tab it is pitched from. ([stale] runs.) */
-  refresh(): void { if (this.s.shell.staged) this.s.store?.reload(this.s.shell.staged()); }
+  refresh(): void { if (this.s.shell.staged) this.s.store?.reload(this.s.shell.staged.doc()); }
+
+  /** Its boards and Gantts are opened, folded and scrolled as in the tab it is pitched from (SpaceObjects.shownAs). */
+  showAs(as: ReadonlyMap<string, unknown>): void { this.s.objects.showAs(as); }
 
   /** The steps from [from] (absent: the whole space), with the Display options [look] of the tab it is pitched from. */
   plan(from: string | undefined, look: LookOptions, screen: PitchScreen): PitchStep[] {
@@ -50,10 +53,10 @@ export class ScreenStage {
     if (!root) return [];
     const { display } = this.s;
     display.set(look);
-    const hid = display.hide(root, root, from === undefined ? [] : [from], undefined, (t) => this.s.objects.closedNow(t));
-    const tree = hid?.tree ?? root, layout = this.layout = new PitchLayout(this.s, root, tree), all = layout.lay(tree);
+    const hid = display.hide(root, root, from === undefined ? [] : [from], this.s.doorJoin.hungOf(this.s.host.doc?.sheets[0]) ?? undefined, (t) => this.s.objects.closedNow(t));
+    const tree = hid?.tree ?? root, layout = this.layout = new PitchLayout(this.s, root, tree, hid ? (n) => hid.right(n) : undefined), { all } = layout;
     const laid = this.laid = new Map<RawTopic, StepLaid>();
-    const layOf = (view: RawTopic): StepLaid => { let one = laid.get(view); if (!one) laid.set(view, one = layout.lay(view)); return one; };
+    const layOf = (view: RawTopic): StepLaid => { let one = laid.get(view); if (!one) laid.set(view, one = view === tree ? all : layout.lay(view)); return one; };
     const steps = pitchSteps({
       root, tree, gone: hid?.behindFolds(), from, screen,
       size: (view, ids) => layout.extent(layOf(view), new Set(ids)) ?? { w: 0, h: 0 },
@@ -70,10 +73,10 @@ export class ScreenStage {
     const { layout } = this;
     if (!layout) return;
     const laid = this.laid.get(step.view) ?? layout.lay(step.view), ids = new Set([...step.head, ...step.items.flat()]);
-    let at = layout.extent(laid, ids);
+    let at = layout.extent(laid, ids, !step.part);
     if (at && step.part) at = { x: at.x + step.part.x, y: at.y + step.part.y, w: step.part.w, h: step.part.h };
     if (!at) return;
-    this.now = { laid, ids, frames: layout.frames(laid, ids), whole: layout.whole, pan: place(at) };
+    this.now = { laid, ids, frames: layout.frames(laid, ids), sight: layout.sight(laid, ids), whole: layout.whole, pan: place(at) };
     this.drawing = true;
     try { this.s.render(); } finally { this.drawing = false; }
   }

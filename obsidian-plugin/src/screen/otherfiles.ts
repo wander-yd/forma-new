@@ -19,10 +19,11 @@ import { settleDocs } from '../docsettle';
 import { today as todayDay } from '../board/model';
 import type { MapStore } from '../store/mapstore';
 import type { ScreenParts } from './parts';
+import type { TabDoors } from './shell';
 
 /** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
 export class ScreenOtherFiles {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'drawing' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'drawing' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'pitch' | 'places' | 'plainNote' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform' | 'viewport' | 'viewSize'>) {}
 
   /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
   private readonly stores = {
@@ -63,7 +64,7 @@ export class ScreenOtherFiles {
     open: (path, anchor) => this.s.openForma(path, anchor, false),
     change: (edit) => this.s.host.change(edit, false, true),
     derive: (edit) => this.s.host.change(edit, false, true, true, true),
-    render: () => this.s.render(),
+    render: () => this.redraw(),
     drawnDoors: () => this.s.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.s.shell.platform.notice(message); },
     shut: () => !!this.s.host.viewOnly,
@@ -136,10 +137,20 @@ export class ScreenOtherFiles {
    * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
    * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
    */
-  private readonly joinSheets = new DoorSheets(this.doorSource, () => this.s.render(), later);
+  private readonly joinSheets = new DoorSheets(this.doorSource, () => this.redraw(), later);
 
-  // (A look-only screen reads no other file: what is behind a door, and the master map's Sprints, stay where they are.)
-  readonly doorJoin = new DoorJoin(this.joinSheets, () => (this.s.host.viewOnly ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
+  // (A look-only screen reads no other file: what is behind a door, and the master map's Sprints, stay where they are. A
+  // Pitch has what the tab it was started from has read.)
+  readonly doorJoin = new DoorJoin(this.s.shell.staged?.doors.sheets ?? this.joinSheets, () => (this.s.host.viewOnly && !this.s.shell.staged ? null : this.s.shell.file()?.path ?? null), () => this.s.host.revision);
+
+  /** What is behind the doors, for a Pitch of this space. */
+  readonly tabDoors: TabDoors = { sheets: this.joinSheets, looks: () => this.doors.lookMap() };
+
+  /** Something behind a door changed: it shows here, and in the Pitch that runs. */
+  private redraw(): void {
+    this.s.render();
+    this.s.pitch.stale();
+  }
 
   /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
   readonly outside = new OutsideSprints({

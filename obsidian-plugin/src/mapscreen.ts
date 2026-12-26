@@ -245,6 +245,7 @@ export class MapScreen {
     get world() { return screen.world; },
     get doors() { return screen.otherFiles.doors; },
     get doorSheets() { return screen.otherFiles.doorSheets; },
+    get tabDoors() { return screen.otherFiles.tabDoors; },
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
     get noteFiles() { return screen.otherFiles.noteFiles; },
@@ -775,7 +776,7 @@ export class MapScreen {
       // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
       this.notes.useKept(this.shell.sizes?.file(file.path) ?? null, this.shell.platform.isPhone);
       // A look-only screen reads the file into a copy of its own, which no other tab shares and which is never saved.
-      const store = this.shell.staged ? lookStore(this.shell.staged())
+      const store = this.shell.staged ? lookStore(this.shell.staged.doc())
         : this.viewOnly ? lookStore(readMap(await this.vaultPlatform.files.readBytes(file.path))) : await this.stores.open(file.path);
       // Another file was shown while this one was read: this one is not wanted any more.
       if (this.shell.file() !== file) { this.stores.release(store, this.host); return; }
@@ -854,7 +855,7 @@ export class MapScreen {
   }
 
   /** What draws the map, and what that is given (screen/drawing.ts). */
-  private readonly draw = new ScreenDrawing(this.parts, () => (this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
+  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doors.looks() : this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
   private get drawing(): MapRender { return this.draw.map; }
   private get notes(): NoteRenderer { return this.draw.notes; }
   private get measuring(): Measuring { return this.draw.measuring; }

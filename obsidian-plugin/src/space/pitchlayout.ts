@@ -11,6 +11,8 @@ import { isInPlaceView } from '../board/display';
 import { minOf, maxOf } from '../core/extent';
 import { FOLD_DISTANCE, UNFOLD_R } from '../fold';
 import { framesDrawn, framesOn } from './freeframes';
+import type { InSight } from '../connectorends';
+import { ConnectorLayer } from './connectorlayer';
 import { notesToMeasure } from './maplayout';
 import type { RenderSurface } from './rendersurface';
 import type { Pan, Rect } from './viewport';
@@ -25,6 +27,8 @@ export interface ShownStep {
   ids: ReadonlySet<string>;
   /** The boundaries, brackets and free frames drawn with them. */
   frames: FramesLaid;
+  /** Where the lines between things go. */
+  sight: InSight;
   /** All that is pitched from: a branch keeps the colour it has among the branches of this. */
   whole: RawTopic;
   /** Where the map is on the screen. */
@@ -38,15 +42,25 @@ const FOLD_ROOM = FOLD_DISTANCE + 2 * UNFOLD_R;
 export class PitchLayout {
   private readonly title: Measure;
   private readonly panels: BranchPanels | undefined;
+  private readonly lines: ConnectorLayer;
+  /** How many things each folded free frame holds: a step has them no more. */
+  private readonly held: ReadonlyMap<string, number>;
 
-  /** [root]: the map of the file; [whole]: the same without what Hide Done and the filters hide. */
-  constructor(private readonly s: Pick<RenderSurface, 'measuring' | 'notes' | 'objects'>, root: RawTopic, readonly whole: RawTopic) {
+  /** [whole] laid out. */
+  readonly all: StepLaid;
+
+  /**
+   * [root]: the map of the file; [whole]: the same without what Hide Done and the filters hide, and [right]: of so many of
+   * the main branches, how many go on the right without those (HideResult.right).
+   */
+  constructor(private readonly s: Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>, private readonly root: RawTopic, readonly whole: RawTopic, right: (n: number | null) => number | null = (n) => n) {
+    this.lines = new ConnectorLayer(s.measuring.boundaryName);
     this.title = s.measuring.titles(root);
     s.notes.prewarm(notesToMeasure(root));
     const own = indexTopics(whole).topics, sizes = new Map<string, ReturnType<BranchPanels['measure']>>();
     const panels = s.objects.panels();
     this.panels = panels && {
-      right: panels.right,
+      right: right(panels.right),
       measure: (t) => {
         const saved = own.get(t.id) ?? t;
         // (On the branch above it a board is only its Node: the step's copy has it closed.)
@@ -56,6 +70,10 @@ export class PitchLayout {
         return size && { ...size };
       },
     };
+    this.all = this.lay(whole);
+    const held = new Map<string, number>();
+    for (const { home } of this.all.free.things.values()) if (home) held.set(home, (held.get(home) ?? 0) + 1);
+    this.held = held;
   }
 
   lay(view: RawTopic): StepLaid {
@@ -71,19 +89,33 @@ export class PitchLayout {
   /** The boundaries and brackets of [laid] that are round nothing but [ids], and the free frames among [ids]. */
   frames(laid: StepLaid, ids: ReadonlySet<string>): FramesLaid {
     const away = new Set([...heldBy(laid.view).values()].flatMap((held) => [...held]));
-    const free = framesDrawn(detachedOf(laid.view).filter((t) => isFreeFrame(t) && ids.has(t.id) && !away.has(t.id)), laid.free, this.s.measuring.boundaryName);
+    const free = framesDrawn(detachedOf(laid.view).filter((t) => isFreeFrame(t) && ids.has(t.id) && !away.has(t.id)), laid.free, this.s.measuring.boundaryName, null, (id) => this.held.get(id) ?? 0);
     const round = framesIn(laid.specs, laid.boxes, true).frames.filter((f) => f.pieces.every((p) => p.ids.every((id) => ids.has(id))));
     return { frames: [...free, ...round], reach: laid.reach };
   }
 
-  /** The rectangle round what is drawn of [ids] in [laid]: with the boundaries round them, and the number at a fold; null when nothing is. */
-  extent(laid: StepLaid, ids: ReadonlySet<string>): Rect | null {
+  /** What the lines between [ids] in [laid] are laid out from (space/connectorlayer.ts). */
+  sight(laid: StepLaid, ids: ReadonlySet<string>, frames = this.frames(laid, ids)): InSight {
+    const out = new Set(laid.boxes.map((b) => b.id));
+    return { root: this.root, shown: laid.view, boxes: new Map(laid.boxes.filter((b) => ids.has(b.id)).map((b) => [b.id, b])), frames: frames.frames, hidden: (id) => out.has(id) && !ids.has(id) };
+  }
+
+  /**
+   * The rectangle round what is drawn of [ids] in [laid]: with the boundaries round them, the number at a fold and the
+   * lines between them ([lines]: false for a box shown in parts, which are parts of the box alone); null when nothing is.
+   */
+  extent(laid: StepLaid, ids: ReadonlySet<string>, lines = true): Rect | null {
     const all: Area[] = laid.boxes.filter((b) => ids.has(b.id)).map((b) => {
       const by = b.folded && b.hiddenChildren > 0 ? FOLD_ROOM : 0;
       return { x: b.side > 0 ? b.x : b.x - by, y: b.y, w: b.w + by, h: b.h };
     });
-    for (const f of this.frames(laid, ids).frames) all.push(...f.pieces);
+    const frames = this.frames(laid, ids);
+    for (const f of frames.frames) all.push(...f.pieces);
     if (all.length === 0) return null;
+    if (lines) {
+      this.lines.lay(this.s.host.doc!.sheets[0], this.sight(laid, ids, frames));
+      for (const l of this.lines.laid) all.push(l.area);
+    }
     const x = minOf(all.map((a) => a.x)), y = minOf(all.map((a) => a.y));
     return { x, y, w: maxOf(all.map((a) => a.x + a.w)) - x, h: maxOf(all.map((a) => a.y + a.h)) - y };
   }

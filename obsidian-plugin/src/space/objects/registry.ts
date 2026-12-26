@@ -177,6 +177,10 @@ export class SpaceObjects {
     for (const k of this.kinds) k.reset?.();
   }
 
+  /** What each kind keeps of this session, for another screen over the same map; and such a screen shows it so. */
+  shownAs(): ReadonlyMap<string, unknown> { return new Map(this.kinds.flatMap((k) => (k.shownAs ? [[k.kind, k.shownAs()] as const] : []))); }
+  showAs(as: ReadonlyMap<string, unknown>): void { for (const k of this.kinds) if (as.has(k.kind)) k.showAs?.(as.get(k.kind)); }
+
   /** The theme's fonts or styles changed: whatever an object measured is out of date. */
   restyle(): void {
     for (const k of this.kinds) k.restyle?.();

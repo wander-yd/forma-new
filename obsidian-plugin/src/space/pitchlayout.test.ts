@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { branchColours, coloursAmong } from './branchcolours';
 import { PitchLayout } from './pitchlayout';
 import type { RenderSurface } from './rendersurface';
-import { type RawTopic, attached, detachedOf } from '../xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf } from '../xmind';
 
 const N = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id, ...(kids.length > 0 ? { children: { attached: kids } } : {}) });
 const board: RawTopic = { ...N('board', N('lane', N('card'))), formaKanban: { open: true } };
@@ -20,15 +20,17 @@ const root: RawTopic = {
   },
 };
 
-let measured: string[] = [], asked = 0;
+let measured: string[] = [], asked = 0, right: number | null = null;
+const sheet = { id: 's', rootTopic: root } as RawSheet & { relationships?: unknown };
 const s = {
+  host: { doc: { sheets: [sheet] } },
   measuring: {
     titles: () => (text: string) => ({ w: 10 * text.length + 20, h: 30 }), note: () => ({ w: 100, h: 60, lines: [] }), tags: undefined,
     boundaryName: (text: string) => 8 * text.length, together: <T>(f: () => T): T => f(), fileGone: () => false,
   },
   notes: { prewarm: () => {} },
-  objects: { panels: () => { asked++; return { right: null, measure: (t: RawTopic) => { if (t.id !== 'board') return undefined; measured.push(t.id); return { w: 700, h: 300 }; } }; } },
-} as unknown as Pick<RenderSurface, 'measuring' | 'notes' | 'objects'>;
+  objects: { panels: () => { asked++; return { right, measure: (t: RawTopic) => { if (t.id !== 'board') return undefined; measured.push(t.id); return { w: 700, h: 300 }; } }; } },
+} as unknown as Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>;
 
 /** [t] as a step has it: only [ids] of what is under it, the last ones folded. */
 const only = (t: RawTopic, ids: string[], shut: Record<string, Partial<RawTopic>> = {}): RawTopic => {
@@ -59,6 +61,34 @@ const only = (t: RawTopic, ids: string[], shut: Record<string, Partial<RawTopic>
   assert.deepEqual([PitchLayout.area(whole, 'frame')!.w, PitchLayout.area(whole, 'frame')!.h], [400, 300], 'a frame has the size it was given');
   const tree = PitchLayout.area(whole, 'free')!;
   assert.ok(tree.w > at('free').w, 'a tree with everything under it');
+}
+
+{
+  // A step has no more of a folded frame than its bar: how many things are in it is told by the whole map.
+  const shut = JSON.parse(JSON.stringify(root)) as RawTopic, frame = detachedOf(shut).find((t) => t.id === 'frame')!;
+  frame.formaFrame = { width: 400, height: 300, folded: ['in'] };
+  const plan = new PitchLayout(s, shut, shut), count = (view: RawTopic, ids: string[]): number | undefined => plan.frames(plan.lay(view), new Set(ids)).frames.find((f) => f.key === 'frame')!.folded;
+  assert.deepEqual([count(shut, ['frame']), count(only(shut, ['frame']), ['frame'])], [1, 1]);
+}
+
+{
+  // Hide Done: a main branch that stays keeps its side (HideResult.right), in the first step too.
+  right = 2;
+  const tree = only(root, ['b', 'c', 'd']), sides = (p: PitchLayout): string => p.all.boxes.filter((b) => b.depth === 1 && !b.floating && !b.sum).map((b) => `${b.id} ${b.side}`).join(', ');
+  assert.equal(sides(new PitchLayout(s, root, root)), 'a 1, b 1, c -1, d -1');
+  assert.equal(sides(new PitchLayout(s, root, tree, (n) => (n === null ? null : n - 1))), 'b 1, c -1, d -1');
+  right = null;
+}
+
+{
+  // A line between two things of the step is part of what has to be in sight, a bend pulled far out too; a line to
+  // something else is not there, and a box shown in parts is measured alone.
+  const plan = new PitchLayout(s, root, root), ids = new Set(['a', 'a1', 'a2']), bare = plan.extent(plan.all, ids)!;
+  sheet.relationships = [{ id: 'r', end1Id: 'a1', end2Id: 'a2', title: 'far', formaLine: { bend: { x: 0, y: -900 } } }, { id: 'q', end1Id: 'a1', end2Id: 'd', formaLine: { bend: { x: 0, y: 5000 } } }];
+  const bent = plan.extent(plan.all, ids)!;
+  assert.ok(bent.y < bare.y - 300 && bent.h < 2000, `the bend counts (${JSON.stringify([bare, bent])})`);
+  assert.deepEqual(plan.extent(plan.all, ids, false), bare);
+  delete sheet.relationships;
 }
 
 {

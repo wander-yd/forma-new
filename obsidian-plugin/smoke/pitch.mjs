@@ -154,4 +154,36 @@ export async function pitchChecks({ part, open, ok, same }) {
     same(await all(key), [['', 'f1, f2']], 'a boundary by itself');
     same(await m(() => map.pitchProblems()), [], 'each step is drawn as a full draw would');
   });
+
+  await part('desktop pitch: boards and Gantts as they are in the tab, cards from behind a door too', async () => {
+    const { page, m } = await open(false);
+    const day = (t, start, end) => ({ ...t, formaDate: { start, end } });
+    await m(async ([root, other]) => {
+      map.putRoot('Project.forma', other);
+      map.putRoot('Trip.forma', root);
+      await map.openPath('Trip.forma');
+    }, [{ id: 'root', title: 'Everything', children: { attached: [
+      { ...N('Work', N('Lane one', N('Card a', N('Sub a'))), { ...N('Project'), formaDoor: { file: 'Project.forma', id: 'proot' } }), formaKanban: { open: true } },
+      { ...N('Dates', { ...N('g1', day(N('g11'), '2026-12-01', '2026-12-10')) }, day(N('g2'), '2026-12-05', '2026-12-20')), formaGantt: { open: true } },
+    ] } }, { id: 'proot', title: 'Project', children: { attached: [N('Behind the door')] } }]);
+    await page.waitForTimeout(450);
+    const words = (over, name) => page.locator(`${over} [data-local-${name}]`).evaluateAll((all) => all.map((e) => e.textContent.replace(/[‹›⋯]|Today|Weeks|Months|Quarters|Display ▾|Display/g, '')));
+    // In the tab: a card's subtasks folded, a row of the Gantt folded, its window moved on.
+    await page.locator('[data-local-board] [data-task="Card a"] button[data-look]').first().click();
+    await page.locator('[data-local-gantt] [data-fold="g1"]').click();
+    await page.locator('[data-local-gantt] [data-act="later"]').click();
+    await page.waitForTimeout(450);
+    const board = await words('body', 'board'), gantt = await words('body', 'gantt');
+    ok(board[0].includes('Behind the door') && !board[0].includes('Sub a') && !gantt[0].includes('g11'), `the tab: ${board[0]} | ${gantt[0]}`);
+    await m(() => map.command('pitch'));
+    for (const [name, was] of [['board', board], ['gantt', gantt]]) {
+      await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+      same(await words('.forma-pitch', name), was, `the ${name} of the Pitch is the tab's`);
+    }
+    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(250);
+    await m(() => map.editFile('Project.forma', 'Behind the door', { title: 'Changed behind it' }));
+    for (let i = 0; i < 4; i++) await page.waitForTimeout(450);
+    ok((await words('.forma-pitch', 'board'))[0].includes('Changed behind it'), 'a change behind the door shows');
+    same(await m(() => map.pitchProblems()), [], 'each step is drawn as a full draw would');
+  });
 }
