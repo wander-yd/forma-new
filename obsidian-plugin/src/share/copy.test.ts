@@ -22,6 +22,7 @@ import { sprintBoxes } from '../sprint/box';
 import { linesOf, namedLines } from '../connectors';
 import { newFormaPage, readMap } from '../forma';
 import { FIELDS, type FoundFile, type ShareCopy, makeCopy } from './copy';
+import { TextMemo } from './textmemo';
 
 type Json = Record<string, unknown>;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -389,3 +390,17 @@ console.log('share/copy: with nothing ticked a door brings nothing of its file o
   assert.deepEqual(c.files.map((f) => [f.name, f.off ?? false]), [['talk.mp4', true], ['plan.pdf', false]]);
 }
 console.log('share/copy: a file that stays here goes by its name and size only ok');
+{ // With the texts of the copy before: the same copy, and only what changed is read again. A picture is asked for each time.
+  const memo = new TextMemo(), sheet = clone(leaky), make = (m?: TextMemo, find = look): ShareCopy => makeCopy({ sheet, file: 'SECRET-folder/Trip.forma', look: find, ...(m ? { memo: m } : {}) });
+  assert.deepEqual(make(memo), make());
+  const first = memo.read;
+  assert.deepEqual(make(memo), make());
+  const withFiles = memo.read - first;
+  assert.ok(withFiles > 0 && withFiles < first / 2, `only the texts with files are read again (${withFiles} of ${first})`);
+  sheet.rootTopic.title = 'Trip to [[SECRET-dir/Rome|shown Rome]]';
+  assert.deepEqual(make(memo), make());
+  assert.equal(memo.read, first + 2 * withFiles + 1);
+  const none = (): null => null;
+  assert.deepEqual(make(memo, none), make(undefined, none), 'a picture that is gone from the vault');
+}
+console.log('share/copy: a copy made after another reads only the texts that changed ok');
