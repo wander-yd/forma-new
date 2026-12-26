@@ -243,6 +243,7 @@ space 上自由放的 PDF：右键（手机 ⋮）→ **Show pages** 变成一�
 
 - 开全屏和翻页都算读（第 6 节的 `api`），停在哪一页，关掉后 space 上的那一页就在哪一页。文件不变。
 - 画得清楚（1600 px），排在 space 上那些页前面画。
+- 一页画好后要做成 JPEG，忙的时候 Chromium 做清楚的那张可以花上 10 秒（CI 上看到的）。超过 0.5 秒就不让它挡着下一页（`attach/pdfpages.ts`，最多多开一页，PDF 还是那一份）。R1、R2 的页也一样受益。
 - 代码：`ui/pdfview.ts`（画面）、`ui/readlayout.ts`（页放在哪、什么时候翻，只计算）、`ui/fingers.ts`（和图片全屏共用的手指计算）、`space/objects/pdfspots.ts` 的 `book`。R4 的 note box 和 Node 用同一个 `Reading` 打开。
 - 测试：`ui/readlayout.test.ts`、`ui/fingers.test.ts`，`smoke/pdf-screen.mjs` 里四个 “PDF full screen” 部分（真的鼠标和触控）。
 

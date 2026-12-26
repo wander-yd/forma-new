@@ -162,25 +162,24 @@ const tests: Record<string, () => Promise<void>> = {
   },
 
   'what covers the screen is drawn first, and sharp whatever the other places hold': async () => {
-    const t = setup({ phone: true });
+    const t = setup({ phone: true, pages: { a: 16 } });
     // 16 pages of 800 px fill most of a phone's 60 MB: one more sharp one would not fit beside them.
-    const behind = Array.from({ length: 16 }, (_, i) => t.spot(ask('a', i + 1, { sharp: false })));
+    Array.from({ length: 16 }, (_, i) => t.spot(ask('a', i + 1)));
     await t.pass(1000);
-    assert.equal(behind.filter((s) => s.now.picture).length, 9, 'the file has 9 pages: the rest are its last one');
-    const small = t.spot(ask('b', 1, { sharp: true }));
+    const plain = t.spot(ask('b', 1, { sharp: true }));
     await t.pass(1000);
-    assert.ok(small.now.picture, `b is drawn (${t.log})`);
+    assert.deepEqual([drawn(plain), t.log.includes('b1!')], ['b1', false], 'no room for it sharp');
     let go = (): void => undefined;
     t.w.held = new Promise((r) => { go = r; });
-    const waiting = [t.spot(ask('c', 1)), t.spot(ask('d', 1))];
+    const behind = [t.spot(ask('c')), t.spot(ask('d'))];
     const full = t.spot(ask('e', 1, { sharp: true, front: true }));
+    await rest();
     t.w.held = null;
     go();
     await rest();
-    const opened = t.log.filter((l) => l.startsWith('open')).slice(2);
-    assert.equal(opened[1], 'open e', `the one in front is next after the one already being opened (${opened})`);
-    assert.ok(t.log.indexOf('e1!') > 0 && t.log.indexOf('e1!') < t.log.indexOf('d1'), `sharp before the blank pages behind it (${t.log})`);
-    assert.ok(waiting.every((s) => s.now.picture) && full.now.picture && small.now.picture);
+    const at = (name: string): number => t.log.indexOf(name);
+    assert.ok(at('e1!') > 0 && at('e1!') < at('d1'), `sharp, and before the blank page asked earlier (${t.log})`);
+    assert.deepEqual([drawn(full), behind.map(drawn)], ['e1!', ['c1', 'd1']]);
   },
 
   'pages passed by are not drawn, and the page before stays in sight': async () => {
@@ -195,6 +194,50 @@ const tests: Record<string, () => Promise<void>> = {
     t.w.held = null;
     await rest();
     assert.deepEqual([t.log, drawn(a)], [['open a', 'a1', 'cancel a2', 'a5'], 'a5']);
+  },
+
+  'a page turned to while the one before becomes a picture does not wait for it': async () => {
+    // (A busy Chromium can take 10 s to make a sharp JPEG, and the PDF is not used for that.)
+    const t = setup({ phone: true }), a = t.spot(ask('a'));
+    await rest();
+    let done = (): void => undefined;
+    t.w.heldJpeg = new Promise((r) => { done = r; });
+    a.want(ask('a', 1, { sharp: true }));
+    await rest();
+    t.w.heldJpeg = null;
+    a.want(ask('a', 7, { sharp: true }));
+    await t.pass(1000);
+    assert.deepEqual(t.log, ['open a', 'a1', 'a1!', 'a7', 'a7!']);
+    assert.equal(drawn(a), 'a7!');
+    done();
+    await rest();
+    assert.equal(drawn(a), 'a7!', 'the late picture does not take its place');
+  },
+
+  'while pages are slow to become pictures: none is drawn twice, one more at most is begun, and the PDF stays open': async () => {
+    const t = setup({ phone: true });
+    let done = (): void => undefined;
+    t.w.heldJpeg = new Promise((r) => { done = r; });
+    const a = t.spot(ask('a'));
+    await t.pass(1000);
+    const b = t.spot(ask('a'));
+    await t.pass(1000);
+    assert.deepEqual(t.log, ['open a', 'a1'], 'the same page for another place is not drawn again');
+    a.want(ask('a', 2));
+    b.want(ask('a', 2));
+    await t.pass(1000);
+    a.want(ask('a', 3));
+    b.want(ask('a', 3));
+    await t.pass(1000);
+    assert.deepEqual(t.log, ['open a', 'a1', 'a2'], 'a third waits until one of the two is a picture');
+    let go = (): void => undefined;
+    t.w.held = new Promise((r) => { go = r; });
+    done();
+    await t.pass(6000);
+    assert.deepEqual(t.log, ['open a', 'a1', 'a2'], 'the page being drawn keeps its PDF open');
+    go();
+    await rest();
+    assert.deepEqual([t.log, drawn(a), drawn(b)], [['open a', 'a1', 'a2', 'a3'], 'a3', 'a3']);
   },
 
   'pressed on and back while the page became a picture: it is shown': async () => {
