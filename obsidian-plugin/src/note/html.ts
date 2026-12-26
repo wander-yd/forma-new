@@ -11,6 +11,7 @@
 
 import { embedNode } from '../attach/markup';
 import { type Attached, type Pictures, shownKey } from '../attach/shown';
+import { diagramKey, drawDiagram, isDiagramLang } from './diagram';
 import { Block, Mark, Run, headFor, numberItems, readMarkdown } from './markdown';
 import { hlAttrs } from './syntax/highlight';
 import { wikiOf } from './wikilink';
@@ -78,6 +79,14 @@ export function shownMarker(blocks: Block[], i: number, nums: (number | null)[])
 /** The classes of a to-do's box: ticked, WIP ("[/]") or empty. */
 export const boxClass = (checked: boolean, wip?: boolean): string => (checked ? 'fn-box fn-done' : wip ? 'fn-box fn-wip' : 'fn-box');
 
+/** A diagram block: its drawing, or its code, with a line under it when there is something to say. One element, as every block is. */
+export function diagramNode(code: string): HNode {
+  const d = drawDiagram(code);
+  if ('svg' in d) return { tag: 'div', attrs: { class: 'fn-diagram' }, kids: [], svg: d.svg };
+  const pre = el('pre', [el('code', code === '' ? [] : [code])], { class: 'fn-code' });
+  return d.message === undefined ? pre : el('div', [pre, el('div', [d.message], { class: 'fn-diagram-why' })], { class: 'fn-diagram-bad' });
+}
+
 function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictures): HNode {
   const b = blocks[i];
   switch (b.type) {
@@ -85,7 +94,7 @@ function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictu
     case 'heading': return el(`h${b.level}`, lineKids(b.content), { class: 'fn-h' });
     case 'blank': return el('p', [el('br', [])], { class: 'fn-p' });
     case 'embed': return embedNode(b, pics);
-    case 'code': return el('pre', [el('code', b.text === '' ? [] : [b.text])], { class: 'fn-code' });
+    case 'code': return isDiagramLang(b.lang) ? diagramNode(b.text) : el('pre', [el('code', b.text === '' ? [] : [b.text])], { class: 'fn-code' });
     case 'item': {
       // A to-do shows its box alone (OneNote), unless it is numbered or has a bullet of its own.
       const kids: HNode[] = b.checked !== undefined && !todoMarked(blocks, i, nums) ? []
@@ -121,11 +130,12 @@ export function noteTree(text: string, pics?: Pictures): HNode {
 }
 
 /**
- * What besides its text decides how a note is drawn and measured: which of its attachments the vault has, and the sizes
- * learned for the pictures with none stored. '' for a note with none (most of them: no parsing).
+ * What besides its text decides how a note is drawn and measured: which of its attachments the vault has, the sizes
+ * learned for the pictures with none stored, and whether its diagrams can be drawn. '' for a note with neither (most of
+ * them: no parsing).
  */
 export function pictureKey(text: string, pics: Pictures | undefined): string {
-  return pics && text.includes('![[') ? shownKey(fileEmbeds(text), pics) : '';
+  return diagramKey(text) + (pics && text.includes('![[') ? shownKey(fileEmbeds(text), pics) : '');
 }
 
 const embedCache = new Map<string, Attached[]>();

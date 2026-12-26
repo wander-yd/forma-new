@@ -31,6 +31,15 @@ body {
   --forma-font-ui-smaller: var(--font-ui-smaller, 12px);
   --forma-shadow-s: var(--shadow-s, 0 1px 3px rgba(0, 0, 0, 0.15));
   --forma-layer-tooltip: var(--layer-tooltip, 1000);
+  /* A Mermaid diagram (note/css.ts): the theme's colours for diagrams where it has them, else the note's own. */
+  --forma-diagram-bg: var(--mermaid-background, var(--forma-background-primary));
+  --forma-diagram-text: var(--mermaid-text-color, var(--forma-text-normal));
+  --forma-diagram-muted: var(--mermaid-muted-color, var(--forma-text-muted));
+  --forma-diagram-line: var(--mermaid-line-color, var(--forma-text-normal));
+  --forma-diagram-surface: var(--mermaid-surface, var(--forma-background-secondary));
+  --forma-diagram-surface-alt: var(--mermaid-surface-alt, var(--forma-background-primary-alt));
+  --forma-diagram-border: var(--mermaid-border-color, var(--forma-background-modifier-border-hover));
+  --forma-diagram-accent: var(--mermaid-accent, var(--forma-interactive-accent));
 }
 @media (prefers-color-scheme: dark) {
   body {

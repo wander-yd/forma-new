@@ -6,6 +6,7 @@
 // paste and copy as Markdown.
 
 import { Node, Slice } from 'prosemirror-model';
+import { CodeView, diagramAt, diagramCaret } from './pm/code-view';
 import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
@@ -108,6 +109,8 @@ export interface NoteEditorHost {
    * takes its new height. Not given: the editor grows by itself.
    */
   resized?(): void;
+  /** Shows a diagram's drawing full screen (the Full screen button over it; not given: no button). */
+  showDiagram?(svg: Element): void;
   /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
@@ -272,15 +275,18 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), diagramCaret(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
     });
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, { resized: () => { if (!this.closed) this.host.resized?.(); }, showDiagram: this.host.showDiagram?.bind(this.host) }), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
+        const inDiagram = diagramAt(this.view.state);
         this.view.updateState(this.view.state.apply(tr));
+        // A diagram's code opened or closed with the caret alone: what holds the editor takes its new height.
+        if (!tr.docChanged && inDiagram !== diagramAt(this.view.state)) this.host.resized?.();
         if (tr.docChanged) this.pictureTools?.dropCrop(); // the note changed from elsewhere under the crop frame
         if (tr.docChanged || tr.selectionSet) this.tableBar.update();
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {

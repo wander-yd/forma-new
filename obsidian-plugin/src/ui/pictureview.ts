@@ -13,6 +13,9 @@ const CSS = `
 .fn-pview > img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
 .fn-pview-crop { position: relative; flex: none; overflow: hidden; transform-origin: center; }
 .fn-pview-crop > img { position: absolute; max-width: none; user-select: none; -webkit-user-select: none; }
+.fn-pview-diagram.fn-note { flex: none; padding: 16px; border-radius: 8px; background: var(--forma-background-primary, #ffffff); transform-origin: center; }
+.fn-pview-diagram.fn-note > .fn-diagram { margin: 0; max-width: none; }
+.fn-pview-diagram.fn-note > .fn-diagram > svg { max-width: none; }
 .fn-pview-x { position: absolute; z-index: 1; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
 .fn-pview.fn-pview-tools { box-sizing: border-box; padding: 56px 0 calc(var(--fn-room, 64px) + 60px); }
 .fn-pview-bar { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 10px; padding: 8px 8px var(--fn-room, 64px); }
@@ -50,6 +53,16 @@ export function viewerButton(doc: Document, id: string, label: string, icon: str
   return b;
 }
 
+/** Gives [box] the size [w]x[h] made to fit the viewer [el] (less [pad] at the sides), [most] times it at most. */
+function sizeToFit(el: HTMLElement, box: HTMLElement, w: number, h: number, most: number, pad = 0): void {
+  if (!(w > 0 && h > 0)) return;
+  const css = el.ownerDocument.defaultView!.getComputedStyle(el);
+  const room = el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) - 2 * pad;
+  const s = Math.min(most, (el.clientWidth - 2 * pad) / w, room / h);
+  box.style.width = `${w * s}px`;
+  box.style.height = `${h * s}px`;
+}
+
 /** Nothing under [el] hears what is done on it. */
 export function keepFromMap(el: HTMLElement): void {
   for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown', 'keyup', 'contextmenu']) {
@@ -77,25 +90,14 @@ export class PictureViewer {
 
   /** [crop]: only the part it leaves is shown, as the picture is where it was pressed. */
   open(src: string, alt: string, crop?: Crop, tools?: ViewerTools): void {
-    this.close();
     const doc = this.host.ownerDocument;
-    ensureViewerStyles(doc);
-    const el = doc.createElement('div');
-    el.className = 'fn-pview';
-    el.setAttribute('data-picture-view', '1');
     const img = doc.createElement('img');
     img.src = src;
     img.alt = alt;
     img.draggable = false;
-    const x = doc.createElement('button');
-    x.type = 'button';
-    x.className = 'fn-pview-x';
-    x.textContent = '✕';
-    x.setAttribute('aria-label', 'Close');
-    x.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
     // What is zoomed and moved: the picture, or the box that shows its part.
     let shown: HTMLElement = img;
-    let fit: () => void = () => {};
+    let fit: (el: HTMLElement) => void = () => {};
     if (crop) {
       const box = doc.createElement('div');
       box.className = 'fn-pview-crop';
@@ -103,20 +105,48 @@ export class PictureViewer {
       Object.assign(img.style, { width: `${at.width}%`, height: `${at.height}%`, left: `${at.left}%`, top: `${at.top}%` });
       box.appendChild(img);
       shown = box;
+      let view: HTMLElement | null = null;
       // As large as the screen holds, never larger than the file (as an uncropped one).
-      fit = () => {
-        const w = img.naturalWidth * (1 - crop.l - crop.r), h = img.naturalHeight * (1 - crop.t - crop.b);
-        if (!(w > 0 && h > 0)) return;
-        const pad = doc.defaultView!.getComputedStyle(el);
-        const room = el.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
-        const s = Math.min(1, el.clientWidth / w, room / h);
-        box.style.width = `${w * s}px`;
-        box.style.height = `${h * s}px`;
+      fit = (el) => {
+        view = el;
+        sizeToFit(el, box, img.naturalWidth * (1 - crop.l - crop.r), img.naturalHeight * (1 - crop.t - crop.b), 1);
       };
-      img.addEventListener('load', () => fit());
+      img.addEventListener('load', () => { if (view) fit(view); });
     }
+    this.show(shown, fit, tools, img);
+  }
+
+  /** A diagram's drawing (a copy of [svg]) as large as the screen holds, on the theme's background. */
+  openDiagram(svg: Element): void {
+    const doc = this.host.ownerDocument;
+    const box = doc.createElement('div');
+    box.className = 'fn-note fn-pview-diagram';
+    const inner = doc.createElement('div');
+    inner.className = 'fn-diagram';
+    const drawing = doc.importNode(svg, true) as SVGSVGElement;
+    drawing.style.width = drawing.style.height = drawing.style.maxWidth = '100%';
+    inner.appendChild(drawing);
+    box.appendChild(inner);
+    const [, , w, h] = (drawing.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+    // (A drawing is sharp at any size: it may fill the screen, up to three times its own size.)
+    this.show(box, (el) => sizeToFit(el, inner, w, h, 3, 24));
+  }
+
+  private show(shown: HTMLElement, fit: (el: HTMLElement) => void, tools?: ViewerTools, img?: HTMLImageElement): void {
+    this.close();
+    const doc = this.host.ownerDocument;
+    ensureViewerStyles(doc);
+    const el = doc.createElement('div');
+    el.className = 'fn-pview';
+    el.setAttribute('data-picture-view', '1');
+    const x = doc.createElement('button');
+    x.type = 'button';
+    x.className = 'fn-pview-x';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', (e) => { e.stopPropagation(); this.close(); });
     el.append(shown, x);
-    if (tools) {
+    if (tools && img) {
       el.classList.add('fn-pview-tools');
       if (tools.room !== null) el.style.setProperty('--fn-room', `${tools.room}px`);
       const bar = doc.createElement('div');
@@ -169,11 +199,12 @@ export class PictureViewer {
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); this.close(); } };
     doc.addEventListener('keydown', esc, true);
     const win = doc.defaultView;
-    win?.addEventListener('resize', fit);
-    this.off = () => { doc.removeEventListener('keydown', esc, true); win?.removeEventListener('resize', fit); };
+    const resized = (): void => fit(el);
+    win?.addEventListener('resize', resized);
+    this.off = () => { doc.removeEventListener('keydown', esc, true); win?.removeEventListener('resize', resized); };
     this.host.appendChild(el);
     this.el = el;
-    fit();
+    fit(el);
     place();
     // The keys are the viewer's while it is open: Delete must not reach what is selected under it.
     el.tabIndex = -1;
