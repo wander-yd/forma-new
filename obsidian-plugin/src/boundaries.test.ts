@@ -105,7 +105,7 @@ const rules: Rule[] = [
   { dir: 'word', noObsidian: true, forbid: [], only: ['word', 'books/zip', 'books/markup', 'books/picture', 'books/find', 'books/book.samples', 'core/platform'] },
   // Events of Google Calendar (docs/design/google-calendar.md): never in a map, a day file or a shared copy, so it knows none
   // of them; days are counted in core/ only.
-  { dir: 'calendar', noObsidian: true, forbid: [], only: ['calendar', 'core/days'] },
+  { dir: 'calendar', noObsidian: true, forbid: [], only: ['calendar', 'core/days', 'core/platform'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).

@@ -1,17 +1,25 @@
 # 月历，和 Google Calendar 的约会
 
-**状态（2026-12-26）：C1 做好了（电脑上的 Month › Calendar，只有任务，能拖），C2 做好了（手机、Daywheel 标签页和窄框：一天是点，点那一天在下面列出），C3 做好了（读懂 iCal 文字，还没有画面，也还没有接上任何东西），C4、C5 还没做。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。C1 里定下的细节在 [decisions.md](../decisions.md)（2026-12-26）。
+**状态（2026-12-26）：C1 做好了（电脑上的 Month › Calendar，只有任务，能拖），C2 做好了（手机、Daywheel 标签页和窄框：一天是点，点那一天在下面列出），C3 做好了（读懂 iCal 文字），C4 做好了（设置里加、关、移除日历，存秘密，什么时候读，离线；Google 多久更新要等发版后在他的设备上量，步骤在第 12 节），C5 还没做，要等量的结果。** Andrew 选了**贴私人地址**（第 8 节）。五步都有 go（第 9 节），排在已经说好的工作后面。C1 里定下的细节在 [decisions.md](../decisions.md)（2026-12-26）。
 
 C1 的代码：`src/planner/calendar.ts`（只计算）、`calendardraw.ts`（画）、`moves.ts`（拖横条）。
 
 C2 里定下的：`calendardraw.ts` 的 `drawDots` 画小月历，什么时候用由 `LevelHooks.dots` 说（手机、标签页、比 520 px 窄的框）。一天最多四个点，再多是三个点和 `+`；做完的点变淡，过期的点是红圈；跨天的任务是一条细线，最多两条。点开的日子只记在这次打开里；没点过就是今天，不是这个月就是 1 日。只给了“这个月”或“这一周”的任务排在那一天的清单下面，让月历留在最上面。电脑上的窄框仍然可以把任务从清单拖到某一天。
 
-C3 的代码在 `src/calendar/`，全部只计算；什么都还没用到它，所以插件的大小没有变。给 C4、C5 的说明：
+C3 的代码在 `src/calendar/`，全部只计算。给 C4、C5 的说明：
 
 - `ical.ts` 的 `readCalendar(文字)` 给出可以直接存在设备上的资料（没有参加的人）。不是日历，或只收到一半，就给 `null`：留着上次的。`unread` 是读不懂的约会有几个。大的日历用 `readInPieces`，最多二十五个约会，或 10 毫秒，就停一下，让画面先动。
 - `events.ts` 的 `eventsOn(资料, 从哪天, 到哪天)` 给出那几天的约会，已经是这台设备的时间，也排好了次序。半夜结束的算前一天，结束写 1440 分。`unknownZone` 有字，就要写 `time zone unknown`。两个日历里同一个约会的 `key` 一样（改过时间的，用原来的时间），C4 靠它只画一次。
 - `notes` 是原来的字，Google 会在里面写 HTML。**只能当成文字放进画面**，C5 要先把标签拿掉。
 - `repeat.ts` 数重复，`zones.ts` 换时区，`lines.ts` 请 ical.js 读一行字，`wall.ts` 是“墙上的时间”怎样变成数字。
+
+C4 的代码和给 C5 的说明：
+
+- `src/calendar/source.ts` 的 `CalendarSource` 是唯一知道有哪些日历的地方。C5 用 `on(从哪天, 到哪天)`：马上回答，几个日历已经放在一起、排好、去掉重复，每个约会带着它的日历（名字和颜色）。`watch(f)` 在有变化时叫 `f(约会有没有变)`：只有 `true` 才需要重画。`list` 有每个日历的状态，小窗口的 `read 5 minutes ago` 用 `words.ts` 的 `agoWords`。
+- `main.ts` 的 `calendars` 是那一份；还没有交给 Daywheel，C5 来接。Pitch、分享的灰框、只看一个分支的 Daywheel 不要画。
+- `address.ts`：认地址，和带去另一台设备的那段文字。`settings.ts`：设置里的那一段。`src/obsidian/calendar.ts`：Obsidian 存秘密的地方、IndexedDB、`requestUrl`。
+- **什么时候读**：看得到 Daywheel 时（刚打开、回到 Obsidian、之后每分钟看一次有没有到时间），或设置开着时。满 15 分钟才读；没有连上的，3 分钟后再试。读到一样的就不通知，也不再写进 IndexedDB。
+- C5 做好后，把设置里 `For now this page only counts them …` 那一句拿掉。
 
 > 仓库里的这份是正本。相关：[planner-levels.md](planner-levels.md)（年到天五层）、[share-link.md](share-link.md)（分享链接）、[pitch-mode.md](pitch-mode.md)、[file-sync.md](file-sync.md)（Syncthing）。Today 和 Upcoming 在另一份设计里（[todoist-style.md](todoist-style.md)）。读的代码：`main` 9c8c989（0.5.48）。图是真的 Daywheel，再把这份设计要加的画上去（`google-calendar/source/gen.mjs`）；约会全部是编的。
 
@@ -112,7 +120,7 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 |---|---|---|
 | 私人地址 | 这台设备上 Obsidian 自己存秘密的地方（`app.secretStorage`，Obsidian 1.11.4 起）。它[存在本机，按 vault 分开](https://docs.obsidian.md/plugins/guides/secret-storage)，不在 vault 文件夹里 | `.forma`、`data.json`、每天的记录、Syncthing |
 | 读到的约会 | 这台设备的 IndexedDB，和现在记住框大小的地方一样 | 同上；Obsidian 的搜索也找不到 |
-| 日历的名字、颜色、开或关 | 和约会放在一起 | 同上 |
+| 日历的名字、颜色、开或关 | 和约会放在一起 | 同上（只有按 Copy for my other device 时，会和地址一起进剪贴板） |
 
 - **分享链接**：Daywheel 框在朋友那边本来就只是一个灰框（[share-link.md](share-link.md) 第 3 节）。约会也不在 `.forma` 里，所以没有东西可以漏。再加一个测试守住。
 - **Pitch**：全屏放给别人看时，Daywheel 里不画约会。
@@ -245,6 +253,24 @@ Daywheel 的 Month 多一种样子 **Calendar**：一天一格的月历，任务
 - 私人地址多久更新一次。网上写的 8 到 24 小时，说的是 Google **读别人的**日历，不是别人读 Google 的，不能拿来用。
 - 真的地址里有没有拒绝了的邀请，文件有多大。
 - 手机算一个大日历要多久。
+
+## 12. 量 Google 多久更新（C4 发版后，请 Andrew 做一次）
+
+设置里每个日历下面写着 `Read 5 minutes ago · 214 events`。读到的东西和上次不一样时，后面会多一句 `last change seen 14:32`。
+
+**电脑**
+
+1. 在 Forma 的设置 › Google Calendar 贴上一个日历的私人地址，按 **Add**。记住有几个约会。
+2. 在 Google Calendar 的那个日历加一个新的约会，记住几点加的。
+3. 马上按一次 **Read now**，看数字有没有多一个。
+4. 没有的话，把 Daywheel 分页开着，放在看得到的地方，过一个小时再回来看设置：`last change seen` 写的就是 Forma 几点看到它（误差最多 15 分钟）。还没有，就隔天早上按一次 **Read now**。
+
+**手机**
+
+1. 电脑按 **Copy for my other device**，用密码管理器带过去，在手机同一个地方贴上，按 **Add**。
+2. 在 Google Calendar 再加一个约会，照上面第 3、4 步做一次。
+
+告诉我两个时间：几点加的，几点看到的（电脑、手机各一次）。**不要把地址贴给我。** 太慢的话，C5 之前先问要不要改成登录。
 
 ## 来源
 

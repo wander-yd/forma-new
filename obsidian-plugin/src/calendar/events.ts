@@ -65,7 +65,8 @@ function seen(e: Entry, start: Moment, zones: Zones): CalendarEvent {
   return event;
 }
 
-const order = (a: CalendarEvent, b: CalendarEvent): number =>
+/** By day, whole days first, then by the clock. */
+export const byTime = (a: CalendarEvent, b: CalendarEvent): number =>
   a.first !== b.first ? (a.first < b.first ? -1 : 1)
     : !a.time !== !b.time ? (a.time ? 1 : -1)
       : a.time && b.time && a.time.start !== b.time.start ? a.time.start - b.time.start
@@ -81,5 +82,5 @@ export function eventsOn(data: CalendarData, from: string, to: string, device?: 
     const event = seen(e, start, zones);
     if (event.last >= from && event.first <= to && !found.has(event.key)) found.set(event.key, event);
   }
-  return [...found.values()].sort(order);
+  return [...found.values()].sort(byTime);
 }
