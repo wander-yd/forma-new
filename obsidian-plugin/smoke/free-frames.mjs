@@ -13,7 +13,9 @@ export async function freeFrameChecks({ part, open, ok, same }) {
       if (before) await before();
       await page.mouse.up(); await settle();
     };
-    return { ...o, settle, frame, drag };
+    // Reading the clipboard takes real time (57 ms seen on a busy machine), and settle() moves the page's clock ahead but sleeps only 40 ms.
+    const paste = async (frames) => { await page.keyboard.press('Control+v'); await page.waitForFunction((n) => map.freeFrames().length >= n, frames, { timeout: 5000 }).catch(() => {}); await settle(); };
+    return { ...o, settle, frame, drag, paste };
   };
   const line = (f) => ({ x: f.right - 60, y: f.top });
   const close = (a, b, by = 1.5) => Math.abs(a - b) <= by;
@@ -63,7 +65,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
   });
 
   await part('free frame: grows while a note is typed, copied, its menu, removed (desktop)', async () => {
-    const { page, m, settle, frame } = await setup(false);
+    const { page, m, settle, frame, paste } = await setup(false);
     await m(() => { map.addNotes([{ text: 'Hotel', x: 60, y: 160, width: 140 }]); map.centreAt(200, 300, 1); map.select(['note:Hotel']); map.command('boundary'); }); await settle();
     await page.keyboard.press('Enter'); await settle();
     let f = await frame();
@@ -85,7 +87,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle();
     same((await m(() => map.menu())).map((i) => i.title ?? '-').filter((t) => t !== '---' && t !== '-'), ['Rename', 'Fold', 'Colour', 'Cut', 'Copy', 'Duplicate', 'Pitch', 'Remove boundary', 'Connect to…'], 'right-click on it (it fits its note already: no Fit)');
     await m(() => map.pick(['Copy'])); await settle();
-    await page.mouse.click(before.right + 120, before.top + 40); await page.keyboard.press('Control+v'); await settle();
+    await page.mouse.click(before.right + 120, before.top + 40); await paste(2);
     let all = await m(() => map.freeFrames());
     same([all.length, all.map((x) => x.inside.length), all[0].w === all[1].w && all[0].h === all[1].h], [2, [1, 1], true], 'pasted: a frame with the note in it');
     await page.keyboard.press('Control+z'); await settle();
@@ -99,7 +101,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await m(([f]) => { map.select(['A']); map.selectIds([...map.selectedIds(), f]); }, [id]); await settle();
     await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle(); await m(() => map.pick(['Copy'])); await settle();
     const spot = { x: before.right + 80, y: before.top - 60 };
-    await page.mouse.click(spot.x, spot.y); await page.keyboard.press('Control+v'); await settle();
+    await page.mouse.click(spot.x, spot.y); await paste(2);
     all = await m(() => map.freeFrames());
     const a = await m(() => { const all = [...document.querySelectorAll('g[data-id]')].filter((g) => g.querySelector('text')?.textContent === 'A').map((g) => g.getBoundingClientRect()); return all.map((r) => ({ x: r.left, y: r.top })); });
     ok(a.length === 2 && close(a[1].x, all[1].left, 200) && a[1].y > all[1].bottom && a[1].y < all[1].bottom + 250, `under the frame: ${JSON.stringify([a, all[1]])}`);
@@ -108,7 +110,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     await m(([f]) => map.selectIds([f]), [id]); await page.mouse.click(line(before).x, line(before).y, { button: 'right' }); await settle(); await m(() => map.pick(['Copy'])); await settle();
     await m(() => map.addNotes([{ text: 'Low', x: 620, y: 560, width: 140 }])); await m(() => map.select([])); await settle();
     const lowAt = await m(() => map.rect('note:Low'));
-    await page.mouse.click(lowAt.left + 20, lowAt.top - 40); await page.keyboard.press('Control+v'); await settle(); await settle();
+    await page.mouse.click(lowAt.left + 20, lowAt.top - 40); await paste(2); await settle();
     all = await m(() => map.freeFrames());
     same(all.map((x) => x.inside.includes('Low')), [false, false], 'the note there is not in it');
     ok(all[1].top > (await m(() => map.rect('note:Low'))).bottom && all[1].bottom <= 801, `below it, in view: ${JSON.stringify(all[1])}`);
@@ -117,7 +119,7 @@ export async function freeFrameChecks({ part, open, ok, same }) {
     f = (await m(() => map.freeFrames()))[0];
     await page.mouse.click(line(f).x, line(f).y, { button: 'right' }); await settle(); await m(() => map.pick(['Cut'])); await settle();
     same((await m(() => map.freeFrames())).length, 0, 'cut');
-    await page.keyboard.press('Control+v'); await settle();
+    await paste(1);
     same((await m(() => map.freeFrames())).map((x) => [x.name, x.inside]), [[f.name, f.inside]], 'and pasted again');
     await page.keyboard.press('Control+z'); await settle(); await page.keyboard.press('Control+z'); await settle();
     // Deleted alone: the note stays.
