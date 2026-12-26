@@ -109,7 +109,7 @@ export class CodeView implements NodeView {
     if (this.flow) this.drawing.addEventListener('mousedown', (e) => { if (e.button === 0 && !this.flow!.owns(e.target)) this.press(e); });
     else this.drawing.addEventListener('click', () => this.pick(true));
     this.dom.append(this.drawing, this.tools, pre, this.why);
-    views.set(this.dom, this);
+    if (this.flow) views.set(this.dom, this);
     this.off.push(onDiagrams(() => { this.code = ''; this.draw(); this.host.resized?.(); }));
     this.draw();
   }
@@ -180,6 +180,8 @@ export class CodeView implements NodeView {
       },
     });
     dom.addEventListener('keydown', (e) => {
+      // (Taken before it got here: Escape in quick capture, by the panel's scope.)
+      if (e.defaultPrevented) { e.stopPropagation(); return; }
       if (!flow.selected || !this.drawing!.contains(e.target as globalThis.Node)) return;
       if (keys.key(e) || flow.typing) e.stopPropagation(); // (what is typed there is nobody else's)
     });

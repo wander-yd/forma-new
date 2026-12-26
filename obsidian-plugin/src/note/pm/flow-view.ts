@@ -116,7 +116,7 @@ export class FlowPart {
     if (!s) { this.paint(); return; }
     const flow = this.flow;
     const there = !!flow && ('step' in s ? flow.steps.some((x) => x.id === s.step) : flow.lines[s.line]?.from === s.from && flow.lines[s.line].to === s.to);
-    if (there) { this.placeBox(); this.paint(); return; }
+    if (there) { this.placeBox(); this.paint(); this.host.picked(); return; }
     this.dropBox();
     this.stopPull?.();
     this.choose(flow && this.came !== null && flow.steps.some((x) => x.id === this.came) ? { step: this.came } : null);

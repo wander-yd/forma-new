@@ -5,8 +5,8 @@
 export async function flowchartChecks({ part, open, ok, same }) {
   const CHART = '```mermaid\nflowchart TD\n  A["Draft"] --> B{"Approved?"}\n  B -->|"Yes"| C["Interview"]\n  C --> D(["Write up"])\n```';
 
-  const desk = async () => {
-    const o = await open(false), { page, m } = o;
+  const desk = async (init) => {
+    const o = await open(false, init), { page, m } = o;
     const settle = () => page.waitForTimeout(450);
     /** Where a step (by its words), or the words of a line, is on the screen: in the editor, or on the map. */
     const where = (words) => page.evaluate((w) => {
@@ -84,6 +84,11 @@ export async function flowchartChecks({ part, open, ok, same }) {
     ok(await page.evaluate(() => document.querySelector('.fn-editor pre').getBoundingClientRect().height === 0), 'its code stays closed');
     await button('shape'); await button('shape-end');
     ok((await code()).includes('C(["Interview"])'), 'Shape: Start / End');
+    const shape = () => page.evaluate(() => [...document.querySelectorAll('.fn-editor [data-diagram^="shape-"][aria-pressed="true"]')].map((b) => b.textContent));
+    same(await shape(), ['Start / End'], '…and the list says so');
+    await key('Control+z');
+    same(await shape(), ['Step'], '…also after an undo');
+    await key('Control+Shift+z');
     await page.waitForTimeout(600);
     const p = await where('Interview');
     await page.mouse.click(p.x, p.y, { clickCount: 2 }); await settle();
@@ -175,6 +180,60 @@ export async function flowchartChecks({ part, open, ok, same }) {
     const pie = await page.evaluate(() => { const r = [...document.querySelectorAll('.fn-editor .fn-diagram')].at(-1).querySelector('svg').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await page.mouse.click(pie.x, pie.y); await settle();
     same(await bar(), ['code', 'full', 'copy', 'more'], 'another kind of diagram: its buttons as before');
+    await page.close();
+  });
+
+  await part('flowchart: a second one in the note, a pasted address (desktop)', async () => {
+    const { page, m, click, key, bar, code, chart, typing, settle } = await desk();
+    await chart(`${CHART}\n\n\`\`\`mermaid\nflowchart TD\n  X["One"] --> Y["Other"]\n\`\`\``);
+    await click('One');
+    same(await bar(), ['text', 'next', 'shape', 'connect', 'more'], 'a click on a step of the second one selects it');
+    await click('Other'); await key('Tab', 'Escape');
+    ok((await page.evaluate(() => [...document.querySelectorAll('.fn-editor pre code')].at(-1).textContent)).includes('Y --> '), '…that one, and no other');
+    ok(!(await code()).includes('New step'), '…the first is as it was');
+    // The title of a pasted address is for notes: here it would be typed as Markdown.
+    const url = 'https://example.com/form';
+    await m((u) => map.webPage(u, 'Example form', true), url);
+    await click('One'); await key(' ');
+    // As the browser pastes: the event, then the words.
+    await page.evaluate((u) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', u);
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, url);
+    await page.keyboard.insertText(url); await m(() => map.webRelease()); await settle();
+    same(await typing(), url, 'an address pasted in a step stays an address');
+    await page.close();
+  });
+
+  await part('flowchart: Escape in quick capture (desktop)', async () => {
+    const { page, m, click, key, type, code, typing, settle, bar } = await desk();
+    const isOpen = async () => (await m(() => map.capturePanel())).open;
+    await m((t) => map.openCapture([], false, t), `The study\n${CHART}`); await settle();
+    await click('Interview'); await key(' '); await type('xx'); await key('Escape');
+    same([await isOpen(), await typing(), (await code()).includes('C["Interview"]')], [true, null, true], 'Escape drops the words, the panel stays');
+    same(await bar(), ['text', 'next', 'shape', 'connect', 'more'], '…and the step is still selected');
+    await key('Escape');
+    same([await isOpen(), await bar()], [true, []], 'Escape again: nothing is selected, the panel stays');
+    await click('Draft'); await key(' '); await type('Plan'); await key('Control+Enter');
+    ok((await m(() => map.topicNote('The study')))?.includes('A["Plan"]'), 'Ctrl+Enter saves, with the words being typed');
+    await page.close();
+  });
+
+  // A tablet, or a computer whose main pointer is a finger: no clicking in a flowchart yet (M5).
+  await part('flowchart: a touch screen (desktop)', async () => {
+    const { page, m, click, chart, settle, bar } = await desk(() => {
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (q) => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q);
+    });
+    await chart();
+    await page.mouse.click(700, 200, { button: 'right' }); await settle();
+    ok(!(await m(() => map.menu())).some((i) => i.title === 'New flowchart'), 'touch: no New flowchart');
+    await m(() => map.closeMenu()); await settle();
+    await click('Interview');
+    same((await bar()).filter((b) => ['text', 'next', 'shape'].includes(b)), [], 'touch: a press selects no step');
+    await page.keyboard.press('Escape'); await settle(); await page.keyboard.press('Escape'); await settle();
+    ok(await page.evaluate(() => !document.querySelector('.fn-editor')), 'touch: the note opens and closes as before');
     await page.close();
   });
 }

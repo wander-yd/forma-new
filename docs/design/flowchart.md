@@ -192,7 +192,7 @@ Mermaid 代码在 Forma 里直接变成图。流程图还可以点着做：点�
 
 ### M4 做的时候（2026-12-26）
 
-代码：`src/note/flow/drawn.ts` 读画好的图（哪一步、哪条线在哪里；只有这里读 `data-id`），`src/note/pm/flow-view.ts` 是点、拖、打字和按键，`src/note/pm/code-view.ts` 是图上方的按钮和把修改写进笔记。New flowchart 在右键空白处的菜单里，也是一个命令。
+代码：`src/note/flow/drawn.ts` 读画好的图（哪一步、哪条线在哪里；只有这里读 `data-id`），`src/note/pm/flow-view.ts` 是点、拖、打字和按键，`src/note/pm/code-view.ts` 是图上方的按钮和把修改写进笔记。New flowchart 在右键空白处的菜单里。
 
 - **真的 Obsidian 里还没试过。** Obsidian 自己的说明写着图由 `window.pele` 画，`parse` 很可能在，但没有亲眼看到。没有的话，图照样看得到，只是不能点着改，New flowchart 会说要更新 Obsidian。
 - 点图里没有步骤的地方，选中整张图，上面是 Code、Full screen、Copy、⋯。选中一步或一条线时，上面换成那一步或那条线的按钮；一步的 ⋯ 里也有 Code。
@@ -203,5 +203,5 @@ Mermaid 代码在 Forma 里直接变成图。流程图还可以点着做：点�
 - 删掉最后剩下的一步，整张图一起删掉。
 - New flowchart 不打字也会留着一张只有一步的图，撤销可以拿掉。
 - 规则不肯改的（例如字里有粗体），会打开代码，并说明原因。
-- 点着改只给鼠标用。手机和平板照旧，一点就全屏看，等 M5。
+- 点着改只给鼠标用。手机和平板（和主要用手指的触屏电脑）照旧，没有 New flowchart，等 M5。
 - 图很高、上面的按钮会跑出画面时，按钮改放在选中的那一步旁边。

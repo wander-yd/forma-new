@@ -330,14 +330,16 @@ export class CapturePanel extends Modal {
   private key(e: KeyboardEvent): void {
     // Enter that ends an IME composition (Chinese, Japanese…) is not a pick or a save.
     if (e.isComposing || e.keyCode === 229) return;
-    if ((e.target as Element | null)?.closest?.('.fn-source')) return; // the link field of an attachment has its own keys
+    const save = e.key === 'Enter' && (e.ctrlKey || e.metaKey), at = e.target as Element | null;
+    if (at?.closest?.('.fn-source')) return; // the link field of an attachment has its own keys
+    if (!save && at?.closest?.('.fn-diagram, .fn-flow-text')) return; // and so has a flowchart that is clicked in
     // Escape hides the @ or # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
       if (this.rows.length > 0 || this.editor?.listOpen || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
       return;
     }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
+    if (save) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
     if (e.key === 'Enter' && !e.shiftKey && this.rows.length > 0) { e.preventDefault(); e.stopPropagation(); this.pick(this.rows[0]); }
   }
 

@@ -651,6 +651,9 @@ export class NoteEditor {
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
   focus(at?: { clientX: number; clientY: number }): void {
     this.view.focus();
+    // The editor opens with the caret at its start. A diagram there shows its code then, and what is below it is not
+    // where it was pressed: the code is closed first.
+    if (at && diagramAt(this.view.state) === 0) this.view.dispatch(caretAfter(this.view.state, this.view.state.doc.firstChild!.nodeSize));
     // On a diagram that is clicked in: its step, line or buttons, and not its code.
     const diagram = at ? diagramOf(this.doc.elementFromPoint(at.clientX, at.clientY)) : null;
     if (diagram?.isDrawn) {

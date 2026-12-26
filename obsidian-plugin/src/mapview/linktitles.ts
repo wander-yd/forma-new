@@ -26,8 +26,9 @@ export class LinkTitles {
     // Before anything else sees it: a card's editor keeps its events to itself.
     el.addEventListener('paste', (e) => {
       const input = e.target as HTMLTextAreaElement | null;
-      // Not the link of an attachment (.fn-source): what is pasted there is a file's address, kept as it is.
-      if (!input || !input.instanceOf?.(HTMLTextAreaElement) || input.classList.contains('fn-source')) return;
+      // Not the link of an attachment (.fn-source): what is pasted there is a file's address, kept as it is. Nor the words
+      // of a flowchart (.fn-flow-text), where a link would show as its Markdown.
+      if (!input || !input.instanceOf?.(HTMLTextAreaElement) || input.closest('.fn-source, .fn-flow-text')) return;
       const url = loneAddress(e.clipboardData?.getData('text/plain') ?? '');
       const where = input.selectionStart;
       if (url) announceAddress(el, url, (title) => putInBox(input, url, titledLink(title, url), where));
