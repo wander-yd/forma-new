@@ -90,9 +90,13 @@ async fn read(app: State<'_, App>, folder: String, path: String) -> Answer<Respo
 async fn write(app: State<'_, App>, request: Request<'_>) -> Answer<Stat> {
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let path = percent_encoding::percent_decode_str(&header("path")).decode_utf8().map_err(|e| e.to_string())?.into_owned();
-    // Only bytes: anything else would be a mistake in the page, and must not become a file.
-    let InvokeBody::Raw(data) = request.body() else { return Err(format!("{path}: no bytes to write")) };
-    let data = data.clone();
+    // Only bytes: anything else would be a mistake in the page, and must not become a file. When the quick way from the page
+    // to here failed once, Tauri goes on by a slower one, which brings the bytes as a list of numbers.
+    let data = match request.body() {
+        InvokeBody::Raw(data) => Some(data.clone()),
+        InvokeBody::Json(list) => serde_json::from_value::<Vec<u8>>(list.clone()).ok(),
+    };
+    let data = data.ok_or_else(|| format!("{path}: no bytes to write"))?;
     with(&app, &header("folder"), move |o| o.folder.write(&path, &data)).await
 }
 

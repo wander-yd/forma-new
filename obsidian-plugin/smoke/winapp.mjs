@@ -47,11 +47,9 @@ let child, page, browser, blocked = [];
 /** The WebView2 programs that run, and how they were started: what to look at when the window cannot be reached. */
 const webviews = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' or Name='forma-app.exe'\" | ForEach-Object { $_.CommandLine }"], { encoding: 'utf8' });
 async function start() {
-  child = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: ['ignore', 'ignore', 'pipe'] });
-  child.said = '';
-  child.stderr.on('data', (d) => { child.said += d; });
+  child = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: 'ignore' });
   let code;
-  child.gone = new Promise((r) => { child.once('exit', (c) => { code = child.code = c ?? -1; r(); }); });
+  child.gone = new Promise((r) => { child.once('exit', (c) => { code = c ?? -1; r(); }); });
   const end = Date.now() + 40_000;
   for (;;) {
     try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 5000 }); page = browser.contexts()[0]?.pages()[0]; if (page) break; } catch (e) { if (Date.now() > end) throw new Error(`${e.message}\n${webviews()}`); }
@@ -60,6 +58,9 @@ async function start() {
     await wait(200);
   }
   page.on('pageerror', (e) => ok(false, `page error: ${e}`));
+  await page.waitForFunction(() => location.host === 'tauri.localhost' && document.getElementById('app')?.childElementCount > 0);
+  await page.exposeFunction('__told', (t) => { ok(false, `the app says: ${t}`); });
+  await page.evaluate(() => { new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/^Forma: save failed/.test(n.textContent)) window.__told(n.textContent); }).observe(document.body, { childList: true, subtree: true }); });
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text()); });
 }
 /**
@@ -190,23 +191,14 @@ try {
     await page.locator('.fw-folder').click();
     await page.getByText('Trip.forma').first().click();
     await until(async () => (await drawn()).includes('T1'), 'a space in a folder');
+    // The quick way from the page to the program is shut: Tauri goes on by its slower one, and everything is saved all the same.
+    await page.evaluate(() => { window.fetch = () => Promise.reject(new Error('shut')); });
     await child_('T1', 'Last words');
-    // What the page asks the other side for while it closes, told when this fails.
-    const asked = [], from = Date.now();
-    await page.exposeFunction('__asked', (t) => { asked.push(`${Date.now() - from} ${t}`); });
-    await page.evaluate(() => {
-      for (const e of ['blur', 'pagehide', 'error', 'unhandledrejection']) window.addEventListener(e, (x) => window.__asked(`${e} ${x.message ?? x.reason ?? ''}`));
-      document.addEventListener('visibilitychange', () => window.__asked(document.visibilityState));
-      const was = window.fetch;
-      window.fetch = (u, o) => { const n = decodeURIComponent(String(u?.url ?? u).split('/').pop()), r = was(u, o); window.__asked(`${n}...`); r.then((x) => window.__asked(`${n} ${x.status} ${x.headers.get('tauri-response')}`), (e) => window.__asked(`${n}: ${e}`)); return r; };
-      new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (/^Forma: /.test(n.textContent)) window.__asked(n.textContent); }).observe(document.body, { childList: true, subtree: true });
-      return window.__TAURI__.event.listen('closing', () => window.__asked(`closing; ${document.activeElement?.className}`)).then(() => {});
-    });
     const ms = await close();
-    console.log(`  after ${ms} ms, with ${child.code} ${child.said}`);
+    console.log(`  after ${ms} ms`);
     ok(ms >= 0 && ms < 5000, `the window closes by itself, soon (${ms} ms)`);
     const kept = titles(await file('旅行/Trip.forma'));
-    ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}\n    ${asked.join('\n    ')}`);
+    ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}`);
     ok((await fs.readdir(locks)).length === 0, 'no lock is left');
   });
 
@@ -228,7 +220,9 @@ try {
     await start();
     await until(async () => (await drawn()).includes('Ended words'), 'the words typed then are there again', 20_000);
     await until(async () => titles(await file('旅行/Trip.forma')).includes('Ended words'), 'and in the file');
+    await child_('T1', 'Good night');
     ok((await close()) >= 0, 'and it closes');
+    ok(titles(await file('旅行/Trip.forma')).includes('Good night'), 'with the words being typed in the file');
   });
 } catch (e) {
   ok(false, `stopped: ${e.stack ?? e}`);
