@@ -2,7 +2,7 @@
 // person's own work, so it is kept on the device at once, until it is in the file; the disk is obsidian/booktab.ts.
 // BookMarks is what the reader has: the highlights of one book, from the files of all devices, and what can be done to them.
 
-import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
+import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, booksIn, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
 import { type MarkFinder, type Passage, compareSpots } from './markplace';
 import { Away, type OwnFile, TELL_AWAY } from './ownprogress';
 
@@ -17,6 +17,9 @@ export interface MarksRead {
   file: string | null;
 }
 
+/** The book is not at that path any more: what waits goes with it when it is opened where it is now. */
+export class Moved extends Error { constructor() { super('the book was moved'); } }
+
 export interface OwnMarksHost {
   /** What this device keeps. */
   kept: { get(key: string): string | null; set(key: string, value: string): void };
@@ -25,8 +28,8 @@ export interface OwnMarksHost {
   device: string | null;
   /** [early] hears what the vault has, while another folder is still asked. */
   read(path: string, md5: string, early: (marks: Mark[]) => void): Promise<MarksRead>;
-  /** The file for the book at [path] (in the vault); a folder is made when there is none. Throws [Away] when there is one that is not there now. */
-  file(path: string): Promise<OwnFile>;
+  /** The file for the book at [path] (in the vault); a folder is made when there is none. Throws [Away] when there is one that is not there now, and [Moved]. */
+  file(path: string, md5: string): Promise<OwnFile>;
   now(): number;
   later(run: () => void, ms: number): () => void;
   /** They could not be written. [kept]: they are kept on the device; told once, after several times. Not kept: told at once. */
@@ -58,6 +61,8 @@ export class OwnMarks {
   private readonly waiting: Map<string, Waiting>;
   private readonly timers = new Map<string, () => void>();
   private readonly fails = new Map<string, number>();
+  /** Those of books that were moved. */
+  private readonly moved = new Set<string>();
   private readonly writing = new Map<string, Promise<void>>();
   /** The last write to each file: two never overlap. */
   private readonly files = new Map<string, Promise<void>>();
@@ -117,6 +122,14 @@ export class OwnMarks {
     if (marks.length === 0) return;
     const key = `${book.md5} ${path}`, w = this.waiting.get(key) ?? { path, book, marks: new Map<string, Mark>() };
     takeIn(w.marks, marks);
+    for (const k of [...this.moved]) {
+      const was = this.waiting.get(k);
+      if (was && (k === key || was.book.md5 !== book.md5 || this.writing.has(k))) continue;
+      if (was) takeIn(w.marks, was.marks.values());
+      this.waiting.delete(k);
+      this.moved.delete(k);
+    }
+    this.moved.delete(key);
     this.waiting.set(key, w);
     const here = this.here.get(book.md5) ?? new Map<string, Mark>();
     takeIn(here, marks);
@@ -197,6 +210,13 @@ export class OwnMarks {
       this.writing.delete(key);
       if (w.marks.size > 0) this.arm(key, QUIET);
     }, (e: unknown) => {
+      if (e instanceof Moved) {
+        this.moved.add(key);
+        this.writing.delete(key);
+        this.why = e.message;
+        this.tellLost();
+        return;
+      }
       // Another program has the file open, or the disk is away.
       const fails = (this.fails.get(key) ?? 0) + 1;
       this.fails.set(key, fails);
@@ -220,12 +240,14 @@ export class OwnMarks {
   }
 
   private async write(w: Waiting, marks: Mark[]): Promise<void> {
-    const file = await this.host.file(w.path), key = fileKey(file.path);
+    const file = await this.host.file(w.path, w.book.md5), key = fileKey(file.path);
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
       const now = await file.read(), rescue = this.rescued(), good = this.good.get(key) ?? rescue.get(key) ?? null;
       let change = withMarks(now, w.book, marks, this.host.device);
       // (Gone or damaged since it was last seen here: what was in it then is not lost.)
       let safe = true;
+      // (The file is whole again, but may be an older one: what was kept of it is put in too.)
+      if (now !== null && !change?.aside && rescue.has(key)) for (const b of booksIn(rescue.get(key)!, this.by.file)) change = withMarks(change?.text ?? now, b.book, b.marks, this.host.device) ?? change;
       if (good !== null && (now === null || change?.aside)) {
         change = { text: withMarks(good, w.book, marks, this.host.device)?.text ?? good, aside: now !== null };
         try { this.host.kept.set(RESCUE_KEY, JSON.stringify([...rescue.set(key, good)])); } catch { safe = false; }
@@ -247,22 +269,22 @@ export class OwnMarks {
   }
 }
 
-/** The highlights of the book that is open. */
+/** The highlights of the book that is open. [path]: where it is now, as a file can be moved while it is read. */
 export class BookMarks {
   private readonly all = new Map<string, Mark>();
 
-  constructor(private readonly own: OwnMarks, private readonly path: string, private readonly book: MarkedBook, private readonly finder: MarkFinder, private readonly makeId: () => string) {}
+  constructor(private readonly own: OwnMarks, private readonly path: () => string, private readonly book: MarkedBook, private readonly finder: MarkFinder, private readonly makeId: () => string) {}
 
   /** Looks at the files again. What was known stays, also when a file is gone or cannot be read now. Whether anything is new. [early]: something new is known, and a slow folder is still asked. */
   async refresh(early?: () => void): Promise<boolean> {
     let news = false;
-    const read = await this.own.read(this.path, this.book, (marks) => { if (takeIn(this.all, marks)) { news = true; early?.(); } });
+    const read = await this.own.read(this.path(), this.book, (marks) => { if (takeIn(this.all, marks)) { news = true; early?.(); } });
     news = takeIn(this.all, read.marks) || news;
     if (read.own) {
       // Made on this device, and not in the file it writes now (another folder is set, the file is gone, or only Syncthing's copy of it has it): put in it.
       const has = new Map<string, Mark>();
       takeIn(has, read.own);
-      this.own.save(this.path, this.book, [...this.all.values()].filter((m) => this.own.mine(m.file) && (has.get(m.id)?.changed ?? -Infinity) < m.changed));
+      this.own.save(this.path(), this.book, [...this.all.values()].filter((m) => this.own.mine(m.file) && (has.get(m.id)?.changed ?? -Infinity) < m.changed));
     }
     return news;
   }
@@ -308,6 +330,6 @@ export class BookMarks {
 
   private put(marks: Mark[]): void {
     takeIn(this.all, marks);
-    this.own.save(this.path, this.book, marks);
+    this.own.save(this.path(), this.book, marks);
   }
 }

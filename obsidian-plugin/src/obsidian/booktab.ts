@@ -13,7 +13,7 @@ import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
 import { type Mark, ownMarksName, readMarks } from '../books/marks';
-import { type MarksRead, OwnMarks } from '../books/ownmarks';
+import { type MarksRead, Moved, OwnMarks } from '../books/ownmarks';
 import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
@@ -122,11 +122,11 @@ async function bookPlaces(app: Pick<App, 'vault'>, path: string): Promise<Readin
 /** The Books folder itself, and the `.reading` folder in it or above it. */
 interface Books { books: ReadingPlace; reading: ReadingPlace | null }
 /** The questions a drive has not answered yet: many cards ask at once, and each would hold up what else is read and saved. */
-const asking = new WeakMap<NodeSide, Map<string, Promise<Books | null>>>();
+const asking = new WeakMap<NodeSide, Map<string, { asked: Promise<Books | null>; at: number }>>();
 
 /** Where the Books folder [set] is now; null when it is not there (a drive that is away). */
 function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promise<Books | null> {
-  const open = asking.get(node) ?? new Map<string, Promise<Books | null>>(), look = async (): Promise<Books | null> => {
+  const open = asking.get(node) ?? new Map<string, { asked: Promise<Books | null>; at: number }>(), look = async (): Promise<Books | null> => {
     const top = wholePath(app, { folder: '', disk: false })?.replace(/\/+$/, ''), inVault = (folder: string): boolean => top !== undefined && `${folder}/`.startsWith(`${top}/`);
     let books: ReadingPlace | null = null;
     for (const p of setPlaces(app, node, set)) {
@@ -141,9 +141,12 @@ function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promi
     return books && { books, reading: null };
   };
   asking.set(node, open);
-  let asked = open.get(set);
-  if (!asked) { asked = look().finally(() => { open.delete(set); }); open.set(set, asked); }
-  return asked;
+  // (One that is never answered is asked again: the drive may be back.)
+  const had = open.get(set);
+  if (had && Math.abs(Date.now() - had.at) < SLOW) return had.asked;
+  const now = { asked: look().finally(() => { if (open.get(set) === now) open.delete(set); }), at: Date.now() };
+  open.set(set, now);
+  return now.asked;
 }
 
 /** At the top of the vault: it may be Forma's own, made for a highlight before the Books folder was set, and must not stand for the one the phone writes in. */
@@ -186,39 +189,48 @@ export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path
   return theirs([...first, ...second]);
 }
 
-/** The `.reading` folders that highlights were written in for a Books folder, the last first: another may be set since. */
-const WROTE_KEY = 'forma-marks-folders', WROTE_MOST = 4;
-type Wrote = Pick<ReadingPlace, 'folder' | 'disk'>;
-function wroteIn(kept: KeyValue): Wrote[] {
-  try { return (JSON.parse(kept.get(WROTE_KEY) ?? '[]') as Wrote[]).filter((w) => typeof w.folder === 'string' && typeof w.disk === 'boolean'); } catch { return []; }
+/** Where the highlights of each book (md5) were written, the last first: it can be moved since, or another Books folder set. */
+const WROTE_KEY = 'forma-marks-where', WROTE_MOST = 4;
+interface Wrote { /** Where the book was. */ path: string; folder: string; disk: boolean }
+function wroteAll(kept: KeyValue): Record<string, Wrote[]> {
+  try {
+    const all = JSON.parse(kept.get(WROTE_KEY) ?? '{}') as Record<string, Wrote[]>;
+    return Object.fromEntries(Object.entries(all).map(([md5, list]) => [md5, list.filter((w) => typeof w.path === 'string' && typeof w.folder === 'string' && typeof w.disk === 'boolean')]));
+  } catch { return {}; }
 }
-function wrote(kept: KeyValue, { folder, disk }: Wrote): void {
-  const had = wroteIn(kept);
-  if (had[0]?.folder === folder && had[0].disk === disk) return;
+function wrote(kept: KeyValue, md5: string, now: Wrote): void {
+  const all = wroteAll(kept), had = all[md5] ?? [], same = (w: Wrote): boolean => w.path === now.path && w.folder === now.folder && w.disk === now.disk;
+  if (had[0] && same(had[0])) return;
   // (Only a help: not when the device can keep nothing more.)
-  try { kept.set(WROTE_KEY, JSON.stringify([{ folder, disk }, ...had.filter((w) => w.folder !== folder || w.disk !== disk)].slice(0, WROTE_MOST))); } catch { /* full */ }
+  try { kept.set(WROTE_KEY, JSON.stringify({ ...all, [md5]: [now, ...had.filter((w) => !same(w))].slice(0, WROTE_MOST) })); } catch { /* full */ }
 }
 
 /**
  * The highlights of the book [md5] at [path]. They are the person's own work, so every folder is looked in where this computer
- * may have written some: those of the book, at every level, the Books folder's, and that of one that was set before.
+ * may have written some: those of the book, at every level, the Books folder's, and where they were written before the book was moved or another Books
+ * folder set. (Not those of a second copy of the book: its folder may be shared with others.)
  * [file]: this computer's. [early] hears what the vault has.
  */
 async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, before: Wrote[], md5: string, file: string | null, early: (marks: Mark[]) => void): Promise<MarksRead> {
   const read = async (p: ReadingPlace): Promise<{ at: ReadingPlace } & Awaited<ReturnType<typeof readMarks>>> => ({ at: p, ...await readMarks(p.files, p.folder, md5) });
   const set = cleanFolder(books), near = await bookPlaces(app, path), disk = diskReading(node), vault = vaultReading(app.vault.adapter);
   // (To find the folder and to read what is in it: each has its time.)
-  const other = set === '' ? null : within(booksPlace(app, node, set), PATIENT).then((at) => (at?.reading ? within(read(at.reading), SLOW) : null));
-  const old = before.flatMap((w) => (w.disk ? (disk ? [{ ...w, files: disk }] : []) : [{ ...w, files: vault }])).map((p) => within(read(p), PATIENT));
+  const other = set === '' ? null : within(booksPlace(app, node, set), PATIENT).then(async (at) => at && { got: at.reading && await within(read(at.reading), SLOW), none: !at.reading });
+  const old = before.map(async (w) => {
+    const files = w.disk ? disk : vault;
+    return files && (w.path === path || !await app.vault.adapter.exists(w.path)) ? within(read({ folder: w.folder, disk: w.disk, files }), PATIENT) : null;
+  });
   const all = await Promise.all(near.map(read));
   early(all.flatMap((r) => r.marks));
   const [second, ...olds] = await Promise.all([other, ...old]);
   // (Where it writes now: see `place`.)
-  const ours = near.length > 0 && (set === '' || !atTop(near[0])) ? all[0] : second, folder = ours && wholePath(app, ours.at);
+  const nearest = near.length > 0 && (set === '' || !atTop(near[0])), ours = nearest ? all[0] : second?.got, folder = ours && wholePath(app, ours.at);
+  // (There is none yet: it is made when there is something to put in it.)
+  const none = !nearest && (set === '' || second?.none === true);
   return {
-    marks: [...all, second, ...olds].flatMap((r) => r?.marks ?? []),
+    marks: [...all, second?.got, ...olds].flatMap((r) => r?.marks ?? []),
     // (Only the very file: a copy that Syncthing made of it can be all that has a highlight, and people delete those.)
-    own: file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file),
+    own: none && file !== null ? [] : file === null || !ours || ours.unread.includes(file) ? null : ours.marks.filter((m) => m.file === file),
     file: file === null || !folder ? null : `${folder}/${file}`,
   };
 }
@@ -247,21 +259,16 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     if (setup.folderNew?.()) throw new Away();
     if (own && set === '') return known(own);
     const at = set === '' ? null : await within(booksPlace(app, node, set), PATIENT);
-    if (at?.reading) {
-      if (make) wrote(setup.kept, at.reading);
-      return known(at.reading);
-    }
+    if (at?.reading) return known(at.reading);
     if (set !== '' && !at) throw new Away();
     if (own && !make) return own;
-    const was = found.get(key), above = was?.folder.replace(/\/?[^/]*$/, '');
+    const was = found.get(key);
     if (was && !make) throw new Away();
-    // (It was deleted, and is made again; unless what it was in has another name now.)
-    if (was && (above === '' || await was.files.exists(above!).catch(() => false))) return was;
+    // (It was deleted, and is made again.)
+    if (was) return was;
     if (!at) return make ? { files: vaultReading(app.vault.adapter), folder: '.reading', disk: false } : null;
     if (!make) throw new Away();
-    const made = { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
-    wrote(setup.kept, made);
-    return made;
+    return { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
   };
   return {
     id,
@@ -281,13 +288,15 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       device: computer || null,
       async read(path, md5, early) {
         const own = id();
-        return bookMarks(app, node, path, setup.folder(), wroteIn(setup.kept), md5, own === null ? null : ownMarksName(own), early);
+        return bookMarks(app, node, path, setup.folder(), wroteAll(setup.kept)[md5] ?? [], md5, own === null ? null : ownMarksName(own), early);
       },
-      async file(path) {
+      async file(path, md5) {
         const own = id();
         if (own === null) throw new Error('this device keeps nothing for Forma');
+        if (!await app.vault.adapter.exists(path)) throw new Moved();
         const at = await place(path, true), whole = at && wholePath(app, at), file = whole && ownMarksFile(node, whole, own, wait);
-        if (!file) throw new Error('the vault is not a folder of this computer');
+        if (!at || !file) throw new Error('the vault is not a folder of this computer');
+        wrote(setup.kept, md5, { path, folder: at.folder, disk: at.disk });
         return file;
       },
       now: () => Date.now(),

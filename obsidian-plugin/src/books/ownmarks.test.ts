@@ -4,13 +4,13 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ownMarksFile } from '../obsidian/books';
 import { type BookSetup, type OwnBookProgress, bookReadings, ownBookProgress } from '../obsidian/booktab';
 import { makeBook, page } from './book.samples';
 import { openBook } from './epub';
 import { MarkFinder } from './markplace';
-import { type Mark, newMark, ownMarksName, parseMarks } from './marks';
+import { type Mark, newMark, ownMarksName, parseMarks, withMarks } from './marks';
 import { BookMarks, OwnMarks, type OwnMarksHost } from './ownmarks';
 import { Away, type OwnFile, ownFileName } from './ownprogress';
 import type { Progress } from './progressfile';
@@ -113,7 +113,7 @@ void (async () => {
   { // Forma is updated while a slow drive is written to: what the new one keeps stays
     const kept = new Map<string, string>(), b = bench(kept), old = new OwnMarks(b.host);
     let go = (): void => {};
-    const gate = new Promise<void>((r) => { go = r; }), file = await b.host.file('b');
+    const gate = new Promise<void>((r) => { go = r; }), file = await b.host.file('b', A);
     b.host.file = async () => ({ ...file, write: async (t) => { await gate; await file.write(t); } });
     old.save('b', book, [mark(1)]);
     void old.close();
@@ -202,6 +202,14 @@ void (async () => {
     next.start();
     await c.pass(1000);
     assert.deepEqual([idsIn(c.state.text), kept.get('forma-marks-rescue')], [['1', '2', '3'], '[]']);
+    // an older file is put back before the next try: what was kept of the later one is put in it
+    kept.set('forma-marks-rescue', JSON.stringify([['own', c.state.text]]));
+    c.state.text = null;
+    const e = bench(kept), third = new OwnMarks(e.host);
+    third.save('b', book, [mark(9)]);
+    e.state.text = withMarks(null, book, [mark(1)], 'PC')!.text;
+    await e.pass(1000);
+    assert.deepEqual([idsIn(e.state.text).sort(), kept.get('forma-marks-rescue')], [['1', '2', '3', '9'], '[]']);
     // two files at once: each keeps its own
     kept.set('forma-marks-rescue', JSON.stringify([['another', 'x']]));
     c.state.text = null;
@@ -248,7 +256,7 @@ void (async () => {
   const id = (): string => `made-here-${++made}`;
   const plain = { colour: 'yellow' as const, note: '', chapter: 'One' };
   {
-    const b = bench(), own = new OwnMarks(b.host), open = new BookMarks(own, 'b', book, finder(), id), other = new BookMarks(own, 'b', book, finder(), id);
+    const b = bench(), own = new OwnMarks(b.host), open = new BookMarks(own, () => 'b', book, finder(), id), other = new BookMarks(own, () => 'b', book, finder(), id);
     open.add(place(2, 'clocks'), plain);
     open.add(place(1, 'tide'), plain);
     open.add(place(1, 'nowhere'), plain);
@@ -281,7 +289,7 @@ void (async () => {
   }
 
   { // two tabs of a book, and a device whose clock is ahead
-    const b = bench(), own = new OwnMarks(b.host), one = new BookMarks(own, 'b', book, finder(), id), two = new BookMarks(own, 'b', book, finder(), id);
+    const b = bench(), own = new OwnMarks(b.host), one = new BookMarks(own, () => 'b', book, finder(), id), two = new BookMarks(own, () => 'b', book, finder(), id);
     const phone = (at: number, more: object): Mark => parseMarks(JSON.stringify({ format: 'reading-app-marks', version: 1, device: 'Pixel', books: [{ md5: A, marks: [{ id: 'from-the-phone', text: 'tide', href: 'OPS/c1.xhtml', changed: new Date(at).toISOString(), ...more }] }] }), 'marks-phone.json', A)![0];
     let says = [phone(NOW + 300_000, {})];
     b.host.read = async () => ({ marks: says, own: [], file: null });
@@ -326,7 +334,9 @@ void (async () => {
       memoryOf.set(own, memory);
       return own;
     };
-    const tab = (own: OwnBookProgress, path = 'Books/Novels/a.epub'): BookMarks => new BookMarks(own.marks, path, book, finder(), id);
+    /** The book is at [path], where there is a folder for it. */
+    const lay = (path: string): string => { if (fs.existsSync(dirname(join(vaultAt, path)))) fs.writeFileSync(join(vaultAt, path), ''); return path; };
+    const tab = (own: OwnBookProgress, path = 'Books/Novels/a.epub'): BookMarks => new BookMarks(own.marks, () => lay(path), book, finder(), id);
     const pc = computer(), laptop = computer(), at = `${vaultAt}/.reading`, name = ownMarksName(pc.id()!);
 
     // No folder: to look makes none, a highlight makes one, at the top of the vault.
@@ -427,7 +437,7 @@ void (async () => {
     tab(two, 'Private/a.epub').add(place(1, 'sea'), { ...plain, note: 'secret' });
     await two.marks.settled();
     await tab(two, 'Private/a.epub').refresh();
-    const shared = new BookMarks(two.marks, 'Shared/b.epub', other, finder(), id), sharedFile = `${vaultAt}/Shared/.reading/${ownMarksName(two.id()!)}`;
+    const shared = new BookMarks(two.marks, () => lay('Shared/b.epub'), other, finder(), id), sharedFile = `${vaultAt}/Shared/.reading/${ownMarksName(two.id()!)}`;
     shared.add(place(1, 'tide'), plain);
     await two.marks.settled();
     assert.ok(!fs.readFileSync(sharedFile, 'utf8').includes('secret'));
@@ -542,19 +552,55 @@ void (async () => {
     assert.deepEqual(say(laptop2), ['sea yellow']);
     fs.rmSync(`${vaultAt}/Shelf`, { recursive: true });
 
-    // What it was in got another name: at the top of the vault. A folder beside the book turns up later: what was made before is not lost.
-    fs.mkdirSync(`${vaultAt}/Books/Old/.reading`, { recursive: true });
-    for (const words of ['sea', 'tide']) {
-      tab(last, 'Books/Old/b.epub').add(place(1, words), plain);
-      await last.marks.settled();
-      if (words === 'sea') fs.renameSync(`${vaultAt}/Books/Old`, `${vaultAt}/Books/New`);
-    }
-    assert.deepEqual(fs.readdirSync(at), [ownMarksName(last.id()!)]);
-    const moved = tab(last, 'Books/New/b.epub');
-    await moved.refresh();
-    assert.deepEqual(say(moved), ['sea yellow', 'tide yellow', 'clocks yellow', 'stopped yellow']);
-    await last.marks.settled();
-    assert.equal(parseMarks(fs.readFileSync(`${vaultAt}/Books/New/.reading/${ownMarksName(last.id()!)}`, 'utf8'), 'f', A)!.length, 4);
+    // The folder of the book gets another name while its highlights wait: they go with it, and no folder turns up elsewhere.
+    fs.rmSync(at, { recursive: true, force: true });
+    fs.mkdirSync(`${vaultAt}/Novels/.reading`, { recursive: true });
+    const mv = computer(), where = { path: 'Novels/b.epub' }, mine2 = new BookMarks(mv.marks, () => where.path, book, finder(), id);
+    fs.writeFileSync(`${vaultAt}/Novels/b.epub`, '');
+    mine2.add(place(1, 'sea'), plain);
+    await mv.marks.settled();
+    mine2.add(place(1, 'tide'), plain);
+    fs.renameSync(`${vaultAt}/Novels`, `${vaultAt}/Library`);
+    await mv.marks.settled();
+    await mv.marks.close();
+    assert.equal(fs.existsSync(at), false);
+    const mv2 = computer(node, memoryOf.get(mv)), opened = new BookMarks(mv2.marks, () => 'Library/b.epub', book, finder(), id), inFile = (f: string): number => parseMarks(fs.readFileSync(`${vaultAt}/${f}/.reading/${ownMarksName(mv.id()!)}`, 'utf8'), 'f', A)!.length;
+    mv2.marks.start();
+    await mv2.marks.settled();
+    await opened.refresh();
+    assert.deepEqual(say(opened), ['sea yellow', 'tide yellow']);
+    await mv2.marks.settled();
+    assert.deepEqual([inFile('Library'), fs.existsSync(at), memoryOf.get(mv)!.get('forma-marks-waiting')], [2, false, '[]']);
+
+    // The book alone is moved, to where another .reading is: what was made before is there too. A second copy of it elsewhere tells nothing.
+    fs.mkdirSync(`${vaultAt}/Read/.reading`, { recursive: true });
+    fs.copyFileSync(`${vaultAt}/Library/b.epub`, `${vaultAt}/Read/b.epub`);
+    const second = new BookMarks(mv2.marks, () => 'Read/b.epub', book, finder(), id);
+    assert.equal((await mv2.marks.read('Read/b.epub', book)).marks.length, 0);
+    fs.rmSync(`${vaultAt}/Library/b.epub`);
+    await second.refresh();
+    await mv2.marks.settled();
+    assert.deepEqual([say(second), inFile('Read')], [['sea yellow', 'tide yellow'], 2]);
+    await mv2.marks.close();
+    for (const f of ['Library', 'Read']) fs.rmSync(`${vaultAt}/${f}`, { recursive: true });
+
+    // Highlights at the top of the vault, and then a Books folder is set that has no .reading yet: they are put there when the book is opened.
+    fs.mkdirSync(`${top}/Phone`);
+    fs.writeFileSync(`${top}/Phone/c.epub`, '');
+    const pre = computer();
+    tab(pre).add(place(1, 'sea'), plain);
+    await pre.marks.settled();
+    set.folder = `${top}/Phone`;
+    await tab(computer()).refresh();
+    assert.deepEqual(fs.readdirSync(`${top}/Phone`), ['c.epub'], 'to look makes none');
+    await tab(pre).refresh();
+    await pre.marks.settled();
+    assert.deepEqual(fs.readdirSync(`${top}/Phone/.reading`), [ownMarksName(pre.id()!)]);
+    await pre.marks.close();
+    set.folder = '';
+    fs.rmSync(`${top}/Phone`, { recursive: true });
+    fs.rmSync(at, { recursive: true });
+    fs.mkdirSync(at);
     await last.marks.close();
 
     // Damaged twice: both are kept.

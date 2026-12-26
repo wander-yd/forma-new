@@ -95,6 +95,14 @@ export function parseMarks(text: string, file: string, md5: string): Mark[] | nu
   return f.books.filter((b) => b.md5 === md5).flatMap((b) => b.marks.map((m) => parseMark(m, file, device)).filter((m) => m !== null));
 }
 
+/** All that the file [text], called [file], has, by book. */
+export function booksIn(text: string, file: string): { book: { md5: string; title: string; author: string }; marks: Mark[] }[] {
+  const f = open(text);
+  if (typeof f === 'string') return [];
+  const device = str(f.data.device) || null;
+  return f.books.map((b) => ({ book: { md5: b.md5, title: str(b.raw.title), author: str(b.raw.author) }, marks: b.marks.map((m) => parseMark(m, file, device)).filter((m) => m !== null) }));
+}
+
 /** Everything the files in [folder] (a `.reading` folder) say of the book [md5]. [unread]: the files that could not be read now. */
 export async function readMarks(files: ReadingFolder, folder: string, md5: string): Promise<{ marks: Mark[]; names: string[]; unread: string[] }> {
   const names = (await files.names(folder).catch(() => [])).filter((n) => NAME.test(n)).sort(), marks: Mark[] = [], unread: string[] = [];
