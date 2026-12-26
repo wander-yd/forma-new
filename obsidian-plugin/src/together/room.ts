@@ -81,6 +81,8 @@ export class Room {
     return out;
   }
 
+  /** Who deleted Node [id]; undefined: nobody, or it is there. */
+  deleted(id: string): Mark | undefined { return this.gone.get(id); }
   has(id: string): boolean { return this.at.has(id); }
   topic(id: string): RawTopic | undefined { return this.at.get(id)?.t; }
   placeOf(id: string): { p: string | null; l: List } | undefined { return this.at.get(id); }
@@ -190,6 +192,7 @@ export class Room {
       }
       case 'del': {
         const w = this.at.get(op.id);
+        if (!w) this.goneToo(op.id, c);
         if (!w || w.p === null) return;
         const all = this.under(op.id);
         if (all.some((t) => this.newer(t.id, c.by, c.seen))) return;
@@ -206,6 +209,15 @@ export class Room {
         for (const t of all) { this.at.delete(t.id); this.marks.delete(t.id); }
       }
     }
+  }
+
+  /** Node [id] went with a branch that somebody else deleted, and [c] deletes it too, not knowing: when the branch comes back, it does not. */
+  private goneToo(id: string, c: Numbered): void {
+    const top = this.gone.get(id), set = new Set([id]);
+    if (!top || !this.unseen(id, c)) return;
+    for (const [x, g] of this.gone) if (g.as === top.as && set.has(g.p)) set.add(x);
+    if ([...set].some((x) => [...this.gone.get(x)!.marks.values()].some((m) => m.by !== c.by && m.n > c.seen))) return;
+    for (const x of set) this.gone.set(x, { ...this.gone.get(x)!, n: c.n, by: c.by, as: id });
   }
 
   // ---------------------------------------------------------------- fields
@@ -226,6 +238,7 @@ export class Room {
       }
       if (key === 'relationships' && part !== undefined) this.reach(part, more, v, c);
       if (key === 'summaries' || key === 'boundaries') this.heads.add(id);
+      if (one !== undefined) this.later(one, id, key as typeof ROUNDS[number], part, v !== undefined);
       // (Round a Node that is not under it any more, or never came: nothing.)
       if (one !== undefined && v !== undefined && !kidsOf(t as RawTopic, 'attached').some((x) => x.id === one)) return;
       const name = `${id} ${key} ${part}`, away = this.waits(name, part), round = key === 'summaries' || key === 'boundaries';
@@ -263,6 +276,15 @@ export class Room {
       put(shape === 'loose' && Object.keys(next).length === 0 ? undefined : next);
     }
     this.mark(id, keyOf(at), c);
+  }
+
+  /** Node [one], deleted from under [id], is put in item [part] of its Boundaries or summaries, or taken out of it: that is how it comes back. */
+  private later(one: string, id: string, of: typeof ROUNDS[number], part: string, there: boolean): void {
+    const g = this.gone.get(one), t = this.topic(id);
+    if (!g || !t || g.p !== id) return;
+    const rounds = (g.rounds ?? []).filter((r) => r.e.id !== part);
+    const e = !there ? undefined : (Array.isArray(t[of]) ? (t[of] as unknown[]) : []).find((x): x is Json => isObject(x) && x.id === part) ?? this.emptied.get(`${id} ${of} ${part}`);
+    this.gone.set(one, { ...g, rounds: e ? [...rounds, { of, e }] : rounds });
   }
 
   /** The Boundary or summary [e] as somebody puts it on a Node, with what others said of it where it was: that [by] did not know at number [seen]. */

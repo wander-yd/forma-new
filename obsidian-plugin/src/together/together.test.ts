@@ -678,6 +678,61 @@ const boxed = (s: RawSheet): void => { const b = get(s, 'b'); b.children = { att
   const s = t.settle();
   assert.deepEqual([bracketsOn(get(s, 'box')), lines(s).sort()], [['f1'], ['l1 a1-b2 then', 'l2 c-f1']]);
 }
+{ // A new view of a branch is taken back, also when somebody named the branch, and the view with it, since.
+  const t = table();
+  t.edit(0, (s) => { s.rootTopic.children!.detached = [...kidsOf(s.rootTopic, 'detached'), node('v', 'Days', { formaView: { of: 'b' } })]; }); t.settle();
+  t.edit(1, (s) => { title('b', 'new')(s); title('v', 'new')(s); }); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.equal(find(t.settle(), 'v'), undefined);
+}
+{ // The room did not take a change (too big, or not allowed): when a later one of the same device comes, that one is gone here too, with its undo.
+  const s = withFloats(), ann = new Mine(new Room(s), 'ann'), other = new Room(s);
+  const one = (how: (s: RawSheet) => void): Change => { const x = clone(ann.sheet); how(x); return ann.edit(x)!; };
+  one(title('a1', 'refused')); const c = one(title('r', 'ann'));
+  one(title('a2', 'waits'));
+  for (const x of [{ ...c, n: 1 }, { by: 'ben', c: 1, seen: 1, n: 2, ops: [{ k: 'set', id: 'r', at: ['title'], v: 'ben' }] } as Numbered]) { assert.equal(ann.hear(x), 'done'); other.do(x); }
+  assert.deepEqual([ann.unsent.length, get(ann.sheet, 'a1').title, get(ann.sheet, 'a2').title, get(ann.sheet, 'r').title], [1, 'a1', 'waits', 'ben']);
+  assert.equal(ann.undo().left, 0); assert.equal(ann.undo().left, 1); assert.equal(ann.canUndo, false);
+  assert.equal(text(ann.sheet), text(other.sheet));
+  one(title('a1', 'refused')); const last = { ...one(title('r', 'ann')), n: 3 };
+  ann.hear({ ...last, c: last.c - 2, ops: [] }); // (the undo from before)
+  ann.hear({ ...last, n: 4 }); other.do(last);
+  assert.deepEqual([ann.unsent.length, text(ann.sheet)], [0, text(other.sheet)]);
+}
+// A Node is put in a Boundary, or taken out of one, while somebody deletes it and then takes that back: in it, or out of it, whoever was first.
+for (const first of [0, 1]) for (const [gone, how, want] of [
+  [['b3'], (s: RawSheet): void => { (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1', 'b2', 'b3']; }, ['b1', 'b2', 'b3']],
+  [['b1', 'b2'], (s: RawSheet): void => { (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1']; }, ['b1']],
+  [['b3', 'b1', 'b2'], (s: RawSheet): void => { (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1', 'b2', 'b3']; }, ['b1', 'b2', 'b3']],
+  [['b2'], (s: RawSheet): void => { (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1']; }, ['b1']],
+] as [string[], (s: RawSheet) => void, string[]][]) {
+  const s0 = withFloats();
+  add('b3', 'b')(s0);
+  const t = new Table(s0, ['ann', 'ben']);
+  t.edit(0, (s) => gone.forEach((id) => drop(id)(s))); t.edit(1, how);
+  t.send(first); t.send(1 - first); t.settle();
+  t.who(0).undo();
+  const s = t.settle();
+  assert.deepEqual([[...kids(s, 'b')].sort(), members(s, 'b')], [['b1', 'b2', 'b3'], [['f1', want]]], `${first} first, ${gone}`);
+}
+// A branch is deleted while somebody deletes a Node in it; when the branch comes back, by an undo or for a change in it, that Node does not.
+for (const first of [0, 1]) for (const how of ['undone', 'changed']) {
+  const t = new Table(withFloats(), ['ann', 'ben', 'mei']);
+  t.edit(0, drop('b')); t.edit(1, drop('b1')); if (how === 'changed') t.edit(2, title('b2', 'mei'));
+  t.send(first); t.send(1 - first); t.settle();
+  if (how === 'undone') t.who(0).undo();
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'b'), find(s, 'b11')], [['b2'], undefined], `${first} first, ${how}`);
+}
+{ // The same, but something in that Node was changed by a third: by one who did it after both, then all of it is back; or before, and only the first knew: the Node stays.
+  const t = new Table(withFloats(), ['ann', 'ben', 'mei']);
+  t.edit(0, drop('b')); t.edit(1, drop('b1')); t.edit(2, title('b1', 'mei')); t.send(0); t.send(1); t.send(2);
+  assert.deepEqual([kids(t.settle(), 'b'), kids(t.who(0).sheet, 'b1')], [['b1', 'b2'], ['b11', 'b12']]);
+  const u = new Table(withFloats(), ['ann', 'ben', 'mei']);
+  u.edit(1, drop('b1')); u.edit(2, title('b11', 'mei')); u.send(2); u.hear(0); u.edit(0, drop('b')); u.send(0); u.send(1); u.settle();
+  u.who(0).undo();
+  assert.equal(get(u.settle(), 'b11').title, 'mei');
+}
 // The tags of a Node in another order, while somebody deletes it: it stays.
 for (const first of [0, 1]) {
   const t = table();

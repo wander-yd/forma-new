@@ -66,7 +66,8 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unk
   for (const [id, { t, p, l }] of now) {
     const o = was.get(id);
     if (!o || o.t === t) continue;
-    // A note box is one text: who changes a word of it says all of it, so that two texts are never mixed.
+    // A note box is one text: who changes a word of it says all of it, so that two texts are never mixed. (One who still
+    // saw a plain Node, that somebody else is just making a note box of, says its title alone: that is the first line then.)
     const box = isNoteBox(t, l === 'detached' && p === b.id) || isNoteBox(o.t, o.l === 'detached' && o.p === a.id);
     const kids = new Set(kidsOf(t, 'attached').map((c) => c.id));
     const topics = new Set(kidsOf(t, 'summary').map((c) => c.id));

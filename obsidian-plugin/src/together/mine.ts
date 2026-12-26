@@ -54,8 +54,12 @@ export class Mine {
     if (c.n <= this.agreed.n) return 'had';
     if (c.n > this.agreed.n + 1) return 'gap';
     this.agreed.do(c);
-    if (c.by === this.me && this.waiting[0]?.c === c.c) { this.waiting.shift(); return 'done'; } // (it is in sight since it was made)
-    if (this.waiting.length === 0) this.room.do(c);
+    const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1, refused = new Set(this.waiting.slice(0, Math.max(own, 0)).map((w) => w.c));
+    this.waiting.splice(0, own + 1);
+    if (own === 0) return 'done'; // (it is in sight since it was made)
+    // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more.
+    if (refused.size > 0) for (const steps of [this.undos, this.redos]) steps.splice(0, steps.length, ...steps.filter((s) => !refused.has(s.c)));
+    if (this.waiting.length === 0 && refused.size === 0) this.room.do(c);
     else {
       this.room = this.agreed.copy();
       // What a step is taken back to is what was there before it in the room's order: with [c] in it.
@@ -128,6 +132,7 @@ export class Mine {
     // The fields of [f], without the Boundaries that are on another Node than [t] now.
     const here = (f: Json, t: RawTopic): Json => {
       const out = fieldsOf(f);
+      if (isObject(out.formaView)) delete out.title; // (worked out from its branch: nobody changed the box)
       for (const of of ['boundaries', 'summaries']) if (Array.isArray(out[of])) { out[of] = (out[of] as Json[]).filter((e) => typeof e.id !== 'string' || !room.elsewhere(e.id, t)); if ((out[of] as Json[]).length === 0) delete out[of]; }
       return out;
     };
@@ -136,7 +141,7 @@ export class Mine {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
         case 'order': return (op.id === '' || room.has(op.id)) && !others(room.last(op.id, [op.at[0], ORDER]));
-        case 'put': return !room.has(op.id) && room.has(op.p);
+        case 'put': return !room.has(op.id) && room.has(op.p) && !others(room.deleted(op.id));
         case 'move': {
           const now = room.placeOf(op.id), then = was.get(op.id);
           return now !== undefined && now.p === then?.p && now.l === then.l && !others(room.lastPlace(op.id))
