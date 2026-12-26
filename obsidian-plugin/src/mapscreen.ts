@@ -5,6 +5,7 @@
 // through MapHost. Everything it needs of the app comes through a ScreenShell: the files, the vault, links, notices,
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
+import { fingerUsed } from './mapview/ui';
 import { speed } from './core/speedlog';
 import { RawTopic, type XmindDoc } from './xmind';
 import { MapStore } from './store/mapstore';
@@ -73,6 +74,7 @@ import { ScreenKeys, typingIn } from './screen/keys';
 import { ScreenCommands } from './screen/commands';
 import { ScreenBars } from './screen/bars';
 import { ScreenPictures } from './screen/pictures';
+import { ScreenPdfBar } from './screen/pdfbar';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
@@ -230,6 +232,7 @@ export class MapScreen {
     get viewer() { return screen.kinds.viewer; },
     get titlePictures() { return screen.titlePictures; },
     get screenPictures() { return screen.screenPictures; },
+    get pdfBar() { return screen.pdfBar; },
     get notePictures() { return screen.kinds.notePictures; },
     get preview() { return screen.preview; },
     get stores() { return screen.stores; },
@@ -295,6 +298,8 @@ export class MapScreen {
   readonly bars = new ScreenBars(this.parts);
   readonly outline = new ScreenOutline(this.parts);
   readonly screenPictures = new ScreenPictures(this.parts);
+  /** The bar under a selected PDF page (screen/pdfbar.ts). */
+  private readonly pdfBar = new ScreenPdfBar(this.parts);
   readonly room = new ScreenRoom(this.parts);
   readonly reveal = new ScreenReveal(this.parts);
   readonly input = new ScreenInput(this.parts);
@@ -415,7 +420,7 @@ export class MapScreen {
     notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     showPicture: (src, alt, crop) => this.kinds.viewer.open(src, alt, crop),
-    showDiagram: (svg) => this.kinds.viewer.openDiagram(svg),
+    showDiagram: (svg, at) => { if (!at || !fingerUsed(this.shell.platform) || !this.notePages.showDiagram(at.id, at.nth, at.code)) this.kinds.viewer.openDiagram(svg); },
     takeOutNote: (id) => { this.kinds.notePictures.takeOut(id); },
     placePicture: (out, at) => this.kinds.notePictures.place(out, at),
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),
@@ -620,6 +625,7 @@ export class MapScreen {
     this.svg.appendChild(this.world);
     el.appendChild(this.svg);
     this.register(this.screenPictures.row.watch());
+    this.register(() => this.kinds.freeFiles.pdfs.reset()); // (the PDFs' places are the plugin's: given back)
 
     const until = (f: () => void): void => this.register(f);
     this.input.watch(until);
@@ -663,6 +669,7 @@ export class MapScreen {
     // Who links here changes when another Forma file is saved, renamed or removed, or the link index catches up.
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.draw.soon(); }
+      else if (event === 'modify' && f && fileKind(f.name) === 'pdf') this.draw.soon(); // (a page shown is read again)
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.draw.soon();
       if (this.viewOnly) return; // (no other file is read for this one, and nobody is listed as linking here)
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
@@ -748,6 +755,7 @@ export class MapScreen {
     this.notePages.forgetReturn();
     this.gestures.reset();
     this.kinds.viewer.close();
+    this.notePages.flow.close(); // (written into the file that is being left)
     this.boundaries.reset();
     this.connectors.reset();
     this.letGo();
@@ -792,15 +800,16 @@ export class MapScreen {
     this.place.readBranch();
   }
 
-  /** A phone's note page is open over the map. */
-  get pageOpen(): boolean { return this.notePages.page.isOpen; }
+  /** A phone's note page, or a flowchart full screen, is open over the map. */
+  get pageOpen(): boolean { return this.notePages.isOpen; }
 
-  /** Closes the note page (the Back gesture of a phone). */
-  closePage(): void { this.notePages.page.close(); }
+  /** Closes the one on top (the Back gesture of a phone). */
+  closePage(): void { this.notePages.closeTop(); }
 
   /** The page is going to the background or away (a phone switching apps): text still being typed is saved with the file now. */
   settle(): void {
     this.host.finishEditing?.(true);
+    this.notePages.flow.settle();
   }
 
   /** A command from outside the screen (the command palette), taken as a menu's is. */
@@ -821,6 +830,7 @@ export class MapScreen {
     this.preview.destroy();
     this.kinds.viewer.close();
     this.screenPictures.reset();
+    this.pdfBar.reset();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
     this.letGo();
     this.gestures.reset();
@@ -870,6 +880,8 @@ export class MapScreen {
     this.editing.place(); // the title editor stays over its topic
     this.players.follow(); // a playing video stays over its card
     this.screenPictures.row.update(); // the buttons stay over their picture
+    this.kinds.freeFiles.pdfs.moved(); // PDF pages in sight are asked for, sharp when zoomed in
+    this.pdfBar.update(); // and the bar stays under its page
     this.host.bus.emit('moved'); // the paste chip follows its note
     this.bars.update(); // the menu follows the selected topic
     this.bars.scrollbars?.moved(); // a page's scroll bars show where the view is

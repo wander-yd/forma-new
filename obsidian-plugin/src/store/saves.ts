@@ -100,6 +100,18 @@ export function setSaves(doc: XmindDoc, saves: string[]): void {
   doc.entries['forma.json'] = strToU8(JSON.stringify(info));
 }
 
+/**
+ * Did the file on disk, with the chain [theirs], go its own way from the version with the chain [ours], which this device
+ * last read or wrote there? Then what is only in [ours] would be gone if the file were just read in: some program or sync
+ * put the file over it without having seen it.
+ * Not so: it goes on from ours; or it is an older version of ours, put back on purpose. 'unknown': no save is in both.
+ */
+export function wentApart(ours: string[], theirs: string[]): boolean | 'unknown' {
+  if (ours.length === 0 || theirs.length === 0) return 'unknown';
+  if (theirs.includes(ours[0]) || ours.includes(theirs[0])) return false;
+  return theirs.some((id) => ours.includes(id)) || 'unknown';
+}
+
 /** Both chains in one, newest first from each in turn, so either device still finds an id it has after a merge. */
 export function joinChains(a: string[], b: string[]): string[] {
   const out: string[] = [];

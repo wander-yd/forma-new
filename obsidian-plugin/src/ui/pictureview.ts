@@ -116,8 +116,8 @@ export class PictureViewer {
     this.show(shown, fit, tools, img);
   }
 
-  /** A diagram's drawing (a copy of [svg]) as large as the screen holds, on the theme's background. */
-  openDiagram(svg: Element): void {
+  /** A diagram's drawing (a copy of [svg]) as large as the screen holds, on the theme's background. [code]: a Code button under it. */
+  openDiagram(svg: Element, code?: { run(): void; room: number | null }): void {
     const doc = this.host.ownerDocument;
     const box = doc.createElement('div');
     box.className = 'fn-note fn-pview-diagram';
@@ -130,6 +130,19 @@ export class PictureViewer {
     const [, , w, h] = (drawing.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
     // (A drawing is sharp at any size: it may fill the screen, up to three times its own size.)
     this.show(box, (el) => sizeToFit(el, inner, w, h, 3, 24));
+    if (code) this.underDiagram(box, code, (el) => sizeToFit(el, inner, w, h, 3, 24));
+  }
+
+  private underDiagram(box: HTMLElement, code: { run(): void; room: number | null }, fit: (el: HTMLElement) => void): void {
+    const el = this.el!, doc = el.ownerDocument;
+    el.classList.add('fn-pview-tools');
+    if (code.room !== null) el.style.setProperty('--fn-room', `${code.room}px`);
+    const bar = doc.createElement('div');
+    bar.className = 'fn-pview-bar';
+    bar.appendChild(viewerButton(doc, 'code', 'Code', null, undefined, () => { this.close(); code.run(); }));
+    el.appendChild(bar);
+    fit(el); // (less room now)
+    box.style.transform = 'translate(0px, 0px) scale(1)';
   }
 
   private show(shown: HTMLElement, fit: (el: HTMLElement) => void, tools?: ViewerTools, img?: HTMLImageElement): void {

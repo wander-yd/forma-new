@@ -1,9 +1,9 @@
 // The saved filters of the Tasks tab (docs/design/todoist-style.md §4, TD6): a name and the chips of the search box, kept in
 // one file beside the Daywheel's days, so they sync. A change is made to what the file says at that moment (read, change,
-// write), never to what was last shown, so filters added on another device are kept. A file that cannot be read is never
+// write, in one turn with other programs on this computer), never to what was last shown, so filters added on another device are kept. A file that cannot be read is never
 // written. Pure calculation and Core's text files (core/files.ts): no page, no Obsidian.
 
-import type { TextFiles } from '../core/files';
+import { type TextFiles, inTurn } from '../core/files';
 import type { Chip } from '../search/chips';
 import { PRIORITIES } from '../board/priority';
 import { STATUSES } from '../board/model';
@@ -123,7 +123,7 @@ export class FilterStore {
 
   /** Makes [change] and saves it. Returns what was there of the filter it names, and at which place (for Undo). */
   change(change: FilterChange): Promise<{ filter: Raw; at: number } | null> {
-    return this.queue(async () => {
+    return this.queue(() => inTurn(this.files, FILTERS_PATH, async () => {
       const raw = await this.current();
       const id = change.do === 'restore' ? change.filter.id : change.id;
       const at = raw.findIndex((f) => f.id === id);
@@ -132,6 +132,6 @@ export class FilterStore {
       await this.files.write(FILTERS_PATH, serializeFilters(next));
       this.show(next);
       return at < 0 ? null : { filter: raw[at], at };
-    });
+    }));
   }
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { parse } from 'pele';
 import { textToClipAs } from '../paste';
 import { htmlToMarkdown } from './pasted';
-import { OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
+import { diagramCodeAt, diagramNumber, followDiagram, setDiagramAt, flowchartsReady, makesFlowcharts, newFlowchart, OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
 import { htmlOf } from './htree';
 import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
@@ -14,6 +15,28 @@ import { titleKey } from './titlehtml';
 const CODE = 'flowchart LR\n  A[Start] --> B{OK?}';
 const NOTE = `\`\`\`mermaid\n${CODE}\n\`\`\``;
 const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+// A diagram of a note, by its number among them (the phone's full-screen flowchart, M5): only its block changes.
+{
+  const two = `Plan\n\n\`\`\`mermaid\n${CODE}\n\`\`\`\n\`\`\`js\nx\n\`\`\`\n  * kept as typed\n\`\`\`mermaid\npie\n\`\`\``;
+  assert.equal(diagramCodeAt(two, 0), CODE);
+  assert.equal(diagramCodeAt(two, 1), 'pie');
+  assert.equal(diagramCodeAt(two, 2), null);
+  assert.equal(diagramNumber(two, 2), 0);
+  assert.equal(diagramNumber(two, 3), -1, 'a js block is no diagram');
+  assert.equal(diagramNumber(two, 5), 1);
+  assert.equal(setDiagramAt(two, 1, 'pie\n "a" : 1'), two.replace('pie', 'pie\n "a" : 1'));
+  assert.equal(setDiagramAt(two, 0, null), two.replace(`\`\`\`mermaid\n${CODE}\n\`\`\`\n`, ''));
+  assert.equal(setDiagramAt(two, 2, 'x'), null);
+  assert.equal(setDiagramAt(NOTE, 0, null), '', 'a note that was only the diagram is left empty');
+  const note = (...codes: string[]): string => codes.map((c) => `\`\`\`mermaid\n${c}\n\`\`\``).join('\n');
+  assert.equal(followDiagram(note('a', 'b', 'c'), `more words\n${note('a', 'b', 'c')}`, 1), 1);
+  assert.equal(followDiagram(note('a', 'b', 'c'), note('b', 'c'), 1), 0, 'an earlier one went: the same chart is followed');
+  assert.equal(followDiagram(note('a', 'b'), note('x', 'a', 'b'), 1), 2, 'one came before it');
+  assert.equal(followDiagram(note('a', 'b'), note('a', 'B2'), 1), 1, 'it was changed where it is');
+  assert.equal(followDiagram(note('a', 'b'), note('a'), 1), -1, 'it went');
+  assert.equal(followDiagram(note('a', 'b', 'c'), note('b2', 'c'), 1), -1, 'not another chart in its place');
+}
 
 assert.ok(isDiagramLang('mermaid'));
 assert.ok(!isDiagramLang('js') && !isDiagramLang('') && !isDiagramLang('mermaidx'));
@@ -165,11 +188,25 @@ void (async () => {
   assert.equal(htmlOf(diagramNode('flowchart LR\n A[')),
     '<div class="fn-diagram-bad"><pre class="fn-code"><code>flowchart LR\n A[</code></pre><div class="fn-diagram-why">Diagram error on line 2</div></div>');
 
+  // Clicking in a flowchart needs a drawer that also says what the code means.
+  assert.equal(flowOf(CODE), null);
+  assert.equal(await flowchartsReady(), false);
+  provideDiagrams(async () => ({ ...engine, parse }));
+  assert.equal(makesFlowcharts(), true, 'offered before the drawer is ready');
+  assert.equal(await flowchartsReady(), true);
+  assert.deepEqual(flowOf(wholeDiagram(newFlowchart())!)?.steps.map((x) => x.words), ['New step']);
+  drawDiagram(CODE);
+  await settled();
+  assert.deepEqual(flowOf(CODE)?.steps.map((x) => x.words), ['Start', 'OK?']);
+  assert.equal(flowOf('sequenceDiagram\n A->>B: hi'), null);
+
   // An app too old to have the drawer.
   provideDiagrams(async () => 'old');
   drawDiagram(CODE);
   await settled();
   assert.deepEqual(drawDiagram(CODE), { message: OLD_APP });
+  assert.equal(makesFlowcharts(), false);
   provideDiagrams(null);
+  assert.equal(makesFlowcharts(), false);
   console.log('diagrams ok');
 })();

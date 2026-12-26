@@ -10,16 +10,26 @@ import { BOUNDARY, COPY, CUT, DELETE, DUPLICATE, intoNoteItem, multiSelectItem, 
  * Boundary, Open in Obsidian, Reset size and Put into note box ([intoNote]). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
  * so no Move to or Paste into it.
  */
-export function pictureMenu(selectedIds: string[], id: string, resizable = true, intoNote = true, out?: FileOutItems): MenuEntry[] {
+export function pictureMenu(selectedIds: string[], id: string, resizable = true, intoNote = true, out?: FileOutItems, pdf?: PdfItems): MenuEntry[] {
   const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE, '-', BOUNDARY];
   if (selectedIds.length === 1) {
     m.push('-',
+      ...pdfEntries(id, pdf),
       openInObsidianItem(id),
       ...fileOutEntries(id, out),
       ...(resizable ? [resetSizeItem(id)] : []),
       ...(intoNote ? [intoNoteItem(id)] : []));
   }
   return m;
+}
+
+/** A PDF's own items: 'card' is one not showing its page yet, 'page' one that does. */
+export type PdfItems = 'card' | 'page';
+
+function pdfEntries(id: string, pdf?: PdfItems): MenuEntry[] {
+  const item = (title: string, icon: string, key: 'show-pages' | 'show-card' | 'start-page'): MenuEntry => ({ title, icon, cmd: { do: 'file', key, id } });
+  if (pdf === 'card') return [item('Show pages', 'book-open', 'show-pages')];
+  return pdf === 'page' ? [item('Start at this page', 'bookmark', 'start-page'), item('Show as card', 'file', 'show-card')] : [];
 }
 
 /** The items that take the file out of Forma, for the ones [out] allows: Copy file, Show in folder, Open in default app, Share. */
@@ -38,9 +48,10 @@ function fileOutEntries(id: string, out?: FileOutItems): MenuEntry[] {
  * The phone's ⋮ menu on a selected free picture [id] (the dark bar has Cut, Copy, Paste and Delete already): Crop (when
  * [crop]: a picture, not a video or card), Duplicate, Open in Obsidian, Reset size, Put into note box, Boundary and Multi-select (and Share for a file card).
  */
-export function pictureMoreMenu(multiMode: boolean, id: string, opts: { crop: boolean; resizable: boolean; intoNote: boolean }, out?: FileOutItems): MenuEntry[] {
+export function pictureMoreMenu(multiMode: boolean, id: string, opts: { crop: boolean; resizable: boolean; intoNote: boolean; pdf?: PdfItems }, out?: FileOutItems): MenuEntry[] {
   return [
     ...(opts.crop ? [{ title: 'Crop', icon: 'crop', cmd: { do: 'file', key: 'crop', id } } as MenuEntry] : []),
+    ...pdfEntries(id, opts.pdf),
     DUPLICATE,
     openInObsidianItem(id),
     ...fileOutEntries(id, out),

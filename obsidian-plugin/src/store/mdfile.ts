@@ -5,7 +5,7 @@
 // in too (store/mdcopy.ts). The only place a shown .md is written (src/boundaries.test.ts). What the text looks like in the map is store/mapdocs.ts. No page, no Obsidian, no timers:
 // how to wait is handed in.
 
-import type { Files } from '../core/files';
+import { type Files, inTurn } from '../core/files';
 import type { Side } from './merge';
 import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
@@ -297,8 +297,11 @@ export class MdFile {
     const at = this.options.now?.() ?? new Date();
     for (let n = 1; ; n++) {
       const p = conflictPath(this.path, at, n);
-      if (await this.files.exists(p)) continue;
-      await this.files.writeBytes(p, new TextEncoder().encode(text));
+      if (!(await inTurn(this.files, p, async () => {
+        if (await this.files.exists(p)) return false;
+        await this.files.writeBytes(p, new TextEncoder().encode(text));
+        return true;
+      }))) continue;
       this.copied.set(seenOf(text), p);
       if (this.copied.size > 500) this.copied.delete(this.copied.keys().next().value!);
       return p;
@@ -394,9 +397,11 @@ export class MdFile {
 
   /**
    * Writes [text] over [disk] and reads it back. 'changed': the file holds neither (someone else wrote it); nothing of
-   * that was written over.
+   * that was written over. In one turn, so that no other program on this computer writes in between.
    */
-  private async put(text: string, disk: string): Promise<'landed' | 'changed' | 'failed'> {
+  private put(text: string, disk: string): Promise<'landed' | 'changed' | 'failed'> { return inTurn(this.files, this.path, () => this.putNow(text, disk)); }
+
+  private async putNow(text: string, disk: string): Promise<'landed' | 'changed' | 'failed'> {
     let other = false;
     try {
       await this.process((now) => {

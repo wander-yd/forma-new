@@ -93,11 +93,13 @@ export class FileSaver implements Saver {
       look: () => this.look(),
       newer: (disk, local, at) => this.incoming.newer(disk, local, at),
       drop: () => this.drop(),
-      send: (entries, content, id, put) => this.send(entries, content, id, put),
+      send: (entries, content, id) => this.send(entries, content, id),
       writeNow: (doc, always) => this.writeNow(doc, always),
-      putNow: (doc) => this.putNow(doc),
     };
   }
+
+  /** The draft that is in the map and not in the file yet: the path it is kept under, and what `stashes` was then. */
+  private mergedDraft: { path: string; stashes: number } | null = null;
 
   /** Runs [work] in the queue, after what is there; it counts as pending until it is done. */
   private inQueue(work: () => Promise<void>): void {
@@ -135,13 +137,7 @@ export class FileSaver implements Saver {
 
   save(doc: XmindDoc, sheets?: Kept): void {
     this.file.editedAt = this.now().getTime();
-    if (this.closed) {
-      this.failed++;
-      this.file.unsaved = true; // if the file comes back (Syncthing may delete and make it again), this is merged in
-      if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
-      this.toldClosed = true;
-      return;
-    }
+    if (this.closed) { this.notSaved(); return; }
     // The map is taken now (its frozen snapshot, the save id, the names): a later edit does not change what this save
     // writes. Making its text and compressing it wait until the screen has been drawn (Q2, I7c).
     const snap = this.stamp(doc, sheets);
@@ -156,13 +152,8 @@ export class FileSaver implements Saver {
       this.waitingSaves.shift();
       try {
         await frame; // the edit is drawn; the queue keeps the saves in order meanwhile
-        if (this.closed) {
-          // The file went away after this save was asked for: not saved, and merged in if the file comes back.
-          this.failed++;
-          this.file.unsaved = true;
-          if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
-          this.toldClosed = true;
-        } else if (generation === this.generation) {
+        if (this.closed) this.notSaved(); // the file went away after this save was asked for
+        else if (generation === this.generation) {
           // made into text and compressed here, after the frame
           if (await this.writeStamped(snap)) this.title.wrote(title.words); // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
@@ -172,6 +163,14 @@ export class FileSaver implements Saver {
       }
     });
     if (title.changed) this.queue.add(() => this.title.renameNow());
+  }
+
+  /** The file is gone: the edit is not saved, which is said once. If the file comes back (Syncthing may delete and make it again), it is merged in. */
+  private notSaved(): void {
+    this.failed++;
+    this.file.unsaved = true;
+    if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
+    this.toldClosed = true;
   }
 
   /** The map as it is now is written by whoever calls this: the saves waiting from before have older ones, and are dropped. */
@@ -269,7 +268,9 @@ export class FileSaver implements Saver {
       if (!draft) return;
       await this.look(); // the map first shows what the file has now
       if (this.store?.typing) return; // not under the typing: the draft stays for the next time
-      if (await this.incoming.draft(draft)) await drafts.clear(path);
+      const done = await this.incoming.draft(draft);
+      if (done === true) await drafts.clear(path);
+      else if (done === 'waits') this.mergedDraft = { path, stashes: this.stashes };
     });
   }
 
@@ -287,55 +288,58 @@ export class FileSaver implements Saver {
 
   /**
    * Writes a stamped map (the costly part of a save). A snapshot is made into text here: the same text the map had at its
-   * edit, since a snapshot reads as the map did and nothing can change it. [put]: without looking at the disk first (the
-   * map was just merged with the file). [always]: also when only .md files changed. Whether the file has the map now.
+   * edit, since a snapshot reads as the map did and nothing can change it. [always]: also when only .md files changed.
+   * Whether the file has the map now.
    */
-  private async writeStamped(s: Stamped, put = false, always = false): Promise<boolean> {
+  private async writeStamped(s: Stamped, always = false): Promise<boolean> {
     const start = performance.now();
     const content = typeof s.sheets === 'string' ? s.sheets : JSON.stringify(s.sheets);
     if (typeof s.sheets !== 'string') speed.add('save text', performance.now() - start);
-    if (this.docs.shows(content)) return this.docs.write(s, content, put, always);
+    if (this.docs.shows(content)) return this.docs.write(s, content, always);
     this.docs.none();
-    return this.send(s.entries, content, s.id, put);
+    return this.send(s.entries, content, s.id);
   }
 
   /** Compresses and writes one version of the map. Whether the file has it now. */
-  private async send(entries: Record<string, Uint8Array>, content: string, id: string | undefined, put: boolean): Promise<boolean> {
+  private async send(entries: Record<string, Uint8Array>, content: string, id: string | undefined): Promise<boolean> {
     const start = performance.now();
     const bytes = packMap({ entries, content });
     speed.add('compress', performance.now() - start, kb(bytes.length));
-    if (put) await this.file.put(bytes, id);
-    else await this.write(bytes, id);
+    await this.write(bytes, id);
     return this.known === bytes;
   }
 
-  /** Stamps [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). [always]: see writeStamped. */
+  /**
+   * Stamps [doc] and writes it with the usual check of the disk first: for a save made right away (a rename, a map just
+   * merged with the file: when the file changed again meanwhile, it is merged again). [always]: see writeStamped.
+   */
   private async writeNow(doc: XmindDoc, always = true): Promise<void> {
-    await this.writeStamped(this.stamp(doc), false, always);
-  }
-
-  /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
-  private async putNow(doc: XmindDoc): Promise<void> {
-    await this.writeStamped(this.stamp(doc), true, true);
+    await this.writeStamped(this.stamp(doc), always);
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
   private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
-    const disk = await this.file.read();
-    if (disk !== null && this.known !== null && !sameBytes(disk, this.known)) {
-      // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
-      if (this.store?.typing) {
-        // FS11: not under the typing; it is merged in with what is typed when the editor closes. A caller waiting for
-        // its save (quick capture) learns it did not go in yet.
-        this.failed++;
-        this.file.unsaved = true;
-        this.waiting = true;
-        return;
-      }
-      await this.incoming.newer(disk, true, await this.file.changedAt());
+    const disk = await this.file.putOver(bytes, id);
+    if (disk === null) {
+      // The map a draft was merged into is in the file now: the draft is forgotten, unless the page kept a newer one since.
+      const mine = this.mergedDraft;
+      this.mergedDraft = null;
+      if (mine?.stashes === this.stashes) await this.drafts?.clear(mine.path).catch(() => {});
       return;
     }
-    await this.file.put(bytes, id);
+    if (disk === 'closed') { this.notSaved(); return; }
+    // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
+    if (this.store?.typing) {
+      // FS11: not under the typing; it is merged in with what is typed when the editor closes. A caller waiting for
+      // its save (quick capture) learns it did not go in yet.
+      this.failed++;
+      this.file.unsaved = true;
+      this.waiting = true;
+      return;
+    }
+    const failed = this.failed;
+    await this.incoming.newer(disk, true, await this.file.changedAt());
+    if (this.file.unsaved && this.failed === failed) this.failed++; // (typing began meanwhile, or the file cannot be read: whoever waits for this save learns that it is not in)
   }
 
   /** A check (FS7, FS8): our own write, or nothing new, is left alone; a newer file is read in. */

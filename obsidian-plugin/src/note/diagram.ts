@@ -2,11 +2,14 @@
 // Pele, obsidian/diagrams.ts); where the app cannot (web, a friend's page) the code shows as before. Plain data and no
 // page, so it is tested without a browser.
 
-import { readMarkdown } from './markdown';
+import { type Flow, type FlowParser, NEW_STEP, newFlow, readFlow } from './flow/edit';
+import { type MdDoc, readMarkdown, writeMarkdown } from './markdown';
 
 /** What an app's diagram drawer gives: an SVG, or it throws with the line (from 1, 0: unknown) that is wrong. */
 export interface DiagramEngine {
   render(code: string, options: Record<string, unknown>): { svg: string };
+  /** What the code means, or it throws. Not given: diagrams are only looked at. */
+  parse?: FlowParser;
   /** What drawn sizes depend on besides the code (the app's version): sizes kept on the device are per stamp. */
   stamp: string;
 }
@@ -51,6 +54,19 @@ export function loadDiagrams(): void {
     (e: unknown) => { console.error('Forma: diagrams could not be loaded', e); }, // the code stays; not asked again
   );
 }
+
+/** May a flowchart be made by clicking here? (Known for sure once the drawer is ready: flowchartsReady.) */
+export const makesFlowcharts = (): boolean => !!loader && engine !== 'old' && (engine === null || !!engine.parse);
+
+/** Gets the drawer ready; can a flowchart be made by clicking with it? */
+export async function flowchartsReady(): Promise<boolean> {
+  loadDiagrams();
+  await loading;
+  return engine !== null && makesFlowcharts();
+}
+
+/** A new flowchart of one step, as the block of a note. */
+export const newFlowchart = (): string => `\`\`\`mermaid\n${newFlow(NEW_STEP).code}\n\`\`\``;
 
 /** Calls [f] when diagrams can be drawn (what shows their code is then drawn again). Returns how to stop. */
 export function onDiagrams(f: () => void): () => void {
@@ -100,6 +116,45 @@ export function drawDiagram(code: string): Drawn {
     drawn.set(code, d);
   }
   return d;
+}
+
+/** [code] as a flowchart to change by clicking (flow/edit.ts); null when only its code can be changed. */
+export function flowOf(code: string): Flow | null {
+  return engine && engine !== 'old' && engine.parse ? readFlow(code, engine.parse) : null;
+}
+
+/** Where the diagram blocks of a note are, among its blocks. */
+const diagramBlocks = (doc: MdDoc): number[] => doc.blocks.flatMap((b, i) => (b.type === 'code' && isDiagramLang(b.lang) ? [i] : []));
+
+/** Which diagram of note [text] its block [index] is (from 0); -1 when that block is none. */
+export const diagramNumber = (text: string, index: number): number => diagramBlocks(readMarkdown(text)).indexOf(index);
+
+/** The Mermaid code of diagram [nth] of note [text]; null when it has no such one. */
+export function diagramCodeAt(text: string, nth: number): string | null {
+  const doc = readMarkdown(text), b = doc.blocks[diagramBlocks(doc)[nth]];
+  return b?.type === 'code' ? b.text : null;
+}
+
+/**
+ * [text] with diagram [nth] holding [code] (null: the diagram is taken out; a note that was only it is then empty).
+ * Only that block changes: the other lines stay as they were typed. null when there is no such diagram.
+ */
+export function setDiagramAt(text: string, nth: number, code: string | null): string | null {
+  const doc = readMarkdown(text), at = diagramBlocks(doc)[nth], b = doc.blocks[at];
+  if (b?.type !== 'code') return null;
+  if (code === null) doc.blocks.splice(at, 1); else b.text = code;
+  return doc.blocks.every((x) => x.type === 'blank') ? '' : writeMarkdown(doc);
+}
+
+/**
+ * Note [before] is now [after] (changed from elsewhere): which of its diagrams is the one that was number [nth]? The one
+ * with the same code, wherever it went; else the one in its place, when there are as many as before; else -1.
+ */
+export function followDiagram(before: string, after: string, nth: number): number {
+  const codes = (text: string): string[] => { const doc = readMarkdown(text); return diagramBlocks(doc).map((i) => (doc.blocks[i] as { text: string }).text); };
+  const was = codes(before), now = codes(after), same = now.indexOf(was[nth]);
+  if (now[nth] !== undefined && (now[nth] === was[nth] || (same < 0 && now.length === was.length))) return nth;
+  return same;
 }
 
 /** The diagram's code when [text] is one diagram block and nothing else (but blank lines), else null. */

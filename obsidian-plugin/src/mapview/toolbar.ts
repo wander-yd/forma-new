@@ -8,8 +8,9 @@ import { placeMenu } from '../menu';
 import { keepIn } from '../ui/popup';
 import type { Command, MenuItem } from '../viewhost';
 import {
-  ADD_CHILD, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
+  ADD_CHILD, ADD_FILES, ADD_NOTE, ADD_SIBLING, BOUNDARY_HERE, COPY, CUT, DELETE, EDIT, NEW_FLOWCHART, NEW_NOTE, PASTE, RECENTRE, REDO_BUTTON, RENAME, SEARCH_BUTTON, UNDO_BUTTON, SHARE,
 } from '../menuitems';
+import { makesFlowcharts } from '../note/diagram';
 import type { MapHost } from './host';
 import { fingerUsed, iconButton, pill, recentreLook, stopMapEvents } from './ui';
 import { isPage } from '../page';
@@ -40,6 +41,7 @@ export class Toolbar {
   private blankMenu: HTMLDivElement;
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
+  private chartBtn: HTMLButtonElement;
   private shareBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
   /** B, I and the link button on the typing bar: for a title typed there (a desktop's note editor has the top bar). */
@@ -137,11 +139,15 @@ export class Toolbar {
     addNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); }); // (the search box takes over)
     const newNote = textButton(NEW_NOTE.title, () => NEW_NOTE.cmd);
     newNote.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    this.chartBtn = textButton(NEW_FLOWCHART.title, () => NEW_FLOWCHART.cmd);
+    this.chartBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
+    const addFiles = textButton(ADD_FILES.title, () => ADD_FILES.cmd);
+    addFiles.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     const frameHere = textButton(BOUNDARY_HERE.title, () => BOUNDARY_HERE.cmd);
     frameHere.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
     this.shareBtn = textButton(SHARE.title, () => SHARE.cmd);
     this.shareBtn.addEventListener('click', () => { host.blankTapAt = null; this.update(); });
-    this.blankMenu.append(newNote, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, frameHere, this.sprintBtn, this.shareBtn);
+    this.blankMenu.append(newNote, this.chartBtn, textButton(PASTE.title, () => ({ do: 'paste', fromBlank: true })), addNote, addFiles, frameHere, this.sprintBtn, this.shareBtn);
 
     // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
     this.selBar = pill(el, {
@@ -267,6 +273,7 @@ export class Toolbar {
     const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.view.viewOnly;
     this.blankMenu.style.display = showBlank ? 'flex' : 'none';
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
+    this.chartBtn.style.display = makesFlowcharts() ? '' : 'none';
     this.shareBtn.style.display = h.canShare ? '' : 'none';
     if (blank && showBlank) {
       const W = el.clientWidth;

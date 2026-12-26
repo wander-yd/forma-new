@@ -13,6 +13,7 @@
 // The numbers (sizes, where a pull ends, the order of notes) are in note/page.ts.
 
 import { playKind } from '../attach/card';
+import { diagramCodeAt, diagramNumber } from '../note/diagram';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
 import { cardOnError, mediaPlayer, fillVideos, pictureBoxOf } from '../attach/draw';
@@ -71,6 +72,8 @@ export interface NotePageHost {
   copyPicture(id: string, target: string, crop?: Crop): void;
   /** The width (px) the map draws a picture with no size in its line at, at most, in note box [id] (not indented). */
   pictureRoom(id: string): number;
+  /** Diagram [nth] of note [id], whose code is [code], was asked for full screen. True: the map screen shows it (a flowchart, to change); false: the page does. */
+  openDiagram?(id: string, nth: number, code: string): boolean;
   /** Draws the icon of Lucide name [name] into [el] (the buttons under a full-screen picture). */
   icon?: IconFn;
   /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
@@ -270,7 +273,7 @@ export class NotePage {
     }
     const esc = (e: KeyboardEvent): void => {
       // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
-      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || this.cropper.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source')) return;
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || this.cropper.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source, .fn-flows')) return;
       e.stopPropagation();
       e.preventDefault();
       // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,
@@ -555,7 +558,7 @@ export class NotePage {
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
-      showDiagram: (svg) => this.viewer.openDiagram(svg),
+      showDiagram: (svg, at) => { if (!at || !this.host.openDiagram?.(id, at.nth, at.code)) this.viewer.openDiagram(svg); },
       notice: (m) => this.host.notice(m),
       touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
     }, this.host.pictures(id));
@@ -762,14 +765,29 @@ export class NotePage {
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.host.playCard(card as HTMLElement, () => this.play(card as HTMLElement)); return; }
-      const drawing = t.closest('.fn-diagram')?.querySelector('svg');
-      if (drawing) { this.viewer.openDiagram(drawing); return; }
+      const diagram = t.closest<HTMLElement>('.fn-diagram'), drawing = diagram?.querySelector('svg');
+      if (drawing) { this.showDrawing(id, diagram!, drawing); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.
       if (!began || t.closest('video, audio, .fn-media, .fn-video')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);
     });
+  }
+
+  /** A diagram of the page was tapped: full screen, a flowchart to be changed there, any other with its code a button away. */
+  private showDrawing(id: string, diagram: HTMLElement, drawing: Element): void {
+    const text = this.host.text(id) ?? '';
+    const nth = this.host.viewOnly ? -1 : diagramNumber(text, this.blockAt(diagram)), code = diagramCodeAt(text, nth);
+    if (code === null) { this.viewer.openDiagram(drawing); return; }
+    if (this.host.openDiagram?.(id, nth, code)) return;
+    this.viewer.openDiagram(drawing, { run: () => this.openCode(nth), room: this.navRoom() });
+  }
+
+  /** Types in the code of diagram [nth] of the note shown. */
+  openCode(nth: number): void {
+    this.startTyping();
+    this.typer?.editor.openDiagramCode(nth);
   }
 
   /** The block of the note [el] (an element of the page's text) is in, from 0; -1 when it is none. */

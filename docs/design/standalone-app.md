@@ -1,0 +1,278 @@
+# Forma 自己的 app（Windows，之后 Android）
+
+**状态（2026-12-26）：只有设计，app 还没写代码；A0（保存）在插件里做好了，等合并。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节）。动手要等他回 go，而且排在 PDF、流程图和一起编辑之后（第 11 节）。
+
+> 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
+
+![电脑](standalone-app/desktop.png)
+
+## 1. 一句话
+
+一个装在电脑和手机上的 Forma，打开的就是现在 Obsidian 用的那个文件夹、同样的 `.forma` 文件。**Obsidian 插件照旧，两边随时换着用**，不用转换，也不用搬。`.md` 笔记和 `.base` 表格也在 app 里打开和改，不用跳到 Obsidian。同步还是 Syncthing，没有账号，没有月费。
+
+它和之前的决定怎么接：
+
+- 12-16 决定“先做网页版试用，再决定要不要做能安装的 app”（[decisions.md](../decisions.md) 的 Direction）。试用没有做完：网页版 W1、W2 好了，手机上的量法没有填（[web-shell.md](web-shell.md) 第 9 节是空的）。Andrew 12-26 要求开始看 app，所以设计先走。**没填的那几个数字在第 A1、B1 步直接用 app 量**，不用再回头做 W3。
+- 12-16 决定“先用 Notebook Navigator，不自己做文件夹列表”。那是说 Obsidian 里面，插件不变。app 里没有 Notebook Navigator，所以 app 要有一个自己的简单列表。
+
+## 2. 现在到哪里了
+
+地图画面（`MapScreen`）早就不靠 Obsidian。它要的东西都从一张单子（`src/screen/shell.ts` 的 `ScreenShell`）拿，Obsidian 是一个外壳，网页版是第二个外壳（`obsidian-plugin/web/`，约 2,200 行）。app 是第三个，大部分从网页版来。整个插件里真正用到 Obsidian 的只有 7 个文件（`src/boundaries.test.ts` 的 `OBSIDIAN_RUNTIME`）。
+
+**还靠 Obsidian 的功能**，和在 app 里怎么来：
+
+| 功能 | 现在靠 Obsidian 的什么 | app 里 | 步 |
+|---|---|---|---|
+| 地图、note box、看板、Sprint 框、Gantt、连线、Boundary、标签、搜索 | 不靠 | 直接能用 | A1 |
+| 放在 `.md` 里的 note 和看板（文字在 space 里显示） | 不靠 | 直接能用 | A1 |
+| 分页、分页名字、记得看到哪里 | 工作区 | 自己的分页 | A2 |
+| 文件夹列表 | Notebook Navigator | 自己的简单列表：`.forma`、`.md`、`.base` | A2 |
+| Quick switch、大纲面板、快捷键、命令 | 命令和热键 | 同一份命令单（`src/commands.ts` 已经不靠 Obsidian），接上键盘 | A2 |
+| 右边页面列表的新建、改名、移动、删除；改名后别的笔记里的链接跟着改 | 文件管理（`renameFile`） | Rust 层做；删除照 Obsidian 的设置，进回收站或 `.trash` | A3 |
+| 贴网址自动拿标题 | `requestUrl` | Rust 层去拿 | A3 |
+| Copy file、Show in folder、Open in default app | Electron | Rust 层做 | A3 |
+| 打开和改 `.md` | Obsidian 自己打开 | app 自己的笔记页（第 8 节） | N1、N2 |
+| 笔记的 properties | 放在 space 里的 `.md` 已经能看能改（EM6），不靠 Obsidian | 同一个窗口，笔记页也用 | N2 |
+| 找回删掉的附件 | 读 `.trash` | 读同一个 `.trash` | A3 |
+| Tasks 分页、Daywheel 分页和框、打字认时间 | 分页外壳、日程文件 | 画面本身不靠 Obsidian，换外壳 | A4 |
+| Quick capture | Obsidian 的弹窗 | 自己的窗口 | A4 |
+| 设置页 | `PluginSettingTab`、`data.json` | 自己的设置页，和插件共用设置（第 6 节） | A4 |
+| PDF 翻页 | `loadPdfJs` | 自带 `pdfjs-dist`（Apache-2.0） | A5 |
+| 流程图和 Mermaid 图 | Obsidian 1.15 自带的 Pele | 自带 `pele`（MIT），已经是开发依赖 | A5 |
+| Share…、Preview、一起编辑 | `requestUrl` | Rust 层送出 | A5 |
+| 全部笔记的 tag、谁链到这里（反向链接） | `metadataCache` | 自己的笔记索引 | N3、N4 |
+| 在全部笔记里搜字、搜 tag、搜 property | Obsidian 的搜索 | 同一份索引 | N4 |
+| Bases（`.base`） | Obsidian 的核心插件，没有公开源码 | 自己读同一个文件 | N5 到 N7 |
+| 给 Obsidian 搜索用的只读副本 | 只对 Obsidian 有意义 | 不需要，插件照旧写 | 不做 |
+| 主题颜色 | Obsidian 的主题 | Forma 自己的浅色和深色，跟着系统 | A2 |
+
+## 3. 用什么做外壳
+
+比了四种。Andrew 用 Windows 和 Android，没有 iPhone。
+
+| | Windows | Android | 程序共用 | 大小（别人量的，macOS） | 缺点 |
+|---|---|---|---|---|---|
+| **Tauri 2（选它）** | 系统的 WebView2 | 系统的 WebView | 两边一套 | 57 MB，空着时内存 109 MB | 要写一小层 Rust；手机这边的名声不好（见下） |
+| Electron | 自带 Chromium，和 Obsidian 一样 | 没有，要另外用 Capacitor | 文件层要写两次 | 323 MB，128 MB | 两套外壳 |
+| Capacitor | 没有 | 系统的 WebView，和 Obsidian 手机版一样 | 同上 | 没有数字 | 只有手机 |
+| 装在桌面的网页版 | Chrome 或 Edge | Chrome | 已经有了 | 几乎没有 | 没有回收站、Show in folder；Android 上写文件不完整、收不到变化通知；要有网址 |
+
+选 Tauri 的理由：Windows 和 Android 一套外壳、一层文件程序，界面仍然是现在的 TypeScript。这不违反 12-16 “不改语言”的决定：Rust 只管文件、窗口、更新，不碰画面和计算，估计几百行。
+
+**和之前的调研不一样的地方。** 12-16 的[路线比较](../research/architecture-routes.md)写过：开发者说 Tauri 的手机版调试难、插件难写、文档少，手机“倾向 Capacitor”。那是一个 2025 年 7 月的 r/tauri 帖子，重读了一次：抱怨大多是 iPhone 的；讲 Android 的，一个说很折腾、花了几个星期但做出来了，一个说已经上架、没有问题。我们只要 Android，要的原生功能只有文件和返回。所以先用 Tauri，但**不押死**：B1 之前手机上什么都不建，B1 不顺就用 Capacitor 包同一个 TypeScript，要重写的只有文件那一层。Capacitor 这次没有细读。
+
+**后路。** A1 是试做。要是 WebView2 或 Rust 这层有过不去的地方，Windows 换 Electron、Android 换 Capacitor，TypeScript 那边只换一个文件层，不会白做。
+
+## 4. 安装、更新、费用
+
+| | Windows | Android |
+|---|---|---|
+| 安装 | 从 GitHub release 下载安装程序，双击 | 从 GitHub release 下载 APK，点开 |
+| 第一次会看到 | SmartScreen 的警告：More info → Run anyway | 允许浏览器安装 app；允许 Forma 用“所有文件” |
+| 更新 | app 打开时看一次，有新的就在角落写 Update ready，关掉时装上。不会突然重开 | 一样看一次，按一下下载，Android 再问一次 |
+| 费用 | 0 | 0 |
+
+- **没有签名的 app 会被 Windows 的 Smart App Control 直接挡住**，没有“仍要运行”。它只在一部分 Windows 11 电脑上开着。A1 第一件事就是在 Andrew 的电脑上看：Windows Security → App & browser control → Smart App Control。开着的话，要么关掉它，要么走 Microsoft Store（个人账号免费，Store 会代签），不需要买证书。
+- 买证书不划算：普通的一年 US$150 起；微软便宜的那种（约 US$10 一个月），个人只开放给美国和加拿大。
+- **Android 开始查开发者身份。** 2026-09-30 起先在巴西、印尼、新加坡、泰国，而且只管指定的商店；自己下载 APK 安装还不受影响，2027 年推到全球。到时没登记的 app 要开一次“进阶”流程（等一天，之后可以一直开着），或者用免费的小范围账号登记，不用交证件。那种账号能装几台，Google 两页写得不同（6 月的博客写 20 台，现在的问答页写 50 台），自己用都够。B1 开始前再看一次规则。
+- 更新包用一把自己的钥匙签名，app 只收这把钥匙签的包。钥匙放在 GitHub 的 secret，另外留一份在 Andrew 自己的地方。**丢了就不能再自动更新**，要手动重装一次。钥匙不会出现在聊天里。
+- **和插件同一个仓库、同一个版本号、同一个 release。** 插件的三个文件先发布，BRAT 照旧马上拿到；安装程序由另一个工作随后放进同一个 release。app 不是去问“最新的 release”，而是看一个单独的小文件（放在自己的分支上），安装程序传好了才改它。所以打包失败或还没好的时候，插件不受影响，app 看到的仍然是上一个好的版本。插件每次合并都发布，所以 app 一天最多提醒一次。
+
+## 5. 最大的风险：Obsidian 和 app 同时开着同一个文件
+
+这一定会发生。**现在的保存方法在这种情况下会悄悄丢掉改动**，我用真的保存程序模拟过：两份程序开同一个文件，各改不同的 Node，每种 150 轮。
+
+| 怎么改 | 现在的程序 | 只加“保存编号检查” | 只加一把锁 |
+|---|---|---|---|
+| 两边同一瞬间存 | 6 轮出错，1,381 个改动丢 7 个 | 6 轮出错，1,394 个丢 7 个 | 0 |
+| 相差约 0.1 秒 | **16 轮出错，930 个丢 16 个** | 0 | 0 |
+| 相差约 0.1 秒，变化通知晚到 0.3 秒 | **10 轮出错，934 个丢 10 个** | 0 | 0 |
+
+相差 0.1 秒的那两种，连冲突副本都没有，没有任何提示。
+
+**为什么。** 保存前会先读文件，看和上次一样才写；但“读”和“写”之间有一点空隙，两个程序可以一起通过。之后收到较新的文件、自己又没有没存的改动时，直接换成较新的那份，没有看它是不是接着我刚存的那次写的。
+
+**怎么修（A0，写 app 之前先做）：**
+
+1. **保存编号检查。** 12-16 已经决定、还没做的那件事（[decisions.md](../decisions.md) “Sync stays with Syncthing”）：较新的文件不是接着我上次存的，就合并，不是换掉。它也补上 Obsidian Sync 会丢改动的洞，所以就算不做 app 也值得做。
+2. **一把锁。** 电脑上，插件和 app 写同一个文件前先拿同一把锁，读、比较、写完再放开，只有几毫秒。锁放在这台电脑自己的文件夹（`%LOCALAPPDATA%`），不放在 Syncthing 的文件夹里。拿着锁的程序当掉了，过几秒锁自动失效。
+3. **写完整才换上去。** app 先写一个临时文件，再一次换成正式的，断电也不会剩半个文件。
+
+**锁管不到 Obsidian 自己。** 插件和 app 会拿锁，Obsidian 的笔记编辑器不会。同一篇 `.md` 在 Obsidian 的分页里开着、又在 app 里改，插件今天靠 Obsidian 的 `vault.process` 避开，app 没有这个。app 的做法：写之前再读一次，写完读回来，之后几秒内再看一次；发现对方写过就按行合并（`store/mdcopy.ts` 已经有这个合并），分不清就两行都留。这一种 A0 先模拟，N2 在真的 Obsidian 旁边试；过不了，就不让 app 改正在 Obsidian 里打开的笔记。
+
+`.md` 和 Daywheel 的日程文件也要用同一把锁。Daywheel 每天一个小文件、整个写，模拟没有包括它，A0 要一起测。
+
+另外模拟过一种：Syncthing 留下冲突副本，而两个程序**同时**发现、同时去合并。300 轮，内容都对，也没有多出来的文件。
+
+**A0 做好了（2026-12-26）**：第 1、2 点，连同 app 必须照做的锁的写法和新的数字，在 [file-sync.md](file-sync.md) §12。
+
+**没有测过的**：上面全是在内存里跑的，不是真的 Windows、真的 Obsidian、真的 Syncthing。A1 要在真的电脑上再跑一次。Android 上 Obsidian 插件拿不到这把锁；那里通常只有一个 app 在前面，靠第 1 点，加上切到后台前先存好。B1 要量。
+
+## 6. 其他容易出事的地方
+
+| 事 | 会怎样 | 怎么办 |
+|---|---|---|
+| 插件旧、app 新（或相反） | 旧的那个没有锁，也没有检查 | A0 先跟插件发布，所有设备都更新了才给 app。两边同版本号，app 看得出插件比较旧就提醒 |
+| 另一个程序写到一半 | 读到半个文件 | 已经有：读不通就等，不会写回去。Syncthing 自己是写完整才换上去的（[file-sync.md](file-sync.md)） |
+| 冲突副本 | 两边各合并一次 | 试过没问题（第 5 节） |
+| app 写文件时的临时文件 | Syncthing 把它也送到别的设备 | 它只存在几毫秒，照理送不出去；A1 要在真的 Syncthing 上看 |
+| 设置在插件的 `data.json` 里（master map、模板、星期安排、颜色、快捷键） | app 里要重新设一次，两边越来越不同 | 共用的设置搬到 `planner/settings.json`，和存下来的筛选 `planner/filters.json` 放一起，两边都读。**一次只改一项**：拿锁、读最新的、改那一项、写回去，不整份盖掉（`tasks/filters.ts` 已经这样做）。搬的次序：先发一版两个地方都写、优先读新的；所有设备都更新后才停写旧的，这样旧插件不会看漏。Syncthing 的冲突副本按项合并。A4，有合并卡 |
+| 这台设备的旧版本、看到哪里 | 两边各记各的 | 接受。app 就像“另一台设备” |
+| 在 Obsidian 里改了文件名 | app 里的分页还指着旧名字，再存就多出一个旧名字的文件 | app 从磁盘看到的是“旧的没了，多了一个新的”。同一张图就跟过去，认不出就停下来问，不写回旧名字。A3 先写测试 |
+| 在 app 里改了文件名，Obsidian 里正开着它 | Obsidian 看到的是“删了一个，多了一个”，插件会把那个分页当成已删除，之后的改动不存 | 插件也要会跟过去：同一张图换了名字，不当成删除。改插件，A3 一起做，先写会失败的测试 |
+| 在 app 里改了文件名，别的笔记链到它 | 链接断掉，没有提示 | app 改名时找出写着旧名字的 `.md` 和 `.forma`，照 Obsidian 的写法改，先说会改几个文件。Obsidian 的书签和 Canvas 不改，会说出来。A3 |
+| 贴进来的网页内容 | app 能碰文件，比浏览器危险 | 只让画面用很少的几条命令，路径必须在选的文件夹里面；不运行贴进来的脚本，不载入外面的程序 |
+| Windows 和 Android 的 WebView 自己会更新 | 某天画面变了 | 和 Obsidian 手机版一样的风险；CI 用真的 WebView2 跑几条重要的 |
+| 一份代码两个产品，越改越分开 | 修一次要修两处 | app 只能有外壳，不能有自己的地图程序；用现在的边界测试（`boundaries.test.ts`）守住。画面的测试两边共用 |
+| 发布变慢 | 插件要等 Windows 的打包 | 不等，分开的工作（第 4 节） |
+| 新功能要做两次 | 每个功能多花时间 | 新功能先在插件做；要外壳帮忙的，同一个 PR 加到 app。没加的，app 里那个按钮不出现，不会坏 |
+
+## 7. 手机
+
+![手机](standalone-app/phone.png)
+
+- 选文件夹：和 Obsidian、Syncthing 用同一个。要“所有文件”的允许，这也是 Obsidian 放在手机文件夹里时要的那个。`Android/data` 里面的文件夹选不到。
+- 首页是列表：最近的，然后是文件夹。下面四个：Spaces、Tasks、Daywheel、Capture，都在拇指够得到的地方，都是 44 px 以上。
+- 打开一个 space 就是现在的画面，只读得多、记得快；大搬动用电脑（老规矩）。画面左上角现在给 Obsidian 按钮留的空位，app 里不留。
+- 手机的返回：先关菜单，再关 note 页，再回列表，最后才离开。note 页和列表这两层，网页版已经有。
+- **真正的好处可能是打开的速度**：不用先等 Obsidian 和它的插件。这还没有量过，B1 第一件事就是量，差不多快的话就不值得做 Android 版。
+
+## 8. 笔记、tag、properties 和 Bases
+
+Andrew 12-26 说：跳到 Obsidian 很麻烦，要自己打开；tag、properties 之类也要；还有 Bases。所以 app 能打开的不只 `.forma`。
+
+![在 app 里打开一篇 .md](standalone-app/note.png)
+
+### 打开和改 `.md`
+
+底子已经有了：放在 space 里的 `.md` 现在就是用 Forma 的笔记编辑器改的，而且没碰过的地方一个字节不变（[embedded-markdown.md](embedded-markdown.md)）。app 把同一个编辑器放大成一整页，上面是 properties，下面是 Linked from。菜单里另外留 **Open in Obsidian**。
+
+**和 Obsidian 看起来不一样的地方**（用现在的画法一个一个试过；19 种读进来再写出去都一个字不差，所以“看起来不同”不等于会改坏）：
+
+| 写法 | 现在画成 | app 的第一版 |
+|---|---|---|
+| 标题、列表、打勾、表格、代码、图片、`[[链接]]`、粗体、高亮 | 一样 | 一样 |
+| Mermaid 图 | 图 | 图（A5） |
+| 引用 `>`、callout、分隔线、`#tag`、脚注、`%%注释%%` | 原文 | N1 加上画法 |
+| 数学公式 `$…$` | 原文 | 先是原文 |
+| 嵌进来的笔记 `![[别的笔记]]` | 一个链接 | 链接，点了打开；不在里面展开 |
+| Dataview、Tasks 这些插件的代码块 | 代码 | 代码，永远如此。插件只在 Obsidian 里跑 |
+| 主题、CSS、折叠标题、源码模式 | 没有 | 没有 |
+
+在长笔记上的速度：3,000 行读和排一共约 0.05 秒（云端的电脑，只算计算，没有画到屏幕上）。
+
+### tag、properties、链接、搜索
+
+这几样在 Obsidian 里都来自同一样东西：它把全部笔记读过一次，记在一张表里。app 也要有一张：每个 `.md` 的 properties、tag、链接、标题、别名。只算和记，不改文件；记在这台设备上，之后只重读改过的文件。
+
+| Obsidian 有的 | app 里 | 步 |
+|---|---|---|
+| 看和改一篇笔记的 properties，类型跟 Obsidian 一样 | 笔记页上面；链接的值可以点 | N2 |
+| tag 列表和数目，嵌套的 tag（`#a/b`） | 左边的 **Tags**：点一个，列出有它的笔记**和 Node**。Forma 的 tag 和笔记的 tag 在同一张表里 | N4 |
+| 打 `#` 出来的建议 | 现在就有，加上全部笔记的 tag | N3 |
+| 打 `[[` 出来的建议 | 现在就有，加上别名 | N3 |
+| 反向链接 | 笔记页下面和 Forma 的 Links | N4 |
+| 全部笔记搜字，`tag:`、`[property:值]` | Quick switch 找名字，搜索框找字、`#tag` 和 property | N4 |
+| 把一个 tag 全部改名 | 先不做，这要改很多文件 | 以后 |
+| 关系图、Canvas、每日笔记、模板 | 不做 | 不做 |
+
+### Bases
+
+![在 app 里打开 .base](standalone-app/base.png)
+
+**能打开同一个 `.base` 文件吗：能。** 它是一个公开写明的 YAML 文件：`filters`、`formulas`、`properties`、`summaries`、`views` 五样，加上一种小公式语言，官方列出 68 个函数。资料本身在笔记的 properties 里，不在 `.base` 里，所以两边看同一份，不用转换。Obsidian 自己的程序没有公开，不能拿来用。
+
+| | 现实吗 | 步 |
+|---|---|---|
+| 表格、列表、卡片；筛选、排序、分组、限制几行、合计 | 可以 | N5 |
+| 公式 | 可以，要自己写一个小的计算器，不把公式当程序跑。没做到的函数，那一格写明，不猜 | N5 |
+| 在格子里改值 | 可以，和改 properties 是同一个写法，只动那一行 | N6 |
+| New：照这个 view 新建一篇笔记 | 可以 | N6 |
+| Kanban（Bases 自己的那种，按一个 property 分列） | 可以，用 Forma 的卡片画 | N6 |
+| 点着改 view：筛选、排序、栏，存回 `.base` | 可以，只改那几行，不认识的留着 | N7 |
+| 笔记里嵌的 `![[Books.base]]` 和 ```` ```base ```` | 可以，用同一个画法 | N7 |
+| 地图、别的插件加的 view | 不做，画成表格，写明原来是什么 | |
+
+**怎么知道算得对**：Obsidian 能把一个 view 存成 CSV。用 Andrew 自己的几个 `.base`，把 Obsidian 的 CSV 和 app 算的逐格比，对上了才算做完。有两个公开的程序也在做这件事（`obaq` 1.4.1，BSD-2；`mdbasequery` 0.0.3，MIT），都是给命令行用的、还很新。不直接用，拿来对答案。
+
+**和 Forma 的筛选有什么不同**：
+
+| | 找的是 | 用什么找 |
+|---|---|---|
+| Tasks 的存下来的筛选（已经有） | **Node**：全部 Forma 文件里的 | tag、priority、status、时间 |
+| Bases | **文件**：一篇笔记一行 | properties、tag、文件夹、链接、公式 |
+
+两个互相不取代。单独变成 `.md` 的 Node 是一个文件，所以在 Bases 里会出现，别的 Node 不会。
+
+**手机**：笔记一整页；`.base` 用列表，点一行打开那篇；改值可以，改 view 用电脑。
+
+![手机](standalone-app/phone-note.png)
+
+## 9. app 不做什么
+
+- 不跑 Obsidian 的插件和主题，没有关系图，不打开 Canvas。这些留在 Obsidian。
+- 不自己同步，不要账号，不送使用情况。
+- 不改 `.forma` 格式。
+- 现在不做 Mac、Linux、iPhone。外壳做得到，没有人用。
+
+## 10. Andrew 选的（2026-12-26）
+
+| | 问题 | 建议的 | 他选的 |
+|---|---|---|---|
+| 1 | 电脑的窗口：左边文件列表加上面分页，还是一个窗口只放一个 space（下面的图） | 列表加分页，和 Obsidian 一样 | **列表加分页**（12-26） |
+| 2 | 点一个指到 `.md` 笔记的链接 | 在 Obsidian 里打开那篇 | 先选了跳过去，几秒后改：**在 app 里打开**，跳过去很麻烦 |
+| 3 | （他自己加的） | | **tag、properties 之类也要；Bases 也看**（第 8 节） |
+
+没选的：一个窗口只放一个 space。
+
+![一个窗口一个 space](standalone-app/choice-windows.png)
+
+“在 app 里打开”读成能看也能改：先做看（N1），再做改（N2）。Open in Obsidian 用 `obsidian://open?path=…`，Obsidian 的帮助里有；论坛有人说在 Windows 上从命令行用会失败，N1 要试，手机上没有写支不支持，B1 试。
+
+## 11. 小步骤
+
+每一步一个 PR。**全部等 go**，排在 PDF（R2 到 R5）、流程图（M3 到 M6）和一起编辑（ET1 到 ET9）之后。例外是 A0：它修的洞现在就在，建议早一点做，也要他的 go。
+
+| 步 | 做什么 | 看得到吗 | 合并卡 | 模型和 effort |
+|---|---|---|---|---|
+| **A0**（做好了） | 保存编号检查，加电脑上的锁。先写会失败的测试（第 5 节的三种，加 `.md` 和日程文件） | 不 | **要**（动保存） | Opus 5.6 high |
+| **A1** | 试做 Windows 版：选文件夹、打开、改、存。在真的电脑上看：装不装得上、中文输入法、打开多快、和 Obsidian 同时开着改同一个文件。只用一个复制出来的测试文件夹 | 只有试用的安装包 | **要**（写文件） | Opus 5.6 high |
+| | **停下来看：好用才往下做。** 不好用就换 Electron，或者留在插件 | | | |
+| **A2** | 窗口：列表、分页、Quick switch、大纲、快捷键、浅色和深色 | app | 不用 | Sonnet 5.6 high |
+| **A3** | 文件：新建、改名、移动、回收站、拖进来、Show in folder、网址标题；改名时链接跟着改，插件认得外面的改名 | app，插件一点点 | **要**（会移动和删除文件） | Opus 5.6 high |
+| **N1** | 笔记页，只看：`.md` 开成分页，画出引用、callout、分隔线、`#tag`、脚注；Open in Obsidian | app | 不用 | Sonnet 5.6 high |
+| **N2** | 在笔记页里改字和 properties；和 Obsidian 同时开着同一篇的测试 | app | **要**（写 `.md`） | Opus 5.6 high |
+| **A4** | Tasks、Daywheel、Quick capture、设置；共用的设置搬到 `planner/settings.json` | app，插件不变 | **要**（设置换地方存） | Opus 5.6 high |
+| **A5** | PDF、流程图、Share…、一起编辑 | app | 不用 | Sonnet 5.6 high |
+| **A6** | 安装程序、自动更新、双击 `.forma` 打开；放进 release | app 第一次正式出 | **要** | Opus 5.6 high |
+| | **用两个星期，再决定先做下面哪一段。** | | | |
+| **N3** | 笔记索引：properties、tag、链接、别名；先用几千篇笔记量速度；`#` 和 `[[` 的建议 | app，一点点 | 不用 | Opus 5.6 high |
+| **N4** | Tags 列表、Linked from、全部笔记的搜索 | app | 不用 | Sonnet 5.6 high |
+| **N5** | 打开 `.base`，只看：表格、列表、卡片、筛选、公式、合计；和 Obsidian 的 CSV 比 | app | 不用 | Opus 5.6 high |
+| **N6** | 在格子里改值、New、Kanban | app | **要**（写 `.md`） | Sonnet 5.6 high |
+| **N7** | 点着改 view，存回 `.base`；笔记里嵌的 base | app | **要**（写 `.base`） | Sonnet 5.6 high |
+| **B1** | 试做 Android 版：允许、文件、返回、存好才去后台；量打开速度，和 Obsidian 比 | 只有试用的 APK | **要**（写文件） | Opus 5.6 high |
+| **B2** | 手机的列表、笔记页、Tasks、Daywheel、Capture（做好了 Bases 的话也有） | app | 不用 | Sonnet 5.6 high |
+| **B3** | 签名的 APK、更新、从别的 app 分享进来 | app 第一次正式出 | **要** | Opus 5.6 high |
+
+- 次序：A0、A1、A2、A3、N1、N2、A4、A5、A6。N3 到 N7 和 B1 到 B3 谁先都行，互相不挡。
+- A6 之前，请另一个线程只读检查一次 A0、A1、A3、N2（Opus 5.6 high）：只看会不会丢文件。
+- 笔记页、索引和 Bases 写成不靠外壳的部分，和地图一样。插件先不出现它们，Obsidian 里本来就有。
+- 以后可以加：电脑上按一个全系统的快捷键就跳出 Quick capture，Obsidian 没开也行。这是插件做不到的，A4 之后很小的一步。
+
+## 12. 还没确定的
+
+- 没有写过一行 Tauri，也没有在 Windows 上跑过。第 3 节的选择是读文档得来的，A1 才证明。
+- “所有文件”的允许配 Tauri：Android 的文档说这样可以直接用路径，Tauri 的插件说明里只写了另一种选文件夹的方法。要自己写一小段 Kotlin，B1 试。
+- Andrew 的电脑有没有开 Smart App Control，不知道。
+- BRAT 会不会介意 release 里多出安装程序：它只要三个文件，照理不会，A6 先用一个测试版本试。
+- Forma 的手机画面在 app 里会不会比在 Obsidian 里快，没有数字。
+- Bases 的公式语言有多少小地方和文档不同，要拿真的 `.base` 对了才知道。Andrew 用了哪些函数、有几篇笔记，不知道。
+- Obsidian 开着一篇笔记时，外面的程序改了它，Obsidian 会怎么做，没有试过。
+- 大小和内存的数字是一篇文章在 macOS 上量的，Windows 上会不同。
+
+## 来源
+
+读过（2026-12-26）：[Tauri 版本](https://v2.tauri.app/release/tauri/) · [Tauri 更新](https://v2.tauri.app/plugin/updater/) · [Tauri 的 Android 返回](https://github.com/tauri-apps/tauri/pull/16548) · [tauri-plugin-android-fs](https://docs.rs/crate/tauri-plugin-android-fs/28.0.0/source/README.md) · [Electron 更新](https://www.electronjs.org/docs/latest/tutorial/updates) · [Tauri 和 Electron 的大小（Better Stack）](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun.md) · [网页 app 打开文件](https://developer.chrome.com/docs/capabilities/web-apis/file-handling) · [Windows 签名的几种方法](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) · [Android 开发者验证](https://developer.android.com/developer-verification/guides/faq) · [Android 博客 2026-06](https://android-developers.googleblog.com/2026/06/android-developer-verification.html) · [r/tauri 的帖子](https://reddit.zackpollard.pro/r/tauri/comments/1maezph/tauri_is_unsuitable_for_mobile) · [Android 所有文件](https://developer.android.com/training/data-storage/manage-all-files) · [Obsidian Android](https://obsidian.md/help/android) · [Obsidian URI](https://obsidian.md/help/uri) · [Properties](https://obsidian.md/help/properties) · [Bases](https://obsidian.md/help/bases) · [Bases 的写法](https://obsidian.md/help/bases/syntax) · [函数](https://obsidian.md/help/bases/functions) · [Views](https://obsidian.md/help/bases/views) · [obaq](https://awesome.ecosyste.ms/projects/github.com%2Fknu%2Fobaq) · [mdbasequery](https://raw.githubusercontent.com/intellectronica/mdbasequery/main/README.md) · [论坛：Windows 命令行打开失败](https://forum.obsidian.md/t/starting-obsidian-from-command-line-with-uri-open-path-is-not-working-under-windows/107025) · [Playwright 和 WebView2](https://playwright.dev/docs/webview2)
+
+推断的，不是读到的：Rust 层几百行；锁放在 `%LOCALAPPDATA%`；更新用一个单独的小文件；release 里多放文件不影响 BRAT。

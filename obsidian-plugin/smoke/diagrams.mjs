@@ -21,6 +21,13 @@ export async function diagramChecks({ part, open, ok, same }) {
     };
   }, id);
 
+  /** A press on the drawing in the editor beside its steps and lines (its top left corner): the diagram as a whole. */
+  const pressDrawing = async (page) => {
+    const r = await page.evaluate(() => { const b = document.querySelector('.fn-editor .fn-diagram > svg')?.getBoundingClientRect(); return b ? { x: b.x + 3, y: b.y + 3 } : null; });
+    if (r) { await page.mouse.click(r.x, r.y); await settle(page); }
+    return !!r;
+  };
+
   await part('diagrams in note boxes', async () => {
     const { page, m, at } = await open(false);
     const [wide, narrow, bad] = await m(([good, broken]) => map.addNotes([
@@ -57,7 +64,7 @@ export async function diagramChecks({ part, open, ok, same }) {
       await page.mouse.click(r.x, r.y);
       await settle(page);
     };
-    await press('.fn-editor .fn-diagram > svg');
+    await pressDrawing(page);
     s = await ed();
     ok(s && s.tools, 'diagram: a press on it shows Code and Full screen');
     await press('.fn-editor [data-diagram="code"]');
@@ -75,7 +82,7 @@ export async function diagramChecks({ part, open, ok, same }) {
     s = await ed();
     ok(s && s.words.includes('Zebra'), 'diagram: what is typed in the code is drawn');
 
-    await press('.fn-editor .fn-diagram > svg');
+    await pressDrawing(page);
     await press('.fn-editor [data-diagram="full"]');
     const full = () => page.evaluate(() => {
       const v = document.querySelector('[data-picture-view]'), svg = v?.querySelector('svg');
@@ -100,7 +107,7 @@ export async function diagramChecks({ part, open, ok, same }) {
     const rect = (q) => page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r && r.height > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; }, q);
     const press = async (q) => { const p = await rect(q); if (p) { await page.mouse.click(p.x, p.y); await settle(page); } return p; };
     ok(await press('.fn-preview .fn-diagram > svg'), 'diagram: the note window shows it');
-    ok(await press('.fn-editor .fn-diagram > svg'), 'diagram: a click there types in the window');
+    ok(await pressDrawing(page), 'diagram: a click there types in the window');
     ok(await press('.fn-editor [data-diagram="full"]'), 'diagram: …where a press has Full screen');
     ok(await rect('[data-picture-view] svg') && !await rect('.fn-editor'), 'diagram: …which ends the typing and shows it');
     await page.close();
@@ -145,7 +152,7 @@ export async function diagramChecks({ part, open, ok, same }) {
       if (r) { await page.mouse.click(r.x, r.y); await settle(page); }
       return !!r;
     };
-    await press('.fn-editor .fn-diagram > svg');
+    await pressDrawing(page);
     const over = await page.evaluate(() => {
       const bar = document.querySelector('.fn-editor .fn-diagram-tools').getBoundingClientRect();
       return bar.bottom - document.querySelector('.fn-editor .fn-diagram > svg').getBoundingClientRect().top;
@@ -173,11 +180,11 @@ export async function diagramChecks({ part, open, ok, same }) {
     ok(picture && picture.w >= drawnWidth * 3 && picture.other > 100, `copy: a sharp picture with the drawing in it (${JSON.stringify(picture)})`);
     same(picture?.corner, '17,17,17,255', 'copy: …on the background it has on screen (a dark theme here)');
 
-    await press('.fn-editor .fn-diagram > svg');
+    await pressDrawing(page);
     await press('.fn-editor [data-diagram="more"]');
     ok(await press('.fn-editor [data-diagram="copy-code"]'), 'copy: ⋯ has Copy code');
     same(await m(() => map.clipboard()), CODE, 'copy: …which is the code alone');
-    await press('.fn-editor .fn-diagram > svg');
+    await pressDrawing(page);
     await press('.fn-editor [data-diagram="more"]');
     ok(await press('.fn-editor [data-diagram="delete"]'), 'copy: ⋯ has Delete');
     ok(!await svg() && (await words()).includes('Plan'), 'copy: …which takes out the diagram alone');
@@ -202,7 +209,7 @@ export async function diagramChecks({ part, open, ok, same }) {
     ok(on && on.right <= 411, `diagram (phone): on the note page, no wider than the phone (${on?.right})`);
     if (on) await tap(on);
     const full = await page.evaluate(() => {
-      const v = document.querySelector('[data-picture-view]'), svg = v?.querySelector('svg');
+      const v = document.querySelector('.fn-flows-stage'), svg = v?.querySelector('.fn-diagram > svg');
       return svg ? { w: svg.getBoundingClientRect().width, view: v.getBoundingClientRect().width } : null;
     });
     ok(full && full.w <= full.view, 'diagram (phone): a tap opens it full screen');

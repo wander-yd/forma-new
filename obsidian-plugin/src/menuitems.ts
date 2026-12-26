@@ -15,8 +15,11 @@ export const COPY = item('Copy', 'copy', { do: 'copy' });
 export const PASTE = item('Paste', 'clipboard-paste', { do: 'paste' });
 /** An .md of the vault that is there already, shown in a note box (EM5). */
 export const ADD_NOTE = item('Add Markdown file…', 'file-plus', { do: 'add-note' });
+export const ADD_FILES = item('Add files…', 'paperclip', { do: 'add-files' });
 /** New note on empty space: an empty note box where the space was pressed, typed in at once (as a double click does). */
 export const NEW_NOTE = item('New note', 'sticky-note', { do: 'new-note' });
+/** A note box with a flowchart of one step, made by clicking from there (docs/design/flowchart.md, M4). */
+export const NEW_FLOWCHART = item('New flowchart', 'workflow', { do: 'new-flowchart' });
 export const SEARCH = item('Search', 'search', { do: 'search' });
 export const FIT_ALL = item('Fit whole map', 'maximize', { do: 'fit-all' });
 /** The Share window: a link that opens this space in a browser, to look at only (docs/design/share-link.md). */

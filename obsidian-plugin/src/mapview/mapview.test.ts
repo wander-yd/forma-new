@@ -270,6 +270,8 @@ assert.ok(!names(topicMenu(root, boxes, ['root'], box('root'))).includes('Bounda
 assert.ok(names(blankMenu(null, false, null, true)).includes('Boundary here') && !names(blankMenu()).includes('Boundary here'), 'an empty frame from empty space');
 assert.deepEqual(item(blankMenu(null, false, null, true, true), 'Share…'), { do: 'share' });
 assert.ok(!names(blankMenu()).includes('Share…'), 'only where the space can be shared');
+assert.deepEqual(item(blankMenu(null, false, null, true, true, true), 'New flowchart'), { do: 'new-flowchart' });
+assert.ok(!names(blankMenu()).includes('New flowchart'), 'only where one can be made by clicking');
 assert.ok(names(topicMenu(root, boxes, ['note'], box('note'))).includes('Boundary') && !names(topicMenu(root, boxes, ['note'], box('note'))).includes('Summary'), 'a note box takes a free frame (B4), and no summary');
 // A free frame (B4): its own menu; the bar and the menus are for what is selected with it.
 const COLOURS = ['Colour', ['Grey', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink']];

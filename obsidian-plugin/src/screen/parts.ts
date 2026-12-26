@@ -29,6 +29,7 @@ import type { FreeFiles } from '../space/objects/files';
 import type { TitlePictures } from '../space/titlepictures';
 import type { PictureViewer } from '../ui/pictureview';
 import type { ScreenPictures } from './pictures';
+import type { ScreenPdfBar } from './pdfbar';
 import type { CornerPins } from '../space/pins';
 import type { MapRender } from '../space/render';
 import type { KeyValue } from '../space/viewmemory';
@@ -193,5 +194,6 @@ export interface ScreenParts {
   readonly reveal: ScreenReveal;
   readonly room: ScreenRoom;
   readonly screenPictures: ScreenPictures;
+  readonly pdfBar: ScreenPdfBar;
   readonly sharing: ScreenSharing;
 }

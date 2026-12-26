@@ -130,6 +130,10 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
   assert.deepEqual(titles(pictureMenu(['free'], 'free', false, false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian'], 'a cropped picture cannot go into a note');
   assert.deepEqual(titles(pictureMenu(['free'], 'free', true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
   assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Boundary', '-', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'a picture as before');
+  // A PDF: the card offers its pages; a page offers to start there and to be a card again. Not for several at once.
+  assert.deepEqual(titles(pictureMenu(['pdf'], 'pdf', false, false, undefined, 'card')).slice(8), ['Show pages', 'Open in Obsidian']);
+  assert.deepEqual(titles(pictureMenu(['pdf'], 'pdf', true, false, undefined, 'page')).slice(8), ['Start at this page', 'Show as card', 'Open in Obsidian', 'Reset size']);
+  assert.ok(!titles(pictureMenu(['pdf', 'b'], 'pdf', true, false, undefined, 'page')).includes('Show as card'));
 
   // The phone's ⋮ menu on a picture: Crop first (only for a picture that can be), and no Status, Priority, Move to or board.
   const more = (crop: boolean, resizable = true, intoNote = true, multi = false): string[] => pictureMoreMenu(multi, 'free', { crop, resizable, intoNote }).map((e) => (e === '-' ? '-' : e.title));

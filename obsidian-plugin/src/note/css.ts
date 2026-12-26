@@ -95,7 +95,18 @@ ${fillCss()}
 .fn-editor .fn-diagram-tools.fn-right { left: auto; right: 0; }
 .fn-editor .fn-diagram-tools.fn-under { bottom: auto; top: calc(100% + 4px); }
 .fn-editor .fn-diagram-tools.fn-inside { left: auto; right: 0; top: 0; bottom: auto; }
-.fn-editor .fn-diagram-more { position: absolute; top: 100%; right: 0; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
+.fn-editor .fn-diagram-tools.fn-near { bottom: auto; right: auto; }
+.fn-editor .fn-diagram-tools [hidden] { display: none; }
+.fn-editor .fn-diagram-tools button[aria-pressed="true"] { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-editor .fn-diagram-edit > .fn-diagram { position: relative; outline: none; }
+.fn-editor .fn-diagram.fn-joining { cursor: crosshair; }
+:is(.fn-editor, .fn-flows) .fn-diagram > .fn-flow-over { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+:is(.fn-editor, .fn-flows) .fn-flow-over > .fn-flow-dot { pointer-events: all; cursor: crosshair; }
+:is(.fn-editor, .fn-flows) .fn-flow-text { position: absolute; z-index: 6; transform: translate(-50%, -50%); box-sizing: border-box; display: grid; align-content: center; width: max-content; max-width: 260px; padding: 4px 8px; border: 1px solid #2ebdff; border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); line-height: 1.4; cursor: text; }
+:is(.fn-editor, .fn-flows) .fn-flow-text::after { content: attr(data-value) " "; visibility: hidden; }
+:is(.fn-editor, .fn-flows) .fn-flow-text::after, :is(.fn-editor, .fn-flows) .fn-flow-text > textarea { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 0; border: none; font: inherit; line-height: inherit; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.fn-editor, .fn-flows) .fn-flow-text > textarea { width: 100%; height: 100%; min-height: 0; resize: none; overflow: hidden; outline: none; box-shadow: none; background: transparent; color: inherit; user-select: text; -webkit-user-select: text; }
+.fn-editor .fn-diagram-more { position: absolute; top: 100%; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
 .fn-editor .fn-diagram-more[hidden] { display: none; }
 .fn-editor .fn-diagram-more.fn-up { top: auto; bottom: 100%; margin: 0 0 4px; }
 .fn-editor .fn-diagram-tools button { margin: 0; padding: 3px 8px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font: 13px sans-serif; cursor: pointer; }
@@ -196,6 +207,14 @@ ${fillCss()}
 .fn-pic-bar button { display: flex; align-items: center; gap: 4px; justify-content: center; min-width: 26px; height: 28px; margin: 0; padding: 3px 7px; border: none; border-radius: 4px; background: transparent; box-shadow: none; color: var(--forma-text-normal, #222222); font: inherit; cursor: pointer; }
 .fn-pic-bar button:hover, .fn-pic-bar button[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-pic-icon { display: inline-flex; }
+.fn-page-bar > button[data-page="back"], .fn-page-bar > button[data-page="on"] { font-size: 20px; line-height: 1; min-width: 32px; }
+.fn-page-bar > button[data-page="where"] { min-width: 64px; }
+.fn-page-bar > button:disabled { opacity: .35; cursor: default; }
+.fn-page-bar > input { width: 64px; height: 28px; margin: 0; padding: 0 4px; text-align: center; font: inherit; }
+.fn-page-bar.fn-page-touch { font-size: 16px; }
+.fn-page-bar.fn-page-touch > button { height: 44px; min-width: 44px; }
+.fn-page-bar.fn-page-touch > button[data-page="where"] { min-width: 80px; }
+.fn-page-bar.fn-page-touch > input { width: 80px; height: 44px; font-size: 16px; }
 .fn-pic-bar button svg { width: 15px; height: 15px; }
 .fn-pic-more { position: absolute; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; padding: 2px; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .fn-pic-more.fn-above { top: auto; bottom: calc(100% + 4px); }

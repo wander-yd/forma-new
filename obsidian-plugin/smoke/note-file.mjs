@@ -322,7 +322,7 @@ export async function noteFileChecks({ part, open, ok, same }) {
     const button = page.locator('button:visible', { hasText: 'Add Markdown file…' });
     const b = await button.boundingBox();
     ok(b && b.height >= 43 && b.width >= 43, `a tap on the empty space offers Add Markdown file…, big enough for a finger (${JSON.stringify(b)})`);
-    const off = await page.locator('button:visible').evaluateAll((all) => all.filter((e) => ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Sprint', 'Share…'].includes(e.textContent)).map((e) => e.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > window.innerWidth).length);
+    const off = await page.locator('button:visible').evaluateAll((all) => all.filter((e) => ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Sprint', 'Share…'].includes(e.textContent)).map((e) => e.getBoundingClientRect()).filter((r) => r.left < 0 || r.right > window.innerWidth).length);
     same(off, 0, 'the whole menu is on the screen');
     await button.tap(); await settle(page, m);
     const line = await page.getByText('From vault', { exact: false }).last().boundingBox();

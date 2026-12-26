@@ -46,9 +46,11 @@ import { shareChecks } from './share.mjs';
 import { friendChecks } from './friend.mjs';
 import { sharingChecks } from './sharing.mjs';
 import { pdfPageChecks } from './pdf-pages.mjs';
+import { pdfScreenChecks } from './pdf-screen.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { diagramChecks } from './diagrams.mjs';
+import { flowchartChecks } from './flowchart.mjs';
 import { touchSizeChecks } from './touch-size.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
@@ -95,7 +97,7 @@ const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 const openPages = []; // every page a part opened, so a part that skips itself can close them
 /** The part running now (parts run one after the other): open() reads it. */
 let partNow = { name: '', timed: false };
-async function open(mobile, init) {
+async function open(mobile, init, href) {
   const page = limitPage(await browser.newPage(mobile
     ? phoneOptions()
     : { viewport: { width: 1200, height: 800 } }));
@@ -130,7 +132,8 @@ async function open(mobile, init) {
   const close = page.close.bind(page);
   page.close = async (...a) => { if (!page.isClosed()) await page.drawCheck(); return close(...a); };
   if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
-  await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
+  // ([href]: the same page served over http with "?pdf", for the parts that need a server: smoke/pdf-screen.mjs.)
+  await page.goto((href ?? pathToFileURL(join(out, 'map.html')).href) + (mobile ? (href ? '&mobile' : '?mobile') : ''));
   await page.waitForFunction(() => 'map' in window);
   await page.evaluate(() => map.ready());
   const m = (f, arg) => page.evaluate(f, arg);
@@ -294,7 +297,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['New note', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Share…', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -712,7 +715,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Share…'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1441,7 +1444,7 @@ await part('new note by double-tap (phone)', async () => {
 
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['New note', 'Paste', 'Add Markdown file…', 'Boundary here', 'Share…'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');
@@ -3477,9 +3480,11 @@ await shareChecks({ part, open, same });
 await sharingChecks({ part, open, same, ok, makePng, out });
 await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out });
 await pdfPageChecks({ part, browser, same, ok, phoneOptions, out });
+await pdfScreenChecks({ part, open, same, ok, out });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await diagramChecks({ part, open, ok, same });
+await flowchartChecks({ part, open, ok, same });
 await touchSizeChecks({ part, open, ok, same });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });

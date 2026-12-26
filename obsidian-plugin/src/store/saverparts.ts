@@ -44,10 +44,8 @@ export interface SaverParts {
   newer(disk: Uint8Array, local: boolean, at: number): Promise<void>;
   /** The map as it is now is written by whoever calls this: the saves waiting from before are dropped. */
   drop(): void;
-  /** Compresses and writes one version of the map ([put]: without looking at the disk first). Whether the file has it now. */
-  send(entries: Record<string, Uint8Array>, content: string, id: string | undefined, put: boolean): Promise<boolean>;
+  /** Compresses and writes one version of the map. Whether the file has it now. */
+  send(entries: Record<string, Uint8Array>, content: string, id: string | undefined): Promise<boolean>;
   /** Stamps [doc] and writes it with the usual check of the disk first. [always]: also when only .md files changed. */
   writeNow(doc: XmindDoc, always?: boolean): Promise<void>;
-  /** The same without the check: for the map just merged with the file. */
-  putNow(doc: XmindDoc): Promise<void>;
 }

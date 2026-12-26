@@ -18,6 +18,7 @@ import { addLine } from '../connectors';
 import { addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
+import { newFlowchart } from '../note/diagram';
 import type { PicturesOf } from '../attach/shown';
 import { docOf } from '../dockey';
 import { titleFile } from '../store/fold';
@@ -78,7 +79,7 @@ const TAKEN_GAP = 20;
 
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'embedLine' | 'tokens' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'saveFiles' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'embedLine' | 'tokens' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode' | 'command' | 'settle' | 'caretRect' | 'typeFirstStep' | 'openDiagramCode'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -137,7 +138,7 @@ export interface EditingSurface {
   /** A picture full screen, over the whole view (ui/pictureview.ts). */
   showPicture(src: string, alt: string, crop?: Crop): void;
   /** A diagram's drawing full screen, in the same viewer. */
-  showDiagram(svg: Element): void;
+  showDiagram(svg: Element, at?: { id: string; nth: number; code: string }): void;
   /** A note box that is only one picture becomes that picture, where it is drawn (mapview/notepictures.ts). */
   takeOutNote(id: string): void;
   /**
@@ -271,10 +272,9 @@ export class Editing {
     if (this.richEditor) {
       // A note can be taller than the viewport. Revealing its entire box would
       // centre it after each pause in typing and push the first line off screen.
-      const view = this.richEditor.view;
-      const caret = view.coordsAtPos(view.state.selection.head);
+      const caret = this.richEditor.caretRect();
       const cr = this.view.container.getBoundingClientRect();
-      return { x: caret.left - cr.left, y: caret.top - cr.top, w: 0, h: caret.bottom - caret.top };
+      return { x: caret.left - cr.left, y: caret.top - cr.top, w: caret.width, h: caret.height };
     }
     if (input) {
       // On-screen size: the editor may be scaled down with a transform (start).
@@ -476,9 +476,36 @@ export class Editing {
    * with text is a single undo step that makes the note (see finish in start). [from]: a line comes to it from this thing,
    * in the same step, and goes with it.
    */
-  newNoteAt(p: { x: number; y: number }, from?: string): void {
+  newNoteAt(p: { x: number; y: number }, from?: string): void { this.newNote(p, '', from); }
+
+  /** New flowchart: the same with a flowchart of one step in it, whose words are typed at once. It stays as it is made. */
+  newFlowchartAt(p: { x: number; y: number }): void {
+    if (this.newNote(p, newFlowchart())) this.richEditor?.typeFirstStep();
+  }
+
+  /** The same for a finger, which changes it full screen (mapview/flowscreen.ts): the note is made, as one undo step, and not opened. Its id. */
+  makeFlowchartAt(p: { x: number; y: number }): string | null {
+    const pending = this.addNewNote(p, newFlowchart());
+    if (pending) this.view.host.commitNewNote(pending);
+    return pending?.id ?? null;
+  }
+
+  /** A new note with [text] in it at [p], open for typing. */
+  private newNote(p: { x: number; y: number }, text: string, from?: string): boolean {
+    const pending = this.addNewNote(p, text, from);
+    if (!pending) return false;
+    this.pendingNote = pending;
+    this.view.render();
+    const box = this.view.boxes().find((b) => b.id === pending.id);
+    if (box) this.start(box);
+    else this.discardPendingNote();
+    return !!box;
+  }
+
+  /** Puts a new note with [text] into the sheet at [p]; not in history until it is committed. */
+  private addNewNote(p: { x: number; y: number }, text: string, from?: string): PendingNote | null {
     const host = this.view.host;
-    if (!host.doc || host.viewOnly) return;
+    if (!host.doc || host.viewOnly) return null;
     host.finishEditing?.(true);
     this.view.cancelReveal();
     host.bus.emit('change');
@@ -489,16 +516,16 @@ export class Editing {
     // (the host keeps the map from before the note: the undo step, if the note is typed in)
     const pending = host.beginNewNote((sheet) => {
       const id = addNoteAt(sheet, corner, this.view.plainNote('', undefined));
+      const t = text === '' ? null : findTopic(sheet.rootTopic, id);
+      if (t) {
+        setNoteText(t, text);
+        const b = this.view.layout(sheet.rootTopic).find((x) => x.id === id);
+        if (b) t.position = centreFor(b, corner);
+      }
       if (from !== undefined) addLine(sheet, from, id, newId());
       return id;
     });
-    if (!pending) return;
-    const id = pending.id;
-    this.pendingNote = pending;
-    this.view.render();
-    const box = this.view.boxes().find((b) => b.id === id);
-    if (box) this.start(box);
-    else this.discardPendingNote();
+    return pending;
   }
 
   /** Takes a new note that was never typed in out of the sheet, leaving no undo step. */
@@ -933,9 +960,9 @@ export class Editing {
         takeOut: (pos: number) => this.takeOutOfNote(box.id, pos),
         open: (target: string) => this.view.openLink(target, true, this.editingPreview?.id),
       } }),
-      showDiagram: (svg) => {
+      showDiagram: (svg, at) => {
         finish(true); // the viewer has the keys: nothing is typed under it
-        this.view.showDiagram(svg);
+        this.view.showDiagram(svg, at && box.noteLines ? { id: box.id, ...at } : undefined); // (a title's chart is only looked at)
       },
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),

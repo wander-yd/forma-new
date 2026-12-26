@@ -3,6 +3,7 @@
 import { setBalanced } from '../sides';
 import { type RawTopic, type RawSheet, MANY_IDS, detachedOf, findTopic, indexTopics } from '../xmind';
 import { NOTE_ACTIONS, type NoteAction } from '../note/actions';
+import { flowchartsReady } from '../note/diagram';
 import { placeClear } from '../placement';
 import { addChild, addSibling, toggleFold, resetWidth } from '../edit';
 import type { Command } from '../viewhost';
@@ -14,7 +15,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'sharing' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -50,6 +51,15 @@ export class ScreenCommands {
         if (at) this.s.editing.newNoteAt(this.s.viewport.toScreen(at));
         break;
       }
+      case 'new-flowchart': {
+        const at = this.s.gestures.floatingPoint, doc = this.s.host.doc;
+        // (The app's drawer is got ready first: without it there would be only code to look at.)
+        if (at) void flowchartsReady().then((can) => {
+          if (!can) this.s.shell.platform.notice('Update Obsidian to make a flowchart');
+          else if (this.s.host.doc === doc) this.s.notePages.newFlowchartAt(this.s.viewport.toScreen(at));
+        });
+        break;
+      }
       case 'fit-selection': this.s.fitting.selection(); break;
       case 'keys': this.s.menus.keys(); break;
       case 'share': this.s.sharing.open(); break;
@@ -66,6 +76,7 @@ export class ScreenCommands {
       case 'balance': this.balance(c.id, c.on); break;
       case 'reset-width': this.resetWidth(); break;
       case 'add-note': this.s.noteFiles.pickAdd(); break;
+      case 'add-files': this.s.bars.attachTool?.pick(); break;
       case 'move-to': this.s.filing.moveTo(); break;
       case 'tags': this.s.filing.openTags(); break;
       case 'when-pick': this.s.filing.openWhen(); break;

@@ -44,6 +44,8 @@ export interface PictureRowSurface {
   /** px at the pane's top that something covers. */
   inset(): number;
   readonly icon?: IconFn;
+  /** A drag began or ended ([PictureRow.dragging]). */
+  dragged?(): void;
   /** The map takes the keys again. */
   focus(): void;
 }
@@ -89,18 +91,22 @@ export class PictureRow {
       if (this.held || down?.id !== e.pointerId || Math.hypot(e.clientX - down.x, e.clientY - down.y) <= DRAG) return;
       this.held = true;
       this.update();
+      this.s.dragged?.();
     };
     const end = (e: PointerEvent): void => {
       if (down?.id !== e.pointerId) return;
       down = null;
       if (!this.held) return;
       this.held = false;
-      win.setTimeout(() => this.update(), 0); // after what the drop does to the map
+      win.setTimeout(() => { this.update(); this.s.dragged?.(); }, 0); // after what the drop does to the map
     };
     const all: [string, (e: PointerEvent) => void][] = [['pointerdown', start], ['pointermove', move], ['pointerup', end], ['pointercancel', end]];
     for (const [type, f] of all) win.addEventListener(type, f as EventListener, true);
     return () => { for (const [type, f] of all) win.removeEventListener(type, f as EventListener, true); };
   }
+
+  /** Is something being dragged on the map? */
+  get dragging(): boolean { return this.held; }
 
   /** Is crop mode up? It has all the keys. */
   get cropping(): boolean { return this.mode !== null; }
