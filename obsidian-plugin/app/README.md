@@ -5,6 +5,7 @@ Design: [docs/design/standalone-app.md](../../docs/design/standalone-app.md), se
 | Where | What |
 |---|---|
 | `main.ts`, `files.ts`, `places.ts` | The page's side: the files and the folder, asked of the Rust side |
+| `menu.ts` | Where the browser's own right-click menu stays (text), and where not (it has Refresh) |
 | `files/` | Rust, no window: one folder (`folder.rs`), turns at a file with the plugin (`turns.rs`) |
 | `shell/` | Rust and Tauri 2: the window, the folder picker, what changed, closing |
 | `build.mjs` | Builds the page into `../build/app-page/` |
