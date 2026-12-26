@@ -59,6 +59,14 @@ export function percentAt(chapters: Chapter[], place: Place): number | null {
   return read === null ? null : Math.round(read * 100);
 }
 
+/** Whether nothing of the book itself is left after [chapter]: only thanks, sources, a last picture. */
+export function endsWith(chapters: Chapter[], chapter: number): boolean {
+  const end = bodyEnd(chapters);
+  if (chapter >= end) return true;
+  const words = chapters.some((c) => sizeOf(c) > 0);
+  return !!chapters[chapter]?.linear && !chapters.slice(chapter + 1, end).some((c) => (words ? sizeOf(c) > 0 : c.linear));
+}
+
 /** The place where [read] (0 to 1) of the book is read. */
 export function placeAt(chapters: Chapter[], read: number): Place {
   const end = bodyEnd(chapters);

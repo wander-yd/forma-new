@@ -42,6 +42,7 @@
     "src/books/follow.ts",
     "src/books/markup.ts",
     "src/books/md5.ts",
+    "src/books/ownprogress.ts",
     "src/books/percent.ts",
     "src/books/picture.ts",
     "src/books/progressfile.ts",

@@ -196,6 +196,49 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
+  await part('the book reader: what the other devices are told (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const told = () => page.evaluate(() => window.reading.told());
+    const where = () => page.locator('.fn-book-where').textContent();
+    const chapter = async (name) => { await page.locator('[data-book="contents"]').click(); await page.locator('.fn-book-line', { hasText: name }).click(); };
+    await page.evaluate(async () => { await window.reading.read(true); window.reading.phoneRead(2, 0.5); await window.reading.read(); });
+    await page.locator('[data-book="back"]').click();
+    await page.locator('[data-book="go"]').click();
+    await page.keyboard.press('Control+f');
+    await page.locator('.fn-book-panel input').fill('lighthouse');
+    await page.locator('.fn-book-line mark').first().waitFor();
+    await page.locator('.fn-book-line').first().click();
+    same(await told(), [], 'opening, going to the phone\'s place, Back and a search say nothing');
+
+    await page.keyboard.press('ArrowRight');
+    const [turned] = await told();
+    same([turned.title, turned.href, turned.spine, turned.finished], ['The Clocks', 'OPS/c2.xhtml', 2, false], 'a page turned does');
+    ok(turned.progression > 0 && turned.progression < 1 && turned.percent === Math.round(turned.fraction * 100) && Math.abs(Date.now() - turned.at) < 5000, 'with how far, and when');
+    await page.evaluate(() => window.reading.read());
+    same(await told(), [turned], 'opened again it says the same, with the time of then');
+
+    await chapter('Three');
+    const pages = Number((await where()).split('/ ')[1].split(' ')[0]);
+    for (let i = 1; i < pages; i++) await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => r.finished).slice(-2), [false, true], 'on the last page the book is read');
+    await page.keyboard.press('ArrowLeft');
+    same((await told()).at(-1).finished, false, 'and a page back it is not');
+
+    // The clock was a year ahead when this device was last read on: that is no later reading than the phone's.
+    await page.evaluate(async () => {
+      const own = JSON.parse(window.reading.kept.get('forma-book:m'));
+      window.reading.kept.set('forma-book:m', JSON.stringify({ ...own, at: Date.now() + 365 * 86400000 }));
+      window.reading.phoneRead(2, 0.5, 60000);
+      await window.reading.read();
+    });
+    ok((await page.locator('.fn-book-name').textContent()).endsWith('Two') && (await page.locator('[data-book="back"]').isVisible()), 'after a wrong clock the phone\'s place opens, with the way back');
+    same(await told(), [], 'and the wrong time is told to nobody');
+    await page.keyboard.press('ArrowRight');
+    ok(Math.abs(Date.now() - (await told())[0].at) < 5000, 'until a page is turned');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
   await part('the book reader: a chapter with pictures (desktop)', async () => {
     const { page, trouble } = await open(false);
     const where = () => page.locator('.fn-book-where').textContent();

@@ -1,6 +1,7 @@
 // The reader of an EPUB (docs/design/read-books.md §3): pages, contents, find, text size, and going on where the phone
 // stopped. It is given a book that is already open (epub.ts) and a place to draw in; it needs no Obsidian. The book is
-// never changed, and nothing is written but this device's own place and text size (the progress files are only read).
+// never changed; what is kept is this device's own place and text size, and the place is told to the host, which writes it
+// down for the other devices (ownprogress.ts).
 
 import { WheelTurn } from '../ui/readlayout';
 import type { BookLink, CleanEl } from './clean';
@@ -8,8 +9,9 @@ import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
 import { type Offer, type OwnPlace, ago, canCount, onOpen, ownAt, percentWords, startOf, whileOpen } from './follow';
+import { CLOCK_SLACK } from './ownprogress';
 import { Pages } from './pages';
-import type { Place } from './percent';
+import { type Place, bodyEnd, endsWith } from './percent';
 import type { Progress } from './progressfile';
 
 export interface ReaderHost {
@@ -17,6 +19,8 @@ export interface ReaderHost {
   kept: { get(key: string): string | null; set(key: string, value: string): void };
   /** What other devices say about this book, the newest first. */
   readings(): Promise<Progress[]>;
+  /** Where this device is in the book now, for the other devices. Also told when the book opens, in case it was not written then. */
+  progress(own: OwnPlace): void;
   icon(el: HTMLElement, name: string): void;
   /** A web link of the book was pressed: say where it goes before going. */
   web(url: string): void;
@@ -193,6 +197,7 @@ export class BookReader {
     const offer = opening.went ?? (opening.ask && { offer: opening.ask, back: null });
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
+    if (this.own && this.own.at > 0) this.host.progress(this.own);
     this.go(opening.place.chapter, { at: opening.place.at });
     this.drawBar();
     const Observer = (this.doc.defaultView as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
@@ -229,7 +234,8 @@ export class BookReader {
     try {
       const v = JSON.parse(this.host.kept.get(PLACE_KEY + this.md5) ?? '') as Partial<OwnPlace>;
       return typeof v.href === 'string' && typeof v.spine === 'number' && typeof v.progression === 'number' && typeof v.at === 'number'
-        ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at } : null;
+        // (Read in a time to come: the clock was wrong. Any other device then counts as later, and Back leads here.)
+        ? { href: v.href, spine: v.spine, progression: v.progression, at: v.at > this.host.now() + CLOCK_SLACK ? 0 : v.at, finished: v.finished === true } : null;
     } catch { return null; }
   }
 
@@ -240,8 +246,15 @@ export class BookReader {
   }
 
   private keep(at: number): void {
-    this.own = ownAt(this.book.chapters, this.place, at);
+    this.own = { ...ownAt(this.book.chapters, this.place, at), finished: this.atEnd() };
     this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
+    this.host.progress(this.own);
+  }
+
+  /** The last page of the book itself is shown, or something after it. */
+  private atEnd(): boolean {
+    const all = this.book.chapters;
+    return this.chapter >= bodyEnd(all) || (this.pages.page >= this.pages.count - 1 && endsWith(all, this.chapter));
   }
 
   // ------------------------------------------------------------- the page
@@ -294,10 +307,8 @@ export class BookReader {
     else if ('found' in target) page = this.foundPage(target.found);
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
-    if (!('at' in target)) {
-      this.at = pages.page / pages.count;
-      if (this.counted && this.own && this.at !== this.own.progression) this.keep(this.own.at);
-    }
+    if (!('at' in target)) this.at = pages.page / pages.count;
+    if (this.counted && this.own && (this.at !== this.own.progression || this.atEnd() !== this.own.finished)) this.keep(this.own.at);
     this.status();
   }
 

@@ -417,7 +417,7 @@ export class BookView extends FileView {
   async onOpen(): Promise<void> {
     // Back to the tab, or to the window: has the phone read on?
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
-      if (leaf !== this.leaf) return;
+      if (leaf !== this.leaf) { this.setup.own.progress.flush(); return; }
       this.reader?.focus();
       void this.reader?.check();
     }));
@@ -439,6 +439,7 @@ export class BookView extends FileView {
   }
 
   private drop(): void {
+    if (this.reader) this.setup.own.progress.flush();
     this.reader?.destroy();
     this.reader = null;
     this.contentEl.empty();

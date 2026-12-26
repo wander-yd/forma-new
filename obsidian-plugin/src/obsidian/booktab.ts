@@ -1,17 +1,19 @@
 // Obsidian's side of the book reader (books/reader.ts, docs/design/read-books.md): the tab beside the space, the bytes of
-// the book, and where the progress files are read from. Only reads: neither the book nor a progress file is ever written.
+// the book, and where the progress files are. The book is never written, nor another device's progress file: only this
+// computer's own (books/ownprogress.ts), into a `.reading` folder that is there.
 
 import type { App, TFile } from 'obsidian';
 import type { Files } from '../core/files';
 import type { IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
 import { md5 as md5Of } from '../books/md5';
-import { type Progress, findReading, readProgress } from '../books/progressfile';
+import { OwnProgress, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
+import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
 import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
 import type { KeyValue } from '../space/viewmemory';
 import { plainDialogs } from '../ui/dialogs';
-import { diskReading, vaultReading } from './books';
+import { diskReading, ownFile, vaultReading } from './books';
 import { type NodeSide, obsidianFileOut, pageNodeSide } from './fileout';
 
 export const BOOK_VIEW = 'forma-book-view';
@@ -24,6 +26,7 @@ export interface BookSetup {
   /** The folder the phone syncs books with, as set on this device; '' when none is. */
   folder(): string;
   notice(message: string): void;
+  own: OwnBookProgress;
 }
 
 /** Shows the book at [path] beside what is shown now: the tab it has already, else with the other books, else a new split. */
@@ -42,8 +45,8 @@ export async function openBookBeside(app: App, path: string): Promise<void> {
 /** The folder a person typed: without the quotes "Copy as path" puts round it, and without a slash at its end. */
 export const cleanFolder = (typed: string): string => typed.trim().replace(/^"(.*)"$/, '$1').trim().replace(/(.)[\\/]+$/, '$1');
 
-/** What the progress files say about the book at [path] (its [md5]), the newest first. [books]: the Books folder setting. */
-export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, now: number): Promise<Progress[]> {
+/** The `.reading` folder for the book at [path], and how its files are read; [disk]: its paths are whole ones, not the vault's. Null when there is none. */
+async function readingFolder(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string): Promise<{ files: ReadingFolder; folder: string; disk: boolean } | null> {
   const vault = vaultReading(app.vault.adapter);
   let files = vault;
   // The folder of the book, or one above it; else the Books folder.
@@ -55,7 +58,38 @@ export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path
     // (Not on the disk, or written for the vault: "/Books" can be either.)
     if (folder === null) { files = vault; folder = await findReading(vault, set.replace(/\\/g, '/').replace(/^\/+/, '')); }
   }
-  return folder === null ? [] : (await readProgress(files, folder, now)).get(md5) ?? [];
+  return folder === null ? null : { files, folder, disk: files !== vault };
+}
+
+/** What the progress files of other devices say about the book at [path] (its [md5]), the newest first. [books]: the Books folder setting; [own]: the id of this device's file, which is passed over. */
+export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, now: number, own: string | null = null): Promise<Progress[]> {
+  const at = await readingFolder(app, node, path, books);
+  const all = at === null ? [] : (await readProgress(at.files, at.folder, now)).get(md5) ?? [];
+  return own === null ? all : all.filter((p) => !isOwnFile(p.file, own));
+}
+
+/** This computer's own progress file: [id] is in its name (null when there can be none here). */
+export interface OwnBookProgress { id(): string | null; progress: OwnProgress }
+
+export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'>, node: NodeSide = pageNodeSide()): OwnBookProgress {
+  let computer = '';
+  try { computer = (node.req?.('os') as { hostname?(): string } | undefined)?.hostname?.() ?? ''; } catch { /* it has no name */ }
+  const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
+  return {
+    id,
+    progress: new OwnProgress({
+      device: computer || null,
+      async file(path) {
+        const own = id(), at = own === null ? null : await readingFolder(app, node, path, setup.folder());
+        if (own === null || at === null) return null;
+        const whole = at.disk ? at.folder : (app.vault.adapter as { getFullPath?(p: string): string }).getFullPath?.(at.folder);
+        return whole ? ownFile(node, whole, own, (ms) => new Promise((r) => { window.setTimeout(r, ms); })) : null;
+      },
+      now: () => Date.now(),
+      later: (run, ms) => { const t = window.setTimeout(run, ms); return () => { window.clearTimeout(t); }; },
+      failed: (why) => { setup.notice(`Forma: your place in the book could not be written for your other devices. It is kept on this computer. (${why})`); },
+    }),
+  };
 }
 
 /** Puts the book of [file] into [root]. Null when it cannot be shown: then [root] says why. */
@@ -81,7 +115,8 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
   const node = pageNodeSide(), win = (): Window => root.ownerDocument.defaultView!;
   const reader = new BookReader(root, book, md5, {
     kept: setup.kept,
-    readings: () => bookReadings(app, node, file.path, setup.folder(), md5, Date.now()),
+    readings: () => bookReadings(app, node, file.path, setup.folder(), md5, Date.now(), setup.own.id()),
+    progress: (own) => { setup.own.progress.save(file.path, readingOf(book, md5, own, file.basename)); },
     icon,
     web: (url) => {
       void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });

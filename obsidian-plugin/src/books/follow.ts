@@ -5,8 +5,8 @@ import { dayOf, daysBetween } from '../core/days';
 import { type Chapter, type Place, percentAt, readTo } from './percent';
 import { type Progress, placeOf } from './progressfile';
 
-/** Where this device was in a book when a page was last turned here ([at], ms). Kept on the device only. */
-export interface OwnPlace { href: string; spine: number; progression: number; at: number }
+/** Where this device was in a book when a page was last turned here ([at], ms; 0: not known, the clock was wrong), and whether that was its last page. Kept on the device; what others see of it is ownprogress.ts. */
+export interface OwnPlace { href: string; spine: number; progression: number; at: number; finished?: boolean }
 
 /** A reading of another device, as a place in this copy of the book. */
 export interface Offer {

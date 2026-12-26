@@ -2,6 +2,7 @@
 import { openBook } from '../src/books/epub';
 import { type BookLink } from '../src/books/clean';
 import { ANCHOR, drawChapter } from '../src/books/draw';
+import { type OwnReading, readingOf } from '../src/books/ownprogress';
 import { type Progress } from '../src/books/progressfile';
 import { BookReader } from '../src/books/reader';
 import { DOT, attacks, makeBook, page } from '../src/books/book.samples';
@@ -56,7 +57,7 @@ function longBook(pictures = false): Uint8Array {
 }
 
 const kept = new Map<string, string>(), webs: string[] = [];
-let readings: Progress[] = [], reader: BookReader | null = null;
+let readings: Progress[] = [], reader: BookReader | null = null, told: OwnReading[] = [];
 
 /** What the phone would write: chapter [spine] at [progression], read [ago] ms before now. */
 function phoneRead(spine: number, progression: number, ago = 0): void {
@@ -66,15 +67,18 @@ function phoneRead(spine: number, progression: number, ago = 0): void {
 /** Opens the reader in a box of its own, as a tab would hold it; [forget]: this device has not read the book. */
 async function read(forget = false, pictures = false): Promise<void> {
   reader?.destroy();
+  told = [];
   if (forget) { kept.clear(); readings = []; }
   document.body.textContent = '';
   document.body.style.margin = '0';
   const host = document.createElement('div');
   host.style.cssText = 'width:600px;height:600px;max-width:100vw';
   document.body.append(host);
-  reader = new BookReader(host, openBook(longBook(pictures), false), 'm', {
+  const book = openBook(longBook(pictures), false);
+  reader = new BookReader(host, book, 'm', {
     kept: { get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, v); } },
     readings: async () => readings,
+    progress: (own) => { told.push(readingOf(book, 'm', own, 'file')); },
     icon: (el, name) => { el.textContent = name; },
     web: (url) => { webs.push(url); },
     now: () => Date.now(),
@@ -98,4 +102,4 @@ function seen(): { ids: string[]; cut: number } {
 }
 
 (window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page };
-(window as unknown as { reading: object }).reading = { read, phoneRead, seen, webs, kept, check: () => reader!.check() };
+(window as unknown as { reading: object }).reading = { read, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check() };

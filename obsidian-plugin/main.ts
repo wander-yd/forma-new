@@ -12,7 +12,7 @@ import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/fo
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
-import { BOOK_VIEW } from './src/obsidian/booktab';
+import { BOOK_VIEW, ownBookProgress } from './src/obsidian/booktab';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
 import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
@@ -183,6 +183,10 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   get booksFolder(): string { return localStore(this.app).get(BOOKS_KEY) ?? ''; }
   saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); }
 
+  private readonly bookSetup = { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message: string) => { new Notice(message); } };
+  /** How far books are read on this computer, for the other devices. */
+  private readonly bookProgress = ownBookProgress(this.app, this.bookSetup);
+
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
   }
@@ -281,7 +285,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   }
 
   /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
-  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); };
+  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); this.bookProgress.progress.flush(); };
 
   onunload(): void { this.navigator.stop(); this.flushSaves(); }
 
@@ -301,7 +305,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
-    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); tasks.add(() => this.bookProgress.progress.settled()); }));
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters, {
       desk: this.sharing,
       openSettings: () => {
@@ -314,7 +318,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // Books (docs/design/read-books.md). The view is known everywhere, so a tab a layout brings back is not lost; .epub is
     // taken on a computer only, and only when no other plugin has it: asked once every plugin is loaded, as a plugin that
     // asks for a taken extension fails.
-    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
+    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { ...this.bookSetup, own: this.bookProgress }));
     if (!Platform.isMobile) {
       this.app.workspace.onLayoutReady(() => {
         try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }

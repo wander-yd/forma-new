@@ -1,0 +1,211 @@
+// The one file Forma writes beside the books (books/ownprogress.ts, obsidian/books.ts, obsidian/booktab.ts;
+// docs/design/read-books.md §5 and §12): what is in it, when it is written, and that nothing else in the folder is touched.
+// Made-up folders only. Run with `npm test`.
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ownFile } from '../obsidian/books';
+import { type BookSetup, bookReadings, ownBookProgress } from '../obsidian/booktab';
+import { type OwnFile, type OwnReading, OwnProgress, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
+import { type Chapter, endsWith } from './percent';
+import { parseProgress } from './progressfile';
+
+const A = 'a'.repeat(32), B = 'b'.repeat(32), NOW = Date.parse('2026-12-26T12:00:00Z'), MIN = 60_000, DAY = 24 * 60 * MIN;
+const reading = (more: Partial<OwnReading> = {}): OwnReading => ({ md5: A, title: '書', author: null, percent: 45, fraction: 0.4512, at: NOW - MIN, finished: false, href: 'OPS/c3.xhtml', spine: 3, progression: 0.42, ...more });
+const written = (now: string | null, r: OwnReading, device: string | null = 'PC', clock = NOW): string => {
+  const c = withReading(now, r, device, clock);
+  assert.ok(c, 'something is written');
+  return c.text;
+};
+type Json = Record<string, unknown> & { books: Record<string, unknown>[] };
+const json = (text: string): Json => JSON.parse(text) as Json;
+const tick = (): Promise<void> => new Promise((r) => { setTimeout(r, 0); });
+
+void (async () => {
+  // ---------------------------------------------------------------- what is in the file
+  const first = written(null, reading());
+  assert.deepEqual(json(first), {
+    format: 'reading-app-progress', version: 1, device: 'PC',
+    books: [{ md5: A, title: '書', author: null, percent: 45, fraction: 0.4512, lastRead: '2026-12-26T11:59:00.000Z', finished: false, href: 'OPS/c3.xhtml', spine: 3, progression: 0.42 }],
+  });
+  assert.deepEqual(parseProgress(first, 'f', NOW)?.[0], { ...reading(), file: 'f', device: 'PC' }, 'read back, it says the same to the millisecond');
+  assert.equal('device' in json(written(null, reading(), null)), false);
+  assert.equal(withReading(first, reading(), 'PC', NOW), null, 'nothing new: nothing is written');
+
+  const both = written(first, reading({ md5: B, title: 'Other' }));
+  assert.deepEqual(json(both).books.map((b) => b.md5), [B, A], 'the other book stays');
+  assert.equal(withReading(both, reading(), 'PC', NOW), null);
+  assert.equal(json(written(both, reading({ at: NOW, percent: 20 }))).books.find((b) => b.md5 === A)?.percent, 20, 'the last reading, not the furthest');
+  assert.equal(withReading(both, reading({ at: NOW - DAY }), 'PC', NOW), null, 'what is there is later');
+  { // what a later Forma may add stays; a later format is not touched
+    const more = JSON.stringify({ ...json(both), extra: 1, books: json(both).books.map((b) => ({ ...b, colour: 'red' })) });
+    const got = json(written(more, reading({ at: NOW })));
+    assert.deepEqual([got.extra, got.books.map((b) => b.colour)], [1, ['red', 'red']]);
+    assert.equal(withReading(JSON.stringify({ ...json(both), version: 2 }), reading({ at: NOW }), 'PC', NOW), null);
+  }
+  for (const bad of ['', '{"format":"reading-app-pro', '\0\0\0\0', 'null', '[]', '{"format":"other","version":1,"books":[]}']) {
+    assert.deepEqual(withReading(bad, reading(), 'PC', NOW), { text: first, aside: true }, `not one of ours: ${JSON.stringify(bad)}`);
+  }
+  { // written while the clock was years ahead: the next reading counts, and the other book is no longer read "later than everything"
+    const ahead = written(written(null, reading({ at: NOW + 900 * DAY }), 'PC', NOW + 900 * DAY), reading({ md5: B, at: NOW + 900 * DAY }), 'PC', NOW + 900 * DAY);
+    assert.deepEqual(json(written(ahead, reading({ at: NOW }))).books.map((b) => [b.md5, b.lastRead]), [[A, '2026-12-26T12:00:00.000Z'], [B, '2026-12-26T12:00:00.000Z']]);
+  }
+
+  // ---------------------------------------------------------------- how far a book is read
+  const chapter = (path: string, chars: number, heading = '', linear = true): Chapter => ({ path, spine: Number(/\d+/.exec(path)?.[0] ?? 1), linear, chars, heading });
+  const chapters = [chapter('c1', 100), chapter('c2', 100), chapter('c3', 0), chapter('c4', 50, 'References')];
+  const book = { title: 'T', author: 'X、Y', chapters };
+  assert.deepEqual(readingOf(book, A, { href: 'c2', spine: 2, progression: 0.5, at: 7, finished: true }, 'file'), { md5: A, title: 'T', author: 'X、Y', percent: 75, fraction: 0.75, at: 7, finished: true, href: 'c2', spine: 2, progression: 0.5 });
+  const nameless = readingOf({ title: '', author: '', chapters: [chapter('p1', 0), chapter('p2', 0)] }, A, { href: 'p2', spine: 2, progression: 0, at: 7 }, `${'x'.repeat(299)}😀`);
+  assert.deepEqual([nameless.title, nameless.author, nameless.percent, nameless.finished], [`${'x'.repeat(299)}\ufffd`, null, 50, false], 'only pictures and no title; no half a character');
+  assert.deepEqual([0, 1, 2, 3].map((i) => endsWith(chapters, i)), [false, true, true, true], 'after it only an empty page and the sources');
+  assert.deepEqual([0, 1].map((i) => endsWith([chapter('p1', 0), chapter('p2', 0)], i)), [false, true], 'a book of pictures');
+  assert.equal(endsWith([chapter('c1', 9), chapter('n2', 9, '', false)], 1), false, 'a note that pops up is not the end');
+
+  // ---------------------------------------------------------------- the id
+  const kept = new Map<string, string>(), store = { get: (k: string) => kept.get(k) ?? null, set: (k: string, v: string) => { kept.set(k, v); } };
+  let made = 0;
+  const make = (): string => `id-number-${++made}`;
+  assert.deepEqual([deviceId(store, 'PC', make), deviceId(store, 'PC', make)], ['id-number-1', 'id-number-1'], 'made once');
+  assert.deepEqual([deviceId(store, 'LAPTOP', make), deviceId(store, 'PC', make)], ['id-number-2', 'id-number-1'], 'all of Obsidian copied to another computer: it takes an id of its own');
+  assert.equal(deviceId(store, 'constructor', make), 'id-number-3');
+  kept.set('forma-reading-id', '{"PC":"../../x"}');
+  assert.equal(deviceId(store, 'PC', make), 'id-number-4', 'nothing that is no id gets into a path');
+  assert.deepEqual([deviceId({ get: () => null, set: () => {} }, 'PC', make), deviceId({ get: () => null, set: () => { throw new Error('full'); } }, 'PC', make)], [null, null], 'it cannot be kept: no file, rather than a new one each time');
+  assert.deepEqual([isOwnFile(ownFileName('abc'), 'abc'), isOwnFile('progress-forma-abc.sync-conflict-1.json', 'abc'), isOwnFile('progress-forma-abd.json', 'abc'), isOwnFile('progress-phone.json', 'abc')], [true, true, false, false]);
+
+  // ---------------------------------------------------------------- when it is written
+  {
+    let text: string | null = null, broken = 0, writes = 0, clock = 0, aside = 0;
+    const timers = new Set<{ run: () => void; at: number }>(), told: string[] = [];
+    const file: OwnFile = {
+      read: async () => { await tick(); return text; },
+      write: async (t) => { await tick(); if (broken > 0) { broken--; throw new Error('in use'); } writes++; text = t; },
+      putAside: async () => { aside++; text = null; },
+    };
+    const own = new OwnProgress({
+      file: async (path) => (path === 'nowhere' ? null : file), device: 'PC', now: () => NOW, failed: (why) => { told.push(why); },
+      later: (run, ms) => { const t = { run, at: clock + ms }; timers.add(t); return () => { timers.delete(t); }; },
+    });
+    const pass = async (ms: number): Promise<void> => {
+      clock += ms;
+      for (const t of [...timers]) if (t.at <= clock) { timers.delete(t); t.run(); }
+      await (own as unknown as { tail: Promise<void> }).tail;
+    };
+    for (let i = 0; i < 10; i++) { own.save('b', reading({ at: NOW - 100 + i, percent: i })); await pass(1000); }
+    assert.equal(writes, 0, 'not while pages are turned');
+    await pass(5000);
+    assert.deepEqual([writes, json(text!).books[0].percent], [1, 9], 'once, after five quiet seconds');
+    own.save('b', reading({ at: NOW - 200, percent: 1 }));
+    await pass(5000);
+    assert.equal(writes, 1);
+
+    // two books in one moment, and the tab closes: one after the other, neither is lost
+    own.save('b', reading({ at: NOW, percent: 50 }));
+    own.save('b', reading({ md5: B, at: NOW, percent: 60 }));
+    own.flush();
+    own.save('b', reading({ at: NOW + 1, percent: 51 }));
+    await own.settled();
+    assert.deepEqual([writes, Object.fromEntries(json(text!).books.map((b) => [b.md5, b.percent]))], [4, { [A]: 51, [B]: 60 }]);
+
+    // the file is held by another program for a long time
+    broken = 3;
+    own.save('b', reading({ at: NOW + 2, percent: 52 }));
+    await pass(5000);
+    assert.equal(json(text!).books[0].percent, 51);
+    await pass(30_000);
+    assert.deepEqual(told, [], 'tried again, and nobody is troubled');
+    await pass(60_000);
+    assert.deepEqual(told, ['in use'], 'then told, once');
+    await pass(120_000);
+    assert.deepEqual([json(text!).books[0].percent, told.length], [52, 1], 'and written as soon as it can be');
+
+    own.save('nowhere', reading({ at: NOW + 3 }));
+    await own.settled();
+    assert.deepEqual([writes, aside], [5, 0], 'no folder: only this device keeps it');
+    text = '{"half';
+    own.save('b', reading({ at: NOW + 4 }));
+    await own.settled();
+    assert.deepEqual([aside, json(text).books.length], [1, 1], 'a damaged file is put away, not written over');
+  }
+  { // a disk that never answers does not keep Forma from closing
+    const own = new OwnProgress({ file: () => new Promise(() => {}), device: null, now: () => NOW, failed: () => {}, later: (run, ms) => { const t = setTimeout(run, ms / 100); return () => { clearTimeout(t); }; } });
+    own.save('b', reading());
+    await own.settled();
+  }
+
+  // ---------------------------------------------------------------- on a real disk
+  const top = fs.mkdtempSync(join(tmpdir(), 'forma-own-'));
+  try {
+    const folder = `${top}/Books/.reading`, node = { req: (n: string): unknown => (n === 'fs' ? fs : n === 'os' ? { hostname: () => 'PC' } : null), os: 'linux' };
+    fs.mkdirSync(folder, { recursive: true });
+    const phone = JSON.stringify({ format: 'reading-app-progress', version: 1, device: 'Pixel', books: [{ md5: A, title: '書', percent: 45, lastRead: '2026-12-25T10:00:00Z', href: 'c1', progression: 0.1 }] });
+    const others = { 'progress-phone.json': phone, 'progress-kindle.json': '{"half', 'marks-x.json': '{}', '.syncthing.progress-phone.json.tmp': 'x' };
+    for (const [n, t] of Object.entries(others)) fs.writeFileSync(join(folder, n), t);
+    fs.writeFileSync(`${top}/Books/a.epub`, 'the book');
+    fs.mkdirSync(`${top}/Books/a.sdr`);
+    const untouched = (): void => {
+      for (const [n, t] of Object.entries(others)) assert.equal(fs.readFileSync(join(folder, n), 'utf8'), t, `${n} is as it was`);
+      assert.deepEqual([fs.readFileSync(`${top}/Books/a.epub`, 'utf8'), fs.readdirSync(`${top}/Books/a.sdr`)], ['the book', []]);
+    };
+
+    const waits: number[] = [], wait = async (ms: number): Promise<void> => { waits.push(ms); };
+    const file = ownFile(node, folder, 'some-id-1', wait)!;
+    assert.equal(await file.read(), null);
+    await file.write('one');
+    await file.write('two');
+    assert.equal(await file.read(), 'two', 'over what was there');
+    await file.putAside();
+    assert.deepEqual(fs.readdirSync(folder).sort(), [...Object.keys(others), 'forma-some-id-1-damaged.txt'].sort(), 'and no half file is left');
+    untouched();
+    fs.unlinkSync(`${folder}/forma-some-id-1-damaged.txt`);
+
+    // Another program is in the way for a moment, or for good.
+    const held = (times: number, code: string): unknown => ({ promises: { ...fs.promises, open: fs.promises.open, rename: async (a: string, b: string) => { if (times-- > 0) throw Object.assign(new Error(code), { code }); await fs.promises.rename(a, b); } } });
+    await ownFile({ req: () => held(2, 'EPERM'), os: 'win32' }, folder, 'some-id-1', wait)!.write('three');
+    assert.deepEqual([await file.read(), waits.length], ['three', 2]);
+    await assert.rejects(ownFile({ req: () => held(99, 'EBUSY'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /EBUSY/);
+    await assert.rejects(ownFile({ req: () => held(99, 'ENOSPC'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /ENOSPC/);
+    assert.deepEqual([await file.read(), fs.existsSync(`${folder}/forma-some-id-1.tmp`)], ['three', false], 'the old one is whole');
+    fs.unlinkSync(`${folder}/${ownFileName('some-id-1')}`);
+    assert.equal(ownFile({ req: null, os: null }, folder, 'x', wait), null, 'a phone writes none');
+
+    // As the tab does it: a book in the vault, whose top is [top].
+    const memory = new Map<string, string>();
+    const adapter = {
+      exists: async (p: string) => fs.existsSync(join(top, p)), list: async (p: string) => ({ files: fs.readdirSync(join(top, p)).map((n) => `${p}/${n}`), folders: [] }),
+      stat: async (p: string) => fs.statSync(join(top, p)), read: async (p: string) => fs.readFileSync(join(top, p), 'utf8'), getFullPath: (p: string) => join(top, p),
+    };
+    const app = { vault: { adapter } } as unknown as Parameters<typeof bookReadings>[0];
+    let books = '';
+    const setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'> = { kept: { get: (k) => memory.get(k) ?? null, set: (k, v) => { memory.set(k, v); } }, folder: () => books, notice: (m) => { assert.fail(m); } };
+    (globalThis as { window?: unknown }).window ??= globalThis;
+    const own = ownBookProgress(app, setup, node);
+    own.progress.save('Books/Novels/a.epub', reading());
+    await own.progress.settled();
+    const name = ownFileName(own.id()!);
+    assert.deepEqual(fs.readdirSync(folder).sort(), [...Object.keys(others), name].sort());
+    untouched();
+    const said = async (id: string | null): Promise<string[]> => (await bookReadings(app, node, 'Books/a.epub', '', A, NOW, id)).map((p) => `${p.device} ${p.percent}`);
+    assert.deepEqual([await said(own.id()), await said('another-id')], [['Pixel 45'], ['PC 45', 'Pixel 45']], 'this computer passes over its own file, another one reads it');
+
+    // A second computer (what it keeps is its own) writes another file.
+    const second = ownBookProgress(app, { ...setup, kept: { get: () => memory.get('2') ?? null, set: (_k, v) => { memory.set('2', v); } } }, node);
+    second.progress.save('Books/a.epub', reading({ at: NOW, percent: 70 }));
+    await second.progress.settled();
+    assert.deepEqual(await said(own.id()), ['PC 70', 'Pixel 45']);
+
+    // The Books folder, a whole path; and no folder at all: none is made.
+    books = `${top}/Books`;
+    own.progress.save('Elsewhere/a.epub', reading({ md5: B }));
+    await own.progress.settled();
+    assert.equal(json(fs.readFileSync(join(folder, name), 'utf8')).books.length, 2);
+    books = '';
+    own.progress.save('Elsewhere/a.epub', reading({ md5: 'c'.repeat(32) }));
+    await own.progress.settled();
+    assert.deepEqual([fs.readdirSync(top), json(fs.readFileSync(join(folder, name), 'utf8')).books.length], [['Books'], 2]);
+    untouched();
+  } finally { fs.rmSync(top, { recursive: true }); }
+  console.log('books: own progress file ok');
+})().catch((e) => { console.error(e); process.exitCode = 1; });
