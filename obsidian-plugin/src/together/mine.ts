@@ -5,14 +5,15 @@
 // as the room will. A pure calculation: ET4 sends what edit(), undo() and redo() give, and hands in what arrives.
 
 import type { RawSheet, RawTopic } from '../xmind';
+import { linesOf } from '../connectors';
 import { type Frozen, Hints, share } from '../store/snapshot';
-import { type Change, type Json, type Numbered, type Op, LISTS, alike, fieldsOf, isObject, kidsOf, partOf } from './change';
+import { type Change, type Json, type Numbered, type Op, LISTS, ROUNDS, alike, fieldsOf, isObject, isRound, kidsOf, partOf } from './change';
 import { WORDS, diff } from './diff';
 import { type Mark, ORDER, Room } from './room';
 
 /** The map before and after something done here, by the own change with the count [c], and the number that has. [made]: the Nodes that change put there. */
 interface Step { c: number; n: number; made: ReadonlySet<string>; before: RawSheet; after: RawSheet }
-/** What an undo or redo did. [change]: to be sent; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
+/** What an undo or redo did. [change]: what it was; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
 export interface Taken { change: Change | null; left: number }
 
 export class Mine {
@@ -26,8 +27,12 @@ export class Mine {
   /** The steps taken back (or done again) by own changes that have no number yet: when the room refuses such a change, its step is there again. */
   private readonly taken = new Map<number, { step: Step; from: Step[] }>();
 
-  /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has; [count]: how many changes the room was sent under that name, all of them, also those after that number. */
-  constructor(private readonly agreed: Room, readonly me: string, private count = 0) {
+  /** How many own changes there were, and the last one that got a number. */
+  private count = 0;
+  private last = 0;
+
+  /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has, nor had: a new one each time the space is opened. */
+  constructor(private readonly agreed: Room, readonly me: string) {
     this.room = agreed.copy();
     this.seenAs = share(null, this.room.sheet, this.hints);
   }
@@ -36,12 +41,18 @@ export class Mine {
   get sheet(): RawSheet { return this.seenAs as unknown as RawSheet; }
   /** The last number that arrived. */
   get n(): number { return this.agreed.n; }
-  /** Own changes without a number, the first one first: after the line was cut they are sent again. */
+  /** Own changes without a number, the first one first. */
   get unsent(): readonly Change[] { return this.waiting; }
+  /**
+   * Those of them that can be sent now; after the line was cut they are sent again. An undo of something that has no number yet waits for that, and all after it:
+   * it brings back what was there before, and only then is that known (somebody else may have changed it just before).
+   */
+  get ready(): readonly Change[] { const i = this.waiting.findIndex((w) => this.early(w)); return i < 0 ? this.waiting : this.waiting.slice(0, i); }
+  private early(w: Change): boolean { const t = this.taken.get(w.c); return t !== undefined && this.waiting.some((x) => x.c === t.step.c); }
   get canUndo(): boolean { return this.undos.some(says); }
   get canRedo(): boolean { return this.redos.some(says); }
 
-  /** The person changed the map into [after]: the change to send; null when nothing changed. One undo step. */
+  /** The person changed the map into [after]: the change it is (to be sent: ready); null when nothing changed. One undo step. */
   edit(after: RawSheet): Change | null {
     const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
     if (!c) return null;
@@ -57,6 +68,8 @@ export class Mine {
    */
   hear(...cs: readonly Numbered[]): 'done' | 'had' | 'gap' {
     let out: 'done' | 'had' | 'gap' = 'had', again = false;
+    // (Not sent yet: they can still be made anew.)
+    const kept = this.ready.length, held = new Set(this.waiting.slice(kept).map((w) => w.c));
     for (const c of cs) {
       if (c.n <= this.agreed.n) continue;
       if (c.n > this.agreed.n + 1) { out = 'gap'; break; }
@@ -64,18 +77,24 @@ export class Mine {
       const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1;
       if (own !== 0) {
         // (Its own, and not the first that waits: a room that keeps to refuse() never says that. What waits is given up, so that the map is the room's again.)
-        if (own > 0) { this.drop(this.waiting[0].c); this.count = c.c; again = true; }
+        if (c.by === this.me) this.last = c.c;
+        if (own > 0) { this.drop(this.waiting[0].c); again = true; }
         this.agreed.do(c);
         if (this.waiting.length === 0 && !again) this.room.do(c); else again = true;
         continue;
       }
       this.waiting.shift();
       this.taken.delete(c.c);
+      this.last = c.c;
       if (again) this.anew(this.agreed, c); else this.agreed.do(c); // (it is in sight since it was made)
     }
     if (again) {
       this.room = this.agreed.copy();
-      for (const w of this.waiting) this.anew(this.room, w);
+      this.waiting.forEach((w, i) => {
+        const t = held.has(w.c) ? this.taken.get(w.c) : undefined;
+        if (t) { this.look(); this.waiting[i] = { ...w, seen: this.agreed.n, ops: this.reverse(t.step).ops }; }
+        this.anew(this.room, this.waiting[i]);
+      });
     }
     this.look();
     return out;
@@ -94,12 +113,12 @@ export class Mine {
       before = this.sheet;
     }
     this.look(room);
-    for (const s of [...this.undos, ...this.redos, ...[...this.taken.values()].map((t) => t.step)]) if (s.c === w.c) Object.assign(s, { n: room.n, before, after: this.sheet });
+    for (const s of [...this.undos, ...this.redos, ...[...this.taken.values()].map((t) => t.step)]) if (s.c === w.c) Object.assign(s, { n: room.n, made: madeBy(w), before, after: this.sheet });
   }
 
   /**
    * The room did not take the own change with the count [c]. It takes the changes of one device in their order and leaves none out, for a later one may
-   * need it, or hold its words (an undo). So all from [c] on are gone from the map here, with their steps, and the next one has the count [c] again.
+   * need it, or hold its words (an undo): it refuses all until one comes that knows (Change.prev). So all from [c] on are gone from the map here, with their steps.
    */
   refuse(c: number): void {
     if (!this.waiting.some((w) => w.c === c)) return;
@@ -116,7 +135,6 @@ export class Mine {
       if (t) t.from.push(t.step);
       this.taken.delete(c);
     }
-    this.count = from - 1;
   }
 
   undo(): Taken { return this.back(this.undos, this.redos); }
@@ -125,7 +143,7 @@ export class Mine {
   /** Does [ops] here, as a change of its own. */
   private did(ops: readonly Op[]): Change | null {
     if (ops.length === 0) return null;
-    const c: Change = { by: this.me, c: ++this.count, seen: this.agreed.n, ops };
+    const prev = this.waiting[this.waiting.length - 1]?.c ?? this.last, c: Change = { by: this.me, c: ++this.count, ...(prev > 0 ? { prev } : {}), seen: this.agreed.n, ops };
     this.waiting.push(c);
     this.on(c);
     this.look();
@@ -140,7 +158,7 @@ export class Mine {
     let step = from.pop();
     while (step && !says(step)) step = from.pop();
     if (!step) return { change: null, left: 0 };
-    const before = this.sheet, { ops, left } = this.mine(this.asNow(diff(step.after, step.before), step.n), step);
+    const before = this.sheet, { ops, left } = this.reverse(step);
     const change = this.did(ops);
     if (change) {
       to.push({ c: change.c, n: this.room.n, made: madeBy(change), before, after: this.sheet });
@@ -149,11 +167,13 @@ export class Mine {
     return { change, left };
   }
 
+  private reverse(step: Step): { ops: Op[]; left: number } { return this.mine(this.asNow(diff(step.after, step.before), step.n), step); }
+
   /** [ops], which take back a step with number [n]: a Boundary that goes back to where it was has the name that somebody gave it since. */
   private asNow(ops: readonly Op[], n: number): Op[] {
     return ops.map((op) => {
       if (op.k === 'put') return { ...op, f: this.room.fresh(op.f, this.me, n) };
-      return op.k === 'set' && op.at.length === 2 && ['boundaries', 'summaries'].includes(op.at[0]) && isObject(op.v) ? { ...op, v: this.room.newest(op.at[0], op.v, this.me, n) } : op;
+      return op.k === 'set' && op.at.length === 2 && isRound(op.at[0]) && isObject(op.v) ? { ...op, v: this.room.newest(op.at[0], op.v, this.me, n) } : op;
     });
   }
 
@@ -170,11 +190,13 @@ export class Mine {
       const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
       return now !== undefined && then !== undefined && alike(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
     };
+    // Did somebody else draw a line to the Boundary or summary [id], or change it?
+    const lined = (id: string): boolean => linesOf(room.sheet).some((l) => (l.end1Id === id || l.end2Id === id) && others(room.last('', ['relationships', String(l.id)])));
     // The fields of [f], without the Boundaries that are on another Node than [t] now.
     const here = (f: Json, t: RawTopic): Json => {
       const out = fieldsOf(f);
       if (isObject(out.formaView)) delete out.title; // (worked out from its branch: nobody changed the box)
-      for (const of of ['boundaries', 'summaries']) if (Array.isArray(out[of])) { out[of] = (out[of] as Json[]).filter((e) => typeof e.id !== 'string' || !room.elsewhere(e.id, t)); if ((out[of] as Json[]).length === 0) delete out[of]; }
+      for (const of of ROUNDS) if (Array.isArray(out[of])) { out[of] = (out[of] as Json[]).filter((e) => typeof e.id !== 'string' || !room.elsewhere(e.id, t)); if ((out[of] as Json[]).length === 0) delete out[of]; }
       return out;
     };
     const texts = new Map<string, boolean>();
@@ -182,7 +204,7 @@ export class Mine {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': {
-          if (!WORDS.includes(op.at[0])) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
+          if (!WORDS.includes(op.at[0])) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at) && !(op.v === undefined && op.at.length === 2 && isRound(op.at[0]) && lined(op.at[1]));
           // (The title and the text of a note box are one text: both, or none.)
           const all = texts.get(op.id) ?? ops.every((o) => o.k !== 'set' || o.id !== op.id || !WORDS.includes(o.at[0]) || asLeft(o.id, o.at));
           texts.set(op.id, all);
@@ -197,7 +219,7 @@ export class Mine {
             && !(now.l === 'detached' && others(room.last(op.id, ['position']))) && room.has(op.p) && !room.within(op.p, op.id);
         }
         // (Not with anything in it that the step did not make, or that somebody else changed or put there. As it is now: a Boundary may have gone from it here with the Node taken out of it.)
-        case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
+        case 'del': return room.has(op.id) && !room.goWith(op.id).some((e) => others(room.last(e.id, e.at)) || lined(e.at[1])) && room.under(op.id).every((t) => {
           const then = was.get(t.id)?.t;
           return then !== undefined && made.has(t.id) && alike(here(this.room.topic(t.id) ?? t, t), here(then, t)) && !room.newer(t.id, this.me, n);
         });
@@ -211,7 +233,7 @@ export class Mine {
     const stuck = new Set<string>();
     const could = ops.filter((op) => { if (done(op)) { along++; return false; } const now = ok(op); if (now) room.one(op, me); else if (op.k === 'move') stuck.add(op.id); return now; });
     room.end();
-    const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || alike(partIn(room, op), op.v)); // (no line to a Node that could not come back)
+    const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || (op.at.length === 2 && isRound(op.at[0]) ? partIn(room, op) !== undefined : alike(partIn(room, op), op.v))); // (a Boundary without a Node that is elsewhere now; no line to a Node that could not come back)
     const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
     const left = ops.length - kept.length - along, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
     return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };

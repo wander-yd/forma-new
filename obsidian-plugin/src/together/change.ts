@@ -32,8 +32,10 @@ export type Op =
 export interface Change {
   /** The device that did it, one open space of one person: undo and "changed by somebody else" go by it. The room says who, not the sender. */
   by: string;
-  /** The how manyth change of that device it is, so one sent twice is known. Counts on when the space is opened again under the same name (Mine). */
+  /** The how manyth change of that device it is, so one sent twice is known. Never used twice. */
   c: number;
+  /** The [c] of the change of that device just before it; not said: it is the first. The room takes it only when that was the last one it took of the device. */
+  prev?: number;
   /** The last number the device had when it was made: what came after it, it did not know of. */
   seen: number;
   ops: readonly Op[];
@@ -147,6 +149,10 @@ export function isOp(op: unknown): op is Op {
     default: return op.k === 'del';
   }
 }
+
+/** The fields with Boundaries and summaries. */
+export const ROUNDS = ['boundaries', 'summaries'] as const;
+export const isRound = (key: string): boolean => (ROUNDS as readonly string[]).includes(key);
 
 /** The fields of a Node or the sheet, without what is no field. */
 export function fieldsOf(t: Json): Json {

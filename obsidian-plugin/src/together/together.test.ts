@@ -137,13 +137,13 @@ class Table {
   who(i: number): Mine { return this.people[i].who; }
   edit(i: number, how: (s: RawSheet) => void): Change | null { const was = this.who(i).sheet, next = clone(was); how(next); settle(next, was); return this.who(i).edit(next); }
   /** The next change of [i] reaches the room. */
-  send(i: number): boolean { const p = this.people[i], c = p.who.unsent[p.sent]; if (!c) return false; p.sent++; this.log.push({ ...clone(c), n: this.log.length + 1 }); return true; }
+  send(i: number): boolean { const p = this.people[i], c = p.who.ready[p.sent]; if (!c) return false; p.sent++; this.log.push({ ...clone(c), n: this.log.length + 1 }); return true; }
   /** The next number reaches [i]. */
   hear(i: number): boolean { const p = this.people[i], c = this.log[p.who.n]; if (!c) return false; assert.equal(p.who.hear(clone(c)), 'done'); if (c.by === p.who.me) p.sent--; return true; }
   /** Everything arrives everywhere. */
   settle(): RawSheet {
-    this.people.forEach((_, i) => { while (this.send(i)); });
-    this.people.forEach((_, i) => { while (this.hear(i)); });
+    // (More than once: an undo waits for what it takes back.)
+    for (let more = true; more;) { more = false; this.people.forEach((_, i) => { while (this.send(i)) more = true; }); this.people.forEach((_, i) => { while (this.hear(i)) more = true; }); }
     for (const p of this.people) { assert.equal(text(p.who.sheet), text(this.who(0).sheet), 'all have the same map'); assert.equal(p.who.unsent.length, 0); }
     return this.who(0).sheet;
   }
@@ -685,7 +685,7 @@ const boxed = (s: RawSheet): void => { const b = get(s, 'b'); b.children = { att
   assert.equal(t.who(0).undo().left, 0);
   assert.equal(find(t.settle(), 'v'), undefined);
 }
-{ // The room did not take a change (too big, or not allowed): it and all after it are gone here, with their steps, and the next one has its count.
+{ // The room did not take a change (too big, or not allowed): it and all after it are gone here, with their steps, and the next one says that it knows.
   const s = withFloats(), ann = new Mine(new Room(s), 'ann');
   const one = (how: (s: RawSheet) => void): Change => { const x = clone(ann.sheet); how(x); return ann.edit(x)!; };
   const first = one(title('a1', 'first')), no = one(title('a2', 'refused'));
@@ -693,12 +693,13 @@ const boxed = (s: RawSheet): void => { const b = get(s, 'b'); b.children = { att
   ann.hear({ ...first, n: 1 });
   ann.refuse(no.c);
   assert.deepEqual([ann.unsent.length, get(ann.sheet, 'a1').title, text(ann.sheet).includes('refused'), ann.canRedo], [0, 'first', false, false]);
-  assert.equal(one(title('a3', 'next')).c, no.c);
+  const next = one(title('a3', 'next'));
+  assert.deepEqual([no.prev, next.prev, next.c > no.c + 4], [first.c, first.c, true]);
   ann.undo(); ann.undo();
   assert.deepEqual([text(ann.sheet), ann.canUndo], [text(s), false]);
-  ann.refuse(99);
-  assert.equal(one(title('a3', 'x')).c, no.c + 3, 'one that does not wait: nothing');
-  assert.equal(ann.unsent.length, 4);
+  // (Said of one that is gone already, as when two were on their way: nothing.)
+  ann.refuse(no.c + 1);
+  assert.equal(ann.unsent.length, 3);
 }
 { // One that waits before the refused one stays. A refused undo: what it took back is in sight again, and can be taken back. A refused redo: it can be done again.
   const s = withFloats(), ann = new Mine(new Room(s), 'ann');
@@ -716,7 +717,7 @@ const boxed = (s: RawSheet): void => { const b = get(s, 'b'); b.children = { att
   const one = (how: (s: RawSheet) => void): Change => { const x = clone(ann.sheet); how(x); return ann.edit(x)!; };
   one(title('a1', 'left out')); const c = { ...one(title('a2', 'taken')), n: 1 }; one(title('a3', 'after'));
   assert.equal(ann.hear(c), 'done'); other.do(c);
-  assert.deepEqual([ann.unsent.length, text(ann.sheet), ann.canUndo, one(title('a1', 'x')).c], [0, text(other.sheet), false, 3]);
+  assert.deepEqual([ann.unsent.length, text(ann.sheet), ann.canUndo, one(title('a1', 'x')).prev], [0, text(other.sheet), false, 2]);
 }
 { // An undo of what waited while somebody else's change came: back to what that one wrote, also when the undo was refused in between.
   const s = withFloats(), ann = new Mine(new Room(s), 'ann'), x0 = clone(ann.sheet);
@@ -786,14 +787,19 @@ for (let seed = FROM; seed < FROM + N / 4; seed++) {
   const d = dice(seed + 19e6), s = withFloats(), people = [0, 1].map(() => new Mine(new Room(s), 'ann')), ben = new Mine(new Room(s), 'ben'), log: Numbered[] = [];
   let i = 0;
   const say = (c: Change | null): void => { if (c) log.push({ ...clone(c), n: log.length + 1 }); };
-  for (let k = 0; k < 6; k++) { const how = d.upTo(1e9), was = i; for (const p of people) { i = was; if (how % 4 === 0) p.undo(); else { const x = clone(p.sheet); change(x, dice(how), () => `x${i++}`, null, 6); p.edit(x); } } }
+  const both = (how: number): void => { const was = i; for (const p of people) { i = was; const x = clone(p.sheet); change(x, dice(how), () => `x${i++}`, null, 6); p.edit(x); } };
+  // (What they take back has its number: an undo of something that waits is made anew as more is known, so it may come out otherwise.)
+  for (let k = 0; k < 3; k++) { both(d.upTo(1e9)); const c = people[0].unsent[0]; if (c) { say(c); for (const p of [...people, ben]) p.hear(clone(log[log.length - 1])); } }
+  for (let k = d.upTo(3); k > 0; k--) for (const p of people) p.undo();
+  for (let k = 0; k < 3; k++) both(d.upTo(1e9));
+  const known = log.length;
   let mine = 0;
   for (let k = 0; k < 8; k++) {
-    if (d.rnd() < 0.5) { const x = clone(ben.sheet); change(x, d, () => `y${i++}`, null, 6); say(ben.edit(x)); } else say(people[0].unsent[mine++] ?? null);
+    if (d.rnd() < 0.5) { const x = clone(ben.sheet); change(x, d, () => `y${i++}`, null, 6); say(ben.edit(x)); } else say(people[0].ready[mine++] ?? null);
     ben.hear(...log);
   }
-  for (const c of clone(log)) assert.equal(people[0].hear(c), 'done');
-  assert.equal(people[1].hear(...clone(log)), log.length ? 'done' : 'had');
+  for (const c of clone(log.slice(known))) assert.equal(people[0].hear(c), 'done');
+  assert.equal(people[1].hear(...clone(log)), log.length > known ? 'done' : 'had');
   for (let k = 0; k < 9; k++) {
     assert.equal(text(people[1].sheet), text(people[0].sheet), `at once, seed ${seed}`);
     assert.deepEqual([people[1].canUndo, people[1].canRedo], [people[0].canUndo, people[0].canRedo], `at once, seed ${seed}`);
@@ -808,6 +814,48 @@ for (const first of [0, 1]) {
   assert.deepEqual(members(t.settle(), 'a'), [['g', ['a1']]]);
   t.edit(1, into('a2', 'a'));
   assert.deepEqual(members(t.settle(), 'a'), [['g', ['a1']]]);
+}
+// An edit taken back before the network answered: what somebody else wrote there first is there again, also after a redo and one more undo, and for a Node put elsewhere.
+for (const times of [1, 3]) {
+  const t = table();
+  t.edit(1, title('a1', 'BEN')); t.edit(1, into('b1', 'c')); t.send(1); t.send(1);
+  t.edit(0, (s) => { title('a1', 'X')(s); into('b1', 'a')(s); });
+  for (let k = 0; k < times; k++) { if (k % 2) t.who(0).redo(); else t.who(0).undo(); }
+  t.edit(0, title('a2', 'after'));
+  assert.deepEqual([t.who(0).ready.length, t.who(0).unsent.length], [1, times + 2]);
+  const s = t.settle();
+  assert.deepEqual([get(s, 'a1').title, kids(s, 'c'), kids(s, 'a'), get(s, 'a2').title], ['BEN', ['b1'], ['a1', 'a2', 'a3'], 'after']);
+  assert.deepEqual(t.log.map((c) => [c.by, c.prev]), [['ben', undefined], ['ben', 1], ['ann', undefined], ...Array.from({ length: times + 1 }, (_, i) => ['ann', i + 1])]);
+}
+{ // A Boundary taken away and taken back, while one of its Nodes went elsewhere: it is there, round the other one.
+  const t = table();
+  t.edit(0, (s) => { delete get(s, 'b').boundaries; }); t.settle(); t.edit(1, into('b2', 'c')); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.deepEqual([members(t.settle(), 'b'), (get(t.who(0).sheet, 'b').boundaries as Json[])[0].title], [[['f1', ['b1']]], 'Kyoto']);
+}
+// A new Boundary, Node or summary is not taken back when that would take away what somebody else did to it or to what goes with it.
+for (const [mine, his] of [
+  [(s: RawSheet): void => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a1'] }]; }, line('l2', 'c', 'g')],
+  [add('n', 'a'), (s: RawSheet): void => { get(s, 'a').boundaries = [{ id: 'g', title: 'BEN', formaIds: ['n'] }]; }],
+  [(s: RawSheet): void => { addSummaries(s.rootTopic, ['a1', 'a2'], 'Both', () => 'sum'); }, (s: RawSheet): void => { (get(s, 'a').summaries as Json[])[0].formaIds = ['a1', 'a2', 'a3']; }],
+  [(s: RawSheet): void => { addSummaries(s.rootTopic, ['a1', 'a2'], 'Both', (() => { let k = 0; return () => `s${k++}`; })()); }, (s: RawSheet): void => { line('l2', 'c', bracketsOn(get(s, 'a'))[0])(s); }],
+] as [(s: RawSheet) => void, (s: RawSheet) => void][]) {
+  const t = table();
+  t.edit(0, mine); t.settle(); t.edit(1, his);
+  const was = text(t.settle()), { left } = t.who(0).undo();
+  assert.ok(left > 0);
+  assert.equal(text(t.settle()), was);
+}
+{ // New words on a line keep its Node, also when the one who deletes that changed something else of the line.
+  const t = table();
+  t.edit(1, (s) => { linesOf(s)[0].title = 'BEN words'; }); t.send(1);
+  t.edit(0, (s) => { linesOf(s)[0].formaLine = { color: 1 }; }); t.edit(0, drop('b2'));
+  assert.deepEqual(lines(t.settle()), ['l1 a1-b2 BEN words']);
+}
+{ // Very many Boundaries at once do not stop the page.
+  const s = withFloats(), room = new Room(s), many = 3000, from = Date.now();
+  room.do({ by: 'eve', c: 1, seen: 0, n: 1, ops: Array.from({ length: many }, (_, i) => ({ k: 'put', id: `m${i}`, f: { boundaries: [{ id: `g${i}`, range: 'master' }] }, p: 'c', l: 'attached', after: null, before: null } as Op)) });
+  assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
 }
 // The same with one that was deleted just before: it is in it when that is taken back, and not when a third one put it elsewhere.
 for (const how of ['undone', 'moved']) {
@@ -945,13 +993,6 @@ for (const first of [0, 1]) for (const how of [(s: RawSheet): void => { into('b1
   const u = new Table(s0, ['ann', 'ben']);
   u.edit(1, line('l3', 'b', 'c')); u.edit(0, (s) => { Object.assign(linesOf(s)[0], { id: 'l9', title: 'words' }); }); u.send(1); u.send(0);
   assert.deepEqual(lines(u.settle()).sort(), ['l3 b-c', 'l9 a1-c words']);
-}
-{ // Opened again under the same name: the changes of the last time are not taken for the one that waits.
-  const room = new Room(withFloats()), ann = new Mine(room, 'ann', 1), s = clone(ann.sheet);
-  title('a2', 'today')(s);
-  ann.edit(s);
-  ann.hear({ by: 'ann', c: 1, seen: 0, n: 1, ops: [{ k: 'set', id: 'a1', at: ['title'], v: 'yesterday' }] });
-  assert.deepEqual([ann.unsent.length, get(ann.sheet, 'a1').title, get(ann.sheet, 'a2').title], [1, 'yesterday', 'today']);
 }
 { // Two people each put a Node in one Boundary: both are in it. What it is counted from says nothing by itself.
   const t = table(), more = (id: string) => (s: RawSheet): void => { add(id, 'b')(s); const f = (get(s, 'b').boundaries as Json[])[0]; f.formaIds = [...(f.formaIds as string[]), id]; };
