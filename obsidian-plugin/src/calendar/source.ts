@@ -72,7 +72,7 @@ const cardOf = (x: unknown): Card | null => {
 };
 const dataOf = (x: unknown): CalendarData | null => (x && typeof x === 'object' && Array.isArray((x as CalendarData).entries) ? x as CalendarData : null);
 
-/** What came of a paste, by name. [unsure]: here with another address, and nobody could say whether that one still works; it stays. */
+/** What came of a paste, by name. [unsure]: here with another address, and nobody could say which of the two works; it stays. */
 export interface Added { added: string[]; unsure: string[] }
 
 /** A public address may show less than a secret one of the same calendar. */
@@ -115,13 +115,18 @@ export class CalendarSource {
     try { addresses = this.addresses(); } catch { /* every calendar is a lost one for now */ }
     const cards = new Map<string, { card: Card; data: CalendarData | null }>();
     for (const k of kept) { const card = cardOf(k.card); if (card) cards.set(card.id, { card, data: dataOf(k.data) }); }
-    const add = (id: string, address: string | null): void => {
-      const { card, data } = cards.get(id) ?? { card: { id, name: NAMELESS, colour: nextColour(this.colours()), on: true, of: calendarOf(address!), readAt: 0 }, data: null }; // (a card is missing only where there is an address)
-      this.calendars.set(id, { card: data ? card : { ...card, readAt: 0 }, address, data, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 });
+    const show = (address: string | null, card: Card, data: CalendarData | null): void => {
+      this.calendars.set(card.id, { card: data ? card : { ...card, readAt: 0 }, address, data, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 });
     };
-    for (const [id, address] of addresses) add(id, address);
-    for (const id of cards.keys()) if (!addresses.has(id)) add(id, null);
+    for (const [id, address] of addresses) { const k = cards.get(id); if (k) show(address, k.card, k.data); else this.bare(id, address); }
+    for (const [id, { card, data }] of cards) if (!addresses.has(id)) show(null, card, data);
     if (this.calendars.size) this.tell(true);
+  }
+
+  /** An address with no card: what was read is gone from the device, and is read anew. */
+  private bare(id: string, address: string): void {
+    const card: Card = { id, name: NAMELESS, colour: nextColour(this.colours()), on: true, of: calendarOf(address), readAt: 0 };
+    this.calendars.set(id, { card, address, data: null, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 });
   }
 
   private colours(): string[] { return [...this.calendars.values()].map((c) => c.card.colour); }
@@ -169,7 +174,7 @@ export class CalendarSource {
     if (this.has(address)) throw new CalendarError('already');
     // (A public address may show less: it does not take the place of a secret one that works.)
     const here = this.known(address);
-    if (here?.address && better(here.address, address) && !await this.dead(here)) throw new CalendarError('already');
+    if (here?.address && better(here.address, address) && !await this.dead(here.address)) throw new CalendarError('already');
     const data = await this.fetch(address);
     if (this.has(address)) throw new CalendarError('already'); // (added twice at once)
     const [c] = this.put([{ address, name: data.name, colour: '', on: true }]);
@@ -184,9 +189,8 @@ export class CalendarSource {
   private has(address: string): boolean { return [...this.calendars.values()].some((c) => c.address === address); }
   private known(address: string): Calendar | undefined { const of = calendarOf(address); return [...this.calendars.values()].find((c) => c.card.of === of); }
 
-  /** Is the address here one that Google does not know any more? It is asked: nobody may have looked since. Throws when nobody can say. */
-  private async dead({ address }: Calendar): Promise<boolean> {
-    if (address === null) return true;
+  /** Is it an address that Google does not know any more? It is asked: nobody may have looked since. Throws when nobody can say. */
+  private async dead(address: string): Promise<boolean> {
     try { await this.fetch(address); return false; } catch (e) {
       if (e instanceof CalendarError && e.why === 'address') return true;
       throw e;
@@ -203,9 +207,9 @@ export class CalendarSource {
     for (const one of all) {
       const here = this.known(one.address);
       if (this.has(one.address)) continue;
-      // (Nobody can say whether the address here still works: that one stays as it is, and holds up no other.)
+      // (Nobody can say which of the two works: that one stays as it is, and holds up no other.)
       try {
-        if (!here || (here.address && better(one.address, here.address)) || await this.dead(here)) fresh.set(calendarOf(one.address), one);
+        if (!here?.address || (better(one.address, here.address) ? !await this.dead(one.address) : await this.dead(here.address))) fresh.set(calendarOf(one.address), one);
       } catch (e) { unsure.push(here!.card.name); why = e; }
     }
     if (!fresh.size) throw why ?? new CalendarError('already');
@@ -270,7 +274,6 @@ export class CalendarSource {
 
   /** Which addresses are in the store now: one may have been deleted in Obsidian's settings, or be there again (a keychain that was locked). */
   private lookAgain(): void {
-    if (!this.calendars.size) return;
     let all: Map<string, string>;
     try { all = this.addresses(); } catch { return; } // (nobody can say)
     let other = false;
@@ -278,6 +281,7 @@ export class CalendarSource {
       const address = all.get(c.card.id) ?? null;
       if (c.address !== address) { Object.assign(c, { address, busy: null }); other = true; }
     }
+    for (const [id, address] of all) if (!this.calendars.has(id)) { this.bare(id, address); other = true; }
     if (other) this.tell(false);
   }
 

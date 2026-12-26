@@ -9,7 +9,8 @@ export function readAddress(text: string): string | null {
   try {
     const u = new URL(text.replace(/\s+/g, ''));
     if (u.origin !== HOST || u.username || u.password || !u.pathname.startsWith(FOLDER) || !/\.ics$/i.test(u.pathname)) return null;
-    return HOST + u.pathname;
+    // (Written one way: some apps show the "%40" of a mail address as "@".)
+    return HOST + u.pathname.split('/').map((part) => encodeURIComponent(decodeURIComponent(part))).join('/');
   } catch { return null; }
 }
 

@@ -64,7 +64,7 @@ export function drawCalendarSettings(el: HTMLElement, ui: CalendarSettingsUi, so
       void run(async () => {
         const { added, unsure } = await source.add(text);
         if (!unsure.length && view.pasted === text) view.pasted = ''; // (it is a secret, and is not needed here any more)
-        return `Added: ${added.join(', ')}${unsure.length ? `. Not changed, as Google could not be asked about the address here: ${unsure.join(', ')}. Press Add again later.` : ''}`;
+        return `Added: ${added.join(', ')}${unsure.length ? `. Not changed, as Google could not be asked which address works: ${unsure.join(', ')}. Press Add again later.` : ''}`;
       }, 'add');
     };
     field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });

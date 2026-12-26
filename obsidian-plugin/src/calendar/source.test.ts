@@ -14,6 +14,8 @@ const WORK = at('work'), HOME = at('home');
 
 assert.equal(readAddress(` ${WORK}\n`), WORK);
 assert.equal(readAddress(WORK.replace('/private-', '/\nprivate-')), WORK, 'broken over two lines');
+assert.equal(readAddress(WORK.replace('%40', '@')), WORK, 'one spelling');
+assert.equal(readAddress(WORK.replace('%40', '%zz')), null);
 assert.equal(readAddress(`${WORK}?x=1#y`), WORK, 'nothing behind it');
 for (const no of ['', 'work', 'http://calendar.google.com/calendar/ical/a/b/basic.ics', 'https://calendar.google.com/calendar/u/0/r', 'https://calendar.google.com/calendar/embed?src=a',
   'https://calendar.google.com.example.com/calendar/ical/a/b/basic.ics', 'https://example.com/calendar/ical/a/b/basic.ics', 'https://me:pw@calendar.google.com/calendar/ical/a/b/basic.ics',
@@ -210,8 +212,15 @@ async function run(): Promise<void> {
   const was = lost.list[0];
   assert.deepEqual((await lost.add(HOME)).added, ['Home']);
   assert.deepEqual([lost.list.length, lost.list[0].id, lost.list[0].colour, lost.list[0].lost], [1, was.id, was.colour, false]);
-  // The shelf is gone and the address is not: read anew.
+  // The shelf is gone and the address is not: read anew, also when Obsidian gives the address only later.
   disk.cards.clear(); disk.data.clear();
+  const later = device(disk, google);
+  disk.refuses = true; await later.refresh();
+  assert.equal(later.list.length, 0);
+  disk.refuses = false; await later.refresh();
+  assert.deepEqual([later.list.map((c) => c.name), names(later).length > 0], [['Home'], true]);
+  await refused(later.add(HOME), 'already');
+  await settled(); disk.cards.clear(); disk.data.clear();
   const bare = device(disk, google);
   await bare.refresh();
   assert.deepEqual(bare.list.map((c) => [c.name, c.events]), [['Home', 1]]);
@@ -311,7 +320,9 @@ async function run(): Promise<void> {
   assert.equal(t.list[0].events, 2);
   google.has.delete(NEW); await t.add(PUBLIC);
   assert.equal(t.list[0].events, 1);
-  // The secret one takes the place of a public one, also out of another device's text.
+  // A dead secret one of an old text does not take the place of a public one that works. One that works does.
+  await refused(t.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])), 'already');
+  assert.deepEqual([t.list[0].events, t.list[0].trouble], [1, null]);
   google.set(NEW, ical('Work', 'A', 'C'));
   await t.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])); await settled();
   assert.deepEqual([t.list.length, t.list[0].events], [1, 2]);
