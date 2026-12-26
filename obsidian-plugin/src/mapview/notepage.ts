@@ -40,13 +40,14 @@ import { inCell, insertTable } from '../note/pm/table-tools';
 import type { Backlink } from '../note/backlinks';
 import type { LinkSource } from '../note/linkindex';
 import { backlinkList } from '../ui/backlinklist';
-import { NOT_SHARED } from '../viewonly';
 
 /** What the page needs of the view. */
 export interface NotePageHost {
   /** A look-only screen (sharing, S2): the page is read; nothing is typed in it and its pictures are only shown and copied. */
   readonly viewOnly?: boolean;
   readonly contentEl: HTMLElement;
+  /** [play] plays the video or audio file of [card]; on a look-only screen the file is got first. */
+  playCard(card: HTMLElement, play: () => void): void;
   /** The attachments of the vault, as seen from the file the words of note [id] are in. */
   pictures(id: string | null): Pictures;
   /** The file the words of note [id] are in: an .md that its box shows, else the open map. */
@@ -758,7 +759,7 @@ export class NotePage {
       const link = t.closest('a[data-href]');
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
-      if (card) { if (this.host.viewOnly) this.host.notice(NOT_SHARED); else this.play(card as HTMLElement); return; }
+      if (card) { this.host.playCard(card as HTMLElement, () => this.play(card as HTMLElement)); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.

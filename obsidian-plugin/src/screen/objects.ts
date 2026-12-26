@@ -28,7 +28,7 @@ import type { MenuEntry } from '../viewhost';
 
 /** Every kind of space object of this map, made and registered in one place. */
 export class ScreenObjects {
-  constructor(private readonly s: Pick<ScreenParts, 'screenPictures' | 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'players' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'screenPictures' | 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'dialogs' | 'doorJoin' | 'doorSheets' | 'doorWrites' | 'drawSoon' | 'drawing' | 'editing' | 'filing' | 'frames' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'mapLayout' | 'mapSpace' | 'measuring' | 'menus' | 'noteFiles' | 'notePages' | 'notes' | 'openInVault' | 'outside' | 'pictures' | 'pins' | 'places' | 'plainNote' | 'playCard' | 'render' | 'revealSoon' | 'scale' | 'shell' | 'svg' | 'vaultPlatform' | 'viewport' | 'where' | 'world'>) {}
 
   /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
   private readonly cardEditing: CardEditorEffects = {
@@ -198,8 +198,7 @@ export class ScreenObjects {
     frames: this.s.frames,
     // (A phone's full screen has Crop, Copy and Reset size under a picture.)
     show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
-    // (What a file holds is not in a shared copy yet, S6: a look-only screen plays and opens none.)
-    play: (card) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.players.open(card); },
+    play: (card) => { this.s.playCard(card); },
     openFile: (target) => this.s.openInVault(target, true),
     vaultPath: (target) => this.s.pictures.path(target),
     openPath: (path) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.vaultPlatform.links.open({ path }, true); },

@@ -10,9 +10,9 @@ import type { Share } from '../share/send';
 import { openDialog } from '../ui/dialog';
 import { countOf } from './changes';
 import type { Looked, ShareDesk } from './desk';
-import type { Made } from './make';
+import { type Choices, type Made, choose } from './make';
 import { type PreviewHost, openPreview } from './preview';
-import { type Line, type Seen, changeWords, toldOf, troubleWords, whenWords } from './words';
+import { type Line, type Seen, type Ticked, changeWords, ticksOf, toldOf, troubleWords, whenWords } from './words';
 
 export interface WindowHost extends PreviewHost {
   desk: ShareDesk;
@@ -32,7 +32,9 @@ export function openShareWindow(h: WindowHost): void {
   if (doc.querySelector('.forma-share')) return;
   let made: Made | null = null, looked: Looked | null = null, link = '';
   /** [asking]: the server is asked whether it is shared. [away]: what is being done now. */
-  let asking = false, away: 'stop' | 'preview' | null = null, trouble = '', said = '', left: string[] = [], making = '';
+  let asking = false, away: 'stop' | 'preview' | 'tick' | null = null, trouble = '', said = '', left: string[] = [], making = '';
+  /** What was ticked here and is not sent yet; undefined: what it was sent with last. */
+  let chosen: Choices | undefined;
   let turn = 0, mine = false, checking = false, sending = desk.jobOf(path) !== null, open = true;
 
   const off = desk.watch(() => {
@@ -62,13 +64,14 @@ export function openShareWindow(h: WindowHost): void {
     trouble = '';
     asking = desk.ready;
     try {
-      made ??= await desk.make(path);
+      made ??= await desk.make(path, chosen);
       if (now !== turn) return;
       draw();
       if (!asking) return;
-      const got = await desk.look(made), at = got.share && got.share.version > 0 ? await desk.linkOf(got.share) : '';
+      const got = await desk.look(made, chosen), at = got.share && got.share.version > 0 ? await desk.linkOf(got.share) : '';
       if (now !== turn) return;
       looked = got;
+      made = got.made ?? made;
       link = at;
     } catch (e) {
       if (now !== turn) return;
@@ -83,7 +86,7 @@ export function openShareWindow(h: WindowHost): void {
     if (checking || asking || !looked?.share) return;
     checking = true;
     try {
-      const { share } = looked, now = ++turn, fresh = await desk.make(path), got = await desk.compare(share, fresh);
+      const { share } = looked, now = ++turn, fresh = await desk.asSent(share, await desk.make(path, chosen), chosen), got = await desk.compare(share, fresh);
       if (now === turn) { made = fresh; looked = got; }
     } finally { checking = false; }
   };
@@ -109,10 +112,11 @@ export function openShareWindow(h: WindowHost): void {
     trouble = said = '';
     left = [];
     try {
-      const sent = await desk.send(path, looked?.share?.id);
+      const sent = await desk.send(path, looked?.share?.id, chosen);
       if (!open) { h.platform.notice(first ? `Forma: friends can look at ${title} now. The link is in its Share window.` : `Forma: friends see the new ${title} now.`); return; }
       left = sent.left;
-      made = await desk.make(path);
+      chosen = undefined;
+      made = await desk.make(path, desk.picked(sent.share));
       looked = await desk.compare(sent.share, made); // (it may have been changed while it was sent)
       said = first ? 'Friends can look now. Send them the link.' : looked.changes && countOf(looked.changes) > 0 ? 'Sent.' : 'Friends see it as it is now.';
       link = await desk.linkOf(sent.share);
@@ -146,6 +150,23 @@ export function openShareWindow(h: WindowHost): void {
     draw();
   };
 
+  /** A box was ticked or not: the space is read again with that. */
+  const tick = async (row: Ticked, on: boolean): Promise<void> => {
+    if (!made) return;
+    const next = choose(made.choices, row, on);
+    away = 'tick';
+    trouble = said = '';
+    const now = ++turn;
+    draw();
+    try {
+      const fresh = await desk.make(path, next), got = looked?.share ? await desk.compare(looked.share, fresh) : looked;
+      // (Only now is it what Update sends: a box never shows something else than that.)
+      if (now === turn) { chosen = fresh.choices; made = fresh; looked = got; }
+    } catch (e) { trouble = why(e, 'look'); }
+    away = null;
+    draw();
+  };
+
   const preview = async (): Promise<void> => {
     if (!made) return;
     away = 'preview';
@@ -161,7 +182,8 @@ export function openShareWindow(h: WindowHost): void {
     away = null;
     making = '';
     draw();
-    openPreview(doc, opened, h);
+    const shown = made;
+    openPreview(doc, opened, h, (name) => desk.card(shown, name));
   };
 
   // ------------------------------------------------------------ what is drawn
@@ -174,6 +196,22 @@ export function openShareWindow(h: WindowHost): void {
       add(row, 'span', 'forma-share-name', l.name);
       add(row, 'span', 'forma-share-detail', l.detail);
     }
+  };
+  const ticks = (to: HTMLElement, made: Made, off: boolean): void => {
+    const { rows, over } = ticksOf(made);
+    if (rows.length === 0) return;
+    add(to, 'h4', '', 'Files and doors');
+    for (const r of rows) {
+      const row = add(to, 'label', 'forma-share-row forma-share-tick'), box = add(row, 'input');
+      box.type = 'checkbox';
+      box.checked = r.on;
+      box.disabled = off || !r.can;
+      box.setAttribute('data-tick', `${r.kind} ${r.key}`);
+      box.addEventListener('change', () => void tick(r, box.checked));
+      add(row, 'span', 'forma-share-name', r.name);
+      add(row, 'span', 'forma-share-detail', r.detail);
+    }
+    note(to, 'is-warning', over);
   };
   const note = (to: HTMLElement, cls: string, text: string): void => { if (text) add(to, 'div', `forma-share-note ${cls}`, text).setAttribute('role', 'status'); };
   const button = (to: HTMLElement, text: string, act: () => void, o: { cls?: string; off?: boolean } = {}): HTMLButtonElement => {
@@ -189,6 +227,7 @@ export function openShareWindow(h: WindowHost): void {
   const draw = (): void => {
     if (!open) return;
     const el = dialog.el, focused = (doc.activeElement as HTMLElement | null)?.textContent, had = el.contains(doc.activeElement);
+    const ticking = had ? (doc.activeElement as HTMLElement).getAttribute('data-tick') : null;
     el.replaceChildren();
     add(el, 'h3', '', `Share ${made?.copy.title ?? ''}`.trim());
     add(el, 'p', 'forma-share-sub', 'Anyone with the link can look. Nobody can change it.');
@@ -221,12 +260,14 @@ export function openShareWindow(h: WindowHost): void {
         list = more;
       }
       lines(list, on ? '' : 'Goes along', told.goes);
+      // (Not before it is known what was ticked when it was sent last: a tick made without that would lose it.)
+      ticks(list, made, busy || asking || (desk.ready && !looked));
       lines(list, 'Stays with you', told.stays);
       note(list, 'is-warning', told.hidden);
     } else if (!trouble) note(el, '', 'Reading the space…');
     if (!desk.ready) note(el, '', 'Sharing is not set up on this device yet. It needs a small server of your own, which is free: Settings, Forma, Sharing.');
     if (share && !on) note(el, '', 'The first sending did not end, so the link shows nothing yet.');
-    if (left.length > 0) note(el, 'is-warning', `${left.length === 1 ? 'This picture was' : `These ${left.length} pictures were`} not sent, because this device cannot read ${left.length === 1 ? 'it' : 'them'}: ${left.map((p) => p.slice(p.lastIndexOf('/') + 1)).join(', ')}`);
+    if (left.length > 0) note(el, 'is-warning', `${left.length === 1 ? 'This file was' : `These ${left.length} files were`} not sent, because this device cannot read ${left.length === 1 ? 'it' : 'them'}: ${left.map((p) => p.slice(p.lastIndexOf('/') + 1)).join(', ')}`);
     const job = desk.jobOf(path);
     if (job) {
       const part = job.of > 0 ? Math.min(1, job.done / job.of) : 0, bar = add(el, 'progress');
@@ -245,7 +286,11 @@ export function openShareWindow(h: WindowHost): void {
     else if (!looked && trouble) button(foot, 'Try again', () => void look(), { cls: 'mod-cta' });
     else button(foot, on ? 'Update' : share ? 'Send again' : 'Create link', () => void send(), { cls: on && looked?.changes && countOf(looked.changes) === 0 ? '' : 'mod-cta', off: !looked || busy || asking });
     // The button that had the keyboard keeps it.
-    if (had) (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === focused && !b.disabled) ?? dialog.el.parentElement!).focus();
+    if (had) {
+      const again = ticking === null ? Array.from(el.querySelectorAll('button')).find((b) => b.textContent === focused && !b.disabled)
+        : Array.from(el.querySelectorAll<HTMLInputElement>('input[data-tick]')).find((b) => b.getAttribute('data-tick') === ticking && !b.disabled);
+      (again ?? dialog.el.parentElement!).focus();
+    }
   };
 
   /** The phone's own sheet for sending a link on, where there is one. */

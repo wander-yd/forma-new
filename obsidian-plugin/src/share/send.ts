@@ -28,6 +28,8 @@ export interface Share {
   size: number;
   /** The id of the copy that was sent last: the same Nodes and words have the same one (Sharing.printOf). */
   print: string;
+  /** What the owner chose to send along (sharing/make.ts Choices): every device sends the same. */
+  picked?: { with: { id: string; file: string }[]; without: { path: string; size: number }[] };
 }
 
 /** What goes out: the copy (share/copy.ts) and its pictures and files, each made when it is its turn. */
@@ -84,7 +86,7 @@ export class Sharing {
    * Sends [out]: as a new version of share [id], or as a new share when [id] is null. Friends see all of it or what
    * they saw before. [progress]: bytes that are there of those known so far.
    */
-  async send(id: string | null, about: Pick<Share, 'file' | 'space' | 'title'>, out: Outgoing, progress?: (done: number, of: number) => void): Promise<Sent> {
+  async send(id: string | null, about: Pick<Share, 'file' | 'space' | 'title' | 'picked'>, out: Outgoing, progress?: (done: number, of: number) => void): Promise<Sent> {
     const page = (await this.about()).version;
     if (isOlder(page, this.o.version)) throw new ShareError('old-page', `${page} < ${this.o.version}`);
     let share: Share | undefined;
@@ -101,7 +103,8 @@ export class Sharing {
       if (e instanceof ShareError && e.why === 'gone') await this.forget(wanted); // (another device stopped it)
       throw e;
     });
-    const mine: Share = { id: wanted, ...about, ...done };
+    // (What the line of the list says that this Forma does not know stays on it.)
+    const mine: Share = { ...share!, ...about, ...done };
     let listed = false;
     await this.changeList((shares) => {
       const now = shares.find((s) => s.id === wanted);

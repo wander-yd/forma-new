@@ -36,15 +36,25 @@ const textOf = (v: unknown): string => JSON.stringify(v, (k, x: unknown) => (
 /** The print of [copy]. [known]: what only the device that makes the copy knows: which picture each name in it stands for, and what was missing. */
 export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string, string>; absent: readonly string[] }): Print {
   const out: string[] = [], pics: string[] = [];
-  const walk = (t: RawTopic, under: string): void => {
-    const { children: _under, ...own } = t;
-    out.push(short(t.id, ID) + short(`${under} ${textOf(own)}`, OWN));
+  // (A Node of a space behind a door is told apart from one of the same id elsewhere: a file copied by hand.)
+  const walk = (t: RawTopic, under: string, map: string): void => {
+    const { children: _under, ...own } = t, id = short(map + t.id, ID);
+    out.push(id + short(`${under} ${textOf(own)}`, OWN));
     const shown = known ? Array.from(JSON.stringify(own).matchAll(/\[(\d+\.(?:jpg|png))/g), (m) => known.pictures.get(m[1]) ?? '') : [];
-    if (shown.length > 0) pics.push(short(t.id, ID) + short(shown.join('\n'), OWN));
-    for (const list of CHILD_LISTS) for (const c of childrenIn(t, list)) walk(c, `${list}/${t.id}`);
+    if (shown.length > 0) pics.push(id + short(shown.join('\n'), OWN));
+    for (const list of CHILD_LISTS) for (const c of childrenIn(t, list)) walk(c, `${list}/${t.id}`, map);
   };
-  walk(copy.sheet.rootTopic, '');
-  return { all: hashKey(textOf({ sheet: copy.sheet, files: copy.files })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
+  walk(copy.sheet.rootTopic, '', '');
+  // (By the central Node, which stays when the file is named anew; copies of one file by their order.)
+  const seen = new Map<string, number>();
+  for (const b of copy.behind ?? []) {
+    const root = b.sheet.rootTopic.id, n = seen.get(root) ?? 0;
+    seen.set(root, n + 1);
+    walk(b.sheet.rootTopic, '', `${root}\n${n}\n`);
+  }
+  // (Which files go is said beside them: a copy with none is told as a Forma before S6 told it.)
+  const files = copy.files.map(({ name, size }) => ({ name, size })), going = copy.files.filter((f) => !f.off).map((f) => f.name);
+  return { all: hashKey(textOf({ sheet: copy.sheet, files, going: going.length > 0 ? going : undefined, behind: copy.behind })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
 }
 
 function byNode(text: string): Map<string, string> {

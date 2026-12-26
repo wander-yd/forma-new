@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { makeCopy } from '../share/copy';
 import type { Why } from '../share/wire';
 import type { RawSheet } from '../xmind';
-import { changeWords, toldOf, troubleWords, whenWords } from './words';
+import { NO_CHOICES, choose } from './make';
+import { changeWords, ticksOf, toldOf, troubleWords, whenWords } from './words';
 
 const sheet = (): RawSheet => ({
   id: 's', title: '', rootTopic: {
@@ -23,11 +24,7 @@ const made = () => makeCopy({ sheet: sheet(), file: 'a.forma', look: (link) => (
 void test('what goes and what stays', () => {
   const t = toldOf(made(), { hidden: new Set(), elsewhere: 0 });
   assert.deepEqual(t.goes, [{ name: 'Nodes and notes', detail: '8' }, { name: 'Pictures', detail: '1, without the place they were taken' }]);
-  assert.deepEqual(t.stays, [
-    { name: 'Budget', detail: 'another Forma file: only its name goes' },
-    { name: 'talk.mp4', detail: '5 MB: only its name and size go' },
-    { name: 'Links to your notes and files', detail: 'only their words go' },
-  ]);
+  assert.deepEqual(t.stays, [{ name: 'Links to your notes and files', detail: 'only their words go' }]);
   assert.ok(!JSON.stringify(t).includes('Diary') && !JSON.stringify(t).includes('private'));
 });
 
@@ -45,7 +42,7 @@ void test('changes in words', () => {
   assert.equal(changeWords(c), '');
   assert.equal(changeWords({ ...c, added: 1, changed: 2 }), '1 new Node, 2 changed');
   assert.equal(changeWords({ ...c, changed: 2, removed: 1 }), '2 changed Nodes, 1 deleted');
-  assert.equal(changeWords({ ...c, other: true }), 'the order or a line');
+  assert.equal(changeWords({ ...c, other: true }), 'the order, a line or a file');
 });
 
 void test('when it was sent', () => {
@@ -59,5 +56,24 @@ void test('every reason has its words, and a failed stop says that friends can s
     assert.ok(troubleWords(why, 'look').endsWith('.'), why);
     assert.ok(troubleWords(why, 'stop').startsWith('Not stopped: friends can still look.'), why);
   }
-  assert.match(troubleWords('too-big', 'send'), /100 MB for one picture, 500 MB/);
+  assert.match(troubleWords('too-big', 'send'), /100 MB for one picture or file, 500 MB/);
+});
+
+void test('the boxes to tick: files and the files behind doors', () => {
+  const made = { files: [{ path: 'a/talk.mp4', name: 'talk.mp4', size: 5e6 }, { path: 'a/talk.mp4', name: 'File.mp4', size: 5e6 }, { path: 'big.mov', name: 'big.mov', size: 2e8, off: true as const }], picks: [{ id: 'm', file: 'Money.forma', title: 'Money', found: true, on: false, gone: [] }, { id: 'x', file: 'Lost.forma', title: 'Lost', found: false, on: false, gone: [] }] };
+  const { rows, over } = ticksOf(made);
+  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.on, r.can]), [['file', 'talk.mp4', true, true], ['file', 'big.mov', false, false], ['door', 'Money', false, true], ['door', 'Lost', false, false]]);
+  assert.match(rows[1].detail, /too big to send \(100 MB at most\)/);
+  assert.equal(over, '');
+  assert.match(ticksOf({ files: Array.from({ length: 6 }, (_, i) => ({ path: `${i}.mp4`, name: `${i}.mp4`, size: 9e7 })), picks: [] }).over, /more than 500 MB/);
+
+  let c = choose(NO_CHOICES, rows[0], false);
+  assert.deepEqual(c, { with: [], without: [{ path: 'a/talk.mp4', size: 5e6 }] });
+  c = choose(c, rows[2], true);
+  assert.deepEqual(c.with, [{ id: 'm', file: 'Money.forma' }]);
+  assert.deepEqual(choose(choose(c, rows[0], true), rows[2], false), NO_CHOICES);
+
+  // Two called the same are told apart by where they are; a name made up in the copy is not used here.
+  const two = ticksOf({ files: [{ path: 'a/talk.mp4', name: 'File.mp4', size: 1 }, { path: 'b/talk.mp4', name: 'File 2.mp4', size: 1 }, { path: 'b/song.wav', name: 'File.wav', size: 1 }], picks: [{ id: 'm', file: 'Money.forma', title: 'Money', found: true, on: false, gone: [] }, { id: 'm', file: 'Old/Money.forma', title: 'Money', found: true, on: false, gone: [] }] }).rows;
+  assert.deepEqual(two.map((r) => r.name), ['a/talk.mp4', 'b/talk.mp4', 'song.wav', 'Money (Money.forma)', 'Money (Old/Money.forma)']);
 });

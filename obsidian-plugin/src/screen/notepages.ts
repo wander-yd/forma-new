@@ -16,7 +16,7 @@ import type { ScreenParts } from './parts';
 
 /** The note page over the map: opening it, typing in it, and keeping it on the note the map shows. */
 export class ScreenNotePages {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'noteFiles' | 'otherLineIds' | 'pictures' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'noteFiles' | 'otherLineIds' | 'pictures' | 'playCard' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
 
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   page = this.make();
@@ -55,6 +55,7 @@ export class ScreenNotePages {
         this.s.revealSoon('navigate');
       },
       get viewOnly() { return host().viewOnly; }, // (asked later: the page is made before the host is)
+      playCard: (card, play) => this.s.playCard(card, play),
       lineMenu: (id, index, at) => {
         const root = this.s.host.doc?.sheets[0].rootTopic;
         const item = root ? copyLineLinkItem(root, id, index) : null;

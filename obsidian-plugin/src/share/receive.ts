@@ -34,8 +34,8 @@ export interface SharedSpace {
   copy: CleanCopy;
   /** The names of the pictures and files that were sent. */
   names: string[];
-  /** The bytes of a picture or file of the copy; null when it was not sent. Throws 'newer' or 'gone' when the owner changed something since. */
-  file(name: string): Promise<Uint8Array | null>;
+  /** The bytes of a picture or file of the copy; null when it was not sent. Throws 'newer' or 'gone' when the owner changed something since. [progress]: how many of its pieces are there. */
+  file(name: string, progress?: (done: number, of: number) => void): Promise<Uint8Array | null>;
 }
 
 /** The sealed head with the number of its version in front, as the server gives it. */
@@ -68,7 +68,7 @@ export async function readShared(wire: Wire, id: string, key: Uint8Array): Promi
     try {
       const copy = jsonOf(inflateSync(await readFile(wire, keys, version, head.copy))) as CleanCopy;
       if (copy?.rules !== 1) throw new ShareError('old-forma', 'copy');
-      return { version, sent: head.sent, copy, names: Object.keys(head.files), file: async (name) => (Object.prototype.hasOwnProperty.call(head.files, name) ? readFile(wire, keys, version, head.files[name]) : null) };
+      return { version, sent: head.sent, copy, names: Object.keys(head.files), file: async (name, progress) => (Object.prototype.hasOwnProperty.call(head.files, name) ? readFile(wire, keys, version, head.files[name], progress) : null) };
     } catch (e) {
       // (A new version came between the two questions: read that one.)
       if (!(e instanceof ShareError) || e.why !== 'newer' || tries >= 3) throw e;
@@ -76,8 +76,9 @@ export async function readShared(wire: Wire, id: string, key: Uint8Array): Promi
   }
 }
 
-async function readFile(wire: Wire, keys: Keys, version: number, ref: FileRef): Promise<Uint8Array> {
+async function readFile(wire: Wire, keys: Keys, version: number, ref: FileRef, progress?: (done: number, of: number) => void): Promise<Uint8Array> {
   const parts: Uint8Array[] = [], lanes = new Lanes(4);
+  let done = 0;
   for (let i = 0; i < ref.pieces; i++) {
     await lanes.run(async () => {
       const a = await ask(wire, piecePath(keys.id, ref.id, i));
@@ -87,6 +88,7 @@ async function readFile(wire: Wire, keys: Keys, version: number, ref: FileRef): 
       }
       if (a.status !== 200) throw errorOf(a, 'file');
       parts[i] = await unseal(keys, pieceName(ref.id, i, ref.pieces), a.bytes);
+      progress?.(++done, ref.pieces);
     });
   }
   await lanes.done();

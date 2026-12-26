@@ -110,7 +110,8 @@ export class ScreenDrawing {
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.s.pictures, (target, size, from) => { if (this.s.pictures.of(from ?? null).learn(target, size)) this.soon(); });
-    this.s.pictures.useFrames((target, pics) => this.s.frames.frame(target, pics));
+    // (A look-only screen has no bytes of a video until it is asked for: it is a card with its name and size.)
+    if (!this.s.shell.viewOnly) this.s.pictures.useFrames((target, pics) => this.s.frames.frame(target, pics));
     this.notes.onBuilt = (note) => this.s.links.mark(note);
     until(() => window.clearTimeout(this.timer));
   }

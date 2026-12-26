@@ -8,11 +8,13 @@ import { Lanes } from '../../src/share/wire';
 
 /**
  * All of [space] that is shown: the pictures are fetched now (a few at a time; [progress]: how many are there), the other
- * files are cards that are not fetched (S6). Throws 'newer' or 'gone' when the owner changed something meanwhile.
+ * files are cards, each fetched when it is pressed. Throws 'newer' or 'gone' when the owner changed something meanwhile.
  */
 export async function openSpace(space: SharedSpace, progress?: (done: number, of: number) => void): Promise<Opened> {
   const { copy } = space, opened = openedCopy(copy, space.version, space.sent), { files } = opened;
   const cards = new Set(copy.files.map((f) => f.name));
+  // (A card can be had only when its file was sent.)
+  opened.cards = new Set([...opened.cards].filter((n) => space.names.includes(n)));
   const pictures = space.names.filter((n) => !cards.has(n) && fileKind(n) === 'image'), lanes = new Lanes(4);
   let done = 0;
   progress?.(done, pictures.length);

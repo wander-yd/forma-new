@@ -36,6 +36,13 @@ export interface ScreenShell {
    * the map, and nothing is written. It reads the file itself into a copy of its own (screen/lookshell.ts). Left out: no.
    */
   readonly viewOnly?: boolean;
+  /**
+   * A look-only screen's: a press asks for the file at [path], whose bytes may not be here yet. [then]: plays it once
+   * they are; left out: the app offers it to be saved. False: it cannot be had (it is not shared).
+   */
+  take?(path: string, then?: () => void): boolean;
+  /** A look-only screen's: back to the space whose door led here; false: there is none. */
+  back?(): boolean;
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
   readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone' | 'fetchPage'> & {
     out?: FileOut;

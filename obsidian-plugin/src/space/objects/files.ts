@@ -59,7 +59,7 @@ const CURSORS: Record<CropEdge | 'done', string> = { done: 'pointer', left: 'ew-
 /** What the free pictures ask of the view. */
 export interface FreeFileSurface {
   /** The open document and its undo steps. */
-  readonly host: Pick<ViewHost, 'doc' | 'selectedIds' | 'selected' | 'finishEditing' | 'change'>;
+  readonly host: Pick<ViewHost, 'doc' | 'selectedIds' | 'selected' | 'finishEditing' | 'change' | 'viewOnly'>;
   /** Where a picture is loaded from, and the sizes learned. */
   readonly pictures: Pictures;
   /** The map's zoom. */
@@ -431,8 +431,10 @@ export class FreeFiles implements SpaceObject {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
     if (!e) return;
-    if (!url) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
-    if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
+    // (A friend's page has a file's bytes only once it was asked for: opening its card is how it asks.)
+    const unfetched = this.s.host.viewOnly && isCard(e.target) && this.s.vaultPath(e.target) !== null;
+    if (!url && !unfetched) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
+    if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url!, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
     if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(e.target);

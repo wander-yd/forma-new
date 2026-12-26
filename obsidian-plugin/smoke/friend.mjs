@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PAGE_HEADERS, buildPage } from '../web/share/build.mjs';
+import { WEBM } from './webm.mjs';
 
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' };
 
@@ -71,7 +72,32 @@ export async function host(out, makePng) {
       stop: () => owner.stop(made.id),
     };
   };
-  return { address, asked, share, fake };
+  /**
+   * A space with a video and a PDF on it and a door to a second file that was ticked (design §9.6): the file's words are
+   * [word], and it has a door back.
+   */
+  const shareMore = async () => {
+    const bytes = { 'clip.webm': Buffer.from(WEBM, 'base64'), 'Report.pdf': Buffer.from('%PDF-1.4 the report'), 'song.wav': Buffer.from('RIFF not really a song') };
+    const main_ = { id: 's', title: '', rootTopic: { id: 'r', title: 'Trip', children: {
+      attached: [{ id: 'd', title: 'Money', formaDoor: { file: 'private/Money.forma', id: 'money' } }],
+      detached: [
+        { id: 'v', title: '![[clip.webm]]', position: { x: -200, y: 190 }, formaFile: {} },
+        { id: 'f', title: '![[Report.pdf]]', position: { x: -130, y: 80 }, formaFile: {} },
+        { id: 'n', title: 'Sound', position: { x: 0, y: -140 }, notes: { plain: { content: '![[song.wav]]' } }, formaNote: true },
+      ],
+    } } };
+    const money = { id: 'm', title: '', rootTopic: { id: 'money', title: 'Money', children: { attached: [
+      { id: 'm1', title: 'Yen rate' }, { id: 'back', title: 'Home', formaDoor: { file: 'trips/Trip.forma', id: 'r' } },
+    ] } } };
+    const copy = s.makeCopy({
+      sheet: main_, file: 'trips/Trip.forma', look: (link) => ({ path: link, size: bytes[link]?.length ?? 1 }),
+      behind: [{ file: 'private/Money.forma', sheet: money }], opens: (d) => ({ money: 'private/Money.forma', r: 'trips/Trip.forma' })[d.id] ?? null,
+    });
+    const { share: made } = await owner.send(null, { file: 'trips/Trip.forma', space: 'r', title: 'Trip' },
+      { copy: copy.copy, files: copy.files.map((f) => ({ name: f.name, read: async () => new Uint8Array(bytes[f.path]) })) });
+    return s.linkOf(address, made.id, await s.linkKey(main, made.id));
+  };
+  return { address, asked, share, shareMore, fake };
 }
 
 export async function friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, out }) {
@@ -182,6 +208,62 @@ export async function friendChecks({ part, browser, same, ok, makePng, phoneOpti
     ok(Math.abs(after.y - before.y) < 3 && Math.abs(after.x - before.x) < 60, `in the same place: ${JSON.stringify([before, after])}`);
     await done();
   });
+
+  for (const mobile of [false, true]) {
+    await part(`friend page: a file is fetched when pressed, a door leads on and back${mobile ? ' (phone)' : ''}`, async () => {
+      hosted ??= await host(out, makePng);
+      const link = await hosted.shareMore();
+      const before = hosted.asked.length;
+      const { page, done } = await open(link, mobile);
+      // A real finger or mouse on the middle of what is seen (the map's own hit areas lie over the words).
+      const press = async (at) => {
+        const b = await at.boundingBox({ timeout: 4000 }), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      };
+      const card = page.locator('.fs-stage').getByText('Report.pdf').first();
+      await card.waitFor({ timeout: 4000 });
+      const loaded = hosted.asked.length - before;
+      const bar = page.locator('.fs-file');
+      // As in Obsidian: a double click opens a file card; on a phone a first tap picks it, a second one opens it.
+      const middle = async () => { const b = await card.boundingBox({ timeout: 4000 }); return [b.x + b.width / 2, b.y + b.height / 2]; };
+      if (mobile) {
+        await page.touchscreen.tap(...await middle());
+        await page.waitForTimeout(450);
+        await page.touchscreen.tap(...await middle());
+      } else await page.mouse.dblclick(...await middle());
+      const save = bar.getByText('Save', { exact: true });
+      await save.waitFor({ timeout: 4000 });
+      ok(hosted.asked.length - before > loaded && (await bar.innerText()).includes('Report.pdf'), 'the file was asked of the server only when pressed');
+      if (mobile) ok((await save.boundingBox()).height >= 44, 'Save is large enough to tap');
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 4000 }), press(save)]);
+      same([download.suggestedFilename(), readFileSync(await download.path(), 'utf8')], ['Report.pdf', '%PDF-1.4 the report'], 'Save gives the file');
+      await press(bar.getByRole('button', { name: 'Close' }));
+      same(await bar.count(), 0, 'the bar closes');
+      // A file in a note box: its own card fetches it too. (The bytes are no song: the player says so, and Save still works.)
+      const inNote = page.locator('.fs-stage').getByText('song.wav').first();
+      const n = await inNote.boundingBox({ timeout: 4000 }), spot = [n.x + n.width / 2, n.y + n.height / 2];
+      await (mobile ? page.touchscreen.tap(...spot) : page.mouse.click(...spot));
+      await bar.getByText('Save', { exact: true }).waitFor({ timeout: 4000 });
+      await press(bar.getByRole('button', { name: 'Close' }));
+
+      await page.locator('[data-fn-recentre]').click();
+      await page.waitForTimeout(300);
+      const mark = page.locator('.fs-stage [data-forma="door-mark"][data-door="d"]');
+      await press(mark);
+      const inside = words(page, 'Yen rate');
+      if (mobile && !(await inside.count())) { await page.waitForTimeout(450); await press(mark); }
+      await inside.waitFor({ timeout: 4000 });
+      const back = page.locator('.fs-back');
+      same([await page.locator('.fs-title').textContent(), await back.isVisible(), await page.evaluate(() => location.href)], ['Money', true, link], 'the file behind the door, on the same link');
+      if (mobile) {
+        ok((await back.boundingBox()).height >= 44, 'Back is large enough to tap');
+        await page.goBack();
+      } else await back.click();
+      await card.waitFor({ timeout: 4000 });
+      same([await page.locator('.fs-title').textContent(), await back.isVisible(), await page.evaluate(() => location.href)], ['Trip', false, link], 'back on the first space');
+      await done();
+    });
+  }
 
   await part('friend page: links that do not work', async () => {
     hosted ??= await host(out, makePng);

@@ -148,6 +148,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       files: new ObsidianFiles(this.app.vault),
       vault: obsidianVault(this.app),
       links: obsidianLinks(this.app, () => null),
+      index: { fileOf: (file, id, here) => sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile).fileOf(file, id, here) },
     }),
     readBytes: (path) => new ObsidianFiles(this.app.vault).readBytes(path),
     picture: sharedPicture,

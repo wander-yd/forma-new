@@ -94,6 +94,8 @@ export interface ScreenParts {
   readonly players: PlayerLayer;
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   openInVault(link: string, newTab: boolean, from?: string | null): void;
+  /** Plays the video or audio file of [card] ([play] left out: over it); a look-only screen gets the file first. */
+  playCard(card: HTMLElement, play?: () => void): void;
   /** Opens the Forma file [path] and shows its note [id]. */
   openForma(path: string, id: string, newTab: boolean): void;
   /** The line ids of the file's note boxes other than [id]. */

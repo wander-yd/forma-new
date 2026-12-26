@@ -47,7 +47,10 @@ export interface DoorsDeps {
   /** The ids of the doors the last layout drew (Box.doorMark): one with no look yet has its file read. */
   drawnDoors(): Iterable<string>;
   notice(message: string): void;
-  /** A look-only screen (sharing, S2): no door is gone through and nothing goes up a file, by mouse or key. */
+  /**
+   * A look-only screen (sharing, S2): only a door whose file is among its own ([exists]) is gone through (S6: the owner
+   * sent it along), and nothing goes up a file from here (the app has its own way back).
+   */
   shut?(): boolean;
   /** The search list to pick one of [items] (mapview/branchpicker.ts). */
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
@@ -224,11 +227,15 @@ export class Doors {
 
   /** Opens the file door [id] leads to, in this tab (a moved file is found by its central Node's id first, and the door mended). */
   async open(id: string): Promise<void> {
-    if (this.d.shut?.()) return this.d.notice(NOT_SHARED);
     const doc = this.d.doc(), here = this.d.path();
     const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
     const door = doorOf(t);
     if (!doc || !t || !door) return;
+    if (this.d.shut?.()) {
+      if (this.d.exists(door.file)) this.d.open(door.file, door.id);
+      else this.d.notice(NOT_SHARED);
+      return;
+    }
     const file = await this.whereIs(door.file, door.id, here);
     // Another file was opened meanwhile: this click is old.
     if (this.d.path() !== here || this.d.doc() !== doc) return;
