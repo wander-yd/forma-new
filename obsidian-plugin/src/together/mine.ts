@@ -21,8 +21,12 @@ export class Mine {
   private readonly hints = new Hints();
   private seenAs: Frozen<RawSheet>;
   private waiting: Change[] = [];
-  private undos: Step[] = [];
-  private redos: Step[] = [];
+  private readonly undos: Step[] = [];
+  private readonly redos: Step[] = [];
+  /** The steps taken back (or done again) by own changes that have no number yet: when the room refuses such a change, its step is there again. */
+  private readonly taken = new Map<number, { step: Step; from: Step[] }>();
+  /** The last own change that was a new edit. */
+  private edited = 0;
 
   /** [agreed]: the room's map at a number; [me]: this device's name there, which no other has; [count]: how many changes the room was sent under that name, all of them, also those after that number. */
   constructor(private readonly agreed: Room, readonly me: string, private count = 0) {
@@ -36,8 +40,8 @@ export class Mine {
   get n(): number { return this.agreed.n; }
   /** Own changes without a number, the first one first: after the line was cut they are sent again. */
   get unsent(): readonly Change[] { return this.waiting; }
-  get canUndo(): boolean { return this.undos.length > 0; }
-  get canRedo(): boolean { return this.redos.length > 0; }
+  get canUndo(): boolean { return this.undos.some(says); }
+  get canRedo(): boolean { return this.redos.some(says); }
 
   /** The person changed the map into [after]: the change to send; null when nothing changed. One undo step. */
   edit(after: RawSheet): Change | null {
@@ -45,41 +49,69 @@ export class Mine {
     if (!c) return null;
     this.undos.push({ c: c.c, n: this.room.n, made: madeBy(c), before, after: this.sheet });
     if (this.undos.length > STEPS) this.undos.shift();
-    this.redos = [];
+    this.redos.length = 0;
+    this.edited = c.c;
     return c;
   }
 
-  /** The room's change [c] arrived. 'gap': one before it is missing, and nothing was done; 'had': it was here already. */
-  hear(c: Numbered): 'done' | 'had' | 'gap' {
-    if (c.n <= this.agreed.n) return 'had';
-    if (c.n > this.agreed.n + 1) return 'gap';
-    const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1, was = own > 0 ? this.agreed.copy() : null;
-    this.agreed.do(c);
-    const refused = new Set(this.waiting.splice(0, own + 1).slice(0, Math.max(own, 0)).map((w) => w.c));
-    if (own === 0) return 'done'; // (it is in sight since it was made)
-    // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more. What came after them is worked out again without them.
-    if (refused.size > 0) for (const steps of [this.undos, this.redos]) steps.splice(0, steps.length, ...steps.filter((s) => !refused.has(s.c)));
-    if (this.waiting.length === 0 && !was) this.room.do(c);
-    else {
-      this.room = was ?? this.agreed.copy();
-      // What a step is taken back to is what was there before it in the room's order: with [c] in it.
-      this.look();
-      for (const w of was ? [c, ...this.waiting] : this.waiting) {
-        let before = this.sheet;
-        const without = this.room.asleep(w) ? this.room.copy() : null;
-        this.on(w);
-        // (It brought back what somebody else deleted: that is no part of the step. Without it, an undo would delete all of that.)
-        if (without && this.room.woke.length > 0) {
-          without.wake(this.room.woke, { ...w, n: this.room.n });
-          this.seenAs = share(this.seenAs, without.sheet, this.hints);
-          before = this.sheet;
-        }
-        this.look();
-        for (const s of [...this.undos, ...this.redos]) if (s.c === w.c) Object.assign(s, { n: this.room.n, before, after: this.sheet });
+  /**
+   * The room's changes [cs] arrived, in the order of their numbers. 'gap': one is missing, and nothing was done from there on; 'had': all were here already.
+   * What came while the line was cut is to be handed in at once: the own changes that wait are then done again once, not after each.
+   */
+  hear(...cs: readonly Numbered[]): 'done' | 'had' | 'gap' {
+    let out: 'done' | 'had' | 'gap' = 'had', again = false;
+    for (const c of cs) {
+      if (c.n <= this.agreed.n) continue;
+      if (c.n > this.agreed.n + 1) { out = 'gap'; break; }
+      out = 'done';
+      const own = c.by === this.me ? this.waiting.findIndex((w) => w.c === c.c) : -1;
+      if (own < 0) {
+        this.agreed.do(c);
+        if (this.waiting.length === 0 && !again) this.room.do(c); else again = true;
+        continue;
       }
+      // The room takes the changes of one device in their order: those before this one it did not take, and they are nowhere any more.
+      if (own > 0) { this.refused(this.waiting.splice(0, own)); again = true; }
+      this.waiting.shift();
+      this.taken.delete(c.c);
+      if (again) this.anew(this.agreed, c); else this.agreed.do(c); // (it is in sight since it was made)
+    }
+    if (again) {
+      this.room = this.agreed.copy();
+      for (const w of this.waiting) this.anew(this.room, w);
     }
     this.look();
-    return 'done';
+    return out;
+  }
+
+  /** Does the own change [w] in [room], now that something else came before it: what its step is taken back to is what was there before it in the room's order. */
+  private anew(room: Room, w: Change): void {
+    this.look(room);
+    let before = this.sheet;
+    const without = room.asleep(w) ? room.copy() : null;
+    room.do({ ...w, n: room.n + 1 });
+    // (It brought back what somebody else deleted: that is no part of the step. Without it, an undo would delete all of that.)
+    if (without && room.woke.length > 0) {
+      without.wake(room.woke, { ...w, n: room.n });
+      this.look(without);
+      before = this.sheet;
+    }
+    this.look(room);
+    for (const s of [...this.undos, ...this.redos, ...[...this.taken.values()].map((t) => t.step)]) if (s.c === w.c) Object.assign(s, { n: room.n, before, after: this.sheet });
+  }
+
+  /** The room did not take the own changes [cs]: their steps are gone, and what they took back can be taken back again. */
+  private refused(cs: readonly Change[]): void {
+    const no = new Set(cs.map((c) => c.c));
+    for (const steps of [this.undos, this.redos]) steps.splice(0, steps.length, ...steps.filter((s) => !no.has(s.c)));
+    for (const c of cs) {
+      const t = this.taken.get(c.c);
+      this.taken.delete(c.c);
+      // (Nothing to do again after a new edit.)
+      if (!t || no.has(t.step.c) || (t.from === this.redos && this.edited > c.c)) continue;
+      const i = t.from.findIndex((s) => s.c > c.c);
+      t.from.splice(i < 0 ? t.from.length : i, 0, t.step);
+    }
   }
 
   undo(): Taken { return this.back(this.undos, this.redos); }
@@ -96,15 +128,19 @@ export class Mine {
   }
   /** Does the own change [c] on top of what is in sight, with the number it has when nobody comes first. */
   private on(c: Change): void { this.room.do({ ...c, n: this.room.n + 1 }); }
-  private look(): void { this.seenAs = share(this.seenAs, this.room.sheet, this.hints); }
+  private look(room = this.room): void { this.seenAs = share(this.seenAs, room.sheet, this.hints); }
 
   /** Takes back the last step of [from], as far as it is still as that step left it. */
   private back(from: Step[], to: Step[]): Taken {
-    const step = from.pop();
+    let step = from.pop();
+    while (step && !says(step)) step = from.pop();
     if (!step) return { change: null, left: 0 };
     const before = this.sheet, { ops, left } = this.mine(this.asNow(diff(step.after, step.before), step.n), step);
     const change = this.did(ops);
-    if (change) to.push({ c: change.c, n: this.room.n, made: madeBy(change), before, after: this.sheet });
+    if (change) {
+      to.push({ c: change.c, n: this.room.n, made: madeBy(change), before, after: this.sheet });
+      this.taken.set(change.c, { step, from });
+    }
     return { change, left };
   }
 
@@ -136,10 +172,17 @@ export class Mine {
       for (const of of ['boundaries', 'summaries']) if (Array.isArray(out[of])) { out[of] = (out[of] as Json[]).filter((e) => typeof e.id !== 'string' || !room.elsewhere(e.id, t)); if ((out[of] as Json[]).length === 0) delete out[of]; }
       return out;
     };
+    const texts = new Map<string, boolean>();
     const ok = (op: Op): boolean => {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
-        case 'set': return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
+        case 'set': {
+          if (!WORDS.includes(op.at[0])) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at);
+          // (The title and the text of a note box are one text: both, or none.)
+          const all = texts.get(op.id) ?? ops.every((o) => o.k !== 'set' || o.id !== op.id || !WORDS.includes(o.at[0]) || asLeft(o.id, o.at));
+          texts.set(op.id, all);
+          return all;
+        }
         case 'order': return (op.id === '' || room.has(op.id)) && !others(room.last(op.id, [op.at[0], ORDER]));
         case 'put': return !room.has(op.id) && room.has(op.p);
         case 'move': {
@@ -170,6 +213,8 @@ export class Mine {
   }
 }
 
+/** Did [s] change anything? (Not when somebody else's change, that came before it, left nothing of it.) */
+const says = (s: Step): boolean => s.before !== s.after;
 const madeBy = (c: Change): ReadonlySet<string> => new Set(c.ops.flatMap((o) => (o.k === 'put' ? [o.id] : [])));
 
 /** Every Node of [sheet] and where it hangs. */

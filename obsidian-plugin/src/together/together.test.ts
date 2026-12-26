@@ -735,6 +735,68 @@ for (const first of [0, 1]) for (const id of ['b', 'b1']) {
   bob.hear({ by: 'ben', c: 1, seen: 1, n: 2, ops: [{ k: 'set', id: '', at: ['relationships', 'l2'], v: { id: 'l2', end1Id: 'new', end2Id: 'a' } }] });
   assert.deepEqual([bob.undo(), lines(bob.sheet)], [{ change: null, left: 1 }, ['l1 a1-b2 then', 'l2 new-a']]);
 }
+{ // A refused undo: what it took back is in sight again, and can be taken back. A refused redo: it can be done again.
+  const s = withFloats(), ann = new Mine(new Room(s), 'ann');
+  const one = (how: (s: RawSheet) => void): Change => { const x = clone(ann.sheet); how(x); return ann.edit(x)!; };
+  ann.hear({ ...one(title('a1', 'X')), n: 1 });
+  ann.undo(); ann.hear({ ...one(title('a2', 'Y')), n: 2 });
+  assert.deepEqual([get(ann.sheet, 'a1').title, get(ann.sheet, 'a2').title], ['X', 'Y']);
+  ann.hear({ ...ann.undo().change!, n: 3 }); assert.equal(ann.canUndo, true);
+  ann.hear({ ...ann.undo().change!, n: 4 }); assert.equal(ann.canUndo, false);
+  assert.equal(text(ann.sheet), text(s));
+  ann.redo(); const later = ann.redo().change!;
+  ann.hear({ ...later, n: 5 });
+  assert.deepEqual([get(ann.sheet, 'a1').title, get(ann.sheet, 'a2').title, ann.canRedo], ['a1', 'Y', true]);
+  ann.redo();
+  assert.equal(get(ann.sheet, 'a1').title, 'X');
+}
+{ // Both refused, the edit and its undo: nothing to take back. A refused redo before a new edit: nothing to do again. An undo refused after somebody else's change: back to what that one wrote.
+  const s = withFloats(), open = (): { who: Mine; one: (how: (s: RawSheet) => void) => Change } => { const who = new Mine(new Room(s), 'ann'); return { who, one: (how) => { const x = clone(who.sheet); how(x); return who.edit(x)!; } }; };
+  const a = open(), b = open(), c = open();
+  a.one(title('a1', 'X')); a.who.undo(); a.who.hear({ ...a.one(title('a2', 'Y')), n: 1 }); a.who.undo();
+  assert.equal(a.who.canUndo, false);
+  b.who.hear({ ...b.one(title('a1', 'X')), n: 1 }); b.who.hear({ ...b.who.undo().change!, n: 2 }); b.who.redo(); b.who.hear({ ...b.one(title('a2', 'Y')), n: 3 });
+  assert.deepEqual([b.who.canRedo, get(b.who.sheet, 'a1').title], [false, 'a1']);
+  const x = c.one(title('a1', 'X')); c.who.undo();
+  c.who.hear({ by: 'ben', c: 1, seen: 0, n: 1, ops: [{ k: 'set', id: 'a1', at: ['title'], v: 'ben' }] }); c.who.hear({ ...x, n: 2 }); c.who.hear({ ...c.one(title('a2', 'Y')), n: 3 });
+  assert.equal(get(c.who.sheet, 'a1').title, 'X');
+  c.who.undo(); c.who.undo();
+  assert.equal(get(c.who.sheet, 'a1').title, 'ben');
+}
+{ // A delete that did nothing, for somebody had changed something in it: undo goes on to the step before it.
+  const t = table();
+  t.edit(1, title('b2', 'ben')); t.send(1); t.edit(0, title('c', 'ann')); t.edit(0, drop('b')); t.settle();
+  t.who(0).undo();
+  assert.deepEqual([get(t.settle(), 'c').title, t.who(0).canUndo], ['c', false]);
+  t.edit(1, title('b2', 'again')); t.send(1); t.edit(0, drop('b')); t.settle();
+  assert.equal(t.who(0).canUndo, false);
+}
+{ // The text of a note box is taken back whole, or not at all: also when somebody put a Node under it since.
+  const t = table();
+  t.edit(0, (s) => { Object.assign(get(s, 'n1'), { title: 'New', ...note('A note\nsecond line') }); }); t.settle();
+  t.edit(1, add('kid', 'n1')); t.edit(1, (s) => { Object.assign(get(s, 'n1'), note('A note\nsecond line!')); }); t.settle();
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 2 });
+}
+// All that came while the line was cut, at once or one by one: the same, also for the undo.
+for (let seed = FROM; seed < FROM + N / 4; seed++) {
+  const d = dice(seed + 19e6), s = withFloats(), people = [0, 1].map(() => new Mine(new Room(s), 'ann')), ben = new Mine(new Room(s), 'ben'), log: Numbered[] = [];
+  let i = 0;
+  const say = (c: Change | null): void => { if (c) log.push({ ...clone(c), n: log.length + 1 }); };
+  for (let k = 0; k < 6; k++) { const how = d.upTo(1e9), was = i; for (const p of people) { i = was; if (how % 4 === 0) p.undo(); else { const x = clone(p.sheet); change(x, dice(how), () => `x${i++}`, null, 6); p.edit(x); } } }
+  let mine = 0;
+  for (let k = 0; k < 8; k++) {
+    if (d.rnd() < 0.5) { const x = clone(ben.sheet); change(x, d, () => `y${i++}`, null, 6); say(ben.edit(x)); } else { mine += d.rnd() < 0.2 ? 1 : 0; say(people[0].unsent[mine++] ?? null); }
+    ben.hear(...log);
+  }
+  for (const c of clone(log)) assert.equal(people[0].hear(c), 'done');
+  assert.equal(people[1].hear(...clone(log)), log.length ? 'done' : 'had');
+  for (let k = 0; k < 9; k++) {
+    assert.equal(text(people[1].sheet), text(people[0].sheet), `at once, seed ${seed}`);
+    assert.deepEqual([people[1].canUndo, people[1].canRedo], [people[0].canUndo, people[0].canRedo], `at once, seed ${seed}`);
+    const a = people[0].undo(), b = people[1].undo();
+    assert.equal(b.left, a.left, `at once, seed ${seed}`);
+  }
+}
 // A Boundary round a Node that somebody else put elsewhere just before: not round that one, also when it is put back.
 for (const first of [0, 1]) {
   const t = table();
@@ -748,7 +810,7 @@ for (const how of ['undone', 'moved']) {
   const t = new Table(withFloats(), ['ann', 'ben', 'mei']);
   t.edit(0, drop('a2')); t.edit(1, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a1', 'a2'] }]; }); if (how === 'moved') t.edit(2, into('a2', 'c'));
   t.settle();
-  if (how === 'undone') t.who(0).undo(); else t.edit(2, into('a2', 'a'));
+  if (how === 'undone') t.who(0).undo(); else { assert.deepEqual(members(t.who(0).sheet, 'a'), [['g', ['a1']]]); t.edit(2, into('a2', 'a')); }
   assert.deepEqual(members(t.settle(), 'a'), [['g', how === 'undone' ? ['a1', 'a2'] : ['a1']]]);
 }
 { // A note box is deleted, what was put away in it is a Node again, and the line to that was erased: that is said.
