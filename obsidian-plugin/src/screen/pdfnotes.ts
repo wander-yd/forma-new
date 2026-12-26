@@ -22,8 +22,11 @@ const IN_TEXT = '.fn-pdf, .fn-card[data-embed]';
 /** After a move, the pages are looked at once the view is still (ms). */
 const STILL = 200;
 
-/** A PDF found on screen: the Node or note it is in, which of that text's PDFs it is, and where it shows. */
-interface Found { key: string; id: string; file: string; nth: number; target: string; el: HTMLElement; where: 'map' | 'page' | 'editor' }
+/** A PDF found on screen: the Node or note it is in, which of that text's PDFs it is, and where it shows. [of]: a Node's note, or what the box shows. */
+interface Found { key: string; id: string; file: string; nth: number; target: string; el: HTMLElement; where: 'map' | 'page' | 'editor'; of: PdfLineCommand['of'] }
+
+/** Which page is which: by it this device remembers the page it is at. (A Node's title and its note each have their own.) */
+const keyOf = (id: string, file: string, nth: number, of: PdfLineCommand['of']): string => `${id}\n${file}\n${nth}${of === 'note' ? '\nnote' : ''}`;
 
 type PdfLineCommand = Extract<Command, { do: 'pdf-line' }>;
 
@@ -57,9 +60,9 @@ export class ScreenPdfNotes {
     queueMicrotask(() => { this.queued = false; this.sync(); });
   };
 
-  /** The view moved. */
+  /** The view moved. (A note culled and brought back is the same element, so nothing else says it is there again.) */
   moved(): void {
-    if (!this.any) return;
+    if (!this.made) return;
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.sync(), STILL);
   }
@@ -106,7 +109,10 @@ export class ScreenPdfNotes {
     const id = owner ?? page ?? scope.getAttribute('data-id')!;
     const file = fileOfTarget(target);
     const nth = Array.from(scope.querySelectorAll(IN_TEXT)).filter((x) => fileOfTarget(x.getAttribute('data-embed') ?? '') === file).indexOf(el);
-    return { key: `${id}\n${file}\n${nth}`, id, file, nth, target, el, where: owner !== null ? 'editor' : page !== null ? 'page' : 'map' };
+    const where = owner !== null ? 'editor' : page !== null ? 'page' : 'map';
+    // (A phone's page of a Node shows the Node's note; everything else is a note box's words or a Node's title.)
+    const of = where === 'page' && !this.s.boxes.some((b) => b.id === id && b.noteLines) ? 'note' : 'box';
+    return { key: keyOf(id, file, nth, of), id, file, nth, target, el, where, of };
   }
 
   /** The vault file [target] means in the text of [id] (a note box may show an .md of another folder). */
@@ -239,9 +245,7 @@ export class ScreenPdfNotes {
     }
     const f = el && this.identify(el as HTMLElement);
     if (!f || f.where === 'editor' || !this.fileOf(f.id, f.target)) return [];
-    // (A phone's page of a Node shows the Node's note; everything else is a note box's words or a Node's title.)
-    const of = f.where === 'page' && !this.s.boxes.some((b) => b.id === id && b.noteLines) ? 'note' as const : 'box' as const;
-    const item = (title: string, icon: string, act: PdfLineCommand['act']): MenuEntry => ({ title, icon, cmd: { do: 'pdf-line', act, id, of, file: f.file, nth: f.nth } });
+    const item = (title: string, icon: string, act: PdfLineCommand['act']): MenuEntry => ({ title, icon, cmd: { do: 'pdf-line', act, id, of: f.of, file: f.file, nth: f.nth } });
     return f.el.classList.contains('fn-pdf')
       ? [item('Start at this page', 'bookmark', 'start-page'), item('Show as card', 'file', 'show-card'), item('Open in Obsidian', 'external-link', 'open')]
       : [item('Show pages', 'book-open', 'show-pages')];
@@ -272,7 +276,7 @@ export class ScreenPdfNotes {
     const at = this.textOf(c);
     const line = at && pdfLine(at.text, at.how, c.file, c.nth);
     if (!at || !line) return;
-    const key = `${c.id}\n${c.file}\n${c.nth}`;
+    const key = keyOf(c.id, c.file, c.nth, c.of);
     if (c.act === 'show-pages') { void this.showPages(c, key, line.embed.target); return; }
     const page = this.spots.pageOf(key, line.embed.target);
     if (c.act === 'open') { this.s.openInVault(atPage(line.embed.target, page), true, this.s.noteFiles.fileOf(c.id)); return; }

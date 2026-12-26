@@ -174,7 +174,7 @@ const PAGE_CSS = `
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
 .fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }
 .fn-page .fn-editor :is(.fn-pic, .fn-card, .fn-missing, .fn-media) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.fn-page-body .fn-card[data-embed$=".pdf" i], .fn-page-body .fn-pdf { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.fn-page-body .fn-card[data-embed$=".pdf" i], .fn-page-body .fn-card[data-embed*=".pdf#" i], .fn-page-body .fn-pdf { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .fn-lifted { opacity: 0.45; }
 .fn-holding, .fn-holding * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
 .fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--forma-interactive-accent); }
@@ -264,6 +264,12 @@ export class NotePage {
     top.append(grab, bar);
     this.body = doc.createElement('div');
     this.body.className = 'fn-page-body';
+    // A PDF page scrolled into sight gets its picture once the scrolling is still.
+    let still = 0;
+    this.body.addEventListener('scroll', () => {
+      doc.defaultView?.clearTimeout(still);
+      still = doc.defaultView?.setTimeout(() => this.host.pdfShown?.(), 200) ?? 0;
+    }, { passive: true });
     const nav = doc.createElement('div');
     nav.className = 'fn-page-nav';
     this.prevBtn = this.button(doc, '', 'Previous note', () => this.step(-1));

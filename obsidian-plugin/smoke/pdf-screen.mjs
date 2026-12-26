@@ -387,12 +387,12 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
   });
 
   /** A map with text.pdf named in a note box and in a Node's title. */
-  const inText = async (mobile) => {
+  const inText = async (mobile, text = 'Paper\n![[text.pdf]]\nafter') => {
     url ??= await host(out);
     const ctx = await open(mobile, undefined, url);
     const { page, m } = ctx;
     await m(([n, b]) => map.vaultPut(`Attachments/${n}`, b), ['text.pdf', bytes('text.pdf')]);
-    const [id] = await m(() => map.addNotes([{ text: 'Paper\n![[text.pdf]]\nafter', x: 260, y: 40, width: 260 }]));
+    const [id] = await m((t) => map.addNotes([{ text: t, x: 260, y: 40, width: 260 }]), text);
     await m(([x, y]) => map.look(x, y, 1), mobile ? [220, -20] : [-100, -100]);
     const settle = () => page.waitForTimeout(450);
     await settle();
@@ -553,6 +553,53 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     ok(items.includes('Show as card') && items.includes('Start at this page'), `phone: holding the page offers the rest (${items})`);
     await m(() => map.pick(['Start at this page'])); await settle();
     ok(/text\.pdf#page=2\|/.test(await source()), `phone: the line starts at page 2 (${JSON.stringify(await source())})`);
+    await page.close();
+  });
+
+  await part('PDF pages in a note: out of sight and back (desktop)', async () => {
+    const { page, m, id, settle, until, shows, scope } = await inText(false, 'Paper\n![[text.pdf|250x354]]');
+    await shows(1);
+    await m(() => map.look(-6000, -6000, 1)); await settle();
+    ok(!(await m((i) => map.note(i).drawn, id)), 'panned away: the note is not on the page');
+    // Back, zoomed in: the page is drawn sharp, with nothing selected or typed to draw the map again.
+    await m(() => map.look(238, 29, 4.5)); await settle();
+    const wide = () => m(async (s) => {
+      const src = /url\("(.*)"\)/.exec(document.querySelector(`${s} .fn-pdf`).style.backgroundImage)?.[1];
+      if (!src) return 0;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img.naturalWidth;
+    }, scope);
+    await until(async () => (await wide()) > 1000, 'back in sight: the page is asked for again, sharp');
+    await page.close();
+  });
+
+  await part('PDF pages in a long note and in a Node’s note (phone)', async () => {
+    const { page, m, id, settle, shows, pdfs } = await inText(true, `Long\n${'a line of words\n'.repeat(100)}![[text.pdf|250x354]]`);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const sheet = '[data-note-page]';
+    const spot = async () => { const box = await m((i) => map.noteBox(i), id); return { x: box.left + 30, y: box.top + 14 }; };
+    await tap(await spot());
+    await tap(await spot());
+    ok(await m(() => map.notePage() !== null), 'phone: the long note\'s page is open');
+    await m(() => { const body = document.querySelector('[data-note-page] .fn-page-body'); body.scrollTop = body.scrollHeight; });
+    await settle();
+    await shows(1, sheet);
+    same((await pdfs(sheet))[0].left, 1, 'phone: a page far down the note is drawn once scrolled to');
+    await m(() => map.clickButton('✕')); await settle();
+
+    // The same PDF in a Node's title and in its note: each keeps its own page.
+    await m(() => map.addLeaf(map.rootId(), '![[text.pdf|100x141]]')); await settle();
+    await m(() => map.setNoteOf('![[text.pdf|100x141]]', '![[text.pdf#page=5|250x354]]')); await settle();
+    await m(() => map.lookAt('![[text.pdf|100x141]]', 1)); await settle();
+    const node = 'g[data-id="leaf-![[text.pdf|100x141]]"]';
+    await shows(1, node);
+    const mark = await m(() => map.noteMark('![[text.pdf|100x141]]'));
+    await tap({ x: mark.x + mark.w / 2, y: mark.y + mark.h / 2 });
+    ok(await m(() => map.notePage() !== null), 'phone: the Node\'s note page is open');
+    await shows(5, sheet);
+    same([(await pdfs(node))[0].left, (await pdfs(sheet))[0].left], [1, 5], 'phone: the title shows its page and the note its own');
     await page.close();
   });
 }
