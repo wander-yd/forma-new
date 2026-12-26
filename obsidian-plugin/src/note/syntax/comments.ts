@@ -1,6 +1,7 @@
 // The words of a note that are hidden on purpose: <!-- ... --> (HTML, Obsidian) and %% ... %% (Obsidian). A clean copy of
-// a space leaves them out (src/share/text.ts). Forma's own marks are written as comments too, a cell's colour and size
-// (marks.ts) and a picture's crop (crop.ts): those stay, they hold a colour's name or numbers and nothing else.
+// a space leaves them out (src/share/text.ts). Forma's own marks are written as comments too, a cell's colour, size and
+// formula (marks.ts) and a picture's crop (crop.ts): those stay, they hold a colour's name, numbers or a formula's
+// few words and nothing else.
 // Plain strings only.
 
 import { cropMarkAt } from './crop';

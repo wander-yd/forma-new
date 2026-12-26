@@ -6,6 +6,7 @@ import { Align, Block, BlockSrc, MdDoc, Mark, Run, keyOf, readInline, readMarkdo
 import { type Embed, parseEmbedLine, writeEmbedLine } from '../syntax/embed';
 import { isTitleFile, marked, shownIn, standIn } from '../titletext';
 import { Fill } from '../fill';
+import { calcTable, runsText, withResult } from '../calc';
 import { marks, nodes, schema } from './schema';
 import { sizesOf } from './sizes';
 
@@ -42,10 +43,13 @@ function blockNode(b: Block): Node {
     case 'code': return nodes.code_block.create({ lang: b.lang, src }, b.text ? schema.text(b.text) : null);
     case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, crop: b.crop ?? null, depth: b.depth, src, lid });
     case 'table': {
-      const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) =>
-        (ri === 0 ? nodes.table_header : nodes.table_cell).create({
+      const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) => {
+        const formula = b.formulas?.[ri]?.[ci] ?? null;
+        return (ri === 0 ? nodes.table_header : nodes.table_cell).create({
           align: b.align[ci] ?? null, fill: b.fill?.[ri]?.[ci] ?? null, colwidth: widthAttr(b.widths?.[ci]),
-        }, inlineNodes(c)))));
+          formula, shown: formula === null ? null : runsText(c),
+        }, inlineNodes(c));
+      })));
       return nodes.table.create({ src }, rows);
     }
   }
@@ -204,6 +208,41 @@ export function runsOf(n: Node, file?: string): Run[] {
   return tidyRuns(runs);
 }
 
+/** A cell of a table in the editor, and what its formula comes to now. */
+export interface FormulaCell {
+  row: number;
+  col: number;
+  /** Where it starts, from the table's start. */
+  offset: number;
+  runs: Run[];
+  /** Null: no formula, or words typed over its answer, which end it. */
+  formula: string | null;
+  answer: string | null;
+}
+
+/** The cells of [table], each formula worked out from the words there now. */
+export function formulaCells(table: Node): FormulaCell[][] {
+  const rows: FormulaCell[][] = [];
+  table.forEach((row, rowOffset, r) => {
+    const cells: FormulaCell[] = [];
+    row.forEach((c, offset, col) => {
+      const runs = runsOf(c), formula = c.attrs.formula as string | null, shown = c.attrs.shown as string | null;
+      cells.push({ row: r, col, offset: rowOffset + offset + 2, runs, formula: formula !== null && shown !== null && runsText(runs) !== shown ? null : formula, answer: null });
+    });
+    rows.push(cells);
+  });
+  if (rows.some((r) => r.some((c) => c.formula !== null))) {
+    const results = calcTable(rows.map((r) => r.map((c) => runsText(c.runs))), rows.map((r) => r.map((c) => c.formula)));
+    for (const row of rows) {
+      for (const c of row) {
+        c.answer = results[c.row][c.col]?.text ?? null;
+        if (c.answer === null) c.formula = null;
+      }
+    }
+  }
+  return rows;
+}
+
 const srcOf = (n: Node): BlockSrc | undefined => (n.attrs.src as BlockSrc | null) ?? undefined;
 
 /** A block with its line id and src (if it has them). Keys go in readMarkdown's order (the id last), so an unedited block keeps its key. */
@@ -237,21 +276,26 @@ export function blockOf(n: Node): Block {
       const rows: Run[][][] = [];
       const align: Align[] = [];
       const fill: (Fill | null)[][] = [];
+      const formulas: (string | null)[][] = [];
+      const read = formulaCells(n);
       n.forEach((row, _, ri) => {
         const cells: Run[][] = [];
         const colours: (Fill | null)[] = [];
         row.forEach((c, __, ci) => {
-          cells.push(runsOf(c));
+          const cell = read[ri][ci];
+          cells.push(cell.answer === null ? cell.runs : withResult(cell.runs, cell.answer));
           colours.push((c.attrs.fill as Fill | null) ?? null);
           if (ri === 0) align[ci] = (c.attrs.align as Align) ?? null;
         });
         rows.push(cells);
         fill.push(colours);
+        formulas.push(read[ri].map((c) => c.formula));
       });
       // Every row has one cell per column (a pipe table can't say less).
       const cols = rows[0]?.length ?? 0;
       for (const r of rows) while (r.length < cols) r.push([]);
       for (const r of fill) while (r.length < cols) r.push(null);
+      for (const r of formulas) while (r.length < cols) r.push(null);
       const coloured = fill.some((r) => r.some((f) => f !== null));
       const sizes = sizesOf(n);
       const pad = (a: (number | null)[], len: number): (number | null)[] => Array.from({ length: len }, (_, i) => a[i] ?? null);
@@ -260,6 +304,7 @@ export function blockOf(n: Node): Block {
         ...(coloured ? { fill: fill.map((r) => r.slice(0, cols)) } : {}),
         ...(sizes.widths.some((w) => w !== null) ? { widths: pad(sizes.widths, cols) } : {}),
         ...(sizes.heights.some((h) => h !== null) ? { heights: sizes.heights } : {}),
+        ...(formulas.some((r) => r.some((f) => f !== null)) ? { formulas: formulas.map((r) => r.slice(0, cols)) } : {}),
       }, src);
     }
     default: {
@@ -302,6 +347,16 @@ export function sliceFromText(text: string, inCell: boolean): Slice {
 
 const same = (markdown: string): string => markdown;
 
+/** The same nodes, every table cell no formula any more. */
+function valuesOnly(content: Fragment): Fragment {
+  const out: Node[] = [];
+  content.forEach((n) => {
+    if (n.type === nodes.table_cell || n.type === nodes.table_header) out.push(n.type.create({ ...n.attrs, formula: null, shown: null }, n.content, n.marks));
+    else out.push(n.isTextblock || n.isLeaf ? n : n.copy(valuesOnly(n.content)));
+  });
+  return Fragment.fromArray(out);
+}
+
 /**
  * A copied part of a note as Markdown (the editor's own paste reads it back with its formatting). A part of one line
  * (or of one table cell) is only its words; whole lines keep their markers, headings and tables. [keepIds]: a cut.
@@ -311,6 +366,11 @@ const same = (markdown: string): string => markdown;
 export function textFromSlice(slice: Slice, keepIds = false, asInline = same, asText = same): string {
   let content = slice.content;
   let openStart = slice.openStart, openEnd = slice.openEnd;
+  // Part of a table (selected cells, or cut into from the middle) goes as the values it shows: its formulas would add
+  // up other cells there than here. (A drag over every cell is the table itself, opened 1 deep; a text selection that
+  // starts inside one is opened 3 deep.)
+  const top = content.firstChild;
+  if (top && (top.type === nodes.table_cell || top.type === nodes.table_header || top.type === nodes.table_row || (top.type === nodes.table && openStart > 1))) content = valuesOnly(content);
   // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
   while (content.childCount === 1 && openStart > 0 && openEnd > 0 && !content.firstChild!.isTextblock) {
     content = content.firstChild!.content;

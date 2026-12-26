@@ -23,6 +23,7 @@ import { boxClass, shownMarker, todoMarked } from './html';
 import { DEPTH_PX } from './htree';
 import type { Pictures } from '../attach/shown';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
+import { tableFormulas } from './pm/formulas';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter, pastAttachment, selectedFile, writeSource } from './pm/pictures';
@@ -280,7 +281,7 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), diagramCaret(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), tableFormulas(), markerPlugin(), diagramCaret(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
     });
     this.view = new EditorView(this.dom, {
       state,

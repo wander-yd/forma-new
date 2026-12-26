@@ -406,6 +406,22 @@ export async function tableChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // A total (design tables-and-excel.md, C1): its cell is drawn again as the numbers over it are typed, and the caret
+  // stays where the typing is.
+  await part('desktop a table total follows typed numbers', async () => {
+    const md = (tea, sum) => `| Item | Cost |\n| --- | --- |\n| tea | ${tea} |\n| rice | 4 |\n| Total | <!--f:sum above-->${sum} |`;
+    const { page, m, check } = await begin(md('', '4'), 1.5);
+    const { values } = tools(page);
+    await page.locator('.fn-editor td').nth(1).click();
+    await page.keyboard.type('125');
+    same((await values()).map((r) => r[1]), ['Cost', '125', '4', '129'], 'every digit in the same cell, and the total');
+    same(await m(() => map.editing()), md('125', '129'), 'the note holds the new total');
+    await check('total');
+    await page.keyboard.press('Control+z');
+    same((await values()).map((r) => r[1]), ['Cost', '', '4', '4'], 'one undo takes both back');
+    await page.close();
+  });
+
   // Cell colour (PR 9): Shading button, palette, right-click menu, several cells, undo, copy out, save and reopen.
   await part('desktop colour table cells', async () => {
     const md = '| A | B |\n| --- | --- |\n| C | D |';

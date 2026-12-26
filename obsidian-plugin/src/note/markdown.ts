@@ -18,6 +18,7 @@
 // block keeps the lines it came from (src), the same idea as the map's formaSrc (source.ts).
 
 import { baseName } from '../attach/embed';
+import { calcTable, runsText, withResult } from './calc';
 import { Fill } from './fill';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { EMPTY_ITEM, indentOf, indentStrOf, itemMarker, lettersAreRoman } from './markers';
@@ -70,9 +71,10 @@ export type Block = (
   /**
    * rows[0] is the header row; every row has one cell per column. [fill]: each cell's colour, only when one has any.
    * [widths]: each column's width in px (a marker in its header cell); [heights]: each row's minimum height in px (a
-   * marker in its first cell). Each only when something is set; null = automatic.
+   * marker in its first cell). Each only when something is set; null = automatic. [formulas]: the formula whose
+   * answer a cell's words are (calc.ts), only when a cell has one.
    */
-  | { type: 'table'; align: Align[]; rows: Run[][][]; fill?: (Fill | null)[][]; widths?: (number | null)[]; heights?: (number | null)[] }
+  | { type: 'table'; align: Align[]; rows: Run[][][]; fill?: (Fill | null)[][]; widths?: (number | null)[]; heights?: (number | null)[]; formulas?: (string | null)[][] }
   | { type: 'code'; lang: string; text: string }
   /** A line that is only an embed: ![[file|300x200]] (an image, video, PDF or any file in the vault). */
   | ({ type: 'embed'; depth: number } & Embed)
@@ -183,11 +185,20 @@ export function readMarkdown(text: string): MdDoc {
         const fill = cells.map((r) => r.map(({ marks }) => marks.fill));
         const widths = cells[0].map(({ marks }) => marks.w);
         const heights = cells.map((r) => r[0]?.marks.h ?? null);
+        // A formula's cell says what it comes to now, whatever was stored (another program may have changed a number).
+        // The lines stay as written until the table is edited.
+        let formulas: (string | null)[][] | null = null;
+        if (cells.some((r) => r.some(({ marks }) => marks.f !== undefined))) {
+          const results = calcTable(rows.map((r) => r.map(runsText)), cells.map((r) => r.map(({ marks }) => marks.f ?? null)));
+          formulas = results.map((r, ri) => r.map((res, ci) => (res ? cells[ri][ci].marks.f ?? null : null)));
+          results.forEach((r, ri) => r.forEach((res, ci) => { if (res) rows[ri][ci] = withResult(rows[ri][ci], res.text); }));
+        }
         add({
           type: 'table', align, rows,
           ...(fill.some((r) => r.some((f) => f !== null)) ? { fill } : {}),
           ...(widths.some((w) => w !== null) ? { widths } : {}),
           ...(heights.some((h) => h !== null) ? { heights } : {}),
+          ...(formulas?.some((r) => r.some((f) => f !== null)) ? { formulas } : {}),
         }, lines.slice(i, j));
         i = j - 1;
         reset([]);
@@ -321,7 +332,7 @@ function escapeStart(s: string): string {
 
 function writeTable(b: Extract<Block, { type: 'table' }>): string {
   const row = (cells: Run[][], r: number): string => `| ${cells.map((c, i) =>
-    writeMarks(b.fill?.[r]?.[i] ?? null, r === 0 ? b.widths?.[i] ?? null : null, i === 0 ? b.heights?.[r] ?? null : null) + escapeMarkWords(writeInline(c, { cell: true }))).join(' | ')} |`;
+    writeMarks(b.fill?.[r]?.[i] ?? null, r === 0 ? b.widths?.[i] ?? null : null, i === 0 ? b.heights?.[r] ?? null : null, b.formulas?.[r]?.[i] ?? null) + escapeMarkWords(writeInline(c, { cell: true }))).join(' | ')} |`;
   const delim = b.align.map((a) => (a === 'left' ? ':---' : a === 'right' ? '---:' : a === 'center' ? ':---:' : '---'));
   return [row(b.rows[0] ?? [], 0), `| ${delim.join(' | ')} |`, ...b.rows.slice(1).map((cells, r) => row(cells, r + 1))].join('\n');
 }
