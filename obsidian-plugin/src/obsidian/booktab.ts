@@ -142,10 +142,10 @@ function booksPlace(app: Pick<App, 'vault'>, node: NodeSide, set: string): Promi
     for (const p of setPlaces(app, node, set)) {
       // (What is above a folder that is not there is another one's.)
       if (p.folder !== '' && !await p.files.exists(p.folder).catch(() => false)) continue;
-      // (Outside the vault, with nothing in it: the folder that a drive is shown in once it is there. On Windows a drive has a letter.)
-      if (p.disk && p.folder.startsWith('/') && !inVault(p.folder) && (await p.files.names(p.folder).catch(() => [])).length === 0) continue;
       const folder = await findReading(p.files, p.folder);
       if (folder !== null) return { books: p, reading: { ...p, folder } };
+      // (Outside the vault, with nothing in it: the folder that a drive is shown in once it is there. On Windows a drive has a letter.)
+      if (p.disk && p.folder.startsWith('/') && !inVault(p.folder) && (await p.files.names(p.folder).catch(() => [])).length === 0) continue;
       books ??= p;
     }
     return books && { books, reading: null };
@@ -226,7 +226,7 @@ async function bookMarks(app: Pick<App, 'vault'>, node: NodeSide, path: string, 
   const olds = await Promise.all(before.map(async (w) => {
     const files = w.disk ? disk : vault, p = files && { folder: w.folder, disk: w.disk, files };
     // (Read above already, or on the drive that has just not answered.)
-    if (!p || known.includes(pathOf(app, p)) || (w.disk && set !== '' && !second && fileKey(w.folder).startsWith(fileKey(set)))) return null;
+    if (!p || known.includes(pathOf(app, p)) || (w.disk && set !== '' && !second && fileKey(w.folder).startsWith(fileKey(`${set}/`)))) return null;
     if (w.path !== path && await app.vault.adapter.exists(w.path)) return null;
     return within(readOnce(p), PATIENT);
   }));

@@ -524,6 +524,26 @@ void (async () => {
     await after.marks.close();
     for (const f of ['Old', 'New']) fs.rmSync(`${top}/${f}`, { recursive: true });
 
+    // The phone's .reading is above the Books folder, which is empty; and one that is away hides no other whose name begins alike.
+    fs.mkdirSync(`${top}/sync/Books`, { recursive: true });
+    fs.mkdirSync(`${top}/sync/.reading`);
+    fs.writeFileSync(`${top}/sync/.reading/progress-phone.json`, JSON.stringify({ format: 'reading-app-progress', version: 1, books: [{ md5: A, percent: 45, lastRead: '2026-12-25T10:00:00Z' }] }));
+    assert.deepEqual((await bookReadings(app, node, 'Books/Novels/a.epub', `${top}/sync/Books`, A, Date.now())).map((p) => p.percent), [45]);
+    fs.mkdirSync(`${top}/sync/Books2`);
+    fs.writeFileSync(`${top}/sync/Books2/b.epub`, '');
+    fs.mkdirSync(`${top}/sync/Books2/.reading`);
+    set.folder = `${top}/sync/Books2`;
+    const alike = computer();
+    tab(alike).add(place(1, 'sea'), plain);
+    await alike.marks.settled();
+    await alike.marks.close();
+    fs.rmdirSync(`${top}/sync/Books`);
+    set.folder = `${top}/sync/Books`;
+    const next2 = tab(computer(node, memoryOf.get(alike)));
+    await next2.refresh();
+    assert.deepEqual(say(next2), ['sea yellow']);
+    fs.rmSync(`${top}/sync`, { recursive: true });
+
     // An empty folder in the vault is no drive, by whatever path it is set.
     fs.mkdirSync(`${vaultAt}/Empty`);
     set.folder = `${vaultAt}/Empty`;
