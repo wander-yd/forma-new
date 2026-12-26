@@ -7,7 +7,7 @@
     "defaultMaxLines": 800,
     "ratchetSlack": 100,
     "ceilings": {
-      "obsidian-plugin/src/mapscreen.ts": 1000,
+      "obsidian-plugin/src/mapscreen.ts": 950,
       "obsidian-plugin/src/mapview/sprintboxes.ts": 1400,
       "obsidian-plugin/src/mapview/localboards.ts": 1350,
       "obsidian-plugin/src/space/editing.ts": 950,

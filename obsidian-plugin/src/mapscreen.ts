@@ -13,7 +13,7 @@ import type { Files } from './core/files';
 import { type DoorLook, doorsIn } from './door';
 import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
-import { Box, NOTE } from './layout';
+import type { Box, MeasureNote } from './layout';
 import { placeClear } from './placement';
 import { plainTitle } from './note/words';
 import { allLineIds } from './note/lines';
@@ -21,10 +21,9 @@ import { MAP_EXTENSIONS, readMap } from './forma';
 import { contentBounds } from './space/minimap';
 import { type Command, ViewHost } from './viewhost';
 import { tabsOff } from './mapview/branchtabs';
-import { FarCanvas } from './space/farcanvas';
 import { FLOATING_ID } from './floating';
 import { Where } from './space/where';
-import { backlinkBadgeUnder, linkBadge, pinBadge, priorityBadge, refBadge, statusBadge } from './mapview/badge';
+import { backlinkBadgeUnder } from './mapview/badge';
 import { SelectBoxView } from './mapview/selectbox';
 import { fileKind } from './attach/embed';
 import { FrameReader } from './attach/draw';
@@ -36,14 +35,14 @@ import { openOf } from './dockey';
 import { dayOf } from './core/days';
 import { docTopics } from './store/fold';
 import { PlayerLayer } from './mapview/playerlayer';
-import { Edge, Pan, Rect, Viewport } from './space/viewport';
+import { Edge, Pan, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
 import { branchLabel } from './space/tabname';
 import { pageEdge } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder, ownerUnder } from './space/links';
-import { Measuring } from './space/measure';
-import { MapRender } from './space/render';
+import type { Measuring } from './space/measure';
+import type { MapRender } from './space/render';
 import { SVG_NS } from './space/drawbox';
 import { CornerPins } from './space/pins';
 import { Editing } from './space/editing';
@@ -56,9 +55,7 @@ import { Boundaries } from './space/boundaries';
 import { Connectors } from './space/connectors';
 import { TitlePictures } from './space/titlepictures';
 import { LinkFiles } from './vault/linkfiles';
-import { noteMeasurer } from './mapview/notebox';
-import { NoteRenderer } from './mapview/noterender';
-import { pageHint } from './page';
+import type { NoteRenderer } from './mapview/noterender';
 import { lookOn } from './space/hide';
 import { SpaceDisplay } from './space/display';
 import { ScreenBacklinks } from './screen/backlinks';
@@ -79,6 +76,7 @@ import { ScreenPictures } from './screen/pictures';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
+import { ScreenDrawing } from './screen/drawing';
 import { ScreenInput } from './screen/input';
 import { ScreenReveal } from './screen/reveal';
 import { ScreenRoom } from './screen/room';
@@ -161,9 +159,6 @@ export class MapScreen {
   private store: MapStore | null = null;
   /** The line at the top of a conflict copy, which is never saved (FS16). */
   private copyBar: HTMLElement | null = null;
-  private measureCtx = document.createElement('canvas').getContext('2d')!;
-  /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
-  private farCanvas: FarCanvas | null = null;
   /** Hide Done and the Display filters of this tab (space/display.ts, docs/design/top-bar-display.md). */
   private readonly display = new SpaceDisplay();
 
@@ -193,7 +188,7 @@ export class MapScreen {
   /** The first frames of videos, on the space and in notes and titles (attach/draw.ts). */
   private readonly frames = new FrameReader<VaultPictures>(this.pictures,
     (target, pics) => { const path = pics.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
-    (target, size, pics) => { pics.learn(target, size); this.drawSoon(); });
+    (target, size, pics) => { pics.learn(target, size); this.draw.soon(); });
   /** What the parts of the screen (src/screen/) see of it, read when they ask. */
   private readonly parts: ScreenParts = ((screen: MapScreen): ScreenParts => ({
     get contentEl() { return screen.contentEl; },
@@ -223,6 +218,7 @@ export class MapScreen {
     get connectors() { return screen.connectors; },
     get freeFrames() { return screen.freeFrames; },
     get editing() { return screen.editing; },
+    get input() { return screen.input; },
     get keyboard() { return screen.keyboard; },
     get links() { return screen.links; },
     get objects() { return screen.kinds.registry; },
@@ -263,8 +259,9 @@ export class MapScreen {
     get place() { return screen.place; },
     get places() { return screen.places; },
     get reveal() { return screen.reveal; },
+    get room() { return screen.room; },
     get sharing() { return screen.sharing; },
-    drawSoon: () => screen.drawSoon(),
+    drawSoon: () => screen.draw.soon(),
     openInVault: (link, newTab, from) => screen.openInVault(link, newTab, from),
     openForma: (path, id, newTab) => screen.openForma(path, id, newTab),
     otherLineIds: (id) => screen.otherLineIds(id),
@@ -275,6 +272,7 @@ export class MapScreen {
     mapLayout: (root, drawn) => screen.mapLayout(root, drawn),
     keepCorner: (sheet, id, corner) => screen.kinds.keepCorner(sheet, id, corner),
     render: (onlySelection) => screen.render(onlySelection),
+    applyTransform: () => screen.applyTransform(),
     revealSoon: (reason) => screen.reveal.soon(reason),
     cancelReveal: () => screen.reveal.cancel(),
   }))(this);
@@ -365,7 +363,7 @@ export class MapScreen {
     select: (id) => { this.host.selected = id; },
     fold: (f) => this.host.fold(f),
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
-    lineRect: (b, index) => this.lineRect(b, index),
+    lineRect: (b, index) => this.draw.lineRect(b, index),
     showLine: (id, index) => this.notePages.showLine(id, index),
     visited: (id) => this.places.visited(id),
     lineEnds: (id) => this.connectors.endsOf(id),
@@ -619,10 +617,6 @@ export class MapScreen {
     this.world = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'g');
     this.svg.appendChild(this.world);
     el.appendChild(this.svg);
-    const far = new FarCanvas({ parent: el, under: this.svg, viewport: this.viewport, viewSize: () => this.room.viewSize() });
-    this.farCanvas = far;
-    this.register(() => { far.destroy(); if (this.farCanvas === far) this.farCanvas = null; });
-
     this.register(this.screenPictures.row.watch());
 
     const until = (f: () => void): void => this.register(f);
@@ -661,28 +655,17 @@ export class MapScreen {
     this.register(() => this.reveal.cancel());
     this.register(() => this.place.keep());
     this.register(() => this.place.stopBranch());
-    this.notes.onWrong = () => this.drawSoon(); // a kept size was wrong: laid out again with the measured one
-    // The device's look for kept sizes includes how a sample board comes out (boards and Sprint boxes keep theirs too, G2).
-    this.notes.lookMore = () => this.kinds.localBoards.sample();
-    this.register(() => this.notes.destroy());
+    this.draw.open(until);
     this.register(() => this.players.close());
-    // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.kinds.registry.restyle(); this.farCanvas?.restyle(); this.drawing.forget(); this.measuredBecause('css-change', () => this.render()); }));
-    // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
-    // picture with no stored size has loaded and its size is known.
-    this.notes.setPictures(this.pictures, (target, size, from) => { if (this.pictures.of(from ?? null).learn(target, size)) this.drawSoon(); });
-    this.pictures.useFrames((target, pics) => this.frames.frame(target, pics));
-    this.notes.onBuilt = (note) => this.links.mark(note);
-    this.register(() => window.clearTimeout(this.drawFrame));
     // Only an attachment going or moving can change what a note or a Node's title shows; a file coming or the link index catching up, one it missed.
     // Who links here changes when another Forma file is saved, renamed or removed, or the link index catches up.
     this.register(this.vaultPlatform.vault.watch((event, f) => {
-      if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.drawSoon(); }
-      else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
+      if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.draw.soon(); }
+      else if (event !== 'modify' && this.pictures.missing.size > 0) this.draw.soon();
       if (this.viewOnly) return; // (no other file is read for this one, and nobody is listed as linking here)
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
         this.otherFiles.noteFiles.noteCame();
-        if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
+        if (this.store?.saver.docsLost?.().length) this.draw.soon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.
       const at = this.shell.file()?.path, own = f?.path !== undefined && f.path === at;
@@ -692,13 +675,6 @@ export class MapScreen {
     }));
     this.register(() => this.backlinks.stop());
     this.register(() => this.otherFiles.close());
-  }
-
-  private drawFrame = 0;
-  /** Draws the map again in a moment (a burst of picture events makes one redraw). */
-  private drawSoon(): void {
-    if (this.drawFrame) return;
-    this.drawFrame = window.setTimeout(() => { this.drawFrame = 0; if (this.host.doc) this.render(); }, 50);
   }
 
   /** A file is open on a desktop: the commands that plan (New Sprint) can run. A phone only captures and views. */
@@ -808,16 +784,10 @@ export class MapScreen {
       this.otherFiles.noteFiles.loaded();
     }
     this.otherFiles.outside.reset();
-    this.measuredBecause('open', () => this.render());
+    this.draw.because('open', () => this.render());
     this.links.settle();
     if (!this.viewOnly) this.backlinks.refresh();
     this.place.readBranch();
-  }
-
-  /** Runs [f], marking notes measured in it with [reason] (the debug report says why each was measured). */
-  private measuredBecause(reason: string, f: () => void): void {
-    this.notes.reason = reason;
-    try { f(); } finally { this.notes.reason = 'redraw'; }
   }
 
   /** A phone's note page is open over the map. */
@@ -856,89 +826,16 @@ export class MapScreen {
     this.drawing.forget();
     this.pins.clear();
     this.links.closed();
-    this.farCanvas?.show(null);
+    this.draw.leftFile();
     this.outline.changed();
   }
 
-  /** A note's text as plain text, as its editor shows it: 13 px, wrapped at 300 px or its own width (notebox.ts). */
-  private plainNote = noteMeasurer(this.measureCtx);
-  /** Notes drawn with their formatting, and measured as drawn (mapview/noterender.ts). */
-  private notes = new NoteRenderer(this.plainNote, () => this.contentEl.ownerDocument);
-
-  /** How big Nodes, notes and the note being typed in are, before they are drawn (space/measure.ts). */
-  private readonly measuring = new Measuring({
-    ctx: this.measureCtx,
-    notes: this.notes,
-    preview: () => this.editing.preview,
-    editor: () => this.editing.editor,
-    scale: () => this.scale,
-    pictures: this.pictures,
-    titleFiles: () => this.otherFiles.noteFiles.drawnFiles(),
-    docBox: (id) => this.otherFiles.noteFiles.box(id),
-    hint: () => pageHint(this.host.ownPath),
-    times: () => !this.display.options.hideTimes,
-  });
-
-  /**
-   * Draws the map (space/render.ts): lays the tree out with the text being typed, and draws the Nodes, lines, notes and
-   * panels. It asks this view for the pieces that are Obsidian's or the app's, and for what follows a redraw.
-   */
-  private readonly drawing = new MapRender({
-    host: this.host,
-    viewport: this.viewport,
-    measuring: this.measuring,
-    notes: this.notes,
-    parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
-    linkCounts: () => this.backlinks.counts(),
-    doorLooks: () => (this.viewOnly ? notSharedDoors(this.host.doc) : this.otherFiles.doors.lookMap()),
-    outsideSprints: () => this.otherFiles.outside.open,
-    hungThrough: () => this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]),
-    pins: this.pins,
-    editing: () => this.editing,
-    page: this.contentEl.ownerDocument,
-    world: () => this.world,
-    viewRect: () => this.svg.getBoundingClientRect(),
-    // This tab's own place first (two tabs of one file each have theirs), else where the file was last seen.
-    remembered: () => this.place.remembered(),
-    topInset: () => this.bars.topCover,
-    shown: (root) => this.where.shown(root),
-    hide: (shown, root) => this.display.hide(shown, root, this.look.keptInSight(), this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined, (t) => this.kinds.registry.closedNow(t)),
-    hideKey: () => this.display.key(this.host.selectedIds),
-    mainBranches: (root) => this.where.mainBranches(root),
-    floatingTops: (root) => this.where.floatingTops(root),
-    mobile: () => this.shell.platform.isPhone,
-    objects: this.kinds.registry,
-    boundaries: this.boundaries,
-    picked: this.connectors,
-    freeFrames: this.freeFrames,
-    pinned: () => this.widthDrag.pinned,
-    titlePictures: this.titlePictures,
-    lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },
-    showView: () => this.room.showNotes(),
-    viewSize: () => this.room.viewSize(),
-    dragged: () => this.nodeDrag.fading,
-    held: () => this.input.held,
-    focused: () => this.focusedNode(),
-    added: (g) => { this.links.mark(g); if (g.dataset.id) this.kinds.registry.placed(g.dataset.id); },
-    far: { show: (src) => this.farCanvas?.show(src) },
-    drawn: () => {
-      this.links.redrawn(this.world);
-      this.kinds.registry.placed();
-      this.bars.minimap?.redrawn(); // the layout changed: its picture is made again
-      this.applyTransform();
-      this.notePages.sync();
-      this.bars.update();
-      this.otherFiles.noteFiles.missing();
-    },
-  });
-  /** Where block [index] of the note drawn as [b] is, in map units (the box's width, the block's height); null when the note is not measured. */
-  private lineRect(b: Box, index: number): Rect | null {
-    if (b.noteText === undefined) return null;
-    const s = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file)[index];
-    // (A line behind Show all: the foot of what is shown.)
-    const y = s && Math.min(s.y, b.doc?.textH ?? s.y);
-    return s ? { x: b.x, y: b.y + NOTE.padY + y!, w: b.w, h: s.full } : null;
-  }
+  /** What draws the map, and what that is given (screen/drawing.ts). */
+  private readonly draw = new ScreenDrawing(this.parts, () => (this.viewOnly ? notSharedDoors(this.host.doc) : this.otherFiles.doors.lookMap()));
+  private get drawing(): MapRender { return this.draw.map; }
+  private get notes(): NoteRenderer { return this.draw.notes; }
+  private get measuring(): Measuring { return this.draw.measuring; }
+  private get plainNote(): MeasureNote { return this.draw.plainNote; }
 
   /** The Nodes, notes and panels as drawn now. */
   private get boxes(): Box[] { return this.drawing.boxes; }
@@ -959,14 +856,6 @@ export class MapScreen {
     const path = this.pictures.of(from).path(target);
     const type = path ? pictureMime(path) : null;
     return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
-  }
-
-  /** The Node whose drawing holds the keyboard focus (an editor in a board, a Sprint box or a note), or null. */
-  private focusedNode(): string | null {
-    let el: Element | null = this.contentEl.ownerDocument.activeElement;
-    if (!el || !this.world.contains(el)) return null;
-    while (el && el.parentElement !== (this.world as unknown as Element)) el = el.parentElement;
-    return (el as SVGElement | null)?.dataset?.id ?? null;
   }
 
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
