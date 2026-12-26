@@ -213,6 +213,7 @@
     "src/space/linkjump.ts",
     "src/space/lookedit.ts",
     "src/space/lookmemory.ts",
+    "src/space/maplayout.ts",
     "src/space/minimap.ts",
     "src/space/notemark.ts",
     "src/space/objects/filemenu.ts",
