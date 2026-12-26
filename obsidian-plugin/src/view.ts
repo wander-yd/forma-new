@@ -123,11 +123,15 @@ export class XmindView extends FileView {
         holdKeys: (press) => {
           const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
           scope.register(null, null, (e) => { press(e); return false; });
-          const drop = (): void => keymap.popScope(scope), hold = (): void => { drop(); keymap.pushScope(scope); };
+          let held = false;
+          const drop = (): void => { if (held) keymap.popScope(scope); held = false; };
+          const hold = (): void => { if (!held) keymap.pushScope(scope); held = true; };
+          // (Under a dialog of Obsidian's it stays where it is: put on again later, it would take the keys from the dialog.)
+          const away = (): void => { if (!win.document.querySelector('.modal-container')) drop(); };
           win.addEventListener('focus', hold);
-          win.addEventListener('blur', drop);
+          win.addEventListener('blur', away);
           hold();
-          return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', drop); drop(); };
+          return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', away); drop(); };
         },
       }),
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place

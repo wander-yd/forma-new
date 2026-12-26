@@ -11,7 +11,7 @@ import type { ScreenParts } from './parts';
 import type { PitchRun } from './shell';
 
 export class ScreenPitch {
-  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'look' | 'objects' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'look' | 'noteFiles' | 'objects' | 'players' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'where'>) {}
 
   private run: PitchRun | null = null;
 
@@ -32,11 +32,12 @@ export class ScreenPitch {
     if (from === store.doc.sheets[0].rootTopic.id) from = undefined; // (the central Node: all of it)
     this.s.host.finishEditing?.(true); // (what is being typed is shown too)
     this.s.reveal.cancel();
+    this.s.players.close(); // (it would sound on under the Pitch, with nothing to stop it)
     this.run = this.s.shell.pitch!({
       store, file, from, ended: () => { this.run = null; },
       tab: {
         doc: () => this.copy(store), docGone: (t) => store.saver.docGone?.(t) ?? false, ...this.s.tabDoors,
-        look: this.s.display.options, byHand: this.s.display.byHand(this.s.look.keptInSight()), shownAs: this.s.objects.shownAs(), alone: this.s.where.id !== null,
+        look: this.s.display.options, byHand: this.s.display.byHand(this.s.look.keptInSight()), shownAs: this.s.objects.shownAs(), whole: this.s.noteFiles.shownWhole, alone: this.s.where.id !== null,
       },
     });
     if (!this.run) this.s.shell.platform.notice('Nothing to pitch here');

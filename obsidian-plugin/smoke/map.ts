@@ -2489,6 +2489,15 @@ const map = {
       words: Math.min(...ids.flatMap((g) => [...g.querySelectorAll('text')]).filter((t) => !/^\d+$/.test(t.textContent ?? '')).map((t) => parseFloat(getComputedStyle(t).fontSize) * (p.viewport as Viewport).scale)),
     };
   },
+  /** A dialog of the app's opens, with a field that has the focus: it takes Escape, and the other keys go to the field. */
+  appDialog(): void {
+    const box = document.body.appendChild(document.createElement('div')), scope = new Scope();
+    box.className = 'modal-container';
+    box.style.cssText = 'position:fixed;left:0;top:40px;z-index:1000';
+    scope.register(null, 'Escape', () => { scopes.splice(scopes.indexOf(scope), 1); box.remove(); return false; });
+    scopes.push(scope);
+    box.appendChild(document.createElement('input')).focus();
+  },
   /** Goes to Node [id] as a search does: a board it is in is closed for now. */
   jumpTo: (id: string): void => (sc.places as { show(id: string): void }).show(id),
   /** Every way the Pitch's own page differed from a full draw of its step. */

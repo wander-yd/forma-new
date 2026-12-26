@@ -15,7 +15,7 @@ import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import type { ScreenParts } from './parts';
 
 export class ScreenStage {
-  constructor(private readonly s: Pick<ScreenParts, 'display' | 'doorJoin' | 'host' | 'measuring' | 'notes' | 'objects' | 'render' | 'shell' | 'store'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'display' | 'doorJoin' | 'host' | 'measuring' | 'noteFiles' | 'notes' | 'objects' | 'render' | 'shell' | 'store'>) {}
 
   /** Is this the screen of a Pitch? */
   get on(): boolean { return this.s.shell.staged !== undefined; }
@@ -45,8 +45,13 @@ export class ScreenStage {
   /** The space is read again: it changed in the tab it is pitched from. ([stale] runs.) */
   refresh(): void { if (this.s.shell.staged) this.s.store?.reload(this.s.shell.staged.doc()); }
 
-  /** The map was loaded: its boards and Gantts are opened, folded and scrolled as in the tab it is pitched from. */
-  loaded(): void { if (this.s.shell.staged) this.s.objects.showAs(this.s.shell.staged.shownAs); }
+  /** The map was loaded: its boards, Gantts and long notes are opened, folded and scrolled as in the tab it is pitched from. */
+  loaded(): void {
+    const tab = this.s.shell.staged;
+    if (!tab) return;
+    this.s.objects.showAs(tab.shownAs);
+    this.s.noteFiles.showWhole(tab.whole);
+  }
 
   /** The steps from [from] (absent: the whole space), with what Hide Done and the filters of the tab hide left out. */
   plan(from: string | undefined, screen: PitchScreen): PitchStep[] {

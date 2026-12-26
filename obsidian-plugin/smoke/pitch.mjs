@@ -230,4 +230,37 @@ export async function pitchChecks({ part, open, ok, same }) {
     const faded = (name) => page.locator('.forma-pitch g[data-id]').filter({ hasText: new RegExp(`^${name}$`) }).first().evaluate((g) => g.getAttribute('opacity') ?? getComputedStyle(g).opacity, null, { timeout: 2000 });
     same([await faded('A'), await faded('A2')], ['0.5', '1'], 'grey as in the tab');
   });
+
+  await part('desktop pitch: a dialog over it, a sound that plays, a long note', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(300);
+    const [song, long] = await m((text) => {
+      map.putText('song.mp3', 'a sound');
+      return map.addNotes([{ text: '![[song.mp3]]', x: 200, y: 300 }, { text, x: 700, y: 300 }]);
+    }, `Long\n${Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join('\n')}`);
+    await m((id) => map.send({ do: 'doc', act: 'make', id }), long); await settle(); await m(() => map.noteFilesIdle());
+    const count = async () => (await m(() => map.pitch())).count;
+    await m((id) => map.send({ do: 'pitch', id }), long); await settle();
+    const cut = await count();
+    await page.keyboard.press('Escape'); await settle();
+    // Show all, as in the tab.
+    await m((id) => { map.look(300, map.noteFile(id).h - 100, 1); }, long); await settle();
+    const more = await m((id) => map.noteFilePoint(id, 'more'), long);
+    await page.mouse.click(more.x, more.y); await settle();
+    await m(() => map.look(0, 0, 1)); await settle();
+    const card = (await m((id) => map.cards(id), song))[0];
+    await page.mouse.click(card.x, card.y); await settle();
+    ok(await m(() => map.player()), 'the player of a sound is open');
+    await m((id) => map.send({ do: 'pitch', id }), long); await settle();
+    same(await m(() => map.player()), null, 'it closes: nothing could stop it under the Pitch');
+    same([cut, await count()], ['1 / 4', '1 / 8'], 'the long note whole, as in the tab');
+    // The window is left and comes back while a dialog is open: the keys are still the dialog's.
+    await m(() => { map.appDialog(); window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+    await page.keyboard.type('a b');
+    same([await page.locator('.modal-container input').inputValue(), await count()], ['a b', '1 / 8'], 'typed in the dialog');
+    await page.keyboard.press('Escape'); await settle();
+    same([await page.locator('.modal-container').count(), await count()], [0, '1 / 8'], 'Esc closes the dialog alone');
+    await page.keyboard.press('ArrowRight'); await settle();
+    same(await count(), '2 / 8', 'then the keys are the Pitch\'s again');
+  });
 }

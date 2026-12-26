@@ -45,6 +45,8 @@ export interface TabSpace {
   byHand: ByHand;
   /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
   shownAs: ReadonlyMap<string, unknown>;
+  /** The notes whose long .md is shown whole (Show all). */
+  whole: readonly string[];
   /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */
   alone: boolean;
   /** What is behind the doors, as the tab has read it; and how each looks, by its Node's id. */
