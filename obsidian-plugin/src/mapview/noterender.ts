@@ -102,9 +102,9 @@ export type LearnSize = (target: string, size: { w: number; h: number }, from?: 
  * Pictures with a stored size load only once the note is on screen (their address waits in data-src, set by
  * [activate]); the others load at once, to learn their size.
  */
-function buildNote(doc: Document, d: Drawing, pics?: Pictures, learn?: LearnSize): HTMLElement {
-  if (d.title) return buildTitle(doc, d, d.title, pics, learn);
-  const note = toDom(noteTree(d.text, pics), doc) as HTMLElement;
+function buildNote(doc: Document, d: Drawing, pics?: Pictures, learn?: LearnSize, pages?: boolean): HTMLElement {
+  if (d.title) return buildTitle(doc, d, d.title, pics, learn, pages);
+  const note = toDom(noteTree(d.text, pics, pages), doc) as HTMLElement;
   waitPictures(note, d, pics, learn);
   return styleNote(note, d.customWidth);
 }
@@ -141,9 +141,9 @@ const ROW_GAP = 4;
 const titleRoom = (d: Drawing, padX: number): number => (d.customWidth !== undefined ? Math.max(1, d.customWidth - 2 * padX) : DEFAULT_WRAP);
 
 /** A Node made from a note, drawn as its note box was (note/model.ts drawnAsNote), in the type of its level. */
-function buildNoteTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
+function buildNoteTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize, pages?: boolean): HTMLElement {
   const f = font(look.depth), room = titleRoom(d, f.padX);
-  const el = styleNote(toDom(noteTitleTree(d.text, pics), doc) as HTMLElement, d.customWidth);
+  const el = styleNote(toDom(noteTitleTree(d.text, pics, pages), doc) as HTMLElement, d.customWidth);
   waitPictures(el, d, pics, learn);
   Object.assign(el.style, { fontSize: `${f.size}px`, fontWeight: `${f.weight}`, lineHeight: '1.3' }); // (as the editor: css.ts)
   if (d.customWidth !== undefined) el.style.width = `${room}px`;
@@ -152,10 +152,10 @@ function buildNoteTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['ti
 }
 
 /** A Node's title as HTML (note/titlehtml.ts), in the size, weight and line height of its level, as its plain words have. */
-function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
-  if (look.asNote) return buildNoteTitle(doc, d, look, pics, learn);
+function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize, pages?: boolean): HTMLElement {
+  if (look.asNote) return buildNoteTitle(doc, d, look, pics, learn, pages);
   const f = font(look.depth), room = titleRoom(d, f.padX);
-  const el = toDom(titleTree(d.text, look.check, room, pics), doc) as HTMLElement;
+  const el = toDom(titleTree(d.text, look.check, room, pics, pages), doc) as HTMLElement;
   waitPictures(el, d, pics, learn);
   if (look.depth === 0) el.classList.add('fn-root'); // (light words on the central Node's dark box)
   // Set here as well as in css.ts, as for a note; as one text each, since a map just opened may build thousands.
@@ -235,6 +235,8 @@ export class NoteRenderer {
   /** The last measurements: when, why, which note, and the size. */
   readonly log: MeasureLog[] = [];
   private pics: PicturesOf | undefined;
+  /** PDF lines show their pages (where there is PDF.js; screen/pdfnotes.ts draws them). Set before the first draw. */
+  showPages = false;
   private learn: LearnSize | undefined;
   /** This file's sizes kept on the device (null: every size is measured), and whether this device is a phone (part of its look). */
   private kept: KeptSizes | null = null;
@@ -265,7 +267,7 @@ export class NoteRenderer {
   }
 
   private build(doc: Document, d: Drawing): HTMLElement {
-    return buildNote(doc, d, this.picsOf(d), this.learn);
+    return buildNote(doc, d, this.picsOf(d), this.learn, this.showPages);
   }
 
   /** Uses [kept] (this file's sizes on the device) from now on; null: none. [phone]: this device is a phone. */

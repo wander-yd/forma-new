@@ -117,6 +117,7 @@
     "src/note/pasted.samples.ts",
     "src/note/pasted.ts",
     "src/note/pastedpictures.ts",
+    "src/note/pdflines.ts",
     "src/note/pm/lineid.ts",
     "src/note/props.ts",
     "src/note/share.ts",

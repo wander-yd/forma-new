@@ -22,6 +22,7 @@ import { PictureViewer } from '../ui/pictureview';
 import { PdfView } from '../ui/pdfview';
 import { bottomBarRoom } from '../mapview/notepage';
 import { PdfPageMemory } from '../attach/pdfmemory';
+import type { PdfSurface } from '../space/objects/pdfspots';
 import { drawNote } from '../mapview/notebox';
 import { NOT_SHARED } from '../viewonly';
 import { isMasterMap } from '../sprint/master';
@@ -192,11 +193,30 @@ export class ScreenObjects {
   readonly viewer = new PictureViewer(this.s.contentEl);
 
   /** A PDF's pages read full screen (ui/pdfview.ts). */
-  private readonly pdfView = new PdfView(this.s.contentEl, {
+  readonly pdfView = new PdfView(this.s.contentEl, {
     phone: () => this.s.shell.platform.isPhone,
     icon: (el, name) => this.s.shell.platform.icon(el, name),
     room: () => bottomBarRoom(this.s.contentEl),
   });
+
+  /** What the pages of PDFs need of the screen: the free files', and the ones written in texts (screen/pdfnotes.ts). */
+  pdfSurface(): PdfSurface {
+    const s = this.s;
+    return {
+      service: s.shell.pdfs ?? null,
+      file: (target) => {
+        const path = s.pictures.path(target), f = path === null ? null : s.vaultPlatform.vault.get(path);
+        return f && { path: f.path, stamp: `${f.mtime}`, bytes: f.size };
+      },
+      memory: new PdfPageMemory(s.kept),
+      mapPath: () => s.shell.file()?.path ?? '',
+      visible: () => { const size = s.viewSize(); return size && s.viewport.visible(size); },
+      density: () => s.scale * (s.contentEl.ownerDocument.defaultView?.devicePixelRatio ?? 1),
+      redraw: () => s.drawSoon(),
+      changed: () => s.pdfBar.update(),
+      later: (ms, f) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); },
+    };
+  }
 
   /** The free pictures on the space (space/objects/files.ts, docs/design/free-attachments.md). */
   readonly freeFiles = new FreeFiles({
@@ -219,20 +239,7 @@ export class ScreenObjects {
     takeOut: (id) => this.notePictures.takeOut(id),
     notice: (message) => { this.s.shell.platform.notice(message); },
     now: () => Date.now(),
-    pdf: {
-      service: this.s.shell.pdfs ?? null,
-      file: (target) => {
-        const path = this.s.pictures.path(target), f = path === null ? null : this.s.vaultPlatform.vault.get(path);
-        return f && { path: f.path, stamp: `${f.mtime}`, bytes: f.size };
-      },
-      memory: new PdfPageMemory(this.s.kept),
-      mapPath: () => this.s.shell.file()?.path ?? '',
-      visible: () => { const size = this.s.viewSize(); return size && this.s.viewport.visible(size); },
-      density: () => this.s.scale * (this.s.contentEl.ownerDocument.defaultView?.devicePixelRatio ?? 1),
-      redraw: () => this.s.drawSoon(),
-      changed: () => this.s.pdfBar.update(),
-      later: (ms, f) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); },
-    },
+    pdf: this.pdfSurface(),
   });
 
   /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */

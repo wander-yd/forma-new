@@ -76,6 +76,7 @@ import { ScreenCommands } from './screen/commands';
 import { ScreenBars } from './screen/bars';
 import { ScreenPictures } from './screen/pictures';
 import { ScreenPdfBar } from './screen/pdfbar';
+import { ScreenPdfNotes } from './screen/pdfnotes';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
@@ -235,6 +236,9 @@ export class MapScreen {
     get titlePictures() { return screen.titlePictures; },
     get screenPictures() { return screen.screenPictures; },
     get pdfBar() { return screen.pdfBar; },
+    get pdfNotes() { return screen.pdfNotes; },
+    get pdfSurface() { return screen.kinds.pdfSurface(); },
+    readPdf: (reading) => screen.kinds.pdfView.open(reading),
     get notePictures() { return screen.kinds.notePictures; },
     get preview() { return screen.preview; },
     get stores() { return screen.stores; },
@@ -308,6 +312,8 @@ export class MapScreen {
   readonly screenPictures = new ScreenPictures(this.parts);
   /** The bar under a selected PDF page (screen/pdfbar.ts). */
   private readonly pdfBar = new ScreenPdfBar(this.parts);
+  /** The pages of the PDFs written in note boxes and Nodes (screen/pdfnotes.ts). */
+  private readonly pdfNotes = new ScreenPdfNotes(this.parts);
   readonly room = new ScreenRoom(this.parts);
   readonly reveal = new ScreenReveal(this.parts);
   readonly input = new ScreenInput(this.parts);
@@ -433,6 +439,7 @@ export class MapScreen {
     placePicture: (out, at) => this.kinds.notePictures.place(out, at),
     lineMenu: (id, index, at) => this.menus.ofEditorLine(id, index, at),
     otherLineIds: (id) => this.otherLineIds(id),
+    pdfShown: this.shell.pdfs ? () => this.pdfNotes.soon() : undefined,
   });
 
   /** Every kind of space object, made and registered once (screen/objects.ts). */
@@ -568,6 +575,7 @@ export class MapScreen {
       link: linkUnder,
       owner: ownerUnder,
       play: playUnder,
+      page: (t) => (t instanceof Element ? t.closest<HTMLElement>('g[data-id] .fn-pdf') : null),
     },
     menuBusy: () => this.menus.busy,
     showMenu: (e) => this.menus.onMap(e),
@@ -584,6 +592,7 @@ export class MapScreen {
       open: (id) => this.kinds.freeFiles.open(id),
       tappedAgain: (id) => this.screenPictures.tappedAgain(id),
     },
+    pdfPage: { pick: (el) => this.pdfNotes.press(el), open: (el) => this.pdfNotes.openPage(el) },
     editing: this.editing,
     selectBox: () => this.selectBox,
     lift: this.nodeDrag,
@@ -634,6 +643,7 @@ export class MapScreen {
     el.appendChild(this.svg);
     this.register(this.screenPictures.row.watch());
     this.register(() => this.kinds.freeFiles.pdfs.reset()); // (the PDFs' places are the plugin's: given back)
+    this.register(() => this.pdfNotes.reset());
 
     const until = (f: () => void): void => this.register(f);
     this.input.watch(until);
@@ -843,6 +853,7 @@ export class MapScreen {
     this.kinds.viewer.close();
     this.screenPictures.reset();
     this.pdfBar.reset();
+    this.pdfNotes.reset();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
     this.letGo();
     this.gestures.reset();
@@ -871,6 +882,7 @@ export class MapScreen {
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
     if (!this.stage.on) this.freeFrames.drawn();
     this.where.drawn(); // back at all branches the view went where they were seen: that was used by this draw
+    this.pdfNotes.soon(); // pages written in notes and titles get their pictures
     this.outline.changed();
     this.links.drawn();
   }
@@ -893,6 +905,7 @@ export class MapScreen {
     this.players.follow(); // a playing video stays over its card
     this.screenPictures.row.update(); // the buttons stay over their picture
     this.kinds.freeFiles.pdfs.moved(); // PDF pages in sight are asked for, sharp when zoomed in
+    this.pdfNotes.moved();
     this.pdfBar.update(); // and the bar stays under its page
     this.host.bus.emit('moved'); // the paste chip follows its note
     this.bars.update(); // the menu follows the selected topic

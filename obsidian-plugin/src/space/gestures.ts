@@ -47,6 +47,8 @@ export interface PressTargets {
   owner?(target: EventTarget | null): string | null;
   /** The video or audio card in a drawn note that the press is on, if any. */
   play(target: EventTarget | null): HTMLElement | null;
+  /** The box of a PDF's page written in a note or a Node's title, under [target], if any. */
+  page?(target: EventTarget | null): HTMLElement | null;
   /**
    * What a tap that lifts where the press began does, when the press is on a space object's own content that is not a
    * control (a card of a phone's Sprint list): the object's action, or null. Asked at the press, because the pointer is
@@ -116,6 +118,8 @@ export interface GesturesSurface {
   openDoor?(id: string): void;
   /** A free picture (space/objects/): is Node [id] one, and open it full screen. [tappedAgain]: a finger tapped the picture picked in the title of the selected Node [id]; true when that opened it. */
   readonly picture?: { is(id: string): boolean; open(id: string): void; tappedAgain?(id: string): boolean };
+  /** PDF pages written in notes and titles: the one pressed is picked, and one is read full screen. */
+  readonly pdfPage?: { pick(el: HTMLElement): void; open(el: HTMLElement): void };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
   readonly editing: Pick<Editing, 'preview' | 'start' | 'newNoteAt'>;
   /** The rectangle of a selection box being dragged (mapview/selectbox.ts), once the view is open. */
@@ -141,6 +145,8 @@ export class Gestures {
   private downLink: string | null = null;
   /** The video or audio card (in a note, or in a Node's title) that the press began on, if any: a tap on it plays it. */
   private downPlay: HTMLElement | null = null;
+  /** The PDF page in a note or a Node's title that the press began on, if any. */
+  private downPage: HTMLElement | null = null;
   /** What a tap does where the press began, when that is a space object's own content (a card of a list), if anything. */
   private downObject: (() => void) | null = null;
   /** What a finger moving sideways moves where the press began, if anything; [on]: it set off sideways and is moving it. */
@@ -217,6 +223,7 @@ export class Gestures {
     this.downAt = null;
     this.downLink = null;
     this.downPlay = null;
+    this.downPage = null;
     this.downObject = null;
     this.downSwipe = null;
     this.tapPoint = null;
@@ -315,6 +322,7 @@ export class Gestures {
         this.downAt = { ...p, t: e.timeStamp };
         this.downLink = null;
         this.downPlay = null;
+        this.downPage = null;
         this.downObject = null;
         this.downSwipe = null;
         this.press = new DragGesture(null, p, e.pointerType === 'touch', false, true);
@@ -350,6 +358,7 @@ export class Gestures {
         this.downAt = grab === 'bend' ? { ...p, t: e.timeStamp } : null;
         this.downLink = null;
         this.downPlay = null;
+        this.downPage = null;
         this.downObject = null;
         this.downSwipe = null;
         host.finishEditing?.(true);
@@ -366,6 +375,7 @@ export class Gestures {
       this.downAt = { ...p, t: e.timeStamp };
       this.downLink = v.targets.link(e.target);
       this.downPlay = v.targets.play(e.target);
+      this.downPage = v.targets.page?.(e.target) ?? null;
       this.downLinkOwner = this.downLink === null && this.downPlay === null ? null : v.targets.owner?.(e.target) ?? null;
       this.downObject = v.targets.object?.(e.target) ?? null;
       const swipe = v.targets.swipe?.(e.target);
@@ -648,6 +658,21 @@ export class Gestures {
     this.downLink = null;
     const play = this.downPlay;
     this.downPlay = null;
+    const page = this.downPage;
+    this.downPage = null;
+    if (host.doc && box && page && v.pdfPage && !host.multiMode && !v.notePage.isOpen) {
+      // A PDF's page in a note or a Node's title (read-pdf.md R4) is picked like a free one: a tap selects, and the bar
+      // shows under it; a double click (a phone: a tap when selected already) reads it full screen. Nothing is typed.
+      const wasOnly = host.selected === box.id && host.selectedIds.length === 1;
+      const again = this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS;
+      this.blankTapAt = null;
+      v.pdfPage.pick(page);
+      host.selected = box.id;
+      v.render(true);
+      if (v.mobile() ? wasOnly : again) { this.lastTap = null; v.pdfPage.open(page); }
+      else this.lastTap = { id: box.id, t: now };
+      return;
+    }
     if (host.doc && box?.noteLines && play !== null) {
       // A video or audio card in a note plays over the card; the note is not edited.
       this.lastTap = null;
@@ -817,6 +842,7 @@ export class Gestures {
     this.blankTapAt = null;
     this.downLink = null;
     this.downPlay = null;
+    this.downPage = null;
     // The arrow before a free frame's name folds it, or opens it.
     if (hit.part === 'fold') {
       this.lastNameTap = null;

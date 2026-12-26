@@ -14,7 +14,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pitch' | 'pins' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pdfNotes' | 'pageTurn' | 'pins' | 'pitch' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -34,6 +34,7 @@ export class ScreenCommands {
       case 'connector-menu': this.s.menus.ofConnector(c.of, c.event); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
+      case 'pdf-line': this.s.pdfNotes.run(c); break;
       case 'link-back': this.s.links.goBack(); break;
       case 'add-link': {
         const box = this.s.host.selectedIds.length === 1 ? this.s.boxes.find((b) => b.id === this.s.host.selected) : undefined;

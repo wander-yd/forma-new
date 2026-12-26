@@ -57,15 +57,17 @@ export async function pitchChecks({ part, open, ok, same }) {
     same((await press('ArrowRight')).count, '1 / 6', 'typed in another window');
     await m(() => window.dispatchEvent(new Event('focus')));
     same((await press('ArrowRight')).count, '2 / 6', 'back in this one');
+    // (It leaves full screen before it goes there again.)
+    const there = () => o.page.waitForFunction(() => document.fullscreenElement !== null && map.pitch()?.full, null, { timeout: 4000 }).then(() => o.page.waitForTimeout(250), () => {});
     await m(() => { document.querySelector('.forma-pitch-end').click(); map.command('pitch'); });
-    s = await o.seen();
+    await there(); s = await o.seen();
     same([s.count, s.full], ['1 / 6', true], 'started again at once: full screen too');
     await m(() => { const end = () => document.querySelector('.forma-pitch-end').click(); end(); map.command('pitch'); end(); map.command('pitch'); });
-    s = await o.seen();
+    await o.settle(); await there(); s = await o.seen();
     same([s.count, s.full], ['1 / 6', true], 'ended while it was still on its way there, and started again');
     await m(() => { document.querySelector('.forma-pitch-end').click(); }); await o.settle();
     await m(() => { map.command('pitch'); document.querySelector('.forma-pitch-end').click(); map.command('pitch'); });
-    s = await o.seen();
+    await o.settle(); await there(); s = await o.seen();
     same([s.count, s.full], ['1 / 6', true], 'the same from no full screen at all');
     await o.page.keyboard.press('Escape'); await o.settle();
     same(await m(() => [map.pitch(), document.fullscreenElement]), [null, null], 'Esc ends it, and full screen');
@@ -214,5 +216,18 @@ export async function pitchChecks({ part, open, ok, same }) {
     const s = await m(() => map.pitch());
     same([s.path, s.shown.slice(0, 3)], ['Everything › Work', ['Work', 'Lane one', 'Card a']], 'a board closed for now is a branch');
     same(JSON.parse(await m(() => map.current()))[0].rootTopic.children.attached[0].formaKanban, { open: true }, 'and a board still in the file');
+    await page.keyboard.press('Escape');
+    // Hide Done: one shown because of a jump to it, one hidden, and the grey one above it.
+    await m(() => map.openPath('Map.forma')); await page.waitForTimeout(250);
+    await m(() => { map.setStatus(['A', 'A1', 'B'], 'done'); map.command('toggle-hide-done'); }); await page.waitForTimeout(250);
+    await m(() => map.showTopic('B')); await page.waitForTimeout(250);
+    const tab = await m(() => map.drawnNames().filter((n) => !n.startsWith('note:')).sort());
+    await m(() => map.command('pitch')); await page.waitForTimeout(250);
+    same(tab, ['A', 'A2', 'B', 'Central'], 'Hide Done: what the tab shows');
+    same((await m(() => map.pitch())).shown.sort(), ['A', 'B', 'Central'], 'the same first step: B, though it is Done');
+    await page.keyboard.press('ArrowRight'); await page.waitForTimeout(250);
+    same((await m(() => map.pitch())).shown.sort(), ['A', 'A2'], 'and A without A1');
+    const faded = (name) => page.locator('.forma-pitch g[data-id]').filter({ hasText: new RegExp(`^${name}$`) }).first().evaluate((g) => g.getAttribute('opacity') ?? getComputedStyle(g).opacity, null, { timeout: 2000 });
+    same([await faded('A'), await faded('A2')], ['0.5', '1'], 'grey as in the tab');
   });
 }

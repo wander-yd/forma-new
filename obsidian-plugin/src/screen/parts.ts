@@ -30,6 +30,9 @@ import type { TitlePictures } from '../space/titlepictures';
 import type { PictureViewer } from '../ui/pictureview';
 import type { ScreenPictures } from './pictures';
 import type { ScreenPdfBar } from './pdfbar';
+import type { ScreenPdfNotes } from './pdfnotes';
+import type { Reading } from '../ui/pdfview';
+import type { PdfSurface } from '../space/objects/pdfspots';
 import type { CornerPins } from '../space/pins';
 import type { MapRender } from '../space/render';
 import type { KeyValue } from '../space/viewmemory';
@@ -198,6 +201,10 @@ export interface ScreenParts {
   readonly room: ScreenRoom;
   readonly screenPictures: ScreenPictures;
   readonly pdfBar: ScreenPdfBar;
+  readonly pdfNotes: ScreenPdfNotes;
+  readonly pdfSurface: PdfSurface;
+  /** A PDF's pages read full screen (ui/pdfview.ts). */
+  readPdf(reading: Reading): void;
   readonly pitch: ScreenPitch;
   readonly sharing: ScreenSharing;
   readonly stage: ScreenStage;

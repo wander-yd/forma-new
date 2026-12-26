@@ -385,4 +385,221 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     await until(() => map.freePictures().some((f) => f.title === '![[picked.pdf]]'), null, 'phone: the picked file is put on the space');
     await page.close();
   });
+
+  /** A map with text.pdf named in a note box and in a Node's title. */
+  const inText = async (mobile, text = 'Paper\n![[text.pdf]]\nafter') => {
+    url ??= await host(out);
+    const ctx = await open(mobile, undefined, url);
+    const { page, m } = ctx;
+    await m(([n, b]) => map.vaultPut(`Attachments/${n}`, b), ['text.pdf', bytes('text.pdf')]);
+    const [id] = await m((t) => map.addNotes([{ text: t, x: 260, y: 40, width: 260 }]), text);
+    await m(([x, y]) => map.look(x, y, 1), mobile ? [220, -20] : [-100, -100]);
+    const settle = () => page.waitForTimeout(450);
+    await settle();
+    const scope = `g[data-id="${id}"]`;
+    const pdfs = (where = scope) => m((s) => map.textPdfs(s), where);
+    const until = async (f, what) => {
+      for (let i = 0; i < 100; i++) {
+        if (await f()) return true;
+        await page.waitForTimeout(100);
+      }
+      ok(false, what);
+      return false;
+    };
+    const shows = (n, where) => until(async () => (await pdfs(where))[0]?.left === n, `in text: page ${n} is drawn`);
+    const source = () => m((i) => map.noteSource(i), id);
+    const bar = () => m(() => {
+      const b = [...document.querySelectorAll('.fn-page-bar[role="toolbar"]')].find((x) => x.offsetParent);
+      if (!b) return null;
+      const at = (s) => { const r = b.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
+      return { words: b.querySelector('[data-page="where"]').textContent, on: at('[data-page="on"]'), full: at('[data-page="full"]'), count: [...document.querySelectorAll('.fn-page-bar[role="toolbar"]')].filter((x) => x.offsetParent).length };
+    });
+    const centre = async (where) => { const [p] = await pdfs(where); return { x: p.x + p.w / 2, y: p.y + p.h / 2 }; };
+    const reading = () => m(() => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page ?? null);
+    return { ...ctx, id, scope, settle, until, pdfs, shows, source, bar, centre, reading };
+  };
+
+  await part('PDF pages in a note box (desktop)', async () => {
+    const { page, m, id, settle, until, pdfs, shows, source, bar, centre, reading } = await inText(false);
+    const menuAt = async (p) => {
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+      return (await m(() => map.menu())).map((i) => i.title ?? i);
+    };
+    const pick = async (label) => { await m((l) => map.pick([l]), label); await settle(); };
+
+    same((await pdfs()).map((p) => p.card), [true], 'the PDF in the note is its card, as before');
+    let items = await menuAt(await centre());
+    ok(items.includes('Show pages') && !items.includes('Show as card'), `its menu offers Show pages (${items})`);
+    await pick('Show pages');
+    await until(async () => (await source()).includes('|'), 'Show pages writes a size into the note');
+    ok(/^Paper\n!\[\[text\.pdf\|\d+x\d+\]\]\nafter$/.test(await source()), `only that line changed (${JSON.stringify(await source())})`);
+    await shows(1);
+    await settle();
+    let [p] = await pdfs();
+    ok(p.w > 180 && p.w <= 300 && p.h > p.w, `a page, inside the note box (${p.w} x ${p.h})`);
+    const box = await m((i) => map.noteBox(i), id);
+    ok(p.x >= box.left && p.x + p.w <= box.right && p.y + p.h <= box.bottom, `…and the box holds all of it (${JSON.stringify(box)})`);
+    const written = await source();
+
+    // Selected: the bar, and the page turns. The file stays.
+    await page.mouse.click(1100, 700); await settle();
+    same(await bar(), null, 'no bar without a selection');
+    same((await pdfs())[0].label, '1 / 12', 'the page says where it is');
+    let c = await centre();
+    await page.mouse.click(c.x, c.y); await settle();
+    same(await m(() => map.editing()), null, 'a click on the page types nothing');
+    same(await m(() => map.selectedIds()), [id], '…it selects the note');
+    let b = await bar();
+    ok(b !== null, 'the selected note has the bar');
+    same(b.words, '1 / 12', 'the bar says where it is');
+    same((await pdfs())[0].label, null, '…so the page does not say it again');
+    await page.mouse.click(b.on.x, b.on.y); await shows(2);
+    await page.keyboard.press('PageDown'); await shows(3);
+    same(await source(), written, 'turning changes nothing in the file');
+
+    // Full screen from the bar and by a double click; turning there is seen on the map.
+    b = await bar();
+    await page.mouse.click(b.full.x, b.full.y);
+    await until(async () => (await reading()) === '3', 'full screen at the page shown');
+    await page.keyboard.press('ArrowRight');
+    await until(async () => (await reading()) === '4', 'full screen turns');
+    await page.keyboard.press('Escape'); await settle();
+    await shows(4);
+    same((await m(() => map.pdfReads())).list.map((x) => [x.page, x.pages]), [[4, 12]], 'and it is told as read');
+    c = await centre();
+    await page.mouse.click(c.x, c.y); await page.mouse.click(c.x, c.y);
+    await until(async () => (await reading()) === '4', 'a double click opens it full screen');
+    await page.keyboard.press('Escape'); await settle();
+
+    // Zoomed: the page is drawn where the note is.
+    await m(() => map.look(-100, -100, 1.5)); await settle();
+    await shows(4);
+    await m(() => map.look(-100, -100, 1)); await settle();
+
+    items = await menuAt(await centre());
+    ok(items.includes('Show as card') && items.includes('Start at this page') && !items.includes('Show pages'), `a page's menu (${items})`);
+    await pick('Start at this page');
+    ok(/\n!\[\[text\.pdf#page=4\|\d+x\d+\]\]\n/.test(await source()), `the line starts at page 4 (${JSON.stringify(await source())})`);
+    await menuAt(await centre()); await pick('Show as card');
+    same(await source(), 'Paper\n![[text.pdf#page=4]]\nafter', 'Show as card takes the size off');
+    same((await pdfs()).map((x) => x.card), [true], 'and it is the card again');
+    same(await bar(), null, 'no bar on a card');
+    await m(() => map.undo()); await settle();
+    await shows(4);
+    await page.close();
+  });
+
+  await part('PDF pages in a Node title (desktop)', async () => {
+    const { page, m, settle, until, shows, bar, centre } = await inText(false);
+    await m(() => map.addLeaf(map.rootId(), '![[text.pdf]]')); await settle();
+    const node = 'g[data-id="leaf-![[text.pdf]]"]';
+    await m(() => map.lookAt('![[text.pdf]]', 1)); await settle();
+    const c = await centre(node);
+    await page.mouse.click(c.x, c.y, { button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [c.x, c.y]);
+    await m(() => map.pick(['Show pages'])); await settle();
+    const title = () => m(() => map.topicOf('leaf-![[text.pdf]]').title);
+    await until(async () => (await title()).includes('|'), 'Show pages writes a size into the title');
+    await shows(1, node);
+    await settle();
+    await page.mouse.click(1100, 700); await settle();
+    const p = await centre(node);
+    await page.mouse.click(p.x, p.y); await settle();
+    const b = await bar();
+    ok(b !== null && b.words === '1 / 12', `the Node has the bar (${JSON.stringify(b)})`);
+    await page.mouse.click(b.on.x, b.on.y); await shows(2, node);
+    await page.close();
+  });
+
+  await part('PDF pages in a note (phone)', async () => {
+    const { page, m, id, settle, until, pdfs, shows, source, bar, centre, reading } = await inText(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const cdp = await page.context().newCDPSession(page);
+    const long = async (p) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] });
+      await page.waitForTimeout(500);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await settle();
+    };
+
+    // The note's page: hold the PDF's card for its menu.
+    const spot = async () => { const box = await m((i) => map.noteBox(i), id); return { x: box.left + 30, y: box.top + 14 }; };
+    await tap(await spot());
+    await tap(await spot());
+    ok(await m(() => map.notePage() !== null), 'phone: the note\'s page is open');
+    const sheet = '[data-note-page]';
+    await long(await centre(sheet));
+    let items = (await m(() => map.menu() ?? [])).map((i) => i.title ?? i);
+    ok(items.includes('Show pages'), `phone: holding the card offers Show pages (${items})`);
+    await m(() => map.pick(['Show pages'])); await settle();
+    await until(async () => (await source()).includes('|'), 'phone: Show pages writes a size');
+    await shows(1, sheet);
+    await settle();
+    let b = await bar();
+    ok(b !== null && b.words === '1 / 12' && b.count === 1, `phone: the page in the note has its bar under it (${JSON.stringify(b)})`);
+    for (const k of ['on', 'full']) ok(b[k].w >= 43 && b[k].h >= 43, `phone: ${k} can be touched (${b[k].w} x ${b[k].h})`);
+    await tap(b.on); await shows(2, sheet);
+    await tap(await centre(sheet));
+    await until(async () => (await reading()) === '2', 'phone: a tap on the page opens it full screen');
+    const close = await m(() => { const r = document.querySelector('[data-read="close"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await tap(close);
+    same(await reading(), null, 'phone: ✕ closes it');
+    ok(await m(() => map.notePage() !== null), 'phone: back on the note\'s page');
+    same(await m(() => map.editing()), null, 'phone: and nothing is typed');
+    ok((await source()).startsWith('Paper\n![[text.pdf|'), 'phone: the file is as Show pages left it');
+    await long(await centre(sheet));
+    items = (await m(() => map.menu() ?? [])).map((i) => i.title ?? i);
+    ok(items.includes('Show as card') && items.includes('Start at this page'), `phone: holding the page offers the rest (${items})`);
+    await m(() => map.pick(['Start at this page'])); await settle();
+    ok(/text\.pdf#page=2\|/.test(await source()), `phone: the line starts at page 2 (${JSON.stringify(await source())})`);
+    await page.close();
+  });
+
+  await part('PDF pages in a note: out of sight and back (desktop)', async () => {
+    const { page, m, id, settle, until, shows, scope } = await inText(false, 'Paper\n![[text.pdf|250x354]]');
+    await shows(1);
+    await m(() => map.look(-6000, -6000, 1)); await settle();
+    ok(!(await m((i) => map.note(i).drawn, id)), 'panned away: the note is not on the page');
+    // Back, zoomed in: the page is drawn sharp, with nothing selected or typed to draw the map again.
+    await m(() => map.look(238, 29, 4.5)); await settle();
+    const wide = () => m(async (s) => {
+      const src = /url\("(.*)"\)/.exec(document.querySelector(`${s} .fn-pdf`).style.backgroundImage)?.[1];
+      if (!src) return 0;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img.naturalWidth;
+    }, scope);
+    await until(async () => (await wide()) > 1000, 'back in sight: the page is asked for again, sharp');
+    await page.close();
+  });
+
+  await part('PDF pages in a long note and in a Node’s note (phone)', async () => {
+    const { page, m, id, settle, shows, pdfs } = await inText(true, `Long\n${'a line of words\n'.repeat(100)}![[text.pdf|250x354]]`);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const sheet = '[data-note-page]';
+    const spot = async () => { const box = await m((i) => map.noteBox(i), id); return { x: box.left + 30, y: box.top + 14 }; };
+    await tap(await spot());
+    await tap(await spot());
+    ok(await m(() => map.notePage() !== null), 'phone: the long note\'s page is open');
+    await m(() => { const body = document.querySelector('[data-note-page] .fn-page-body'); body.scrollTop = body.scrollHeight; });
+    await settle();
+    await shows(1, sheet);
+    same((await pdfs(sheet))[0].left, 1, 'phone: a page far down the note is drawn once scrolled to');
+    await m(() => map.clickButton('✕')); await settle();
+
+    // The same PDF in a Node's title and in its note: each keeps its own page.
+    await m(() => map.addLeaf(map.rootId(), '![[text.pdf|100x141]]')); await settle();
+    await m(() => map.setNoteOf('![[text.pdf|100x141]]', '![[text.pdf#page=5|250x354]]')); await settle();
+    await m(() => map.lookAt('![[text.pdf|100x141]]', 1)); await settle();
+    const node = 'g[data-id="leaf-![[text.pdf|100x141]]"]';
+    await shows(1, node);
+    const mark = await m(() => map.noteMark('![[text.pdf|100x141]]'));
+    await tap({ x: mark.x + mark.w / 2, y: mark.y + mark.h / 2 });
+    ok(await m(() => map.notePage() !== null), 'phone: the Node\'s note page is open');
+    await shows(5, sheet);
+    same([(await pdfs(node))[0].left, (await pdfs(sheet))[0].left], [1, 5], 'phone: the title shows its page and the note its own');
+    await page.close();
+  });
 }
