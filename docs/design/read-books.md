@@ -143,8 +143,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 
 - Back 留到關掉那本書為止。翻過頁再關掉，這台的舊地方就不再留著。
 - **要等 Syncthing 傳過去。** 電腦看完馬上關機，或者手機的 Syncthing 沒在跑，手機就還不知道。
-- 第二支手機或平板裝了改過的 Reading app，也會一起接上，不用再做。
-- Reading app 另有一種和 Kindle 同步的方法（kosync），那個只管手機和 Kindle，Forma 不碰。
+- **平板和 Kindle 也走這些檔案**（Reading 專案的計劃，還沒有 go）：Android 平板裝 Reading app；Kindle 在 KOReader 裡加一個小插件，讀寫同一種檔案。Forma 不用為它們多做什麼，也不讀 KOReader 的 `.sdr`。每台裝置上要是**同一個 EPUB 檔案**，轉過格式的 MD5 不一樣，就認不出來。
 
 **檔案的格式**（`reading-app-progress`，`version` 1）。最外面多一個可以不寫的 `device`：給人看的裝置名字。每本書：
 
@@ -156,9 +155,10 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | `lastRead` | ISO 時間，UTC |
 | `finished` | 讀完沒有 |
 | `href` | 章在 zip 裡的路徑：`%20` 這種要先還原，前面沒有 `/`，後面沒有 `#…` |
+| `spine`（可以不寫） | 這一章在書的閱讀順序裡排第幾，從 1 開始。KOReader 用這個數字認章 |
 | `progression` | 在那個檔案裡的位置，0 到 1 |
 
-只寫 EPUB。過去時用 `href` 和 `progression`，沒有 `href` 才用 `percent`。
+只寫 EPUB。Forma `href` 和 `spine` 都寫。過去時先用 `href`，沒有就用 `spine`，兩個都沒有才用 `percent`。`spine` 把閱讀順序裡的每一項都算進去；標了「不在主要順序裡」（`linear="no"`）的，KOReader 算不算，E4 之前要和 Reading 專案對一次。
 
 **PDF 現在不這樣**：每台裝置各記各的頁（2026-12-24 Andrew 選的，見 [read-pdf.md](read-pdf.md)），**Start at this page** 可以把一頁寫進檔案給另一台。以後想要自動的，比 EPUB 容易，因為兩邊都是 Forma，不用改別的 app；但那是改掉已經決定的事，要另外問。
 
@@ -168,7 +168,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 - **放在 space 上的書要在 vault 裡**，Obsidian 才看得到。手機同步的書可能在 vault 外面的另一個資料夾。那樣也可以：vault 裡放一份**一模一樣**的檔案（MD5 才會一樣），設定裡的 Books folder 指到那個資料夾，Forma 只在它的 `.reading` 裡讀寫。電腦可以這樣做（Reading Log 已經在讀 vault 外面的資料夾）；手機的 Obsidian 不行，但手機用 Reading app，不需要。壞處是書存了兩份。
 - 手機有沒有加入那個同步的資料夾，還沒有確認。E0 一起看。
 - 手機 → Syncthing → Obsidian 這整條路，還沒有人在真的裝置上走過。所以 E1 之前先做一次（第 7 節的 E0），不用寫程式。
-- Kindle 的進度先不接，Reading Log 已經有。
+- Kindle 要等 KOReader 的那個插件。在那之前，Kindle 的進度只有 Reading Log 看得到。
 
 **在 Forma 裡看的 PDF，Reading Log 0.5.0 已經會記了**（2026-12-26 發的版，用 read-pdf.md 第 6 節的 `api`，只限那台電腦上看的）。所以 PDF 不用寫進這份進度檔，不然同一件事有兩條路。
 
