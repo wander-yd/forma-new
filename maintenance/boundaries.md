@@ -28,7 +28,7 @@ Status: 2026-12-16, checked against `main` at 07b28bb. The rules live in tests, 
 | Map view modules do not import each other | `src/mapview/mapview.test.ts` |
 | Only the viewport writes pan and zoom (`tx`, `ty`, `scale`) | `src/space/viewport.test.ts` |
 | No `[[` or `<!--` regex outside `note/syntax/` | `src/note/syntax/syntax.test.ts` |
-| Only the gestures pan and pinch; what gestures may not use | `src/space/gestures.test.ts` |
+| Only the gestures (and the pen while drawing, `space/inkpen.ts`) pan and pinch; what gestures may not use | `src/space/gestures.test.ts` |
 | What drawing may not do; what the view may not draw | `src/space/render.test.ts` |
 | Space object kinds registered once; no kind named in drawing or gestures | `src/space/objects/objects.test.ts` |
 | Card marks stay inside `cards/` | `src/cards/cards.test.ts` |

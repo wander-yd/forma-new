@@ -78,6 +78,8 @@ export interface CommandHost {
   putBackMissing(path: string): void;
   openDaywheel(): Promise<void>;
   openTasks(): Promise<void>;
+  /** The sheet to feel the pen's delay on (src/drawtry.ts). */
+  tryDrawing(): Promise<void>;
   /** Writes every search copy again (src/search/copies.ts), and says what it did. */
   rebuildSearchCopies(): void;
   /** Opens the Forma outline in the right sidebar (src/outline/panel.ts); false where there is no sidebar to use (a phone). */
@@ -181,6 +183,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
     { id: 'open-tasks', name: 'Open Tasks', run: () => void host.openTasks() },
+    { id: 'try-drawing', name: 'Try drawing', run: () => void host.tryDrawing() },
     { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },
     { id: 'open-outline', name: 'Open Forma outline', available: () => host.canOpenOutline(), run: () => void host.openOutline() },
   ];

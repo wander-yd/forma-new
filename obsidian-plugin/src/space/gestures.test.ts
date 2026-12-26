@@ -792,11 +792,11 @@ function make(opts: { mobile?: boolean; note?: boolean; lines?: boolean } = {}) 
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // The map is panned and pinched by the gestures only (the keys zoom about the centre in view.ts; a reveal, a fit and
-  // a jump are the viewport's other moves and have their own callers).
+  // a jump are the viewport's other moves and have their own callers). While drawing, the pen has the fingers (inkpen.ts).
   const MOVES = /\.(?:panBy|pinch)\(/;
   assert.ok(MOVES.test('this.viewport.panBy(1, 2)') && MOVES.test('v.viewport.pinch(a, b, 2)') && !MOVES.test('panBy(dx: number'));
   const movers = files.filter((p) => !p.endsWith('/space/viewport.ts') && MOVES.test(code(p))).sort();
-  assert.deepEqual(movers, ['src/space/gestures.ts'], 'who pans and pinches the map');
+  assert.deepEqual(movers, ['src/space/gestures.ts', 'src/space/inkpen.ts'], 'who pans and pinches the map');
 
   // The view hands the pointers on: it keeps no pointer state and tells no gesture apart itself.
   const view = code('src/mapscreen.ts') + code('src/view.ts') + files.filter((p) => p.startsWith('src/screen/')).map(code).join('\n'); // the map screen, its parts and its Obsidian shell (S5)
