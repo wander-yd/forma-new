@@ -266,7 +266,7 @@ export class Room {
     if (isRound(key)) this.held = null;
     const now = t[key], list = Array.isArray(now) ? (now as unknown[]) : [], some = (x: unknown[]): unknown[] | undefined => (x.length > 0 ? x : undefined);
     // (Two people each gave it its first settings, one not knowing of the other: both are there.)
-    if (at.length === 1) put(shape === 'parts' && isObject(now) && isObject(v) && this.unknown(id, key, c) ? { ...now, ...v } : v);
+    if (at.length === 1) put(shape === 'parts' && isObject(now) && isObject(v) && this.unknown(id, key, c) ? { ...now, ...fieldsOf(v) } : v);
     else if (shape === 'words') {
       if (v === undefined) { if (list.includes(part)) put(some(list.filter((x) => x !== part))); } else if (!list.includes(part)) put(placed(list, part, after, (x) => x));
     } else if (shape === 'items') {

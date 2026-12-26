@@ -6,7 +6,6 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { linesOf } from '../connectors';
-import { isNoteBox } from '../note/model';
 import { type Frozen, Hints, share } from '../store/snapshot';
 import { type Change, type Json, type Numbered, type Op, DEEPEST, LISTS, ROUNDS, alike, fieldsOf, isObject, isRound, kidsOf, partOf, tall } from './change';
 import { WORDS, diff } from './diff';
@@ -203,14 +202,12 @@ export class Mine {
       return out;
     };
     const texts = new Map<string, boolean>();
-    let old: typeof was | undefined;
-    const isBox = (id: string): boolean => [was, old ??= placesIn(before)].some((m) => { const x = m.get(id); return x !== undefined && isNoteBox(x.t, x.l === 'detached' && x.p === after.rootTopic.id); });
     const ok = (op: Op): boolean => {
       switch (op.k) {
         // (Where it is on the space is of no use when it does not go back there.)
         case 'set': {
-          if (!WORDS.includes(op.at[0]) || !isBox(op.id)) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at) && !(op.v === undefined && op.at.length === 2 && isRound(op.at[0]) && lined(op.at[1]));
-          // (The title and the text of a note box are one text: both, or none.)
+          if (!WORDS.includes(op.at[0])) return !(op.at[0] === 'position' && stuck.has(op.id)) && asLeft(op.id, op.at) && !(op.v === undefined && op.at.length === 2 && isRound(op.at[0]) && lined(op.at[1]));
+          // (The title and the text below it: both, or none. Of a note box they are one text, and a card is typed as one: a line may have gone from one to the other.)
           const all = texts.get(op.id) ?? ops.every((o) => o.k !== 'set' || o.id !== op.id || !WORDS.includes(o.at[0]) || asLeft(o.id, o.at));
           texts.set(op.id, all);
           return all;

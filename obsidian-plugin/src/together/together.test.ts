@@ -889,13 +889,11 @@ for (const words of [true, false]) {
   room.do({ by: 'y', c: 1, seen: 0, n: 2, ops: [{ k: 'move', id: 'o1', p: 'q40', ...at }, { k: 'del', id: 'o0' }] });
   assert.equal(room.placeOf('o1')?.p, 'o0');
 }
-{ // A plain Node: its title and its note are two things, also for an undo.
+{ // A line of the title went into the note, and somebody changed the title since: an undo of the half would lose that line.
   const t = table();
-  t.edit(0, (s) => { Object.assign(get(s, 'a1'), { title: 'ann', ...note('hers') }); }); t.settle();
-  t.edit(1, title('a1', 'ben')); t.settle();
-  assert.equal(t.who(0).undo().left, 1);
-  const a1 = get(t.settle(), 'a1');
-  assert.deepEqual([a1.title, a1.notes], ['ben', undefined]);
+  t.edit(0, (s) => { Object.assign(get(s, 'a1'), { title: 'Shop', ...note('a1\nmore') }); }); t.settle();
+  t.edit(1, title('a1', 'Shopping')); t.settle();
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 2 });
 }
 // Each gives a Node its first board settings: both are there. Who knew of the other's and says all anew, means it.
 for (const first of [0, 1]) {
@@ -903,6 +901,10 @@ for (const first of [0, 1]) {
   t.edit(0, (s) => { get(s, 'a').formaKanban = { open: true }; }); t.edit(1, (s) => { get(s, 'a').formaKanban = { style: 'left' }; });
   t.send(first); t.send(1 - first);
   assert.deepEqual(get(t.settle(), 'a').formaKanban, { open: true, style: 'left' });
+  // (A part that is undefined is not there: it takes nothing away.)
+  const room = new Room(withFloats()), say = (v: Json, n: number): void => room.do({ by: `p${n}`, c: 1, seen: 0, n, ops: [{ k: 'set', id: 'a', at: ['formaKanban'], v }] });
+  say({ open: true }, 1); say({ open: undefined, style: 'left' }, 2);
+  assert.deepEqual(room.topic('a')!.formaKanban, { open: true, style: 'left' });
   t.edit(0, (s) => { delete get(s, 'a').formaKanban; }); t.settle(); t.edit(1, (s) => { get(s, 'a').formaKanban = { open: false }; });
   assert.deepEqual(get(t.settle(), 'a').formaKanban, { open: false });
 }
