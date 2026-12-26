@@ -218,9 +218,13 @@ export class ShareDesk {
   /** What [share] was sent with: as the list says, else as this device remembers it. */
   picked(share: Share): Choices | undefined { return share.picked ?? this.known().picked[share.id]; }
 
-  /** [made], made again with what [share] was sent with, unless [choices] were made here. */
-  private async asSent(share: Share | null, made: Made, choices?: Choices): Promise<Made> {
-    const picked = share && !choices ? this.picked(share) : undefined;
+  /**
+   * [made], made again with what [share] was sent with, unless [choices] were made here. A version that friends see and
+   * that says nothing of it is from a Forma before S6, which sent no files: they stay here until ticked.
+   */
+  async asSent(share: Share | null, made: Made, choices?: Choices): Promise<Made> {
+    if (choices || !share) return made;
+    const picked = this.picked(share) ?? (share.version > 0 && made.files.length > 0 ? { with: [], without: made.files.map(({ path, size }) => ({ path, size })) } : undefined);
     return picked ? this.make(made.file, picked) : made;
   }
 
@@ -281,7 +285,8 @@ export class ShareDesk {
         copy: made.copy,
         files: [
           ...made.pictures.map((p) => ({ name: p.name, read: () => this.pictureOf(p) })),
-          ...cards.map((f) => ({ name: f.name, size: f.size, read: () => this.fileOf(f.path) })),
+          // (A file shown twice is kept once: its size counts once.)
+          ...cards.map((f, i) => ({ name: f.name, ...(cards.findIndex((o) => o.path === f.path) === i ? { size: f.size } : {}), read: () => this.fileOf(f.path) })),
         ],
       };
       const about = { file: path, space: made.space, title: made.copy.title, picked: made.choices };

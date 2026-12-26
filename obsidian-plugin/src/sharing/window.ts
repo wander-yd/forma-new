@@ -86,7 +86,7 @@ export function openShareWindow(h: WindowHost): void {
     if (checking || asking || !looked?.share) return;
     checking = true;
     try {
-      const { share } = looked, now = ++turn, fresh = await desk.make(path, chosen ?? desk.picked(share)), got = await desk.compare(share, fresh);
+      const { share } = looked, now = ++turn, fresh = await desk.asSent(share, await desk.make(path, chosen), chosen), got = await desk.compare(share, fresh);
       if (now === turn) { made = fresh; looked = got; }
     } finally { checking = false; }
   };
@@ -267,7 +267,7 @@ export function openShareWindow(h: WindowHost): void {
     } else if (!trouble) note(el, '', 'Reading the space…');
     if (!desk.ready) note(el, '', 'Sharing is not set up on this device yet. It needs a small server of your own, which is free: Settings, Forma, Sharing.');
     if (share && !on) note(el, '', 'The first sending did not end, so the link shows nothing yet.');
-    if (left.length > 0) note(el, 'is-warning', `${left.length === 1 ? 'This picture was' : `These ${left.length} pictures were`} not sent, because this device cannot read ${left.length === 1 ? 'it' : 'them'}: ${left.map((p) => p.slice(p.lastIndexOf('/') + 1)).join(', ')}`);
+    if (left.length > 0) note(el, 'is-warning', `${left.length === 1 ? 'This file was' : `These ${left.length} files were`} not sent, because this device cannot read ${left.length === 1 ? 'it' : 'them'}: ${left.map((p) => p.slice(p.lastIndexOf('/') + 1)).join(', ')}`);
     const job = desk.jobOf(path);
     if (job) {
       const part = job.of > 0 ? Math.min(1, job.done / job.of) : 0, bar = add(el, 'progress');

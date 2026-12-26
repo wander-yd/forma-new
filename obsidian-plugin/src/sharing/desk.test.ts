@@ -490,15 +490,30 @@ void test('a copy of a ticked file is not sent with it, though it has the same c
   assert.ok(!JSON.stringify(made.copy).includes('only mine'));
 });
 
-void test('a ticked file that was renamed still goes', async () => {
+void test('a ticked file that is not there under its path is asked about, and no other goes for it', async () => {
   const { server, pc, vault } = await withDoors(), to = 'Private/Money 2027.forma';
   await pc.desk.send(JAPAN, undefined, { with: [TICK.money], without: [] });
   vault.docs.set(to, vault.docs.get(MONEY)!);
   vault.docs.delete(MONEY);
-  node(vault).children!.attached!.find((t) => t.id === 'd')!.formaDoor = { file: to, id: 'money' };
-  const { share } = await pc.desk.send(JAPAN);
+  // (A copy, or the same file renamed: it cannot be told, so it is not sent.)
+  const seen = await pc.desk.look(await pc.desk.make(JAPAN));
+  assert.equal(seen.lacks, true);
+  assert.deepEqual(seen.made!.picks.map((p) => [p.file, p.on]), [[to, false]]);
+  assert.ok(!JSON.stringify(seen.made!.copy).includes('euro') && seen.made!.behind.length === 0);
+  // Ticked under its new path it goes, and nothing is missing then.
+  const again = await pc.desk.make(JAPAN, { with: [TICK.money, { id: 'money', file: to }], without: [] });
+  assert.deepEqual(again.absent, []);
+  const { share } = await pc.desk.send(JAPAN, undefined, again.choices);
   assert.deepEqual((await all6(server, await pc.desk.linkOf(share))).maps, ['Money.forma']); // (named by its title in the copy)
-  assert.deepEqual(share.picked?.with, [{ id: 'money', file: to }]);
+});
+
+void test('a space shared by a Forma from before S6: its files stay until ticked', async () => {
+  const { pc } = await withDoors();
+  const { share } = await pc.desk.send(JAPAN, undefined, { with: [], without: [] });
+  const old = { ...share };
+  delete old.picked;
+  const phone = await pc.desk.asSent({ ...old, id: 'another-device-never-saw' }, await pc.desk.make(JAPAN));
+  assert.deepEqual(phone.copy.files.map((f) => [f.name, f.off ?? false]), [['talk.mp4', true], ['plan.pdf', true]]);
 });
 
 void test('what was chosen is remembered here too: a Forma from before S6 drops it from the list', async () => {

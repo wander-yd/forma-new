@@ -84,17 +84,8 @@ export class CopyMaker {
     /** Where each door leads (null: its file is not found). */
     const places = new Map<string, string | null>();
     const key = (d: DoorRef): string => `${d.id}\n${d.file}`;
-    /** The files that the doors of each central Node lead to (more than one: a file was copied). */
-    const targets = new Map<string, Set<string>>();
-    /** What was ticked, with the path a renamed file has now. */
-    const ticks = choices.with.map((w) => ({ ...w }));
-    /** Is the file [to], behind a door to central Node [id], ticked? By its path; or, that path being gone, when it is the only file with that Node. */
-    const ticked = (id: string, to: string): boolean => {
-      if (ticks.some((w) => w.id === id && w.file === to)) return true;
-      const renamed = targets.get(id)?.size === 1 ? ticks.find((w) => w.id === id && !vault.get(w.file)) : undefined;
-      if (renamed) renamed.file = to;
-      return renamed !== undefined;
-    };
+    /** Is the file at [file], behind a door to central Node [id], ticked? By both: a copy of a file has the same Node. */
+    const ticked = (id: string, file: string): boolean => choices.with.some((w) => w.id === id && w.file === file);
     try {
       for (;;) {
         // The copy says how large each picture is drawn, also where its line does not: with a size missing the first time
@@ -119,17 +110,9 @@ export class CopyMaker {
         let more = false;
         const lost: string[] = [];
         for (const { door } of made.doors) {
-          if (places.has(key(door))) continue;
-          const to = await index.fileOf(door.file, door.id, '');
-          places.set(key(door), to);
-          if (to !== null && to !== path) targets.set(door.id, (targets.get(door.id) ?? new Set()).add(to));
-          more = true;
-        }
-        if (more) continue; // (all of them are found before any counts: a tick may depend on how many files have its Node)
-        for (const { door } of made.doors) {
-          let to = places.get(key(door)) ?? null;
-          if (to === path) continue;
-          if (to === null ? !ticks.some((w) => w.id === door.id && w.file === door.file) : !ticked(door.id, to)) continue;
+          let to = places.get(key(door));
+          if (to === undefined) { places.set(key(door), to = await index.fileOf(door.file, door.id, '')); more = true; }
+          if (!ticked(door.id, to ?? door.file)) continue;
           if (to !== null && !going.has(to)) {
             const file = to, s = await stores.openWhole(file).catch(() => null);
             if (s) { held.push({ file, store: s }); going.add(file); more = true; }
@@ -148,11 +131,16 @@ export class CopyMaker {
             if (to === path || picks.has(row)) continue; // (a door back to the space that is shared: that goes anyway)
             picks.set(row, { id: door.id, file, title, found: to !== null, on: to !== null && going.has(to) });
           }
+          // Ticked, and not here under that path any more (not synced yet, deleted or renamed): no other file goes for
+          // it, and the owner is asked. Not when another file of that Node was ticked since.
+          for (const w of choices.with) {
+            if (!vault.get(w.file) && made.doors.some((d) => d.door.id === w.id) && ![...picks.values()].some((p) => p.id === w.id && p.on)) lost.push(w.file);
+          }
           const absent = [...made.absent, ...new Set(lost)];
           return {
             ...made, absent, report: { ...made.report, missing: absent.length }, file: path, space: sheet.rootTopic.id,
             ids: new Set(indexTopics(sheet.rootTopic).topics.keys()), print: printOf(made.copy, { pictures, absent }),
-            choices: { with: ticks, without: choices.without }, picks: [...picks.values()], behind: held.map((h) => h.file),
+            choices, picks: [...picks.values()], behind: held.map((h) => h.file),
           };
         }
         for (const [k, picture] of wanted) this.sizes.set(k, await files.readBytes(picture).then(imageSize, () => null));

@@ -72,7 +72,8 @@ export class FriendPage {
   private readonly up: HTMLButtonElement;
   /** The line of a file that was asked for: how far it is, then Save. */
   private fileBar: HTMLElement | null = null;
-  private fetching = false;
+  /** The space that a file is being fetched for; what was asked for an older one counts no more. */
+  private fetching: Shown | null = null;
   /** The addresses made for saving files. */
   /** The address under which each fetched file is saved, one for each however often it is pressed. */
   private readonly saves = new Map<string, string>();
@@ -283,8 +284,8 @@ export class FriendPage {
 
   private async fetchFile(path: string, then?: () => void): Promise<void> {
     const s = this.shown!, got = s.opened.files.get(path)!;
-    if (this.fetching) { this.notice('One file at a time: wait for the other one.'); return; }
-    this.fetching = true;
+    if (this.fetching === s) { this.notice('One file at a time: wait for the other one.'); return; }
+    this.fetching = s;
     const words = this.newFileBar(), say = (part: string): void => { words.textContent = `Downloading ${path}… ${part}`; };
     say(formatSize(got.size));
     try {
@@ -302,7 +303,7 @@ export class FriendPage {
       else if (why === 'newer') { this.offerNewer(); this.notice('This changed. Press Show first.'); }
       else this.notice(messageOf(why).head);
     } finally {
-      this.fetching = false;
+      if (this.fetching === s) this.fetching = null;
     }
   }
 

@@ -45,7 +45,13 @@ export function printOf(copy: CleanCopy, known?: { pictures: ReadonlyMap<string,
     for (const list of CHILD_LISTS) for (const c of childrenIn(t, list)) walk(c, `${list}/${t.id}`, map);
   };
   walk(copy.sheet.rootTopic, '', '');
-  for (const b of copy.behind ?? []) walk(b.sheet.rootTopic, '', `${b.name}\n`);
+  // (By the central Node, which stays when the file is named anew; copies of one file by their order.)
+  const seen = new Map<string, number>();
+  for (const b of copy.behind ?? []) {
+    const root = b.sheet.rootTopic.id, n = seen.get(root) ?? 0;
+    seen.set(root, n + 1);
+    walk(b.sheet.rootTopic, '', `${root}\n${n}\n`);
+  }
   return { all: hashKey(textOf({ sheet: copy.sheet, files: copy.files, behind: copy.behind })), nodes: out.join(''), ...(known ? { pics: pics.join(''), missing: known.absent.map((a) => short(a, ID)).join('') } : {}) };
 }
 
