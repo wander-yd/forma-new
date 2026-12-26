@@ -12,12 +12,17 @@ const VAULT_KEY = 'forma-calendar-vault';
 
 /** Obsidian's secret storage (1.11.4 on); null in an older one. */
 export function calendarSecrets(app: App, kept: KeyValue): Secrets | null {
-  const store = (app as { secretStorage?: { getSecret(id: string): string | null; setSecret(id: string, secret: string): void } }).secretStorage;
+  const store = (app as { secretStorage?: { getSecret(id: string): string | null; setSecret(id: string, secret: string): void; listSecrets?(): string[] } }).secretStorage;
   if (typeof store?.getSecret !== 'function' || typeof store.setSecret !== 'function') return null;
   // On a phone several vaults were seen to share one store: a name of its own for each. (An id takes only a-z, 0-9 and "-".)
   const id = (): string | null => { const v = kept.get(VAULT_KEY); return v && /^[0-9a-f]{16}$/.test(v) ? `forma-cal-${v}` : null; };
   return {
-    get: () => { const name = id(); return name ? store.getSecret(name) : null; },
+    get: () => {
+      const name = id(), text = name ? store.getSecret(name) : null;
+      // (There, but not given: not the same as deleted. Taken for deleted, the next address written would wipe the others.)
+      if (name && text === null && store.listSecrets?.().includes(name)) throw new Error('not given');
+      return text;
+    },
     set: (text) => {
       if (!id()) kept.set(VAULT_KEY, newId());
       store.setSecret(id()!, text);

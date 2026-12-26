@@ -311,6 +311,10 @@ async function run(): Promise<void> {
   assert.equal(t.list[0].events, 2);
   google.has.delete(NEW); await t.add(PUBLIC);
   assert.equal(t.list[0].events, 1);
+  // The secret one takes the place of a public one, also out of another device's text.
+  google.set(NEW, ical('Work', 'A', 'C'));
+  await t.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])); await settled();
+  assert.deepEqual([t.list.length, t.list[0].events], [1, 2]);
 
   // The clock was a day ahead and is put right: no network is no reason to ask all the time.
   time.now += 24 * 60 * 60_000; await t.refresh(); time.now -= 24 * 60 * 60_000;
@@ -343,7 +347,8 @@ async function run(): Promise<void> {
 
 async function obsidian(): Promise<void> {
   const kept = new Map<string, string>(), secrets = new Map<string, string>();
-  const secretStorage = { getSecret: (id: string) => secrets.get(id) ?? null, setSecret: (id: string, t: string) => { if (!/^[a-z0-9-]+$/.test(id)) throw new Error('id'); secrets.set(id, t); } };
+  let locked = false;
+  const secretStorage = { listSecrets: () => [...secrets.keys()], getSecret: (id: string) => (locked ? null : secrets.get(id) ?? null), setSecret: (id: string, t: string) => { if (!/^[a-z0-9-]+$/.test(id)) throw new Error('id'); secrets.set(id, t); } };
   const store = { get: (k: string) => kept.get(k) ?? null, set: (k: string, v: string) => { kept.set(k, v); } };
   assert.equal(calendarSecrets({} as never, store), null, 'before 1.11.4');
   const mine = calendarSecrets({ secretStorage } as never, store)!;
@@ -353,6 +358,10 @@ async function obsidian(): Promise<void> {
   const other = new Map<string, string>(), next = calendarSecrets({ secretStorage } as never, { get: (k: string) => other.get(k) ?? null, set: (k: string, v: string) => { other.set(k, v); } })!;
   next.set('y');
   assert.equal(mine.get(), 'x', 'two vaults that share one store do not meet');
+  locked = true;
+  assert.throws(() => mine.get(), /not given/, 'there but not given is not deleted');
+  locked = false; secrets.clear();
+  assert.equal(mine.get(), null, 'deleted in the settings');
 
   const ask = calendarAsk(async (p) => ({ status: 200, arrayBuffer: new TextEncoder().encode(`${p.method} ${p.throw} 日`).buffer as ArrayBuffer }), () => new Promise(() => {}));
   assert.deepEqual(await ask(WORK), { status: 200, text: 'GET false 日' });

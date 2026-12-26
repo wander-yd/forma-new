@@ -72,6 +72,9 @@ const cardOf = (x: unknown): Card | null => {
 };
 const dataOf = (x: unknown): CalendarData | null => (x && typeof x === 'object' && Array.isArray((x as CalendarData).entries) ? x as CalendarData : null);
 
+/** A public address may show less than a secret one of the same calendar. */
+const better = (address: string, than: string): boolean => !isPublic(address) && isPublic(than);
+
 export class CalendarSource {
   private readonly calendars = new Map<string, Calendar>();
   private readonly heard = new Set<(events: boolean) => void>();
@@ -163,7 +166,7 @@ export class CalendarSource {
     if (this.has(address)) throw new CalendarError('already');
     // (A public address may show less: it does not take the place of a secret one that works.)
     const here = this.known(address);
-    if (here?.address && isPublic(address) && !isPublic(here.address) && !await this.dead(here)) throw new CalendarError('already');
+    if (here?.address && better(here.address, address) && !await this.dead(here)) throw new CalendarError('already');
     const data = await this.fetch(address);
     if (this.has(address)) throw new CalendarError('already'); // (added twice at once)
     const [c] = this.put([{ address, name: data.name, colour: '', on: true }]);
@@ -194,7 +197,7 @@ export class CalendarSource {
     const fresh = new Map<string, Carried>();
     for (const one of all) {
       const here = this.known(one.address);
-      if (!this.has(one.address) && (!here || await this.dead(here))) fresh.set(calendarOf(one.address), one);
+      if (!this.has(one.address) && (!here || (here.address && better(one.address, here.address)) || await this.dead(here))) fresh.set(calendarOf(one.address), one);
     }
     if (!fresh.size) throw new CalendarError('already');
     const added = this.put([...fresh.values()]);
