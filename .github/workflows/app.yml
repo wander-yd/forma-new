@@ -1,6 +1,6 @@
 # Forma's own app for Windows (docs/design/standalone-app.md): builds the installer and tries the installed program on a real
-# Windows. A trial (step A1): the installer is only kept with the run (Artifacts, 30 days). Nothing is released here, no
-# version changes, and the plugin's own check, build and release do not wait for this or know of it.
+# Windows. A trial (step A1): the installer is kept with the run (Artifacts, 30 days), and main's newest is put beside the web
+# version (pages.yml). Nothing is released here, no version changes, and the plugin's own check, build and release do not wait for this or know of it.
 name: Windows app (trial)
 
 on:

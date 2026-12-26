@@ -1,5 +1,7 @@
 # Publishes the web version (obsidian-plugin/web/, docs/design/web-shell.md) at https://wander-yd.github.io/forma-new/ whenever
 # main changes the plugin's code. A trial page: it reads and writes a folder the person gives it, on their own device only.
+# Beside the page: the newest trial installer of Forma's own Windows app (app.yml), at .../forma-new/windows/Forma-Trial-Setup.exe,
+# so that it is fetched without signing in to GitHub.
 # Separate from the plugin's release (release.yml): no version bump, no GitHub release, BRAT is not involved.
 # One-time setting (the workflow cannot make it): repository Settings > Pages > Source: GitHub Actions. Until then the run ends with a warning and deploys nothing.
 name: Publish web version
@@ -8,10 +10,16 @@ on:
   push:
     branches: [main]
     paths: ['obsidian-plugin/**', '.github/workflows/pages.yml']
+  # (A new installer is made some minutes after the push above.)
+  workflow_run:
+    workflows: ['Windows app (trial)']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -21,6 +29,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -39,6 +48,19 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build:web
+      # Only an installer that main's own run made and tried. None there any more (kept 30 days): the page goes out without it.
+      - name: The Windows trial's installer, beside the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow app.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId') || run=''
+          if [ -n "$run" ] && gh run download "$run" --name Forma-Trial-Windows --dir build/trial; then
+            mkdir -p build/web/windows
+            mv build/trial/*.exe build/web/windows/Forma-Trial-Setup.exe
+            (cd build/web/windows && sha256sum Forma-Trial-Setup.exe | tee Forma-Trial-Setup.exe.sha256)
+          else
+            echo "::warning::No installer of the Windows trial to publish. Run the workflow Windows app (trial) on main again."
+          fi
       # Fails while Pages is not switched on (Settings > Pages > Source: GitHub Actions); then nothing is deployed and a warning says why.
       - id: pages
         uses: actions/configure-pages@v5
