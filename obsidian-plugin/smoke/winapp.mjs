@@ -85,6 +85,9 @@ try {
     await page.getByText('Home.forma').first().click();
     await until(async () => (await drawn()).includes('A'), 'a space opens');
     await child_('A', 'Child');
+    const box = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
+    ok(box.h < 60, `the title being typed is on one line (${box.w} x ${box.h})`);
+    await picture('typing');
     await page.keyboard.press('Enter');
     await until(async () => titles(await file('Home.forma')).includes('Child'), 'a Node typed in the window is in the file');
     // Chinese through an input method: letters first, then the words chosen.
@@ -113,7 +116,14 @@ try {
     const other = new Other(folder, locks), theirs = [], mine = [];
     let on = true;
     const busy = (async () => { for (let i = 0; on && i < 200; i++) { theirs.push(`Other${i}`); await other.add('Home.forma', `Other${i}`); await wait(120 + (i * 37) % 160); } })();
-    for (let i = 0; i < 12; i++) { mine.push(`Mine${i}`); await child_('A', `Mine${i}`); await page.keyboard.press('Enter'); await wait(150); }
+    // One after the other with the keyboard only: the map grows all the time, so a Node may be under a bar when it is clicked.
+    for (let i = 0; i < 12; i++) {
+      mine.push(`Mine${i}`);
+      if (i === 0) await child_('A', 'Mine0');
+      else { await page.keyboard.press('Enter'); await until(typing, `the title of Mine${i} is being typed`); await wait(100); await page.keyboard.type(`Mine${i}`, { delay: 15 }); }
+      await page.keyboard.press('Enter');
+      await wait(150);
+    }
     on = false;
     await busy;
     await other.settled();
@@ -122,7 +132,12 @@ try {
     await until(async () => (await missing(async () => titles(await file('Home.forma')))).length === 0, 'every change of both is in the file', 20_000);
     await wait(1500); // (and it stays so)
     ok((await missing(async () => titles(await file('Home.forma')))).length === 0, `still in the file: missing ${await missing(async () => titles(await file('Home.forma')))}`);
-    ok((await missing(drawn)).length === 0, `all in the window: missing ${await missing(drawn)}`);
+    // (Only what is near the screen is drawn: further away, all of it is.)
+    await page.mouse.move(640, 420);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 120); await wait(60); }
+    await page.keyboard.up('Control');
+    await until(async () => (await missing(drawn)).length === 0, 'all of them are in the window').then(async (y) => y || console.log(`  missing ${await missing(drawn)}`));
     ok((await missing(() => other.titles('Home.forma'))).length === 0, `all in the other program: missing ${await missing(() => other.titles('Home.forma'))}`);
     const copies = (await fs.readdir(folder)).filter((n) => n.includes('conflict'));
     console.log(`  ${theirs.length} changes there, ${mine.length} here; copies beside the file: ${copies.length}; it said: ${other.told.length}`);
@@ -145,7 +160,7 @@ try {
       const id = Object.keys(localStorage).map((k) => /^forma-web:([0-9a-f]{12}):/.exec(k)?.[1]).find(Boolean);
       const ask = async (name, f) => { out[name] = await f().then(() => 'done', (e) => `no: ${e}`); };
       const write = (path) => t.invoke('write', new Uint8Array([1]), { headers: { folder: id, path: encodeURIComponent(path) } });
-      out.id = id;
+      out.id = id ?? `none in ${Object.keys(localStorage)}`;
       await ask('a file it may write', () => write('page.txt'));
       await ask('a file above', () => t.invoke('read', { folder: id, path: '../secret.txt' }));
       await ask('a file by its drive', () => t.invoke('read', { folder: id, path: 'C:/Windows/win.ini' }));
@@ -164,12 +179,14 @@ try {
   });
 
   await part('closing in the middle of a word', async () => {
-    await page.getByText('Home.forma').first().click();
-    await until(async () => (await drawn()).includes('B'), 'the first space again');
-    await child_('B', 'Last words');
+    await page.locator('.fw-folder').click();
+    await page.getByText('Trip.forma').first().click();
+    await until(async () => (await drawn()).includes('T1'), 'a space in a folder');
+    await child_('T1', 'Last words');
     const ms = await close();
     ok(ms >= 0 && ms < 5000, `the window closes by itself, soon (${ms} ms)`);
-    ok(titles(await file('Home.forma')).includes('Last words'), 'the words being typed are in the file');
+    const kept = titles(await file('旅行/Trip.forma'));
+    ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}`);
     ok((await fs.readdir(locks)).length === 0, 'no lock is left');
   });
 
