@@ -1,11 +1,13 @@
 // Which events there are on some days, as they are seen on this device (docs/design/google-calendar.md, C3): the repeats
 // counted, those taken out or moved, and the clock of here. Only calculates: from what was read (ical.ts), never the web.
-import type { CalendarData, Entry, Moment } from './ical';
+import type { CalendarData, Entry } from './ical';
+import type { Moment } from './lines';
 import { repeats } from './repeat';
-import { DAY, dayOfWall, startOfDay, wallOf, Zones } from './zones';
+import { DAY, dayOfWall, startOfDay, wallOf } from './wall';
+import { Zones } from './zones';
 
 export interface CalendarEvent {
-  /** The same for the same event at the same time, also in another calendar. */
+  /** The same for the same event, also in another calendar: its uid and when it is, or was before it was moved. */
   key: string;
   uid: string; title: string; place: string;
   /** As written, and Google writes HTML in it: only ever show it as text. */
@@ -14,7 +16,7 @@ export interface CalendarEvent {
   first: string; last: string;
   /** Not for a whole-day event. [from] on the first day and [to] on the last, in minutes from midnight (1440: its end). */
   time?: { from: number; to: number; start: number; end: number };
-  /** The name of its time zone when nobody can say what that is: the time is then as written. */
+  /** The name of its time zone (or its end's) when nobody can say what that is: the time is then as written. */
   unknownZone?: string;
 }
 
@@ -44,21 +46,20 @@ function without(e: Entry, all: Moment[], zones: Zones): Moment[] {
 }
 
 function seen(e: Entry, start: Moment, zones: Zones): CalendarEvent {
-  const { uid, title, place, notes } = e;
-  if (e.start.day) {
-    const first = dayOfWall(start.at);
-    return { key: `${uid} ${first}`, uid, title, place, notes, first, last: dayOfWall(start.at + e.length - DAY) };
-  }
-  const from = zones.toMoment(start.at, start.zone), to = from + e.length;
+  const { uid, title, place, notes } = e, was = e.of ?? start, length = start.length ?? e.length;
+  const key = `${uid} ${was.day ? dayOfWall(was.at) : zones.toMoment(was.at, was.zone)}`;
+  if (e.start.day) return { key, uid, title, place, notes, first: dayOfWall(start.at), last: dayOfWall(start.at + e.length - DAY) };
+  const from = zones.toMoment(start.at, start.zone), to = from + length;
   const a = zones.toWall(from), b = zones.toWall(to);
   const midnight = to > from && b === startOfDay(b) && b > a;
   const minutes = (wall: number): number => Math.floor((wall - startOfDay(wall)) / 60_000);
   const event: CalendarEvent = {
-    key: `${uid} ${from}`, uid, title, place, notes,
+    key, uid, title, place, notes,
     first: dayOfWall(a), last: dayOfWall(midnight ? b - 1 : b),
     time: { from: minutes(a), to: midnight ? 1440 : minutes(b), start: from, end: to },
   };
-  if (zones.unknown(start.zone)) event.unknownZone = start.zone;
+  const lost = zones.unknown(start.zone) ? start.zone : e.lostEnd;
+  if (lost) event.unknownZone = lost;
   return event;
 }
 
@@ -74,7 +75,7 @@ export function eventsOn(data: CalendarData, from: string, to: string, device?: 
   const zones = new Zones(data.zones, device);
   const lo = wallOf(from), hi = wallOf(to) + DAY;
   const found = new Map<string, CalendarEvent>();
-  for (const e of data.entries) for (const start of startsOf(e, lo - e.length, hi, zones)) {
+  for (const e of data.entries) for (const start of startsOf(e, lo - Math.max(e.length, ...(e.also ?? []).map((m) => m.length ?? 0)), hi, zones)) {
     const event = seen(e, start, zones);
     if (event.last >= from && event.first <= to && !found.has(event.key)) found.set(event.key, event);
   }

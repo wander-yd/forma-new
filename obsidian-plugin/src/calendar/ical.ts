@@ -1,12 +1,10 @@
 // A calendar's iCal text into plain data (docs/design/google-calendar.md, C3): what stands in it, not yet on which days
 // (events.ts). Each line that is needed goes to ical.js by itself, so one bad event does not lose the others, and what is
 // not needed (who comes, reminders) is never kept. Only calculates.
-import ICAL from 'ical.js';
-import { ruleWorks } from './repeat';
-import { DAY, isKnownZone, startOfDay, wallFrom, Zones } from './zones';
-
-/** A time as the file says it: what the wall shows (zones.ts) and in which zone; '' is no zone, the time wherever you are. */
-export interface Moment { at: number; zone: string; /** a whole day */ day?: true }
+import { type Moment, duration, moments, ruleLine, words } from './lines';
+import { lastOf, repeats } from './repeat';
+import { DAY, startOfDay, wallOf } from './wall';
+import { isKnownZone, zoneName, Zones } from './zones';
 
 /** An event as the file has it: one, or the first of those that repeat. */
 export interface Entry {
@@ -16,7 +14,7 @@ export interface Entry {
   start: Moment;
   /** How long, in milliseconds; whole days for a whole-day event. */
   length: number;
-  /** An RRULE without its UNTIL. */
+  /** An RRULE without its COUNT and UNTIL. */
   rule?: string;
   /** The last moment (or day) of the rule. */
   until?: Moment;
@@ -24,6 +22,10 @@ export interface Entry {
   also?: Moment[];
   /** Those of the repeats that are taken out, or changed (then the changed one is an entry of its own). */
   not?: Moment[];
+  /** The one of the repeats that this takes the place of. */
+  of?: Moment;
+  /** The zone of its end when nobody can say what that is. */
+  lostEnd?: string;
 }
 
 export interface CalendarData {
@@ -36,8 +38,8 @@ export interface CalendarData {
 }
 
 const WANTED = /^(?:UID|SUMMARY|LOCATION|DESCRIPTION|DTSTART|DTEND|DURATION|RRULE|RDATE|EXDATE|RECURRENCE-ID|STATUS)(?=[;:])/i;
-/** How many events are read between two pieces. */
-const PIECE = 100;
+/** How many events are read between two pieces: few, because one that somebody made to be slow can take 30 ms. */
+const PIECE = 25;
 
 type Lines = Map<string, string[]>;
 
@@ -62,8 +64,8 @@ function split(text: string): { name: string; events: Lines[]; zones: Map<string
       inside.pop();
       if (what === 'VEVENT') events.push(event);
       if (what === 'VTIMEZONE') {
-        const id = zone.find((l) => /^TZID[;:]/i.test(l));
-        if (id) zones.set(id.slice(id.indexOf(':') + 1).trim(), zone.join('\r\n'));
+        const id = zoneName(zone);
+        if (id) zones.set(id, zone.join('\r\n'));
       }
     } else if (inside[1] === 'VTIMEZONE') zone.push(line);
     else if (inside.length === 2 && inside[1] === 'VEVENT') {
@@ -76,61 +78,55 @@ function split(text: string): { name: string; events: Lines[]; zones: Map<string
   return { name, events, zones };
 }
 
-/** The times on a line (EXDATE can have several). Throws when one is none. */
-function moments(line: string): Moment[] {
-  const property = ICAL.Property.fromString(line);
-  const zone = property.getFirstParameter('tzid') ?? '';
-  return (property.getValues() as unknown[]).map((value) => {
-    const t = value instanceof ICAL.Period ? value.start : value;
-    if (!(t instanceof ICAL.Time)) throw new Error(`no time: ${line}`);
-    const at = wallFrom(t);
-    // (ical.js makes 2 March of 30 February; the text says what was meant.)
-    if (!Number.isFinite(at) || !line.includes(t.toString().slice(0, 10).replace(/-/g, ''))) throw new Error(`no day: ${line}`);
-    if (t.isDate) return { at, zone: '', day: true };
-    return { at, zone: t.zone === ICAL.Timezone.utcTimezone ? 'UTC' : zone };
-  });
-}
-const allMoments = (lines: string[] | undefined): Moment[] => (lines ?? []).flatMap(moments);
-const words = (lines: string[] | undefined): string => (lines ? String(ICAL.Property.fromString(lines[0]).getFirstValue() ?? '').trim() : '');
+/** Longer than this is a mistake, or meant to be one: a hundred years, and a year for what repeats. */
+const LONGEST = 36_525 * DAY, LONGEST_REPEATED = 366 * DAY;
+/** The years that can be counted with (core/days.ts has four digits). */
+const FIRST = wallOf('1000-01-01'), LAST = wallOf('8000-01-01');
 
-function lengthOf(event: Lines, start: Moment, zones: Zones): number {
-  const [end] = allMoments(event.get('DTEND')?.slice(0, 1));
-  const duration = event.get('DURATION') ? ICAL.Property.fromString(event.get('DURATION')![0]).getFirstValue() as unknown : null;
-  if (start.day) {
-    const days = end ? startOfDay(end.at) - start.at : duration instanceof ICAL.Duration ? startOfDay(duration.toSeconds() * 1000) : 0;
-    return Math.max(days, DAY);
+/** How long it is, and the zone of its end when nobody knows it. */
+function lengthOf(event: Lines, start: Moment, zones: Zones): { length: number; lostEnd?: string } {
+  const [end] = moments(event.get('DTEND')?.slice(0, 1)), lasts = duration(event.get('DURATION'));
+  if (start.day) return { length: Math.max(DAY, end ? startOfDay(end.at) - start.at : lasts ? lasts.days + startOfDay(lasts.time) : 0) };
+  const from = zones.toMoment(start.at, start.zone);
+  if (end) {
+    const length = Math.max(0, start.zone || end.zone ? zones.toMoment(end.at, end.zone) - from : end.at - start.at);
+    return zones.unknown(end.zone) ? { length, lostEnd: end.zone } : { length };
   }
-  if (end) return Math.max(0, start.zone || end.zone ? zones.toMoment(end.at, end.zone) - zones.toMoment(start.at, start.zone) : end.at - start.at);
-  return duration instanceof ICAL.Duration ? Math.max(0, duration.toSeconds() * 1000) : 0;
+  return { length: lasts ? zones.toMoment(start.at + lasts.days, start.zone) - from + lasts.time : 0 };
 }
 
-/** One event; [of]: the one of the repeats of its uid that it takes the place of. Throws when it cannot be read. */
-function entryOf(event: Lines, zones: Zones, nr: number): { entry: Entry; of?: Moment; cancelled: boolean } {
-  const [start] = allMoments(event.get('DTSTART')?.slice(0, 1));
+/** One event. Throws when it cannot be read. */
+function entryOf(event: Lines, zones: Zones, nr: number): Entry {
+  const [start] = moments(event.get('DTSTART')?.slice(0, 1));
   if (!start) throw new Error('no start');
   const entry: Entry = {
     uid: words(event.get('UID')) || `no uid ${nr}`,
     title: words(event.get('SUMMARY')), place: words(event.get('LOCATION')), notes: words(event.get('DESCRIPTION')),
-    start, length: lengthOf(event, start, zones),
+    start, ...lengthOf(event, start, zones),
   };
-  const cancelled = /^CANCELLED$/i.test(words(event.get('STATUS')));
-  const [of] = allMoments(event.get('RECURRENCE-ID')?.slice(0, 1));
-  if (of) return { entry, of, cancelled };
-  const line = event.get('RRULE')?.[0];
-  if (line) {
-    // UNTIL is a moment, and the rule is counted on the wall: it is taken out and looked at by itself (events.ts).
-    const until = /[:;]UNTIL=([\dTZ]+)/i.exec(line)?.[1];
-    entry.rule = line.slice(line.indexOf(':') + 1).split(';').filter((p) => p.trim() && !/^UNTIL=/i.test(p)).join(';').trim();
-    if (until) [entry.until] = moments(`DTSTART${until.length > 8 ? '' : ';VALUE=DATE'}:${until}`);
-    if (!ruleWorks(entry.rule, start.at)) throw new Error('bad rule');
+  // What says no zone is in that of the event: some programs write the end of a rule so, and what is taken out.
+  const here = (m: Moment): Moment => (m.zone || m.day || !start.zone ? m : { ...m, zone: start.zone });
+  const [of] = moments(event.get('RECURRENCE-ID')?.slice(0, 1)), line = event.get('RRULE')?.[0];
+  if (of) entry.of = here(of);
+  else {
+    if (line) {
+      const { rule, count, until } = ruleLine(line);
+      repeats(rule, start.at, start.at, start.at); // (throws when it is no rule)
+      entry.rule = rule;
+      const last = count ? lastOf(rule, start.at, count) : null;
+      if (until) entry.until = here(until);
+      if (last !== null) entry.until = { at: last, zone: start.zone, ...(start.day ? { day: true as const } : {}) };
+    }
+    const also = moments(event.get('RDATE')).map(here), not = moments(event.get('EXDATE')).map(here);
+    if (also.length) entry.also = also;
+    if (not.length) entry.not = not;
   }
-  const also = allMoments(event.get('RDATE')), not = allMoments(event.get('EXDATE'));
-  if (also.length) entry.also = also;
-  if (not.length) entry.not = not;
-  return { entry, cancelled };
+  const longest = Math.max(entry.length, ...(entry.also ?? []).map((m) => m.length ?? 0));
+  if (start.at < FIRST || start.at + longest > LAST || longest > (entry.rule || entry.also ? LONGEST_REPEATED : LONGEST)) throw new Error('out of time');
+  return entry;
 }
 
-/** Reads a calendar and stops after every hundred events, for a caller that lets the screen have a turn. See [readCalendar]. */
+/** Reads a calendar and stops after every few events, for a caller that lets the screen have a turn. See [readCalendar]. */
 export function* readInPieces(text: string): Generator<undefined, CalendarData | null, undefined> {
   const file = split(text);
   if (!file) return null;
@@ -141,8 +137,8 @@ export function* readInPieces(text: string): Generator<undefined, CalendarData |
   for (let i = 0; i < file.events.length; i++) {
     if (i % PIECE === 0) yield undefined;
     try {
-      const { entry, of, cancelled } = entryOf(file.events[i], zones, i);
-      if (of) changed.set(entry.uid, [...(changed.get(entry.uid) ?? []), of]);
+      const entry = entryOf(file.events[i], zones, i), cancelled = /^CANCELLED$/i.test(words(file.events[i].get('STATUS')));
+      if (entry.of) changed.set(entry.uid, [...(changed.get(entry.uid) ?? []), entry.of]);
       else if (!cancelled) whole.push(entry);
       if (!cancelled) data.entries.push(entry);
     } catch { data.unread++; }

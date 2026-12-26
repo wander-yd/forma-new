@@ -1,46 +1,20 @@
-// Time on the wall in a time zone, and the moment it is (docs/design/google-calendar.md, C3). ical.js is not asked: it
-// takes a zone whose rules are not in the file for the device's own, and Google's files have only the rules of today. The
-// browser knows the zones by name; the file's own rules are for the names it does not know ("Eastern Standard Time").
-//
-// Two kinds of number, both in milliseconds: a moment (as Date has it), and a wall time, counted as if the wall were in
-// UTC, so that adding a day to it is adding a day.
-import ICAL from 'ical.js';
-import { addDays, daysBetween } from '../core/days';
+// Time on the wall in a time zone, and the moment it is (docs/design/google-calendar.md, C3). The browser knows the zones by
+// name; a file's own rules (a VTIMEZONE) are for the names it does not know ("Eastern Standard Time"). ical.js is not asked:
+// it takes a zone whose rules are not in the file for the device's own, and Google's files have only the rules of today.
+import { type Moment, moments, ruleLine, words } from './lines';
+import { repeats } from './repeat';
+import { DAY, wallOf } from './wall';
 
-export const DAY = 86_400_000;
 const MINUTE = 60_000;
-const EPOCH = '1970-01-01';
-/** The wall time at the start of a day. */
-export const wallOf = (day: string): number => daysBetween(EPOCH, day) * DAY;
-/** The start of the day a wall time is in. */
-export const startOfDay = (wall: number): number => Math.floor(wall / DAY) * DAY;
-export const dayOfWall = (wall: number): string => addDays(EPOCH, Math.floor(wall / DAY));
+/** Nobody knows the clocks of other years, and the browser's text for them is another. */
+const FIRST = wallOf('1000-01-01'), LAST = wallOf('9000-01-01');
 
-/** A wall time for ical.js, in no zone: it counts repeats on the wall and never sees a zone. */
-export function wallTime(wall: number): ICAL.Time {
-  const [year, month, day] = dayOfWall(wall).split('-').map(Number);
-  const s = Math.floor((wall - startOfDay(wall)) / 1000);
-  return new ICAL.Time({ year, month, day, hour: Math.floor(s / 3600), minute: Math.floor(s / 60) % 60, second: s % 60, isDate: false }, ICAL.Timezone.localTimezone);
-}
-/** The wall time ical.js says; NaN when it is no real one. */
-export const wallFrom = (t: ICAL.Time): number => wallOf(t.toString().slice(0, 10)) + (t.isDate ? 0 : (t.hour * 60 + t.minute) * MINUTE + t.second * 1000);
-
-/** A zone the browser knows. */
-class KnownZone {
-  private readonly format: Intl.DateTimeFormat;
+abstract class Zone {
   /** How far ahead of UTC the zone is at the start of a UTC day. */
   private readonly offsets = new Map<number, number>();
 
-  /** Throws when the browser does not know [name]; the device's own zone when there is none. */
-  constructor(name?: string) {
-    this.format = new Intl.DateTimeFormat('en-US', { timeZone: name, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  }
-
-  private ask(moment: number): number {
-    const p: Record<string, string> = {};
-    for (const { type, value } of this.format.formatToParts(moment)) p[type] = value;
-    return wallOf(`${p.year.padStart(4, '0')}-${p.month}-${p.day}`) + (+p.hour * 60 + +p.minute) * MINUTE + +p.second * 1000 - Math.floor(moment / 1000) * 1000;
-  }
+  /** How far ahead of UTC at a moment. */
+  protected abstract ask(moment: number): number;
 
   private atStart(day: number): number {
     let o = this.offsets.get(day);
@@ -48,10 +22,10 @@ class KnownZone {
     return o;
   }
 
-  /** Asking the browser is slow, so a day that starts and ends the same is asked once. */
+  /** Asking is slow, so a day that starts and ends the same is asked once. */
   private offset(moment: number): number {
-    const day = Math.floor(moment / DAY), o = this.atStart(day);
-    return o === this.atStart(day + 1) ? o : this.ask(moment);
+    const m = Math.min(Math.max(moment, FIRST), LAST), day = Math.floor(m / DAY), o = this.atStart(day);
+    return o === this.atStart(day + 1) ? o : this.ask(m);
   }
 
   toWall(moment: number): number { return moment + this.offset(moment); }
@@ -63,6 +37,70 @@ class KnownZone {
     return wall - before;
   }
 }
+
+/** A zone the browser knows. */
+class KnownZone extends Zone {
+  private readonly format: Intl.DateTimeFormat;
+
+  /** Throws when the browser does not know [name]; the device's own zone when there is none. */
+  constructor(name?: string) {
+    super();
+    this.format = new Intl.DateTimeFormat('en-US', { timeZone: name, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  protected ask(moment: number): number {
+    const p: Record<string, string> = {};
+    for (const { type, value } of this.format.formatToParts(moment)) p[type] = value;
+    return wallOf(`${p.year.padStart(4, '0')}-${p.month}-${p.day}`) + (+p.hour * 60 + +p.minute) * MINUTE + +p.second * 1000 - Math.floor(moment / 1000) * 1000;
+  }
+}
+
+/** One change of the clocks and how it comes back: from which offset to which, first at [start] on the old clock. */
+interface Change { from: number; to: number; start: number; rule?: string; /** the last one, on the old clock */ until: number; also: number[] }
+
+/** A zone from its rules in the file. Throws when they cannot be used. */
+class FileZone extends Zone {
+  private readonly changes: Change[];
+
+  constructor(rules: string) {
+    super();
+    this.changes = [...rules.matchAll(/^BEGIN:(STANDARD|DAYLIGHT)\s*$([\s\S]*?)^END:\1\s*$/gim)].map(([, , inside]) => {
+      const lines = inside.split(/\r?\n/), of = (name: string): string[] => lines.filter((l) => new RegExp(`^${name}[;:]`, 'i').test(l));
+      const from = offsetOf(of('TZOFFSETFROM')[0]), to = offsetOf(of('TZOFFSETTO')[0]);
+      const wall = (m: Moment): number => (m.zone === 'UTC' ? m.at + from : m.at);
+      const [start] = moments(of('DTSTART')).map(wall), line = of('RRULE')[0], also = moments(of('RDATE')).map(wall);
+      if (start === undefined) throw new Error('no start');
+      if (!line) return { from, to, start, until: Infinity, also };
+      const { rule, until } = ruleLine(line);
+      repeats(rule, start, start, start); // (throws when it is no rule)
+      return { from, to, start, rule, until: until ? wall(until) + (until.day ? DAY - 1 : 0) : Infinity, also };
+    });
+    if (!this.changes.length) throw new Error('no rules');
+  }
+
+  /** The last time the clocks changed so, before a moment, or -Infinity. */
+  private last(c: Change, moment: number): number {
+    const wall = moment + c.from, hi = Math.min(wall, c.until);
+    // (Two years and some: a yearly rule has at least one in it.)
+    const all = [c.start, ...c.also, ...(c.rule ? repeats(c.rule, c.start, hi - 800 * DAY, hi) : [])].filter((at) => at <= wall);
+    return all.length ? Math.max(...all) - c.from : -Infinity;
+  }
+
+  protected ask(moment: number): number {
+    let found: Change | null = null, at = -Infinity;
+    for (const c of this.changes) { const l = this.last(c, moment); if (l > at) { at = l; found = c; } }
+    // Before the first change of all: what that one changed from.
+    return found ? found.to : this.changes.reduce((a, b) => (b.start < a.start ? b : a)).from;
+  }
+}
+/** "TZOFFSETTO:-0500" in milliseconds. */
+function offsetOf(line: string | undefined): number {
+  const m = /:([+-])(\d\d)(\d\d)(\d\d)?\s*$/.exec(line ?? '');
+  if (!m || +m[2] > 24) throw new Error('no offset');
+  return (m[1] === '-' ? -1 : 1) * ((+m[2] * 60 + +m[3]) * MINUTE + +(m[4] ?? 0) * 1000);
+}
+/** The name of the zone whose rules these lines are. */
+export const zoneName = (rules: string[]): string => { try { return words(rules.filter((l) => /^TZID[;:]/i.test(l)).slice(0, 1)); } catch { return ''; } };
 
 const known = new Map<string, KnownZone | null>();
 /** Only full names ("Asia/Singapore") and UTC: "CST" or "BST" the browser would take for one of the places that say so. */
@@ -76,30 +114,21 @@ function knownZone(name: string): KnownZone | null {
 }
 export const isKnownZone = (name: string): boolean => !!knownZone(name);
 
-/** A zone from its rules in the file (a VTIMEZONE), or null when they cannot be used. */
-function fileZone(name: string, rules: string): ((wall: number) => number) | null {
-  // Zones change once a year. Another kind of rule is not a zone's, and could keep ical.js counting for ever.
-  if (/^RRULE\b(?!.*FREQ=YEARLY)/im.test(rules)) return null;
-  try {
-    const zone = new ICAL.Timezone({ component: ICAL.Component.fromString(rules), tzid: name });
-    const toMoment = (wall: number): number => { const t = wallTime(wall); t.zone = zone; return t.toUnixTime() * 1000; };
-    toMoment(0);
-    return zone.changes.length ? toMoment : null;
-  } catch { return null; }
-}
-
 /** The zones of one calendar as seen on a device: [device] is a zone's name, this device's own when left out. */
 export class Zones {
-  private readonly own: KnownZone;
-  private readonly fromFile = new Map<string, ((wall: number) => number) | null>();
+  private readonly own: Zone;
+  private readonly fromFile = new Map<string, Zone | null>();
 
   constructor(private readonly rules: Readonly<Record<string, string>>, device?: string) {
     this.own = (device && knownZone(device)) || new KnownZone();
   }
 
-  private file(name: string): ((wall: number) => number) | null {
+  private file(name: string): Zone | null {
     let zone = this.fromFile.get(name);
-    if (zone === undefined) this.fromFile.set(name, zone = Object.prototype.hasOwnProperty.call(this.rules, name) ? fileZone(name, this.rules[name]) : null);
+    if (zone === undefined) {
+      try { zone = Object.prototype.hasOwnProperty.call(this.rules, name) ? new FileZone(this.rules[name]) : null; } catch { zone = null; }
+      this.fromFile.set(name, zone);
+    }
     return zone;
   }
 
@@ -107,10 +136,7 @@ export class Zones {
   unknown(name: string): boolean { return !!name && !knownZone(name) && !this.file(name); }
 
   /** The moment it is [wall] in the zone [name]; on this device when the zone is none or unknown. */
-  toMoment(wall: number, name: string): number {
-    const zone = name ? knownZone(name) : this.own;
-    return zone ? zone.toMoment(wall) : (this.file(name) ?? ((w: number) => this.own.toMoment(w)))(wall);
-  }
+  toMoment(wall: number, name: string): number { return ((name && (knownZone(name) ?? this.file(name))) || this.own).toMoment(wall); }
 
   /** What the wall says on this device at a moment. */
   toWall(moment: number): number { return this.own.toWall(moment); }
