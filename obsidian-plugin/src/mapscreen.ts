@@ -39,6 +39,7 @@ import type { KeyValue } from './space/viewmemory';
 import { branchLabel } from './space/tabname';
 import { pageEdge } from './space/centre';
 import { randomId } from './core/ids';
+import { bookLink, parseSpot } from './books/spot';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import type { Measuring } from './space/measure';
 import type { MapRender } from './space/render';
@@ -904,11 +905,13 @@ export class MapScreen {
 
   /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
   private openInVault(link: string, newTab: boolean, from: string | null = null): void {
-    if (this.viewOnly) { this.takeFile(link); return; }
+    // (A link to words of a book names the place after the file: a space that only looks asks for the file.)
+    if (this.viewOnly) { this.takeFile(parseSpot(link).file); return; }
     // A book or a Word file has Forma's own reader, also where another plugin took it for the file list.
-    const book = this.shell.readBook && /\.(?:epub|docx)$/i.test(link) ? this.vaultPlatform.links.resolve(link, from ?? this.shell.file()?.path ?? '') : null;
-    if (book !== null) { this.shell.readBook!(book); return; }
-    this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
+    const here = from ?? this.shell.file()?.path ?? '';
+    const book = this.shell.readBook ? bookLink(link, (name) => this.vaultPlatform.links.resolve(name, here)) : null;
+    if (book) { this.shell.readBook!(book.path, book.spot ?? undefined); return; }
+    this.vaultPlatform.links.follow(link, here, newTab);
   }
 
   private sentDoorLooks(): ReadonlyMap<string, DoorLook> { return lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)); }

@@ -9,7 +9,7 @@ export interface Spot { path: number[]; offset: number }
 export interface Match { from: Spot; to: Spot; before: string; match: string; after: string }
 
 /** What a line ends at: words on both sides of it are not one. */
-const BLOCKS = new Set('aside blockquote br caption col dd div dl dt figcaption figure h1 h2 h3 h4 h5 h6 header hr li ol p pre section table tbody td tfoot th thead tr ul'.split(' '));
+export const BLOCKS = new Set('aside blockquote br caption col dd div dl dt figcaption figure h1 h2 h3 h4 h5 h6 header hr li ol p pre section table tbody td tfoot th thead tr ul'.split(' '));
 /** Not searched: the reading written over a word, and what the book hides. */
 const SKIP = new Set(['rt', 'rp']);
 const AROUND = 30;

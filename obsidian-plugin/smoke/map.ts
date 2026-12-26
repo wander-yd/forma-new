@@ -3,6 +3,10 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { bookShelf } from '../src/obsidian/booktab';
+import { BookReader } from '../src/books/reader';
+import { openBook } from '../src/books/epub';
+import { parseSpot } from '../src/books/spot';
+import { quoteNote } from '../src/bookquote';
 import { DOT, makeBook, page } from '../src/books/book.samples';
 import { md5 } from '../src/books/md5';
 import { sharedPicture } from '../src/share/pictures';
@@ -185,13 +189,17 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
   view.setEphemeralState(state?.eState);
 }
 const bookTabs: string[] = [];
+/** The place a link asked each of those tabs for, or null. */
+const bookAsked: (string | null)[] = [];
+/** A reader put over the right of the space (map.bookBeside). */
+let beside: BookReader | null = null;
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
   requestSaveLayout: () => { layoutSaves++; },
   getLeaf: () => ({
     openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true),
-    setViewState: (s: { type: string; state: { file: string } }) => { bookTabs.push(`${s.type} ${s.state.file}`); },
+    setViewState: (s: { type: string; state: { file: string } }, e?: { subpath?: string }) => { bookTabs.push(`${s.type} ${s.state.file}`); bookAsked.push(e?.subpath ?? null); },
   }),
   getLeavesOfType: () => [],
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
@@ -2043,6 +2051,23 @@ const map = {
   cssChange(): void { for (const f of cssChange) f(); },
   /** The tabs asked for to read a book (main.ts's book view): "type path". */
   bookTabs: (): string[] => [...bookTabs],
+  bookAsked: (): (string | null)[] => [...bookAsked],
+  /** A made-up book at Attachments/[name], read by the real reader over the right of the space, as its tab beside it would be. */
+  async bookBeside(name: string): Promise<void> {
+    const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${Array.from({ length: 60 }, (_, i) => `<p id="p${n}-${i}">${n}-${i} The keeper counted the waves.</p>`).join('')}`);
+    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2) } });
+    vault.files.set(`Attachments/${name}`, bytes);
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;right:0;top:0;width:420px;height:600px;z-index:1000;background:#fff';
+    document.body.append(el);
+    beside = new BookReader(el, openBook(bytes, false), md5(bytes), {
+      kept: { get: () => null, set: () => {} }, readings: async () => [], icon: (e, icon) => { e.textContent = icon; }, web: () => {}, now: () => Date.now(),
+      quote: (q) => quoteNote(q, name),
+    });
+    await beside.start();
+  },
+  /** The reader is told the place a link named, as its tab is. */
+  bookOpenAt(subpath: string): void { beside!.openAt(parseSpot(subpath).spot!); },
   /** Vault links opened from notes (Obsidian's openLinkText), in order. */
   vaultLinks: (): string[] => [...vaultLinks],
   /** What another plugin can ask about the PDFs read, and what it was told. */

@@ -7,7 +7,7 @@
 
 import { Node, Slice } from 'prosemirror-model';
 import { CodeView, type DiagramHost, diagramAt, diagramCaret, diagramOf } from './pm/code-view';
-import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection, Transaction } from 'prosemirror-state';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
 import { history, closeHistory } from 'prosemirror-history';
@@ -41,6 +41,7 @@ import { TableBar } from './table-bar';
 import { SelectionBar } from './select-bar';
 import { type PictureHost, PictureTools } from './picture-tools';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
+import { QUOTE_TYPE } from '../books/spot';
 import { type Embed, writeEmbedLine } from './syntax/embed';
 import { fileKind } from '../attach/embed';
 import { firstPictureBox } from '../attach/draw';
@@ -341,6 +342,17 @@ export class NoteEditor {
         e.clipboardData?.getData('text/html') ?? '',
         Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0), // a folder copied in a file manager is no file
       ),
+      // Words dragged out of a book come as they are written (with their link back), read as a paste of them is.
+      handleDrop: (view, e) => {
+        const quote = e.dataTransfer?.getData(QUOTE_TYPE);
+        const at = quote ? view.posAtCoords({ left: e.clientX, top: e.clientY }) : null;
+        if (!quote || !at) return false;
+        e.preventDefault();
+        view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(at.pos))));
+        this.pasteContent(quote, '', []);
+        view.focus();
+        return true;
+      },
       // Words dragged in from elsewhere (a web page, a note): in a Node's title they become lines of words, as a paste does.
       transformPasted: (slice) => (this.titleMode ? titleSliceOf(slice) : slice),
       // The plain text is the words only, to share; what Forma wrote rides along for a paste back into Forma (below).
