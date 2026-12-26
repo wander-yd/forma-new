@@ -60,6 +60,14 @@ async function look(p: PdfPicture): Promise<{ w: number; h: number; left: number
   };
 }
 
+/** Does this machine have a font for Chinese? (CI has none: PDF.js leaves the text to the system's fonts, and none is drawn.) */
+function writesChinese(): boolean {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  g.font = '20px sans-serif';
+  g.fillText('睡眠', 0, 25);
+  return g.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0);
+}
+
 const ask = (path: string, page = 1, more: Partial<PdfAsk> = {}): PdfAsk => ({ path, stamp: '1', bytes: 1000, page, ...more });
 /** What [path] shows once nothing more comes: the page asked for is there (sharp when asked for), or it is said why not. */
 function settled(pages: PdfPages, a: PdfAsk): Promise<PdfShown> {
@@ -73,4 +81,4 @@ function settled(pages: PdfPages, a: PdfAsk): Promise<PdfShown> {
   });
 }
 
-Object.assign(window, { pdf: { made, look, ask, settled, log, load } });
+Object.assign(window, { pdf: { made, look, ask, settled, log, load, writesChinese } });

@@ -18,7 +18,7 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
   const w = {
     log, urls, open: new Set<string>(), most: 0, given: [] as Record<string, unknown>[], intents: new Set<unknown>(),
     /** Set to make something go wrong or wait: by file, or by file and page. */
-    bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false, frames: true, held: null as Promise<void> | null,
+    bad: {} as Record<string, Error | 'hang'>, noKit: false, noRead: false as boolean | string, frames: true, held: null as Promise<void> | null, heldJpeg: null as Promise<void> | null, wake: [] as (() => void)[],
     pass: async (ms: number): Promise<void> => {
       for (const end = now + ms; ;) {
         await rest();
@@ -38,14 +38,15 @@ function setup({ phone = false, pages = {}, size = { w: 600, h: 800 } }: Setup =
   };
   const paper: PdfPaper = {
     canvas: (cw, ch) => ({ width: cw, height: ch, getContext: () => ({}), drawn: '' }) as unknown as HTMLCanvasElement,
-    picture: async (c) => { const u = `blob:${(c as unknown as { drawn: string }).drawn}#${log.length}`; urls.add(u); return u; },
+    picture: async (c) => { if (w.heldJpeg) await w.heldJpeg; const u = `blob:${(c as unknown as { drawn: string }).drawn}#${log.length}`; urls.add(u); return u; },
     drop: (u) => { assert.ok(urls.delete(u), `${u} is dropped once`); },
     later: (ms, f) => { const t = { at: now + ms, f }; timers.add(t); return () => { timers.delete(t); }; },
     frames: async () => w.frames,
+    awake: (f) => { if (w.frames) void Promise.resolve().then(f); else w.wake.push(f); },
   };
   const pdf = new PdfPages({
     phone, paper,
-    read: async (path) => { if (w.noRead) throw new Error('gone'); return new TextEncoder().encode(path); },
+    read: async (path) => { if (w.noRead === path) await new Promise(() => undefined); if (w.noRead === true) throw new Error('gone'); return new TextEncoder().encode(path); },
     source: async () => {
       if (w.noKit) throw new Error('no PDF.js');
       return { data: 'app://x/lib/pdfjs/', lib: { getDocument: (from) => {
@@ -167,6 +168,38 @@ const tests: Record<string, () => Promise<void>> = {
     assert.deepEqual([t.log, drawn(a)], [['open a', 'a1', 'cancel a2', 'a5'], 'a5']);
   },
 
+  'pressed on and back while the page became a picture: it is shown': async () => {
+    const t = setup(), a = t.spot(ask('a'));
+    await rest();
+    let go = (): void => undefined;
+    t.w.heldJpeg = new Promise((r) => { go = r; });
+    a.want(ask('a', 2));
+    await rest();
+    a.want(ask('a', 3));
+    a.want(ask('a', 2));
+    t.w.heldJpeg = null;
+    go();
+    await rest();
+    assert.deepEqual([drawn(a), t.log], ['a2', ['open a', 'a1', 'a2']]);
+  },
+
+  'a PDF that takes long does not hold up the others once it is out of sight': async () => {
+    for (const where of ['read', 'open'] as const) {
+      const t = setup({ phone: true }), a = t.spot(null);
+      if (where === 'read') t.w.noRead = 'a'; else t.w.bad.a = 'hang';
+      a.want(ask('a'));
+      await rest();
+      const b = t.spot(ask('b'));
+      a.want(null);
+      await t.pass(3000);
+      assert.deepEqual([drawn(b), t.open.has('a')], ['b1', false], where);
+      t.w.noRead = false; delete t.w.bad.a;
+      a.want(ask('a'));
+      await rest();
+      assert.deepEqual([a.now.trouble, drawn(a)], [null, 'a1'], 'and it is no trouble of the PDF');
+    }
+  },
+
   'out of sight: nothing is drawn': async () => {
     const t = setup({ phone: true }), a = t.spot(ask('a')), b = t.spot(ask('b'));
     assert.equal(b.want(null).picture, null);
@@ -233,6 +266,35 @@ const tests: Record<string, () => Promise<void>> = {
     a.want(ask('a', 2, { stamp: '4' }));
     await rest();
     assert.deepEqual([a.now.trouble, drawn(a)], [null, 'a2']);
+  },
+
+  'a file that goes back to an earlier version': async () => {
+    const t = setup({ pages: { a: 3 } }), a = t.spot(ask('a', 2));
+    await rest();
+    a.want(ask('a', 2, { stamp: '2' }));
+    await rest();
+    a.want(ask('a', 2, { sharp: true }));
+    await rest();
+    assert.deepEqual([a.now.pages, a.now.size, drawn(a)], [3, { w: 600, h: 800 }, 'a2!']);
+  },
+
+  'drawn for printing while the window had no frames: drawn again as it looks once it has': async () => {
+    const t = setup();
+    t.w.frames = false;
+    const a = t.spot(ask('a', 1, { sharp: true })), b = t.spot(ask('a', 2));
+    await rest();
+    const first = b.now.picture!.url;
+    assert.deepEqual([drawn(a), [...t.intents], t.w.wake.length], ['a1!', ['print'], 1]);
+    t.w.frames = true;
+    t.w.intents.clear();
+    for (const f of t.w.wake.splice(0)) f();
+    assert.equal(b.want(ask('a', 2)).picture?.url, first, 'in sight until then');
+    await rest();
+    assert.deepEqual([drawn(a), drawn(b), [...t.intents]], ['a1!', 'a2', ['display']]);
+    assert.ok(b.now.picture!.url !== first && !t.urls.has(first));
+    const n = t.log.length;
+    await t.pass(4000);
+    assert.equal(t.log.length, n, 'once');
   },
 
   'a password, a damaged file, one that is too big: said once, not tried again': async () => {
@@ -303,6 +365,11 @@ const tests: Record<string, () => Promise<void>> = {
     a.want(ask('a', 3, { sharp: true }));
     await rest();
     assert.equal(t.log.length, n, 'and it is not tried at every zoom');
+    delete t.w.bad['a3!'];
+    await t.pass(61_000);
+    a.want(ask('a', 3, { sharp: true }));
+    await rest();
+    assert.equal(drawn(a), 'a3!', 'but again after a minute');
   },
 
   'closed in the middle: every PDF is closed, every picture given back, nobody is told': async () => {

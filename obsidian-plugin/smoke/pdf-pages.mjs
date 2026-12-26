@@ -63,8 +63,26 @@ export async function pdfPageChecks({ part, browser, same, ok, phoneOptions, out
         for (const name of ['password', 'damaged', 'missing']) await see(name, ask(`${name}.pdf`));
         await see('huge', ask('text.pdf', 1, { stamp: '2', bytes: 400 * 1024 * 1024 }));
         pages.close();
+        res.writes = window.pdf.writesChinese();
         return res;
       }, phone);
+      if (process.env.SMOKE_BROWSER === 'webkit') console.log('DIAG', JSON.stringify(await page.evaluate(async () => { // TEMPORARY
+        const lib = await window.pdf.load(), out = { oc: typeof OffscreenCanvas, id: typeof ImageDecoder, vendor: navigator.vendor };
+        for (const [name, o, how] of [['plain', {}, ''], ['again', {}, ''], ['noOffscreen', { isOffscreenCanvasSupported: false }, ''], ['noDecoder', { isImageDecoderSupported: false }, ''], ['soft', {}, 'soft'], ['wait', {}, 'wait'], ['print', {}, 'print']]) {
+          const task = lib.getDocument({ data: new Uint8Array(await (await fetch('/files/scan.pdf')).arrayBuffer()), useWorkerFetch: false, wasmUrl: location.origin + '/pdfjs/wasm/', ...o });
+          const p = await (await task.promise).getPage(1), c = document.createElement('canvas'); c.width = 800; c.height = 1131;
+          const g = c.getContext('2d', how === 'soft' ? { willReadFrequently: true } : undefined), t0 = performance.now();
+          await p.render({ canvas: c, canvasContext: g, viewport: p.getViewport({ scale: 800 / 595.28 }), intent: how === 'print' ? 'print' : 'display' }).promise;
+          const ms = Math.round(performance.now() - t0);
+          if (how === 'wait') await new Promise((r) => setTimeout(r, 500));
+          const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)), px = [...g.getImageData(400, 900, 1, 1).data];
+          const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode();
+          const d = document.createElement('canvas'); d.width = 800; d.height = 1131; const h = d.getContext('2d'); h.drawImage(i, 0, 0);
+          out[name] = [ms, px, [...h.getImageData(400, 900, 1, 1).data], [...h.getImageData(400, 100, 1, 1).data]];
+          await task.destroy();
+        }
+        return out;
+      })));
       same([got.third.w, got.third.h, got.third.pages, got.third.trouble, got.third.corner], [800, 1131, 12, null, [255, 255, 255, 255]], 'a page of text, 800 wide on white');
       near(got.third.left, 3 / 12, 'it is the third page');
       ok(got.third.ink > 0.03, `with its text (${got.third.ink})`);
@@ -76,7 +94,9 @@ export async function pdfPageChecks({ part, browser, same, ok, phoneOptions, out
       ok(got.strip.h <= 8192 && got.strip.h / got.strip.w > 65, `a long strip is no longer than a phone's canvas may be (${got.strip.w} x ${got.strip.h})`);
       near(got.strip.lower, 1, 'and all of it is there');
       for (const scan of ['jpeg', 'jpeg2000']) near(got[scan].lower, 1, `a scan (${scan}) shows its picture`);
-      ok(got.chinese.ink > 0.01, `Chinese text whose font is not in the file is drawn (${got.chinese.ink})`);
+      same(got.chinese.trouble, null, 'Chinese text whose font is not in the file: it opens');
+      ok(hosted.asked.some((p) => p.endsWith('.bcmap')), '…and PDF.js asks for its table');
+      if (got.writes) ok(got.chinese.ink > 0.01, `…and the text is drawn (${got.chinese.ink})`); // (CI's machines have no Chinese font)
       same([got.locked.trouble, got.locked.pages], [null, 2], 'a PDF that only forbids printing opens');
       same(['password', 'damaged', 'huge'].map((k) => got[k].trouble), ['password', 'damaged', 'toobig'], 'a password, a damaged file and one that is too big say so');
       ok(got.missing.trouble !== null, `a file that is no PDF says so (${got.missing.trouble})`);

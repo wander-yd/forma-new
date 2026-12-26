@@ -53,6 +53,8 @@ export interface PdfPaper {
   later(ms: number, f: () => void): () => void;
   /** Whether the window draws frames now (a minimised or covered one does not). */
   frames(): Promise<boolean>;
+  /** Runs [f] with the next frame, however long that takes. */
+  awake(f: () => void): void;
 }
 
 export interface PdfHost {
@@ -78,6 +80,8 @@ const MAX_SIDE = 8192;
 const IDLE = 5000;
 /** How long opening a PDF or drawing a page may take, and reading the file (ms). */
 const PATIENCE = 30_000, READ_PATIENCE = 60_000;
+/** How long a read nobody waits for any more still keeps others from starting (ms). */
+const LEAVE_READING = 2000;
 /** Trouble that may pass (a busy device, a file being synced) is tried again when it is asked for after this long (ms). */
 const AGAIN = 60_000;
 
@@ -105,22 +109,28 @@ export const browserPaper: PdfPaper = {
     const t = window.setTimeout(f, ms);
     return () => window.clearTimeout(t);
   },
+  awake: (f) => { window.requestAnimationFrame(f); },
   frames: () => new Promise((done) => {
     const t = window.setTimeout(() => done(false), 500);
     window.requestAnimationFrame(() => { window.clearTimeout(t); done(true); });
   }),
 };
 
-/** What is known of one version of a file. [trouble] of the whole file under 0, else of that page. */
-interface Known { pages: number | null; sizes: Map<number, Size>; trouble: Map<number, { why: PdfTrouble; passes: boolean; over: boolean }>; wasSlow: boolean; /** Pages that could not be drawn sharp: the other picture stays. */ soft: Set<number> }
-interface Kept extends PdfPicture { path: string; key: string; sharp: boolean }
+/** What is known of one version of a file. [trouble] of the whole file is under 0, of page n under n, of drawing it sharp under -n. */
+interface Known { pages: number | null; sizes: Map<number, Size>; trouble: Map<number, { why: PdfTrouble; passes: boolean; over: boolean }>; wasSlow: boolean }
+/** [printed]: drawn as for printing, because the window had no frames (some marks can be missing): to be drawn again. */
+interface Kept extends PdfPicture { path: string; key: string; sharp: boolean; printed: boolean }
 interface Place { ask: PdfAsk | null; shows: Kept | null; since: number; told: () => void }
-interface Job { key: string; ask: PdfAsk; page: number; sharp: boolean; cancel: (() => void) | null; cancelled: boolean }
+/** [painting]: its PDF is open and its page is being drawn. [cancel]: how to stop what it does now, when that can be. */
+interface Job { key: string; ask: PdfAsk; page: number; sharp: boolean; painting: boolean; cancel: (() => void) | null; cancelled: boolean }
 interface Open { task: PdfTask; doc: Promise<PdfDocument>; callOff: (() => void) | null }
 
 class Trouble extends Error {
   constructor(readonly why: PdfTrouble) { super(why); }
 }
+
+/** Nobody waits for the PDF any more: not trouble. */
+class Left extends Error {}
 
 const keyOf = (a: PdfAsk): string => `${a.path}\0${a.stamp}`;
 const memory = (s: Size): number => s.w * s.h * 4;
@@ -139,6 +149,8 @@ export class PdfPages {
   private closed = false;
   /** Trouble that may have passed was forgotten: it is tried again. */
   private passed = false;
+  /** The window draws frames again: what was drawn as for printing is drawn anew. */
+  private awake = true;
 
   constructor(private readonly host: PdfHost) {
     this.limit = host.phone ? LIMITS.phone : LIMITS.desktop;
@@ -189,9 +201,11 @@ export class PdfPages {
   private meet(ask: PdfAsk): void {
     const key = keyOf(ask);
     if (this.files.has(key)) return;
-    this.files.set(key, { pages: null, sizes: new Map(), trouble: new Map(), wasSlow: false, soft: new Set() });
+    this.files.set(key, { pages: null, sizes: new Map(), trouble: new Map(), wasSlow: false });
     if (ask.bytes > this.limit.file) this.blame(key, 0, 'toobig', false);
     const wanted = new Set([...this.places].map((p) => p.ask && keyOf(p.ask)));
+    // (Not while there are pictures of it: the file may go back to that version, and they need their count and sizes.)
+    for (const p of this.kept.values()) wanted.add(p.key);
     for (const old of [...this.files.keys()]) if (old !== key && old.startsWith(`${ask.path}\0`) && !wanted.has(old)) this.files.delete(old);
   }
 
@@ -210,12 +224,17 @@ export class PdfPages {
   }
 
   private troubleOf(ask: PdfAsk): PdfTrouble | null {
-    const known = this.files.get(keyOf(ask));
-    for (const n of [0, this.pageOf(ask)]) {
-      const t = known?.trouble.get(n);
-      if (t && !t.over) return t.why;
-      if (t) { known?.trouble.delete(n); this.passed = true; }
-    }
+    const key = keyOf(ask);
+    return this.standing(key, 0) ?? this.standing(key, this.pageOf(ask));
+  }
+
+  /** The trouble noted under [n] of a file, forgotten when it may have passed. */
+  private standing(key: string, n: number): PdfTrouble | null {
+    const known = this.files.get(key), t = known?.trouble.get(n);
+    if (!t || !known) return null;
+    if (!t.over) return t.why;
+    known.trouble.delete(n);
+    this.passed = true;
     return null;
   }
 
@@ -231,6 +250,7 @@ export class PdfPages {
     }
     const key = keyOf(ask), page = this.pageOf(ask), known = this.files.get(key);
     const got = this.find(key, page, !!ask.sharp) ?? this.find(key, page, !ask.sharp), trouble = got ? null : this.troubleOf(ask);
+    if (ask.sharp) this.standing(key, -page); // (so that it is tried again)
     if (trouble) place.shows = null;
     else if (got) place.shows = got;
     else if (place.shows?.path !== ask.path) place.shows = null;
@@ -251,10 +271,11 @@ export class PdfPages {
     const ask = place.ask;
     if (!ask || this.troubleOf(ask)) return null; // (a page drawn before the trouble stays as it is)
     const key = keyOf(ask), page = this.pageOf(ask);
-    if (this.find(key, page, true)) return null;
-    if (!this.find(key, page, false)) return { key, ask, page, sharp: false };
-    const known = this.files.get(key), size = known?.sizes.get(page);
-    if (!ask.sharp || !size || known?.soft.has(page)) return null;
+    const good = (sharp: boolean): boolean => { const p = this.find(key, page, sharp); return !!p && !(p.printed && this.awake); };
+    if (good(true)) return null;
+    if (!good(false)) return { key, ask, page, sharp: false };
+    const size = this.files.get(key)?.sizes.get(page);
+    if (!ask.sharp || !size || this.standing(key, -page)) return null;
     if (pdfPixels(size, true).w <= pdfPixels(size, false).w) return null; // (a very long page is as sharp as it gets)
     const others = new Set([...this.places].filter((p) => p !== place && p.shows).map((p) => p.shows!));
     let used = memory(pdfPixels(size, true));
@@ -266,6 +287,11 @@ export class PdfPages {
     return !this.closed && [...this.places].some((p) => { const l = this.lacks(p); return l?.key === job.key && l.page === job.page && l.sharp === job.sharp; });
   }
 
+  /** Does a place still lack something of this file? */
+  private wantsFile(key: string): boolean {
+    return !this.closed && [...this.places].some((p) => this.lacks(p)?.key === key);
+  }
+
   private cancel(job: Job): void {
     if (!job.cancel || job.cancelled) return;
     job.cancelled = true;
@@ -275,7 +301,7 @@ export class PdfPages {
   /** Gives up what nobody waits for any more and starts what is wanted most. */
   private next(): void {
     this.passed = false;
-    for (const job of this.jobs) if (!this.wanted(job)) this.cancel(job);
+    for (const job of this.jobs) if (!(job.painting ? this.wanted(job) : this.wantsFile(job.key))) this.cancel(job);
     while (!this.closed && this.jobs.size < this.limit.open) {
       // A blank place before a sharper picture, a PDF that is open before another, the latest ask before older ones.
       const best = [...this.places]
@@ -284,7 +310,7 @@ export class PdfPages {
         .sort((a, b) => Number(a.lack!.sharp) - Number(b.lack!.sharp)
           || Number(this.open.has(b.lack!.key)) - Number(this.open.has(a.lack!.key)) || b.since - a.since)[0]?.lack;
       if (!best) break;
-      void this.run({ ...best, cancel: null, cancelled: false });
+      void this.run({ ...best, painting: false, cancel: null, cancelled: false });
     }
     this.trim();
   }
@@ -311,7 +337,8 @@ export class PdfPages {
     try {
       await this.draw(job);
     } catch (e) {
-      if (!this.closed && !job.cancelled) this.failed(job, e);
+      if (e instanceof Left) void this.shut(job.key);
+      else if (!this.closed && !job.cancelled) this.failed(job, e);
     }
     this.jobs.delete(job);
     const still = this.open.get(job.key);
@@ -321,14 +348,14 @@ export class PdfPages {
     const waiting = [...this.places].filter((p) => p.ask && keyOf(p.ask) === job.key);
     for (const p of waiting) this.shown(p);
     this.next();
-    if (!job.cancelled) for (const p of waiting) p.told();
+    for (const p of waiting) p.told();
   }
 
   private failed(job: Job, e: unknown): void {
     const why = e instanceof Trouble ? e.why : 'page', known = this.files.get(job.key);
     // Nothing more comes from a PDF that was slow, and one that did not open is of no use.
     if (why !== 'page') void this.shut(job.key);
-    if (job.sharp) { known?.soft.add(job.page); return; }
+    if (job.sharp) { this.blame(job.key, -job.page, why, true); return; } // the other picture stays
     // Slow once (a busy phone, or one that slept in the middle): one more try.
     if (why === 'slow' && known && !known.wasSlow) { known.wasSlow = true; return; }
     this.blame(job.key, why === 'page' ? job.page : 0, why, why !== 'password' && why !== 'damaged');
@@ -341,6 +368,16 @@ export class PdfPages {
     return new Promise((done, fail) => {
       const callOff = this.paper.later(ms, () => fail(new Trouble('slow')));
       p.then(done, fail).finally(callOff);
+    });
+  }
+
+  /** [p], or Left once no place wants anything of the PDF of [job] any more ([grace] ms after that). */
+  private whileWanted<T>(job: Job, p: Promise<T>, grace: number): Promise<T> {
+    return new Promise((done, fail) => {
+      let callOff = (): void => undefined;
+      job.cancel = () => { callOff = this.paper.later(grace, () => fail(new Left())); };
+      const over = (): void => { callOff(); job.cancel = null; job.cancelled = false; }; // (before what comes next sets its own)
+      p.then((v) => { over(); done(v); }, (e: unknown) => { over(); fail(e as Error); });
     });
   }
 
@@ -361,8 +398,11 @@ export class PdfPages {
     const busy = new Set([...this.jobs].map((j) => j.key));
     const idle = [...this.open.keys()].filter((key) => !busy.has(key));
     for (const key of idle.slice(0, Math.max(0, idle.length + busy.size - this.limit.open))) await this.within(this.shut(key), 1000).catch(() => undefined);
-    const data = await this.within(this.host.read(job.ask.path), READ_PATIENCE).catch(() => { throw new Trouble('unread'); });
-    if (this.closed) throw new Trouble('unread');
+    if (!this.wantsFile(job.key)) throw new Left();
+    // (Reading cannot be stopped. It gets a moment to end, so that many big files passed by are not read side by side.)
+    const read = this.within(this.host.read(job.ask.path), READ_PATIENCE).catch(() => { throw new Trouble('unread'); });
+    const data = await this.whileWanted(job, read, LEAVE_READING);
+    if (!this.wantsFile(job.key)) throw new Left();
     const task = kit.lib.getDocument({
       data,
       isEvalSupported: false, // no code made from a PDF's fonts: a hole in versions before 4.2.67 (GHSA-wgrm-67xf-hhpq)
@@ -376,7 +416,7 @@ export class PdfPages {
       throw new Trouble(name === 'PasswordException' ? 'password' : /InvalidPDF|FormatError|XRef/.test(name) ? 'damaged' : 'noreader');
     });
     this.open.set(job.key, { task, doc, callOff: null });
-    return doc;
+    return this.whileWanted(job, doc, 0);
   }
 
   private async draw(job: Job): Promise<void> {
@@ -389,24 +429,32 @@ export class PdfPages {
     const own = page.getViewport({ scale: 1 }), size = { w: own.width, h: own.height };
     if (!(size.w > 0 && size.h > 0 && Number.isFinite(size.w * size.h))) throw new Trouble('page');
     known.sizes.set(job.page, size);
-    const px = pdfPixels(size, job.sharp), url = await this.paint(job, page, size, px);
+    const px = pdfPixels(size, job.sharp), { url, printed } = await this.paint(job, page, size, px);
     known.wasSlow = false;
     if (this.closed) { this.paper.drop(url); return; }
-    const made: Kept = { url, ...px, page: job.page, path: job.ask.path, key: job.key, sharp: job.sharp };
+    const made: Kept = { url, ...px, page: job.page, path: job.ask.path, key: job.key, sharp: job.sharp, printed };
+    const old = this.kept.get(this.nameOf(made));
+    if (old) this.paper.drop(old.url);
     this.kept.set(this.nameOf(made), made);
+    if (printed && this.awake) {
+      this.awake = false;
+      this.paper.awake(() => { this.awake = true; if (!this.closed) this.next(); });
+    }
   }
 
-  private async paint(job: Job, page: PdfPage, size: Size, px: Size): Promise<string> {
+  private async paint(job: Job, page: PdfPage, size: Size, px: Size): Promise<{ url: string; printed: boolean }> {
     // PDF.js draws with the main window's frames. A window that has none now (minimised, with the space in a pop-out)
     // would leave the page waiting; what it draws for printing does not wait for frames.
-    const intent = (await this.paper.frames()) ? 'display' : 'print';
+    const printed = !(await this.paper.frames());
     const canvas = this.paper.canvas(px.w, px.h);
     try {
-      const task = page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: page.getViewport({ scale: px.w / size.w }), intent });
+      const task = page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: page.getViewport({ scale: px.w / size.w }), intent: printed ? 'print' : 'display' });
+      job.painting = true;
       job.cancel = () => task.cancel();
       if (!this.wanted(job)) this.cancel(job);
       await this.within(task.promise);
-      return await this.paper.picture(canvas);
+      job.cancel = null;
+      return { url: await this.paper.picture(canvas), printed };
     } finally {
       job.cancel = null;
       canvas.width = canvas.height = 0; // (a phone gives a canvas's memory back only then)
