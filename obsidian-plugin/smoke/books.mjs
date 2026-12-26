@@ -242,7 +242,7 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       return s;
     });
     await height(1700);
-    await page.locator('[data-book="next"][disabled]').waitFor(); // (its last page is in sight now)
+    await page.waitForFunction(() => { const [at, all] = document.querySelector('.fn-book-where').textContent.split(' · ')[0].split(' / '); return at === all; });
     same(await page.evaluate(() => window.reading.kept.get('forma-book:m')), newer, 'the later place of another tab stays');
 
     // The first page of the last chapter, in a window so high that all of it shows, and then not any more.
@@ -340,6 +340,31 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.getByRole('link', { name: 'back up' }).click();
     await page.keyboard.press('ArrowRight');
     same((await told()).map((r) => [r.href, r.finished]), [['OPS/c2.xhtml', true], ['OPS/c3.xhtml', true]], 'a note looked at and left again does not take the end away');
+    // The same page left long ago is no way back for a link that is followed after a search.
+    await chapter('One');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+f');
+    await page.locator('.fn-book-panel input').fill('3-59');
+    await page.locator('.fn-book-line mark').first().waitFor();
+    await page.locator('.fn-book-line').first().click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'back up' }).click();
+    await page.keyboard.press('ArrowRight');
+    same((await told()).at(-1).finished, false, 'a page left long ago is not what a link leads back to');
+    // Opened by a link, a book that an earlier Forma read to its last picture: Back asks again.
+    await page.evaluate(() => window.reading.read(true, 'closing'));
+    await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99 });
+    await page.evaluate(() => { const p = window.reading.read(false, 'closing'); window.reading.openAt('OPS/c1.xhtml', 0.5); return p; });
+    await page.locator('[data-book="back"]').click();
+    await page.waitForFunction(() => window.reading.told().length > 0);
+    same((await told()).map((r) => r.finished), [true], 'a link followed first does not lose it');
+    // Opened at its last page, which was not the last one in a smaller window: Next says it is read.
+    await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99, finished: false });
+    await page.evaluate(() => window.reading.read());
+    await page.locator('[data-book="next"]').click();
+    ok(await page.locator('[data-book="next"]').isDisabled(), '(once)');
+    await page.keyboard.press('ArrowRight');
+    same((await told()).map((r) => r.finished), [false, true], 'a book opened at its last page is read with Next');
     // The clock was a day ahead and is set right while the book is open: what the phone read since is offered.
     await page.evaluate(async () => { window.reading.clock.ahead = 86400000; await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');

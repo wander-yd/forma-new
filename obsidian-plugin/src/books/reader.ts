@@ -35,7 +35,7 @@ export interface ReaderHost {
 /** Where to show a chapter: a share of it, its last page, a named place in it, or the words found. */
 type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number };
 /** A place that was left, for the way back: whether it was the end of the book, or only looked at ([BookReader.ended], [looked]). */
-type Left = Place & { ended: boolean; looked: boolean };
+type Left = Place & { ended: boolean; looked: boolean; unasked: OwnPlace | null };
 type Panel = 'contents' | 'find' | 'size';
 
 const SIZES = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -270,7 +270,7 @@ export class BookReader {
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
     const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
-    const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false } } : opening.ask && { offer: opening.ask, back: null };
+    const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false, unasked: null } } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
@@ -326,7 +326,9 @@ export class BookReader {
     this.counted = true;
     this.looked = false;
     this.ended = this.isEnd();
+    this.from = null;
     this.keep(this.host.now(), this.ended);
+    this.status();
   }
 
   private keep(at: number, finished: boolean): void {
@@ -346,11 +348,16 @@ export class BookReader {
   /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
   private get readToEnd(): boolean { return this.ended || (!this.looked && this.isEnd()); }
 
-  private leave(): Left { return { ...this.place, ended: this.readToEnd, looked: this.looked }; }
+  /** The last page is shown, and nobody was told: the book opened there. */
+  private get untold(): boolean { return !this.looked && this.own?.finished !== true && this.isEnd(); }
+
+  private leave(): Left { return { ...this.place, ended: this.readToEnd, looked: this.looked, unasked: this.unasked }; }
 
   private goBack(to: Left): void {
     this.go(to.chapter, { at: to.at }, to.ended);
     this.looked = to.looked;
+    this.unasked = to.unasked;
+    this.answer();
   }
 
   private answer(): void {
@@ -374,6 +381,7 @@ export class BookReader {
   /** Shows a chapter. [ended]: whether that place is the end of the book, as far as is known; without it, what is looked at from the end. */
   private go(chapter: number, target: Target, ended = this.readToEnd && chapter > lastChapter(this.book.chapters)): void {
     this.unasked = null;
+    if (!('anchor' in target)) this.from = null;
     this.looked = 'anchor' in target || 'found' in target || 'words' in target;
     this.unmark();
     this.revoke();
@@ -491,7 +499,10 @@ export class BookReader {
       this.status();
     } else {
       const chapter = this.beside(by);
-      if (chapter < 0) return;
+      if (chapter < 0) {
+        if (by > 0 && this.untold) this.remember();
+        return;
+      }
       this.go(chapter, by > 0 ? { at: 0 } : { end: true }, was && (by > 0 || chapter > last));
     }
     this.readOn = true;
@@ -510,7 +521,7 @@ export class BookReader {
     this.heading.textContent = [this.book.title, name].filter(Boolean).join(' · ');
     this.where.textContent = [`${this.pages.page + 1} / ${this.pages.count}`, pct].filter(Boolean).join(' · ');
     this.prev.disabled = this.pages.page === 0 && this.beside(-1) < 0;
-    this.next.disabled = this.pages.page >= this.pages.count - 1 && this.beside(1) < 0;
+    this.next.disabled = this.pages.page >= this.pages.count - 1 && this.beside(1) < 0 && !this.untold;
   }
 
   private follow(link: BookLink): void {
