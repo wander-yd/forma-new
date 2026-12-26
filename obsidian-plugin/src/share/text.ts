@@ -224,7 +224,7 @@ function cleanBlock(b: Block, embeds: Embeds): Block {
     case 'paragraph': return { type: 'paragraph', depth: b.depth, content: cleanRuns(b.content), src };
     case 'heading': return { type: 'heading', level: b.level, content: cleanRuns(b.content), src };
     case 'item': return { type: 'item', style: b.style, depth: b.depth, ...(b.checked === undefined ? {} : { checked: b.checked }), ...(b.wip ? { wip: true as const } : {}), content: cleanRuns(b.content), src };
-    case 'table': return { type: 'table', align: b.align, rows: b.rows.map((r) => r.map(cleanRuns)), ...(b.fill ? { fill: b.fill } : {}), ...(b.widths ? { widths: b.widths } : {}), ...(b.heights ? { heights: b.heights } : {}) };
+    case 'table': return { type: 'table', align: b.align, rows: b.rows.map((r) => r.map(cleanRuns)), ...(b.fill ? { fill: b.fill } : {}), ...(b.widths ? { widths: b.widths } : {}), ...(b.heights ? { heights: b.heights } : {}), ...(b.formulas ? { formulas: b.formulas } : {}) };
     // (The word after ``` is not shown; one word can only be the language.)
     case 'code':
       if (isDiagramLang(b.lang)) return { type: 'code', lang: 'mermaid', text: diagramWords(b.text) };
