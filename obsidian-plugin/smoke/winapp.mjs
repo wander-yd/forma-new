@@ -47,9 +47,11 @@ let child, page, browser, blocked = [];
 /** The WebView2 programs that run, and how they were started: what to look at when the window cannot be reached. */
 const webviews = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' or Name='forma-app.exe'\" | ForEach-Object { $_.CommandLine }"], { encoding: 'utf8' });
 async function start() {
-  child = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: 'ignore' });
+  child = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: ['ignore', 'ignore', 'pipe'] });
+  child.said = '';
+  child.stderr.on('data', (d) => { child.said += d; });
   let code;
-  child.gone = new Promise((r) => { child.once('exit', (c) => { code = c ?? -1; r(); }); });
+  child.gone = new Promise((r) => { child.once('exit', (c) => { code = child.code = c ?? -1; r(); }); });
   const end = Date.now() + 40_000;
   for (;;) {
     try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 5000 }); page = browser.contexts()[0]?.pages()[0]; if (page) break; } catch (e) { if (Date.now() > end) throw new Error(`${e.message}\n${webviews()}`); }
@@ -192,17 +194,14 @@ try {
     // What the page asks the other side for while it closes, told when this fails.
     const asked = [], from = Date.now();
     await page.exposeFunction('__asked', (t) => { asked.push(`${Date.now() - from} ${t}`); });
-    const ipc = (what) => (q) => { const u = (q.request?.() ?? q).url(); if (u.includes('ipc.localhost')) asked.push(`${Date.now() - from} ${decodeURIComponent(u.split('/').pop())} ${what}${q.status ? ` ${q.status()} ${q.headers()['tauri-response'] ?? ''}` : ''}`); };
-    page.on('request', ipc('...'));
-    page.on('response', ipc('done'));
-    page.on('requestfailed', ipc('failed'));
     await page.evaluate(() => {
       for (const e of ['blur', 'pagehide', 'error', 'unhandledrejection']) window.addEventListener(e, (x) => window.__asked(`${e} ${x.message ?? x.reason ?? ''}`));
       document.addEventListener('visibilitychange', () => window.__asked(document.visibilityState));
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__asked(`${decodeURIComponent(e.name)} ${Math.round(e.duration)} ms, ${e.responseStatus}`); }).observe({ type: 'resource' });
       return window.__TAURI__.event.listen('closing', () => window.__asked(`closing; ${document.activeElement?.className}`)).then(() => {});
     });
     const ms = await close();
-    console.log(`  after ${ms} ms`);
+    console.log(`  after ${ms} ms, with ${child.code} ${child.said}`);
     ok(ms >= 0 && ms < 5000, `the window closes by itself, soon (${ms} ms)`);
     const kept = titles(await file('旅行/Trip.forma'));
     ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}\n    ${asked.join('\n    ')}`);
