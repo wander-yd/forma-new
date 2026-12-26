@@ -13,9 +13,10 @@ import { Mine } from './mine';
 import { Room } from './room';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-/** (Without what says nothing: an empty list of lines, the order of what a Boundary is round, and its numbers when it says that.) */
+const isRound = (x: unknown): boolean => typeof x === 'object' && x !== null && ['formaIds', 'end1Id', 'range'].some((k) => k in x);
+/** (Without what says nothing: an empty list of lines, the order of lines, Boundaries and summaries, the order of what a Boundary is round, and its numbers when it says that.) */
 const canon = (v: unknown): unknown => {
-  if (Array.isArray(v)) return v.map(canon);
+  if (Array.isArray(v)) return v.some((x) => isRound(x)) ? v.map(canon).sort((x, y) => ((x as Json).id! < (y as Json).id! ? -1 : 1)) : v.map(canon);
   if (!v || typeof v !== 'object') return v;
   const o = v as Json, round = Array.isArray(o.formaIds);
   return Object.fromEntries(Object.keys(o).sort().filter((k) => !(round && k === 'range') && !(k === 'relationships' && (o[k] as unknown[]).length === 0)).map((k) => [k, k === 'formaIds' ? [...(o[k] as string[])].sort() : canon(o[k])]));
@@ -52,9 +53,10 @@ function change(s: RawSheet, d: Dice, fresh: () => string, only: string | null =
 }
 function settle(s: RawSheet, before: RawSheet): void { settleSpans(s.rootTopic, before.rootTopic); settleLines(s, before); }
 
-/** [s] without what is not drawn: a summary whose Node was deleted, and lines to it. A room never has them. */
+/** [s] without what is not drawn: a summary whose Node was deleted, a Boundary round nothing, and lines to them. A room never has them. */
 function tidy(s: RawSheet): RawSheet {
   for (const t of all(s.rootTopic)) if (t.summaries) { t.summaries = (t.summaries as Json[]).filter((e) => kidsOf(t, 'summary').some((c) => c.id === e.topicId)); if ((t.summaries as Json[]).length === 0) delete t.summaries; }
+  for (const t of all(s.rootTopic)) if (t.boundaries) { t.boundaries = (t.boundaries as Json[]).filter((e) => !e.formaIds || (e.formaIds as string[]).some((x) => kidsOf(t, 'attached').some((c) => c.id === x))); if ((t.boundaries as Json[]).length === 0) delete t.boundaries; }
   const ends = endsAlong([s.rootTopic]);
   if (s.relationships) s.relationships = linesOf(s).filter((l) => ends.has(l.end1Id as string) && ends.has(l.end2Id as string));
   return s;
@@ -185,6 +187,29 @@ for (let seed = FROM; seed < FROM + N / 4; seed++) {
   t.settle();
 }
 
+/** [s] without the order of the Nodes: of two neighbours that both went, the first one back cannot know which side it was on. */
+const anyOrder = (s: RawSheet): string => { const c = clone(s); for (const t of all(c.rootTopic)) for (const l of LISTS) if (t.children?.[l]) (t.children as Json)[l] = [...kidsOf(t, l)].sort((x, y) => (x.id < y.id ? -1 : 1)); return text(c); };
+// Three people delete things, one after the other, and each takes that back, in whatever order: all is as it was, with lines, Boundaries and summaries.
+for (let seed = FROM; seed < FROM + N / 2; seed++) {
+  const d = dice(seed + 13e6), t = new Table(withFloats(), ['ann', 'ben', 'mei']);
+  let i = 0;
+  for (let k = 0; k < 12; k++) { t.edit(d.upTo(3), (s) => change(s, d, () => `x${i++}`)); t.settle(); }
+  // (In whatever order: only of deletes that do not need one another. Not what another one was in, for then there is nowhere to go; a summary's Node moves with what it is about.)
+  const was = anyOrder(t.who(0).sheet), did: number[] = [], over = new Set<string>(), sums = all(t.who(0).sheet.rootTopic).some((x) => x.summaries);
+  for (let k = 0; k < 3; k++) {
+    const p = d.upTo(3), nodes = all(t.who(p).sheet.rootTopic).slice(1).filter((x) => !over.has(x.id));
+    if (nodes.length === 0) break;
+    const one = d.pick(nodes);
+    if (!sums) for (const x of all(t.who(p).sheet.rootTopic)) if (all(x).includes(one)) over.add(x.id);
+    t.edit(p, dropped(one.id)); did.push(p);
+    t.settle();
+  }
+  // (Each takes back their own last one first.)
+  if (sums) did.reverse(); else did.sort(() => d.rnd() - 0.5);
+  for (const p of did) { t.who(p).undo(); t.settle(); }
+  assert.equal(anyOrder(t.who(0).sheet), was, `all back, seed ${seed}`);
+}
+
 // Two people, each in a branch of their own: when one takes back everything, the other's work is there, whole.
 for (let seed = FROM; seed < FROM + N / 4; seed++) {
   // (Without the line between the two branches: when each takes one end of it away, it is of both.)
@@ -204,7 +229,8 @@ for (let seed = FROM; seed < FROM + N / 4; seed++) {
 
 const table = (): Table => new Table(withFloats(), ['ann', 'ben']);
 const title = (id: string, to: string) => (s: RawSheet): void => { get(s, id).title = to; };
-const drop = (id: string) => (s: RawSheet): void => { for (const p of all(s.rootTopic)) for (const l of LISTS) if (kidsOf(p, l).some((c) => c.id === id)) { const rest = kidsOf(p, l).filter((c) => c.id !== id); if (rest.length) (p.children as Json)[l] = rest; else delete (p.children as Json)[l]; if (Object.keys(p.children!).length === 0) delete p.children; return; } };
+function dropped(id: string) { return (s: RawSheet): void => { for (const p of all(s.rootTopic)) for (const l of LISTS) if (kidsOf(p, l).some((c) => c.id === id)) { const rest = kidsOf(p, l).filter((c) => c.id !== id); if (rest.length) (p.children as Json)[l] = rest; else delete (p.children as Json)[l]; if (Object.keys(p.children!).length === 0) delete p.children; return; } }; }
+const drop = dropped;
 const into = (id: string, p: string) => (s: RawSheet): void => { const t = get(s, id); drop(id)(s); const to = get(s, p); to.children = { ...to.children, attached: [...kidsOf(to, 'attached'), t] }; };
 const kids = (s: RawSheet, id: string): string[] => kidsOf(get(s, id), 'attached').map((t) => t.id);
 
@@ -540,6 +566,64 @@ for (const first of [0, 1]) for (const more of [false, true]) {
   assert.deepEqual([kids(room.sheet, 'a'), lines(room.sheet)], [['a1', 'a2', 'a3', 's1', 's2'], ['l1 a1-b2 then']]);
   op({ k: 'set', id: 'a', at: ['labels', 'w'], v: true, after: 'gone' }, { k: 'set', id: 'a', at: ['labels', 'v'], v: true, after: 'x' });
   assert.deepEqual(get(room.sheet, 'a').labels, ['x', 'v', 'y', 'w']);
+}
+{ // Two people drew a line to one Node: each of them used it.
+  const t = table();
+  t.edit(0, add('n', 'c')); t.settle(); t.edit(1, line('l2', 'a', 'n')); t.settle(); t.edit(0, line('l3', 'b', 'n')); t.settle();
+  assert.equal(t.who(0).undo().left, 0);
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 1 });
+  assert.deepEqual(lines(t.settle()), ['l1 a1-b2 then', 'l2 a-n']);
+  const u = table();
+  u.edit(1, line('l2', 'a', 'c')); u.edit(0, line('l3', 'b', 'c')); u.edit(0, drop('c')); u.send(1); u.send(0); u.send(0);
+  assert.deepEqual([kids(u.settle(), 'r'), lines(u.who(0).sheet)], [['a', 'b', 'c'], ['l1 a1-b2 then', 'l2 a-c', 'l3 b-c']]);
+}
+// A line at a Boundary that is there again because of a Node put in it.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(1, line('l2', 'c', 'f1')); t.settle();
+  t.edit(0, (s) => { drop('b1')(s); drop('b2')(s); }); t.edit(1, (s) => { add('b3', 'b')(s); (get(s, 'b').boundaries as Json[])[0].formaIds = ['b1', 'b2', 'b3']; });
+  t.send(first); t.send(1 - first);
+  assert.deepEqual([members(t.settle(), 'b'), lines(t.who(0).sheet)], [[['f1', ['b3']]], ['l2 c-f1']]);
+}
+// A Boundary that two people emptied, or a new one round what is gone, goes with its lines.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(1, line('l2', 'c', 'f1')); t.settle();
+  t.edit(0, into('b1', 'c')); t.edit(1, into('b2', 'c')); t.send(first); t.send(1 - first);
+  assert.deepEqual([members(t.settle(), 'b'), lines(t.who(0).sheet)], [undefined, ['l1 a1-b2 then']]);
+  const u = table();
+  u.edit(0, (s) => { get(s, 'a').boundaries = [{ id: 'g', formaIds: ['a1', 'a2'] }]; line('l3', 'c', 'g')(s); }); u.edit(1, (s) => { drop('a1')(s); drop('a2')(s); }); u.send(first); u.send(1 - first);
+  assert.deepEqual([members(u.settle(), 'a'), lines(u.who(0).sheet)], [undefined, []]);
+}
+// Taken out of a branch that is deleted, and out of its Boundary with that: the branch goes all the same.
+for (const first of [0, 1]) {
+  const t = table();
+  t.edit(0, drop('b')); t.edit(1, into('b2', 'c')); t.send(first); t.send(1 - first);
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'r'), kids(s, 'c'), lines(s)], [['a', 'c'], ['b2'], ['l1 a1-b2 then']]);
+}
+{ // Deleted and back: what somebody else did to it before is still known.
+  const t = table();
+  t.edit(0, add('n', 'c')); t.settle(); t.edit(1, line('l2', 'a', 'n')); t.settle(); t.edit(0, drop('n')); t.settle();
+  assert.equal(t.who(0).undo().left, 0); t.settle();
+  assert.deepEqual(t.who(0).undo(), { change: null, left: 1 });
+  assert.deepEqual(lines(t.settle()), ['l1 a1-b2 then', 'l2 a-n']);
+}
+// Two people each delete one end of a line, and one Node of a Boundary each, and both take it back: all is there.
+for (const [mine, his] of [['b2', 'a1'], ['b2', 'b1']]) for (const back of [[0, 1], [1, 0]]) {
+  const t = table(), was = text(t.who(0).sheet);
+  t.edit(0, drop(mine)); t.settle(); t.edit(1, drop(his)); t.settle();
+  for (const i of back) { t.who(i).undo(); t.settle(); }
+  assert.equal(text(t.who(0).sheet), was, `${mine} and ${his}`);
+}
+// The name of a view box follows its branch: that is no change of the box.
+for (const first of [0, 1]) {
+  const t = table(), named = (name: string) => (s: RawSheet): void => { title('b', name)(s); title('v', `${name} · Kanban view`)(s); };
+  t.edit(0, (s) => { s.rootTopic.children!.detached = [...kidsOf(s.rootTopic, 'detached'), node('v', 'Days · Kanban view', { formaView: { of: 'b', look: 'kanban' }, position: { x: 0, y: 0 } })]; }); t.settle();
+  t.edit(1, named('Tour')); t.settle();
+  assert.equal(get(t.who(0).sheet, 'v').title, 'Tour · Kanban view');
+  t.edit(0, drop('v')); t.edit(1, named('Trip')); t.send(first); t.send(1 - first);
+  assert.deepEqual([find(t.settle(), 'v'), get(t.who(0).sheet, 'b').title], [undefined, 'Trip']);
 }
 { // Two people each put a Node in one Boundary: both are in it. What it is counted from says nothing by itself.
   const t = table(), more = (id: string) => (s: RawSheet): void => { add(id, 'b')(s); const f = (get(s, 'b').boundaries as Json[])[0]; f.formaIds = [...(f.formaIds as string[]), id]; };

@@ -2,8 +2,8 @@
 // commands that change a map say nothing about it: the two versions are compared. They are snapshots (store/snapshot.ts),
 // in which what did not change is the very same object, so only what changed is looked at, whatever the size of the map.
 //
-// What goes because a Node is deleted (a line to it, its place in a Boundary, a Boundary with nothing left in it) is not
-// said: the room does that itself, so that it stays when the Node does (room.ts).
+// What goes because a Node is deleted, or put under another one (a line to it, its place in a Boundary, a Boundary with
+// nothing left in it), is not said: the room does that itself, so that it stays when the Node does (room.ts).
 // A pure calculation.
 
 import type { RawSheet, RawTopic } from '../xmind';
@@ -62,16 +62,17 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unk
       });
     }
   }
-  const gone = (id: unknown): boolean => was.has(id as string) && !now.has(id as string), ends = new Set<unknown>();
+  const ends = new Set<unknown>();
   for (const [id, { t, p, l }] of now) {
     const o = was.get(id);
     if (!o || o.t === t) continue;
     // A note box is one text: who changes a word of it says all of it, so that two texts are never mixed.
     const box = isNoteBox(t, l === 'detached' && p === b.id) || isNoteBox(o.t, o.l === 'detached' && o.p === a.id);
     const kids = new Set(kidsOf(t, 'attached').map((c) => c.id));
-    fields(id, o.t, t, ops, { box, gone, goes: (_, e) => {
+    const topics = new Set(kidsOf(t, 'summary').map((c) => c.id));
+    fields(id, o.t, t, ops, { box, kids, goes: (_, e) => {
       const ids = Array.isArray(e[MEMBERS]) ? (e[MEMBERS] as unknown[]) : [];
-      const out = gone(e.topicId) || (ids.some(gone) && !ids.some((x) => kids.has(x as string)));
+      const out = (typeof e.topicId === 'string' && !topics.has(e.topicId)) || (ids.length > 0 && !ids.some((x) => kids.has(x as string)));
       if (out) ends.add(e.id);
       return out;
     } });
@@ -82,6 +83,8 @@ function nodes(a: RawTopic, b: RawTopic, ops: Op[]): { dels: Op[]; ends: Set<unk
     for (const x of bracketsOn(t)) ends.add(x);
     if (p === null || !was.has(p) || now.has(p)) dels.push({ k: 'del', id });
   }
+  // (A Boundary that went along with its Nodes is still there.)
+  for (const { t } of now.values()) for (const x of bracketsOn(t)) ends.delete(x);
   return { dels, ends };
 }
 
@@ -105,14 +108,14 @@ function staying(xs: readonly string[], ys: readonly string[]): Set<string> {
 interface Known {
   /** It is a note box. */
   box?: boolean;
-  /** Is this Node deleted in the change? */
-  gone?(id: unknown): boolean;
-  /** Item [e] of field [key] is not there any more: does it go because of a deleted Node? */
+  /** What hangs under it now. */
+  kids?: ReadonlySet<string>;
+  /** Item [e] of field [key] is not there any more: does it go because of Nodes that did? */
   goes(key: string, e: Json): boolean;
 }
 
 /** What changed of the fields of [id]. */
-function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, goes }: Known): void {
+function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, kids, goes }: Known): void {
   const set = (at: readonly string[], v: unknown, after?: { after: string | null }): void => { ops.push(v === undefined ? { k: 'set', id, at } : { k: 'set', id, at, v, ...after }); };
   /** Where [x], new in the list [to], is there: said only when one that was there before comes after it. */
   const spot = (x: string, to: readonly string[], had: { has(x: string): boolean }): { after: string | null } | undefined => { const i = to.indexOf(x); return to.slice(i + 1).some((y) => had.has(y)) ? { after: to[i - 1] ?? null } : undefined; };
@@ -122,7 +125,7 @@ function fields(id: string, a: Json, b: Json, ops: Op[], { box = false, gone, go
       if (same(x[k], y[k]) || (k === 'range' && Array.isArray(y[MEMBERS]))) continue;
       const p = at.length === 2 && k === MEMBERS ? wordsIn(x[k]) : null, q = p && wordsIn(y[k]);
       if (!p || !q || q.size === 0) { set([...at, k], y[k]); continue; }
-      for (const w of p) if (!q.has(w) && !gone?.(w)) set([...at, k, w], undefined);
+      for (const w of p) if (!q.has(w) && kids?.has(w)) set([...at, k, w], undefined);
       for (const w of q) if (!p.has(w)) set([...at, k, w], true);
     }
   };

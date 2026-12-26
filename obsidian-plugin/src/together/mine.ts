@@ -10,8 +10,8 @@ import { type Change, type Numbered, type Op, LISTS, alike, fieldsOf, kidsOf, pa
 import { WORDS, diff } from './diff';
 import { type Mark, Room } from './room';
 
-/** The map before and after something done here, by the own change with the count [c]. */
-interface Step { c: number; before: RawSheet; after: RawSheet }
+/** The map before and after something done here, by the own change with the count [c], and the number that has. */
+interface Step { c: number; n: number; before: RawSheet; after: RawSheet }
 /** What an undo or redo did. [change]: to be sent; null when nothing of it could be done. [left]: how many things were left alone, for somebody else changed them since. */
 export interface Taken { change: Change | null; left: number }
 
@@ -44,7 +44,7 @@ export class Mine {
   edit(after: RawSheet): Change | null {
     const before = this.sheet, ops = diff(before, share(this.seenAs, after, this.hints) as unknown as RawSheet), c = this.did(ops);
     if (!c) return null;
-    this.undos.push({ c: c.c, before, after: this.sheet });
+    this.undos.push({ c: c.c, n: this.room.n, before, after: this.sheet });
     if (this.undos.length > STEPS) this.undos.shift();
     this.redos = [];
     return c;
@@ -65,7 +65,7 @@ export class Mine {
         const before = this.sheet;
         this.on(w);
         this.look();
-        for (const s of [...this.undos, ...this.redos]) if (s.c === w.c) Object.assign(s, { before, after: this.sheet });
+        for (const s of [...this.undos, ...this.redos]) if (s.c === w.c) Object.assign(s, { n: this.room.n, before, after: this.sheet });
       }
     }
     this.look();
@@ -94,7 +94,7 @@ export class Mine {
     if (!step) return { change: null, left: 0 };
     const before = this.sheet, { ops, left } = this.mine(diff(step.after, step.before), step);
     const change = this.did(ops);
-    if (change) to.push({ c: change.c, before, after: this.sheet });
+    if (change) to.push({ c: change.c, n: this.room.n, before, after: this.sheet });
     return { change, left };
   }
 
@@ -103,10 +103,10 @@ export class Mine {
    * nobody else touched since. A step that made Nodes of words, or words of Nodes, is taken back whole or not at all:
    * half of it would show the same words twice, or nowhere.
    */
-  private mine(ops: readonly Op[], { before, after }: Step): { ops: Op[]; left: number } {
+  private mine(ops: readonly Op[], { n, before, after }: Step): { ops: Op[]; left: number } {
     // Tried one after the other on a copy, for one may need the one before it (a Node out of the one that goes).
     const room = this.room.copy(), to = placesIn(before), was = placesIn(after);
-    const others = (m: Mark | undefined): boolean => m !== undefined && m.by !== this.me;
+    const others = (m: Mark | undefined): boolean => m !== undefined && m.by !== this.me && m.n > n;
     const asLeft = (id: string, at: readonly string[]): boolean => {
       const now = id === '' ? room.sheet : room.topic(id), then = id === '' ? after : was.get(id)?.t;
       return now !== undefined && then !== undefined && alike(partOf(now, at), partOf(then, at)) && !others(room.last(id, at));
@@ -121,20 +121,23 @@ export class Mine {
             // (One that floats is where its position says.)
             && !(now.l === 'detached' && others(room.last(op.id, ['position']))) && room.has(op.p) && !room.within(op.p, op.id);
         }
-        // (Not with anything in it that was there before the step, or that somebody else changed or put there.)
+        // (Not with anything in it that was there before the step, or that somebody else changed or put there. As it is now: a Boundary may have gone from it here with the Node taken out of it.)
         case 'del': return room.has(op.id) && room.under(op.id).every((t) => {
           const then = was.get(t.id)?.t;
-          return then !== undefined && !to.has(t.id) && alike(fieldsOf(t), fieldsOf(then)) && !room.newer(t.id, this.me, -1);
+          return then !== undefined && !to.has(t.id) && alike(fieldsOf(this.room.topic(t.id) ?? t), fieldsOf(then)) && !room.newer(t.id, this.me, n);
         });
       }
     };
-    const partIn = (op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? room.sheet : room.topic(op.id); return t && partOf(t, op.at); };
+    const partIn = (r: Room, op: Op & { k: 'set' }): unknown => { const t = op.id === '' ? r.sheet : r.topic(op.id); return t && partOf(t, op.at); };
     const me: Numbered = { by: this.me, c: 0, seen: room.n, n: room.n, ops: [] };
-    const could = ops.filter((op) => { const now = ok(op); if (now) room.one(op, me); return now; });
-    room.end(me);
-    const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || alike(partIn(op), op.v)); // (no line to a Node that could not come back)
+    // (Something that is there again, or in its Boundary, since a Node before it in [ops] is: done, with nothing to say.)
+    const done = (op: Op): boolean => op.k === 'set' && op.v !== undefined && partIn(room, op) !== undefined && partIn(this.room, op) === undefined;
+    let along = 0;
+    const could = ops.filter((op) => { if (done(op)) { along++; return false; } const now = ok(op); if (now) room.one(op, me); return now; });
+    room.end();
+    const kept = could.filter((op) => op.k !== 'set' || op.v === undefined || alike(partIn(room, op), op.v)); // (no line to a Node that could not come back)
     const words = ops.some((o) => o.k === 'set' && WORDS.includes(o.at[0]));
-    const left = ops.length - kept.length, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
+    const left = ops.length - kept.length - along, nodes = ops.some((o) => o.k === 'put' || o.k === 'del');
     return left > 0 && words && nodes ? { ops: [], left } : { ops: kept, left };
   }
 }
