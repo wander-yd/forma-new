@@ -15,7 +15,7 @@ import { ownerKeys, seal, unseal } from '../src/share/seal';
 import { savesOf, setSaves } from '../src/store/saves';
 import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
-import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, requestUrl, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
@@ -27,6 +27,9 @@ import { drawKeySettings } from '../src/obsidian/keysettings';
 import { ShareDesk } from '../src/sharing/desk';
 import { CopyMaker } from '../src/sharing/make';
 import { drawShareSettings } from '../src/sharing/settings';
+import { calendarView, drawCalendarSettings } from '../src/calendar/settings';
+import { CalendarSource } from '../src/calendar/source';
+import { CalendarShelf, calendarAsk, calendarSecrets, newId } from '../src/obsidian/calendar';
 import { formaCommands, type CommandHost } from '../src/commands';
 import { newVaultIndex } from '../src/vault/linkfiles';
 import { keyText } from '../src/formakeys';
@@ -253,7 +256,24 @@ const dayText: TextFiles = {
 const sharedDays = new SharedDays(dayText);
 /** The saved filters of the Tasks tab, beside the days (main.ts). */
 const filters = new FilterStore(dayText);
-const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays);
+const daywheels: Daywheels = new Daywheels(plannerHost, sharedDays, () => { window.setTimeout(readCalendars, 500); });
+/** The calendars, as main.ts makes them; Obsidian's store of secrets is a list here, and the web fake-obsidian's. */
+const secretList = new Map<string, string>();
+const calendarApp = { secretStorage: { getSecret: (id: string) => secretList.get(id) ?? null, setSecret: (id: string, t: string) => { secretList.set(id, t); } } };
+const makeCalendars = (able = true): CalendarSource => new CalendarSource({
+  secrets: calendarSecrets((able ? calendarApp : {}) as never, localStore(leaf.app as never)),
+  shelf: new CalendarShelf('smoke'),
+  ask: calendarAsk(requestUrl as never, (ms) => new Promise((done) => { window.setTimeout(done, ms); })),
+  now: () => Date.now() + calendarLater,
+  rest: async () => {},
+  newId,
+});
+/** So much later (ms) it is for the calendars than on the page's clock. */
+let calendarLater = 0;
+let calendars = makeCalendars();
+const readCalendars = (): void => { if (daywheels.inSight) void calendars.refresh().catch(() => {}); };
+let calendarPage = calendarView();
+let calendarSettings: { el: HTMLElement; stop(): void } | null = null;
 /** Shared spaces, as main.ts makes them; the server is asked through the test (smoke/sharing.mjs puts `shareAsk` on the page). */
 const inPage = window as unknown as { shareAsk?(method: string, path: string, body: string | null, token: string | null): Promise<{ status: number; body: string }> };
 const sharing = new ShareDesk({
@@ -2038,6 +2058,42 @@ const map = {
     el.style.cssText = 'position:fixed;inset:0;z-index:40;overflow:auto;background:white;padding:12px';
     const section = drawShareSettings(el, { Setting: Setting as never, dialogs: plainDialogs_(document), notice: (m) => { notices.push(m); } }, sharing);
     shareSettings = { el, stop: () => section.stop() };
+  },
+  /** The Google Calendar part of the settings, on a page of its own; false: away again. [able]: this Obsidian can keep a secret. */
+  calendarSettings(on = true, able = true, again = false): void {
+    if (!again) calendarPage = calendarView(); // (the settings were closed)
+    calendarSettings?.stop();
+    calendarSettings?.el.remove();
+    calendarSettings = null;
+    if (!on) return;
+    if (!able) calendars = makeCalendars(false);
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'calendar-page';
+    el.style.cssText = 'position:fixed;inset:0;z-index:40;overflow:auto;background:white;padding:12px';
+    const section = drawCalendarSettings(el, { Setting: Setting as never, dialogs: plainDialogs_(document) }, calendars, calendarPage);
+    calendarSettings = { el, stop: () => section.stop() };
+  },
+  /** Obsidian closed and opened again: the calendars start from what the device kept. */
+  calendarsAgain(): void { this.calendarSettings(false); calendars = makeCalendars(); },
+  calendarsLater(ms: number): void { calendarLater += ms; },
+  /** An answer of the web that does not come until webRelease. */
+  webHold(): void { web.hold = true; },
+  /** What stands at an address of the web. */
+  webText(url: string, text: string, status = 200): void { web.texts[url] = { status, text }; },
+  /** The titles of the events on some days. */
+  calendarEvents: (from: string, to: string): string[] => calendars.on(from, to).map((e) => e.title),
+  /** Where [word] stands of all that is kept on the page: the store of secrets, the vault, the day files, the page's own storage, the calendars' database. */
+  async whereIs(word: string): Promise<string[]> {
+    const out: string[] = [], look = (where: string, text: string): void => { if (text.includes(word) && !out.includes(where)) out.push(where); };
+    for (const t of secretList.values()) look('secrets', t);
+    for (const [path, bytes] of vault.files) look(`file ${path}`, new TextDecoder('latin1').decode(bytes));
+    for (const [path, t] of dayFiles) look(`day file ${path}`, t);
+    for (let i = 0; i < localStorage.length; i++) look('localStorage', `${localStorage.key(i)} ${localStorage.getItem(localStorage.key(i)!)}`);
+    for (const row of await new CalendarShelf('smoke').all()) look('events', JSON.stringify(row));
+    look('page', document.documentElement.outerHTML);
+    for (const f of document.querySelectorAll('input')) look('page', f.value);
+    look('notices', notices.join());
+    return out;
   },
   /** The setup a device has, for a second device in a test. */
   shareLock: (): Promise<string | null> => sharing.lock(),

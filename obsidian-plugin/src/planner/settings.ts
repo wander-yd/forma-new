@@ -7,6 +7,8 @@ import { drawKeySettings, obsidianKeys } from '../obsidian/keysettings';
 import type { FormaKeys } from '../obsidian/keys';
 import type { ShareDesk } from '../sharing/desk';
 import { drawShareSettings } from '../sharing/settings';
+import { calendarView, drawCalendarSettings } from '../calendar/settings';
+import type { CalendarSource } from '../calendar/source';
 import { plainDialogs } from '../ui/dialogs';
 import { Brush, palette, paintBox } from './editors';
 import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
@@ -41,6 +43,8 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   keys: FormaKeys;
   /** Everything about shared spaces (src/sharing/desk.ts). */
   sharing: ShareDesk;
+  /** The calendars of Google Calendar this device reads (src/calendar/source.ts). */
+  calendars: CalendarSource;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -56,11 +60,15 @@ export class PlannerSettings extends PluginSettingTab {
   private readonly keyView = { all: false };
   private keyRows: { stop(): void } | null = null;
   private shareRows: { stop(): void } | null = null;
+  private calendarRows: { stop(): void } | null = null;
+  private calendarView = calendarView();
 
   /** The settings close: a key being recorded stops being recorded. */
   hide(): void {
     this.keyRows?.stop();
     this.shareRows?.stop();
+    this.calendarRows?.stop();
+    this.calendarView = calendarView(); // (an address that was pasted and not added is forgotten)
     super.hide();
   }
 
@@ -179,6 +187,8 @@ export class PlannerSettings extends PluginSettingTab {
     this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app, this.plugin.manifest.id), this.keyView);
     this.shareRows?.stop();
     this.shareRows = drawShareSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument), notice: (message, ms) => { new Notice(message, ms); } }, p.sharing);
+    this.calendarRows?.stop();
+    this.calendarRows = drawCalendarSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument) }, p.calendars, this.calendarView);
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')
