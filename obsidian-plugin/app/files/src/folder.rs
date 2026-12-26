@@ -1,0 +1,272 @@
+//! The one folder the app has open. The page asks for files by their path from that folder ("Trips/Plan.forma"); every path
+//! is checked here, so that whatever runs in the page can reach nothing outside it, and can write nothing in the folders of
+//! other programs inside it (.obsidian, .git, .stfolder: a file put there could be run by them).
+//!
+//! A write is whole or not at all: the bytes go into a new file beside the old one, are flushed to the disk, and that file
+//! then takes the old one's place in one step.
+
+use std::fs;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+
+/// How long a file that another program has open is waited for before a write fails (it is tried again later by the page).
+/// All of it together stays well under turns::STALE, or the turn could be taken away in the middle of the write.
+const BUSY: [u64; 7] = [10, 20, 50, 100, 200, 300, 400];
+/// Our own unfinished writes that a crash left behind go after this time.
+const LEFT: Duration = Duration::from_secs(60 * 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Stat {
+    /// Last change, ms since 1970.
+    pub mtime: u64,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Entry {
+    pub name: String,
+    pub dir: bool,
+    pub mtime: u64,
+    pub size: u64,
+}
+
+pub type Result<T> = std::result::Result<T, String>;
+
+pub struct Folder {
+    /// Its real place.
+    root: PathBuf,
+}
+
+/// What kind of folder the person picked, as far as the trial minds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    Plain,
+    /// Obsidian has it, or a folder it is in, open as a vault.
+    Vault,
+    /// Syncthing sends it, or a folder it is in, to other devices.
+    Synced,
+}
+
+impl Folder {
+    pub fn open(path: &Path) -> Result<Folder> {
+        let root = fs::canonicalize(path).map_err(|e| format!("The folder cannot be opened: {e}"))?;
+        if !root.is_dir() {
+            return Err("That is not a folder.".into());
+        }
+        Ok(Folder { root })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn look(&self) -> Look {
+        let has = |name: &str| self.root.ancestors().any(|d| d.join(name).exists());
+        if has(".stfolder") {
+            Look::Synced
+        } else if has(".obsidian") {
+            Look::Vault
+        } else {
+            Look::Plain
+        }
+    }
+
+    /// The path of a changed file as the page knows it; None for what it is not told about (names that start with a dot).
+    pub fn inside(&self, path: &Path) -> Option<String> {
+        let parts: Vec<_> = path.strip_prefix(&self.root).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        if parts.is_empty() || parts.iter().any(|p| p.starts_with('.')) { None } else { Some(parts.join("/")) }
+    }
+
+    /// What is directly in `folder` ("" for the top), without names that start with a dot; nothing when it is not there.
+    pub fn entries(&self, folder: &str) -> Result<Vec<Entry>> {
+        let dir = if folder.is_empty() { self.root.clone() } else { self.at(folder, false)? };
+        let Ok(list) = fs::read_dir(&dir) else { return Ok(vec![]) };
+        let mut out = vec![];
+        for e in list.flatten() {
+            let Ok(name) = e.file_name().into_string() else { continue }; // (a name that is no text cannot be asked for)
+            if name.starts_with('.') {
+                tidy(&e, &name);
+                continue;
+            }
+            // (A link is followed, as long as it stays inside.)
+            let linked = e.file_type().is_ok_and(|t| t.is_symlink());
+            let meta = if linked { fs::canonicalize(e.path()).ok().filter(|p| p.starts_with(&self.root)).and_then(|p| fs::metadata(p).ok()) } else { e.metadata().ok() };
+            let Some(meta) = meta else { continue };
+            let Stat { mtime, size } = stat_of(&meta);
+            out.push(if meta.is_dir() { Entry { name, dir: true, mtime: 0, size: 0 } } else { Entry { name, dir: false, mtime, size } });
+        }
+        Ok(out)
+    }
+
+    /// Is there a file or folder at `path`?
+    pub fn exists(&self, path: &str) -> Result<bool> {
+        match self.at(path, false) {
+            Ok(p) => Ok(p.exists()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The file at `path`; None when there is none.
+    pub fn stat(&self, path: &str) -> Result<Option<Stat>> {
+        match fs::metadata(self.at(path, false)?) {
+            Ok(m) if m.is_file() => Ok(Some(stat_of(&m))),
+            Ok(_) => Ok(None),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+            Err(e) => Err(told(path, e)),
+        }
+    }
+
+    pub fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let at = self.at(path, false)?;
+        busy(|| fs::read(&at)).map_err(|e| told(path, e))
+    }
+
+    pub fn mkdir(&self, path: &str) -> Result<()> {
+        fs::create_dir_all(self.at(path, true)?).map_err(|e| told(path, e))
+    }
+
+    /// Puts `data` in the file at `path`, whole or not at all; the file as it then is.
+    pub fn write(&self, path: &str, data: &[u8]) -> Result<Stat> {
+        let to = self.at(path, true)?;
+        let parent = to.parent().ok_or("no folder")?;
+        fs::create_dir_all(parent).map_err(|e| told(path, e))?;
+        match fs::metadata(&to) {
+            Ok(m) if m.is_dir() => return Err(format!("{path} is a folder")),
+            Ok(m) if m.permissions().readonly() => return Err(format!("{path} is read-only")),
+            _ => {}
+        }
+        let new = parent.join(format!("{TEMP}{}.tmp", uuid::Uuid::new_v4()));
+        let done = put(&new, data).and_then(|()| busy(|| fs::rename(&new, &to)));
+        if let Err(e) = done {
+            let _ = fs::remove_file(&new);
+            return Err(told(path, e));
+        }
+        fs::metadata(&to).map(|m| stat_of(&m)).map_err(|e| told(path, e))
+    }
+
+    /// Moves the file at `path` to the folder .trash at the top (Obsidian's own trash folder), where it can be found again.
+    /// Nothing happens when it is not there.
+    pub fn trash(&self, path: &str) -> Result<()> {
+        let from = self.at(path, true)?;
+        match fs::metadata(&from) {
+            Ok(m) if m.is_file() => {}
+            Ok(_) => return Err(format!("{path} is not a file")),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(told(path, e)),
+        }
+        let trash = self.root.join(".trash");
+        fs::create_dir_all(&trash).map_err(|e| told(path, e))?;
+        if !fs::canonicalize(&trash).is_ok_and(|t| t.starts_with(&self.root)) {
+            return Err("The .trash folder is somewhere else".into());
+        }
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let (stem, ext) = match name.rfind('.') { Some(i) if i > 0 => name.split_at(i), _ => (name, "") };
+        for n in 0..10_000 {
+            let to = trash.join(if n == 0 { name.to_string() } else { format!("{stem} {n}{ext}") });
+            // The name is taken first (it fails when there is such a file), so that nothing in the trash is ever replaced.
+            match fs::OpenOptions::new().write(true).create_new(true).open(&to) {
+                Ok(f) => drop(f),
+                Err(_) if to.exists() => continue,
+                Err(e) => return Err(told(path, e)),
+            }
+            return busy(|| fs::rename(&from, &to)).map_err(|e| {
+                let _ = fs::remove_file(&to); // (still the empty one made above)
+                told(path, e)
+            });
+        }
+        Err(format!("{path}: the trash is full of files with that name"))
+    }
+
+    /// Where `path` is on the disk. An error when it is no plain path from the top, or leads out of the folder over a link.
+    fn at(&self, path: &str, write: bool) -> Result<PathBuf> {
+        let no = || Err(format!("not a path in the folder: {path}"));
+        let mut to = self.root.clone();
+        for part in path.split('/') {
+            if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0']) {
+                return no(); // (':' would be a drive, or a hidden stream of a file, on Windows)
+            }
+            if write && (part.starts_with('.') || part.ends_with(['.', ' ']) || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)) || device(part)) {
+                return no();
+            }
+            to.push(part);
+        }
+        // What is there of it must be inside, wherever links lead.
+        let mut there = to.as_path();
+        let mut rest = vec![];
+        loop {
+            match fs::canonicalize(there) {
+                Ok(real) if real.starts_with(&self.root) => return Ok(rest.iter().rev().fold(real, |p, r| p.join(r))),
+                Ok(_) => return no(),
+                // (a link that leads nowhere is there too, and is not written through)
+                Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(there).is_err() => {
+                    let (Some(name), Some(up)) = (there.file_name(), there.parent()) else { return no() };
+                    rest.push(name.to_owned());
+                    there = up;
+                }
+                Err(e) if e.kind() == ErrorKind::NotADirectory => return if write { no() } else { Ok(to) },
+                Err(e) => return Err(told(path, e)),
+            }
+        }
+    }
+}
+
+/// How our own unfinished writes begin (a dot: Obsidian and the file list leave them out).
+const TEMP: &str = ".forma-";
+
+/// Takes away an unfinished write of ours that a crash left behind.
+fn tidy(e: &fs::DirEntry, name: &str) {
+    let ours = name.strip_prefix(TEMP).and_then(|n| n.strip_suffix(".tmp")).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+    if !ours {
+        return;
+    }
+    let age = e.metadata().and_then(|m| m.modified()).ok().and_then(|m| SystemTime::now().duration_since(m).ok());
+    if age.is_some_and(|a| a > LEFT) {
+        let _ = fs::remove_file(e.path());
+    }
+}
+
+/// Makes the new file at `at` with `data` in it, on the disk (a power cut after this loses nothing of it).
+fn put(at: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(at)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    if f.metadata()?.len() != data.len() as u64 {
+        return Err(std::io::Error::other("the disk did not take all of it"));
+    }
+    Ok(())
+}
+
+/// Does `work`, again after a moment while another program has the file (a virus scanner, a sync).
+fn busy<T>(work: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    for wait in BUSY {
+        match work() {
+            Err(e) if held(&e) => sleep(Duration::from_millis(wait)),
+            r => return r,
+        }
+    }
+    work()
+}
+
+/// Windows: access denied (a file being replaced or taken away), a sharing or a lock violation.
+fn held(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// A name that Windows keeps for a device, with any extension.
+fn device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()))
+}
+
+fn stat_of(m: &fs::Metadata) -> Stat {
+    let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+    Stat { mtime, size: m.len() }
+}
+
+fn told(path: &str, e: std::io::Error) -> String {
+    format!("{path}: {e}")
+}

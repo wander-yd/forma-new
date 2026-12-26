@@ -9,7 +9,7 @@ import { fileKind } from '../src/attach/embed';
 import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
-import type { BrowserFiles } from './files';
+import type { ShellFiles } from './places';
 
 /** Files bigger than this are not loaded as a picture or video address (the page would hold the whole file). */
 export const MAX_BLOB = 80 * 1024 * 1024;
@@ -56,7 +56,7 @@ export class WebVault implements Vault {
   /** The read of Obsidian's attachment folder setting, started on the first use. */
   private attachment: Promise<unknown> | undefined;
 
-  constructor(private readonly files: BrowserFiles) {}
+  constructor(private readonly files: ShellFiles) {}
 
   // ------------------------------------------------------------ the Vault the screen uses
 
@@ -120,6 +120,9 @@ export class WebVault implements Vault {
       if (dirOf(path) === folder && !seen.has(path) && !(await this.files.stat(path))) this.forget(path);
     }
   }
+
+  /** Is a file directly in [folder] in the list? */
+  knows(folder: string): boolean { return [...this.index.keys()].some((p) => dirOf(p) === folder); }
 
   /** A file was written here (saved by the map, or a new attachment; [mtime]: the file's own time after the write): its entry and address follow at once. */
   written(path: string, bytes: Uint8Array, mtime: number): void {

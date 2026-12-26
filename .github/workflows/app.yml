@@ -1,0 +1,84 @@
+# Forma's own app for Windows (docs/design/standalone-app.md): builds the installer and tries the installed program on a real
+# Windows. A trial (step A1): the installer is only kept with the run (Artifacts, 30 days). Nothing is released here, no
+# version changes, and the plugin's own check, build and release do not wait for this or know of it.
+name: Windows app (trial)
+
+on:
+  push:
+    paths: ['obsidian-plugin/app/**', 'obsidian-plugin/web/**', 'obsidian-plugin/smoke/winapp*', '.github/workflows/app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: obsidian-plugin
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            obsidian-plugin/package-lock.json
+            obsidian-plugin/app/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            obsidian-plugin/build/app-rust
+          key: app-${{ runner.os }}-${{ hashFiles('obsidian-plugin/app/Cargo.lock') }}
+      - run: npm ci
+      - run: npm ci --prefix app --no-audit --no-fund
+      - name: The files side by itself, and in turn with the plugin's code
+        run: |
+          (cd app && cargo test --locked -p forma-files && cargo build --locked -p forma-files --example count)
+          node smoke/winapp-turns.mjs
+      - name: Build the installer
+        run: |
+          rm -rf build/app-rust/release/bundle
+          (cd app/shell && ../node_modules/.bin/tauri build --ci -- --locked)
+          ls -l build/app-rust/release/bundle/nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Forma-Trial-Windows
+          path: obsidian-plugin/build/app-rust/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Install it, as a person would
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build/app-rust/release/bundle/nsis/*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA/Forma Trial" | Format-Table Name, Length
+      - name: The installed program in a real window
+        timeout-minutes: 8
+        run: node smoke/winapp.mjs "$LOCALAPPDATA/Forma Trial/forma-app.exe" build/app-shots
+      - name: Uninstall it; the folder of locks and the notes are not its own
+        if: success()
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA/Forma Trial/uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 3
+          if (Test-Path "$env:LOCALAPPDATA/Forma Trial/forma-app.exe") { throw 'it is still there' }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Forma/locks")) { throw 'the locks folder went with it' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-pictures
+          path: obsidian-plugin/build/app-shots
+          if-no-files-found: ignore
+          retention-days: 7

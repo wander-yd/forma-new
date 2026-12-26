@@ -1,0 +1,6 @@
+{
+  "identifier": "page",
+  "description": "What the page may ask besides the app's own commands: to hear the app's events",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
