@@ -187,11 +187,22 @@ try {
     await page.getByText('Trip.forma').first().click();
     await until(async () => (await drawn()).includes('T1'), 'a space in a folder');
     await child_('T1', 'Last words');
+    // What the page asks the other side for while it closes, told when this fails.
+    const asked = [], from = Date.now();
+    await page.exposeFunction('__asked', (t) => { asked.push(`${Date.now() - from} ${t}`); });
+    await page.evaluate(() => {
+      const core = window.__TAURI__.core, was = core.invoke;
+      try { core.invoke = (c, a, o) => { const r = was(c, a, o); window.__asked(`${c}...`); r.then(() => window.__asked(`${c} done`), (e) => window.__asked(`${c}: ${e}`)); return r; }; } catch (e) { window.__asked(`not told: ${e}`); }
+      if (core.invoke === was) window.__asked('not told');
+      for (const e of ['blur', 'pagehide', 'error', 'unhandledrejection']) window.addEventListener(e, (x) => window.__asked(`${e} ${x.message ?? x.reason ?? ''}`));
+      document.addEventListener('visibilitychange', () => window.__asked(document.visibilityState));
+      return window.__TAURI__.event.listen('closing', () => window.__asked(`closing; ${document.activeElement?.className}`)).then(() => {});
+    });
     const ms = await close();
     console.log(`  after ${ms} ms`);
     ok(ms >= 0 && ms < 5000, `the window closes by itself, soon (${ms} ms)`);
     const kept = titles(await file('旅行/Trip.forma'));
-    ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}`);
+    ok(kept.includes('Last words'), `the words being typed are in the file: ${kept}\n    ${asked.join('\n    ')}`);
     ok((await fs.readdir(locks)).length === 0, 'no lock is left');
   });
 
