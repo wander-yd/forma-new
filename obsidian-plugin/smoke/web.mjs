@@ -368,6 +368,20 @@ for (const phone of [false, true]) {
   });
 }
 
+// A Chinese PDF without its own font needs a table from beside the page: one the lost signal kept away is asked for again.
+await part('web PDF pages: a lost table', async () => {
+  const page = await open(false);
+  let tables = 0;
+  await page.route('**/pdfjs/cmaps/**', (route) => (++tables <= 1 ? route.abort() : route.continue()));
+  await page.evaluate(([b]) => web.put('chinese.pdf', b).then(() => web.put('Zh.forma', web.sampleWithFile('![[chinese.pdf|300x424]]'))), [[...readFileSync(join(here, 'pdf', 'chinese.pdf'))]]);
+  await page.evaluate((s) => web.start(false, s), standIn);
+  await page.click('.fw-open-btn');
+  await page.click('.fw-row.fw-file');
+  await until(page, () => !!document.querySelector('.fw-screen g[data-id="file1"] [data-pdf] image')?.getAttribute('href'), null, 'lost table: the page is drawn', 20000);
+  ok(tables >= 2, `lost table: it is asked for again (${tables})`);
+  await page.close();
+});
+
 console.log(`Web smoke: ${checks} checks`);
 await browser.close();
 server.close();
