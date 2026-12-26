@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { launch, phoneOptions } from './engine.mjs';
+import { copyPdfJs } from '../web/pdf-files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'build', 'smoke-web');
@@ -19,13 +20,14 @@ copyFileSync(join(here, 'web.html'), join(out, 'index.html'));
 copyFileSync(join(here, '..', 'web', 'web.css'), join(out, 'web.css'));
 copyFileSync(join(here, '..', 'styles.css'), join(out, 'styles.css'));
 copyFileSync(join(here, '..', 'node_modules', 'pele', 'dist', 'pele.global.js'), join(out, 'diagrams.js'));
+copyPdfJs(out);
 // OPFS needs a secure context: http://localhost is one, file:// is not.
 const server = createServer((req, res) => {
   const name = (req.url ?? '/').split('?')[0];
   const file = name === '/' ? 'index.html' : name.slice(1);
   try {
     const body = readFileSync(join(out, file));
-    res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
+    res.writeHead(200, { 'content-type': /\.m?js$/.test(file) ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
     res.end(body);
   } catch { res.writeHead(404); res.end(); }
 });
@@ -320,6 +322,51 @@ await part('web phone', async () => {
   if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT });
   await page.close();
 });
+
+// ================================================================ PDF pages: PDF.js is beside the page, fetched when used
+const pdfBytes = [...readFileSync(join(here, 'pdf', 'text.pdf'))];
+for (const phone of [false, true]) {
+  const name = phone ? 'phone' : 'desktop';
+  await part(`web PDF pages (${name})`, async () => {
+    const page = await open(phone);
+    const asked = [], failed = [];
+    page.on('request', (r) => { if (r.url().includes('/pdfjs/')) asked.push(r.url().split('/pdfjs/')[1]); });
+    page.on('response', (r) => { if (r.status() >= 400) failed.push(r.url()); });
+    await page.evaluate(([b]) => web.put('text.pdf', b).then(() => web.put('Read.forma', web.sampleWithFile('![[text.pdf]]'))), [pdfBytes]);
+    await page.evaluate((s) => web.start(s.phone, s.memory), { phone, memory: standIn });
+    const press = (target) => (phone ? target.tap() : target.click());
+    await press(page.locator('.fw-open-btn'));
+    await press(page.locator('.fw-row.fw-file'));
+    const card = page.locator('.fw-screen g[data-id="file1"]');
+    await card.waitFor();
+    await wait(600);
+    same(asked, [], `${name}: a PDF's card alone fetches no PDF.js`);
+    const box = await card.boundingBox();
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (phone) { await page.touchscreen.tap(at.x, at.y); await wait(450); await page.getByText('⋮').first().tap(); } else await page.mouse.click(at.x, at.y, { button: 'right' });
+    await press(page.locator('.fw-menu-item', { hasText: 'Show pages' }));
+    const drawn = (n) => until(page, (p) => {
+      const face = document.querySelector('.fw-screen g[data-id="file1"] [data-pdf]');
+      return !!face?.querySelector('image')?.getAttribute('href') && face.textContent.includes(`${p} / 12`);
+    }, n, `${name}: page ${n} is drawn`, 20000);
+    await drawn(1);
+    ok(asked.includes('pdf.min.mjs') && asked.includes('pdf.worker.min.mjs'), `${name}: PDF.js is fetched then (${asked})`);
+    // The bar under the selected page turns it.
+    const bar = page.locator('.fn-page-bar[role="toolbar"]');
+    if (!(await bar.isVisible())) { const b = await card.boundingBox(); if (phone) await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); else await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); }
+    await press(bar.locator('[data-page="on"]'));
+    await drawn(2);
+    await press(bar.locator('[data-page="full"]'));
+    await until(page, () => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page === '2', null, `${name}: full screen shows the page`, 20000);
+    if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT.replace(/(\.\w+)$/, `-pdf-full-${name}$1`) });
+    await press(page.locator('[data-pdf-read] [data-read="close"]'));
+    await until(page, () => !document.querySelector('[data-pdf-read]'), null, `${name}: ✕ closes the full screen`);
+    if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT.replace(/(\.\w+)$/, `-pdf-${name}$1`) });
+    await until(page, async () => { const b = await web.get('Read.forma'); return b && web.sheets(b).includes('![[text.pdf|300x'); }, null, `${name}: Show pages is saved in the file`);
+    same(failed, [], `${name}: nothing PDF.js asks for is missing`);
+    await page.close();
+  });
+}
 
 console.log(`Web smoke: ${checks} checks`);
 await browser.close();
