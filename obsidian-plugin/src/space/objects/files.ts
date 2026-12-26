@@ -494,6 +494,7 @@ export class FreeFiles implements SpaceObject {
   pageBar(id: string): { box: Rect; page: number; pages: number } | null {
     const e = this.items.get(id), box = this.rects.get(id), pages = this.pdfs.pagesOf(id);
     if (!e || !box || !pages || !this.pageMode(id, e) || this.s.vaultPath(e.target) === null) return null;
+    this.pdfs.catchUp(id);
     return { box, page: this.pdfs.pageOf(id, e.target), pages };
   }
 
@@ -531,6 +532,7 @@ export class FreeFiles implements SpaceObject {
     const got = await this.pdfs.shape(e.target, this.pdfs.pageOf(id, e.target));
     slow();
     this.opening.delete(id);
+    if (!got) return; // (another file is shown by now)
     if ('trouble' in got) { this.s.notice(`Forma: ${troubleText(got.trouble)}`); return; }
     this.setLine(id, (now) => (now.target === e.target && !showsPage(now) ? pageEmbed(now, got.size) : now));
   }
@@ -623,7 +625,7 @@ export class FreeFiles implements SpaceObject {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!root || !t || !this.floats(id)) return null;
-    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)), pdf: this.pdfKind(id) }, this.outItems(id));
+    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)), pdf: this.s.host.selectedIds.length <= 1 ? this.pdfKind(id) : undefined }, this.outItems(id));
   }
 
   /** The items that take file [id] out of Forma, for its menu: only a file card gets them, and only what this device can do. */

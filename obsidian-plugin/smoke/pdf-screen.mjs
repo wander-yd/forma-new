@@ -103,8 +103,11 @@ export async function pdfScreenChecks({ part, open, same, ok, out }) {
     b = await bar();
     await page.mouse.click(b.where.x, b.where.y); await settle();
     await page.keyboard.type('7'); await page.keyboard.press('Enter'); await shows(7);
+    // A keyboard that makes the pane small (a phone's) does not throw the number away: the bar stays inside the pane.
     b = await bar();
     await page.mouse.click(b.where.x, b.where.y); await settle();
+    await page.setViewportSize({ width: 1200, height: 30 }); await settle();
+    await page.setViewportSize({ width: 1200, height: 800 }); await settle();
     await page.keyboard.type('１０'); await page.keyboard.press('Enter'); await shows(10);
     same(await title(), written, 'turning pages changes nothing in the file');
     same(await m(() => map.selectedIds()), [id], 'the page stays selected');

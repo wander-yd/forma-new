@@ -40,6 +40,19 @@ const setup = () => {
   assert.equal(heard.length, 2, 'stopped');
 }
 
+// A PDF renamed just after its page was turned is still told of, under its new name; a deleted one is not.
+{
+  const { reads, settle } = setup();
+  const heard: string[] = [];
+  reads.api().onPdfRead((r) => heard.push(r.path));
+  reads.read('dir/a.pdf', 2, 3);
+  reads.read('b.pdf', 2, 3);
+  reads.renamed('dir', 'new');
+  reads.deleted('b.pdf');
+  settle();
+  assert.deepEqual(heard, ['new/a.pdf']);
+}
+
 // A listener that fails does not stop the others; renaming and deleting follow the file; the list has an end.
 {
   const { reads, settle } = setup();

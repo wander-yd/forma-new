@@ -34,8 +34,9 @@ export class ScreenPdfBar {
     if (dom.parentElement !== pane) pane.appendChild(dom);
     this.bar.show(info.page, info.pages);
     const box = s.viewport.rectToScreen(info.box), top = s.bars.topCover;
-    // The page is out of the pane: no bar at the edge pointing at nothing.
-    if (box.y + box.h < top || box.y > pane.clientHeight || box.x + box.w < 0 || box.x > pane.clientWidth) { this.bar.hide(); return; }
+    // The page is out of the pane: no bar at the edge pointing at nothing. (Not while a number is typed in it: a phone's
+    // keyboard makes the pane small, and the bar is then held inside it.)
+    if (!this.bar.typing && (box.y + box.h < top || box.y > pane.clientHeight || box.x + box.w < 0 || box.x > pane.clientWidth)) { this.bar.hide(); return; }
     // (A phone's round buttons and the app's own bar are at the foot.)
     const foot = phone ? (bottomBarRoom(pane) ?? 0) + 60 : EDGE;
     const w = dom.offsetWidth, h = dom.offsetHeight;

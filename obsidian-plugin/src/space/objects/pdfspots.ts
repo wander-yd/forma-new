@@ -39,7 +39,7 @@ const SHARP_FROM = 1000;
 /** The view counts as still after this long without a move (ms). */
 const STILL = 200;
 
-interface Face { image: SVGImageElement; name: SVGTextElement; label: SVGSVGElement; labelBack: SVGRectElement; labelText: SVGTextElement; labelled: boolean }
+interface Face { image: SVGImageElement; name: SVGTextElement; label: SVGSVGElement; labelBack: SVGRectElement; labelText: SVGTextElement; labelled: boolean; file: string }
 interface Spot {
   id: string;
   target: string;
@@ -50,6 +50,8 @@ interface Spot {
   /** Why the whole PDF is a card instead (not 'page': one page that cannot be shown says so where it would be). */
   trouble: PdfTrouble | null;
   sharp: boolean;
+  /** The page asked for last. */
+  asked: number | null;
   /** The picture asked to be shown last (an older one that decodes late is not put over it). */
   url: string | null;
 }
@@ -70,7 +72,7 @@ export class PdfSpots {
     let spot = this.spots.get(id);
     if (spot && fileOfTarget(spot.target) !== fileOfTarget(target)) { this.drop(id); spot = undefined; }
     if (!spot) {
-      const made: Spot = { id, target, box, face: null, pages: null, trouble: null, sharp: false, url: null, place: service.pages.place(() => this.refresh(made)) };
+      const made: Spot = { id, target, box, face: null, pages: null, trouble: null, sharp: false, asked: null, url: null, place: service.pages.place(() => this.refresh(made)) };
       this.spots.set(id, spot = made);
     }
     spot.target = target;
@@ -143,7 +145,7 @@ export class PdfSpots {
     face.appendChild(label);
     const spot = this.spot(id, target, box);
     if (spot) {
-      spot.face = { image, name: words, label, labelBack, labelText, labelled: !picked };
+      spot.face = { image, name: words, label, labelBack, labelText, labelled: !picked, file: name };
       spot.url = null;
       this.refresh(spot);
     }
@@ -167,6 +169,7 @@ export class PdfSpots {
     const ask: PdfAsk | null = file && seen ? { ...file, page: this.pageOf(spot.id, spot.target), sharp: spot.sharp } : null;
     const shown = spot.place.want(ask);
     if (!ask) return;
+    spot.asked = ask.page;
     const pages = shown.pages ?? spot.pages, trouble = shown.trouble === 'page' ? null : shown.trouble;
     const news = pages !== spot.pages;
     spot.pages = pages;
@@ -198,12 +201,20 @@ export class PdfSpots {
         void decoded(url).then(put);
       }
     }
+    // (Turned on from a page that cannot be shown: its sentence goes while the next one is drawn.)
+    if (shown.trouble !== 'page' && !face.image.hasAttribute('href') && !url) face.name.textContent = face.file;
     const words = shown.pages === null ? '' : `${shown.page} / ${shown.pages}`;
     face.label.style.display = words && face.labelled ? '' : 'none';
     face.labelText.textContent = words;
     const w = words.length * 6 + 12;
     face.labelBack.setAttribute('x', `${-6 - w}`);
     face.labelBack.setAttribute('width', `${w}`);
+  }
+
+  /** The page Node [id] is at was turned by another tab of the space: what is shown here follows. */
+  catchUp(id: string): void {
+    const spot = this.spots.get(id);
+    if (spot?.asked != null && spot.asked !== this.pageOf(id, spot.target)) this.refresh(spot);
   }
 
   /** The view moved: once it is still, what is in sight is asked for, sharp where it is zoomed in on. */
@@ -218,21 +229,23 @@ export class PdfSpots {
     });
   }
 
-  /** The shape of the page [target] starts at, or why it cannot be had: for Show pages, before anything is written. */
-  shape(target: string, page: number): Promise<{ size: Size } | { trouble: PdfTrouble }> {
+  /** The shape of the page [target] starts at, or why it cannot be had: for Show pages, before anything is written.
+   *  Null when the screen went meanwhile. */
+  shape(target: string, page: number): Promise<{ size: Size } | { trouble: PdfTrouble } | null> {
     const service = this.s.service, file = this.s.file(target);
     if (!service || !file) return Promise.resolve({ trouble: service ? 'unread' : 'noreader' });
     return new Promise((done) => {
       const place = service.pages.place(() => ask());
-      const stop = (): void => { this.waiting.delete(stop); place.close(); };
+      const end = (got: Parameters<typeof done>[0]): void => { if (this.waiting.delete(cancel)) { place.close(); done(got); } };
+      const cancel = (): void => end(null);
       const ask = (): void => {
-        if (!this.waiting.has(stop)) return;
+        if (!this.waiting.has(cancel)) return;
         const shown = place.want({ ...file, page });
-        if (shown.trouble && shown.trouble !== 'page') { stop(); done({ trouble: shown.trouble }); }
+        if (shown.trouble && shown.trouble !== 'page') end({ trouble: shown.trouble });
         // (A page that cannot be drawn may still have said its size; without one, a sheet of paper's.)
-        else if (shown.picture?.page === shown.page || shown.trouble === 'page') { stop(); done({ size: shown.size ?? { w: 595, h: 842 } }); }
+        else if (shown.picture?.page === shown.page || shown.trouble === 'page') end({ size: shown.size ?? { w: 595, h: 842 } });
       };
-      this.waiting.add(stop);
+      this.waiting.add(cancel);
       ask();
     });
   }
@@ -241,7 +254,7 @@ export class PdfSpots {
   reset(): void {
     this.still?.();
     this.still = null;
-    for (const stop of [...this.waiting]) stop();
+    for (const cancel of [...this.waiting]) cancel();
     this.keep(new Set());
   }
 }

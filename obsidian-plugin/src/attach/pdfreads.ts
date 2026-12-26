@@ -62,6 +62,11 @@ export class PdfReads {
   /** A page of the PDF at [path] was turned to. */
   read(path: string, page: number, pages: number): void {
     this.write([{ path, page, pages, at: this.now() }, ...this.all().filter((r) => r.path !== path)]);
+    this.tell(path);
+  }
+
+  /** Tells the listeners of the PDF at [path] once it has been quiet for a while. */
+  private tell(path: string): void {
     this.waiting.get(path)?.();
     this.waiting.set(path, this.later(QUIET, () => {
       this.waiting.delete(path);
@@ -75,6 +80,13 @@ export class PdfReads {
   renamed(from: string, to: string): void {
     const list = this.all();
     if (list.some((r) => under(r.path, from))) this.write(list.map((r) => (under(r.path, from) ? { ...r, path: to + r.path.slice(from.length) } : r)));
+    // (One not told of yet is told of under its new name.)
+    for (const [path, off] of [...this.waiting]) {
+      if (!under(path, from)) continue;
+      off();
+      this.waiting.delete(path);
+      this.tell(to + path.slice(from.length));
+    }
   }
 
   deleted(path: string): void {
