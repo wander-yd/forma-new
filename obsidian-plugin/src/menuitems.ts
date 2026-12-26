@@ -24,6 +24,8 @@ export const SEARCH = item('Search', 'search', { do: 'search' });
 export const FIT_ALL = item('Fit whole map', 'maximize', { do: 'fit-all' });
 /** The Share window: a link that opens this space in a browser, to look at only (docs/design/share-link.md). */
 export const SHARE = item('Share…', 'share-2', { do: 'share' });
+/** Full screen, part by part (docs/design/pitch-mode.md): [id] and what is in it; left out: the whole space. */
+export const pitchItem = (id?: string): MenuItem => item('Pitch', 'presentation', id === undefined ? { do: 'pitch' } : { do: 'pitch', id });
 export const DUPLICATE = item('Duplicate', 'copy-plus', { do: 'duplicate' });
 export const DELETE = item('Delete', 'trash-2', { do: 'delete' });
 export const EDIT = item('Edit', 'pencil', { do: 'edit' });

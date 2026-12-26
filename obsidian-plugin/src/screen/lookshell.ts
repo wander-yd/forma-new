@@ -31,6 +31,7 @@ export function lookOnlyShell(shell: ScreenShell): ScreenShell {
       notice: (message, ms) => p.notice(message, ms),
       icon: (el, name) => p.icon(el, name),
     },
+    staged: shell.staged,
     index: shell.index,
     file: () => shell.file(),
     menu: (items, at, hidden) => shell.menu(items, at, hidden),

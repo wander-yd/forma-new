@@ -33,6 +33,9 @@ export interface MapTarget {
   searchSpace(): void;
   /** The "Keys" window: every key and mouse action of a space. */
   showKeys(): void;
+  /** Pitch: the space full screen, part by part; and whether it can be. */
+  readonly canPitch: boolean;
+  pitch(): void;
   /** The Share window, and whether the file can be shared. */
   readonly canShare: boolean;
   share(): void;
@@ -162,6 +165,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'when', name: 'When…', available: onMap, run: () => map()?.openWhen() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'show-keys', name: 'Show all keys', available: onMap, run: () => map()?.showKeys() },
+    { id: 'pitch', name: 'Pitch', available: () => !!map()?.canPitch, run: () => map()?.pitch() },
     { id: 'share', name: 'Share…', available: () => !!map()?.canShare, run: () => map()?.share() },
     // Works from anywhere, a Markdown note too. Ctrl/Cmd+Shift+O: beside Obsidian's quick switcher (Ctrl+O), a key neither Obsidian nor Forma uses.
     { id: 'quick-switch', name: 'Quick switch', hotkeys: [{ modifiers: ['Mod', 'Shift'], key: 'o' }], run: () => host.quickSwitch() },

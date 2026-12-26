@@ -75,7 +75,7 @@ export async function boundaryChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+z'); await settle();
     // Its right-click menu.
     await page.mouse.click(name.x, name.y, { button: 'right' }); await settle();
-    same((await m(() => map.menu())).map((i) => i.title), ['Rename', 'Remove boundary', undefined, 'Connect to…'], 'right-click on it');
+    same((await m(() => map.menu())).map((i) => i.title), ['Rename', 'Pitch', 'Remove boundary', undefined, 'Connect to…'], 'right-click on it');
     await m(() => map.pick(['Remove boundary'])); await settle();
     same([await round(), await m(() => map.tree())], [[], tree], 'removed');
     await page.close();

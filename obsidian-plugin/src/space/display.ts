@@ -43,6 +43,9 @@ export function lookState(o: LookOptions): Record<string, unknown> | null {
 
 const same = (a: LookOptions, b: LookOptions): boolean => JSON.stringify(lookState(a)) === JSON.stringify(lookState(b));
 
+/** What shows in a tab though its options would hide it: [opened]: Nodes whose "✓ N" was clicked; [kept]: Nodes jumped to or selected. */
+export interface ByHand { opened: readonly string[]; kept: readonly string[] }
+
 export class SpaceDisplay {
   private now: LookOptions = NO_LOOK;
   /** Nodes a search or a link jumped to: shown with the way to them until the options change (rule 7). */
@@ -69,6 +72,17 @@ export class SpaceDisplay {
     this.opened.clear();
     this.last = null;
     return true;
+  }
+
+  /** What was shown by hand, for a second screen over the same space ([take]); [keep]: what the last layout was to keep. */
+  byHand(keep: readonly string[]): ByHand { return { opened: [...this.opened], kept: [...new Set([...this.revealed, ...keep])] }; }
+
+  /** The options of another screen, with what is shown by hand there. */
+  take(o: LookOptions, shown: ByHand): void {
+    this.set(o);
+    this.forget();
+    for (const id of shown.opened) this.opened.add(id);
+    for (const id of shown.kept) this.revealed.add(id);
   }
 
   /**

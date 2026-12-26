@@ -20,6 +20,7 @@ import { type FramesLaid, type FrameSpecs, frameSpecs, framesIn } from '../treef
 import { ConnectorLayer } from './connectorlayer';
 import type { Laid as LaidOut } from './freeframes';
 import type { RenderSurface } from './rendersurface';
+import type { ShownStep } from './pitchlayout';
 
 /** The Node typed in while the map is laid out, and its words as saved (absent: undefined); see MapLayout.typing. */
 export interface Typing { id: string; saved: Readonly<Record<string, unknown>> }
@@ -39,6 +40,10 @@ type TypedNote = { id: string; customWidth: number | undefined; picks: string; w
 function picksOf(ed: NonNullable<Editing['preview']>): string {
   return JSON.stringify([ed.tags ?? null, ed.priority ?? null, ed.when ?? null]);
 }
+
+/** The note boxes of [root] whose words are here, as the drawer of notes measures them (all at once, in one layout of the page). */
+export const notesToMeasure = (root: RawTopic): { text: string; customWidth?: number; from?: string }[] =>
+  detached(root).filter((t) => isNoteBox(t, true) && (!docOf(t) || openOf(t))).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t), from: docOf(t)?.file }));
 
 export class MapLayout {
   /** The Nodes, notes and panels as laid out by the last draw. */
@@ -99,7 +104,8 @@ export class MapLayout {
    * the mouse is over changed, so the last layout may do ([again]). [pinned]: the box kept at its corner; [byId]: the boxes.
    */
   lay(root: RawTopic, ed: Editing['preview'], mayReuse: boolean): { again: boolean; pinned: { id: string; x: number; y: number } | null; byId: Map<string, Box> } {
-    const s = this.s;
+    const s = this.s, step = s.step?.();
+    if (step) return this.layStep(root, step);
     const again = mayReuse ? this.reusable(root, ed) : null;
     if (again) {
       this.boxes = again;
@@ -121,6 +127,19 @@ export class MapLayout {
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     if (!again) this.layConnectors(root, byId);
     return { again: again !== null, pinned, byId };
+  }
+
+  /** A step of a Pitch: laid out already (space/pitchlayout.ts), and only what it shows of that is drawn. */
+  private layStep(root: RawTopic, { laid, ids, frames }: ShownStep): { again: boolean; pinned: null; byId: Map<string, Box> } {
+    this.laid = this.typedNote = this.hid = null;
+    this.away = undefined;
+    this.specs = laid.specs;
+    this.laidOut = laid.boxes;
+    this.boxes = laid.boxes.filter((b) => ids.has(b.id));
+    this.frames = frames;
+    const byId = new Map(this.boxes.map((b) => [b.id, b]));
+    this.layConnectors(root, byId);
+    return { again: false, pinned: null, byId };
   }
 
   /**
@@ -204,7 +223,7 @@ export class MapLayout {
       this.typedNote = null;
       const measureNote = edTopic && ed?.note ? this.noting(typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed), ed) : s.measuring.note;
       // Notes not measured yet are measured together, in one layout of the page.
-      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).filter((t) => !docOf(t) || openOf(t)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t), from: docOf(t)?.file })));
+      s.notes.prewarm(notesToMeasure(root));
       this.specs = this.specsOf(root);
       this.boxes = this.layWith(root, this.specs, measureNote, true, false, (hid) => { this.hid = hid; });
       this.layouts++;
@@ -298,8 +317,9 @@ export class MapLayout {
 
   /** Where the lines between things go now, with the boxes and boundaries where they are drawn. */
   layConnectors(root: RawTopic, boxes: ReadonlyMap<string, Box>, layer = this.connectors): void {
-    const hid = this.hid;
-    layer.lay(this.s.host.doc!.sheets[0], {
+    const hid = this.hid, sheet = this.s.host.doc!.sheets[0], step = this.s.step?.();
+    if (step) { layer.lay(sheet, step.sight); return; }
+    layer.lay(sheet, {
       root, shown: this.s.shown?.(root) ?? root, boxes, frames: this.frames.frames,
       hidden: (id) => !!hid && (hid.hidden.has(id) || hid.away.has(id) || hid.behindFolds().has(id)),
     });

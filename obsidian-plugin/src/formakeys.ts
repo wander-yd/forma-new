@@ -151,7 +151,7 @@ export function keyWarnings(id: string, rows: readonly KeyRow[], saved: SavedKey
     const other = keyOfCommand(r.id, saved, mac);
     if (other && sameKey(combo, other, mac)) out.push(`Also set for "${r.name}": the one higher in this list runs, when it applies.`);
   }
-  const own = SHEET.flatMap((s) => s.rows).find((r) => r.keys?.some((k) => sameKey(combo, k, mac)));
+  const own = SHEET.flatMap((s) => (s.held ? [] : s.rows)).find((r) => r.keys?.some((k) => sameKey(combo, k, mac)));
   if (own) out.push(isTextKey(combo, mac)
     ? `Forma also uses it for "${own.does}": this key takes its place, except while you type.`
     : `Forma also uses it for "${own.does}": this key takes its place.`);

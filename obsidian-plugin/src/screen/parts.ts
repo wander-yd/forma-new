@@ -64,12 +64,14 @@ import type { ScreenMenus } from './menus';
 import type { ScreenNotePages } from './notepages';
 import type { ScreenOutline } from './outline';
 import type { ScreenPageTurn } from './pageturn';
+import type { ScreenPitch } from './pitch';
 import type { ScreenSharing } from './sharing';
+import type { ScreenStage } from './stage';
 import type { ScreenPlaces } from './places';
 import type { ScreenReveal } from './reveal';
 import type { ScreenRoom } from './room';
 import type { ScreenPlace } from './tabplace';
-import type { ScreenShell } from './shell';
+import type { ScreenShell, TabSpace } from './shell';
 
 export interface ScreenParts {
   // ---- the page and the app
@@ -175,6 +177,7 @@ export interface ScreenParts {
   readonly noteFiles: NoteFilesFlow;
   readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
+  readonly tabDoors: Pick<TabSpace, 'doors' | 'doorLooks'>;
   readonly outside: OutsideSprints;
   readonly doorSheets: DoorSheets;
   readonly doorWrites: DoorWrites;
@@ -202,5 +205,7 @@ export interface ScreenParts {
   readonly pdfSurface: PdfSurface;
   /** A PDF's pages read full screen (ui/pdfview.ts). */
   readPdf(reading: Reading): void;
+  readonly pitch: ScreenPitch;
   readonly sharing: ScreenSharing;
+  readonly stage: ScreenStage;
 }

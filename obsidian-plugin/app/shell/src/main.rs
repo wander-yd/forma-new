@@ -140,12 +140,12 @@ async fn folder_pick(app: AppHandle) -> Answer<Option<Picked>> {
         // The trial writes files, so it is for a copy (docs/design/standalone-app.md section 11, A1).
         match folder.look() {
             Look::Synced => {
-                app.dialog().message("This folder is synced by Syncthing (there is a .stfolder in it or above it), so it is not a copy only for trying.\n\nCopy a few files to a new folder somewhere else, and pick that one.")
+                app.dialog().message("This folder is synced by Syncthing (there is a .stfolder in it, in a folder of it or above it), so it is not a copy only for trying.\n\nCopy a few files to a new folder somewhere else, and pick that one.")
                     .parent(&window).title("Forma Trial").kind(MessageDialogKind::Warning).blocking_show();
                 return Ok(None);
             }
             Look::Vault => {
-                let yes = app.dialog().message("Obsidian has this folder open as a vault. The trial changes files in it.\n\nIs this a copy, made for trying?")
+                let yes = app.dialog().message("This is a vault of Obsidian, or has one in it. The trial changes files in it.\n\nIs this a copy, made for trying?")
                     .parent(&window).title("Forma Trial").kind(MessageDialogKind::Warning)
                     .buttons(MessageDialogButtons::OkCancelCustom("Yes, it is a copy".into(), "No, go back".into())).blocking_show();
                 if !yes { return Ok(None) }
@@ -220,9 +220,9 @@ fn close(app: AppHandle) {
     }
 }
 
-/// An address the page wants to open: the browser's, never this window's.
+/// An address the page wants to open: the system's, never this window's. (The same as OPEN_SCHEMES in src/note/href.ts.)
 fn outside(app: &AppHandle, url: &tauri::Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
+    if matches!(url.scheme(), "http" | "https" | "mailto" | "obsidian" | "tel") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
 }

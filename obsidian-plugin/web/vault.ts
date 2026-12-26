@@ -27,6 +27,9 @@ const MIME: Record<string, string> = {
 /** A file the page loads by address (a picture, video, sound or PDF): it needs a blob address before it is "there". */
 const needsAddress = (name: string): boolean => fileKind(name) !== 'file';
 
+/** Does a change of the file or folder [path] change what is in [folder]? A folder that was renamed or moved away is told of by its own name only. */
+export const touches = (path: string, folder: string): boolean => dirOf(path) === folder || folder === path || folder.startsWith(`${path}/`);
+
 /** Normalises "a//b/./c" and "../" in a vault path; null when it climbs out of the top. */
 export function cleanPath(path: string): string | null {
   const out: string[] = [];
@@ -121,8 +124,11 @@ export class WebVault implements Vault {
     }
   }
 
-  /** Is a file directly in [folder] in the list? */
-  knows(folder: string): boolean { return [...this.index.keys()].some((p) => dirOf(p) === folder); }
+  /** The folders with a file in the list that a change of [paths] (files or folders; 'all': of anything) touches. */
+  touched(paths: string[] | 'all'): string[] {
+    const known = [...new Set([...this.index.keys()].map(dirOf))];
+    return paths === 'all' ? known : known.filter((folder) => paths.some((p) => touches(p, folder)));
+  }
 
   /** A file was written here (saved by the map, or a new attachment; [mtime]: the file's own time after the write): its entry and address follow at once. */
   written(path: string, bytes: Uint8Array, mtime: number): void {

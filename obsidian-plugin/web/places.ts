@@ -25,10 +25,10 @@ export interface Place {
   readonly id: string;
   files(written: Written): ShellFiles;
   /**
-   * Calls [changed] when something changed in [folder] (the open file's), or, where the system says so, in others of the
-   * place: [folders] names them. Returns the way to stop, or null when nothing tells (the shell looks every few seconds in any case).
+   * Calls [changed] when something changed in [folder] (the open file's), or, where the system tells of the whole place, in
+   * others: [paths] are the files and folders that changed, 'all' when they were too many to name. Returns the way to stop, or null when nothing tells (the shell looks every few seconds in any case).
    */
-  watch(folder: string, changed: (folders?: string[]) => void): Promise<(() => void) | null>;
+  watch(folder: string, changed: (paths?: string[] | 'all') => void): Promise<(() => void) | null>;
 }
 
 export interface Places {

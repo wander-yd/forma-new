@@ -36,7 +36,7 @@ import { showMenu } from './menu';
 import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
 import { DeviceDrafts } from './drafts';
-import { WebVault, webLinks } from './vault';
+import { touches, WebVault, webLinks } from './vault';
 
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
@@ -102,7 +102,9 @@ export class WebApp {
   private openSeq = 0;
   private pollTimer = 0;
   private polling = false;
-  private readonly changedFolders = new Set<string>();
+  /** What was told to have changed since the last look ('all': too much to be named). */
+  private changedPaths: string[] | 'all' = [];
+  private listSeq = 0;
   private sizes: DeviceSizes | undefined;
   private stopChanges: (() => void) | null = null;
   private readonly front = new Set<() => void>();
@@ -221,7 +223,7 @@ export class WebApp {
     const { place, allow } = saved;
     const last = async (): Promise<string | null> => {
       const path = await this.memory.get<string>('last:' + place.id);
-      return path && (await this.files?.stat(path)) ? path : null;
+      return path && (await this.files?.stat(path).catch(() => null)) ? path : null;
     };
     if (!allow) {
       await this.useFolder(place);
@@ -315,7 +317,13 @@ export class WebApp {
   private async renderList(): Promise<void> {
     const files = this.files;
     if (!files) return;
-    const all = await files.names(this.listing);
+    const seq = ++this.listSeq;
+    let all: Awaited<ReturnType<typeof files.names>>;
+    try { all = await files.names(this.listing); } catch (e) {
+      if (seq === this.listSeq) this.notice(`Could not look in the folder: ${(e as Error).message}`);
+      return;
+    }
+    if (seq !== this.listSeq) return; // asked for again meanwhile: another folder, or a newer look
     this.listed = all.length;
     const entries = all.filter((e) => e.kind === 'directory' || MAP_EXTENSIONS.includes(e.name.slice(e.name.lastIndexOf('.') + 1).toLowerCase()));
     this.list.replaceChildren();
@@ -371,7 +379,7 @@ export class WebApp {
       return;
     }
     const shown: ShownFile = { path, name: nameOf(path), extension: nameOf(path).slice(nameOf(path).lastIndexOf('.') + 1).toLowerCase() };
-    await vault.refresh(dirOf(path)); // the small list: what is next to the file (blind spot 5)
+    await vault.refresh(dirOf(path)).catch(() => {}); // the small list: what is next to the file (blind spot 5)
     if (seq !== this.openSeq) return;
     this.screen?.unload();
     if (this.screen && !this.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
@@ -413,7 +421,7 @@ export class WebApp {
     this.stopWatching = null;
     const place = this.place, seq = this.openSeq;
     if (!place) return;
-    void place.watch(folder, (folders) => void this.poll(folders)).then((stop) => {
+    void place.watch(folder, (paths) => void this.poll(paths)).then((stop) => {
       if (this.place === place && this.openSeq === seq) this.stopWatching = stop; else stop?.(); // (another file was opened meanwhile)
     }, () => {});
   }
@@ -542,20 +550,20 @@ export class WebApp {
   /**
    * Looks at the open file's folder: a file that changed, came (Syncthing's conflict copies too) or went is told to the stores,
    * which read, merge and trash as they do in the plugin. No change events for folders on Android, so this is a look.
-   * [folders]: others where something changed.
+   * [paths]: what the system says changed, in any folder ('all': too much to name).
    */
-  async poll(folders: string[] = []): Promise<void> {
-    for (const f of folders) this.changedFolders.add(f);
+  async poll(paths: string[] | 'all' = []): Promise<void> {
+    this.changedPaths = paths === 'all' || this.changedPaths === 'all' ? 'all' : [...this.changedPaths, ...paths];
     if (this.polling || !this.vault || !this.shown) return;
     this.polling = true;
     try {
       const here = dirOf(this.shown.path);
       await this.vault.refresh(here);
       // The others that were told of: a note or picture the space shows from there. (One nobody has asked for is left alone.)
-      const more = [...this.changedFolders];
-      this.changedFolders.clear();
-      for (const f of more) if (f !== here && this.vault.knows(f)) await this.vault.refresh(f);
-      if (more.includes(this.listing)) await this.renderList();
+      const changed = this.changedPaths;
+      this.changedPaths = [];
+      for (const f of this.vault.touched(changed)) if (f !== here) await this.vault.refresh(f);
+      if (changed === 'all' || changed.some((p) => touches(p, this.listing))) await this.renderList();
       // A conflict copy that was there before the file was opened: the store takes it in when it is opened (registry.ts); one
       // that is still not merged is told again here, so a copy that arrives while the map is open is not missed.
       for (const f of this.vault.list(MAP_EXTENSIONS)) if (syncOriginal(f.path) === this.shown.path) this.stores?.changedOutside(f.path);

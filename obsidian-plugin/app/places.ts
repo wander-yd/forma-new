@@ -8,8 +8,6 @@ interface Picked { id: string; name: string }
 /** Hears an event of the Rust side; gives the way to stop. */
 export type Listen = <T>(event: string, on: (e: { payload: T }) => void) => Promise<() => void>;
 
-const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
-
 export class AppPlaces implements Places {
   constructor(private readonly invoke: Invoke, private readonly listen: Listen) {}
 
@@ -19,8 +17,8 @@ export class AppPlaces implements Places {
       name,
       files: (written) => new AppFiles(this.invoke, id, written),
       // The system tells of the whole place at once: all that changed in a moment. No paths: too much changed to be named.
-      watch: (folder, changed) => this.listen<{ folder: string; paths: string[] }>('changed', ({ payload }) => {
-        if (payload.folder === id) changed(payload.paths.length > 0 ? [...new Set(payload.paths.map(dirOf))] : [folder]);
+      watch: (_folder, changed) => this.listen<{ folder: string; paths: string[] }>('changed', ({ payload }) => {
+        if (payload.folder === id) changed(payload.paths.length > 0 ? payload.paths : 'all');
       }),
     };
   }

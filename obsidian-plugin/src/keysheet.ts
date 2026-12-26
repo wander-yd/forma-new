@@ -15,10 +15,12 @@ export interface SheetRow {
 }
 
 export interface SheetSection {
-  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'connector' | 'flowchart' | 'title' | 'note' | 'pages' | 'paste' | 'mouse';
+  id: 'space' | 'node' | 'hover' | 'card' | 'boundary' | 'connector' | 'flowchart' | 'title' | 'note' | 'pages' | 'paste' | 'pitch' | 'mouse';
   title: string;
   /** Words are being typed there: a key of one's own that edits text waits (formakeys.ts isTextKey). */
   typing?: boolean;
+  /** Every key goes there while it is so: a key of one's own does nothing then, and takes none of these. */
+  held?: boolean;
   rows: SheetRow[];
 }
 
@@ -159,6 +161,16 @@ export const SHEET: readonly SheetSection[] = [
     ],
   },
   {
+    id: 'pitch', title: 'During a Pitch', held: true,
+    rows: [
+      on('Next step', 'ArrowRight', ' ', 'PageDown'),
+      on('Step back', 'ArrowLeft', 'Shift+ ', 'PageUp'),
+      on('To the level above', 'ArrowUp'),
+      on('From the start', 'Home'),
+      on('End', 'Escape'),
+    ],
+  },
+  {
     id: 'mouse', title: 'Mouse (desktop)',
     rows: [
       mouse('New note', 'Double-click empty space'),
@@ -204,7 +216,7 @@ export function shownSheet(forma: readonly OwnKey[], obsidian: readonly OwnKey[]
     rows: s.rows.map((r) => {
       const notes: string[] = [];
       for (const k of r.keys ?? []) {
-        if (s.typing && isTextKey(k, mac)) continue;
+        if (s.held || (s.typing && isTextKey(k, mac))) continue;
         const taken = forma.find((o) => sameKey(o.combo, k, mac));
         const hotkey = taken ? undefined : obsidian.find((o) => sameKey(o.combo, k, mac));
         const note = taken ? `${text(k)} is your key for “${taken.name}”.` : hotkey ? `${text(k)} is also your Obsidian hotkey for “${hotkey.name}”.` : null;

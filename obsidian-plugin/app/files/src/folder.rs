@@ -5,6 +5,7 @@
 //! A write is whole or not at all: the bytes go into a new file beside the old one, are flushed to the disk, and that file
 //! then takes the old one's place in one step.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -18,6 +19,9 @@ use serde::Serialize;
 const BUSY: [u64; 7] = [10, 20, 50, 100, 200, 300, 400];
 /// Our own unfinished writes that a crash left behind go after this time.
 const LEFT: Duration = Duration::from_secs(60 * 60);
+
+/// So many folders in the picked one are looked at for another program's mark (Folder::look).
+const LOOKED: usize = 2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Stat {
@@ -45,9 +49,9 @@ pub struct Folder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     Plain,
-    /// Obsidian has it, or a folder it is in, open as a vault.
+    /// Obsidian has it, a folder it is in or a folder in it, open as a vault.
     Vault,
-    /// Syncthing sends it, or a folder it is in, to other devices.
+    /// Syncthing sends it, a folder it is in or a folder in it, to other devices.
     Synced,
 }
 
@@ -65,14 +69,24 @@ impl Folder {
     }
 
     pub fn look(&self) -> Look {
-        let has = |name: &str| self.root.ancestors().any(|d| d.join(name).exists());
-        if has(".stfolder") {
-            Look::Synced
-        } else if has(".obsidian") {
-            Look::Vault
-        } else {
-            Look::Plain
+        let (mut synced, mut vault) = (false, false);
+        let mut see = |d: &Path| {
+            synced |= d.join(".stfolder").exists();
+            vault |= d.join(".obsidian").exists();
+        };
+        self.root.ancestors().for_each(&mut see);
+        // (In it: the nearest folders first, and not without end: a whole disk may have been picked.)
+        let mut queue = VecDeque::from([self.root.clone()]);
+        for _ in 0..LOOKED {
+            let Some(d) = queue.pop_front() else { break };
+            for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.') {
+                    see(&e.path());
+                    queue.push_back(e.path());
+                }
+            }
         }
+        if synced { Look::Synced } else if vault { Look::Vault } else { Look::Plain }
     }
 
     /// The path of a changed file as the page knows it; None for what it is not told about (names that start with a dot).
@@ -82,11 +96,17 @@ impl Folder {
     }
 
     /// What is directly in `folder` ("" for the top), without names that start with a dot; nothing when it is not there.
+    /// A folder that cannot be read is an error, never an empty one: the page would take its files for deleted.
     pub fn entries(&self, folder: &str) -> Result<Vec<Entry>> {
         let dir = if folder.is_empty() { self.root.clone() } else { self.at(folder, false)? };
-        let Ok(list) = fs::read_dir(&dir) else { return Ok(vec![]) };
+        let list = match fs::read_dir(&dir) {
+            Ok(l) => l,
+            Err(e) if gone(&e) && self.root.is_dir() => return Ok(vec![]),
+            Err(e) => return Err(told(folder, e)),
+        };
         let mut out = vec![];
-        for e in list.flatten() {
+        for e in list {
+            let e = e.map_err(|e| told(folder, e))?;
             let Ok(name) = e.file_name().into_string() else { continue }; // (a name that is no text cannot be asked for)
             if name.starts_with('.') {
                 tidy(&e, &name);
@@ -110,12 +130,15 @@ impl Folder {
         }
     }
 
-    /// The file at `path`; None when there is none.
+    /// The file at `path`; None when there is none (and there can be none at what is no path). An error when that is not known.
     pub fn stat(&self, path: &str) -> Result<Option<Stat>> {
+        if !named(path, false) {
+            return Ok(None);
+        }
         match fs::metadata(self.at(path, false)?) {
             Ok(m) if m.is_file() => Ok(Some(stat_of(&m))),
             Ok(_) => Ok(None),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+            Err(e) if gone(&e) && self.root.is_dir() => Ok(None),
             Err(e) => Err(told(path, e)),
         }
     }
@@ -184,16 +207,11 @@ impl Folder {
     /// Where `path` is on the disk. An error when it is no plain path from the top, or leads out of the folder over a link.
     fn at(&self, path: &str, write: bool) -> Result<PathBuf> {
         let no = || Err(format!("not a path in the folder: {path}"));
-        let mut to = self.root.clone();
-        for part in path.split('/') {
-            if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0']) {
-                return no(); // (':' would be a drive, or a hidden stream of a file, on Windows)
-            }
-            if write && (part.starts_with('.') || part.ends_with(['.', ' ']) || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)) || device(part)) {
-                return no();
-            }
-            to.push(part);
+        if !named(path, write) {
+            return no();
         }
+        let mut to = self.root.clone();
+        to.extend(path.split('/'));
         // What is there of it must be inside, wherever links lead.
         let mut there = to.as_path();
         let mut rest = vec![];
@@ -256,6 +274,15 @@ fn held(e: &std::io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
+/// Is `path` a plain path from the top? To write, also one that Windows takes as it is, and not in the folders of other programs.
+fn named(path: &str, write: bool) -> bool {
+    path.split('/').all(|part| {
+        // (':' would be a drive, or a hidden stream of a file, on Windows)
+        let plain = !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0']);
+        plain && !(write && (part.starts_with('.') || part.ends_with(['.', ' ']) || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)) || device(part)))
+    })
+}
+
 /// A name that Windows keeps for a device, with any extension.
 fn device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
@@ -265,6 +292,10 @@ fn device(name: &str) -> bool {
 fn stat_of(m: &fs::Metadata) -> Stat {
     let mtime = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
     Stat { mtime, size: m.len() }
+}
+
+fn gone(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 fn told(path: &str, e: std::io::Error) -> String {

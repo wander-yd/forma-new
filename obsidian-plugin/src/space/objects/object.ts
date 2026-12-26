@@ -131,6 +131,12 @@ export interface SpaceObject<Drop extends object = object> {
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */
   reset?(): void;
+  /**
+   * What was opened, folded and scrolled in the objects this session, which the file does not have: a copy, for another
+   * screen over the same map (a Pitch), whose object of this kind is given it by [showAs] after the map is loaded.
+   */
+  shownAs?(): unknown;
+  showAs?(as: unknown): void;
   /** The theme's fonts or styles changed: whatever the object measured or built for the layout is out of date (Q4). */
   restyle?(): void;
   /**

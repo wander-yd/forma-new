@@ -42,12 +42,16 @@ const file = async (n) => new Uint8Array(await fs.readFile(at(n)));
 
 const PORT = 9333;
 let child, page, browser, blocked = [];
+/** The WebView2 programs that run, and how they were started: what to look at when the window cannot be reached. */
+const webviews = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' or Name='forma-app.exe'\" | ForEach-Object { $_.CommandLine }"], { encoding: 'utf8' });
 async function start() {
   child = spawn(exe, [], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: 'ignore' });
-  child.gone = new Promise((r) => { child.once('exit', r); });
+  let code;
+  child.gone = new Promise((r) => { child.once('exit', (c) => { code = c ?? -1; r(); }); });
   const end = Date.now() + 40_000;
   for (;;) {
-    try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 5000 }); page = browser.contexts()[0]?.pages()[0]; if (page) break; } catch (e) { if (Date.now() > end) throw e; }
+    try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 5000 }); page = browser.contexts()[0]?.pages()[0]; if (page) break; } catch (e) { if (Date.now() > end) throw new Error(`${e.message}\n${webviews()}`); }
+    if (code !== undefined) throw new Error(`the program ended by itself (${code})`);
     if (Date.now() > end) throw new Error('the window did not come');
     await wait(200);
   }

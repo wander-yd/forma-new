@@ -16,7 +16,7 @@ import { type MapHost, viewBottom } from './host';
 import { drawMenu, laneMenu } from '../viewmenu';
 import { REMOVE_VIEW, copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
-import { barMore, blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu } from './menus';
+import { barMore, blankMenu, boundaryMenu, cardMenu, contextItems, frameMenu, ganttRowMenu, moreMenu, topicMenu, withPitch } from './menus';
 import { GANTT_KEY } from '../ganttkey';
 
 // ---------------------------------------------------------------- bus
@@ -272,6 +272,16 @@ assert.deepEqual(item(blankMenu(null, false, null, true, true), 'Share…'), { d
 assert.ok(!names(blankMenu()).includes('Share…'), 'only where the space can be shared');
 assert.deepEqual(item(blankMenu(null, false, null, true, true, true), 'New flowchart'), { do: 'new-flowchart' });
 assert.ok(!names(blankMenu()).includes('New flowchart'), 'only where one can be made by clicking');
+// Pitch: the whole space from empty space, a part from a Node or a boundary (which ones have it: screen/pitch.ts).
+assert.deepEqual(item(blankMenu(null, false, null, true, true, true, true), 'Pitch'), { do: 'pitch' });
+assert.ok(!names(blankMenu(null, false, null, true, true, true)).includes('Pitch'), 'only where it can be shown full screen');
+{
+  const node = withPitch(topicMenu(root, boxes, ['a'], box('a')), 'a'), n = names(node), b = names(withPitch(boundaryMenu(), 'k'));
+  assert.deepEqual(item(node, 'Pitch'), { do: 'pitch', id: 'a' });
+  assert.equal(n.length, names(topicMenu(root, boxes, ['a'], box('a'))).length + 1, 'nothing else changes');
+  assert.deepEqual(b, ['Rename', 'Pitch', 'Remove boundary']);
+  assert.ok(names(withPitch(frameMenu({ id: 'f', folded: false, colour: null, canFit: true }), 'f')).includes('Pitch'), 'a boundary with a size of its own too');
+}
 assert.ok(names(topicMenu(root, boxes, ['note'], box('note'))).includes('Boundary') && !names(topicMenu(root, boxes, ['note'], box('note'))).includes('Summary'), 'a note box takes a free frame (B4), and no summary');
 // A free frame (B4): its own menu; the bar and the menus are for what is selected with it.
 const COLOURS = ['Colour', ['Grey', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink']];

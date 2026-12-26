@@ -52,7 +52,7 @@ fn nothing_outside_the_folder() {
         assert!(p.folder.write(path, b"x").is_err(), "write {path:?}");
         assert!(p.folder.trash(path).is_err(), "trash {path:?}");
         assert!(p.folder.mkdir(path).is_err(), "mkdir {path:?}");
-        assert!(p.folder.stat(path).is_err(), "stat {path:?}");
+        assert_eq!(p.folder.stat(path).unwrap_or(None), None, "stat {path:?}");
         assert!(p.folder.entries(path).is_err() || path.is_empty(), "entries {path:?}");
     }
     assert_eq!(fs::read_to_string(p.top.path().join("secret.txt")).unwrap(), "outside");
@@ -174,9 +174,27 @@ fn unfinished_writes_of_a_crash_go_and_nothing_else() {
 }
 
 #[test]
+fn a_folder_that_went_is_not_an_empty_one() {
+    let p = place();
+    p.folder.write("a/Plan.forma", b"x").unwrap();
+    fs::rename(&p.root, p.top.path().join("unplugged")).unwrap();
+    for at in ["", "a"] { assert!(p.folder.entries(at).is_err(), "entries {at:?}"); }
+    for at in ["a/Plan.forma", "a/no.md"] { assert!(p.folder.stat(at).is_err(), "stat {at}"); }
+    fs::rename(p.top.path().join("unplugged"), &p.root).unwrap();
+    assert!(p.folder.stat("a/Plan.forma").unwrap().is_some());
+}
+
+#[test]
 fn what_kind_of_folder() {
     let p = place();
+    fs::create_dir_all(p.root.join("a/b")).unwrap();
     assert_eq!(p.folder.look(), Look::Plain);
+    fs::create_dir(p.root.join("a/b/.obsidian")).unwrap();
+    assert_eq!(p.folder.look(), Look::Vault, "a folder in it counts");
+    fs::create_dir(p.root.join("a/.stfolder")).unwrap();
+    assert_eq!(p.folder.look(), Look::Synced, "a folder in it counts");
+    fs::remove_dir(p.root.join("a/.stfolder")).unwrap();
+    fs::remove_dir(p.root.join("a/b/.obsidian")).unwrap();
     fs::create_dir(p.root.join(".obsidian")).unwrap();
     assert_eq!(p.folder.look(), Look::Vault);
     fs::create_dir(p.top.path().join(".stfolder")).unwrap();

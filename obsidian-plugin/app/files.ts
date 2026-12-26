@@ -26,7 +26,8 @@ export class AppFiles implements ShellFiles {
   }
 
   exists(path: string): Promise<boolean> { return this.ask('exists', { path }); }
-  stat(path: string): Promise<Stat | null> { return this.ask<Stat | null>('stat', { path }).catch(() => null); }
+  /** (An error is not "no such file": a drive that went for a moment would close the map as if it was deleted.) */
+  stat(path: string): Promise<Stat | null> { return this.ask('stat', { path }); }
   async modified(path: string): Promise<number | null> { return (await this.stat(path))?.mtime ?? null; }
   mkdir(path: string): Promise<void> { return this.ask('mkdir', { path }); }
   trash(path: string): Promise<void> { return this.ask('trash', { path }); }
@@ -71,13 +72,14 @@ export class AppFiles implements ShellFiles {
     }
   }
 
-  async entries(folder: string): Promise<Entry[]> {
+  /** (All of them have their time here; which are [looked] at says which ones the vault reads, web/vault.ts refresh.) */
+  async entries(folder: string, look: (name: string) => boolean = () => true): Promise<Entry[]> {
     const all = await this.ask<{ name: string; dir: boolean; mtime: number; size: number }[]>('entries', { path: folder });
     return all
-      .map(({ name, dir, mtime, size }): Entry => ({ path: folder === '' ? name : `${folder}/${name}`, name, kind: dir ? 'directory' : 'file', mtime, size, looked: true }))
+      .map(({ name, dir, mtime, size }): Entry => ({ path: folder === '' ? name : `${folder}/${name}`, name, kind: dir ? 'directory' : 'file', mtime, size, looked: dir || look(name) }))
       .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1));
   }
 
-  names(folder: string): Promise<Entry[]> { return this.entries(folder); }
+  names(folder: string): Promise<Entry[]> { return this.entries(folder, () => false); }
   async list(folder: string): Promise<string[]> { return (await this.entries(folder)).filter((e) => e.kind === 'file').map((e) => e.path); }
 }

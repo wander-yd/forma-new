@@ -1,9 +1,12 @@
 // The files and the folder of Forma's own app, as its page asks for them (app/files.ts, app/places.ts), with a stand-in for
 // the Rust side: that one is tested by itself (app/files/tests/) and with the page in the real window (smoke/winapp.mjs).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { newForma, readMap } from '../src/forma';
+import { OPEN_SCHEMES } from '../src/note/href';
 import { MapStores } from '../src/store/registry';
 import { MemoryVersions } from '../src/store/saves';
+import { WebVault } from '../web/vault';
 import { AppFiles, type Invoke } from './files';
 import { AppPlaces } from './places';
 
@@ -15,7 +18,9 @@ class Rust {
   readonly locks = new Map<string, string>();
   readonly asked: string[] = [];
   noLocks = false;
+  unplugged = false;
   time = 1000;
+  empty = false;
   picked: { id: string; name: string } | null = null;
 
   readonly invoke: Invoke = async (command, args, options) => {
@@ -27,7 +32,7 @@ class Rust {
     if (command !== 'stat') this.asked.push(`${command} ${at}`);
     switch (command) {
       case 'exists': return this.files.has(at);
-      case 'stat': return f ? { mtime: f.mtime, size: f.bytes.length } : null;
+      case 'stat': if (this.unplugged) throw `${a.path}: the drive is not there`; return f ? { mtime: f.mtime, size: f.bytes.length } : null;
       case 'read': if (!f) throw `${a.path}: not found`; return f.bytes.slice().buffer; // (a Rust error comes as text)
       case 'write': {
         assert.ok(raw && /^[\x20-\x7e]*$/.test(options!.headers.path), 'bytes as they are, and a header of plain letters');
@@ -43,7 +48,7 @@ class Rust {
         return this.locks.get(at);
       }
       case 'lock_leave': assert.equal(this.locks.get(at), a.token); this.locks.delete(at); return null;
-      case 'entries': return [{ name: 'b.md', dir: false, mtime: 5, size: 2 }, { name: '旅行', dir: true, mtime: 0, size: 0 }, { name: 'a.forma', dir: false, mtime: 6, size: 3 }];
+      case 'entries': return this.empty ? [] : [{ name: 'b.md', dir: false, mtime: 5, size: 2 }, { name: '旅行', dir: true, mtime: 0, size: 0 }, { name: 'a.forma', dir: false, mtime: 6, size: 3 }];
       default: throw `no command ${command}`;
     }
   };
@@ -63,6 +68,23 @@ async function run(): Promise<void> {
     assert.equal(told.length, 1, 'a write that failed is not told');
     assert.deepEqual((await files.names('x')).map((e) => `${e.kind} ${e.path}`), ['directory x/旅行', 'file x/a.forma', 'file x/b.md']);
     assert.deepEqual(await files.list(''), ['a.forma', 'b.md']);
+
+    // A picture beside the map is not read until it is asked for; the folder's list is not a look at any file.
+    assert.deepEqual((await files.entries('x', (n) => n.endsWith('.md'))).map((e) => e.looked), [true, false, true]);
+    assert.deepEqual((await files.names('x')).map((e) => e.looked), [true, false, false]);
+
+    // A drive that went for a moment: no file is told as deleted.
+    rust.files.set('one:x/b.md', { bytes: new Uint8Array(2), mtime: 5 });
+    const vault = new WebVault(files), told2: string[] = [];
+    await vault.refresh('x');
+    assert.deepEqual(vault.list().map((f) => f.path), ['x/a.forma', 'x/b.md']);
+    vault.onChange((e, p) => told2.push(`${e} ${p}`));
+    rust.unplugged = true;
+    await assert.rejects(files.stat('x/b.md'), /not there/);
+    rust.empty = true;
+    await assert.rejects(vault.refresh('x'));
+    assert.deepEqual(told2, []);
+    rust.unplugged = rust.empty = false;
 
     // Turns: one after the other for one file, whatever the work does; the lock goes back; without a lock the work is done too.
     const order: string[] = [];
@@ -103,17 +125,20 @@ async function run(): Promise<void> {
     await Promise.all([late, two.files(() => {}).write('Plan.md', 'second')]);
     assert.deepEqual([...rust.files].map(([p, f]) => `${p} ${new TextDecoder().decode(f.bytes)}`), ['one:Plan.md first', 'two:Plan.md second']);
 
-    // What changed is told by folders; of the other place nothing; "too much" is the open folder.
-    const heard: (string[] | undefined)[] = [];
+    // What changed is told by its path; of the other place nothing; too much to name is "all".
+    const heard: (string[] | 'all' | undefined)[] = [];
     const stop = await two.watch('a', (f) => heard.push(f));
     const say = (payload: unknown): void => { for (const h of hear) h({ payload }); };
     say({ folder: 'two', paths: ['a/x.md', 'a/y.md', 'z.png'] });
     say({ folder: 'one', paths: ['a/x.md'] });
     say({ folder: 'two', paths: [] });
-    assert.deepEqual(heard, [['a', ''], ['a']]);
+    assert.deepEqual(heard, [['a/x.md', 'a/y.md', 'z.png'], 'all']);
     stop!();
     assert.equal(hear.size, 0);
   }
+  // The Rust side passes on the links that the page opens outside, and no others.
+  const passed = /matches!\(url\.scheme\(\), ([^)]*)\)/.exec(readFileSync('app/shell/src/main.rs', 'utf8'))![1];
+  assert.deepEqual(passed.split('|').map((x) => x.trim().replace(/"/g, '')).sort(), [...OPEN_SCHEMES].sort());
   console.log('ok - the app\u2019s files, as its page asks for them');
 }
 
