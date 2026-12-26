@@ -2,6 +2,8 @@
 // smoke/map.mjs. Only what the map view touches is here. Menus are recorded, not drawn: the test reads what a
 // menu offers and picks an item by title, as a person would. `?mobile` in the page URL makes it a phone.
 
+import * as pele from 'pele';
+
 export type Modifier = 'Mod' | 'Ctrl' | 'Meta' | 'Shift' | 'Alt';
 
 export const Platform = {
@@ -340,6 +342,10 @@ export class FileView {
 /** A view that is not a file's (the outline); the harness does not open one. */
 export class ItemView extends FileView {}
 export const requireApiVersion = (_v: string): boolean => true;
+
+export const apiVersion = '1.15.0';
+/** As Obsidian 1.15: Mermaid is drawn by Pele, on window.pele once this resolves. */
+export async function loadMermaid(): Promise<void> { (window as unknown as { pele?: unknown }).pele = pele; }
 
 /** The web as the tests see it: a page's title by its address; while [hold] is on, answers wait for release(). */
 export const web = { titles: {} as Record<string, string>, asked: [] as string[], hold: false, waiting: [] as (() => void)[] };

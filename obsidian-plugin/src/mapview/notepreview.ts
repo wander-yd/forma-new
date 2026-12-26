@@ -10,6 +10,7 @@
 // on Esc or a key, on a press on the map, on a pan or zoom, and when the Node is gone or changed or moved.
 
 import { PREVIEW, openDelay, placePreview, type Rect } from '../space/previewplace';
+import { diagramKey, onDiagrams } from '../note/diagram';
 import { noteTree } from '../note/html';
 import { toDom } from '../note/htree';
 import { cardOnError, fillVideos } from '../attach/draw';
@@ -52,6 +53,8 @@ export interface PreviewHost {
   ownFile(id: string): string | null;
   otherLineIds(id: string): Set<string>;
   pastePictures?(files: File[], id: string): Promise<string[]>;
+  /** A diagram's drawing full screen. */
+  showDiagram?(svg: Element): void;
   notice?(message: string): void;
   /** How far the format bar at the top covers the view. */
   topInset(): number;
@@ -80,6 +83,7 @@ export class NotePreview {
   private blocked: string | null = null;
   /** The note is being typed in (NP4): the editor, the text it opened with. */
   private editing: { id: string; editor: NoteEditor; initial: string } | null = null;
+  private offDiagrams: (() => void) | null = null;
   /** A click on the text waits this long for a second click (a double click selects a word, it does not type). */
   private clickTimer = 0;
 
@@ -146,6 +150,8 @@ export class NotePreview {
     const s = this.shown;
     if (!s) return false;
     this.shown = null;
+    this.offDiagrams?.();
+    this.offDiagrams = null;
     s.el.remove();
     if (why === 'press' || why === 'key') this.blocked = s.id;
     return true;
@@ -218,6 +224,8 @@ export class NotePreview {
     el.style.top = `${Math.round(at.y)}px`;
     el.style.visibility = '';
     this.shown = { id, key: keyOf(n), rect: { ...n.rect }, el };
+    // The diagram drawer may still be loading (this window can be the first to ask for it): shown again once it is there.
+    if (diagramKey(n.note)) this.offDiagrams = onDiagrams(() => { if (this.shown?.el === el && !this.editing) this.show(id); });
   }
 
   /** Types in the note of Node [id] (a click on its icon): its window opens if it is not open, and the caret goes at the end. */
@@ -254,6 +262,8 @@ export class NotePreview {
       escape: () => this.stopEdit(true), // the window keeps what was typed
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
       notice: (m) => this.host.notice?.(m),
+      // Full screen ends the typing first, as with a picture.
+      showDiagram: this.host.showDiagram ? (svg) => { this.stopEdit(true); this.host.showDiagram!(svg); } : undefined,
       // The buttons over a selected picture, as in a note box; full screen ends the typing first (the viewer has the keys).
       ...(tools ? { pictureTools: {
         ...tools,

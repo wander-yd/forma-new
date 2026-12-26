@@ -48,6 +48,7 @@ import { sharingChecks } from './sharing.mjs';
 import { pdfPageChecks } from './pdf-pages.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
+import { diagramChecks } from './diagrams.mjs';
 import { touchSizeChecks } from './touch-size.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
@@ -3478,6 +3479,7 @@ await friendChecks({ part, browser, same, ok, makePng, phoneOptions, limitPage, 
 await pdfPageChecks({ part, browser, same, ok, phoneOptions, out });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
+await diagramChecks({ part, open, ok, same });
 await touchSizeChecks({ part, open, ok, same });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });

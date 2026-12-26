@@ -17,7 +17,7 @@ import type { Words } from '../whenwords';
 import { tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 
-export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'ownFile' | 'links'> {
+export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'ownFile' | 'links' | 'notice'> {
   /** Files pasted while typing, saved: their lines, as the text of the file [from] has them (left out: the open one). */
   pastePictures?(files: File[], from?: string): Promise<string[]>;
   /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended ([under]: in the words under it, a card that is being made). */
@@ -116,7 +116,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   const links = edit.lands && own && from ? linksInto(from, own, file ?? edit.lands) : from;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
-    linkButton: !!fx.above, changed: () => {}, openLink: (href, newTab) => fx.openLink(href, !!newTab, edit.self ?? edit.under, edit.self === undefined), ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),
+    linkButton: !!fx.above, changed: () => {}, notice: fx.notice, openLink: (href, newTab) => fx.openLink(href, !!newTab, edit.self ?? edit.under, edit.self === undefined), ownFile: file !== null ? () => file : fx.ownFile, links, pastePictures: paste && ((files) => paste(files, file ?? undefined)),
     suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note

@@ -6,7 +6,8 @@
 // paste and copy as Markdown.
 
 import { Node, Slice } from 'prosemirror-model';
-import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
+import { CodeView, diagramAt, diagramCaret } from './pm/code-view';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection, Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
 import { history, closeHistory } from 'prosemirror-history';
@@ -31,6 +32,7 @@ import { EmbedView, type SourceHost, embedViewAt } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
+import { asDiagramBlock, wholeDiagram } from './diagram';
 import { liftPictures, onlyPictures, pictureFiles, placePictures } from './pastedpictures';
 import { exactCopy, rememberCopy, shareInline, shareText } from './share';
 import { withOwnText } from './tohtml';
@@ -108,6 +110,8 @@ export interface NoteEditorHost {
    * takes its new height. Not given: the editor grows by itself.
    */
   resized?(): void;
+  /** Shows a diagram's drawing full screen (the Full screen button over it; not given: no button). */
+  showDiagram?(svg: Element): void;
   /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
@@ -272,15 +276,18 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), diagramCaret(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : []), ...(host.plugins ?? [])],
     });
     this.view = new EditorView(this.dom, {
       state,
       attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
-      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), code_block: (n, v, g) => new CodeView(n, v, g, { resized: () => { if (!this.closed) this.host.resized?.(); }, showDiagram: this.host.showDiagram?.bind(this.host), notice: (m) => this.host.notice?.(m) }), embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost), inline_embed: (n, v, g) => new EmbedView(n, v, g, pics, this.sourceHost) },
       dispatchTransaction: (tr) => {
         if (this.closed) return;
+        const inDiagram = diagramAt(this.view.state);
         this.view.updateState(this.view.state.apply(tr));
+        // A diagram's code opened or closed with the caret alone: what holds the editor takes its new height.
+        if (!tr.docChanged && inDiagram !== diagramAt(this.view.state)) this.host.resized?.();
         if (tr.docChanged) this.pictureTools?.dropCrop(); // the note changed from elsewhere under the crop frame
         if (tr.docChanged || tr.selectionSet) this.tableBar.update();
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {
@@ -459,7 +466,30 @@ export class NoteEditor {
     // brings its words, line by line, as a drop does.
     const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
     view.dispatch(pastAttachment(state.tr.replaceSelection(slice)).setMeta('uiEvent', 'paste').scrollIntoView());
+    // Mermaid code from elsewhere turns into its diagram, as a step of its own: Undo gives the code back as words.
+    const diagram = this.titleMode || inCell || isOwnHtml(html) || (fromHtml !== null && wholeDiagram(fromHtml) !== null) ? null : asDiagramBlock(text);
+    if (diagram) this.toDiagram(state.tr.replaceSelectionWith(sliceFromText(diagram, false).content.firstChild!, false));
     return true;
+  }
+
+  /**
+   * The note as [as] has it (a paste made into a diagram), in place of how it is now: one undo step. The caret goes
+   * after the diagram, so it shows as a diagram and not as its code.
+   */
+  private toDiagram(as: Transaction): void {
+    const { state } = this.view;
+    const now = state.doc, then = as.doc;
+    const start = now.content.findDiffStart(then.content);
+    if (start === null || start === undefined) return;
+    let { a: end, b: endThen } = now.content.findDiffEnd(then.content)!;
+    const overlap = start - Math.min(end, endThen);
+    if (overlap > 0) { end += overlap; endThen += overlap; }
+    const tr = closeHistory(state.tr).replace(start, end, then.slice(start, endThen));
+    let after: number | null = null;
+    tr.doc.forEach((n, at) => { if (at + n.nodeSize > start && after === null && n.type === nodes.code_block) after = at + n.nodeSize; });
+    if (after !== null) tr.setSelection(caretAfter(EditorState.create({ doc: tr.doc }), after).selection);
+    this.view.dispatch(tr.scrollIntoView());
+    this.view.dispatch(closeHistory(this.view.state.tr)); // what is typed next is another step
   }
 
   /** The link pasted at [where] that shows only [url] shows [title] instead, as an undo step of its own. False: none, or the editor is closed. */

@@ -555,6 +555,8 @@ export class NotePage {
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files, id) : undefined,
+      showDiagram: (svg) => this.viewer.openDiagram(svg),
+      notice: (m) => this.host.notice(m),
       touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
     }, this.host.pictures(id));
     const bar = new FormatBar(editor.view, {
@@ -760,6 +762,8 @@ export class NotePage {
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.host.playCard(card as HTMLElement, () => this.play(card as HTMLElement)); return; }
+      const drawing = t.closest('.fn-diagram')?.querySelector('svg');
+      if (drawing) { this.viewer.openDiagram(drawing); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.

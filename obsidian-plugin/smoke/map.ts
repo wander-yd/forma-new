@@ -1424,6 +1424,8 @@ const map = {
   },
   /** Is the full-screen picture view open, and which picture does it show? */
   pictureView: (): string | null => (document.querySelector('[data-picture-view] img') as HTMLImageElement | null)?.getAttribute('alt') ?? null,
+  /** The words of the floating note boxes, in the order they were made. */
+  addedTexts: (): string[] => ((root().children?.detached ?? []) as RawTopic[]).map((t) => noteText(t)),
   noteTextOf: (id: string): string => noteText(((root().children?.detached ?? []) as RawTopic[]).find((t) => t.id === id)!),
   /** Writes [text] into floating note [id] (one undo step), as a change from elsewhere would. */
   setNoteBody: (id: string, text: string): void => host.setNoteBody(id, text),
