@@ -25,7 +25,7 @@ function net(answer: (url: string, n: number) => number | 'lost' = () => 200, lo
     state.task = kit.lib.getDocument({ data: new Uint8Array() });
     return new opened[0].BinaryDataFactory({ cMapUrl: `${kit.data}cmaps/` });
   };
-  return { net: n, lib, loaded, got, factory, pauses: () => pauses };
+  return { net: n, lib, loaded, got, opened, factory, pauses: () => pauses };
 }
 
 test('PDF.js comes from the folder beside the page; its worker is fetched with it, and its tables are beside them', async () => {
@@ -89,3 +89,18 @@ test('PDF.js is loaded once, also when asked for by another folder while it is s
   assert.equal(b, a);
   assert.deepEqual([x.loaded.length, x.got.length], [1, 1]);
 });
+
+test('closing a PDF also gives up a request for a table that stalls', async () => {
+  const x = net();
+  const real = x.net.get;
+  x.net.get = ((url: string, init?: RequestInit) => (String(url).includes('cmaps')
+    ? new Promise((_done, fail) => init!.signal!.addEventListener('abort', () => fail(new Error('aborted'))))
+    : real(url, init))) as typeof fetch;
+  const kit = await webPdf(() => 'https://x.test/', x.net)();
+  const task = kit.lib.getDocument({ data: new Uint8Array() });
+  const Factory = (x.opened[0] as unknown as Args).BinaryDataFactory;
+  const asked = new Factory({ cMapUrl: `${kit.data}cmaps/` }).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' });
+  await task.destroy();
+  await assert.rejects(asked);
+});
+

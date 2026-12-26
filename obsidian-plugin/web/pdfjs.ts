@@ -26,9 +26,9 @@ const browser: WebPdfNet = {
 const PAUSE = 2000;
 
 /** The file at [url]; when it did not come, [gone]: the server has none, asking again is no use. */
-async function bytes(get: typeof fetch, url: string): Promise<{ data: Uint8Array } | { gone: boolean }> {
+async function bytes(get: typeof fetch, url: string, signal?: AbortSignal): Promise<{ data: Uint8Array } | { gone: boolean }> {
   try {
-    const r = await get(url);
+    const r = await get(url, { signal });
     // (Too long, too early, too many: "not now".)
     if (!r.ok) return { gone: r.status < 500 && ![408, 425, 429].includes(r.status) };
     return { data: new Uint8Array(await r.arrayBuffer()) };
@@ -42,15 +42,15 @@ async function bytes(get: typeof fetch, url: string): Promise<{ data: Uint8Array
  * open: PDF.js shares one among the pages, and draws a page without its words when it is refused. A page that waits too
  * long counts as too slow (attach/pdfpages.ts), which closes the PDF, and is drawn anew later.
  */
-const tablesFrom = (net: WebPdfNet, pdf: { closed: boolean }) => class {
+const tablesFrom = (net: WebPdfNet, closed: AbortSignal) => class {
   constructor(private readonly at: Record<string, string | null>) {}
 
   async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
     const url = `${this.at[kind]}${filename}`;
     for (;;) {
-      const got = await bytes(net.get, url);
+      const got = await bytes(net.get, url, closed);
       if ('data' in got) return got.data;
-      if (got.gone || pdf.closed) throw new Error(`Unable to load ${url}`);
+      if (got.gone || closed.aborted) throw new Error(`Unable to load ${url}`);
       await net.pause();
     }
   }
@@ -76,9 +76,9 @@ export function webPdf(base: () => string, net: WebPdfNet = browser): PdfSource 
     if (!('data' in worker)) throw new Error('PDF.js did not load');
     lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([worker.data as BlobPart], { type: 'text/javascript' }));
     const getDocument: PdfJs['getDocument'] = (from) => {
-      const pdf = { closed: false };
-      const task = lib.getDocument({ ...from, BinaryDataFactory: tablesFrom(net, pdf) });
-      return { promise: task.promise, destroy: () => { pdf.closed = true; return task.destroy(); } };
+      const closed = new AbortController(); // (a request that stalls is given up with its PDF)
+      const task = lib.getDocument({ ...from, BinaryDataFactory: tablesFrom(net, closed.signal) });
+      return { promise: task.promise, destroy: () => { closed.abort(); return task.destroy(); } };
     };
     return { lib: { getDocument }, data: at('') };
   };
