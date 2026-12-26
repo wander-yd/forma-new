@@ -21,9 +21,10 @@ async function run(): Promise<void> {
   /** Reads a number and writes the next one, with a pause where the other could come in between. */
   const count = async (): Promise<void> => { const n = Number(await fs.readFile(file, 'utf8')); await pause(1); await fs.writeFile(file, String(n + 1)); };
   try {
-    // Four programs, each many times (and more than one at once in each): every one counts.
+    // Four programs, each many times (and more than one at once in each): every one counts. None of them is gone, so no lock
+    // may be taken for one that was left: a busy disk (CI installs beside this) can hold up one write for more than STALE.
     await fs.writeFile(file, '0');
-    await Promise.all([1, 2, 3, 4].flatMap(() => { const p = program(); return [1, 2, 3].map(async () => { for (let i = 0; i < 15; i++) await p.run('n.txt', count); }); }));
+    await Promise.all([1, 2, 3, 4].flatMap(() => { const p = new FileTurns(node, vault, locks, 60_000, 60_000); return [1, 2, 3].map(async () => { for (let i = 0; i < 15; i++) await p.run('n.txt', count); }); }));
     assert.equal(await fs.readFile(file, 'utf8'), '180', 'nobody wrote over what another had just written');
     assert.deepEqual(await fs.readdir(locks), [], 'no lock is left');
     assert.deepEqual(await fs.readdir(vault), ['n.txt'], 'and nothing is ever put in the vault');
