@@ -86,6 +86,15 @@ async function run(): Promise<void> {
       setTimeout(() => { free = true; void fs.unlink(left); }, 1500);
       await new FileTurns({ ...node, fs: shut as unknown as typeof fs }, vault, locks, 60_000).run('n.txt', async () => { assert.ok(free, 'the turn came after the other one was done'); });
     }
+    // One that nobody can ever read is not waited for as long as a program may take.
+    {
+      await fs.writeFile(left, 'theirs');
+      const shut = { ...fs, readFile: async (at: string, how: 'utf8') => { if (at === left) throw Object.assign(new Error('no'), { code: 'EACCES' }); return fs.readFile(at, how); } };
+      const from = performance.now();
+      await new FileTurns({ ...node, fs: shut as unknown as typeof fs }, vault, locks, 300).run('n.txt', count);
+      assert.ok(performance.now() - from < 1500);
+      await fs.unlink(left);
+    }
     // One file whose lock is never given back: that file goes on without, the others still take turns.
     {
       await fs.writeFile(left, 'theirs');

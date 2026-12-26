@@ -154,10 +154,9 @@ export class Incoming {
     // that came from elsewhere is later only when it was changed after the draft's last edit.
     const own = savesOf(store.doc)[0];
     const fromHere = !own || savesOf(other).includes(own);
-    const last = fromHere || draft.at >= ((await this.file.files.modified?.(this.file.path)) ?? 0) ? 'theirs' : 'mine';
-    const edited = this.file.editedAt;
+    const later = fromHere || draft.at >= ((await this.file.files.modified?.(this.file.path)) ?? 0) ? 'theirs' : 'mine';
     const base = await this.file.baseOf(other, store.doc, null);
-    const { r, mine, texts, copies: lost, later } = await this.merge(store, base, other, draft.bytes, () => (this.file.editedAt > edited ? 'mine' : last));
+    const { r, mine, texts, copies: lost } = await this.merge(store, base, other, draft.bytes, () => later);
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));

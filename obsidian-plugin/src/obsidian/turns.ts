@@ -91,7 +91,7 @@ export class FileTurns {
   /** Makes the lock file; what is written in it, or null when it could not be had. */
   private async take(lock: string): Promise<string | null> {
     const { fs, crypto } = this.node, token = crypto.randomUUID(), begun = performance.now();
-    let seen: string | null = null, since = begun, looks = 0, refused = 0;
+    let seen: string | null = null, since = begun, looks = 0, refused = 0, readable = begun;
     for (;;) {
       try {
         await fs.writeFile(lock, token, { flag: 'wx' });
@@ -105,7 +105,8 @@ export class FileTurns {
       if (holder !== seen) { seen = holder; since = now; looks = 0; }
       if (holder !== null && ++looks > LOOKS && now - since > this.stale) { await this.clear(lock, holder); looks = 0; since = now; }
       refused = read === null ? refused + 1 : 0;
-      if (now - begun > this.giveUp || refused > REFUSED) {
+      if (read !== undefined) readable = now; // (one that nobody can read for so long cannot be cleared either)
+      if (now - begun > this.giveUp || now - readable > this.stale || refused > REFUSED) {
         this.paused.set(refused > REFUSED ? '' : lock, now + PAUSE);
         return null;
       }
