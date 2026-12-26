@@ -8,6 +8,8 @@
 import { MAP_EXTENSIONS, newForma, newFormaPage, readMap } from '../src/forma';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen } from '../src/mapscreen';
+import { PdfPages } from '../src/attach/pdfpages';
+import { webPdf } from './pdfjs';
 import type { ScreenShell, ShownFile } from '../src/screen/shell';
 import { MapStores } from '../src/store/registry';
 import { provideDiagrams } from '../src/note/diagram';
@@ -85,6 +87,9 @@ export class WebApp {
   private vault: WebVault | null = null;
   private stores: MapStores | null = null;
   private screen: MapScreen | null = null;
+  /** The pages of PDFs as pictures, one for the folder (the same path in another folder is another PDF). */
+  private pdfPages: PdfPages | null = null;
+  private readonly pdfSource = webPdf(() => this.doc.baseURI);
   private shown: ShownFile | null = null;
   /** The folder the file list shows. */
   private listing = '';
@@ -263,6 +268,8 @@ export class WebApp {
     vault = new WebVault(files);
     this.files = files;
     this.vault = vault;
+    this.pdfPages?.close();
+    this.pdfPages = new PdfPages({ source: this.pdfSource, read: (path) => files.readBytes(path), phone: this.phone });
     this.sizes = new DeviceSizes(new DeviceSizeStore(`web-${id}`), pageClock);
     this.stores = new MapStores(files, (_path, message) => this.notice(`Forma: ${message}`, 10000), {
       versions: new DeviceVersions(`web-${id}`),
@@ -455,6 +462,7 @@ export class WebApp {
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
       pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => this.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
+      pdfs: { pages: this.pdfPages!, read: () => {} }, // (what was read is told to other plugins: there are none here)
     };
     const screen = new MapScreen(this.screenEl, shell, stores);
     this.screen = screen;

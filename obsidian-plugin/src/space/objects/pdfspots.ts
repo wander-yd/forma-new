@@ -17,7 +17,7 @@ import { drawRange, meets } from '../cull';
 const SVG = 'http://www.w3.org/2000/svg';
 
 export interface PdfSurface {
-  /** The plugin's; null where there is no PDF.js (the web version): every PDF is a card. */
+  /** The app's; null where there is no PDF.js (a shared link): every PDF is a card. */
   readonly service: PdfService | null;
   /** The vault file [target] means, null when there is none. [stamp] changes when the file does. */
   file(target: string): { path: string; stamp: string; bytes: number } | null;
