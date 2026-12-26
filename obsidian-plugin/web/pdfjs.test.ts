@@ -7,8 +7,9 @@ type Args = { BinaryDataFactory: new (at: Record<string, string>) => { fetch(o: 
 /** A network that answers from [answer] (a status, or 'lost'), and a stand-in for PDF.js. */
 function net(answer: (url: string, n: number) => number | 'lost' = () => 200, load?: (url: string) => Promise<unknown>) {
   const loaded: string[] = [], got: string[] = [], opened: Args[] = [];
-  const lib = { GlobalWorkerOptions: { workerSrc: '' }, getDocument: (o: Args) => { opened.push(o); return null; } };
+  const lib = { GlobalWorkerOptions: { workerSrc: '' }, getDocument: (o: Args) => { opened.push(o); return { promise: Promise.resolve(null), destroy: async () => {} }; } };
   let pauses = 0;
+  const state: { task: { destroy(): Promise<void> } | null } = { task: null };
   const n: WebPdfNet = {
     load: async (url) => { loaded.push(url.split('/pdfjs/')[1]); return load ? load(url) : lib; },
     get: (async (url: string) => {
@@ -17,11 +18,11 @@ function net(answer: (url: string, n: number) => number | 'lost' = () => 200, lo
       if (a === 'lost') throw new TypeError('Failed to fetch');
       return new Response(a === 200 ? 'bytes' : '', { status: a });
     }) as typeof fetch,
-    pause: async () => { pauses++; },
+    pause: async () => { if (++pauses === 500) await state.task!.destroy(); },
   };
   const factory = async () => {
     const kit = await webPdf(() => 'https://x.test/forma/index.html', n)();
-    kit.lib.getDocument({ data: new Uint8Array() });
+    state.task = kit.lib.getDocument({ data: new Uint8Array() });
     return new opened[0].BinaryDataFactory({ cMapUrl: `${kit.data}cmaps/` });
   };
   return { net: n, lib, loaded, got, factory, pauses: () => pauses };
@@ -63,11 +64,28 @@ test('a table that does not come is asked for again, so the page is not drawn wi
   assert.deepEqual(x.got.slice(1), ['cmaps/a.bcmap', 'cmaps/a.bcmap', 'cmaps/a.bcmap']);
 });
 
-test('a table that never comes is given up (long after the page counts as too slow), a missing one at once', async () => {
-  const lost = net((url) => (url.includes('cmaps') ? 'lost' : 200));
-  await assert.rejects((await lost.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' }));
-  assert.ok(lost.pauses() * 2 > 30 && lost.pauses() < 100, `${lost.pauses()} pauses`);
+test('a table is asked for as long as its PDF is open (a later page may be waiting for it), and no longer', async () => {
+  const x = net((url) => (url.includes('cmaps') ? 'lost' : 200)); // (the stand-in closes the PDF at the 500th pause)
+  await assert.rejects((await x.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' }));
+  assert.equal(x.pauses(), 500);
+});
+
+test('a server that says "not now" is asked again, one that has no such file is not', async () => {
+  for (const status of [408, 425, 429, 500, 503]) {
+    const x = net((url, n) => (url.includes('cmaps') && n < 3 ? status : 200));
+    await (await x.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' });
+    assert.equal(x.pauses(), 1, `${status}`);
+  }
   const missing = net((url) => (url.includes('cmaps') ? 404 : 200));
   await assert.rejects((await missing.factory()).fetch({ kind: 'cMapUrl', filename: 'a.bcmap' }));
   assert.equal(missing.pauses(), 0);
+});
+
+test('PDF.js is loaded once, also when asked for by another folder while it is still on its way', async () => {
+  const x = net();
+  const source = webPdf(() => 'https://x.test/', x.net);
+  const [a, b] = await Promise.all([source(), source()]);
+  assert.equal(await source(), a);
+  assert.equal(b, a);
+  assert.deepEqual([x.loaded.length, x.got.length], [1, 1]);
 });

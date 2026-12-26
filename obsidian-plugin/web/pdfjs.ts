@@ -5,7 +5,7 @@
 // Unlike in Obsidian all of it comes over a network that can be lost in the middle. PDF.js copes badly: a worker that
 // did not load is never tried again, and a page whose font or character table did not load is drawn without its words.
 
-import type { PdfJs, PdfSource } from '../src/core/platform';
+import type { PdfJs, PdfKit, PdfSource } from '../src/core/platform';
 
 type Loaded = PdfJs & { GlobalWorkerOptions: { workerSrc: string } };
 
@@ -22,31 +22,35 @@ const browser: WebPdfNet = {
   pause: () => new Promise((done) => { setTimeout(done, PAUSE); }),
 };
 
-/** A table is asked for this often, this far apart (ms): longer than attach/pdfpages.ts waits for a page, so that a
- * page without its table counts as too slow (and is tried again later) instead of being kept without its words. */
-const PAUSE = 2000, TRIES = 25;
+/** How long after a table did not come it is asked for again (ms). */
+const PAUSE = 2000;
 
-/** The file at [url]; throws when it did not come. [gone]: the server says there is none, asking again is no use. */
+/** The file at [url]; when it did not come, [gone]: the server has none, asking again is no use. */
 async function bytes(get: typeof fetch, url: string): Promise<{ data: Uint8Array } | { gone: boolean }> {
   try {
     const r = await get(url);
-    if (!r.ok) return { gone: r.status < 500 };
+    // (Too long, too early, too many: "not now".)
+    if (!r.ok) return { gone: r.status < 500 && ![408, 425, 429].includes(r.status) };
     return { data: new Uint8Array(await r.arrayBuffer()) };
   } catch {
     return { gone: false };
   }
 }
 
-/** What PDF.js asks for its tables (its BinaryDataFactory). */
-const tablesFrom = (net: WebPdfNet) => class {
+/**
+ * What PDF.js asks for its tables (its BinaryDataFactory), for one PDF. A table is asked for as long as that PDF is
+ * open: PDF.js shares one among the pages, and draws a page without its words when it is refused. A page that waits too
+ * long counts as too slow (attach/pdfpages.ts), which closes the PDF, and is drawn anew later.
+ */
+const tablesFrom = (net: WebPdfNet, pdf: { closed: boolean }) => class {
   constructor(private readonly at: Record<string, string | null>) {}
 
   async fetch({ kind, filename }: { kind: string; filename: string }): Promise<Uint8Array> {
     const url = `${this.at[kind]}${filename}`;
-    for (let n = 1; ; n++) {
+    for (;;) {
       const got = await bytes(net.get, url);
       if ('data' in got) return got.data;
-      if (got.gone || n >= TRIES) throw new Error(`Unable to load ${url}`);
+      if (got.gone || pdf.closed) throw new Error(`Unable to load ${url}`);
       await net.pause();
     }
   }
@@ -55,7 +59,9 @@ const tablesFrom = (net: WebPdfNet) => class {
 /** [base]: the address of the page, which pdfjs/ is beside. */
 export function webPdf(base: () => string, net: WebPdfNet = browser): PdfSource {
   let failed = 0;
-  return async () => {
+  /** Loaded once for the page, however many folders ask. */
+  let kit: Promise<PdfKit> | null = null;
+  const load = async (): Promise<PdfKit> => {
     const at = (name: string): string => new URL(`pdfjs/${name}`, base()).href;
     let lib: Loaded;
     try {
@@ -69,7 +75,12 @@ export function webPdf(base: () => string, net: WebPdfNet = browser): PdfSource 
     const worker = await bytes(net.get, at('pdf.worker.min.mjs'));
     if (!('data' in worker)) throw new Error('PDF.js did not load');
     lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([worker.data as BlobPart], { type: 'text/javascript' }));
-    const BinaryDataFactory = tablesFrom(net);
-    return { lib: { getDocument: (from) => lib.getDocument({ ...from, BinaryDataFactory }) }, data: at('') };
+    const getDocument: PdfJs['getDocument'] = (from) => {
+      const pdf = { closed: false };
+      const task = lib.getDocument({ ...from, BinaryDataFactory: tablesFrom(net, pdf) });
+      return { promise: task.promise, destroy: () => { pdf.closed = true; return task.destroy(); } };
+    };
+    return { lib: { getDocument }, data: at('') };
   };
+  return () => (kit ??= load().catch((e: unknown) => { kit = null; throw e; }));
 }
