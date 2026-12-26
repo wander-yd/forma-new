@@ -158,7 +158,9 @@ export function readMarkup(text: string, html: boolean): El {
         continue;
       }
       if (html && WHOLE.has(tag) && (open.length > MAX_DEPTH || open.some((o) => o.tag === tag))) continue;
-      if (open.length > MAX_DEPTH || count >= MAX_ELEMENTS) { if (!shut) over++; continue; }
+      // A link in a link: the first was not closed (old books have places written so). It ends, what is open in it does not.
+      if (html && tag === 'a' && !shut) { const i = open.findIndex((o) => o.tag === 'a'); if (i > 0) open.splice(i, 1); }
+      if ((open.length > MAX_DEPTH && !shut) || count >= MAX_ELEMENTS) { if (!shut) over++; continue; }
       if (html) {
         if (ENDS_P.has(tag) && open[open.length - 1].tag === 'p') open.pop();
         if (open[open.length - 1].tag === 'head' && ENDS_HEAD.has(tag)) open.pop();

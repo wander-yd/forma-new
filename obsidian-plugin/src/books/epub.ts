@@ -11,7 +11,11 @@ import { BookError, Zip } from './zip';
 export interface TocLine { label: string; level: number; chapter: number | null; anchor: string }
 
 /** [name]: its heading, or its line in the table of contents, to show; '' when it has neither. */
-export interface BookChapter extends Chapter { name: string }
+export interface BookChapter extends Chapter {
+  name: string;
+  /** It cannot be read: chapter(i) throws. The rest of the book can. */
+  damaged: boolean;
+}
 
 export interface Book {
   title: string;
@@ -75,19 +79,23 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
 
   // The chapters are counted now, all of them: a percent needs them. Their text is not kept.
   // (A file can be in the order many times: it is counted once, or a small book could take minutes.)
-  const chapters: BookChapter[] = [], counted = new Map<string, Pick<BookChapter, 'chars' | 'heading' | 'name'>>();
+  const chapters: BookChapter[] = [], counted = new Map<string, Pick<BookChapter, 'chars' | 'heading' | 'name' | 'damaged'>>();
   order.forEach(({ item, linear }, i) => {
     const path = zip.find(item.path);
     if (path === null) return;
     let c = counted.get(path);
     if (!c) {
-      const html = isPicture(path) || SVG.test(path) ? '' : text(path) ?? '';
-      c = { chars: countedText(html).length, heading: countedText(headingMarkup(html)).slice(0, HEADING), name: titleOf(readMarkup(headingMarkup(withoutComments(html)), true)).slice(0, HEADING) };
+      let html = '', damaged = false;
+      try { if (!isPicture(path) && !SVG.test(path)) html = text(path) ?? ''; } catch (e) {
+        if (!(e instanceof BookError) || e.why !== 'damaged') throw e;
+        damaged = true;
+      }
+      c = { damaged, chars: countedText(html).length, heading: countedText(headingMarkup(html)).slice(0, HEADING), name: titleOf(readMarkup(headingMarkup(withoutComments(html)), true)).slice(0, HEADING) };
       counted.set(path, c);
     }
     chapters.push({ path, spine: i + 1, linear, ...c });
   });
-  if (chapters.length === 0) throw new BookError('damaged');
+  if (chapters.every((c) => c.damaged)) throw new BookError('damaged');
   const at = new Map<string, number>();
   chapters.forEach((c, i) => { if (!at.has(c.path)) at.set(c.path, i); });
 
@@ -114,13 +122,21 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
   // takes every link of both kinds of table, in the order of the package, and what is the end of a book hangs on it.
   // (It passes over a link without letters, that here can still give the name to show: a picture.)
   const headings = new Map<string, string>(), names = new Map<string, string>();
+  const call = (lines: TocLine[]): void => {
+    for (const l of lines) {
+      const file = l.chapter === null ? null : chapters[l.chapter].path;
+      if (file !== null && !names.has(file)) names.set(file, l.label.slice(0, HEADING));
+    }
+  };
+  call(toc);
   for (const [path, t] of tables) {
-    const links = t.nav ? all(t.tree, 'a').map((a) => ({ label: titleOf(a), letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
-      : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: t.log ? l.label : '' }));
+    call((t.nav ? navLines : ncxLines)(t.tree, (href) => from(path, href)));
+    if (!t.log) continue;
+    const links = t.nav ? all(t.tree, 'a').map((a) => ({ letters: tidy(lettersOf(a)), ...from(path, a.attrs.get('href')) }))
+      : ncxLines(t.tree, (src) => from(path, src)).map((l) => ({ ...l, letters: l.label }));
     for (const l of links) {
       if (l.chapter === null) continue;
       const file = chapters[l.chapter].path;
-      if (l.label && !names.has(file)) names.set(file, l.label.slice(0, HEADING));
       if (l.letters && !headings.has(file)) headings.set(file, l.letters.slice(0, HEADING));
     }
   }
@@ -161,7 +177,7 @@ export function openBook(bytes: Uint8Array, phone: boolean): Book {
     const path = named && shown(named.path);
     if (path) return path;
     // Else the picture of a first page that has little else on it.
-    return chapters[0].chars > 50 ? null : pictureIn(chapter(0));
+    return chapters[0].damaged || chapters[0].chars > 50 ? null : pictureIn(chapter(0));
   };
 
   return {

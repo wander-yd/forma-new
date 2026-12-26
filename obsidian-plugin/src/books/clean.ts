@@ -126,7 +126,7 @@ function copy(from: El, to: Clean[], files: BookFiles): void {
     const el: CleanEl = { tag: TAGS.has(tag) ? tag : 'span', attrs: attrsOf(k, tag), kids: [] };
     if (anchor) el.anchor = anchor;
     if (tag === 'a') {
-      const link = linkOf(k.attrs.get('href') ?? '', files);
+      const link = linkOf(k.attrs.get('href') ?? k.attrs.get('xlink:href') ?? '', files);
       if (link) el.link = link; else el.tag = 'span';
     }
     if (tag === 'img') {
@@ -153,13 +153,12 @@ function drawing(svg: El, to: Clean[], files: BookFiles): void {
     const picture = e.tag === 'image' ? pictureAt(href, files) : null;
     if (picture !== null) photos.push(linked({ tag: 'img', attrs: {}, picture, kids: [] }));
     if (e.tag === 'title' && !title) title = wordsOf(e);
-    if (e.tag === 'foreignobject') { // a piece of page in it
-      const page: CleanEl = { tag: 'div', attrs: {}, kids: [] };
+    if (e.tag === 'foreignobject' || e.tag === 'text') { // a piece of page in it, or a line of words
+      const page: CleanEl = { tag: e.tag === 'text' ? 'span' : 'div', attrs: {}, kids: [] };
       copy(e, page.kids, files);
       if (shows(page)) words.push(link && !links(page) ? linked(page) : page); else to.push(page);
       return;
     }
-    if (e.tag === 'text') { const said = wordsOf(e); if (said) words.push(linked({ tag: 'span', attrs: {}, kids: [said] })); return; }
     const goes = e.tag === 'a' && href !== undefined ? linkOf(href, files) : link;
     for (const k of e.kids) {
       if (typeof k === 'string' || k.tag === 'defs') continue;

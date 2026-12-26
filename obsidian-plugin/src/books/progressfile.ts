@@ -2,7 +2,7 @@
 // the folder of the books, written by the Reading app on a phone and carried over by Syncthing. This only reads them:
 // it is given nothing it could write with. Forma's own file is step E4.
 
-import { type Chapter, type Place, placeAt } from './percent';
+import { type Chapter, type Place, placeAt, readTo } from './percent';
 
 /** How far one device has read one book. */
 export interface Progress {
@@ -102,8 +102,11 @@ export function placeOf(chapters: Chapter[], p: Progress): Place {
   if (chapter < 0 || chapters[numbered]?.path === chapters[chapter].path) chapter = numbered;
   if (chapter >= 0 && p.progression !== null) return { chapter, at: p.progression };
   // How far in the chapter is not said: how much of the book is read says it, if that is in this chapter.
-  const byShare = placeAt(chapters, p.fraction ?? p.percent / 100);
-  return chapter < 0 || byShare.chapter === chapter ? byShare : { chapter, at: 0 };
+  const share = p.fraction ?? p.percent / 100, byShare = placeAt(chapters, share);
+  if (chapter < 0 || byShare.chapter === chapter) return byShare;
+  // (At its end the share can be that of the next chapter, being rounded. Of a chapter so short that its start fits too, nothing is skipped.)
+  const off = p.fraction === null ? 0.005 : 1e-6, from = readTo(chapters, { chapter, at: 0 }), to = readTo(chapters, { chapter, at: 1 });
+  return { chapter, at: from !== null && to !== null && share > to - off && share <= to + off && share > from + off ? 1 : 0 };
 }
 
 /** The chapter [href] names, or -1. (It has no #… part, so a # is one in the name; only where there is no such name it is taken for one.) */

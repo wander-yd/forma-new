@@ -93,10 +93,16 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
   assert.ok(bomb.length < MB, 'small as a file');
   assert.equal(why(() => openBook(bomb, true)), 'toobig', 'a phone: 40 MB at most');
   const t = Date.now();
-  assert.equal(why(() => openBook(lying(bomb, 'OPS/zero.xhtml', 1000), true)), 'damaged', 'it says it is small: stopped where that is passed');
+  assert.deepEqual(openBook(lying(bomb, 'OPS/zero.xhtml', 1000), true).chapters.map((c) => c.damaged), [false, true], 'it says it is small: stopped where that is passed');
   assert.equal(why(() => openBook(lying(bomb, 'OPS/zero.xhtml', 0xffffffff), false)), 'toobig');
   assert.ok(Date.now() - t < 3000);
-  assert.equal(why(() => openBook(lying(good, 'OPS/text/c1.xhtml', 5), false)), 'damaged', 'a small file that says it is smaller');
+  { // One damaged chapter, here a small file that says it is smaller: the others can be read
+    const b = openBook(lying(good, 'OPS/text/c1.xhtml', 5), false);
+    assert.deepEqual(b.chapters.map((c) => [c.damaged, c.chars]), [[true, 0], [false, 400], [false, 200]]);
+    assert.equal(why(() => b.chapter(0)), 'damaged');
+    assert.ok(JSON.stringify(b.chapter(1)).includes('第二章'));
+    assert.equal(why(() => openBook(lying(makeBook({ files: { 'a.xhtml': page('x') } }), 'OPS/a.xhtml', 5), false)), 'damaged', 'nothing of it can be read');
+  }
   // Many files that are each not too big: they count together (the sizes are only written, that is what is added up).
   // A file whose packed words end at once, with a lot of nothing after them: unpacking stops
   const filled = new Uint8Array(24 * MB), t2 = Date.now();
@@ -150,7 +156,9 @@ assert.equal(openBook(zipSync({ 'x/book.opf': strToU8('<package><manifest><item 
     return [b.chapters[1].name, b.chapters[1].heading];
   };
   assert.deepEqual(two('<li><a href="b.xhtml"><img src="q.png" alt="Pic"/></a></li>'), ['Pic', 'Notes']);
-  assert.deepEqual(two('', '<item id="t" href="t.ncx" media-type="application/octet-stream"/>'), ['Other', 'Notes']);
+  assert.deepEqual(two('', '<item id="t" href="t.ncx" media-type="application/octet-stream"/>'), ['Notes', 'Notes'], 'the table that is shown gives the names');
+  const other = openBook(makeBook({ files: { 'a.xhtml': page('x'), 'b.xhtml': page('y'), 'nav.xhtml': page('<nav epub:type="landmarks"><ol><li><a href="a.xhtml">Begin Reading</a></li></ol></nav><nav epub:type="toc"><ol><li><a href="a.xhtml">One</a></li></ol></nav><nav epub:type="page-list"><ol><li><a href="b.xhtml">37</a></li></ol></nav>') } }), false);
+  assert.deepEqual(other.chapters.map((c) => [c.name, c.heading]), [['One', 'Begin Reading'], ['', '37']], 'the heading as the log has it');
 }
 { // Lines in a heading are words apart, the reading of a character is not part of its name; the count keeps the log's way.
   const h = '<h1>CHAPTER ONE<br/>The <ruby>海<rt>うみ</rt></ruby></h1>';

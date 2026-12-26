@@ -77,6 +77,10 @@ void (async () => {
   const at = (more: object): number => placeOf(twice, { ...one({})!, ...more }).chapter;
   assert.deepEqual([at({ href: 'a', spine: 3 }), at({ href: 'a', spine: 2 }), at({ href: 'a' }), at({ href: 'C# 1' })], [2, 0, 0, 3], 'a file that is in the order twice, and one with # in its name');
   assert.deepEqual([place({ href: 'OPS/c2 x.xhtml', fraction: 0.6 }), place({ spine: 2, fraction: 0.6 }), place({ href: 'OPS/c2 x.xhtml', fraction: 0.9 })], [[1, 0.8], [1, 0.8], [1, 0]], 'a chapter without how far in it: by how much is read, if that is in it');
+  assert.deepEqual([place({ href: 'OPS/c2 x.xhtml', percent: 67 }), place({ href: 'OPS/c2 x.xhtml', fraction: 2 / 3 }), place({ href: 'OPS/c2 x.xhtml', percent: 68 })], [[1, 1], [1, 1], [1, 0]], 'at its end, where the number is rounded up');
+  const short = Array.from({ length: 1000 }, (_, i): Chapter => ({ path: `${i}`, spine: i + 1, linear: true, chars: 10, heading: '' }));
+  assert.deepEqual(placeOf(short, { ...one({ href: '10', progression: undefined })!, percent: 1 }).chapter, 10);
+  assert.equal(placeOf(short, { ...one({ href: '9', progression: undefined })!, percent: 1 }).at, 0, 'shorter than what rounding leaves out: nothing is skipped');
   assert.deepEqual(['/OPS/c2%20x.xhtml#a', 'ops/C2 X.xhtml', 'c2 x.xhtml', '%'].map((h) => chapterAt(chapters, h)), [1, 1, -1, -1]);
 
   // ---------------------------------------------------------------- the vault and the disk, and that nothing is written

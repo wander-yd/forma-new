@@ -70,6 +70,12 @@ for (const [written, seen] of [
   drawChapter(doc, cleanChapter('<img src="dot.png"/><p><img src="dot.png"/></p>', files), { picture: (p) => { asked.push(p); return `blob:${p}`; }, follow: () => { /* none */ } });
   assert.deepEqual([asked, made], [['OPS/text/dot.png'], ['blob:OPS/text/dot.png', 'blob:OPS/text/dot.png']]);
 }
+assert.equal(clean('<svg><text>Go <a xlink:href="c2.xhtml"><tspan id="t">there</tspan></a></text></svg>'), '<span>Go <a >OPS/text/c2.xhtml#><span #t></span>there</a></span>', 'a link in the words of a drawing');
+{ // Places that were never closed, more of them than elements may be deep: the rest of the page is still a page
+  const rest = clean(`${'<a name="x">'.repeat(210)}<p>one</p><img src="dot.png"/><p>two <a href="c2.xhtml">go</a></p>`);
+  assert.ok(rest.endsWith('<p>one</p><img @OPS/text/dot.png></img><p>two <a >OPS/text/c2.xhtml#>go</a></p></span>'), rest.slice(-200));
+  assert.ok(clean(`${'<i>'.repeat(210)}<img src="dot.png"/>`).includes('@OPS/text/dot.png'), 'a picture too deep down is still there');
+}
 assert.equal(clean('<svg hidden="" id="s"><text>Answer</text></svg><object hidden="" data="dot.png"></object><switch hidden=""><default><b>c</b></default></switch>'), '<span hidden=><span #s></span><span>Answer</span></span><span hidden=><img @OPS/text/dot.png></img></span><span hidden=><b>c</b></span>', 'a hidden drawing, picture and choice too');
 assert.equal(clean('<svg><image href="dot.png"/><text>Words</text></svg><svg><foreignObject><p>More<br/>words</p></foreignObject></svg>'), '<img @OPS/text/dot.png></img><span>Words</span><div><p>More<br></br>words</p></div>', 'words beside a photo, and a page in a drawing');
 assert.equal(clean('<svg><switch><g requiredFeatures="x"/><foreignObject><p>Start</p></foreignObject><text>Start</text></switch></svg>'), '<div><p>Start</p></div>', 'one of the ways a drawing says the same thing');
