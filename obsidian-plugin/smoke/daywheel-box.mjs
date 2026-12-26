@@ -617,17 +617,6 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await path(page), '2027 › Q3 Jul – Sep › August › W1 › Wed 4', 'more opens the day');
   });
 
-  await scenario('levels: the calendar, a list on the phone', async ({ page, m, file }) => {
-    if (isWebkit) return; // (no box there)
-    await plan(page, m);
-    await m(() => { const i = map.addDaywheel(0, 200); map.setDaywheelLook(i, 'calendar'); map.look(-20, 100, 0.55); });
-    await settle(page);
-    await page.locator('.fpl-step', { hasText: 'August' }).tap();
-    await settle(page);
-    same([await page.locator('.fpl-cal').count(), await page.locator('.fpl-looks button').allTextContents(), (await file()).formaDaywheel.look],
-      [0, ['List', 'Wheel'], 'calendar'], 'a phone shows the list (its calendar is the next step), and keeps the choice');
-  }, true);
-
   await scenario('levels: the wheel', async ({ page, m, box, file, at }) => {
     await plan(page, m);
     await m(() => { map.addDaywheel(0, 260); map.look(-160, -60, 1); });
@@ -1144,6 +1133,87 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     await page.locator(`${tab} .fpl-step`, { hasText: 'W2' }).click();
     await settle(page);
     same([await page.locator(`${tab} .fpl-looks button`).allTextContents(), await page.locator(`${tab} .fpl-add`).count(), (await columns(page))['Mon9*']], [['Columns', 'Wheel'], 1, ['Interviews', 'Ethics form', 'Dr J ✓']], 'a desktop has the columns');
+  });
+
+  /** The small calendar in [where]: the day picked, the titles listed under it, and what each day with something shows. */
+  const small = (page, where) => page.locator(`${where} .fpl-dots`).evaluate((root) => ({
+    picked: root.querySelector('.fpl-dotday[aria-pressed=true]').dataset.col,
+    head: root.querySelector('.fpl-dayhead').textContent,
+    listed: [...root.querySelectorAll('.fpl-daylist .fs-title')].map((t) => t.textContent),
+    dots: Object.fromEntries([...root.querySelectorAll('.fpl-dotday')].filter((d) => d.querySelector('.fpl-dot')).map((d) => [d.dataset.col.slice(5), d.querySelectorAll('.fpl-dot').length])),
+  }));
+
+  await scenario('tab levels: a phone\'s calendar', async ({ page, m }) => {
+    await plan(page, m);
+    await m(() => map.openLevelsTab(true));
+    await settle(page);
+    const tab = '.smoke-levels-tab', day = (d) => page.locator(`${tab} .fpl-dotday[data-col="${d}"]`);
+    await page.locator(`${tab} .fpl-step`, { hasText: 'August' }).tap({ timeout: 10000 });
+    await settle(page);
+    await page.locator(`${tab} .fpl-looks button`, { hasText: 'Calendar' }).tap();
+    await settle(page);
+    same(await small(page, tab), { picked: '2027-08-09', head: 'Mon 9 ›', listed: ['Interviews', 'Ethics form'], dots: { '08-09': 1 } }, 'today is listed: its task and the days going over it');
+    same([await page.locator(`${tab} .fpl-dotbar`).count(), await page.locator(`${tab} .fpl-daygroup .fs-title`).allTextContents()], [2, ['Literature review', 'Renew passport']], 'days that go on are a line; what has no day, under the list');
+    await big(day('2027-08-11'), 'a day of the calendar');
+    await big(page.locator(`${tab} .fpl-dayhead`), 'the way into the day');
+    await big(page.locator(`${tab} .fpl-daylist .ft-card`).first(), 'a task listed');
+    await day('2027-08-11').tap();
+    await settle(page);
+    same([(await small(page, tab)).picked, (await small(page, tab)).listed, await path(page)], ['2027-08-11', ['Interviews'], '2027 › Q3 Jul – Sep › August'], 'a tap lists that day, and stays on the month');
+    await day('2027-08-12').tap();
+    await settle(page);
+    await day('2027-07-27').tap();
+    await settle(page);
+    same([(await small(page, tab)).listed, await page.locator(`${tab} .fpl-daynone`).textContent()], [[], 'Nothing on this day.'], 'a day of July shown in August, with nothing');
+    await day('2027-08-09').tap();
+    await settle(page);
+    // A finger held on a task: When, as in the list.
+    await holdOn(page, await page.locator(`${tab} .fpl-daylist .ft-card[data-tcard=ethics] .fs-title`).boundingBox());
+    same(await page.locator('.fn-whensheet .fn-pshead').textContent(), 'When · Ethics form', 'a finger held on a task opens its time');
+    await page.locator('.fn-whensheet [data-when=tomorrow]').tap();
+    await m(() => map.levelsTabIdle());
+    await settle(page);
+    same([(await small(page, tab)).listed, (await small(page, tab)).dots], [['Interviews'], { '08-10': 1 }], 'its dot goes to the day picked there');
+    // Into the day and back: the same day is listed.
+    await day('2027-08-10').tap();
+    await settle(page);
+    await page.locator(`${tab} .fpl-dayhead`).tap();
+    await settle(page);
+    same(await path(page), '2027 › Q3 Jul – Sep › August › W2 › Tue 10', 'the name over the list goes into the day');
+    await page.locator(`${tab} .fpl-step`, { hasText: 'August' }).tap();
+    await settle(page);
+    same([(await small(page, tab)).picked, await page.locator(`${tab} .fpl-looks button[aria-pressed=true]`).textContent()], ['2027-08-10', 'Calendar'], 'back: the calendar, on that day');
+    await page.screenshot({ path: '/tmp/calendar-phone-tab.png' });
+  }, true);
+
+  await scenario('levels: a phone\'s calendar in the box', async ({ page, m, box, file }) => {
+    await plan(page, m);
+    if (isWebkit) return; // (no box there)
+    await m(() => { const i = map.addDaywheel(0, 200); map.resizeDaywheel(i, 380, 640); map.setDaywheelLook(i, 'calendar'); map.look(-15, 100, 1); });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).tap();
+    await settle(page);
+    same([(await small(page, '.fdw')).picked, (await file()).formaDaywheel.look], ['2027-08-09', 'calendar'], 'the box\'s calendar has dots');
+    await box().locator('.fpl-dotday[data-col="2027-08-11"]').tap();
+    await settle(page);
+    same((await small(page, '.fdw')).listed, ['Interviews'], 'a tap lists that day');
+    await page.screenshot({ path: '/tmp/calendar-phone-box.png' });
+  }, true);
+
+  await scenario('levels: the calendar of a narrow box', async ({ page, m, box }) => {
+    await plan(page, m);
+    const id = await m(() => { const i = map.addDaywheel(0, 200); map.resizeDaywheel(i, 440, 640); map.setDaywheelLook(i, 'calendar'); map.look(-60, 140, 1); return i; });
+    await settle(page);
+    await page.locator('.fpl-step', { hasText: 'August' }).click();
+    await settle(page);
+    same([await page.locator('.fpl-dots').count(), await page.locator('.fpl-cal').count()], [1, 0], 'too narrow for names: dots');
+    // A task of the list carried to another day.
+    const from = await middle(box().locator('.fpl-daylist .ft-card[data-tcard=ethics]'));
+    await mouseDrag(page, from, await middle(box().locator('.fpl-dotday[data-col="2027-08-05"]')));
+    same([await times(m, ['ethics']), (await small(page, '.fdw')).dots], [{ ethics: '2027-08-05' }, { '08-05': 1 }], 'and gets that day');
+    await m((i) => map.resizeDaywheel(i, 900, 560), id);
+    await settle(page);
+    same([await page.locator('.fpl-dots').count(), await page.locator('.fpl-cal').count()], [0, 1], 'made wider: names again');
   });
 
   await scenario('beside a branch on a phone: a list', async ({ page, m, box, at }) => {

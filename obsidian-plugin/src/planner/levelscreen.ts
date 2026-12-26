@@ -9,8 +9,9 @@
 // The times are given to the caller, which writes them.
 //
 // A page has two looks (step B3w), with a switch in its head: columns, or a wheel (levelwheel.ts) with the same columns as
-// one list beside it. The list leaves out the empty ones: the wheel has a place for each. A month of a box on a computer
-// has a third, the calendar (calendar.ts, drawn by calendardraw.ts).
+// one list beside it. The list leaves out the empty ones: the wheel has a place for each. A month has a third, the
+// calendar (calendar.ts, drawn by calendardraw.ts): with names in a box on a computer, with dots and the list of one day
+// where there is little room.
 
 import { MORE_HEAD } from '../menuitems';
 import type { RawSheet } from '../xmind';
@@ -27,7 +28,7 @@ import { type LevelCard, type LeftOver, besideLabel, besides, dayTasks, hoursLab
 import { type Grabbed, broughtTo, movedTo, movesTo } from './moves';
 import { renderLevelWheel } from './levelwheel';
 import { type CalendarPage, calendarPage } from './calendar';
-import { drawCalendar } from './calendardraw';
+import { drawCalendar, drawDots } from './calendardraw';
 import type { DaywheelLook } from './box';
 
 export interface LevelHooks {
@@ -45,8 +46,8 @@ export interface LevelHooks {
   more?(x: number, y: number): void;
   /** How the levels above the day are drawn, and another choice of it (the caller keeps it, and draws again). */
   look(): DaywheelLook;
-  /** A month can be a calendar here (a box on a computer; a phone and the tab: step C2). */
-  calendar?: boolean;
+  /** A calendar has dots here, and a list of one day under it: a phone, the Daywheel tab, a narrow box. */
+  dots?(): boolean;
   setLook(look: DaywheelLook): void;
   menu(items: MenuItem[], at: MenuPoint): void;
   /** The tick of card [id], which shows [status] now. */
@@ -96,7 +97,9 @@ const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['whee
 let grabbed: Grabbed | null = null;
 
 /** What a level screen shows for this session only. */
-export interface LevelSession { at: string; whole: string[] }
+export interface LevelSession { at: string; whole: string[]; pick?: DayPick | null }
+/** The day of a small calendar that was pressed, and the month it was pressed on. */
+export interface DayPick { month: string; day: string }
 
 export class LevelScreen {
   readonly head: HTMLElement;
@@ -108,6 +111,9 @@ export class LevelScreen {
   private day = '';
   /** The look last drawn. */
   private look: DaywheelLook = 'columns';
+  /** A calendar was last drawn with dots. */
+  private dots = false;
+  private picked: DayPick | null = null;
   /** What the cards were last made from; and the cards as text, so that a change elsewhere in the map leaves them alone. */
   private made: { sheet: RawSheet | null; version: number; at: string; day: string; notes: string } | null = null;
   private drawn = '';
@@ -145,7 +151,7 @@ export class LevelScreen {
   get level(): Level { return levelOf(this.at)!; }
 
   /** Can the page shown be a calendar. */
-  private get hasCalendar(): boolean { return !!this.hooks.calendar && this.level === 'month'; }
+  private get hasCalendar(): boolean { return this.level === 'month'; }
 
   /** The look the page shown has: the chosen one, but columns for a calendar where there is none. */
   private get drawnLook(): DaywheelLook { return this.look === 'calendar' && !this.hasCalendar ? 'columns' : this.look; }
@@ -162,14 +168,16 @@ export class LevelScreen {
   }
 
   /** What is shown for now, for another screen that shows the same ([start]): the period, and the lists opened whole. */
-  get session(): LevelSession { return { at: this.at, whole: [...this.whole] }; }
+  get session(): LevelSession { return { at: this.at, whole: [...this.whole], pick: this.picked }; }
 
   /** Draws it for the first time, on the period of today, or as [as] says. (The Daywheel opens on today by itself: another day it has to be told.) */
   start(as?: LevelSession): void {
     this.day = this.hooks.today();
     this.at = as && levelOf(as.at) !== 'day' ? as.at : periodAt(as ? 'day' : this.first, this.day);
     for (const key of as?.whole ?? []) this.whole.add(key);
+    this.picked = as?.pick ?? null;
     this.look = this.hooks.look();
+    this.dots = !!this.hooks.dots?.();
     if (this.level !== 'day') this.hooks.day(null);
     this.drawHead();
     this.refresh();
@@ -310,8 +318,10 @@ export class LevelScreen {
   /** The map was drawn: the cards are made again when what they show changed. */
   refresh(): void {
     if (this.held) return;
-    const now = this.hooks.read(), look = this.hooks.look();
-    const turned = look !== this.look;
+    const now = this.hooks.read(), look = this.hooks.look(), dots = !!this.hooks.dots?.();
+    // (A box made narrower or wider: its calendar has dots, or names.)
+    const turned = look !== this.look || (dots !== this.dots && look === 'calendar');
+    this.dots = dots;
     if (turned) {
       this.look = look;
       this.made = null;
@@ -330,7 +340,7 @@ export class LevelScreen {
 
   /** Is what is drawn still [key] (then nothing is drawn)? Notes it when not. */
   private same(what: unknown): boolean {
-    const key = JSON.stringify([this.at, this.day, this.look, [...this.whole], [...this.folds], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
+    const key = JSON.stringify([this.at, this.day, this.look, this.dots, this.picked, [...this.whole], [...this.folds], this.leftOpen, what], (k, v: unknown) => (k === 'subs' ? undefined : k === 'topic' ? [(v as { id: string }).id, noteOf(v as { id: string }).trim() !== ''] : k === 'folded' ? !!v : v));
     if (key === this.drawn) return true;
     this.drawn = key;
     return false;
@@ -405,18 +415,29 @@ export class LevelScreen {
     for (const list of page.querySelectorAll<HTMLElement>('[data-list]')) { const top = tops.get(list.dataset.list); if (top) list.scrollTop = top; }
   }
 
-  /** The calendar of a month: its cards are as small as a cell, and a day or a week goes in. */
+  /** The day a small calendar lists: the one pressed on this month, or today, or the 1st. */
+  private listedDay(month: CalendarPage): string {
+    const days = month.weeks.flatMap((w) => w.days.map((d) => d.day));
+    if (this.picked?.month === this.at && days.includes(this.picked.day)) return this.picked.day;
+    return this.day.startsWith(this.at) ? this.day : `${this.at}-01`;
+  }
+
+  /** The calendar of a month: names in its cells, or dots and one day's list. A day or a week goes in. */
   private drawMonth(parent: HTMLElement, month: CalendarPage): void {
     for (const g of month.groups) for (const k of g.cards) this.standsIn.set(k.card.topic.id, g.key);
     // (Days that go on stand in no one day: a drop asks whether their days change.)
-    for (const d of month.weeks.flatMap((w) => w.days)) for (const k of d.cards) this.standsIn.set(k.card.topic.id, d.day);
-    drawCalendar(parent, month, {
-      card: (into, c) => {
+    const listed = this.dots ? this.listedDay(month) : null;
+    for (const d of month.weeks.flatMap((w) => w.days)) {
+      const stand = listed === null ? d.cards : d.day === listed ? d.own : [];
+      for (const k of stand) this.standsIn.set(k.card.topic.id, d.day);
+    }
+    const hooks = {
+      card: (into: HTMLElement, c: LevelCard) => {
         const el = drawTimeCard(into, c, this.hooks.colours, (id, status) => this.hooks.tick(id, status));
         if (c.time?.late) el.dataset.late = '';
         if (!c.card.folded) this.nodes.add(c.card.topic.id);
       },
-      into: (into, label, key) => {
+      into: (into: HTMLElement, label: string, key: string) => {
         const b = button(into, label, () => {});
         b.title = pathTo(key).map(pathLabel).join(' › ');
         b.addEventListener('click', (e) => {
@@ -426,7 +447,9 @@ export class LevelScreen {
         });
         return b;
       },
-    });
+    };
+    if (listed === null) drawCalendar(parent, month, hooks);
+    else drawDots(parent, month, listed, { ...hooks, pick: (day) => { this.picked = { month: this.at, day }; this.redo(); } });
   }
 
   /** Nothing is drawn any more. */
