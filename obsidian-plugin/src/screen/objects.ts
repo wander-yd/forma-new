@@ -39,6 +39,7 @@ export class ScreenObjects {
     links: this.s.linkFiles,
     pastePictures: (files, from) => this.s.bars.attachTool?.pastedLines(files, from) ?? Promise.resolve([]),
     otherTags: () => this.s.filing.otherTags(),
+    notice: (m) => this.s.shell.platform.notice(m),
     above: this.s.shell.platform.isPhone,
   };
 
