@@ -61,7 +61,9 @@ const NAMELESS = 'Calendar';
 /** How many spans of days are remembered. */
 const SPANS = 40;
 
-interface Calendar { card: Card; address: string | null; data: CalendarData | null; trouble: Trouble | null; triedAt: number; busy: Promise<void> | null }
+interface Calendar { card: Card; address: string | null; data: CalendarData | null; trouble: Trouble | null; triedAt: number; busy: Promise<void> | null;
+  /** What the shelf does not have yet, and how many times it was handed something. */
+  owed: 'card' | 'data' | null; saves: number }
 
 const cardOf = (x: unknown): Card | null => {
   const c = x as Partial<Card> | null;
@@ -109,7 +111,7 @@ export class CalendarSource {
     for (const k of kept) { const card = cardOf(k.card); if (card) cards.set(card.id, { card, data: dataOf(k.data) }); }
     const add = (id: string, address: string | null): void => {
       const { card, data } = cards.get(id) ?? { card: { id, name: NAMELESS, colour: nextColour(this.colours()), on: true, of: calendarOf(address!), readAt: 0 }, data: null }; // (a card is missing only where there is an address)
-      this.calendars.set(id, { card: data ? card : { ...card, readAt: 0 }, address, data, trouble: null, triedAt: 0, busy: null });
+      this.calendars.set(id, { card: data ? card : { ...card, readAt: 0 }, address, data, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 });
     };
     for (const [id, address] of addresses) add(id, address);
     for (const id of cards.keys()) if (!addresses.has(id)) add(id, null);
@@ -141,7 +143,14 @@ export class CalendarSource {
     } catch { throw new CalendarError('store'); }
   }
 
-  private save(c: Calendar, data?: CalendarData): void { void this.deps.shelf.put({ ...c.card }, data).catch(() => {}); }
+  /** Keeps the card, and with [news] what was read; what could not be kept goes with the next one. Was it? */
+  private async save(c: Calendar, news = false): Promise<boolean> {
+    const mine = ++c.saves;
+    if (news || !c.owed) c.owed = news ? 'data' : 'card';
+    try { await this.deps.shelf.put({ ...c.card }, c.owed === 'data' && c.data ? c.data : undefined); } catch { return false; }
+    if (c.saves === mine) c.owed = null;
+    return true;
+  }
 
   /** Adds what was pasted: the address of a calendar, read before it is kept, or the text of another device. Says which. */
   async add(pasted: string): Promise<string[]> {
@@ -158,7 +167,7 @@ export class CalendarSource {
     c.data = data;
     c.card.name = data.name || c.card.name;
     c.card.readAt = c.triedAt = this.deps.now();
-    this.save(c, data);
+    void this.save(c, true);
     this.tell(true);
     return [c.card.name];
   }
@@ -166,18 +175,27 @@ export class CalendarSource {
   private has(address: string): boolean { return [...this.calendars.values()].some((c) => c.address === address); }
   private known(address: string): Calendar | undefined { const of = calendarOf(address); return [...this.calendars.values()].find((c) => c.card.of === of); }
 
+  /** Is the address here one that Google does not know any more? It is asked: nobody may have looked since. Throws when it cannot be reached. */
+  private async dead({ address }: Calendar): Promise<boolean> {
+    if (address === null) return true;
+    try { await this.fetch(address); return false; } catch (e) {
+      if (e instanceof CalendarError && e.why === 'unreached') throw e;
+      return true;
+    }
+  }
+
   /** The calendars of another device that are not here yet, or cannot be read here any more. They are kept at once and read after. */
-  private take(pasted: string): string[] {
+  private async take(pasted: string): Promise<string[]> {
     const all = readCode(pasted);
     if (!all) throw new CalendarError('code');
     const fresh = new Map<string, Carried>();
     for (const one of all) {
       const here = this.known(one.address);
-      if (!this.has(one.address) && (!here || here.address === null || here.trouble === 'address')) fresh.set(calendarOf(one.address), one);
+      if (!this.has(one.address) && (!here || await this.dead(here))) fresh.set(calendarOf(one.address), one);
     }
     if (!fresh.size) throw new CalendarError('already');
     const added = this.put([...fresh.values()]);
-    for (const c of added) this.save(c);
+    for (const c of added) void this.save(c);
     this.tell(true);
     void this.refresh().catch(() => {});
     return added.map((c) => c.card.name);
@@ -189,7 +207,7 @@ export class CalendarSource {
     this.keep((all) => { for (const { one, id } of placed) all.set(id, one.address); });
     return placed.map(({ one: { address, name, colour, on }, here, id }) => {
       if (here) { here.address = address; here.trouble = null; here.card.readAt = here.triedAt = 0; return here; }
-      const c: Calendar = { card: { id, name: name || NAMELESS, colour: colour || nextColour(this.colours()), on, of: calendarOf(address), readAt: 0 }, address, data: null, trouble: null, triedAt: 0, busy: null };
+      const c: Calendar = { card: { id, name: name || NAMELESS, colour: colour || nextColour(this.colours()), on, of: calendarOf(address), readAt: 0 }, address, data: null, trouble: null, triedAt: 0, busy: null, owed: null, saves: 0 };
       this.calendars.set(id, c);
       return c;
     });
@@ -211,9 +229,10 @@ export class CalendarSource {
     const c = this.calendars.get(id);
     if (!c || c.card.on === on) return;
     c.card.on = on;
-    this.save(c);
     this.tell(true);
+    const kept = await this.save(c);
     if (on) await this.refresh();
+    if (!kept) throw new CalendarError('shelf');
   }
 
   /** The text that carries every calendar to another device: a secret itself. */
@@ -225,6 +244,7 @@ export class CalendarSource {
   async refresh(now = false): Promise<void> {
     await this.start();
     this.findLost();
+    for (const c of this.calendars.values()) if (c.owed) void this.save(c);
     await Promise.all([...this.calendars.values()].map((c) => (c.busy ?? (c.card.on && c.address && (now || this.due(c)) ? this.read(c) : undefined))));
   }
 
@@ -260,7 +280,7 @@ export class CalendarSource {
         if (data.name) c.card.name = data.name;
         c.trouble = null;
         changed = news;
-        this.save(c, news ? data : undefined);
+        void this.save(c, news);
       } catch (e) {
         if (c.address === address) c.trouble = e instanceof CalendarError ? e.why as Trouble : 'no-calendar';
       } finally {

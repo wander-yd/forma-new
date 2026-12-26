@@ -49,7 +49,7 @@ class Disk {
   };
   readonly shelf: Shelf = {
     all: async () => { if (this.broken) throw new Error('InvalidStateError'); return [...this.cards].map(([id, c]) => ({ card: JSON.parse(c) as unknown, data: JSON.parse(this.data.get(id) ?? 'null') as unknown })); },
-    put: async (card: Card, data) => { this.cards.set(card.id, JSON.stringify(card)); if (data) { this.data.set(card.id, JSON.stringify(data)); this.writes++; } },
+    put: async (card: Card, data) => { if (this.broken) throw new Error('QuotaExceededError'); this.cards.set(card.id, JSON.stringify(card)); if (data) { this.data.set(card.id, JSON.stringify(data)); this.writes++; } },
     drop: async (id) => { if (this.broken) throw new Error('InvalidStateError'); this.cards.delete(id); this.data.delete(id); },
   };
 }
@@ -244,6 +244,28 @@ async function run(): Promise<void> {
   assert.ok(!d.secret!.includes(`work%40example.com/${SECRET}`), 'the old address is not kept');
   // An old text of another device does not take a good address away.
   await refused(s.add(writeCode([{ address: WORK, name: 'Work', colour: '', on: true }])), 'already');
+
+  // A new address from another device is taken where the old one is dead, also when nobody has looked yet or it is off.
+  const phone2 = device(new Disk(), google);
+  google.set(WORK, ical('Work', 'A'));
+  await phone2.add(WORK); await phone2.setOn(phone2.list[0].id, false);
+  google.has.delete(WORK);
+  google.on = false; await refused(phone2.add(s.code()), 'unreached'); google.on = true; // (nobody can say which is good)
+  assert.equal(phone2.list.length, 1);
+  assert.deepEqual(await phone2.add(s.code()), ['Work', 'Work']);
+  await phone2.setOn(phone2.list[0].id, true);
+  assert.deepEqual([phone2.list.length, phone2.list[0].events, phone2.list[0].trouble], [2, 2, null]);
+
+  // What could not be written is written with the next one, never old events with a new time.
+  const full = new Disk(), f = device(full, google);
+  await f.add(NEW); await settled();
+  google.set(NEW, ical('Work', 'A', 'C', 'Fresh'));
+  full.broken = true; await f.refresh(true); await settled();
+  await refused(f.setOn(f.list[0].id, false), 'shelf');
+  full.broken = false; await f.refresh(); await settled();
+  const after = device(full, google); await after.start();
+  assert.deepEqual([after.list[0].events, after.list[0].on], [3, false]);
+  google.set(NEW, ical('Work', 'A', 'C'));
 
   // The new address comes while the old one is still being asked for: the old answer changes nothing.
   let answer = (): void => {};
