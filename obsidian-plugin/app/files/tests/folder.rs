@@ -279,13 +279,13 @@ fn walks_links_without_going_round() {
 #[test]
 fn opens_only_documents() {
     let p = place();
-    for name in ["a.md", "b.PDF", "c.jpg", "run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "plain", "a.md.exe"] {
+    for name in ["a.md", "b.PDF", "c.jpg", "run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "old.doc", "old.xls", "old.ppt", "plain", "a.md.exe"] {
         p.folder.write(name, b"x").unwrap();
     }
     for name in ["a.md", "b.PDF", "c.jpg"] {
         assert!(p.folder.openable(name).is_ok(), "{name}");
     }
-    for name in ["run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "plain", "a.md.exe", "none.md", "../secret.txt", ""] {
+    for name in ["run.exe", "go.bat", "x.lnk", "s.ps1", "m.docm", "old.doc", "old.xls", "old.ppt", "plain", "a.md.exe", "none.md", "../secret.txt", ""] {
         assert!(p.folder.openable(name).is_err(), "{name}");
     }
     assert!(p.folder.place("run.exe").is_ok(), "it can still be shown");

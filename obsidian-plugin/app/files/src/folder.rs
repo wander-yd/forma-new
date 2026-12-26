@@ -61,7 +61,7 @@ const LISTED: usize = 50_000;
 /// shortcut, a document with macros) is only shown in its folder, never started by a press in the list.
 const OPENED: &[&str] = &[
     "md", "txt", "canvas", "base", "json", "yaml", "yml", "csv", "tsv", "xml", "log", "tex", "bib", "srt", "vtt", "ics", "vcf",
-    "pdf", "epub", "mobi", "azw3", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "one",
+    "pdf", "epub", "mobi", "azw3", "docx", "odt", "rtf", "xlsx", "ods", "pptx", "odp", "one",
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "heic", "tif", "tiff", "svg", "psd",
     "mp3", "wav", "m4a", "ogg", "flac", "aac", "opus", "3gp", "mp4", "webm", "mov", "mkv", "avi", "m4v", "ogv",
     "zip", "7z", "rar", "mm", "opml", "xmind", "forma", "drawio", "excalidraw",

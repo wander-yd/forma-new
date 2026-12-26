@@ -116,3 +116,16 @@ export class Tabs {
     return tabs;
   }
 }
+
+/**
+ * The tabs of last time (Tabs.from). A file that the folder read did not list ([listed]) is asked for by name ([exists])
+ * before its tab goes: the read can have failed, or stopped at its limit, and what is kept is written over at once.
+ */
+export async function restoreTabs(kept: unknown, listed: (path: string) => boolean, exists: (path: string) => Promise<boolean>): Promise<Tabs> {
+  const tabs = (kept as Partial<KeptTabs> | null)?.tabs;
+  const found = new Set<string>();
+  for (const k of Array.isArray(tabs) ? tabs : []) {
+    if (typeof k?.path === 'string' && !listed(k.path) && (await exists(k.path).catch(() => true))) found.add(k.path);
+  }
+  return Tabs.from(kept, (path) => listed(path) || found.has(path));
+}

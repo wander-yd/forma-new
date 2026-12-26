@@ -21,7 +21,7 @@ import { type Pane, WEB_VERSION, WebApp, type WebAppOptions } from '../shell';
 import { FileList, type KeptList } from './filelist';
 import { DESK_KEYS, type DeskDo, deskKey, type DeskKey } from './keys';
 import { TabBar } from './tabbar';
-import { type KeptTabs, type Tab, Tabs } from './tabs';
+import { type KeptTabs, restoreTabs, type Tab, Tabs } from './tabs';
 import { dirOf, isSystem, type Item, nameOf, opensHere } from './tree';
 
 /** What this device keeps of the window, for one folder. */
@@ -52,6 +52,8 @@ export class DeskApp extends WebApp {
   private byPath = new Map<string, Item>();
   /** Tabs whose file is not in the folder any more: their screen is closed, and opened again if the file comes back. */
   private readonly gone = new Set<number>();
+  /** The file asked for last in each screen: one that was given up is not to take the screen when it has loaded. */
+  private readonly asked = new WeakMap<Pane, string>();
   private scanning: Promise<void> | null = null;
   private scanAgain = false;
   private scanTimer = 0;
@@ -61,7 +63,7 @@ export class DeskApp extends WebApp {
     super(root, { ...options, phone: false });
     root.classList.add('fw-desk', 'fw-list-open');
     this.tabBar = new TabBar(this.bar, {
-      show: (id) => this.show(this.tabs.byId(id)),
+      show: (id) => void this.show(this.tabs.byId(id)),
       close: (id) => this.closeTab(id),
       add: () => this.addTab(),
       menu: (id, at) => this.tabMenu(id, at),
@@ -137,7 +139,7 @@ export class DeskApp extends WebApp {
   protected override async reopen(): Promise<void> {
     await this.scan();
     const kept = this.keptWindow().tabs;
-    const tabs = Tabs.from(kept, (path) => this.byPath.has(path));
+    const tabs = await restoreTabs(kept, (path) => this.byPath.has(path), (path) => this.files!.exists(path));
     this.panes.clear();
     this.tabs = tabs;
     this.panes.set(tabs.front.id, this.pane);
@@ -231,7 +233,10 @@ export class DeskApp extends WebApp {
     this.gone.delete(tab.id);
     this.bring(tab);
     const pane = this.pane;
+    const before = this.asked.get(pane);
+    this.asked.set(pane, path);
     if (pane.shown?.path === path && pane.screen) {
+      if (before !== path) pane.openSeq++; // (another file was on its way here: it is not wanted any more)
       if (anchor) pane.screen.lookAt(`#^${anchor}`);
       this.arrived();
       return;
@@ -288,11 +293,11 @@ export class DeskApp extends WebApp {
     next.el.hidden = false;
   }
 
-  private show(tab: Tab | null): void {
+  private async show(tab: Tab | null): Promise<void> {
     if (!tab) return;
     this.tabs.show(tab.id);
     this.bring(tab);
-    if (tab.path !== null && this.pane.shown?.path !== tab.path && !this.gone.has(tab.id)) void this.openFile(tab.path);
+    if (tab.path !== null && this.pane.shown?.path !== tab.path && !this.gone.has(tab.id)) await this.openFile(tab.path);
     else this.arrived();
   }
 
@@ -311,7 +316,7 @@ export class DeskApp extends WebApp {
 
   private addTab(): void {
     if (!this.place) return;
-    this.show(this.tabs.add());
+    void this.show(this.tabs.add());
   }
 
   private closeTab(id: number): void {
@@ -321,7 +326,7 @@ export class DeskApp extends WebApp {
     this.tabs.close(id);
     this.gone.delete(id);
     this.panes.delete(id);
-    this.show(this.tabs.front);
+    void this.show(this.tabs.front);
     if (pane) {
       this.closeScreen(pane);
       pane.el.remove();
@@ -457,7 +462,7 @@ export class DeskApp extends WebApp {
     showMenu(this.doc, [
       { title: 'Close tab', icon: 'x', hint: 'Mod+W', onClick: () => this.closeTab(id) },
       { title: 'Close other tabs', disabled: this.tabs.all.length < 2, onClick: () => { for (const t of [...this.tabs.all]) if (t.id !== id) this.closeTab(t.id); } },
-      { title: 'Name this tab…', icon: 'pencil', disabled: tab.path === null, onClick: () => { this.show(tab); this.pane.screen?.place.nameTab(); } },
+      { title: 'Name this tab…', icon: 'pencil', disabled: tab.path === null, onClick: () => void this.show(tab).then(() => { if (this.tabs.front === tab) this.pane.screen?.place.nameTab(); }) },
       { separator: true },
       { title: 'New tab', icon: 'plus', hint: 'Mod+T', onClick: () => this.addTab() },
     ], at);
@@ -598,7 +603,7 @@ export class DeskApp extends WebApp {
 
   private turn(by: 1 | -1): void {
     this.tabs.turn(by);
-    this.show(this.tabs.front);
+    void this.show(this.tabs.front);
   }
 
   private run(key: DeskKey): void {
@@ -610,12 +615,13 @@ export class DeskApp extends WebApp {
       case 'close-tab': this.closeTab(this.tabs.front.id); break;
       case 'next-tab': this.turn(1); break;
       case 'prev-tab': this.turn(-1); break;
-      case 'tab': this.tabs.nth(key.n); this.show(this.tabs.front); break;
+      case 'tab': this.tabs.nth(key.n); void this.show(this.tabs.front); break;
     }
   }
 
   protected override onKey(e: KeyboardEvent): void {
-    const key = e.isComposing || this.doc.querySelector('.forma-dialog') ? null : deskKey(e);
+    const typing = !!(e.target as Element | null)?.closest?.('input, textarea, [contenteditable]:not([contenteditable="false"])');
+    const key = e.isComposing || this.doc.querySelector('.forma-dialog') ? null : deskKey(e, typing);
     // (On a line of a space's page list Ctrl+N is a new page: src/mapview/pagelist.ts.)
     if (key && !(key.do === 'new-space' && (e.target as Element | null)?.closest?.('[class*="fn-pgl"]'))) {
       e.preventDefault();

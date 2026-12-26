@@ -338,11 +338,32 @@ await part('web app window: list and tabs', async () => {
   await page.click('.fw-row.fw-file:has-text("photo")', { modifiers: ['Shift'] });
   ok(await page.locator('.fw-row.is-picked').count() >= 2, 'app: Ctrl and Shift select several');
 
+  // A file asked for and given up at once: the tab shows what it says.
+  await page.evaluate(() => { void web.open('notes/Trip.forma'); void web.open('Home.forma'); });
+  await wait(300);
+  ok(await page.evaluate(() => web.drawn().includes('Kept') && !web.drawn().includes('T1')), 'app: the tab shows the file it is named after');
+  // Ctrl+1 in a note is the note's own key.
+  await page.mouse.dblclick(380, 700); // (a new note box on blank space, beside the list and the minimap)
+  await editorOpen(page);
+  await page.keyboard.type('milk');
+  await page.keyboard.press('Control+1');
+  await until(page, async () => { await web.app.settled(); return web.notes(await web.get('Home.forma')).some((n) => n.startsWith('- [ ] milk')); }, null, 'app: Ctrl+1 in a note makes a to-do line');
+  await page.keyboard.press('Escape');
+
+  await page.click('.fw-row.fw-file:has-text("Trip")', { button: 'middle' });
+  await until(page, () => web.drawn().includes('T1'), null, 'app: a second tab');
+  await page.click('.fw-tab:has-text("Home")');
+
   await page.reload();
   await page.waitForFunction(() => 'web' in window);
   await page.evaluate((s) => web.startDesk(s), standIn);
   await until(page, () => web.drawn().includes('Kept'), null, 'app: started again, the tabs are back');
-  same(await tabs(), ['*Home'], 'app: with the same tab');
+  same(await tabs(), ['*Home', 'Trip'], 'app: with the same tabs');
+  await page.click('.fw-tab:has-text("Trip")', { button: 'right' });
+  await page.click('.fw-menu-item:has-text("Name this tab")');
+  await until(page, () => document.querySelector('.forma-dialog input'), null, 'app: a tab not shown yet can be named', 3000);
+  await page.keyboard.press('Escape');
+  await page.click('.fw-tab:has-text("Home")');
   ok(await page.locator('.fw-outline .fn-orow').count() > 0, 'app: and the outline');
 
   // A file that goes is not written back.

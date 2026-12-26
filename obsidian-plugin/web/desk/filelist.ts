@@ -119,13 +119,6 @@ export class FileList {
     this.draw();
   }
 
-  /** The folder the keys are in: of the selected folder itself, or of the selected file; null when nothing is. */
-  cursorFolder(): string | null {
-    const at = this.sel.cursor;
-    if (at === null) return null;
-    return this.rows.some((r) => r.kind === 'folder' && r.path === at) ? at : dirOf(at);
-  }
-
   // ------------------------------------------------------------ the lines
 
   draw(): void {

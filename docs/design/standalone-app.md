@@ -425,8 +425,8 @@ Andrew 把它提到一起编辑前面做。它是网页版的画面，装进一�
 |---|---|
 | 全部文件的列表：文件夹在前，类型写在右边，冲突副本标 conflict copy | 单击打开；中键开新分页；Ctrl / Shift 点、Shift+↑↓、Ctrl+A 选几个 |
 | Display：按类型藏，每种有几个；System files；Show all | 藏了东西的文件夹下面写着藏了几个，按 Show 就看到 |
-| `.forma` 在分页里开；其他文件交给电脑上的程序 | 只交给文档类（`app/files/src/folder.rs` 的名单）；名单外的只在文件夹里指出来 |
-| 分页（和 Obsidian 一样），每个文件夹记住开着哪些 | Ctrl+T、Ctrl+W、Ctrl+Tab、Ctrl+1 到 9 |
+| `.forma` 在分页里开；其他文件交给电脑上的程序 | 只交给文档类（`app/files/src/folder.rs` 的名单；会带宏的旧格式 doc、xls、ppt 不在内）；名单外的只在文件夹里指出来 |
+| 分页（和 Obsidian 一样），每个文件夹记住开着哪些 | Ctrl+T、Ctrl+W、Ctrl+Tab、Ctrl+1 到 9（打字时 Ctrl+数字归正在打字的地方：笔记里 Ctrl+1 是待办框） |
 | Quick switch：全部文件，加 `.forma` 里的 Node | Ctrl+O |
 | 命令单：和插件同一份（`src/commands.ts`），去掉这里还做不了的 | Ctrl+P；Ctrl+N 新建 space |
 | 大纲面板（插件的同一个） | 右上角的按钮 |

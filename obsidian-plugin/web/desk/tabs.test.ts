@@ -1,7 +1,7 @@
 // The tabs of the app's window (web/desk/tabs.ts). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { Tabs } from './tabs';
+import { restoreTabs, Tabs } from './tabs';
 
 const paths = (t: Tabs): string => t.all.map((x) => (x === t.front ? `[${x.path ?? '-'}]` : x.path ?? '-')).join(' ');
 
@@ -73,3 +73,11 @@ assert.equal(paths(Tabs.from({ tabs: [{ path: 'a' }, { path: 'a' }, null, { path
 for (const rubbish of [undefined, null, 'x', {}]) assert.equal(paths(Tabs.from(rubbish, () => true)), '[-]');
 
 console.log('app tabs ok');
+
+// The tabs of last time when the folder could not be read, or not all of it: a tab goes only when its file is surely gone.
+export const restored = (async () => {
+  const kept = { tabs: [{ path: 'a' }, { path: 'far' }, { path: 'gone' }], front: 1 };
+  const back = await restoreTabs(kept, (p) => p === 'a', async (p) => { if (p === 'far') throw new Error('the drive is not there'); return false; });
+  assert.equal(paths(back), 'a [far]');
+})();
+restored.catch((e) => { console.error(e); process.exit(1); });
