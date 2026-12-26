@@ -40,7 +40,7 @@ export function lookOnlyShell(shell: ScreenShell): ScreenShell {
     sizes: shell.sizes,
     memory: shell.memory,
     tab: shell.tab,
-    pageChanged: shell.pageChanged ? (open) => shell.pageChanged!(open) : undefined,
+    pageChanged: shell.pageChanged ? (open, over) => shell.pageChanged!(open, over) : undefined,
     take: shell.take ? (path, then) => shell.take!(path, then) : undefined,
     back: shell.back ? () => shell.back!() : undefined,
   };

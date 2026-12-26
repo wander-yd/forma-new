@@ -10,6 +10,8 @@ import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen } from '../src/mapscreen';
 import type { ScreenShell, ShownFile } from '../src/screen/shell';
 import { MapStores } from '../src/store/registry';
+import { provideDiagrams } from '../src/note/diagram';
+import { scriptDiagrams } from './diagrams';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { rootTitle } from '../src/store/rootname';
 import { LookMemory } from '../src/space/lookmemory';
@@ -106,6 +108,7 @@ export class WebApp {
 
   constructor(private readonly root: HTMLElement, private readonly options: WebAppOptions = {}) {
     installDomHelpers();
+    provideDiagrams(scriptDiagrams('diagrams.js', root.ownerDocument));
     this.memory = options.memory ?? deviceMemory;
     this.doc = root.ownerDocument;
     const win = this.doc.defaultView ?? window;
@@ -450,7 +453,7 @@ export class WebApp {
       liftBottom: '16px',
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
-      pageChanged: (open) => { if (this.phone) { if (open) this.layers.open('page', () => this.screen?.closePage()); else this.layers.closed('page'); } },
+      pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => this.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
     };
     const screen = new MapScreen(this.screenEl, shell, stores);
@@ -461,6 +464,7 @@ export class WebApp {
   private closeScreen(): void {
     if (this.screen) { this.screen.unload(); this.screen.close(); this.screen = null; }
     this.shown = null;
+    this.layers.closed('flow');
     this.layers.closed('page');
     this.layers.closed('list');
   }

@@ -14,6 +14,8 @@ import { ShareError, type Wire } from '../../src/share/wire';
 import type { TabView } from '../../src/space/viewmemory';
 import { MapStores } from '../../src/store/registry';
 import { closeDialogs } from '../../src/ui/dialog';
+import { provideDiagrams } from '../../src/note/diagram';
+import { scriptDiagrams } from '../diagrams';
 import { isPhoneScreen, visibleHeight } from '../device';
 import { setIcon } from '../icons';
 import { pressed } from '../keys';
@@ -91,6 +93,8 @@ export class FriendPage {
   constructor(private readonly root: HTMLElement, options: { wire?: Wire } = {}) {
     installDomHelpers();
     this.doc = root.ownerDocument;
+    // (From the root of the site: the page's own address is /s/<id>.)
+    provideDiagrams(scriptDiagrams('/diagrams.js', this.doc));
     this.win = this.doc.defaultView ?? window;
     this.wire = options.wire ?? fetchWire(this.win.location.origin);
     this.layers = new Layers(this.win.history);

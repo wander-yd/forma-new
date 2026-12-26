@@ -3,7 +3,6 @@
 import { setBalanced } from '../sides';
 import { type RawTopic, type RawSheet, MANY_IDS, detachedOf, findTopic, indexTopics } from '../xmind';
 import { NOTE_ACTIONS, type NoteAction } from '../note/actions';
-import { flowchartsReady } from '../note/diagram';
 import { placeClear } from '../placement';
 import { addChild, addSibling, toggleFold, resetWidth } from '../edit';
 import type { Command } from '../viewhost';
@@ -52,12 +51,8 @@ export class ScreenCommands {
         break;
       }
       case 'new-flowchart': {
-        const at = this.s.gestures.floatingPoint, doc = this.s.host.doc;
-        // (The app's drawer is got ready first: without it there would be only code to look at.)
-        if (at) void flowchartsReady().then((can) => {
-          if (!can) this.s.shell.platform.notice('Update Obsidian to make a flowchart');
-          else if (this.s.host.doc === doc) this.s.notePages.newFlowchartAt(this.s.viewport.toScreen(at));
-        });
+        const at = this.s.gestures.floatingPoint;
+        if (at) this.s.notePages.askFlowchartAt(at);
         break;
       }
       case 'fit-selection': this.s.fitting.selection(); break;

@@ -16,7 +16,8 @@ await esbuild.build({
   define: { FORMA_WEB_VERSION: JSON.stringify(version) },
   logLevel: 'info',
 });
-for (const [from, to] of [['web/index.html', 'index.html'], ['web/web.css', 'web.css'], ['styles.css', 'styles.css']]) copyFileSync(from, `${out}/${to}`);
+// (diagrams.js: the diagram drawer, fetched when a diagram is first seen: web/diagrams.ts.)
+for (const [from, to] of [['node_modules/pele/dist/pele.global.js', 'diagrams.js'], ['web/index.html', 'index.html'], ['web/web.css', 'web.css'], ['styles.css', 'styles.css']]) copyFileSync(from, `${out}/${to}`);
 // GitHub Pages runs Jekyll over a folder unless it finds this file; the page needs nothing from it.
 writeFileSync(`${out}/.nojekyll`, '');
 console.log(`Web version ${version} built in ${out}/`);

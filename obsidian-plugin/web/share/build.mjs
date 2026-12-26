@@ -19,7 +19,8 @@ export const PAGE_HEADERS = {
 export async function buildPage(out) {
   mkdirSync(out, { recursive: true });
   await esbuild.build({ entryPoints: ['web/share/main.ts'], bundle: true, format: 'iife', target: 'es2020', minify: true, outfile: `${out}/share.js`, logLevel: 'warning' });
-  for (const [from, to] of [['styles.css', 'styles.css'], ['web/web.css', 'web.css'], ['web/share/share.css', 'share.css']]) copyFileSync(from, `${out}/${to}`);
+  // (The diagram drawer, fetched when a diagram is first seen: web/diagrams.ts.)
+  for (const [from, to] of [['node_modules/pele/dist/pele.global.js', 'diagrams.js'], ['styles.css', 'styles.css'], ['web/web.css', 'web.css'], ['web/share/share.css', 'share.css']]) copyFileSync(from, `${out}/${to}`);
   writeFileSync(`${out}/index.html`, readFileSync('web/share/index.html', 'utf8').replace('__CSP__', CSP));
   writeFileSync(`${out}/_headers`, `/*\n${Object.entries(PAGE_HEADERS).map(([k, v]) => `  ${k}: ${v}`).join('\n')}\n`);
 }

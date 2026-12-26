@@ -8,7 +8,8 @@ import { copyLineLinkItem } from '../viewmenu';
 import { takesTags } from '../takes';
 import { NotePage, bottomBarRoom } from '../mapview/notepage';
 import { FlowScreen } from '../mapview/flowscreen';
-import { flowOf } from '../note/diagram';
+import { flowOf, flowchartsReady } from '../note/diagram';
+import { later } from '../vault/linkfiles';
 import { fingerUsed } from '../mapview/ui';
 import { readingOrder, toggleTask } from '../note/page';
 import type { Pan } from '../space/viewport';
@@ -78,6 +79,7 @@ export class ScreenNotePages {
       notice: (message) => { this.s.shell.platform.notice(message); },
       icon: (el, name) => this.s.shell.platform.icon(el, name),
       room: () => bottomBarRoom(this.s.contentEl),
+      changed: (open) => { s.shell.pageChanged?.(open, 'flow'); },
     };
   }
 
@@ -87,6 +89,16 @@ export class ScreenNotePages {
     this.s.host.finishEditing?.(true); // what is typed is in the note before the screen reads it
     this.flow.open(id, nth);
     return this.flow.isOpen;
+  }
+
+  /** New flowchart asked for at [at] of the space: made once the drawer is ready (without it there would be only code to
+   * look at), and said when it does not come soon. */
+  askFlowchartAt(at: { x: number; y: number }): void {
+    const doc = this.s.host.doc;
+    void flowchartsReady(later(5000)).then((can) => {
+      if (!can) this.s.shell.platform.notice(can === null ? 'Diagrams have not loaded yet. Try again' : 'Update Obsidian to make a flowchart');
+      else if (this.s.host.doc === doc) this.newFlowchartAt(this.s.viewport.toScreen(at));
+    });
   }
 
   /** New flowchart at [p] of the view: typed in the note with a mouse; for a finger made, and shown full screen, its first words typed. */

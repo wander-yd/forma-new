@@ -18,6 +18,7 @@ await build({ entryPoints: [join(here, 'web.ts')], bundle: true, format: 'iife',
 copyFileSync(join(here, 'web.html'), join(out, 'index.html'));
 copyFileSync(join(here, '..', 'web', 'web.css'), join(out, 'web.css'));
 copyFileSync(join(here, '..', 'styles.css'), join(out, 'styles.css'));
+copyFileSync(join(here, '..', 'node_modules', 'pele', 'dist', 'pele.global.js'), join(out, 'diagrams.js'));
 // OPFS needs a secure context: http://localhost is one, file:// is not.
 const server = createServer((req, res) => {
   const name = (req.url ?? '/').split('?')[0];
@@ -300,6 +301,21 @@ await part('web phone', async () => {
   await page.locator('.fn-page-x').tap(); // the page's own close button gives its history step back
   await until(page, () => !web.pageOpen(), null, 'phone: the page\'s own close button closes it');
   await wait(150);
+
+  // ---- a flowchart is drawn (the drawer is fetched then), and Back closes its full screen before the note page ----
+  await page.evaluate(() => web.put('Chart.forma', web.sampleWithNote('```mermaid\nflowchart LR\n  A[Start] --> B[Finish]\n```')));
+  await page.evaluate(() => web.open('Chart.forma'));
+  await until(page, () => document.querySelector('.fw-screen .fn-diagram > svg'), null, 'phone: a flowchart is drawn on the map');
+  await page.evaluate(() => web.openPage('note1'));
+  await page.locator('[data-note-page] .fn-diagram > svg').tap();
+  await until(page, () => document.querySelector('.fn-flows'), null, 'phone: a tap on the flowchart opens it full screen');
+  await wait(150);
+  await page.goBack();
+  await until(page, () => !document.querySelector('.fn-flows'), null, 'phone: Back closes the flowchart');
+  ok(await page.evaluate(() => web.pageOpen()), 'phone: …and leaves the note page');
+  await page.goBack();
+  await until(page, () => !web.pageOpen(), null, 'phone: the next Back closes the note page');
+  ok(page.url() === here, 'phone: …and the page is still there');
 
   if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT });
   await page.close();
