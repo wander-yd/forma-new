@@ -247,6 +247,12 @@ export async function sheetScreenChecks({ part, open, same, ok }) {
     same([v?.a1, v?.a2, v?.tabs], ['a', '1', []], 'a double click reads it full screen');
     await m(() => map.putText('Attachments/list.csv', 'a,b\n9,2\n')); await settle(); await settle();
     same((await screen(c)).a2, '9', 'another program saved it');
+    // (The event, then the bytes an old .xls begins with: the map reads them when it draws, a moment later.)
+    await m(() => { map.putText('Attachments/list.csv', ''); map.vaultPut('Attachments/list.csv', [0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); }); await settle(); await settle();
+    same(await m(() => [document.querySelector('.fn-sheet-none').textContent, document.querySelector('.fn-sheet-grid').getClientRects().length]),
+      ['This is an old .xls file. Save it as .xlsx in Excel to see it here.', 0], 'a file that can no longer be read says why, with nothing of the old sheet behind');
+    await m(() => map.putText('Attachments/list.csv', 'a,b\n9,2\n')); await settle(); await settle();
+    same((await screen(c)).a2, '9', 'and shows again when it can');
     await m(() => map.undo()); await settle();
     same(await screen(c), null, 'the frame is a card again: the full screen is closed');
     await page.close();

@@ -134,7 +134,7 @@ export class SheetSpots {
   private view(id: string, target: string, name: string): SheetView {
     const read = this.fileOf(target);
     const shown = read?.file ? read : read?.before;
-    if (!shown?.file) return { words: name };
+    if (!shown?.file) return { words: read?.why ?? name };
     const at = this.current(id, target, shown.file), table = this.table(shown, at);
     return { names: shown.file.names, at, table: typeof table === 'string' ? null : table, words: typeof table === 'string' ? table : name };
   }
@@ -161,7 +161,8 @@ export class SheetSpots {
         return { names: v.names ?? [], at: v.at ?? 0, table: v.table ?? null, words: this.stampOf(link) === null ? UNREAD : v.words };
       },
       show: (i) => {
-        const file = this.fileOf(this.targets.get(id) ?? target)?.file;
+        // (While a saved file is read again, the names on show are the earlier read's.)
+        const read = this.fileOf(this.targets.get(id) ?? target), file = read?.file ?? read?.before?.file;
         if (file && i >= 0 && i < file.names.length) this.show(id, file.names[i]);
       },
       close: () => { if (this.books.delete(held) && this.books.size === 0) this.s.redraw(); }, // (the button under the frame comes back)

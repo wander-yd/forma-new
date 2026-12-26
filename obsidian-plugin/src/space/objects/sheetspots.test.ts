@@ -80,3 +80,30 @@ void test('a sheet open full screen is told when its file is read, and goes with
   book.close();
   assert.equal(spots.reading, false);
 });
+
+void test('a sheet open full screen says why it cannot be shown, and changes sheets while a new version is read', async () => {
+  // A file that cannot be read.
+  {
+    const { spots } = made(async () => new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));
+    const book = spots.book('n', 'x.csv', 'x.csv', () => {}, () => {});
+    book.now();
+    await spots.shape('m', 'x.csv');
+    assert.equal(book.now().words, 'This is an old .xls file. Save it as .xlsx in Excel to see it here.');
+  }
+  // The file was saved and is being read again: the sheet's names are still there, and a press on one counts.
+  {
+    let stamp = '1', picked: string | null = null, held = false;
+    const spots = new SheetSpots({
+      supported: true, phone: () => false, file: (path) => ({ path, stamp, bytes: csv.length }),
+      read: () => (held ? new Promise<Uint8Array>(() => {}) : Promise.resolve(csv)),
+      memory: { get: () => null, set: (_m, _i, name) => { picked = name; } }, mapPath: () => 'a.forma', redraw: () => {}, menu: () => {},
+    });
+    const book = spots.book('n', 'x.csv', 'x.csv', () => {}, () => {});
+    await spots.shape('n', 'x.csv');
+    held = true;
+    stamp = '2';
+    assert.deepEqual(book.now().names, ['x'], 'what was read before stays meanwhile');
+    book.show(0);
+    assert.equal(picked, 'x');
+  }
+});

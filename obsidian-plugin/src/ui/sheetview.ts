@@ -58,6 +58,7 @@ const CSS = `
 .fn-sheet-btn svg { width: 20px; height: 20px; }
 .fn-sheet-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
 .fn-sheet-grid { display: grid; }
+.fn-sheet-grid[hidden] { display: none; }
 .fn-sheet-corner, .fn-sheet-letters, .fn-sheet-numbers { background: var(--forma-background-secondary, #eeeeee); color: var(--forma-text-muted, #666666); }
 .fn-sheet-corner { position: sticky; top: 0; left: 0; z-index: 3; box-sizing: border-box; border-right: 1px solid ${LINE}; border-bottom: 1px solid ${LINE}; }
 .fn-sheet-letters { position: sticky; top: 0; z-index: 2; }
@@ -226,13 +227,13 @@ export class SheetView {
         widths = table ? colWidths(table) : [];
         starts = colStarts(widths);
         drawn = null;
-        const empty = !!table && (table.rows.length === 0 || table.cols.length === 0);
-        none.textContent = !table ? (now.words === reading.name ? 'Loading…' : now.words) : empty ? 'This sheet is empty.' : '';
-        grid.hidden = !table || empty;
+        grid.hidden = !table || table.rows.length === 0 || table.cols.length === 0;
         size();
         if (other) { scroll.scrollTop = 0; scroll.scrollLeft = 0; }
         paint(true);
       }
+      // (Every time: why it cannot be shown may come after there is no table already.)
+      none.textContent = !table ? (now.words === reading.name ? 'Loading…' : now.words) : grid.hidden ? 'This sheet is empty.' : '';
       copy.disabled = !table || table.rows.length === 0;
       cut.hidden = !table?.cut;
       const names = now.names.length > 1 ? now.names : [];
