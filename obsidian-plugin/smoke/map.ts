@@ -1865,6 +1865,11 @@ const map = {
     }
     if (held) heldFiles.add(path); else heldFiles.delete(path);
   },
+  /** File [path] takes long to read: it is not there until what is kept in the page as `openSlow` is called. */
+  slowFile(path: string): void {
+    const read = vault.readBinary.bind(vault), gate = new Promise<void>((done) => { (window as unknown as { openSlow: () => void }).openSlow = done; });
+    vault.readBinary = async (f) => { if (f.path === path) await gate; return read(f); };
+  },
   /** The saved filters as their file has them (undefined: none written). */
   filtersFile: (): { name: string; chips: unknown[] }[] | undefined => { const text = dayFiles.get('planner/filters.json'); return text === undefined ? undefined : (JSON.parse(text) as { filters: { name: string; chips: unknown[] }[] }).filters; },
   /** The Tasks tab's look at the clock. */

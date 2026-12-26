@@ -90,6 +90,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
 
   /** A press led to step [to]: ‹ there comes back to this one. [whole]: all of it at once (a link: what it leads to is there). */
   const jump = (to: number, whole = false): void => {
+    if (to === at && whole && got < all(at)) show(at, false); // (what it leads to is in this step, still to come)
     if (to < 0 || to === at) return;
     list!.jumped(at, to);
     go(to, whole ? undefined : first(to));
@@ -119,20 +120,20 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   };
 
   const openDoor = async (id: string): Promise<void> => {
-    const steps = list!, was = steps.list[at], known = steps.opened(at, id, 'door');
+    const steps = list!, was = steps.list[at], before = got, known = steps.opened(at, id, 'door');
     if (known >= 0) { jump(known); return; }
     const from = was.run.source, door = doorOf(from.stage.topic(id));
     if (!door) return;
-    const got = await ask.through(door, from.space.file.path, soon);
+    const read = await ask.through(door, from.space.file.path, soon);
     // (Gone on, or pressed twice, while it was read: an old press.)
     const now = ended ? undefined : steps.list[at];
-    if (!got || !now || now.run !== was.run || now.step.at !== was.step.at || now.step.turn !== was.step.turn || steps.opened(at, id, 'door') >= 0) {
-      got?.release();
-      if (!got && !ended) notice(`Forma: cannot find ${fileLabel(door.file)}`);
+    if (!read || !now || now.run !== was.run || now.step.at !== was.step.at || now.step.turn !== was.step.turn || got !== before || steps.opened(at, id, 'door') >= 0) {
+      read?.release();
+      if (!read && !ended) notice(`Forma: cannot find ${fileLabel(door.file)}`);
       return;
     }
-    const space = made(got);
-    behind.set(space, got);
+    const space = made(read);
+    behind.set(space, read);
     const to = steps.openDoor(at, id, space);
     if (to < 0) { gone(space); return; }
     jump(to);

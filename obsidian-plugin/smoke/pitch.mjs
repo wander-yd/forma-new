@@ -408,6 +408,29 @@ export async function pitchChecks({ part, open, ok, same }) {
     same((await o.m(() => map.drawnNames())).includes('m1'), false, 'and the map did not unfold');
   });
 
+  await part('desktop pitch: one by one, a link and a door', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      N('Start', { id: 'a', title: 'a [[#^c|to c]]' }, N('b'), N('c')), { ...N('Work'), formaDoor: { file: 'Thesis.forma', id: 'troot' } }, N('End', N('e1')),
+    ] } }), { page, m, hit, press } = o;
+    await o.go({ id: 'Start' });
+    await page.locator('.forma-pitch-one').click();
+    same((await o.seen())[2].split(', ').length, 2, 'the Node and its first item');
+    same((await hit('#^c', 'a'))[2].split(', ').length, 4, 'a link to what has not come yet shows the step whole');
+    await press('Escape');
+    // A door whose file is slow to read, and a press that goes on meanwhile: the door is let be.
+    await m(() => map.slowFile('Thesis.forma'));
+    await o.go({ id: 'root' });
+    for (let i = 0; i < 6 && !(await o.seen())[2].includes('Thesis'); i++) await press('ArrowRight');
+    const at = await hit('door', 'Work');
+    const on = await press('ArrowRight');
+    ok(on[2] !== at[2] || on[1] !== at[1], `› went on (${on})`);
+    await page.evaluate(() => window.openSlow()); await page.waitForTimeout(500);
+    same(await o.seen(), on, 'the door read late does not pull back');
+    await press('Escape');
+    // (The choice is the device's: the other parts start whole.)
+    await o.go(); await page.locator('.forma-pitch-one').click();
+  });
+
   await part('desktop pitch: a folded boundary opens in place of its bar', async () => {
     const o = await opens({ id: 'root', title: 'Talk', children: { attached: [N('Start', N('s1'))], detached: [
       { id: 'fr', title: 'Extras', position: { x: -1500, y: 700 }, formaFrame: { width: 400, height: 300, folded: ['x1'] } },

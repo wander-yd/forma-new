@@ -54,7 +54,7 @@ export interface TabSpace {
   /** The same for its Sprint boxes, which only the master map has: is it that? */
   sprintDoors: DoorSheets;
   master: boolean;
-  /** What this device keeps (the page a PDF was left at, the level of a Daywheel box): read, never written. */
+  /** What this device keeps (the page a PDF was left at, the level of a Daywheel box): read; the Pitch itself writes its one-by-one choice there. */
   kept: KeyValue;
   /** Is it known that the .md that [t] shows is not there? */
   docGone(t: RawTopic): boolean;
