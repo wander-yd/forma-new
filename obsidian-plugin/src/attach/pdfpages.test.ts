@@ -410,6 +410,20 @@ const tests: Record<string, () => Promise<void>> = {
     a.want(ask('a', 3));
     await rest();
     assert.deepEqual([drawn(a), a.now.trouble], ['a3', null]);
+    // Its slowness is its own: after it, a phone that is busy for once still gives another page, and opening, a second try.
+    for (const slow of ['a5', 'a']) {
+      const u = setup({ phone: true }), b = u.spot(null);
+      u.w.bad.a4 = 'hang';
+      b.want(ask('a', 4));
+      await u.pass(61_000);
+      assert.equal(b.now.trouble, 'page');
+      u.w.bad[slow] = 'hang';
+      b.want(ask('a', 5));
+      await rest();
+      delete u.w.bad[slow];
+      await u.pass(31_000);
+      assert.deepEqual([drawn(b), b.now.trouble], ['a5', null], `slow once: ${slow}`);
+    }
   },
 
   'a PDF that is still closing counts as open': async () => {

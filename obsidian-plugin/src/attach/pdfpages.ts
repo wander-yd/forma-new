@@ -121,8 +121,8 @@ export const browserPaper: PdfPaper = {
   }),
 };
 
-/** What is known of one version of a file. [trouble] of the whole file is under 0, of page n under n, of drawing it sharp under -n. */
-interface Known { pages: number | null; sizes: Map<number, Size>; trouble: Map<number, { why: PdfTrouble; passes: boolean; over: boolean }>; wasSlow: boolean }
+/** What is known of one version of a file. [trouble] of the whole file is under 0, of page n under n, of drawing it sharp under -n. [slow]: what took too long once (0: opening it). */
+interface Known { pages: number | null; sizes: Map<number, Size>; trouble: Map<number, { why: PdfTrouble; passes: boolean; over: boolean }>; slow: Set<number> }
 /** [printed]: drawn as for printing, because the window had no frames (some marks can be missing): to be drawn again. */
 interface Kept extends PdfPicture { path: string; key: string; sharp: boolean; printed: boolean }
 interface Place { ask: PdfAsk | null; shows: Kept | null; since: number; told: () => void }
@@ -208,7 +208,7 @@ export class PdfPages {
   private meet(ask: PdfAsk): void {
     const key = keyOf(ask);
     if (this.files.has(key)) return;
-    this.files.set(key, { pages: null, sizes: new Map(), trouble: new Map(), wasSlow: false });
+    this.files.set(key, { pages: null, sizes: new Map(), trouble: new Map(), slow: new Set() });
     if (ask.bytes > this.limit.file) this.blame(key, 0, 'toobig', false);
     const wanted = new Set([...this.places].map((p) => p.ask && keyOf(p.ask)));
     // (Not while there are pictures of it, or one is being made: the file may go back to that version, and they need their count and sizes.)
@@ -367,7 +367,8 @@ export class PdfPages {
     if (why !== 'page') void this.shut(job.key);
     if (job.sharp) { this.blame(job.key, -job.page, why, true); return; } // the other picture stays
     // Slow once (a busy phone, or one that slept in the middle): one more try.
-    if (why === 'slow' && known && !known.wasSlow) { known.wasSlow = true; return; }
+    const at = job.opened ? job.page : 0;
+    if (why === 'slow' && known && !known.slow.delete(at)) { known.slow.add(at); return; }
     // (Too slow once it was open: that page is too heavy, the others may be fine.)
     if (why === 'page' || (why === 'slow' && job.opened)) this.blame(job.key, job.page, 'page', true);
     else this.blame(job.key, 0, why, why !== 'password' && why !== 'damaged');
@@ -448,13 +449,14 @@ export class PdfPages {
     if (!known) return;
     if (!(doc.numPages > 0)) throw new Trouble('damaged');
     known.pages = doc.numPages;
+    known.slow.delete(0);
     if (!this.wanted(job)) return; // turned on meanwhile, or the PDF has fewer pages: the page meant is drawn next
     const page = await this.within(doc.getPage(job.page));
     const own = page.getViewport({ scale: 1 }), size = { w: own.width, h: own.height };
     if (!(size.w > 0 && size.h > 0 && Number.isFinite(size.w * size.h))) throw new Trouble('page');
     known.sizes.set(job.page, size);
     const px = pdfPixels(size, job.sharp), { url, printed } = await this.paint(job, page, size, px);
-    known.wasSlow = false;
+    known.slow.delete(job.page);
     if (this.closed) { this.paper.drop(url); return; }
     const made: Kept = { url, ...px, page: job.page, path: job.ask.path, key: job.key, sharp: job.sharp, printed };
     const old = this.kept.get(this.nameOf(made));
