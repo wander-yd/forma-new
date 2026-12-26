@@ -1596,7 +1596,8 @@ body {
 .forma-pitch > button, .forma-pitch-bar > button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: none; border-radius: 22px; background: transparent; box-shadow: none; color: var(--forma-text-muted); font-size: 24px; line-height: 1; cursor: pointer; }
 .forma-pitch > button:hover, .forma-pitch-bar > button:hover { background: var(--forma-background-modifier-hover); color: var(--forma-text-normal); }
 .forma-pitch-bar > button.is-off { opacity: 0.35; cursor: default; }
-.forma-pitch-end svg { width: 20px; height: 20px; }
+.forma-pitch-end svg, .forma-pitch-one svg { width: 20px; height: 20px; }
+.forma-pitch-bar > button.forma-pitch-one[aria-pressed="true"] { background: var(--forma-background-modifier-hover); color: var(--forma-interactive-accent); }
 /* A phone: clear of the status bar and the navigation bar, which stay; a finger on it is the Pitch's (swipe, spread). */
 .forma-pitch.is-phone { touch-action: none; border-style: solid; border-color: var(--forma-background-primary); border-width: var(--forma-safe-top) var(--forma-safe-right) var(--forma-safe-bottom) var(--forma-safe-left); }
 .forma-pitch.is-phone .fn-preview { touch-action: pan-x pan-y; }

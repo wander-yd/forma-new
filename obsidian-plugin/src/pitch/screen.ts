@@ -2,6 +2,8 @@
 // What the steps are is src/pitch/steps.ts, their order with what was opened src/pitch/playlist.ts, a file on the screen
 // src/pitch/space.ts; this file says which step is shown and what a press does, and ends it all.
 //
+// - One by one (a button, kept on this device): going on brings the items of a step one at a press, in places they already
+//   have; going back, up or along a link shows a step whole.
 // - The keys: every one of them is held while it runs (ScreenShell.holdKeys, or the window's own), pitch/keys.ts.
 // - A press on a number, a door, a link, a video, a note's mark or a PDF opens it (screen/stage.ts under); anywhere else it
 //   is the next step. What is in a fold or behind a door comes as steps of its own; the map itself never folds or opens.
@@ -40,6 +42,9 @@ export interface PitchHost {
   catchBack?(back: () => void): () => void;
 }
 
+/** Do the items of a step come one by one? Kept on this device ('1'). */
+const ONE_BY_ONE = 'forma-pitch-one-by-one';
+
 /** How long a change waits, for the ones that come with it (ms). */
 const SETTLE = 60;
 
@@ -59,39 +64,50 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   }
 
   let list: Playlist<PitchedSpace> | null = null, at = 0, ended = false, timer = 0, seen: PitchedSpace | null = null;
+  /** How many items of the step are on the screen, and do they come one by one? */
+  let got = 0, one = ask.tab.kept.get(ONE_BY_ONE) === '1';
   /** The files behind doors that are on the layer. */
   const behind = new Map<PitchedSpace, PitchedDoor>();
 
   // ------------------------------------------------------------ the steps
 
-  const show = (i: number, fade: boolean): void => {
+  /** How many items step [i] has, and how many of them it starts with when it is gone on to. */
+  const all = (i: number): number => list!.list[i].step.items.length;
+  const first = (i: number): number => (one ? Math.min(1, all(i)) : all(i));
+
+  /** Shows step [i] with [items] of its items; left out: all of them, as going back does. */
+  const show = (i: number, fade: boolean, items = all(i)): void => {
     at = i;
+    got = items;
     const { run, step } = list!.list[at];
     if (seen !== run.source) seen?.hide();
     seen = run.source;
-    seen.show(step, fade);
-    bar.show(list!.path(at).map(({ source, id }) => source.stage.name(id)), at, list!.list.length);
+    seen.show(step, got, fade);
+    bar.show(list!.path(at).map(({ source, id }) => source.stage.name(id)), at, list!.list.length, one, got < all(at));
   };
 
-  const go = (i: number): void => { if (list && i >= 0 && i < list.list.length && i !== at) show(i, true); };
+  const go = (i: number, items?: number): void => { if (list && i >= 0 && i < list.list.length && i !== at) show(i, true, items); };
 
-  /** A press led to step [to]: ‹ there comes back to this one. */
-  const jump = (to: number): void => {
+  /** A press led to step [to]: ‹ there comes back to this one. [whole]: all of it at once (a link: what it leads to is there). */
+  const jump = (to: number, whole = false): void => {
+    if (to === at && whole && got < all(at)) show(at, false); // (what it leads to is in this step, still to come)
     if (to < 0 || to === at) return;
     list!.jumped(at, to);
-    go(to);
+    go(to, whole ? undefined : first(to));
   };
 
   /** The steps are worked out again, and the one that is shown stays: the space changed, a picture came in, the window has another size. */
   const again = (): void => {
     timer = 0;
     if (ended || !list) return;
-    const was = list.list[at];
+    const was = list.list[at], whole = got >= all(at);
     list.refresh();
     win.clearTimeout(timer); // (reading the space again says that it changed)
     timer = 0;
     if (list.list.length === 0) { end(); return; } // (what was pitched is gone)
-    show(list.same(was), false);
+    // (At the same step as many stay as were there; a whole one stays whole.)
+    const i = list.same(was), now = list.list[i], here = now.run === was.run && now.step.at === was.step.at && now.step.turn === was.step.turn;
+    show(i, false, here && !whole ? Math.min(got, all(i)) : all(i));
   };
   const soon = (): void => { if (!timer && !ended && list) timer = win.setTimeout(again, SETTLE); };
 
@@ -104,20 +120,20 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   };
 
   const openDoor = async (id: string): Promise<void> => {
-    const steps = list!, was = steps.list[at], known = steps.opened(at, id, 'door');
+    const steps = list!, was = steps.list[at], before = got, known = steps.opened(at, id, 'door');
     if (known >= 0) { jump(known); return; }
     const from = was.run.source, door = doorOf(from.stage.topic(id));
     if (!door) return;
-    const got = await ask.through(door, from.space.file.path, soon);
+    const read = await ask.through(door, from.space.file.path, soon);
     // (Gone on, or pressed twice, while it was read: an old press.)
     const now = ended ? undefined : steps.list[at];
-    if (!got || !now || now.run !== was.run || now.step.at !== was.step.at || now.step.turn !== was.step.turn || steps.opened(at, id, 'door') >= 0) {
-      got?.release();
-      if (!got && !ended) notice(`Forma: cannot find ${fileLabel(door.file)}`);
+    if (!read || !now || now.run !== was.run || now.step.at !== was.step.at || now.step.turn !== was.step.turn || got !== before || steps.opened(at, id, 'door') >= 0) {
+      read?.release();
+      if (!read && !ended) notice(`Forma: cannot find ${fileLabel(door.file)}`);
       return;
     }
-    const space = made(got);
-    behind.set(space, got);
+    const space = made(read);
+    behind.set(space, read);
     const to = steps.openDoor(at, id, space);
     if (to < 0) { gone(space); return; }
     jump(to);
@@ -131,7 +147,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
     const way = from.stage.wayTo(to.here), was = steps.list[at];
     const there = steps.reach(at, way.at, way.folds);
     at = steps.same(was);
-    if (there < 0) notice('That is not in this Pitch'); else jump(there);
+    if (there < 0) notice('That is not in this Pitch'); else jump(there, true);
   };
 
   const press = (space: PitchedSpace, e: MouseEvent): void => {
@@ -172,14 +188,22 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   };
 
   const move = {
-    next: () => go(at + 1),
+    next: () => {
+      if (got < all(at)) show(at, false, got + 1);
+      else if (at + 1 < list!.list.length) go(at + 1, first(at + 1));
+    },
     back: () => go(list!.back(at)),
     // (At the top there is nowhere to go, and nothing is forgotten: a phone's title is easily pressed.)
     up: () => { const to = list!.up(at); if (to >= 0) { list!.forget(); go(to); } },
-    first: () => { list!.forget(); go(0); },
+    first: () => { list!.forget(); if (at !== 0 || got !== first(0)) show(0, true, first(0)); },
     end,
   };
-  const bar = new PitchBar(doc, layer, { ...move, icon: (el, name) => host.platform.icon(el, name) }, phone);
+  const oneByOne = (): void => {
+    one = !one;
+    ask.tab.kept.set(ONE_BY_ONE, one ? '1' : '0');
+    show(at, false, first(at));
+  };
+  const bar = new PitchBar(doc, layer, { ...move, one: oneByOne, icon: (el, name) => host.platform.icon(el, name) }, phone);
 
   doc.body.appendChild(layer);
   const main = made(ask, ask.from);
@@ -187,7 +211,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   until(() => { for (const space of [...behind.keys()]) gone(space); });
   list = new Playlist(main, gone);
   if (list.list.length === 0) { end(); return null; }
-  show(0, false);
+  show(0, false, first(0));
 
   // ------------------------------------------------------------ what it listens to
 
@@ -210,7 +234,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
     const now = `${layer.clientWidth} ${layer.clientHeight}`;
     if (now === size) return;
     size = now;
-    show(at, false); // (at once where it fits, then with the steps for this size)
+    show(at, false, got); // (at once where it fits, then with the steps for this size)
     soon();
   });
   sized.observe(layer);

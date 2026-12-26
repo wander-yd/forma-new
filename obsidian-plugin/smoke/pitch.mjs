@@ -75,6 +75,71 @@ export async function pitchChecks({ part, open, ok, same }) {
     same(await m(() => [map.pitch(), document.fullscreenElement]), [null, null], 'Esc ends it, and full screen');
   });
 
+  await part('desktop pitch: one by one, remembered on this device', async () => {
+    const o = await start(), { page, m, press, seen } = o;
+    const names = (s) => [...s.shown].sort();
+    const places = () => page.evaluate(() => ['root', 'Before you go'].map((id) => { const r = document.querySelector(`.forma-pitch-map g[data-id="${id}"] rect`).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
+    const button = page.locator('.forma-pitch-one');
+    await m(() => map.command('pitch'));
+    let s = await seen();
+    same([s.shown.length, await button.getAttribute('aria-pressed')], [6, 'false'], 'normally a part comes whole');
+    const whole = await places();
+    await button.click();
+    s = await seen();
+    same([names(s), s.count, await button.getAttribute('aria-pressed')], [['Before you go', 'Two weeks in Japan'], '1 / 6', 'true'], 'one by one: the Node and its first item');
+    same(await places(), whole, 'where they are in the whole part');
+    s = await press('ArrowRight');
+    same([names(s), s.count], [['Before you go', 'Tokyo', 'Two weeks in Japan'], '1 / 6'], 'the next press brings the second');
+    same(await places(), whole, 'and the first does not move');
+    let presses = 2;
+    while (presses < 30 && !(s.count === '6 / 6' && await page.locator('.forma-pitch-next.is-off').count())) { s = await press('Space'); presses++; }
+    same(presses, 21, 'the whole map takes 21 presses');
+    s = await press('ArrowLeft');
+    same([s.count, s.shown.length], ['5 / 6', 5], '‹ goes to the part before, which is whole');
+    s = await press('ArrowRight');
+    same([s.count, s.shown.length], ['6 / 6', 2], '› from there: the next part from its first item');
+    s = await press('Home');
+    same([s.count, names(s)], ['1 / 6', ['Before you go', 'Two weeks in Japan']], 'Home: from the start again');
+    // A click on the map is a press too.
+    await page.mouse.click(600, 400);
+    same((await seen()).shown.length, 3, 'a click brings the next item');
+    same(await m(() => map.pitchProblems()), [], 'each is drawn as a full draw would');
+    await page.keyboard.press('Escape'); await o.settle();
+    await m(() => map.command('pitch'));
+    s = await seen();
+    same([s.shown.length, await button.getAttribute('aria-pressed')], [2, 'true'], 'the choice is remembered');
+    await button.click();
+    same((await seen()).shown.length, 6, 'pressed again: whole');
+    await page.keyboard.press('Escape'); await o.settle();
+    await m(() => map.command('pitch'));
+    same((await seen()).shown.length, 6, 'and that is remembered too');
+  });
+
+  await part('desktop pitch: one by one, a summary bracket waits for its Node, a fold opens one by one', async () => {
+    const { page, m } = await open(false);
+    await m(async (root) => { map.putRoot('Trip.forma', root); await map.openPath('Trip.forma'); }, { id: 'root', title: 'Talk', children: { attached: [
+      { ...N('Start'), children: { attached: [N('a'), N('b'), { ...N('More', N('m1'), N('m2')), branch: 'folded' }], summary: [N('All three')] }, summaries: [{ id: 's', range: '(0,2)', topicId: 'All three' }] },
+    ] } });
+    await page.waitForTimeout(450);
+    const seen = async () => { await page.waitForTimeout(250); return m(() => map.pitch()); };
+    const brackets = () => page.locator('.forma-pitch-map g[data-frame] path[stroke-linecap="round"]').count();
+    await m(() => map.send({ do: 'pitch', id: 'Start' }));
+    let s = await seen();
+    const all = await brackets();
+    ok(all > 0, 'the whole part has the bracket');
+    await page.locator('.forma-pitch-one').click();
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+    s = await seen();
+    same([s.shown, await brackets()], [['Start', 'a', 'b', 'More'], 0], 'the three, and no bracket before its Node');
+    await page.keyboard.press('ArrowRight');
+    s = await seen();
+    same([s.shown.includes('All three'), await brackets()], [true, all], 'they come together');
+    const at = await m(() => map.pitchSpot('fold', 'More'));
+    await page.mouse.click(at.x, at.y);
+    s = await seen();
+    same(s.shown, ['More', 'm1'], 'a fold opened comes one by one');
+  });
+
   await part('desktop pitch: by the mouse, from a Node or from empty space', async () => {
     const o = await start(), { page, m } = o;
     const kyoto = await m(() => map.centreOf('Kyoto').box);
@@ -343,6 +408,29 @@ export async function pitchChecks({ part, open, ok, same }) {
     same((await o.m(() => map.drawnNames())).includes('m1'), false, 'and the map did not unfold');
   });
 
+  await part('desktop pitch: one by one, a link and a door', async () => {
+    const o = await opens({ id: 'root', title: 'Talk', children: { attached: [
+      N('Start', { id: 'a', title: 'a [[#^c|to c]]' }, N('b'), N('c')), { ...N('Work'), formaDoor: { file: 'Thesis.forma', id: 'troot' } }, N('End', N('e1')),
+    ] } }), { page, m, hit, press } = o;
+    await o.go({ id: 'Start' });
+    await page.locator('.forma-pitch-one').click();
+    same((await o.seen())[2].split(', ').length, 2, 'the Node and its first item');
+    same((await hit('#^c', 'a'))[2].split(', ').length, 4, 'a link to what has not come yet shows the step whole');
+    await press('Escape');
+    // A door whose file is slow to read, and a press that goes on meanwhile: the door is let be.
+    await m(() => map.slowFile('Thesis.forma'));
+    await o.go({ id: 'root' });
+    for (let i = 0; i < 6 && !(await o.seen())[2].includes('Thesis'); i++) await press('ArrowRight');
+    const at = await hit('door', 'Work');
+    const on = await press('ArrowRight');
+    ok(on[2] !== at[2] || on[1] !== at[1], `› went on (${on})`);
+    await page.evaluate(() => window.openSlow()); await page.waitForTimeout(500);
+    same(await o.seen(), on, 'the door read late does not pull back');
+    await press('Escape');
+    // (The choice is the device's: the other parts start whole.)
+    await o.go(); await page.locator('.forma-pitch-one').click();
+  });
+
   await part('desktop pitch: a folded boundary opens in place of its bar', async () => {
     const o = await opens({ id: 'root', title: 'Talk', children: { attached: [N('Start', N('s1'))], detached: [
       { id: 'fr', title: 'Extras', position: { x: -1500, y: 700 }, formaFrame: { width: 400, height: 300, folded: ['x1'] } },
@@ -576,6 +664,21 @@ export async function pitchChecks({ part, open, ok, same }) {
     await press('.forma-pitch-end');
     same(await page.locator('.forma-pitch').count(), 0, '✕ too');
     same(await state(), before, 'nothing saved, nothing to undo, no window left behind');
+  });
+
+  await part('phone pitch: one by one with the button, a swipe brings the next', async () => {
+    const o = await onPhone(japan), { page, m, seen, drag, press } = o;
+    await m(() => map.command('pitch'));
+    await seen();
+    const box = await page.locator('.forma-pitch-one').boundingBox();
+    ok(box.width >= 44 && box.height >= 44 && box.x + box.width <= 412, `44 px, on the screen (${JSON.stringify(box)})`);
+    let s = await press('.forma-pitch-one');
+    same([...s.shown].sort(), ['Before you go', 'Two weeks in Japan'], 'the Node and its first item');
+    s = await drag([330, 500], [90, 520]);
+    same([s.shown.length, s.count.split(' / ')[0]], [3, '1'], 'a swipe brings the second');
+    s = await press('.forma-pitch-next');
+    same(s.shown.length, 4, '› the third');
+    same(await m(() => map.pitchProblems()), [], 'drawn as a full draw would');
   });
 
   await part('phone pitch: from ⋮, a finger beside a number, two fingers zoom', async () => {

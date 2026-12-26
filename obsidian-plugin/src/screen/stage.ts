@@ -122,8 +122,11 @@ export class ScreenStage {
       Array.from({ length: s.lines }, (_, i) => NOTE.padY + s.y + i * s.h));
   }
 
-  /** Shows [step], of the last [plan]: [place] says where the rectangle it takes up on the map goes on the screen, and what of the screen it is cut to ([clip], CSS). */
-  show(step: PitchStep, place: (at: Rect) => { pan: Pan; clip: string }): void {
+  /**
+   * Shows [step], of the last [plan]: [place] says where the rectangle it takes up on the map goes on the screen, and what of the screen it is cut to ([clip], CSS).
+   * Of its items the first [count] are drawn (all when left out); it is placed by all of them, so nothing moves as they come.
+   */
+  show(step: PitchStep, place: (at: Rect) => { pan: Pan; clip: string }, count = step.items.length): void {
     const { layout } = this;
     if (!layout) return;
     const laid = this.laid.get(step.view) ?? layout.lay(step.view), ids = new Set([...step.head, ...step.items.flat()]);
@@ -136,7 +139,10 @@ export class ScreenStage {
     const { pan, clip } = place(at);
     this.at = { x: at.x * pan.scale + pan.tx, y: at.y * pan.scale + pan.ty, w: at.w * pan.scale, h: at.h * pan.scale };
     this.s.svg.style.clipPath = clip;
-    this.now = { laid, ids, frames: layout.frames(laid, ids), sight: layout.sight(laid, ids), colours: this.colours, pan };
+    const drawn = count < step.items.length ? new Set([...step.head, ...step.items.slice(0, count).flat()]) : ids;
+    // (A summary's bracket waits for its Node.)
+    const framed = layout.frames(laid, drawn), frames = drawn === ids ? framed : { ...framed, frames: framed.frames.filter((f) => !f.sum || drawn.has(f.sum.id)) };
+    this.now = { laid, ids: drawn, frames, sight: layout.sight(laid, drawn, frames), colours: this.colours, pan };
     this.drawing = true;
     try { this.s.render(); } finally { this.drawing = false; }
     this.s.pdfBar.update();
