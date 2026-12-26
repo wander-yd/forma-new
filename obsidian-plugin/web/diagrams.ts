@@ -11,14 +11,21 @@ export const DRAWER_STAMP = 'pele-1.13.0';
 
 type Pele = Pick<DiagramEngine, 'render' | 'parse'>;
 
+/** How long after a drawer that did not come it is asked for again (ms); twice as long each time, up to the last. */
+const AGAIN = 2000, MOST = 30_000;
+
 export const scriptDiagrams = (src: string, doc: Document = document): DiagramLoader => () => new Promise((done, failed) => {
-  const script = doc.createElement('script');
-  script.src = src;
-  script.onload = () => {
-    const pele = (doc.defaultView as unknown as { pele?: Pele } | null)?.pele;
-    if (!pele) { failed(new Error(`${src} has no drawer`)); return; }
-    done({ render: (code, options) => pele.render(code, options), parse: pele.parse && ((code) => pele.parse!(code)), stamp: DRAWER_STAMP });
+  const load = (wait: number): void => {
+    const script = doc.createElement('script');
+    script.src = src;
+    script.onload = () => {
+      const pele = (doc.defaultView as unknown as { pele?: Pele } | null)?.pele;
+      if (!pele) { failed(new Error(`${src} has no drawer`)); return; }
+      done({ render: (code, options) => pele.render(code, options), parse: pele.parse && ((code) => pele.parse!(code)), stamp: DRAWER_STAMP });
+    };
+    // A phone that lost its signal: the code shows until it comes.
+    script.onerror = () => { script.remove(); doc.defaultView?.setTimeout(() => load(Math.min(wait * 2, MOST)), wait); };
+    doc.head.appendChild(script);
   };
-  script.onerror = () => { script.remove(); failed(new Error(`${src} did not load`)); };
-  doc.head.appendChild(script);
+  load(AGAIN);
 });

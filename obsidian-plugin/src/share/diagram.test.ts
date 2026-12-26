@@ -74,7 +74,7 @@ const same = (before: string, after: string): void => {
 same('flowchart LR\n  A --> B\n  click A "https://example.com/zzsecret" "zzsecret"\n  click B call zzsecret()', 'flowchart LR\n  A --> B');
 same('flowchart LR\n  A --> B; click A href "https://zzsecret" _blank; B --> C', 'flowchart LR\n  A --> B; B --> C');
 same('flowchart LR\n  A["x; click here"] --> click2', 'flowchart LR\n  A["x; click here"] --> click2');
-same('flowchart LR\n  accTitle: zzsecret\n  accDescr {\n    zzsecret\n  }\n  A --> B', 'flowchart LR\n\n\n  A --> B');
+same('flowchart LR\n  accTitle: zzsecret\n  accDescr {\n    zzsecret\n  }\n  A --> B', 'flowchart LR\n  A --> B');
 same('gantt\n  title G\n  section S\n  T :a1, 2026-01-01, 3d\n  click a1 href "https://zzsecret"', 'gantt\n  title G\n  section S\n  T :a1, 2026-01-01, 3d');
 assert.equal(cleanDiagram('classDiagram\n  class A\n  link A "https://zzsecret" "tip"\n  callback A "zzsecret"\n  click A href "https://zzsecret"'), 'classDiagram\n  class A'); // (the drawer marks a clicked class in several places)
 same('sequenceDiagram\n  A->>B: hi\n  link A: Dash @ https://zzsecret\n  links B: {"Wiki": "https://zzsecret"}\n  properties A: {"class": "zzsecret"}', 'sequenceDiagram\n  A->>B: hi');
@@ -98,3 +98,36 @@ assert.ok(!cleanNote('```mermaid {x}\nflowchart LR\n  %% zzsecret\n  A --> B\n``
 assert.ok(!cleanNote(block('flowchart LR\n  A["C:/x file:///C:/Users/me/zzsecret"]'), noEmbeds).includes('zzsecret'));
 // A code block of another language is left as it was typed.
 assert.equal(cleanNote('```js\n%% kept\n```', noEmbeds), '```js\n%% kept\n```');
+
+// ---- found by the review of M6
+const shared = (code: string): string => cleanNote(block(code), noEmbeds);
+const gone = (code: string, what: string): void => assert.ok(!shared(code).includes(SECRET), `${what}: ${JSON.stringify(shared(code))}`);
+// (A folder's name goes out of a label, also with a letter right before the link, as in Chinese.)
+gone('flowchart LR\n  A["参见[[zzsecret/日记]]"]', 'a link in quotes');
+gone('flowchart LR\n  A[see[[zzsecret/Diary]]]', 'a link in a shape');
+gone('flowchart LR\n  A -->|see[[zzsecret/Diary]]| B', 'a link on a line');
+gone('flowchart LR\n  A -- see[[zzsecret/Diary]] --> B', 'a link among the words of a line');
+gone('sequenceDiagram\n  A->>B: see[[zzsecret/Diary]]', 'a link in a message');
+assert.ok(shared('flowchart LR\n  A[[CI/CD]] --> B[[in/out]]; C & D[[a/b]]').includes('A[[CI/CD]] --> B[[in/out]]; C & D[[a/b]]'));
+// A tooltip over two lines goes whole.
+same('flowchart LR\n  A --> B\n  click A "https://x.example.com" "tip\nzzsecret"', 'flowchart LR\n  A --> B');
+// A quote or a bracket with no pair is words: what follows it is still found.
+gone('sequenceDiagram\n  A->>B: 6" pipe # zzsecret', 'after a quote');
+gone('sequenceDiagram\n  A->>B: sad :( ; link A: D @ https://zzsecret', 'after a bracket');
+gone('sequenceDiagram\n  A->>B: "a # zzsecret"', 'quotes are no strings in a message');
+gone('gantt\n  title 6" pipe %% zzsecret\n  section S\n  T :a1, 2026-01-01, 3d', 'after a quote in a title');
+gone('sequenceDiagram\n  A->>B: hi\n  links B: {"a;b": "https://zzsecret"}', 'a ; inside a list of links');
+// Words that only look like what is left out stay, and the drawing with them.
+const stays = (code: string): void => { assert.notEqual(read(code), null, code); same(code, code); };
+stays('flowchart LR\n  A -->|go; click here| B');
+stays('flowchart LR\n  A["x; accTitle: y"] --> B');
+stays('flowchart LR\n  A["one\ntwo; click here"] --> B');
+stays("---\ntitle: 'a # b'\n---\nflowchart LR\n  A --> B");
+same("---\ntitle: 'a # b' # zzsecret\n---\nflowchart LR\n  A --> B", "---\ntitle: 'a # b'\n---\nflowchart LR\n  A --> B");
+stays('flowchart LR\n  A -- yes; click here --> B');
+gone('stateDiagram-v2\n  A --> B : 6" %%; " # zzsecret', 'quotes among the words of a state');
+gone('flowchart LR\n  A[6" pipe] --> B\n  click A "https://zzsecret"', 'a click under a label with one quote');
+gone('flowchart LR\n  A -->|";)|"| B\n  click A "https://zzsecret"', 'a click under a bar among quotes');
+stays('mindmap\n  root((r))\n    accTitle: shown');
+// A C4 link given by its place, not its name.
+gone('C4Context\n  Person(a, "A", "d", "s", "t", "https://zzsecret")', 'a link by place');
