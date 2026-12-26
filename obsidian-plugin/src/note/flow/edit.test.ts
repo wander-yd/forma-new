@@ -6,7 +6,7 @@ import { type Flow, type FlowEdit, besideStep, connect, newFlow, nextStep, readF
 const flow = (code: string): Flow => { const f = readFlow(code, parse); assert.ok(f, `not read: ${code}`); return f; };
 const done = (r: FlowEdit): { code: string; step?: string; line?: number } => { assert.ok('code' in r, `refused: ${JSON.stringify(r)}`); return r; };
 /** The new code, with the new step's random name as NEW. */
-const code = (r: FlowEdit): string => { const d = done(r); return d.step ? d.code.replaceAll(d.step, 'NEW') : d.code; };
+const code = (r: FlowEdit): string => { const d = done(r); return d.step ? d.code.split(d.step).join('NEW') : d.code; };
 const lines = (...l: string[]): string => l.join('\n');
 const no = (r: FlowEdit): string => ('no' in r ? r.no : `changed: ${r.code}`);
 
@@ -118,8 +118,11 @@ assert.equal(code(removeStep(flow('flowchart TD\n  A --> B\n  B --> C\n  A --> C
 assert.equal(code(removeStep(flow('flowchart TD\n  A --> B\n  B --> A'), 'B')), 'flowchart TD\n  A');
 assert.equal(code(removeStep(flow('flowchart TD\n  A --> B\n  B --> C\n  B --> D'), 'B')), 'flowchart TD\n  A\n  C\n  D', 'two after it: not joined');
 assert.equal(code(removeStep(flow('flowchart TD\n  A'), 'A')), 'flowchart TD');
-assert.equal(code(removeStep(flow('graph LR; A-->B; B-->C; C-->D'), 'D')), 'graph LR; A-->B; B-->C; ');
+assert.equal(code(removeStep(flow('graph LR; A-->B; B-->C; C-->D'), 'D')), 'graph LR; A-->B; B-->C;');
 assert.equal(code(removeLine(flow('flowchart TD\n  A --> B\n  B --> C'), 1)), 'flowchart TD\n  A --> B\n  C');
+
+// A class counts only for steps named above it: the name stays there.
+assert.equal(code(removeLine(flow('flowchart TD\n  A --> B\n  class A big\n  A --> C'), 0)), 'flowchart TD\n  A\n  B\n  class A big\n  A --> C');
 
 // Words of a line, however it is written.
 const words = (l: string, w: string): string => code(setLineWords(flow(`flowchart TD\n  ${l}`), 0, w)).slice(15);
@@ -157,8 +160,7 @@ assert.equal(no(removeLine(flow('flowchart TD\n  A -->\n %% why\n  B --> C'), 0)
   for (const [start, a, b] of [[BASE, 'C', 'D'], [BASE, 'C', 'C'], [RICH, 'F', 'F']]) {
     const mine = done(nextStep(flow(start), a, 'Mine')), theirs = done(nextStep(flow(start), b, 'Theirs'));
     const merged = mergeLines(start, mine.code, theirs.code, 'mine');
-    assert.equal(merged.lost, start === RICH ? 'theirs' : null, 'both moved the same linkStyle number');
-    if (merged.lost) continue;
+    assert.equal(merged.lost, null);
     const f = flow(merged.text);
     for (const [r, from, w] of [[mine, a, 'Mine'], [theirs, b, 'Theirs']] as const) {
       assert.equal(f.steps.find((s) => s.id === r.step)?.words, w);

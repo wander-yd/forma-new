@@ -55,7 +55,8 @@ export function factsOf(m: FlowModel): Facts {
     steps,
     lines: m.edges.map(({ labelType, id, ...more }) => ({ ...more, markdown: isMarkdown(labelType), name: more.isUserDefinedId ? id : undefined })),
     rest: Object.fromEntries(Object.entries(m).filter(([k]) => !BOOKS.has(k))),
-    groups: m.subgraphs.map(({ nodes, ...fact }) => ({ fact, holds: new Set(nodes) })),
+    // (A ; in a group is counted as something it holds.)
+    groups: m.subgraphs.map(({ nodes, ...fact }) => ({ fact, holds: new Set(nodes.filter((n) => n !== ';')) })),
     tips: new Map(m.tooltips ?? []),
   };
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { parse } from 'pele';
 import { textToClipAs } from '../paste';
 import { htmlToMarkdown } from './pasted';
-import { OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
+import { OLD_APP, asDiagramBlock, looksMermaid, diagramKey, diagramName, drawDiagram, flowOf, isDiagramLang, onDiagrams, provideDiagrams, wholeDiagram, type DiagramEngine } from './diagram';
 import { htmlOf } from './htree';
 import { diagramNode, noteTree, pictureKey } from './html';
 import { textToNote, noteText, noteOf } from './model';
@@ -164,6 +165,14 @@ void (async () => {
   assert.equal(drawn, 1, 'the same code is drawn once');
   assert.equal(htmlOf(diagramNode('flowchart LR\n A[')),
     '<div class="fn-diagram-bad"><pre class="fn-code"><code>flowchart LR\n A[</code></pre><div class="fn-diagram-why">Diagram error on line 2</div></div>');
+
+  // Clicking in a flowchart needs a drawer that also says what the code means.
+  assert.equal(flowOf(CODE), null);
+  provideDiagrams(async () => ({ ...engine, parse }));
+  drawDiagram(CODE);
+  await settled();
+  assert.deepEqual(flowOf(CODE)?.steps.map((x) => x.words), ['Start', 'OK?']);
+  assert.equal(flowOf('sequenceDiagram\n A->>B: hi'), null);
 
   // An app too old to have the drawer.
   provideDiagrams(async () => 'old');

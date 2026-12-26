@@ -231,8 +231,11 @@ function valueIn(flow: Flow, m: Mention, key: string): Span | null {
   return found && { from: m.data.from + found.index + found[0].length - found[1].length, to: m.data.from + found.index + found[0].length };
 }
 
-/** Where a step without brackets gets them: after its name, in the place that says most about it. */
-const bare = (all: Mention[]): number | null => { const m = [...all].reverse().find((x) => x.data) ?? all[0]; return m ? m.from + m.id.length : null; };
+/** Gives step [id], written nowhere with brackets, its [brackets]: in the place that says most about it, or (only a style names it) on a new line. */
+function dressed(flow: Flow, id: string, brackets: string): Change {
+  const all = mentionsOf(flow, id), m = [...all].reverse().find((x) => x.data) ?? all[0];
+  return m ? { from: m.from + id.length, to: m.from + id.length, text: brackets } : newLine(flow, -1, id + brackets);
+}
 
 /** Types [words] into step [id]. */
 export function setStepWords(flow: Flow, id: string, words: string): FlowEdit {
@@ -244,11 +247,9 @@ export function setStepWords(flow: Flow, id: string, words: string): FlowEdit {
   // Mermaid takes the last words it reads; in one place, those in @{ }.
   const m = [...all].reverse().find((x) => x.shape || valueIn(flow, x, 'label'));
   const inData = m && valueIn(flow, m, 'label');
-  const at = bare(all);
   const change = inData ? { ...inData, text: `"${labelOf(words, true, near)}"` }
     : m ? { ...m.shape!.inner, text: `"${labelOf(words, false, near)}"` }
-      : at === null ? null : { from: at, to: at, text: `["${labelOf(words, false, near)}"]` };
-  if (!change) return NO.code;
+      : dressed(flow, id, `["${labelOf(words, false, near)}"]`);
   return written(flow, [change], (was, now) => {
     const old = was.steps.get(id)!, made = now.steps.get(id)!;
     old.text = made.text;
@@ -265,14 +266,12 @@ export function setShape(flow: Flow, id: string, shape: Shape): FlowEdit {
   const all = mentionsOf(flow, id), [open, close] = BRACKETS[shape];
   const m = [...all].reverse().find((x) => x.shape || valueIn(flow, x, 'shape'));
   const inData = m && valueIn(flow, m, 'shape');
-  const at = bare(all);
   let changes: Change[];
   if (inData) changes = [{ ...inData, text: NAMES[shape] }];
   else if (m) {
     const { from, to, inner } = m.shape!;
     changes = [{ from, to: inner.from, text: open }, { from: inner.to, to, text: close }];
-  } else if (at !== null) changes = [{ from: at, to: at, text: `${open}"${labelOf(id, false, id)}"${close}` }];
-  else return NO.code;
+  } else changes = [dressed(flow, id, `${open}"${labelOf(id, false, id)}"${close}`)];
   return written(flow, changes, (was, now) => {
     const old = was.steps.get(id)!, made = now.steps.get(id)!;
     old.type = made.type;
@@ -336,34 +335,41 @@ interface Rewrite {
 function rewritten(flow: Flow, statements: Statement[], { drop, gone, says, turned }: Rewrite): Change[] {
   const { code, scan } = flow, raw = (s: Span): string => code.slice(s.from, s.to);
   const rich = (m: Mention): boolean => m.to - m.from > m.id.length;
-  /** Where each step is still named, by group. */
-  const named = new Set<string>(scan.blocks.map((_, i) => `${flow.facts.groups[scan.blocks[i].closing].fact.id as string} ${scan.blocks[i].parent}`));
-  for (const s of scan.statements) if (!statements.includes(s)) for (const m of s.mentions) named.add(`${m.id} ${s.block}`);
-  const anywhere = (id: string): boolean => [-1, ...scan.blocks.keys()].some((b) => named.has(`${id} ${b}`));
+  /** Where each step is still named: by group, and the first place of all. */
+  const named = new Set<string>(), first = new Map<string, number>();
+  const name = (id: string, block: number, at: number): void => { named.add(`${id} ${block}`); first.set(id, Math.min(at, first.get(id) ?? at)); };
+  for (const b of scan.blocks) named.add(`${flow.facts.groups[b.closing].fact.id as string} ${b.parent}`);
+  for (const s of scan.statements) if (!statements.includes(s)) for (const m of s.mentions) name(m.id, s.block, s.from);
+  /** Does the step need its bare name in [s]? Where nothing else says that it is there, or in this group, or before a class or a link is put on it. */
+  const needed = (id: string, s: Statement): boolean => {
+    const here = named.has(`${id} ${s.block}`), anywhere = [-1, ...scan.blocks.keys()].some((b) => named.has(`${id} ${b}`));
+    if (!anywhere || (!here && blockOf(flow, id) === s.block)) return true;
+    const about = scan.abouts.find((x) => x.from > s.from && code.slice(x.names.from, x.names.to).split(',').includes(id));
+    return !!about && (first.get(id) ?? Infinity) > about.from;
+  };
 
   const parts = statements.map((s) => {
     const shown = new Set<Mention>(), lines: string[] = [];
-    const show = (m: Mention): string => { const first = !shown.has(m); shown.add(m); return first ? raw(m) : m.id; };
-    const called = (id: string): string => { const m = s.mentions.find((x) => x.id === id && !shown.has(x)); named.add(`${id} ${s.block}`); return m ? show(m) : id; };
+    const show = (m: Mention): string => { const again = shown.has(m); shown.add(m); return again ? m.id : raw(m); };
+    const called = (id: string): string => { const m = s.mentions.find((x) => x.id === id && !shown.has(x)); name(id, s.block, s.from); return m ? show(m) : id; };
+    // A step dressed more than once in one statement: the last one counts, so those are written first, in their order.
+    for (const m of s.mentions) if (rich(m) && !gone?.has(m.id) && s.mentions.some((x) => x !== m && x.id === m.id && rich(x))) lines.push(show(m));
     for (const e of s.edges) {
       if (drop?.has(e)) continue;
       const arrow = says?.has(e) ? saying(flow, e, says.get(e)!) : raw(e.arrow);
-      const a = turned?.edge === e && turned.from !== e.a.id ? called(turned.from) : show(e.a);
+      let a = turned?.edge === e && turned.from !== e.a.id ? called(turned.from) : show(e.a);
+      // (`A@{ } e1@-->` is not Mermaid: between the two only an arrow without a name can stand.)
+      if (e.named && a.endsWith('}') && a.includes('@{')) { lines.push(a); a = turned?.edge === e ? turned.from : e.a.id; }
       const b = turned?.edge === e && turned.to !== e.b.id ? called(turned.to) : show(e.b);
       lines.push(`${a} ${e.named ? `${e.arrow.name}@` : ''}${arrow} ${b}`);
     }
     const left = s.mentions.filter((m) => !shown.has(m) && !gone?.has(m.id));
     for (const m of left) if (rich(m)) { shown.add(m); lines.push(raw(m)); }
-    for (const m of shown) named.add(`${m.id} ${s.block}`);
+    for (const m of shown) name(m.id, s.block, s.from);
     return { s, lines, left: left.filter((m) => !rich(m)) };
   });
   return parts.map(({ s, lines, left }) => {
-    // A bare name is needed where nothing else says that the step is there, or in this group.
-    for (const m of left) {
-      if (named.has(`${m.id} ${s.block}`) || (blockOf(flow, m.id) !== s.block && anywhere(m.id))) continue;
-      named.add(`${m.id} ${s.block}`);
-      lines.push(m.id);
-    }
+    for (const m of left) if (needed(m.id, s)) { name(m.id, s.block, s.from); lines.push(m.id); }
     return lines.length ? { from: s.from, to: s.to, text: lines.join(`\n${indentAt(code, s.from)}`) } : without(code, s);
   });
 }
@@ -397,15 +403,23 @@ export function removeStep(flow: Flow, id: string): FlowEdit {
   const { scan, lines } = flow, touch = scan.edges.filter((e) => e.a.id === id || e.b.id === id);
   const into = touch.filter((e) => e.b.id === id), out = touch.filter((e) => e.a.id === id);
   // The line that stays is the one with words (the Yes of a decision); with none, or both, the one that came in.
-  let join: { edge: Edge; from: string; to: string } | undefined, added: { from: string; to: string; text: string } | undefined;
+  let join: Rewrite['turned'];
   if (into.length === 1 && out.length === 1 && into[0] !== out[0] && into[0].a.id !== out[0].b.id) {
     const edge = !lines[into[0].index].words && lines[out[0].index].words ? out[0] : into[0];
     const from = into[0].a.id, to = out[0].b.id, { words } = lines[edge.index];
     if (!lines.some((l) => l.from === from && l.to === to && l.words === words)) {
       const other = edge === into[0] ? to : from, { block } = scan.statements.find((s) => s.edges.includes(edge))!;
-      // (A name written in a group takes its step into it.)
-      if (block < 0 || blockOf(flow, other) === block) join = { edge, from, to };
-      else added = { from, to, text: `${from} ${flow.code.slice(edge.arrow.from, edge.arrow.to)} ${to}` };
+      if (block >= 0 && blockOf(flow, other) !== block) {
+        // A name written in a group takes its step into it: the two are joined outside first, and then the step goes.
+        const line = newLine(flow, -1, `${from} ${flow.code.slice(edge.arrow.from, edge.arrow.to)} ${to}`);
+        const joined = written(flow, [line], (was, now) => {
+          const l = now.lines[lines.length];
+          was.lines.push(l);
+          return l?.start === from && l.end === to && l.text === was.lines[edge.index].text;
+        });
+        return 'code' in joined ? removeStep(readFlow(joined.code, flow.parse)!, id) : joined;
+      }
+      join = { edge, from, to };
     }
   }
   const drop = new Set(touch.filter((e) => e !== join?.edge));
@@ -413,17 +427,11 @@ export function removeStep(flow: Flow, id: string): FlowEdit {
   const left = scan.edges.filter((e) => !drop.has(e)).map((e) => e.index);
   return written(flow, [
     ...rewritten(flow, touching(flow, (e) => touch.includes(e), (name) => gone.has(name)), { drop, gone, turned: join }),
-    ...(added ? [newLine(flow, -1, added.text)] : []),
     ...unsaid(flow, gone),
     ...renumbered(flow, (n) => { const i = left.indexOf(n); return i < 0 ? null : i; }),
-  ], (was, now) => {
+  ], (was) => {
     if (join) { was.lines[join.edge.index].start = join.from; was.lines[join.edge.index].end = join.to; }
     was.lines = was.lines.filter((_, i) => left.includes(i));
-    if (added) {
-      const made = now.lines[was.lines.length];
-      if (made?.start !== added.from || made.end !== added.to) return false;
-      was.lines.push(made);
-    }
     was.steps.delete(id);
     was.tips.delete(id);
     for (const g of was.groups) g.holds.delete(id);

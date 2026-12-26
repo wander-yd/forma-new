@@ -2,11 +2,14 @@
 // Pele, obsidian/diagrams.ts); where the app cannot (web, a friend's page) the code shows as before. Plain data and no
 // page, so it is tested without a browser.
 
+import { type Flow, type FlowParser, readFlow } from './flow/edit';
 import { readMarkdown } from './markdown';
 
 /** What an app's diagram drawer gives: an SVG, or it throws with the line (from 1, 0: unknown) that is wrong. */
 export interface DiagramEngine {
   render(code: string, options: Record<string, unknown>): { svg: string };
+  /** What the code means, or it throws. Not given: diagrams are only looked at. */
+  parse?: FlowParser;
   /** What drawn sizes depend on besides the code (the app's version): sizes kept on the device are per stamp. */
   stamp: string;
 }
@@ -100,6 +103,11 @@ export function drawDiagram(code: string): Drawn {
     drawn.set(code, d);
   }
   return d;
+}
+
+/** [code] as a flowchart to change by clicking (flow/edit.ts); null when only its code can be changed. */
+export function flowOf(code: string): Flow | null {
+  return engine && engine !== 'old' && engine.parse ? readFlow(code, engine.parse) : null;
 }
 
 /** The diagram's code when [text] is one diagram block and nothing else (but blank lines), else null. */

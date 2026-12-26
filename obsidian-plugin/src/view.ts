@@ -39,7 +39,7 @@ export const VIEW_TYPE = 'xmind-trial-view';
 /** Sharing, once for the whole plugin (main.ts), and the way to Forma's own page in Obsidian's settings. */
 export interface SharingOf { desk: ShareDesk; openSettings(): void }
 
-interface Pele { render(code: string, options: Record<string, unknown>): { svg: string } }
+interface Pele { render(code: string, options: Record<string, unknown>): { svg: string }; parse?(code: string): unknown }
 
 /**
  * Obsidian's own diagram drawer (note/diagram.ts). Since 1.15 Obsidian draws Mermaid with Pele (synchronous, SVG,
@@ -50,7 +50,8 @@ const obsidianDiagrams: DiagramLoader = async () => {
   if (!requireApiVersion('1.15.0')) return 'old';
   await loadMermaid();
   const pele = (window as unknown as { pele?: Pele }).pele;
-  return pele?.render ? { render: (code, options) => pele.render(code, options), stamp: apiVersion } : 'old';
+  if (!pele?.render) return 'old';
+  return { render: (code, options) => pele.render(code, options), parse: pele.parse && ((code) => pele.parse!(code)), stamp: apiVersion };
 };
 
 export class XmindView extends FileView {
