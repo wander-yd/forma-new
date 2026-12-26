@@ -83,9 +83,12 @@ export interface OwnFile {
 }
 
 /** The folder that is kept in step with other devices is not there now: tried again. A drive may be away, so the person is told only after TELL_AWAY tries. */
-export class Away extends Error { constructor() { super('the Books folder is not there now, or is empty'); } }
+export class Away extends Error { /** [tell]: false when nothing is wrong, only not there yet. */ constructor(readonly tell = true) { super('the Books folder is not there now, or is empty'); } }
 /** (Some 45 minutes: then it can also be a setting that is wrong.) */
 export const TELL_AWAY = 12;
+
+/** One file or folder, however its path is written: Windows does not tell capitals from small letters, others can. */
+export const fileKey = (path: string): string => (/^(?:[a-z]:|\\\\|\/\/)/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path);
 
 export interface OwnProgressHost {
   /** The file for the book at [path] (in the vault); null when no folder is kept in step with other devices: then nothing is written. Throws [Away] when there is one that is not there now. */
@@ -193,7 +196,7 @@ export class OwnProgress {
         const fails = (this.fails.get(key) ?? 0) + 1;
         this.fails.set(key, fails);
         this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-        if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+        if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && !this.told && !(e instanceof Away && !e.tell)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
     }));
   }
@@ -201,8 +204,7 @@ export class OwnProgress {
   private async write(w: Waiting): Promise<void> {
     const file = await this.host.file(w.path);
     if (!file) return;
-    // (Windows writes one path in several ways.)
-    const key = file.path.replace(/\\/g, '/').toLowerCase();
+    const key = fileKey(file.path);
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
       const book = `${w.reading.md5} ${key}`;
       if ((this.wrote.get(book) ?? 0) > w.turn) return;

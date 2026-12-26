@@ -4,7 +4,7 @@
 
 import { type Mark, type MarkColour, type MarkPlace, type ShownMark, type Writer, atSamePlace, booksIn, changed, isOwnMarks, newMark, ownMarksName, parseMark, shownMarks, takeIn, withMarks } from './marks';
 import { type MarkFinder, type Passage, compareSpots } from './markplace';
-import { Away, type OwnFile, TELL_AWAY } from './ownprogress';
+import { Away, type OwnFile, TELL_AWAY, fileKey } from './ownprogress';
 
 export interface MarkedBook { md5: string; title: string; author: string }
 
@@ -51,9 +51,6 @@ const AGAIN = 30_000, AGAIN_MOST = 5 * 60_000;
 const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
-
-/** One file, however its path is written: Windows does not tell capitals from small letters, others can. */
-const fileKey = (path: string): string => (/^(?:[a-z]:|\\\\|\/\/)/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path);
 
 /** The changes to the highlights of a book that are not in the file yet. */
 interface Waiting { path: string; book: MarkedBook; marks: Map<string, Mark> }

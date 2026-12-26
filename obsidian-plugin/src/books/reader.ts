@@ -126,7 +126,7 @@ export class BookReader {
   /** The book opened at this device's own place, and that is what is shown. */
   private atOwn = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
-  private offer: { offer: Offer; back: Left | null } | null = null;
+  private offer: { offer: Offer; back: Left | null; /** The way back of an offer that was taken, while another is made. */ was?: Left | null } | null = null;
   /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) */
   private ended = false;
   /** The pages of the chapter shown were counted. */
@@ -319,7 +319,7 @@ export class BookReader {
     const offer = whileOpen(this.book.chapters, own, this.place, readings, this.told);
     if (!offer) return;
     this.told.add(offer.key);
-    this.offer = { offer, back: null };
+    this.offer = { offer, back: null, was: this.offer?.back ?? this.offer?.was };
     this.drawBar();
   }
 
@@ -568,15 +568,18 @@ export class BookReader {
       if (!bar.hidden) this.quoteBar();
       return;
     }
-    const { offer, back } = shown, words = this.doc.createElement('span');
-    if (back) {
-      words.textContent = `From ${offer.from}: ${offer.percent}%`;
+    const { offer, back, was } = shown, words = this.doc.createElement('span');
+    const goBack = (back: Left): HTMLElement => {
       const to = this.backWords(back);
-      bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
+      return this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
         this.goBack(back);
         this.drawBar();
-      }));
+      });
+    };
+    if (back) {
+      words.textContent = `From ${offer.from}: ${offer.percent}%`;
+      bar.append(words, goBack(back));
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
@@ -586,6 +589,7 @@ export class BookReader {
         this.go(offer.place.chapter, { at: offer.place.at }, offer.finished);
         this.drawBar();
       }));
+      if (was) bar.append(goBack(was));
     }
     bar.append(this.button('dismiss', 'Close', 'x', () => { this.offer = null; this.drawBar(); }));
   }

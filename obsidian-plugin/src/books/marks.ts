@@ -219,8 +219,8 @@ export function changed(shown: Pick<ShownMark<unknown>, 'marks' | 'colour' | 'no
   // (A colour that is not known here stays what it is.)
   const colour = to.colour ?? marks.find((m) => m.colour === shown.colour)?.raw.colour ?? shown.colour, note = whole(to.note ?? shown.note) || null;
   return marks.map((m) => {
-    // (Where it was made is told also when its own file is gone.)
-    const raw: Json = { ...m.raw, ...(m.file === by.file || 'device' in m.raw ? {} : { device: m.device }), changed: t };
+    // (Where and when it was made is told also when its own file is gone, or did not say.)
+    const raw: Json = { ...m.raw, ...(m.file === by.file || 'device' in m.raw ? {} : { device: m.device }), ...(timeOf(m.raw.made) === null ? { made: iso(m.made) } : {}), changed: t };
     if (!to.deleted) return entry({ ...raw, colour, note }, by);
     // (Its words stay, by which another device knows what was deleted. What the person wrote does not.)
     for (const gone of ['note', 'colour', 'chapter']) delete raw[gone];

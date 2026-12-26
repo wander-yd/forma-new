@@ -228,6 +228,11 @@ void (async () => {
     never.save('b', reading({ percent: 20 }));
     for (let i = 0; i < 30; i++) { runs.shift()!(); await tick(); if (i === 9) assert.deepEqual(told, []); }
     assert.equal(told.length, 1);
+    // a folder that has no .reading yet is no fault
+    const yet = new OwnProgress({ file: async () => { throw new Away(false); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (run) => { runs.push(run); return () => {}; } });
+    runs.length = 0;
+    yet.save('b', reading({ percent: 20 }));
+    for (let i = 0; i < 30; i++) { runs.shift()!(); await tick(); }
   }
   { // Forma closes while a drive does not answer: what failed on another one is tried once more all the same
     let tries = 0, end = (): void => {};

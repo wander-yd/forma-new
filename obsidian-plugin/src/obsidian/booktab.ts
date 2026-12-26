@@ -14,7 +14,7 @@ import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
 import { type Mark, ownMarksName, readMarks } from '../books/marks';
 import { type MarksRead, Moved, OwnMarks } from '../books/ownmarks';
-import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
+import { Away, OwnProgress, computerName, deviceId, fileKey, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
 import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
@@ -160,7 +160,7 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
 }
 
 /** [p] as one path, however it is written. */
-const pathOf = (app: Pick<App, 'vault'>, p: ReadingPlace): string => (wholePath(app, p) ?? p.folder).replace(/\\/g, '/').toLowerCase();
+const pathOf = (app: Pick<App, 'vault'>, p: ReadingPlace): string => fileKey(wholePath(app, p) ?? p.folder);
 
 /** [p] as a path of this computer; null when the vault has none. */
 const wholePath = (app: Pick<App, 'vault'>, p: Pick<ReadingPlace, 'folder' | 'disk'>): string | null =>
@@ -268,7 +268,7 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
     // (It was deleted, and is made again.)
     if (was) return was;
     if (!at) return make ? { files: vaultReading(app.vault.adapter), folder: '.reading', disk: false } : null;
-    if (!make) throw new Away();
+    if (!make) throw new Away(false);
     return { ...at.books, folder: at.books.folder === '' ? '.reading' : `${at.books.folder}/.reading` };
   };
   return {

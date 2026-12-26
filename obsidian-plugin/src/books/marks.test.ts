@@ -65,6 +65,8 @@ void (async () => {
   const p1 = make('p1', 'first'), [green] = edit([p1], { colour: 'green' }, NOW + 5, [], me);
   assert.deepEqual([latest(p1, green), latest(green, p1)], [[green], [green]], 'the later one, in any order');
   assert.deepEqual([green.device, green.made, green.colour, green.text], ['Pixel', NOW, 'green', 'first'], 'the whole of it, and where it was made');
+  const bare = parseMark({ id: 'only-what-is-needed', text: 'w', changed: '2026-01-01T00:00:00Z' }, 'marks-phone.json', 'Pixel')!;
+  assert.equal(edit([bare], { colour: 'pink' }, NOW, [], me)[0].made, bare.made, 'when it was made stays, also where the file did not say');
   const twin = { ...green, file: 'marks-a.json' };
   assert.deepEqual([latest(twin, green), latest(green, twin)], [[green], [green]], 'at the same time: the file that sorts last');
   assert.ok(edit([p1], { note: 'n' }, NOW - 9e9, [], me)[0].changed > p1.changed, 'a clock that is behind');

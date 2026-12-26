@@ -197,6 +197,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.locator('[data-book="go"]').click();
     ok((await heading()).endsWith('Three'), 'until it is asked for');
 
+    // Opened at one place, and a slow folder then has a newer one: the way back to where this device was stays.
+    await page.evaluate(async () => { await window.reading.read(true); window.reading.phoneRead(2, 0.5); await window.reading.read(); window.reading.phoneRead(3, 0.5, -1000); await window.reading.check(); });
+    ok((await bar()).startsWith('On the phone:') && (await bar()).includes('Back to start'), 'a newer offer keeps the way back');
+    await page.locator('[data-book="back"]').click();
+    ok((await heading()).endsWith('One') && (await bar()).includes('Go there'), 'which leads there');
+
     await page.evaluate(() => window.reading.read(true));
     await page.getByRole('link', { name: 'the web' }).click();
     same(await page.evaluate(() => window.reading.webs), ['https://a.example/x'], 'a web link is handed to the app, which asks');
