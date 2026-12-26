@@ -1,0 +1,82 @@
+// Which events there are on some days, as they are seen on this device (docs/design/google-calendar.md, C3): the repeats
+// counted, those taken out or moved, and the clock of here. Only calculates: from what was read (ical.ts), never the web.
+import type { CalendarData, Entry, Moment } from './ical';
+import { repeats } from './repeat';
+import { DAY, dayOfWall, startOfDay, wallOf, Zones } from './zones';
+
+export interface CalendarEvent {
+  /** The same for the same event at the same time, also in another calendar. */
+  key: string;
+  uid: string; title: string; place: string;
+  /** As written, and Google writes HTML in it: only ever show it as text. */
+  notes: string;
+  /** Its first and last day (YYYY-MM-DD); one that ends at midnight ends on the day before. */
+  first: string; last: string;
+  /** Not for a whole-day event. [from] on the first day and [to] on the last, in minutes from midnight (1440: its end). */
+  time?: { from: number; to: number; start: number; end: number };
+  /** The name of its time zone when nobody can say what that is: the time is then as written. */
+  unknownZone?: string;
+}
+
+/** No zone is further than this from another. */
+const FAR = 1.5 * DAY;
+
+/** The starts of [e] between two wall times, some too many; those taken out are out. */
+function startsOf(e: Entry, lo: number, hi: number, zones: Zones): Moment[] {
+  const near = (m: Moment): boolean => m.at >= lo - FAR && m.at <= hi + FAR;
+  // The first one is always one of them, also when the rule does not name its day (RFC 5545 §3.8.5.3).
+  const all = [e.start, ...(e.also ?? [])].filter(near);
+  if (e.rule) {
+    const { until } = e, last = until && zones.toMoment(until.at, until.zone);
+    for (const at of repeats(e.rule, e.start.at, lo - FAR, hi + FAR)) {
+      if (until && (until.day || e.start.day ? startOfDay(at) > startOfDay(until.at) : zones.toMoment(at, e.start.zone) > last!)) break;
+      all.push(e.start.day ? { at: startOfDay(at), zone: '', day: true } : { at, zone: e.start.zone });
+    }
+  }
+  return e.not ? without(e, all, zones) : all;
+}
+
+/** Without those taken out. One is named by its moment, in whichever zone, or by its day. */
+function without(e: Entry, all: Moment[], zones: Zones): Moment[] {
+  const days = new Set<number>(), moments = new Set<number>();
+  for (const m of e.not ?? []) if (m.day || e.start.day) days.add(startOfDay(m.at)); else moments.add(zones.toMoment(m.at, m.zone));
+  return all.filter((m) => !days.has(startOfDay(m.at)) && !moments.has(zones.toMoment(m.at, m.zone)));
+}
+
+function seen(e: Entry, start: Moment, zones: Zones): CalendarEvent {
+  const { uid, title, place, notes } = e;
+  if (e.start.day) {
+    const first = dayOfWall(start.at);
+    return { key: `${uid} ${first}`, uid, title, place, notes, first, last: dayOfWall(start.at + e.length - DAY) };
+  }
+  const from = zones.toMoment(start.at, start.zone), to = from + e.length;
+  const a = zones.toWall(from), b = zones.toWall(to);
+  const midnight = to > from && b === startOfDay(b) && b > a;
+  const minutes = (wall: number): number => Math.floor((wall - startOfDay(wall)) / 60_000);
+  const event: CalendarEvent = {
+    key: `${uid} ${from}`, uid, title, place, notes,
+    first: dayOfWall(a), last: dayOfWall(midnight ? b - 1 : b),
+    time: { from: minutes(a), to: midnight ? 1440 : minutes(b), start: from, end: to },
+  };
+  if (zones.unknown(start.zone)) event.unknownZone = start.zone;
+  return event;
+}
+
+const order = (a: CalendarEvent, b: CalendarEvent): number =>
+  a.first !== b.first ? (a.first < b.first ? -1 : 1)
+    : !a.time !== !b.time ? (a.time ? 1 : -1)
+      : a.time && b.time && a.time.start !== b.time.start ? a.time.start - b.time.start
+        : a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
+
+/** The events that touch the days [from] to [to], in order: by day, whole days first, then by the clock. [device]: the
+ *  zone to see them in, this device's own when left out. */
+export function eventsOn(data: CalendarData, from: string, to: string, device?: string): CalendarEvent[] {
+  const zones = new Zones(data.zones, device);
+  const lo = wallOf(from), hi = wallOf(to) + DAY;
+  const found = new Map<string, CalendarEvent>();
+  for (const e of data.entries) for (const start of startsOf(e, lo - e.length, hi, zones)) {
+    const event = seen(e, start, zones);
+    if (event.last >= from && event.first <= to && !found.has(event.key)) found.set(event.key, event);
+  }
+  return [...found.values()].sort(order);
+}
