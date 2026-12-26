@@ -183,7 +183,32 @@ async function cases(): Promise<void> {
       await o.heard();
     }
     for (const doc of [o.disk.doc(), o.host.doc!]) assert.equal(ids(doc), 'a b mine meanwhile', typing ? 'what was typed is in' : 'the edit made meanwhile is in');
-    assert.equal(findTopic(o.disk.doc().sheets[0].rootTopic, 'a')!.title, typing ? 'A here' : 'A phone', 'the side that was changed last, when the file came or when the typing ended');
+    assert.equal(findTopic(o.disk.doc().sheets[0].rootTopic, 'a')!.title, 'A here', 'the side that was changed last: here, by now');
+    assert.equal([...o.disk.data.keys()].length, 2, `one copy, not one for each try: ${[...o.disk.data.keys()].join(', ')}`);
+  }
+  // The edit made meanwhile is the latest change of all: it stays, and the phone's title goes into the copy.
+  {
+    const o = await saved();
+    o.host.setTitle('a', 'A here');
+    await o.store.idle();
+    o.disk.at = 1_800_000_000_010;
+    o.disk.put(LIFE, mapOf(['phone1', 'here1', 'v0'], { ...node('a'), title: 'A phone' }, node('b'), node('mine')));
+    o.disk.meanwhile = () => { o.disk.at = 20; o.host.setTitle('a', 'A now'); };
+    await o.heard(LIFE);
+    assert.equal(findTopic(o.disk.doc().sheets[0].rootTopic, 'a')!.title, 'A now');
+    const copies = [...o.disk.data.keys()].filter((p) => p !== LIFE);
+    assert.deepEqual(copies.map((p) => findTopic(o.disk.doc(p).sheets[0].rootTopic, 'a')!.title), ['A phone']);
+  }
+  // Typing begun while a save is merged: whoever waits for the save (Nodes moved here from another file) learns that the file has it not.
+  {
+    const o = await saved();
+    o.disk.put(LIFE, mapOf(['phone1', 'v0'], { ...node('a'), title: 'A phone' }, node('b')));
+    o.disk.meanwhile = () => { o.host.finishEditing = () => { o.host.finishEditing = null; }; };
+    const before = o.store.saver.failures;
+    o.host.setTitle('a', 'A here');
+    await o.store.idle();
+    assert.ok(o.host.finishEditing && !ids(o.disk.doc()).includes('mine'), 'not in the file yet');
+    assert.ok(o.store.saver.failures > before);
   }
   // The file is deleted while a save waits for its turn: it is not made again.
   {
@@ -212,6 +237,7 @@ async function cases(): Promise<void> {
     o.store.saver.typingEnded!();
     await o.heard();
     assert.equal(ids(disk.doc()).split(' ').sort().join(' '), 'a kept phone', 'and it goes in after the typing');
+    if (what === 'draft') assert.equal(await drafts.get(LIFE), null, 'then the draft is forgotten: much later it would bring back what was deleted since');
   }
   console.log('ok - a file that went its own way (FS17)');
 }

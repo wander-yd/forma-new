@@ -139,6 +139,11 @@ export class SavedFile {
     return out;
   }
 
+  /** Takes copies back that keepCopies just made ([theirs]: as given there), when the merge they are for was not used. */
+  async dropCopies(made: Copies, theirs: Uint8Array | string): Promise<void> {
+    for (const p of [made.mine, made.theirs]) if (p !== undefined && p !== theirs) await this.files.trash?.(p).catch(() => {});
+  }
+
   /** Writes [bytes] as a conflict copy beside the file; its path. */
   private async copyOf(bytes: Uint8Array): Promise<string> {
     const at = this.now();

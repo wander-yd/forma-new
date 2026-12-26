@@ -98,6 +98,9 @@ export class FileSaver implements Saver {
     };
   }
 
+  /** The draft that is in the map and not in the file yet, by what `stashes` was then; null when there is none. */
+  private mergedDraft: number | null = null;
+
   /** Runs [work] in the queue, after what is there; it counts as pending until it is done. */
   private inQueue(work: () => Promise<void>): void {
     this.checks++;
@@ -265,7 +268,9 @@ export class FileSaver implements Saver {
       if (!draft) return;
       await this.look(); // the map first shows what the file has now
       if (this.store?.typing) return; // not under the typing: the draft stays for the next time
-      if (await this.incoming.draft(draft)) await drafts.clear(path);
+      const done = await this.incoming.draft(draft);
+      if (done === true) await drafts.clear(path);
+      else if (done === 'waits') this.mergedDraft = this.stashes;
     });
   }
 
@@ -315,7 +320,13 @@ export class FileSaver implements Saver {
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
   private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
     const disk = await this.file.putOver(bytes, id);
-    if (disk === null) return;
+    if (disk === null) {
+      // The map a draft was merged into is in the file now: the draft is forgotten, unless the page kept a newer one since.
+      const mine = this.mergedDraft;
+      this.mergedDraft = null;
+      if (mine === this.stashes) await this.drafts?.clear(this.path).catch(() => {});
+      return;
+    }
     if (disk === 'closed') { this.notSaved(); return; }
     // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
     if (this.store?.typing) {
@@ -326,7 +337,9 @@ export class FileSaver implements Saver {
       this.waiting = true;
       return;
     }
+    const failed = this.failed;
     await this.incoming.newer(disk, true, await this.file.changedAt());
+    if (this.file.unsaved && this.failed === failed) this.failed++; // (typing began meanwhile, or the file cannot be read: whoever waits for this save learns that it is not in)
   }
 
   /** A check (FS7, FS8): our own write, or nothing new, is left alone; a newer file is read in. */

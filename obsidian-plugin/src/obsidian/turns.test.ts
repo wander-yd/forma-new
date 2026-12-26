@@ -75,6 +75,28 @@ async function run(): Promise<void> {
     await fs.writeFile(locks, 'a file in its place');
     for (let i = 0; i < 5; i++) await p.run('n.txt', count);
     assert.ok(performance.now() - from < 2500, `${Math.round(performance.now() - from)} ms`);
+    await fs.rm(locks);
+
+    // A lock that cannot be read (a virus scanner has the file) is somebody's all the same: it is waited for.
+    {
+      await fs.mkdir(locks);
+      await fs.writeFile(left, 'theirs');
+      const shut = { ...fs, readFile: async (at: string, how: 'utf8') => { if (at === left && !free) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return fs.readFile(at, how); } };
+      let free = false;
+      setTimeout(() => { free = true; void fs.unlink(left); }, 1500);
+      await new FileTurns({ ...node, fs: shut as unknown as typeof fs }, vault, locks, 60_000).run('n.txt', async () => { assert.ok(free, 'the turn came after the other one was done'); });
+    }
+    // One file whose lock is never given back: that file goes on without, the others still take turns.
+    {
+      await fs.writeFile(left, 'theirs');
+      const p = new FileTurns(node, vault, locks, 60_000, 300);
+      const from = performance.now();
+      for (let i = 0; i < 4; i++) await p.run('n.txt', count);
+      const waited = performance.now() - from;
+      assert.ok(waited > 290 && waited < 900, `waited for once (${Math.round(waited)} ms)`);
+      await p.run('m.txt', async () => { assert.equal((await fs.readdir(locks)).length, 2); });
+      await fs.unlink(left);
+    }
     // Where no lock can be had the work is done all the same.
     assert.equal(await new FileTurns(node, vault, path.join(file, 'no folder')).run('n.txt', async () => 'done'), 'done');
     assert.equal(fileTurns({ req: null, os: null }, vault), null, 'a phone has none');

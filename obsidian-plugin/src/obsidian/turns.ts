@@ -32,11 +32,11 @@ export class FileTurns {
   /** In this program they wait for each other here, without looking at the disk. */
   private readonly tails = new Map<string, Promise<unknown>>();
   private ready: Promise<string | null> | null = null;
-  /** Till when no lock is asked for (performance.now()). */
-  private paused = 0;
+  /** Till when no lock is asked for (performance.now()): any lock (''), or the lock of one file. */
+  private readonly paused = new Map<string, number>();
 
-  /** [vault]: the vault's folder; [folder]: where the lock files are (turnsFolder); [stale]: a test does not wait so long. */
-  constructor(private readonly node: { fs: Fs; path: Path; crypto: Crypto; timers: Timers }, private readonly vault: string, private readonly folder: string, private readonly stale = STALE) {}
+  /** [vault]: the vault's folder; [folder]: where the lock files are (turnsFolder); [stale], [giveUp]: a test does not wait so long. */
+  constructor(private readonly node: { fs: Fs; path: Path; crypto: Crypto; timers: Timers }, private readonly vault: string, private readonly folder: string, private readonly stale = STALE, private readonly giveUp = GIVE_UP) {}
 
   /** Runs [work] while no one else has a turn at the file at [path] (in the vault). */
   async run<T>(path: string, work: () => Promise<T>): Promise<T> {
@@ -61,10 +61,13 @@ export class FileTurns {
   /** The lock file for [path]; null when there can be none here. */
   private async lockOf(path: string): Promise<string | null> {
     const vault = await (this.ready ??= this.start());
-    if (vault === null || performance.now() < this.paused) return null;
+    if (vault === null || this.off('')) return null;
     const name = `${vault}/${path}`.replace(/\\/g, '/').normalize('NFC').toLowerCase();
-    return this.node.path.join(this.folder, `${this.node.crypto.createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 32)}.lock`);
+    const lock = this.node.path.join(this.folder, `${this.node.crypto.createHash('sha256').update(name, 'utf8').digest('hex').slice(0, 32)}.lock`);
+    return this.off(lock) ? null : lock;
   }
+
+  private off(lock: string): boolean { return performance.now() < (this.paused.get(lock) ?? 0); }
 
   /** Makes the folder, and clears what a program that stopped in the middle left there. The vault's real place, or null: no locks. */
   private async start(): Promise<string | null> {
@@ -96,11 +99,16 @@ export class FileTurns {
       } catch (e) { // someone has it (Windows says so in more than one way while a file is being taken away), or the folder is gone
         if ((e as { code?: string }).code === 'ENOENT') await fs.mkdir(this.folder, { recursive: true }).catch(() => {});
       }
-      const now = performance.now(), holder = await fs.readFile(lock, 'utf8').catch(() => null);
+      // (a lock that is there and cannot be read now, since a virus scanner has it, is still somebody's)
+      const read = await fs.readFile(lock, 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : undefined));
+      const now = performance.now(), holder = read ?? null;
       if (holder !== seen) { seen = holder; since = now; looks = 0; }
       if (holder !== null && ++looks > LOOKS && now - since > this.stale) { await this.clear(lock, holder); looks = 0; since = now; }
-      refused = holder === null ? refused + 1 : 0;
-      if (now - begun > GIVE_UP || refused > REFUSED) { this.paused = now + PAUSE; return null; }
+      refused = read === null ? refused + 1 : 0;
+      if (now - begun > this.giveUp || refused > REFUSED) {
+        this.paused.set(refused > REFUSED ? '' : lock, now + PAUSE);
+        return null;
+      }
       await this.wait(Math.min(2 + looks + refused, 20));
     }
   }
