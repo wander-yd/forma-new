@@ -195,11 +195,16 @@ export class CalendarSource {
     const all = readCode(pasted);
     if (!all) throw new CalendarError('code');
     const fresh = new Map<string, Carried>();
+    let unsure: unknown = null;
     for (const one of all) {
       const here = this.known(one.address);
-      if (!this.has(one.address) && (!here || (here.address && better(one.address, here.address)) || await this.dead(here))) fresh.set(calendarOf(one.address), one);
+      if (this.has(one.address)) continue;
+      // (Nobody can say whether the address here still works: that one stays as it is, and holds up no other.)
+      try {
+        if (!here || (here.address && better(one.address, here.address)) || await this.dead(here)) fresh.set(calendarOf(one.address), one);
+      } catch (e) { unsure = e; }
     }
-    if (!fresh.size) throw new CalendarError('already');
+    if (!fresh.size) throw unsure ?? new CalendarError('already');
     const added = this.put([...fresh.values()]);
     for (const c of added) void this.save(c);
     this.tell(true);

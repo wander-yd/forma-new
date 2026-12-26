@@ -254,7 +254,7 @@ async function run(): Promise<void> {
   google.set(WORK, ical('Work', 'A'));
   await phone2.add(WORK); await phone2.setOn(phone2.list[0].id, false);
   google.has.delete(WORK);
-  google.on = false; await refused(phone2.add(s.code().text), 'unreached'); google.on = true; // (nobody can say which is good)
+  google.on = false; await refused(phone2.add(writeCode([{ address: NEW, name: 'Work', colour: '', on: true }])), 'unreached'); google.on = true; // (nobody can say which is good)
   assert.equal(phone2.list.length, 1);
   assert.deepEqual(await phone2.add(s.code().text), ['Work', 'Work']);
   await phone2.setOn(phone2.list[0].id, true);
@@ -326,6 +326,14 @@ async function run(): Promise<void> {
   const back = r.add(NEW); await settled(); gone();
   await Promise.all([removing, back]); await settled();
   assert.deepEqual([r.list.map((c) => [c.lost, c.events]), q.secret!.includes('private-0fed')], [[[false, 2]], true]);
+
+  // Without a network a calendar that is new here is added, whatever can be said of the others.
+  const theirs = writeCode([{ address: WORK, name: 'Work', colour: '', on: true }, { address: OTHER, name: 'Home', colour: '', on: true }]);
+  google.on = false;
+  assert.deepEqual(await r.add(theirs), ['Home']); await settled();
+  await refused(r.add(theirs), 'unreached');
+  assert.deepEqual([r.list.map((c) => c.name), q.secret!.includes('private-0fed')], [['Work', 'Home'], true]);
+  google.on = true;
 
   // The clock was a day ahead and is put right: no network is no reason to ask all the time.
   time.now += 24 * 60 * 60_000; await t.refresh(); time.now -= 24 * 60 * 60_000;
