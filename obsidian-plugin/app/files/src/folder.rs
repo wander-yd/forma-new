@@ -53,6 +53,8 @@ pub enum Look {
     Vault,
     /// Syncthing sends it, a folder it is in or a folder in it, to other devices.
     Synced,
+    /// It has so many folders in it that not all were looked at.
+    Large,
 }
 
 impl Folder {
@@ -86,7 +88,7 @@ impl Folder {
                 }
             }
         }
-        if synced { Look::Synced } else if vault { Look::Vault } else { Look::Plain }
+        if synced { Look::Synced } else if !queue.is_empty() { Look::Large } else if vault { Look::Vault } else { Look::Plain }
     }
 
     /// The path of a changed file as the page knows it; None for what it is not told about (names that start with a dot).
@@ -132,10 +134,12 @@ impl Folder {
 
     /// The file at `path`; None when there is none (and there can be none at what is no path). An error when that is not known.
     pub fn stat(&self, path: &str) -> Result<Option<Stat>> {
-        if !named(path, false) {
-            return Ok(None);
-        }
-        match fs::metadata(self.at(path, false)?) {
+        let at = match self.find(path, false)? {
+            Some(at) => at,
+            None if self.root.is_dir() => return Ok(None),
+            None => return Err(format!("{path}: the folder is not there")),
+        };
+        match fs::metadata(at) {
             Ok(m) if m.is_file() => Ok(Some(stat_of(&m))),
             Ok(_) => Ok(None),
             Err(e) if gone(&e) && self.root.is_dir() => Ok(None),
@@ -206,9 +210,13 @@ impl Folder {
 
     /// Where `path` is on the disk. An error when it is no plain path from the top, or leads out of the folder over a link.
     fn at(&self, path: &str, write: bool) -> Result<PathBuf> {
-        let no = || Err(format!("not a path in the folder: {path}"));
+        self.find(path, write)?.ok_or_else(|| format!("not a path in the folder: {path}"))
+    }
+
+    /// The same; None when it is no plain path from the top, or leads out of the folder (or nowhere) over a link.
+    fn find(&self, path: &str, write: bool) -> Result<Option<PathBuf>> {
         if !named(path, write) {
-            return no();
+            return Ok(None);
         }
         let mut to = self.root.clone();
         to.extend(path.split('/'));
@@ -217,15 +225,18 @@ impl Folder {
         let mut rest = vec![];
         loop {
             match fs::canonicalize(there) {
-                Ok(real) if real.starts_with(&self.root) => return Ok(rest.iter().rev().fold(real, |p, r| p.join(r))),
-                Ok(_) => return no(),
+                Ok(real) if real.starts_with(&self.root) => return Ok(Some(rest.iter().rev().fold(real, |p, r| p.join(r)))),
+                Ok(_) => return Ok(None),
                 // (a link that leads nowhere is there too, and is not written through)
-                Err(e) if e.kind() == ErrorKind::NotFound && fs::symlink_metadata(there).is_err() => {
-                    let (Some(name), Some(up)) = (there.file_name(), there.parent()) else { return no() };
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    if fs::symlink_metadata(there).is_ok() {
+                        return Ok(None);
+                    }
+                    let (Some(name), Some(up)) = (there.file_name(), there.parent()) else { return Ok(None) };
                     rest.push(name.to_owned());
                     there = up;
                 }
-                Err(e) if e.kind() == ErrorKind::NotADirectory => return if write { no() } else { Ok(to) },
+                Err(e) if e.kind() == ErrorKind::NotADirectory => return Ok(if write { None } else { Some(to) }),
                 Err(e) => return Err(told(path, e)),
             }
         }
@@ -279,7 +290,8 @@ fn named(path: &str, write: bool) -> bool {
     path.split('/').all(|part| {
         // (':' would be a drive, or a hidden stream of a file, on Windows)
         let plain = !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0']);
-        plain && !(write && (part.starts_with('.') || part.ends_with(['.', ' ']) || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)) || device(part)))
+        let odd = part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c)); // (Windows has no such names)
+        plain && !(odd && (write || cfg!(windows))) && !(write && (part.starts_with('.') || part.ends_with(['.', ' ']) || device(part)))
     })
 }
 

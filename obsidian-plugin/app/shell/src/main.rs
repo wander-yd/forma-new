@@ -129,7 +129,7 @@ async fn folder_saved(app: AppHandle) -> Answer<Option<Picked>> {
         let Ok(kept) = std::fs::read(remembered(&app)?) else { return Ok(None) };
         let Ok(path) = serde_json::from_slice::<PathBuf>(&kept) else { return Ok(None) };
         let Ok(folder) = Folder::open(&path) else { return Ok(None) }; // (it is gone, or its drive is)
-        if folder.look() == Look::Synced { return Ok(None) }
+        if matches!(folder.look(), Look::Synced | Look::Large) { return Ok(None) }
         use_folder(&app, folder).map(Some)
     }).await.map_err(|e| e.to_string())?
 }
@@ -145,6 +145,11 @@ async fn folder_pick(app: AppHandle) -> Answer<Option<Picked>> {
         match folder.look() {
             Look::Synced => {
                 app.dialog().message("This folder is synced by Syncthing (there is a .stfolder in it, in a folder of it or above it), so it is not a copy only for trying.\n\nCopy a few files to a new folder somewhere else, and pick that one.")
+                    .parent(&window).title("Forma Trial").kind(MessageDialogKind::Warning).blocking_show();
+                return Ok(None);
+            }
+            Look::Large => {
+                app.dialog().message("This folder has too many folders in it to see whether it is only a copy.\n\nCopy a few files to a new folder somewhere else, and pick that one.")
                     .parent(&window).title("Forma Trial").kind(MessageDialogKind::Warning).blocking_show();
                 return Ok(None);
             }

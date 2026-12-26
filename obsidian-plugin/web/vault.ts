@@ -54,6 +54,8 @@ export class WebVault implements Vault {
   private readonly index = new Map<string, VaultFile>();
   private readonly blobs = new Map<string, string>();
   private readonly probing = new Set<string>();
+  /** Files the screen asked for that were not there: when one comes, it is told. */
+  private readonly missed = new Set<string>();
   private readonly listeners = new Set<(event: VaultEvent, file?: { name: string }) => void>();
   private readonly pathListeners = new Set<(event: VaultEvent, path: string) => void>();
   /** The read of Obsidian's attachment folder setting, started on the first use. */
@@ -110,7 +112,7 @@ export class WebVault implements Vault {
    * of pictures would otherwise be hundreds of steps through a phone's file system, and as many pictures read, at every open.
    */
   async refresh(folder: string): Promise<void> {
-    const wanted = (name: string): boolean => MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md' || this.index.has(join(folder, name));
+    const wanted = (name: string): boolean => MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md' || this.index.has(join(folder, name)) || this.missed.has(join(folder, name));
     const entries = await this.files.entries(folder, wanted);
     const seen = new Set<string>();
     for (const e of entries) {
@@ -158,7 +160,7 @@ export class WebVault implements Vault {
    * folders already seen with that name, then a search of the whole folder by name (bounded). Null when there is none.
    */
   async find(text: string, from: string): Promise<string | null> {
-    for (const p of this.candidates(text, from)) if (await this.files.stat(p)) { await this.see(p); return p; }
+    for (const p of this.candidates(text, from)) if (await this.files.stat(p).catch(() => null)) { await this.see(p); return p; }
     const t = text.split('#')[0].trim();
     if (t === '') return null;
     const wanted = new Set([t, `${t}.forma`, `${t}.md`].map((n) => n.toLowerCase()));
@@ -173,7 +175,7 @@ export class WebVault implements Vault {
     let seen = 0;
     while (queue.length > 0 && seen < limit) {
       const folder = queue.shift()!;
-      for (const e of await this.files.names(folder)) {
+      for (const e of await this.files.names(folder).catch(() => [])) { // (one that cannot be read does not end the search)
         seen++;
         if (e.kind === 'directory') queue.push(e.path);
         else if (match(e.name)) { await this.see(e.path); return e.path; }
@@ -188,7 +190,7 @@ export class WebVault implements Vault {
   private look(path: string): void {
     if (this.probing.has(path) || path === '') return;
     this.probing.add(path);
-    void this.files.stat(path).then(async (s) => { if (s) await this.see(path, s.mtime, s.size); }, () => {}).finally(() => { setTimeout(() => this.probing.delete(path), 5000); });
+    void this.files.stat(path).then(async (s) => { if (s) await this.see(path, s.mtime, s.size); else this.missed.add(path); }, () => {}).finally(() => { setTimeout(() => this.probing.delete(path), 5000); });
   }
 
   /** Puts the file in the list (loading its address first when it needs one) and tells the screen about what changed. */
@@ -206,6 +208,7 @@ export class WebVault implements Vault {
       try { this.setBlob(path, await this.files.readBytes(path)); } catch { return; }
     }
     this.index.set(path, entry);
+    this.missed.delete(path);
     if (changed) this.fire(old ? 'modify' : 'create', path);
   }
 

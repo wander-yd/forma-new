@@ -79,6 +79,14 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.equal(touches('Pics', 'Pics/2024/May'), true);
   assert.equal(touches('Pics', 'Pics2'), false);
 
+  // a picture the screen asked for before it was there is told when it comes
+  assert.equal(vault.get('notes/coming.png'), null);
+  await tick();
+  dir.put('notes/coming.png', new Uint8Array([1]));
+  events.length = 0;
+  await vault.refresh('notes');
+  assert.deepEqual(events, ['create:coming.png']);
+
   // a write by the map (or a new attachment) is in the list at once, with its address
   await files.writeBytes('notes/new.png', new Uint8Array([5, 6]));
   assert.equal(vault.get('notes/new.png')?.size, 2);

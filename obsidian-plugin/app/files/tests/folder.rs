@@ -184,6 +184,32 @@ fn a_folder_that_went_is_not_an_empty_one() {
     assert!(p.folder.stat("a/Plan.forma").unwrap().is_some());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_nowhere_or_out_is_no_file() {
+    let p = place();
+    std::os::unix::fs::symlink(p.top.path().join("gone.png"), p.root.join("a.png")).unwrap();
+    std::os::unix::fs::symlink(p.top.path().join("secret.txt"), p.root.join("b.txt")).unwrap();
+    for at in ["a.png", "b.txt"] {
+        assert_eq!(p.folder.stat(at).unwrap(), None, "{at}");
+        assert!(p.folder.read(at).is_err() && p.folder.write(at, b"x").is_err(), "{at}");
+    }
+}
+
+#[test]
+fn a_name_that_cannot_be_is_no_file() {
+    assert_eq!(place().folder.stat("What next?").unwrap(), None);
+}
+
+#[test]
+fn a_folder_too_big_to_look_through_is_told() {
+    let p = place();
+    for i in 0..2100 { fs::create_dir(p.root.join(format!("{i}"))).unwrap(); }
+    assert_eq!(p.folder.look(), Look::Large);
+    fs::create_dir(p.root.join("7/.stfolder")).unwrap();
+    assert_eq!(p.folder.look(), Look::Synced);
+}
+
 #[test]
 fn what_kind_of_folder() {
     let p = place();

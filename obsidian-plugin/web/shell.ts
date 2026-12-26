@@ -318,11 +318,11 @@ export class WebApp {
     const files = this.files;
     if (!files) return;
     const seq = ++this.listSeq;
-    let all: Awaited<ReturnType<typeof files.names>>;
-    try { all = await files.names(this.listing); } catch (e) {
-      if (seq === this.listSeq) this.notice(`Could not look in the folder: ${(e as Error).message}`);
-      return;
-    }
+    // (A folder that cannot be read is shown empty, with the way up, not with what the one before had.)
+    const all = await files.names(this.listing).catch((e: Error) => {
+      if (seq === this.listSeq) this.notice(`Could not look in the folder: ${e.message}`);
+      return [];
+    });
     if (seq !== this.listSeq) return; // asked for again meanwhile: another folder, or a newer look
     this.listed = all.length;
     const entries = all.filter((e) => e.kind === 'directory' || MAP_EXTENSIONS.includes(e.name.slice(e.name.lastIndexOf('.') + 1).toLowerCase()));
@@ -558,12 +558,16 @@ export class WebApp {
     this.polling = true;
     try {
       const here = dirOf(this.shown.path);
-      await this.vault.refresh(here);
+      let failed: unknown = null;
+      await this.vault.refresh(here).catch((e: unknown) => { failed = e; });
       // The others that were told of: a note or picture the space shows from there. (One nobody has asked for is left alone.)
       const changed = this.changedPaths;
       this.changedPaths = [];
-      for (const f of this.vault.touched(changed)) if (f !== here) await this.vault.refresh(f);
+      for (const f of this.vault.touched(changed)) {
+        if (f !== here) await this.vault.refresh(f).catch(() => { if (this.changedPaths !== 'all') this.changedPaths = [...this.changedPaths, f]; }); // (looked at again next time)
+      }
       if (changed === 'all' || changed.some((p) => touches(p, this.listing))) await this.renderList();
+      if (failed) return; // not readable this time: the next look
       // A conflict copy that was there before the file was opened: the store takes it in when it is opened (registry.ts); one
       // that is still not merged is told again here, so a copy that arrives while the map is open is not missed.
       for (const f of this.vault.list(MAP_EXTENSIONS)) if (syncOriginal(f.path) === this.shown.path) this.stores?.changedOutside(f.path);
