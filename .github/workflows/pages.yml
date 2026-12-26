@@ -1,6 +1,6 @@
 # Publishes the web version (obsidian-plugin/web/, docs/design/web-shell.md) at https://wander-yd.github.io/forma-new/ whenever
 # main changes the plugin's code. A trial page: it reads and writes a folder the person gives it, on their own device only.
-# Beside the page: the newest trial installer of Forma's own Windows app (app.yml), at .../forma-new/windows/Forma-Trial-Setup.exe,
+# Beside the page: the trial installer built last on main of Forma's own Windows app (app.yml), at .../forma-new/windows/Forma-Trial-Setup.exe,
 # so that it is fetched without signing in to GitHub.
 # Separate from the plugin's release (release.yml): no version bump, no GitHub release, BRAT is not involved.
 # One-time setting (the workflow cannot make it): repository Settings > Pages > Source: GitHub Actions. Until then the run ends with a warning and deploys nothing.
@@ -23,13 +23,13 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   deploy:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # (Of the job, not of the workflow: a run that the line above skips must not push out a deploy that waits.)
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -48,17 +48,26 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build:web
-      # Only an installer that main's own run made and tried. None there any more (kept 30 days): the page goes out without it.
+      # The newest installer that main's own run made and tried; every deploy replaces the whole site, so when it cannot be had
+      # (kept 30 days) the one that is there now stays. The .txt says which commit it is from: a change in src/ alone builds none.
       - name: The Windows trial's installer, beside the page
         env:
           GH_TOKEN: ${{ github.token }}
+          SITE: https://wander-yd.github.io/forma-new/windows
         run: |
-          run=$(gh run list --workflow app.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId') || run=''
-          if [ -n "$run" ] && gh run download "$run" --name Forma-Trial-Windows --dir build/trial; then
-            mkdir -p build/web/windows
-            mv build/trial/*.exe build/web/windows/Forma-Trial-Setup.exe
-            (cd build/web/windows && sha256sum Forma-Trial-Setup.exe | tee Forma-Trial-Setup.exe.sha256)
+          out=build/web/windows exe=Forma-Trial-Setup.exe
+          mkdir -p "$out"
+          newest() {
+            run=$(gh run list --workflow app.yml --branch main --status success --limit 1 --json databaseId,headSha,createdAt --jq '.[0] | "\(.databaseId) \(.headSha) \(.createdAt)"') || return 1
+            rm -rf build/trial
+            gh run download "${run%% *}" --name Forma-Trial-Windows --dir build/trial || return 1
+            mv build/trial/*.exe "$out/$exe" && echo "commit and time: ${run#* }" > "$out/$exe.txt"
+          }
+          there() { for f in "$exe" "$exe.txt"; do curl -fsS --retry 3 -o "$out/$f" "$SITE/$f" || return 1; done; }
+          if newest || { sleep 10; newest; } || { echo "::warning::No new installer to be had; keeping the one that is published."; there; }; then
+            (cd "$out" && sha256sum "$exe" | tee "$exe.sha256" && cat "$exe.txt")
           else
+            rm -rf "$out"
             echo "::warning::No installer of the Windows trial to publish. Run the workflow Windows app (trial) on main again."
           fi
       # Fails while Pages is not switched on (Settings > Pages > Source: GitHub Actions); then nothing is deployed and a warning says why.

@@ -387,7 +387,7 @@ Andrew 把它提到一起编辑前面做。它是网页版的画面，装进一�
 | `app/files.ts`、`app/places.ts`、`app/main.ts` | app 的那一份：都去问 Rust 层 |
 | `app/files/` | Rust：一个文件夹里的读、写、回收站，和 file-sync.md 第 12 节的锁。不靠窗口，可以单独测试 |
 | `app/shell/` | Rust：窗口、选文件夹、变化通知、关闭 |
-| `.github/workflows/app.yml` | 在真的 Windows 上测试、打包、安装、打开、改、卸载。安装程序放在那次运行里，不进 release；`main` 最新的一份由 `pages.yml` 放到 https://wander-yd.github.io/forma-new/windows/Forma-Trial-Setup.exe ，不用登录 GitHub 就能下载 |
+| `.github/workflows/app.yml` | 在真的 Windows 上测试、打包、安装、打开、改、卸载。安装程序放在那次运行里，不进 release；在 `main` 上最后打包的一份由 `pages.yml` 放到 https://wander-yd.github.io/forma-new/windows/Forma-Trial-Setup.exe ，不用登录 GitHub 就能下载 |
 
 **先想到的问题，和怎么处理：**
 
