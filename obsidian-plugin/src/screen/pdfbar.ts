@@ -1,4 +1,5 @@
-// The bar under the selected PDF page (ui/pagebar.ts, docs/design/read-pdf.md R2 and R4): when it shows and where. It sits
+// The bar under the selected PDF page (ui/pagebar.ts, docs/design/read-pdf.md R2 and R4), and under a selected sheet
+// (tables-and-excel.md E3): when it shows and where. It sits
 // under the page (a free one, or one in the selected note box or Node), and stays at the foot of the view while the page is
 // taller than that. Part of the map screen (src/mapscreen.ts).
 import { bottomBarRoom } from '../mapview/notepage';
@@ -26,10 +27,13 @@ export class ScreenPdfBar {
     const s = this.s, host = s.host, pitched = s.stage.on;
     const id = pitched ? s.stage.page : host.selectedIds.length === 1 ? host.selectedIds[0] : null;
     const busy = !host.doc || host.typing || host.multiMode || s.screenPictures.row.dragging || s.nodeDrag.active || s.widthDrag.active
-      || s.freeFiles.resizing || s.freeFiles.pdfs.reading || s.pdfNotes.reading || s.notePages.page.isOpen || s.viewer.isOpen;
+      || s.freeFiles.resizing || s.freeFiles.pdfs.reading || s.freeFiles.readingSheet || s.pdfNotes.reading || s.notePages.page.isOpen || s.viewer.isOpen;
     const info = id && !busy ? this.pagesFor(id).pageBar(id) : null;
+    // A sheet has the same button to full screen, and no pages (a Pitch has neither).
+    const sheet = id && !busy && !pitched && !info ? s.freeFiles.sheetBar(id) : null;
     s.pdfNotes.barred(info && id);
-    if (!id || !info) { this.bar?.hide(); return; }
+    const at = info?.box ?? sheet;
+    if (!id || !at) { this.bar?.hide(); return; }
     if (id !== this.at) this.bar?.hide(); // (a number half typed was for another page)
     this.at = id;
     const phone = s.shell.platform.isPhone, pane = s.contentEl;
@@ -41,9 +45,10 @@ export class ScreenPdfBar {
     });
     const dom = this.bar.dom;
     if (dom.parentElement !== pane) pane.appendChild(dom);
-    this.bar.show(info.page, info.pages);
+    if (info) this.bar.show(info.page, info.pages);
+    else this.bar.only();
     if (pitched) this.bar.fixed();
-    const box = s.viewport.rectToScreen(info.box), top = s.bars.topCover;
+    const box = s.viewport.rectToScreen(at), top = s.bars.topCover;
     // The page is out of the pane: no bar at the edge pointing at nothing. (Not while a number is typed in it: a phone's
     // keyboard makes the pane small, and the bar is then held inside it.)
     if (!this.bar.typing && (box.y + box.h < top || box.y > pane.clientHeight || box.x + box.w < 0 || box.x > pane.clientWidth)) { this.bar.hide(); return; }

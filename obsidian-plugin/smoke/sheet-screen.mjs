@@ -148,8 +148,8 @@ export async function sheetScreenChecks({ part, open, same, ok }) {
     same(await title(), written, 'none of this changes the file');
 
     // The one round handle is at the corner: a finger makes the frame wider and higher.
+    // (Still selected: a tap on the frame itself would now read it full screen.)
     const r = (await one()).rect;
-    await page.touchscreen.tap(r.x + 30, r.y + 20); await settle();
     const h = await m((i) => map.handleOf(i, 'se'), c.id);
     ok(!!h, 'a selected sheet has a handle at its corner');
     const cdp = await page.context().newCDPSession(page);
@@ -159,6 +159,136 @@ export async function sheetScreenChecks({ part, open, same, ok }) {
     await touch('touchEnd'); await settle();
     const after = (await one()).rect;
     same([Math.round(after.w - r.w), Math.round(after.h - r.h)], [40, 80], 'the frame follows the finger');
+    await page.close();
+  });
+
+  /** What the full screen shows, null when it is closed. */
+  const screen = (c) => c.m(() => {
+    const el = document.querySelector('.fn-sheet-screen');
+    if (!el) return null;
+    const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, left: r.left, top: r.top }; };
+    const words = (sel) => [...el.querySelectorAll(sel)].map((e) => e.textContent);
+    const scroll = el.querySelector('.fn-sheet-scroll');
+    const cell = (at) => el.querySelector(`[data-cell="${at}"]`);
+    return {
+      letters: words('.fn-sheet-letters > div'), numbers: words('.fn-sheet-numbers > div'), drawn: el.querySelectorAll('[data-cell]').length,
+      a1: cell('A1')?.textContent ?? null, a2: cell('A2')?.textContent ?? null, a1box: cell('A1') && box(cell('A1')), a2box: cell('A2') && box(cell('A2')),
+      letterTop: el.querySelector('.fn-sheet-letters > div') && box(el.querySelector('.fn-sheet-letters > div')).top,
+      scrolled: { x: scroll.scrollLeft, y: scroll.scrollTop }, area: box(scroll),
+      tabs: [...el.querySelectorAll('[data-sheet-tab]')].map((t) => ({ name: t.textContent, on: t.getAttribute('aria-selected') === 'true', ...box(t) })),
+      buttons: Object.fromEntries([...el.querySelectorAll('[data-sheet]')].map((b) => [b.dataset.sheet, box(b)])),
+    };
+  });
+  /** The button under the selected frame, null when there is none. */
+  const fullButton = (c) => c.m(() => {
+    const b = [...document.querySelectorAll('.fn-page-bar [data-page="full"]')].find((e) => e.getClientRects().length);
+    if (!b) return null;
+    const r = b.getBoundingClientRect(), bar = b.closest('.fn-page-bar');
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, others: [...bar.children].filter((e) => e !== b && e.getClientRects().length).length };
+  });
+
+  await part('a sheet full screen: letters and numbers, scrolling, Copy as table (desktop)', async () => {
+    const c = await begin(false, 'money.xlsx', BOOK());
+    const { page, m, sheet, menu, press, settle, mid, title } = c;
+    await menu('Show sheet');
+    const written = await title();
+    await press(await mid());
+    const full = await fullButton(c);
+    ok(full && full.others === 0, `a selected sheet has the full screen button under it, and nothing else (${JSON.stringify(full)})`);
+    await press(full);
+    let v = await screen(c);
+    same([v.letters.slice(0, 3), v.numbers.slice(0, 3), v.a1, v.a2], [['A', 'B', 'C'], ['1', '2', '3'], '项目', 'item 1'], 'the sheet with A B C and 1 2 3');
+    same(v.tabs.map((t) => [t.name, t.on]), [['支出', true], ['Income', false]], 'the sheets under it');
+
+    // The wheel scrolls the sheet, not the map; the letters stay, and rows far down are drawn.
+    const map = (await c.one()).rect;
+    await page.mouse.move(v.area.x, v.area.y);
+    await page.mouse.wheel(0, 2000); await settle();
+    v = await screen(c);
+    ok(v.scrolled.y > 500 && v.numbers.includes('61') && !v.numbers.includes('1'), `scrolled to the end (${v.scrolled.y}, ${v.numbers[0]}..${v.numbers.at(-1)})`);
+    ok(Math.abs(v.letterTop - v.area.top) < 2, 'the letters stay at the top');
+    same((await c.one()).rect, map, 'the map under it did not move');
+    await page.keyboard.press('Home'); await settle();
+    same((await screen(c)).scrolled.y, 0, 'Home');
+
+    // Ctrl with the wheel makes it larger.
+    const before = (await screen(c)).a1box;
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await settle();
+    const larger = (await screen(c)).a1box;
+    ok(larger.w > before.w * 1.3 && larger.h > before.h * 1.3, `Ctrl+wheel zooms (${before.w} to ${larger.w})`);
+
+    // Copy as table, then a paste on the map: a note box with that table.
+    await press((await screen(c)).buttons.copy);
+    same((await m(() => map.notices())).at(-1), 'Forma: copied. Paste it into a note box.', 'it says it copied');
+    const clip = await m(() => map.clipboard());
+    ok(clip.split('\n').length === 61 && clip.startsWith('项目\t单价'), `plain text is the words, tab by tab (${JSON.stringify(clip.slice(0, 40))})`);
+    ok((await m(() => map.clipboardHtml())).includes('<table'), 'and a formatted table for other apps');
+    await press((await screen(c)).tabs[1]);
+    v = await screen(c);
+    same([v.a1, v.tabs.map((t) => t.on)], ['Pay', [false, true]], 'the other sheet');
+    await page.keyboard.press('Escape'); await settle();
+    same([await screen(c), (await sheet()).rows[0][0]], [null, 'Pay'], 'Escape closes; the frame shows the sheet left in front');
+    ok(await fullButton(c), 'the button is back');
+    same(await title(), written, 'nothing in the file changed');
+    await page.mouse.click(1000, 600); await settle();
+    await page.keyboard.press('Control+v'); await settle(); await settle();
+    const notes = await m(() => [...document.querySelectorAll('g[data-id] table')].filter((t) => !t.closest('.fn-sheet')).map((t) => [...t.querySelectorAll('tr')].slice(0, 2).map((r) => [...r.children].map((x) => x.textContent))));
+    same(notes[0]?.map((r) => r.slice(0, 2)), [['项目', '单价'], ['item 1', '1']], 'pasted as a table in a note box');
+    await page.close();
+  });
+
+  await part('a sheet full screen follows its file, opens by double click and goes with its frame (desktop)', async () => {
+    const c = await begin(false, 'list.csv', [...strToU8('a,b\n1,2\n')]);
+    const { page, m, menu, settle, mid } = c;
+    await menu('Show sheet');
+    const p = await mid();
+    await page.mouse.dblclick(p.x, p.y); await settle();
+    let v = await screen(c);
+    same([v?.a1, v?.a2, v?.tabs], ['a', '1', []], 'a double click reads it full screen');
+    await m(() => map.putText('Attachments/list.csv', 'a,b\n9,2\n')); await settle(); await settle();
+    same((await screen(c)).a2, '9', 'another program saved it');
+    await m(() => map.undo()); await settle();
+    same(await screen(c), null, 'the frame is a card again: the full screen is closed');
+    await page.close();
+  });
+
+  await part('a sheet full screen on a phone: a finger scrolls, two fingers zoom, Copy as table (phone)', async () => {
+    const c = await begin(true, 'many.xlsx', BOOK());
+    const { page, m, menu, press, settle, mid } = c;
+    await menu('Show sheet');
+    await press(await mid());
+    const full = await fullButton(c);
+    ok(full && full.w >= 43 && full.h >= 43, `a finger can hit the button (${JSON.stringify(full)})`);
+    await press(full);
+    let v = await screen(c);
+    ok(v && v.a1 === '项目', 'the sheet full screen');
+    ok([...Object.values(v.buttons), ...v.tabs].every((b) => b.w >= 43 && b.h >= 43), 'every button can be hit by a finger');
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const drag = async (from, to) => {
+      const at = (i) => from.map(([x, y], n) => [x + ((to[n][0] - x) * i) / 8, y + ((to[n][1] - y) * i) / 8]);
+      await touch('touchStart', from);
+      for (let i = 1; i <= 8; i++) { await touch('touchMove', at(i)); await page.waitForTimeout(16); }
+      await touch('touchEnd', []);
+      await settle(); await settle();
+    };
+    const { x, y } = v.area;
+    await drag([[x + 100, y + 150]], [[x - 100, y - 150]]);
+    v = await screen(c);
+    ok(v.scrolled.x > 100 && v.scrolled.y > 200, `one finger scrolls both ways (${JSON.stringify(v.scrolled)})`);
+    await m(() => { const s = document.querySelector('.fn-sheet-scroll'); s.scrollLeft = 0; s.scrollTop = 0; }); await settle();
+    const before = (await screen(c)).a1box;
+    await drag([[x - 30, y], [x + 30, y]], [[x - 80, y], [x + 80, y]]);
+    await m(() => { const s = document.querySelector('.fn-sheet-scroll'); s.scrollLeft = 0; s.scrollTop = 0; }); await settle();
+    const after = (await screen(c)).a1box;
+    ok(after.w > before.w * 1.8, `two fingers zoom (${before.w} to ${after.w})`);
+    await press((await screen(c)).buttons.copy);
+    same((await m(() => map.notices())).at(-1), 'Forma: copied. Paste it into a note box.', 'Copy as table');
+    await press((await screen(c)).buttons.close);
+    same(await screen(c), null, '✕ closes');
+    // A tap on the sheet already selected opens it too.
+    await press(await mid());
+    ok((await screen(c)) !== null, 'a second tap reads it full screen');
     await page.close();
   });
 }

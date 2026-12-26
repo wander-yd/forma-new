@@ -41,6 +41,7 @@ import { type PdfSurface, PdfSpots } from './pdfspots';
 import { type SheetSurface, SheetSpots } from './sheetspots';
 import { MIN_SHEET_HEIGHT, MIN_SHEET_WIDTH, isSheet, sheetRect, showsSheet } from '../../attach/sheetline';
 import type { Reading } from '../../ui/pdfview';
+import type { SheetReading } from '../../ui/sheetview';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
@@ -110,6 +111,8 @@ export interface FreeFileSurface {
   readonly pdf: PdfSurface;
   /** What the sheets of Excel files need (sheetspots.ts). */
   readonly sheet: SheetSurface;
+  /** A sheet shown full screen (ui/sheetview.ts). */
+  readSheet(reading: SheetReading): void;
   /** How far books are read, and their covers (books/shelf.ts); null where books are not opened: a book is then its card. */
   readonly books: Pick<BookShelf, 'look' | 'cover' | 'noCover'> | null;
 }
@@ -253,7 +256,7 @@ export class FreeFiles implements SpaceObject {
     }
     if (this.cropping && !this.items.has(this.cropping)) this.cropping = null;
     this.pdfs.keep(new Set([...this.items].filter(([, e]) => showsPage(e)).map(([id]) => id)));
-    this.sheets.keep([...this.items.values()].filter(showsSheet).map((e) => e.target));
+    this.sheets.keep(new Map([...this.items].filter(([, e]) => showsSheet(e)).map(([id, e]) => [id, e.target])));
     if (this.items.size === 0) return;
     return {
       right: null,
@@ -517,7 +520,7 @@ export class FreeFiles implements SpaceObject {
 
   // ------------------------------------------------------------- what a person does with it
 
-  /** Opens Node [id]: a picture or a PDF's page full screen, a video played where it is (audio over its card), a PDF's card or other file in Obsidian. */
+  /** Opens Node [id]: a picture, a PDF's page or a sheet full screen, a video played where it is (audio over its card), a PDF's card or other file in Obsidian. */
   open(id: string): void {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
@@ -528,8 +531,24 @@ export class FreeFiles implements SpaceObject {
     if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url!, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
     if (this.pageMode(id, e)) this.s.read({ name: baseName(e.target), book: (told, gone) => this.pdfs.book(id, e.target, told, gone), elsewhere: (page) => this.s.openFile(atPage(e.target, page)) });
+    else if (this.sheetMode(e) && this.s.vaultPath(e.target) !== null) this.readSheet(id, e);
     else if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(this.linkOf(id, e));
+  }
+
+  /** The sheet of Node [id], full screen. */
+  private readSheet(id: string, e: Embed): void {
+    const name = baseName(e.target);
+    this.s.readSheet({ name, book: (told, gone) => this.sheets.book(id, e.target, name, told, gone), elsewhere: () => this.s.openFile(fileOfTarget(e.target)) });
+  }
+
+  /** Is a sheet open full screen? */
+  get readingSheet(): boolean { return this.sheets.reading; }
+
+  /** Where the sheet of Node [id] is on the map (for the button under it), null when it shows none. */
+  sheetBar(id: string): Rect | null {
+    const e = this.items.get(id), box = this.rects.get(id);
+    return e && box && this.sheetMode(e) && this.s.vaultPath(e.target) !== null ? box : null;
   }
 
   /** The link Open in Obsidian follows for line [e] of Node [id]: a page shown opens at that page. */

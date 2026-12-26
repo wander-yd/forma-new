@@ -8,7 +8,9 @@ import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { attached, findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
-import { exactCopy, forgetCopy } from './note/share';
+import { exactCopy, forgetCopy, rememberCopy, shareText } from './note/share';
+import { blocksToInner, withOwnText } from './note/tohtml';
+import { readMarkdown } from './note/markdown';
 import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
 import type { LineClaim } from './note/linkindex';
 import { noteText, setNoteText } from './note/model';
@@ -44,7 +46,7 @@ function quiet(png: Promise<Blob>): Promise<Blob> {
  * picture inside the item (the HTML of a copy with pictures is made the same way, once the files are read). Forma's own
  * paste reads the text, so the picture never gets in its way.
  */
-async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
+async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<boolean> {
   forgetCopy(); // the note editor's last copy is no longer what is on the clipboard
   if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
@@ -54,7 +56,7 @@ async function writeClipboard(text: string, html: string | Promise<string> | nul
         if (html !== null) parts['text/html'] = typeof html === 'string' ? new Blob([html], { type: 'text/html' }) : (html.then((h) => new Blob([h], { type: 'text/html' })) as unknown as Blob);
         if (withImage && image) parts['image/png'] = image as unknown as Blob; // (a ClipboardItem takes a promise of a Blob too)
         await navigator.clipboard.write([new ClipboardItem(parts)]);
-        return;
+        return true;
       } catch {
         // No rich clipboard here (some phones): the next try, then the text alone below.
       }
@@ -62,9 +64,22 @@ async function writeClipboard(text: string, html: string | Promise<string> | nul
   }
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch {
     // No system clipboard access: the in-memory copy still works here.
+    return false;
   }
+}
+
+/**
+ * Copies [written], note text made elsewhere (a sheet's table), as a note's own copy goes: its words as plain text, the
+ * formatted text for other apps, and [written] itself for a paste back into Forma. False when nothing could be written.
+ */
+export function copyNoteText(written: string): Promise<boolean> {
+  const shared = shareText(written);
+  const done = writeClipboard(shared, withOwnText(blocksToInner(readMarkdown(written).blocks), written));
+  rememberCopy(shared, written); // (after the write began: it forgets the last one first)
+  return done;
 }
 
 /** The clipboard's text and HTML. The HTML is asked for as copied (Chrome 120+), since the cleaned-up one loses Word's lists. */

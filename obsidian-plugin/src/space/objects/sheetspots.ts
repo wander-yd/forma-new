@@ -9,6 +9,7 @@ import { fileOfTarget } from '../../attach/pdfline';
 import { startSheet } from '../../attach/sheetline';
 import type { MenuItem, MenuPoint } from '../../core/platform';
 import { type SheetFile, type SheetTable, SheetError, openSheetFile } from '../../sheet/open';
+import type { SheetBook } from '../../ui/sheetview';
 import { sheetTooBig, sheetTroubleText } from '../../sheet/model';
 
 export interface SheetSurface {
@@ -54,6 +55,13 @@ export class SheetSpots {
   private readonly targets = new Map<string, string>();
   /** The files Show sheet is waiting for: no line shows them yet. */
   private readonly asked = new Set<string>();
+  /** The sheets open full screen: told of what is new, and when their frame goes. */
+  private readonly books = new Set<{ id: string; stamp: string | null; told(): void; gone(): void }>();
+
+  /** Is one open full screen? */
+  get reading(): boolean { return this.books.size > 0; }
+
+  private tell(): void { for (const b of [...this.books]) b.told(); }
 
   constructor(private readonly s: SheetSurface) {}
 
@@ -63,6 +71,8 @@ export class SheetSpots {
 
   /** Is [read] still what there is of the file that is now [stamp]? */
   private fresh(read: Read, stamp: string): boolean { return read.stamp === stamp && this.now() < read.again; }
+
+  private stampOf(target: string): string | null { return this.s.file(fileOfTarget(target))?.stamp ?? null; }
 
   /** The read of the file [target] means, as it is now: started when there is none; null when the vault has no such file. */
   private fileOf(target: string): Read | null {
@@ -91,7 +101,7 @@ export class SheetSpots {
       read.why = whyOf(e);
     } finally {
       read.before = null;
-      if (this.files.get(at.path) === read) this.s.redraw();
+      if (this.files.get(at.path) === read) { this.tell(); this.s.redraw(); }
     }
   }
 
@@ -120,6 +130,7 @@ export class SheetSpots {
     return file.active;
   }
 
+  /** What Node [id] shows of its file [target] now. */
   private view(id: string, target: string, name: string): SheetView {
     const read = this.fileOf(target);
     const shown = read?.file ? read : read?.before;
@@ -132,6 +143,29 @@ export class SheetSpots {
   draw(doc: Document, id: string, target: string, name: string, size: Size): { face: SVGForeignObjectElement; fit(size: Size): void } {
     this.targets.set(id, target);
     return sheetDom(doc, id, this.view(id, target, name), size, this.s.phone());
+  }
+
+  /**
+   * Node [id]'s file to be looked at full screen (ui/sheetview.ts), from the sheet the frame shows; a change of sheet there
+   * is the frame's too. [told] runs when there is something new, [gone] when the frame goes.
+   */
+  book(id: string, target: string, name: string, told: () => void, gone: () => void): SheetBook {
+    this.targets.set(id, target);
+    const held = { id, stamp: this.stampOf(target), told, gone };
+    this.books.add(held);
+    return {
+      now: () => {
+        const link = this.targets.get(id) ?? target;
+        const v = this.view(id, link, name);
+        // (Deleted meanwhile: nothing is being read.)
+        return { names: v.names ?? [], at: v.at ?? 0, table: v.table ?? null, words: this.stampOf(link) === null ? UNREAD : v.words };
+      },
+      show: (i) => {
+        const file = this.fileOf(this.targets.get(id) ?? target)?.file;
+        if (file && i >= 0 && i < file.names.length) this.show(id, file.names[i]);
+      },
+      close: () => { if (this.books.delete(held) && this.books.size === 0) this.s.redraw(); }, // (the button under the frame comes back)
+    };
   }
 
   /** The action of a tap at [on]: a sheet's name, or the button that lists them all. Null for anything else. */
@@ -152,6 +186,7 @@ export class SheetSpots {
   /** Shows the sheet [name] in Node [id]'s frame; not a change to the file. */
   private show(id: string, name: string): void {
     this.s.memory.set(this.s.mapPath(), id, name);
+    this.tell();
     this.s.redraw();
   }
 
@@ -182,14 +217,27 @@ export class SheetSpots {
     return typeof table === 'string' ? { why: table } : { size: sheetBox(table, read.file.names, this.s.phone()) };
   }
 
-  /** Only the files of [targets] are still shown: what was read of the others is let go. */
-  keep(targets: readonly string[]): void {
-    const paths = new Set(targets.map((t) => this.s.file(fileOfTarget(t))?.path));
+  /** Only these frames are still shown, each Node's [shown] link: what was read of the other files is let go. */
+  keep(shown: ReadonlyMap<string, string>): void {
+    for (const b of [...this.books]) {
+      const target = shown.get(b.id);
+      // The frame went (deleted, or shown as a card again, here or on another device): so does what was opened from it.
+      if (target === undefined) { b.gone(); continue; }
+      // Its link or its file changed (saved, renamed, deleted): it is read again.
+      const stamp = this.stampOf(target);
+      if (this.targets.get(b.id) === target && b.stamp === stamp) continue;
+      this.targets.set(b.id, target);
+      b.stamp = stamp;
+      b.told();
+    }
+    const paths = new Set([...shown.values()].map((t) => this.s.file(fileOfTarget(t))?.path));
     for (const path of [...this.files.keys()]) if (!paths.has(path) && !this.asked.has(path)) this.files.delete(path);
   }
 
   /** Another file, or the screen goes. */
   reset(): void {
+    for (const b of [...this.books]) b.gone();
+    this.books.clear();
     this.files.clear();
     this.targets.clear();
   }

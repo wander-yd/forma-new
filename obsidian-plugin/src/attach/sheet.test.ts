@@ -4,7 +4,7 @@ import { parseEmbedLine } from '../note/syntax/embed';
 import { type SheetTable, openSheetFile } from '../sheet/open';
 import { canResize, fileBox } from './free';
 import { resizeFrame } from './resize';
-import { SHEET_ROW, colWidths, sheetBox, sheetGrid, tabsShown, textUnits } from './sheetgrid';
+import { SHEET_ROW, colName, colStarts, colWidths, inSight, sheetBox, sheetGrid, tabsShown, textUnits } from './sheetgrid';
 import { showsSheet, sheetSize, startSheet } from './sheetline';
 import { SheetMemory, SHEETS_KEY } from './sheetmemory';
 
@@ -100,3 +100,15 @@ const table = (rows: string[][], extra: Partial<SheetTable> = {}): SheetTable =>
   assert.deepEqual(sheetGrid(t, colWidths(t), { w: 300, h: 100 }).rows.map((r) => r.map((c) => c.text)), [['a', 'b'], ['1', '2']]);
 }
 console.log('attach/sheet: ok');
+
+// Full screen: Excel's column letters, and which columns are in sight.
+{
+  assert.deepEqual([0, 25, 26, 51, 52, 701, 702].map(colName), ['A', 'Z', 'AA', 'AZ', 'BA', 'ZZ', 'AAA']);
+  const starts = colStarts([100, 50, 200, 10]);
+  assert.deepEqual(starts, [0, 100, 150, 350, 360]);
+  assert.deepEqual(inSight(starts, 0, 100), { from: 0, to: 2 });
+  assert.deepEqual(inSight(starts, 120, 10), { from: 1, to: 2 });
+  assert.deepEqual(inSight(starts, -50, 1000), { from: 0, to: 4 });
+  assert.deepEqual(inSight(starts, 9999, 100), { from: 3, to: 4 });
+  assert.deepEqual(inSight([0], 0, 100), { from: 0, to: 0 });
+}
