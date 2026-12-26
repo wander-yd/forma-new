@@ -7,10 +7,9 @@
 // around it (a FileView); a browser or desktop app gives it another.
 import { fingerUsed } from './mapview/ui';
 import { speed } from './core/speedlog';
-import { RawTopic, type XmindDoc } from './xmind';
-import { MapStore } from './store/mapstore';
-import type { Saver } from './store/saver';
-import { type DoorLook, doorsIn, lookOf } from './door';
+import { RawTopic } from './xmind';
+import type { MapStore } from './store/mapstore';
+import type { DoorLook } from './door';
 import { NOT_SHARED } from './viewonly';
 import type { MapStores } from './store/registry';
 import type { Box, MeasureNote } from './layout';
@@ -85,21 +84,11 @@ import { ScreenInput } from './screen/input';
 import { ScreenReveal } from './screen/reveal';
 import { ScreenRoom } from './screen/room';
 import { listen } from './ui/listen';
+import { lookOnlyDoors, lookStore, lookThrough } from './screen/lookdoors';
 import { lookOnlyShell } from './screen/lookshell';
 import { noteWindow } from './screen/notewindow';
 import type { ScreenParts } from './screen/parts';
 import type { ScreenKey, ScreenShell, ShownFile } from './screen/shell';
-
-/** The copy of the map a look-only screen shows: read once, and whatever is done to it stays here. [docGone]: Saver.docGone. */
-function lookStore(doc: XmindDoc, docGone?: Saver['docGone']): MapStore {
-  const never: Saver = { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0, readOnly: true, docGone };
-  return new MapStore(doc, never);
-}
-
-/** How the doors of a look-only screen look: of most, what is behind them is not there; [has]: that one was sent along. */
-function lookOnlyDoors(doc: XmindDoc | null, has: (path: string) => boolean): ReadonlyMap<string, DoorLook> {
-  return new Map(doc ? doorsIn(doc.sheets[0].rootTopic).map((d) => [d.id, has(d.door.file) ? lookOf(d.door.file, undefined) : { count: null, lost: false, tip: NOT_SHARED }]) : []);
-}
 
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
 function sessionStore(): KeyValue {
@@ -239,8 +228,10 @@ export class MapScreen {
     get world() { return screen.world; },
     get doors() { return screen.otherFiles.doors; },
     get doorSheets() { return screen.otherFiles.doorSheets; },
-    get tabDoors() { return screen.otherFiles.tabDoors; },
-    throughDoor: (door, here, stale) => screen.otherFiles.through(door, here, stale),
+    get tabDoors() { return screen.viewOnly ? { ...screen.otherFiles.tabDoors, doorLooks: () => screen.sentDoorLooks() } : screen.otherFiles.tabDoors; },
+    throughDoor: (door, here, stale) => (screen.viewOnly
+      ? lookThrough({ files: screen.vaultPlatform.files, vault: screen.vaultPlatform.vault, kept: screen.kept, tabDoors: screen.otherFiles.tabDoors }, door)
+      : screen.otherFiles.through(door, here, stale)),
     get doorWrites() { return screen.otherFiles.doorWrites; },
     get doorFiles() { return screen.otherFiles.doorFiles; },
     get noteFiles() { return screen.otherFiles.noteFiles; },
@@ -862,7 +853,7 @@ export class MapScreen {
   }
 
   /** What draws the map, and what that is given (screen/drawing.ts). */
-  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doorLooks() : this.viewOnly ? lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)) : this.otherFiles.doors.lookMap()));
+  private readonly draw = new ScreenDrawing(this.parts, () => (this.shell.staged ? this.shell.staged.doorLooks() : this.viewOnly ? this.sentDoorLooks() : this.otherFiles.doors.lookMap()));
   private get drawing(): MapRender { return this.draw.map; }
   private get notes(): NoteRenderer { return this.draw.notes; }
   private get measuring(): Measuring { return this.draw.measuring; }
@@ -920,6 +911,8 @@ export class MapScreen {
     this.vaultPlatform.links.follow(link, from ?? this.shell.file()?.path ?? '', newTab);
   }
 
+  private sentDoorLooks(): ReadonlyMap<string, DoorLook> { return lookOnlyDoors(this.host.doc, (p) => !!this.vaultPlatform.vault.get(p)); }
+
   /** A look-only screen was asked for a file: [then] plays it; left out, it is offered to be saved. */
   private takeFile(link: string, then?: () => void): void {
     const path = this.vaultPlatform.links.resolve(link, this.shell.file()?.path ?? '');
@@ -928,8 +921,9 @@ export class MapScreen {
 
   /** Plays the video or audio file of [card] with [play]: by the player over it, or where the note page has it. */
   private playCard(card: HTMLElement, play: () => void = () => this.players.open(card)): void {
-    // (A player of the map is put over its card, one of the note page goes where the card is.)
-    if (!this.viewOnly || this.stage.on) { play(); return; }
+    // (A player of the map is put over its card, one of the note page goes where the card is. A Pitch of a look-only space
+    // has to ask for the file too: ScreenShell.take.)
+    if (!this.viewOnly || (this.stage.on && !this.shell.take)) { play(); return; }
     this.takeFile(card.getAttribute('data-play') ?? '', () => { if (card.isConnected) play(); });
   }
 

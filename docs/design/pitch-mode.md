@@ -1,6 +1,6 @@
 # Pitch：把一个 space 一段一段全屏放出来
 
-**状态（2026-12-26）：PM1 到 PM5 做好了：电脑和手机都能放映，放的时候能点开收起来的分支、门、链接、笔记和影片，能改成一项一项出来。下一步 PM6（朋友的页面）。** 三个选择 Andrew 都答了（第 9 节），六步在 2026-12-24 都 go 了，一步一步做，不用再问（第 10 节）。
+**状态（2026-12-26）：PM1 到 PM6 都做好了：电脑和手机都能放映，放的时候能点开收起来的分支、门、链接、笔记和影片，能改成一项一项出来；朋友的页面和 Preview 有 Pitch，Share 窗口有 Open as Pitch。** 三个选择 Andrew 都答了（第 9 节），六步在 2026-12-24 都 go 了，一步一步做，不用再问（第 10 节）。
 
 > 仓库里的这份是正本。相关：[share-link.md](share-link.md)（分享链接，`viewOnly`）、[outline-view.md](outline-view.md)（只看一个分支）、[boundary-summary.md](boundary-summary.md)、[embedded-markdown.md](embedded-markdown.md)、[map-levels.md](map-levels.md)（门）。读的代码：`main` 733205e（0.5.46）。图是真的 Forma 画面，按每一步该有的样子移动、放大、藏起别的，再画上按钮；生成的程序在 `pitch-mode/source/`，行程是编的。
 
@@ -149,7 +149,7 @@
 | PM3 **做好了** | 页面和第 4 节其余的东西；收起来的分支、门、链接 | 看得到 | Opus 5.6 high | 不用 |
 | PM4 **做好了** | 手机：排成一边、滑动、返回键、屏幕不自己关 | 看得到 | Sonnet 5.6 high | 不用 |
 | PM5 **做好了** | 一项一项出来的按钮，记在这台设备上 | 看得到，电脑和手机 | Sonnet 5.6 medium | 不用 |
-| PM6 | 朋友的页面有 Pitch，Share 窗口有 Open as Pitch。要等分享链接的 S5 | 看得到 | Sonnet 5.6 high | 不用 |
+| PM6 **做好了** | 朋友的页面有 Pitch，Share 窗口有 Open as Pitch。要等分享链接的 S5 | 看得到 | Sonnet 5.6 high | 不用 |
 
 - **PM2 发布后最该试的**：放到一半按 Esc，看原来的画面有没有动；接上投影机或电视，看最后一排的字清不清楚。
 - **PM4 发布后最该试的**：手机的返回键是结束 Pitch，不是关掉文件；向左向右滑不会叫出 Obsidian 的侧栏。
@@ -228,6 +228,18 @@
 - 图变了或窗口变了，停在同一步，出来了几项还是几项。
 - 选择记在这台设备上（`forma-pitch-one-by-one`），不在文件里。
 - 测试：`smoke/pitch.mjs` 的三段 one by one（电脑两段，手机一段）。例图整张 21 下。
+
+**PM6 怎么做的**（朋友的页面和 Share 窗口）：
+
+- **朋友的页面**标题旁有 **Pitch** 按钮；右键菜单和手机点空白处的那排按钮里也有（`viewonly.ts` 的 `LOOKS` 放行 `pitch`）。放的是朋友拿到的那一份（干净副本），所以没带出去的东西不会出现。
+- **Preview 也一样**，所以不用服务器就能试。Preview 在对话框里，Pitch 盖在对话框上面（`.forma-pitch.over-dialog`），Esc 只结束 Pitch。
+- **Open as Pitch** 在 Share 窗口链接下面（还没有链接时在清单下面）。勾了，链接是 `…#钥匙&pitch`：同一个链接，`#` 后面服务器看不到，`.forma` 和服务器上的清单里都没有。只记在这台设备上（按中心 Node 的 id），Settings 里的 Copy link 也照它。打勾不用按 Update。
+- 这种链接一打开就开始 Pitch；按了 Show 换新版本时不会自己再开始。没有人按过按钮时浏览器不给全屏，就铺满窗口。
+- **门**：带出去的文件点得进去（`screen/lookdoors.ts`），没带的说 `Not shared`。
+- **影片、录音**：按了才向服务器要，要到了、还在同一步时就播；不出现 Save 那一行。PDF 和别的文件在 Pitch 里只是卡片。
+- **放的时候**不显示 “There is a newer version”，结束后才出现。停止分享照旧马上拿走全部东西，Pitch 也结束。
+- 手机的返回键结束 Pitch，链接不变（`web/layers.ts`）。
+- 测试：`smoke/friend.mjs` 的两段 Pitch、`smoke/sharing.mjs`、`screen/lookdoors.test.ts`、`sharing/desk.test.ts`。
 
 ## 12. 这次不做
 

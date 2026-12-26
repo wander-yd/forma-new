@@ -73,6 +73,40 @@ export class XmindView extends FileView {
     provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
+    // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
+    const catchBack = Platform.isMobile ? (back: () => void) => {
+      let over = false;
+      const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
+      const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
+      window.containerEl.addClass('forma-pitch-catch');
+      window.open();
+      return () => done(() => window.close());
+    } : undefined;
+    // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
+    // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
+    const holdKeys = (over: HTMLElement, press: (e: KeyboardEvent) => void): (() => void) => {
+      const { keymap } = this.app, scope = new Scope(), win = over.ownerDocument.defaultView!;
+      scope.register(null, null, (e) => { press(e); return false; });
+      // (Preview is pitched from a dialog of Forma's: that one, and those under it, are not over the Pitch.)
+      const page = win.document, under = new Set(over.closest('.forma-dialog') ? page.querySelectorAll('.modal-container.forma-dialog') : []);
+      const dialog = (): boolean => Array.from(page.querySelectorAll('.modal-container:not(.forma-pitch-catch)')).some((m) => !under.has(m));
+      let held = false;
+      const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
+      // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.
+      const hold = (): void => {
+        if (held) return;
+        if (dialog()) { closed.observe(page.body, { childList: true }); return; }
+        closed.disconnect();
+        keymap.pushScope(scope);
+        held = true;
+      };
+      const closed = new MutationObserver(() => { if (!dialog()) hold(); });
+      const away = (): void => { if (!held || !dialog()) drop(); };
+      win.addEventListener('focus', hold);
+      win.addEventListener('blur', away);
+      hold();
+      return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', away); drop(); };
+    };
     const shell: ScreenShell = {
       // Every tab and window of this vault uses the one index of the Forma files (links, who links here, search).
       index: sharedVaultIndex(this.app.vault, files, vault, restAWhile),
@@ -119,7 +153,7 @@ export class XmindView extends FileView {
       sharing: sharing && {
         open: (path, seen, doc) => openShareWindow({
           desk: sharing.desk, openSettings: sharing.openSettings, path, seen, doc, dialogs: plainDialogs(doc),
-          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f),
+          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f), catchBack, holdKeys,
         }),
         follow: (path) => sharing.desk.follow(path),
         markOf: (path) => sharing.desk.markOf(path),
@@ -127,38 +161,8 @@ export class XmindView extends FileView {
       },
       pitch: (ask) => openPitch(ask, {
         over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
-        // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
-        catchBack: Platform.isMobile ? (back) => {
-          let over = false;
-          const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
-          const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
-          window.containerEl.addClass('forma-pitch-catch');
-          window.open();
-          return () => done(() => window.close());
-        } : undefined,
-        // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
-        // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
-        holdKeys: (press) => {
-          const { keymap } = this.app, scope = new Scope(), win = this.contentEl.ownerDocument.defaultView!;
-          scope.register(null, null, (e) => { press(e); return false; });
-          const page = win.document, dialog = (): boolean => !!page.querySelector('.modal-container:not(.forma-pitch-catch)');
-          let held = false;
-          const drop = (): void => { closed.disconnect(); if (held) keymap.popScope(scope); held = false; };
-          // Under a dialog of Obsidian's it stays where it is, and it is not put over one: the keys are the dialog's till it closes.
-          const hold = (): void => {
-            if (held) return;
-            if (dialog()) { closed.observe(page.body, { childList: true }); return; }
-            closed.disconnect();
-            keymap.pushScope(scope);
-            held = true;
-          };
-          const closed = new MutationObserver(() => { if (!dialog()) hold(); });
-          const away = (): void => { if (!held || !dialog()) drop(); };
-          win.addEventListener('focus', hold);
-          win.addEventListener('blur', away);
-          hold();
-          return () => { win.removeEventListener('focus', hold); win.removeEventListener('blur', away); drop(); };
-        },
+        catchBack,
+        holdKeys: (press) => holdKeys(this.contentEl, press),
       }),
       // Not on an iPhone or iPad: Safari's engine draws and hits what scrolls or is positioned inside a map box in the wrong place
       // (WebKit bug 23113; seen in CI, smoke/daywheel-box.mjs). The box is a plain Node there, and the Daywheel tab is as ever.

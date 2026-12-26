@@ -36,7 +36,7 @@ export type PitchHit =
   | { do: 'page'; id: string; el: HTMLElement };
 
 export class ScreenStage {
-  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'display' | 'doorJoin' | 'drawing' | 'freeFiles' | 'gestures' | 'host' | 'links' | 'measuring' | 'noteFiles' | 'notes' | 'objects' | 'pdfBar' | 'pdfNotes' | 'players' | 'preview' | 'render' | 'scale' | 'shell' | 'store' | 'svg' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'contentEl' | 'display' | 'doorJoin' | 'drawing' | 'freeFiles' | 'gestures' | 'host' | 'links' | 'measuring' | 'noteFiles' | 'notes' | 'objects' | 'pdfBar' | 'pdfNotes' | 'playCard' | 'players' | 'preview' | 'render' | 'scale' | 'shell' | 'store' | 'svg' | 'viewport'>) {}
 
   /** Is this the screen of a Pitch? */
   get on(): boolean { return this.s.shell.staged !== undefined; }
@@ -208,7 +208,8 @@ export class ScreenStage {
   /** Opens the note of Node [id] in its window: to read. */
   openNote(id: string): void { this.s.preview.edit(id); }
 
-  play(card: HTMLElement): void { this.s.players.open(card); }
+  /** Plays it; a look-only screen asks for its file first. */
+  play(card: HTMLElement): void { this.s.playCard(card); }
 
   /** The bar with its pages goes to the PDF clicked. */
   pickPage(id: string, el: HTMLElement): void {
