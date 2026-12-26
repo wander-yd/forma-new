@@ -66,6 +66,19 @@ function type(e: Ed, s: string): Ed {
   return { ...e, state };
 }
 
+// In a table cell that starts a formula the "*" stay signs; "==word==" at a cell's start is still a highlight.
+{
+  const inFirstCell = (typed: string): string => {
+    const { doc, md } = docFromText('| |\n| --- |\n| |');
+    let at = 0;
+    doc.descendants((n, pos) => { if (n.type === nodes.table_cell) at = pos + 1; });
+    const e = { state: EditorState.create({ doc, selection: TextSelection.create(doc, at), plugins: [typingRules()] }), md };
+    return type(e, typed).state.doc.textContent;
+  };
+  assert.equal(inFirstCell('=12*3*5'), '=12*3*5');
+  assert.equal(inFirstCell('==word=='), 'word');
+}
+
 // A table written in a Node's title (opened in the editor from the map) changes only what was typed: the words around
 // it, the line breaks in cells and the alignment come back as they were; the table that was edited is written in the
 // usual form (`| --- |` separator row).

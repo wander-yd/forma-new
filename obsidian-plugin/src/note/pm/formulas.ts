@@ -120,7 +120,7 @@ function answers(state: EditorState): DecorationSet {
         span.className = 'fn-answer';
         span.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(Fragment.from(schema.text(shown, marks)), { document: view.dom.ownerDocument }));
         return span;
-      }, { key: `answer ${shown} ${marks.map((m) => m.type.name).join(' ')}`, side: -1, ignoreSelection: true }));
+      }, { key: `answer ${shown} ${JSON.stringify(marks.map((m) => m.toJSON()))}`, side: -1, ignoreSelection: true }));
       return false;
     });
   });
@@ -138,7 +138,8 @@ export function tableFormulas(): Plugin<Typing> {
         const now = state.doc.nodeAt(cell)!;
         // The same cell: where the change moved it to, or moved whole (its row was sorted).
         const same = before.cell !== null && (tr.mapping.map(before.cell) === cell || old.doc.nodeAt(before.cell) === now);
-        if (isHistoryTransaction(tr)) return { cell, typed: false };
+        // Undo and redo type nothing of their own, but what was typed in this cell before them is still to be taken.
+        if (isHistoryTransaction(tr)) return { cell, typed: same && before.typed };
         return { cell, typed: (same && before.typed) || (tr.docChanged && typedIn(tr, cell, now)) };
       },
     },

@@ -186,7 +186,9 @@ const resetSizesCommand: Command = (state, dispatch) => resetSizes(state, dispat
  */
 export const insertSum: Command = (state, dispatch) => {
   const at = caretCell(state);
-  if (!at || at.row === 0) return false;
+  const sel = state.selection;
+  // One cell, not a block of them (a phone may hold the one it tapped as a block of one).
+  if (!at || at.row === 0 || (sel instanceof CellSelection && sel.$anchorCell.pos !== sel.$headCell.pos)) return false;
   const { $from } = state.selection;
   const cell = $from.parent, pos = $from.before();
   if (cell.attrs.formula !== null || cell.textContent.trim() !== '' || cell.childCount > (cell.textContent ? 1 : 0)) return false;

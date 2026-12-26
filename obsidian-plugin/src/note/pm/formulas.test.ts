@@ -2,11 +2,13 @@
 
 import assert from 'node:assert/strict';
 import { Command, EditorState, TextSelection, Transaction } from 'prosemirror-state';
-import { history, undo } from 'prosemirror-history';
+import { closeHistory, history, redo, undo } from 'prosemirror-history';
+import type { DecorationSet } from 'prosemirror-view';
 import { CellSelection, tableEditing } from 'prosemirror-tables';
 import { docFromText, textFromSlice, textOf } from './convert';
 import { calcNote, settled, tableFormulas } from './formulas';
 import { tableActions } from './table-tools';
+import { schema } from './schema';
 import { shareInline, shareText } from '../share';
 
 const note = (...rows: string[]): string => [`| ${rows[0]} |`, `|${' --- |'.repeat(rows[0].split('|').length)}`, ...rows.slice(1).map((r) => `| ${r} |`)].join('\n');
@@ -237,6 +239,44 @@ const blank = note('Item | Cost', 'tea | 3', 'rice | 4', 'Total | ');
   const t = note('N | V | S', 'b | 20 | <!--f:sum left-->20', 'a | 3 | <!--f:sum left-->3');
   const e = run(caretIn(ed(t), 5), tableActions['Sort A→Z']);
   assert.equal(out(e), note('N | V | S', 'a | 3 | <!--f:sum left-->3', 'b | 20 | <!--f:sum left-->20'));
+}
+
+// Undo or redo while the formula is still being typed: leaving the cell still takes it.
+{
+  let e = typeIn(ed(blank), 7, '=sum');
+  e = apply(e, closeHistory(e.state.tr));
+  for (const ch of ' left') e = apply(e, e.state.tr.insertText(ch));
+  e = run(e, undo);
+  assert.equal(cellWords(e, 7), '=sum');
+  assert.equal(formulaAt(caretIn(e, 0), 7), 'sum above');
+  const again = run(run(typeIn(ed(blank), 7, '=sum'), undo), redo);
+  assert.equal(cellWords(again, 7), '=sum');
+  assert.equal(formulaAt(caretIn(again, 0), 7), 'sum above');
+}
+
+// An answer is drawn again when only the colour of its highlight changes.
+{
+  const e = caretIn(ed(start), 0);
+  const drawn = (state: EditorState): string[] => {
+    const plugin = state.plugins.find((p) => p.props.decorations)!;
+    const set = plugin.props.decorations!.call(plugin, state) as DecorationSet;
+    return set.find().map((d) => (d.spec as { key?: string }).key ?? '').filter(Boolean);
+  };
+  const paint = (hl: string): EditorState => {
+    const from = cellPos(e, 7) + 1;
+    return e.state.apply(e.state.tr.addMark(from, from + 4, schema.marks.highlight.create({ hl })));
+  };
+  assert.equal(drawn(paint('green')).length, 1);
+  assert.notDeepEqual(drawn(paint('green')), drawn(paint('yellow')));
+}
+
+// With several cells selected Σ is not offered (it types in one cell).
+{
+  const e = ed(note('A | B', ' | '));
+  const cells = new CellSelection(e.state.doc.resolve(cellPos(e, 2)), e.state.doc.resolve(cellPos(e, 3)));
+  assert.equal(tableActions['Σ Sum'](e.state.apply(e.state.tr.setSelection(cells))), false);
+  const one = new CellSelection(e.state.doc.resolve(cellPos(e, 2)));
+  assert.equal(tableActions['Σ Sum'](e.state.apply(e.state.tr.setSelection(one))), true);
 }
 
 console.log('table formulas: ok');
