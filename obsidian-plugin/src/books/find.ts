@@ -10,7 +10,7 @@ export interface Match { from: Spot; to: Spot; before: string; match: string; af
 
 /** What a line ends at: words on both sides of it are not one. */
 export const BLOCKS = new Set('aside blockquote br caption col dd div dl dt figcaption figure h1 h2 h3 h4 h5 h6 header hr li ol p pre section table tbody td tfoot th thead tr ul'.split(' '));
-/** Not searched: the reading written over a word, and what the book hides. */
+/** Not searched (nor is what the book hides): the reading written over a word. */
 const SKIP = new Set(['rt', 'rp']);
 const AROUND = 30;
 
@@ -25,7 +25,8 @@ export interface ChapterText {
 
 const fold = (c: string): string => { const low = c.toLowerCase(); return low.length === c.length ? low : c; };
 
-export function chapterText(tree: CleanEl): ChapterText {
+/** [also]: what else counts as words of the chapter: the reading written over a word, and what the book hides. */
+export function chapterText(tree: CleanEl, also: { ruby?: boolean; hidden?: boolean } = {}): ChapterText {
   let plain = '';
   /** For each piece: where it starts in [plain], its path, and for each character kept its offset in the piece. */
   const pieces: { start: number; path: number[]; offsets: number[] }[] = [];
@@ -48,7 +49,7 @@ export function chapterText(tree: CleanEl): ChapterText {
         }
         return;
       }
-      if (SKIP.has(k.tag) || 'hidden' in k.attrs) return;
+      if ((SKIP.has(k.tag) && !also.ruby) || ('hidden' in k.attrs && !also.hidden)) return;
       const block = BLOCKS.has(k.tag);
       if (block) gap('\n');
       walk(k, [...path, i]);

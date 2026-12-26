@@ -5,6 +5,9 @@ import { ANCHOR, drawChapter } from '../src/books/draw';
 import { type OwnReading, readingOf } from '../src/books/ownprogress';
 import { type Progress } from '../src/books/progressfile';
 import { BookReader } from '../src/books/reader';
+import { MarkFinder } from '../src/books/markplace';
+import type { MarkPlace } from '../src/books/marks';
+import { rangeBetween, spotAt } from '../src/books/spots';
 import { DOT, attacks, makeBook, page } from '../src/books/book.samples';
 
 const hits: string[] = [], followed: BookLink[] = [];
@@ -102,5 +105,53 @@ function seen(): { ids: string[]; cut: number } {
   return { ids, cut };
 }
 
-(window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page };
+// ---------------------------------------------------------------- highlights (books/markplace.ts, books/spots.ts)
+
+/** A book that says the same things again and again, with ruby, marks in the middle of words, lists, and a note it hides. */
+function markBook(): ReturnType<typeof openBook> {
+  const say = (i: number): string => `<p>The tide <em>came</em> in. ${i % 3 === 0 ? 'The keeper counted the waves.' : 'No one was there.'} 他說<ruby>時計<rt>とけい</rt></ruby>壞了，沒有人會修。 ${i % 7 === 0 ? `Only on day ${i} was there light.` : ''}</p>\n   <ul><li>one</li><li>two &amp; three</li></ul>`;
+  return openBook(makeBook({ files: { 'c1.xhtml': page(`<h1>One</h1>${Array.from({ length: 80 }, (_, i) => say(i)).join('\n')}<aside hidden="">The hidden note.</aside>`), 'c2.xhtml': page('<p>Two</p>') } }), false);
+}
+
+/** Selects [count] passages on a page of one width as a person would, writes them down, and finds them on a page of another width with a finder of its own. Says what went wrong. */
+function marks(count: number): { named: number; wrong: string[]; ruby: string | undefined; hidden: string | undefined; outside: unknown } {
+  const sides = [900, 330].map((width) => {
+    const book = markBook(), host = document.createElement('div');
+    host.style.width = `${width}px`;
+    document.body.append(host);
+    const root = drawChapter(document, book.chapter(0), { picture: () => null, follow: () => {} });
+    host.append(root);
+    return { root, finder: new MarkFinder(book.chapters, (i) => book.chapter(i)) };
+  });
+  const [pc, phone] = sides, selection = getSelection()!, wrong: string[] = [];
+  const texts: Text[] = [];
+  for (let w = document.createTreeWalker(pc.root, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) if (n.parentElement!.getClientRects().length > 0) texts.push(n as Text);
+  let seed = 7, named = 0;
+  const rnd = (n: number): number => Math.floor(((seed = (seed * 16807) % 2147483647) / 2147483647) * n);
+  const write = (r: Range): MarkPlace | null => {
+    const from = spotAt(pc.root, r.startContainer, r.startOffset), to = spotAt(pc.root, r.endContainer, r.endOffset);
+    return from && to && pc.finder.name(0, from, to);
+  };
+  const plain = (r: Range): string => { const c = r.cloneContents(); c.querySelectorAll('rt,[hidden]').forEach((e) => { e.remove(); }); return c.textContent!.replace(/[\s&]/g, ''); };
+  for (let i = 0; i < count; i++) {
+    const a = rnd(texts.length), b = Math.min(texts.length - 1, a + rnd(6));
+    selection.setBaseAndExtent(texts[a], rnd(texts[a].length), texts[b], texts[b].length - (a === b ? 0 : rnd(texts[b].length)));
+    const picked = selection.getRangeAt(0), m = write(picked);
+    if (!m) { if (plain(picked) !== '' && !picked.commonAncestorContainer.parentElement!.closest('rt')) wrong.push(`not written: ${picked.toString()}`); continue; }
+    named++;
+    const at = phone.finder.find(JSON.parse(JSON.stringify(m)) as MarkPlace), there = at && rangeBetween(phone.root, at.from, at.to), here = at && rangeBetween(pc.root, at.from, at.to);
+    if (!there || !here) { wrong.push(`not found: ${m.text}`); continue; }
+    // (The same words at the same place: as many letters of the chapter before them.)
+    const before = (root: Node, r: Range): number => { const x = document.createRange(); x.setStart(root, 0); x.setEnd(r.startContainer, r.startOffset); return plain(x).length; };
+    if (plain(there) !== plain(picked) || before(phone.root, there) !== before(pc.root, picked) || plain(here) !== plain(picked)) wrong.push(`${m.text} at ${before(pc.root, picked)}: ${plain(there)} at ${before(phone.root, there)}`);
+  }
+  const of = (el: Element): Range => { const r = document.createRange(); r.selectNodeContents(el); return r; };
+  const note = pc.root.querySelector<HTMLElement>('aside')!;
+  note.hidden = false;
+  const away = document.createRange();
+  away.selectNodeContents(phone.root);
+  return { named, wrong, ruby: write(of(pc.root.querySelector('ruby')!))?.text, hidden: write(of(note))?.text, outside: write(away) };
+}
+
+(window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page, marks };
 (window as unknown as { reading: object }).reading = { read, clock, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }) };

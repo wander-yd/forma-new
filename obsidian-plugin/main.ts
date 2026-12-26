@@ -186,7 +186,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); this.books.refresh(); }
 
   private readonly bookSetup = { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message: string) => { new Notice(message); } };
-  /** How far books are read on this computer, for the other devices. */
+  /** How far books are read on this computer, and what is marked in them, for the other devices. */
   private readonly bookProgress = ownBookProgress(this.app, this.bookSetup);
   /** What the cards of books say and show (books/shelf.ts). */
   private readonly books = bookShelf(this.app, new ObsidianFiles(this.app.vault), { ...this.bookSetup, own: this.bookProgress }, Platform.isMobile);
@@ -289,9 +289,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   }
 
   /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
-  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); this.bookProgress.progress.flush(); };
+  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); this.bookProgress.progress.flush(); this.bookProgress.marks.flush(); };
 
-  onunload(): void { this.navigator.stop(); this.flushSaves(); void this.bookProgress.progress.close(); }
+  onunload(): void { this.navigator.stop(); this.flushSaves(); void this.bookProgress.progress.close(); void this.bookProgress.marks.close(); }
 
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
@@ -309,7 +309,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
-    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); tasks.add(() => this.bookProgress.progress.settled()); }));
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); tasks.add(() => this.bookProgress.progress.settled()); tasks.add(() => this.bookProgress.marks.settled()); }));
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys, this.daywheels, this.filters, {
       desk: this.sharing,
       openSettings: () => {
@@ -333,6 +333,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     });
     if (!Platform.isMobile) {
       this.app.workspace.onLayoutReady(() => {
+        this.bookProgress.marks.start();
         try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }
       });
     }

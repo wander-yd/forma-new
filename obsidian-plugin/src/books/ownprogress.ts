@@ -24,7 +24,7 @@ export interface OwnReading {
 
 const LONGEST = 300;
 /** Half a character (a name cut in the middle of one) would make the whole file unreadable for some. */
-const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().encode(s));
+export const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().encode(s));
 
 /** What the file says of [own], a place in the book [md5]. [name]: what to call a book without a title. */
 export function readingOf(book: { title: string; author: string; chapters: Chapter[] }, md5: string, own: OwnPlace, name: string): OwnReading {

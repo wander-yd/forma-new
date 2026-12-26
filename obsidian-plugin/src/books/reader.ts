@@ -14,6 +14,7 @@ import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
 import { quoteLines, rangeAt, shareOf } from './quote';
 import { type BookQuote, type BookSpot, QUOTE_TYPE } from './spot';
+import { rangeBetween } from './spots';
 
 export interface ReaderHost {
   /** What this device keeps. */
@@ -461,7 +462,7 @@ export class BookReader {
   }
 
   private foundPage(found: Match): number | null {
-    const range = this.rangeOf(found);
+    const range = this.drawn && rangeBetween(this.drawn, found.from, found.to);
     if (!range) return null;
     const win = this.doc.defaultView as unknown as Marks;
     if (win.Highlight && win.CSS?.highlights) win.CSS.highlights.set(this.mark, new win.Highlight(range));
@@ -472,15 +473,6 @@ export class BookReader {
   private wordsPage(share: number): number | null {
     const range = this.drawn && rangeAt(this.drawn, share);
     return range ? this.pages.pageAt(range.getClientRects()[0]) : null;
-  }
-
-  private rangeOf(m: Match): Range | null {
-    const nodeAt = (path: number[]): Node | null => path.reduce<Node | null>((n, i) => n?.childNodes[i] ?? null, this.drawn);
-    const from = nodeAt(m.from.path), to = nodeAt(m.to.path);
-    if (!from || !to) return null;
-    const range = this.doc.createRange();
-    try { range.setStart(from, m.from.offset); range.setEnd(to, m.to.offset); } catch { return null; }
-    return range;
   }
 
   private unmark(): void {

@@ -1,8 +1,10 @@
-// Where the progress files of books are read from (books/progressfile.ts): the vault, or on a computer a folder outside it.
-// (Obsidian's own list of files leaves out folders that start with a dot, so `.reading` is asked of the adapter, which looks
-// at the disk.) And the one file that is written there, this computer's own (ownFile). No folder is ever made.
+// Where the files of other devices about books are read from (books/progressfile.ts, books/marks.ts): the vault, or on a
+// computer a folder outside it. (Obsidian's own list of files leaves out folders that start with a dot, so `.reading` is
+// asked of the adapter, which looks at the disk.) And what is written there: this computer's own two files, its progress
+// (ownProgressFile) and its highlights (ownMarksFile), and for the second the `.reading` folder itself where there is none.
 
 import type { DataAdapter } from 'obsidian';
+import { ownMarksName } from '../books/marks';
 import { type OwnFile, ownFileName } from '../books/ownprogress';
 import type { ReadingFolder } from '../books/progressfile';
 import type { NodeSide } from './fileout';
@@ -33,7 +35,7 @@ export function diskReading(node: NodeSide): ReadingFolder | null {
   };
 }
 
-type WriteFs = Pick<typeof import('node:fs/promises'), 'open' | 'readFile' | 'rename' | 'stat' | 'unlink'>;
+type WriteFs = Pick<typeof import('node:fs/promises'), 'mkdir' | 'open' | 'readFile' | 'rename' | 'stat' | 'unlink'>;
 
 /** How long another program (Syncthing, a virus scanner) that has the file open is waited for (ms), each time it is in the way. */
 const BUSY = [50, 200, 600];
@@ -41,14 +43,23 @@ const BUSY = [50, 200, 600];
 /** A half file that nothing was written to for so long was left by a crash (ms). */
 const LEFT = 60_000;
 
-/** This computer's file [id] in the `.reading` folder at [folder], a whole path. Null where there is no Node (a phone). */
-export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: number) => Promise<void>): OwnFile | null {
+type Wait = (ms: number) => Promise<void>;
+/** What a file is called, and the names it has while it is written and once it is put away as damaged. */
+interface Names { file: string; half: string; damaged(): string }
+
+// (None of the other names is progress-… or marks-…: nobody takes them for a device's file.)
+/** This computer's progress file, with its [id], in the `.reading` folder at [folder], a whole path. Null where there is no Node (a phone). */
+export const ownProgressFile = (node: NodeSide, folder: string, id: string, wait: Wait): OwnFile | null =>
+  ownFile(node, folder, { file: ownFileName(id), half: `forma-${id}.tmp`, damaged: () => `forma-${id}-damaged.txt` }, wait);
+/** Its file of highlights. The folder is made when it is not there. (What is damaged is the person's work: each is kept.) */
+export const ownMarksFile = (node: NodeSide, folder: string, id: string, wait: Wait): OwnFile | null =>
+  ownFile(node, folder, { file: ownMarksName(id), half: `forma-marks-${id}.tmp`, damaged: () => `forma-marks-${id}-damaged-${Date.now()}.txt` }, wait, true);
+
+function ownFile(node: NodeSide, folder: string, names: Names, wait: Wait, make = false): OwnFile | null {
   let fs: WriteFs | undefined;
   try { fs = (node.req?.('fs') as { promises: WriteFs } | undefined)?.promises; } catch { fs = undefined; }
   if (!fs) return null;
-  const disk = fs, path = `${folder}/${ownFileName(id)}`;
-  // Neither of these is called progress-…: nobody takes them for a device's file.
-  const half = `${folder}/forma-${id}.tmp`, damaged = `${folder}/forma-${id}-damaged.txt`;
+  const disk = fs, path = `${folder}/${names.file}`, half = `${folder}/${names.half}`;
   const patient = async <T>(work: () => Promise<T>): Promise<T> => {
     for (let i = 0; ; i++) {
       try { return await work(); } catch (e) {
@@ -62,6 +73,8 @@ export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: n
     path,
     read: () => patient(() => disk.readFile(path, 'utf8')).catch((e: { code?: string }) => { if (e.code === 'ENOENT') return null; throw e; }),
     async write(text) {
+      // (Only this one folder: when what it is to be in is not there either, that is away.)
+      if (make) await disk.mkdir(folder).catch((e: { code?: string }) => { if (e.code !== 'EEXIST') throw e; });
       // (Forma that was just updated may still be writing: its half file is not taken from it.)
       const left = await disk.stat(half).then((s) => Math.abs(Date.now() - s.mtimeMs) > LEFT, () => false);
       if (left) await disk.unlink(half);
@@ -75,6 +88,6 @@ export function ownFile(node: NodeSide, folder: string, id: string, wait: (ms: n
         throw e;
       }
     },
-    putAside: () => move(path, damaged),
+    putAside: () => move(path, `${folder}/${names.damaged()}`),
   };
 }

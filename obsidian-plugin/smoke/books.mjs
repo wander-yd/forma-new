@@ -110,6 +110,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
+  await part('highlights: words selected on a computer are found on a phone (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const got = await page.evaluate(() => window.books.marks(400));
+    ok(got.named > 330, `most of what is selected are words (${got.named})`);
+    same(got.wrong, [], 'each is found again at the same place, on a page of another width');
+    same([got.ruby, got.hidden, got.outside], ['時計', 'The hidden note.', null], 'without the reading above a word; also a note that a link has shown; nothing of another page');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
   await part('the book reader: pages, contents, find, text size (desktop)', async () => {
     const { page, trouble, beyond } = await open(false);
     const where = () => page.locator('.fn-book-where').textContent();
