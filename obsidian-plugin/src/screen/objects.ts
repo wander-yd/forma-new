@@ -22,6 +22,8 @@ import { PictureViewer } from '../ui/pictureview';
 import { PdfView } from '../ui/pdfview';
 import { bottomBarRoom } from '../mapview/notepage';
 import { PdfPageMemory } from '../attach/pdfmemory';
+import { SheetMemory } from '../attach/sheetmemory';
+import type { SheetSurface } from '../space/objects/sheetspots';
 import type { PdfSurface } from '../space/objects/pdfspots';
 import { drawNote } from '../mapview/notebox';
 import { NOT_SHARED } from '../viewonly';
@@ -220,6 +222,21 @@ export class ScreenObjects {
     };
   }
 
+  /** What the sheets of Excel and CSV files need of the screen. */
+  private sheetSurface(): SheetSurface {
+    const s = this.s;
+    return {
+      supported: !!s.shell.sheets,
+      phone: () => s.shell.platform.isPhone,
+      file: (target) => this.pdfSurface().file(target),
+      read: (path) => s.vaultPlatform.files.readBytes(path),
+      memory: new SheetMemory(s.kept),
+      mapPath: () => s.shell.file()?.path ?? '',
+      redraw: () => s.drawSoon(),
+      menu: (items, at) => s.shell.menu(items, at),
+    };
+  }
+
   /** The free pictures on the space (space/objects/files.ts, docs/design/free-attachments.md). */
   readonly freeFiles = new FreeFiles({
     host: this.s.host,
@@ -243,6 +260,7 @@ export class ScreenObjects {
     notice: (message) => { this.s.shell.platform.notice(message); },
     now: () => Date.now(),
     pdf: this.pdfSurface(),
+    sheet: this.sheetSurface(),
   });
 
   /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */

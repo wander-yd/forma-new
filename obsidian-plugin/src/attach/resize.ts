@@ -38,6 +38,14 @@ export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number, least = 
   return { x: isWest(grip) ? r.x + r.w - w : r.x, y: isNorth(grip) ? r.y + r.h - h : r.y, w, h };
 }
 
+/** As [resizeRect], but each side goes its own way: a frame that shows more when it is bigger (a sheet), with no shape to keep. */
+export function resizeFrame(r: Rect, grip: Grip, dx: number, dy: number, least: Size, most = MAX_PICTURE_WIDTH): Rect {
+  const side = (now: number, by: number, low: number): number => Math.min(most, Math.max(low, Math.round(now + by)));
+  const w = side(r.w, isWest(grip) ? -dx : dx, least.w);
+  const h = grip === 'e' ? r.h : side(r.h, isNorth(grip) ? -dy : dy, least.h);
+  return { x: isWest(grip) ? r.x + r.w - w : r.x, y: isNorth(grip) ? r.y + r.h - h : r.y, w, h };
+}
+
 /** The box around [rects] (at least one). */
 export function around(rects: readonly Rect[]): Rect {
   const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));

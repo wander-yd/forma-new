@@ -1,6 +1,6 @@
 # 表格排序和计算，在 Forma 里看 Excel
 
-**状态（2026-12-27）：T1（排序）、C1（计算底层，第 6 节；PR 577）、C2（打 `=sum`、Σ 按钮）和 E1（读 `.xlsx`、`.csv`，第 10 节；画面上还看不到）做好了。** Andrew 2026-12-24 go 了 T1、C1、C2、E1 到 E3；计算做到哪一步他选了简单加总（第 7 节）。E2、E3 还没做。
+**状态（2026-12-27）：T1（排序）、C1（计算底层，第 6 节；PR 577）、C2（打 `=sum`、Σ 按钮）E1（读 `.xlsx`、`.csv`，第 10 节）和 E2（在 space 上看表、换工作表，第 11 节）做好了。** Andrew 2026-12-24 go 了 T1、C1、C2、E1 到 E3；计算做到哪一步他选了简单加总（第 7 节）。E3 还没做。
 
 > 仓库里的这份是正本。相关：[table-tools.md](table-tools.md)（表格按钮）、[read-pdf.md](read-pdf.md)（先是卡片，要看才打开）、[attachments.md](attachments.md)。读的代码：`main` 733205e（0.5.46）。
 
@@ -222,6 +222,25 @@ E2 用 PDF 那边（[read-pdf.md](read-pdf.md) R2）做好的 Show、记忆和�
 - 没有存结果的公式显示公式本身；跟着别格的共享公式只显示 `=…`。
 - 表读到一半断掉、指向不存在的文字：整张当坏文件，不显示半张。
 - 重叠的合并格子只认第一个。
+
+## 11. E2 做好的：在 space 上看表
+
+直接放在 space 上的 `.xlsx`、`.xlsm`、`.csv`：右键（手机 ⋮）→ **Show sheet**，卡片变成一个只读的小表。表下面是工作表的名字，点一下换一张。拖角把框拉大看到更多，字不变大。**Show as card** 变回卡片。Excel 存了新内容，这里自己更新。
+
+代码：`attach/sheetline.ts`（那一行怎么读、怎么写）、`attach/sheetgrid.ts`（框里放得下哪些格子和名字，只计算）、`attach/sheetmemory.ts`（这台设备停在哪一张，和 PDF 的页数共用 `spotmemory.ts`）、`space/objects/sheetspots.ts`（读文件、换表）和 `sheetdom.ts`（画出来）。测试：`attach/sheet.test.ts` 和 `smoke/sheet-screen.mjs`（真的鼠标和触控）。
+
+**Deviations（设计没写清楚的地方，都选保守的做法）：**
+
+1. 工作表的名字在框里面的底部，像 Excel 一样一直看得到，不用先选中。只有一张表就不显示。放不下的名字收在 `⋯` 里。
+2. 只有直接放在 space 上的文件能 Show sheet。note box、Node、看板、朋友打开的分享链接里还是卡片。
+3. 拖角时宽和高各走各的（图片和 PDF 是按比例）。手机只有一个圆点，放在右下角。
+4. 双击仍然和卡片一样打开文件（全屏是 E3）。
+5. 没有 “Start at this sheet”。行里手写的 `#Sheet2` 会照读。
+6. 每行一样高：格子里有几行字的排成一行；太长的用 `…` 切掉，不像 Excel 那样盖到旁边的空格子。
+7. space 上的小表没有 A B C、1 2 3（E3 的全屏才有）。
+8. Pitch 里显示这台设备最后看的那张，在 Pitch 里换不了。
+
+**还没在真机上看过的：** 真的 Obsidian、手机上点名字和拖圆点、很大的文件要读多久。
 
 ## 来源
 

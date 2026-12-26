@@ -12,12 +12,14 @@
 // picture or video resizes; the cards have a fixed size. Only a picture is cropped.
 // A PDF starts as its card; Show pages makes its line show the page (attach/pdfline.ts, docs/design/read-pdf.md R2),
 // drawn and turned by pdfspots.ts: it then resizes like a picture, keeping the page's shape.
+// An Excel or CSV file is a card too; Show sheet makes its line a frame that shows a sheet (attach/sheetline.ts,
+// docs/design/tables-and-excel.md E2), drawn by sheetspots.ts: each side resizes on its own.
 
 import type { Box, BranchPanels } from '../../layout';
 import { type FrameReader, type MissingCard, SizeReader, putAt, svgCover, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
 import { BLUE, gripAt, gripsFor, handleGroup, moveTo, pickFrame, roundHandle } from '../../attach/handles';
 import { cardBody } from '../../attach/markup';
-import { type Grip, type Rect, around, resizeRect, scaleGroup } from '../../attach/resize';
+import { type Grip, type Rect, around, resizeFrame, resizeRect, scaleGroup } from '../../attach/resize';
 import { type Pictures, shownAs } from '../../attach/shown';
 import { hasSize } from '../../attach/size';
 import { el as hel, toDom } from '../../note/htree';
@@ -31,11 +33,13 @@ import {
   hasResetSize, isCropped, isFreeVideo, leastWidth, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { recrop } from '../../attach/crop';
-import { COVER_WIDTH, MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, isEpub, isPdf, pageBox, pageEmbed, showsCover, showsPage } from '../../attach/pdfline';
+import { COVER_WIDTH, MIN_PAGE_WIDTH, PAGE_WIDTH, atPage, cardEmbed, fileOfTarget, isEpub, isPdf, pageBox, pageEmbed, showsCover, showsPage } from '../../attach/pdfline';
 import type { BookShelf } from '../../books/shelf';
 import { troubleText } from '../../attach/pdfpages';
 import { writeEmbedLine } from '../../note/syntax/embed';
 import { type PdfSurface, PdfSpots } from './pdfspots';
+import { type SheetSurface, SheetSpots } from './sheetspots';
+import { MIN_SHEET_HEIGHT, MIN_SHEET_WIDTH, isSheet, showsSheet } from '../../attach/sheetline';
 import type { Reading } from '../../ui/pdfview';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -104,12 +108,14 @@ export interface FreeFileSurface {
   now(): number;
   /** What the pages of PDFs need (pdfspots.ts). */
   readonly pdf: PdfSurface;
+  /** What the sheets of Excel files need (sheetspots.ts). */
+  readonly sheet: SheetSurface;
   /** How far books are read, and their covers (books/shelf.ts); null where books are not opened: a book is then its card. */
   readonly books: Pick<BookShelf, 'look' | 'cover' | 'noCover'> | null;
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
-interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; /** The grey card of a file the vault does not have. */ missing?: MissingCard; /** The card of an audio, PDF or other file, or a video's frame (what a player goes over). */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; /** A sheet's frame is drawn again for another size. */ fit?: (size: { w: number; h: number }) => void; /** The grey card of a file the vault does not have. */ missing?: MissingCard; /** The card of an audio, PDF or other file, or a video's frame (what a player goes over). */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
 
 /** Where handle [at] sits on rectangle [r]: a corner, or the middle of an edge (the phone's round one is at the right). */
 function handleAt(at: Handle, r: Rect): [number, number] {
@@ -140,7 +146,9 @@ export class FreeFiles implements SpaceObject {
   private readonly sizes: SizeReader;
   /** The pages of the PDFs that show one. */
   readonly pdfs: PdfSpots;
-  /** Show pages is opening these Nodes' PDFs. */
+  /** The sheets of the Excel files that show one. */
+  private readonly sheets: SheetSpots;
+  /** Show pages or Show sheet is opening these Nodes' files. */
   private readonly opening = new Set<string>();
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
@@ -159,6 +167,12 @@ export class FreeFiles implements SpaceObject {
   constructor(private readonly s: FreeFileSurface) {
     this.sizes = new SizeReader(s.pictures, (target, size) => s.learned(target, size));
     this.pdfs = new PdfSpots(s.pdf);
+    this.sheets = new SheetSpots(s.sheet);
+  }
+
+  /** Is Node [id], whose line is [e], drawn as its file's sheet? Not where sheets are not shown, nor when the file cannot be. */
+  private sheetMode(e: Embed): boolean {
+    return this.sheets.supported && showsSheet(e) && !this.sheets.trouble(e.target);
   }
 
   /** Is Node [id], whose line is [e], drawn as a page of its PDF? Not where there is no PDF.js, nor when it cannot be shown. */
@@ -172,13 +186,14 @@ export class FreeFiles implements SpaceObject {
     return path !== null && this.s.books!.noCover(path) === null;
   }
 
-  /** Can Node [id] be resized: a picture, a video, a PDF's page or a book's cover. */
+  /** Can Node [id] be resized: a picture, a video, a PDF's page, a sheet or a book's cover. */
   private resizes(id: string, e: Embed): boolean {
-    return canResize(e.target) || this.pageMode(id, e) || this.coverMode(e);
+    return canResize(e.target) || this.pageMode(id, e) || this.sheetMode(e) || this.coverMode(e);
   }
 
   /** The least width a resize may give line [e]. */
   private least(e: Embed): number | undefined {
+    if (showsSheet(e)) return MIN_SHEET_WIDTH;
     return showsPage(e) || showsCover(e) ? MIN_PAGE_WIDTH : leastWidth(e.target);
   }
 
@@ -238,6 +253,7 @@ export class FreeFiles implements SpaceObject {
     }
     if (this.cropping && !this.items.has(this.cropping)) this.cropping = null;
     this.pdfs.keep(new Set([...this.items].filter(([, e]) => showsPage(e)).map(([id]) => id)));
+    this.sheets.keep([...this.items.values()].filter(showsSheet).map((e) => e.target));
     if (this.items.size === 0) return;
     return {
       right: null,
@@ -245,7 +261,7 @@ export class FreeFiles implements SpaceObject {
         const e = this.items.get(t.id);
         // A picture child takes no children: nothing is let go into it.
         // (A page that cannot be shown here is its card, at a card's size.)
-        const size = e && ((showsPage(e) && !this.pageMode(t.id, e)) || (showsCover(e) && !this.coverMode(e)) ? CARD_SIZE : fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)));
+        const size = e && ((showsPage(e) && !this.pageMode(t.id, e)) || (showsSheet(e) && !this.sheetMode(e)) || (showsCover(e) && !this.coverMode(e)) ? CARD_SIZE : fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)));
         return e ? { ...size!, anchor: CORNER, ...(this.floating.has(t.id) ? {} : { leaf: true }) } : undefined;
       },
     };
@@ -267,7 +283,7 @@ export class FreeFiles implements SpaceObject {
     rect.setAttribute('stroke', 'none');
     rect.removeAttribute('stroke-width');
     const shown = shownAs(e, s.pictures);
-    let face: SVGElement, view: SVGSVGElement | undefined, missing: MissingCard | undefined, card: HTMLElement | undefined;
+    let face: SVGElement, view: SVGSVGElement | undefined, missing: MissingCard | undefined, card: HTMLElement | undefined, fit: Drawn['fit'];
     if (shown.kind === 'card' && isFreeVideo(e.target)) {
       const video = svgVideo(doc, this.s.frames.get(e.target), shown.file, b);
       // The player (PlayerLayer) finds the file by data-play and goes over this, at its size.
@@ -278,6 +294,8 @@ export class FreeFiles implements SpaceObject {
       card = video as unknown as HTMLElement;
     } else if (shown.kind === 'card' && this.pageMode(b.id, e)) {
       face = this.pdfs.draw(doc, b.id, e.target, shown.name, { x: b.x, y: b.y, w: b.w, h: b.h }, selected && s.host.selectedIds.length === 1);
+    } else if (shown.kind === 'card' && this.sheetMode(e)) {
+      ({ face, fit } = this.sheets.draw(doc, b.id, e.target, shown.name, { w: b.w, h: b.h }));
     } else if (shown.kind === 'card' && this.coverMode(e)) {
       const look = this.bookLook(e);
       face = svgCover(doc, look?.cover?.url ?? null, look?.badge ?? '', shown.name);
@@ -285,7 +303,7 @@ export class FreeFiles implements SpaceObject {
       const trouble = showsPage(e) ? this.pdfs.troubleOf(b.id) : null;
       const words = isEpub(e.target) ? this.bookLook(e)?.words : undefined;
       const path = showsCover(e) && this.s.books ? this.s.vaultPath(e.target) : null;
-      const why = path === null ? null : this.s.books!.noCover(path);
+      const why = path === null ? (showsSheet(e) ? this.sheets.trouble(e.target) : null) : this.s.books!.noCover(path);
       if (trouble) this.pdfs.retry(b.id, e.target, { x: b.x, y: b.y, w: b.w, h: b.h });
       // The card of a note, without a link: its presses are the map's (this is the hit area's job), so it takes none.
       ensureNoteStyles(doc);
@@ -373,10 +391,11 @@ export class FreeFiles implements SpaceObject {
         pill.append(back, text);
         put('done', handleGroup('file-handle', 'done', CURSORS.done, hit, pill), (ev) => this.pressDone(ev, b.id));
       } else {
-        for (const grip of gripsFor(phone)) put(grip, roundHandle(doc, 'file-handle', grip, scale, phone));
+        // (A phone's one handle of a sheet is at a corner: a frame changes both ways.)
+        for (const grip of phone && this.sheetMode(e) ? ['se' as const] : gripsFor(phone)) put(grip, roundHandle(doc, 'file-handle', grip, scale, phone));
       }
     }
-    const parts: Drawn = { frame, base: rect, face, view, missing, card, handles };
+    const parts: Drawn = { frame, base: rect, face, view, missing, card, fit, handles };
     this.drawn.set(b.id, parts);
     this.place(parts, this.live?.id === b.id ? this.live.rect : this.groupLive?.get(b.id) ?? b, this.live?.id === b.id ? this.live.crop : (this.crops.get(b.id) ?? NO_CROP));
     // Several pictures selected: one box around them with its own handles, drawn once, with the last of them.
@@ -431,6 +450,7 @@ export class FreeFiles implements SpaceObject {
   private place(d: Drawn, r: Rect, crop: Crop): void {
     for (const el of [d.base, d.face, d.frame]) putAt(el, r);
     d.missing?.place(r);
+    d.fit?.(r);
     d.view?.setAttribute('viewBox', `${crop.l} ${crop.t} ${1 - crop.l - crop.r} ${1 - crop.t - crop.b}`);
     for (const h of d.handles) moveTo(h.el, handleAt(h.at, r));
   }
@@ -472,10 +492,16 @@ export class FreeFiles implements SpaceObject {
     return true;
   }
 
+  /** A tap on a sheet's name under its frame. */
+  tapAt(target: EventTarget | null): (() => void) | null {
+    return this.sheets.tapAt(target);
+  }
+
   /** A new file, or none. */
   reset(): void {
     this.stop?.();
     this.pdfs.reset();
+    this.sheets.reset();
     this.opening.clear();
     this.items.clear();
     this.floating.clear();
@@ -508,15 +534,17 @@ export class FreeFiles implements SpaceObject {
 
   /** The link Open in Obsidian follows for line [e] of Node [id]: a page shown opens at that page. */
   private linkOf(id: string, e: Embed): string {
+    if (showsSheet(e)) return fileOfTarget(e.target);
     return this.pageMode(id, e) ? atPage(e.target, this.pdfs.pageOf(id, e.target)) : e.target;
   }
 
   // ------------------------------------------------------------- the pages of a PDF
 
-  /** The PDF items of Node [id]'s menus: 'card' offers Show pages, 'page' Start at this page and Show as card; else none. */
+  /** The PDF items of Node [id]'s menus: 'card' offers Show pages, 'page' Start at this page and Show as card; else none. A sheet's and a book's likewise. */
   private pdfKind(id: string): PdfItems | undefined {
     const e = this.items.get(id);
     if (e && this.s.books && isEpub(e.target) && this.s.vaultPath(e.target) !== null) return showsCover(e) ? 'cover' : 'book';
+    if (e && this.sheets.supported && isSheet(e.target) && this.s.vaultPath(e.target) !== null) return showsSheet(e) ? 'sheet' : 'sheet-card';
     if (!e || !this.pdfs.supported || !isPdf(e.target) || this.s.vaultPath(e.target) === null) return;
     return showsPage(e) ? 'page' : 'card';
   }
@@ -566,6 +594,20 @@ export class FreeFiles implements SpaceObject {
     if (!got) return; // (another file is shown by now)
     if ('trouble' in got) { this.s.notice(`Forma: ${troubleText(got.trouble)}`); return; }
     this.setLine(id, (now) => (now.target === e.target && !showsPage(now) ? pageEmbed(now, got.size) : now));
+  }
+
+  /** Show sheet: the file is read for its sheet's shape first, and only then is the line written. */
+  private async showSheet(id: string): Promise<void> {
+    const e = this.items.get(id);
+    if (!e || this.opening.has(id)) return;
+    this.opening.add(id);
+    const slow = this.s.pdf.later(800, () => this.s.notice('Forma: opening the file…'));
+    const got = await this.sheets.shape(id, e.target);
+    slow();
+    this.opening.delete(id);
+    if (!got) return; // (another file is shown by now)
+    if ('why' in got) { this.s.notice(`Forma: ${got.why}`); return; }
+    this.setLine(id, (now) => (now.target === e.target && !showsSheet(now) ? { ...now, width: got.size.w, height: got.size.h } : now));
   }
 
   /** Show cover: the book is read for its cover's shape first, and only then is the line written. */
@@ -647,6 +689,7 @@ export class FreeFiles implements SpaceObject {
     else if (key === 'reset-size') void this.resetSize(id);
     else if (key === 'show-pages') void this.showPages(id);
     else if (key === 'show-cover') void this.showCover(id);
+    else if (key === 'show-sheet') void this.showSheet(id);
     else if (key === 'show-card') this.setLine(id, cardEmbed);
     else if (key === 'start-page') this.setLine(id, (e) => ({ ...e, target: atPage(e.target, this.pdfs.pageOf(id, e.target)) }));
     else if (key === 'to-note') this.s.putIntoNote(id);
@@ -732,6 +775,7 @@ export class FreeFiles implements SpaceObject {
   resizable(id: string): boolean {
     const e = this.items.get(id);
     if (e && showsCover(e)) return this.coverMode(e) && e.width !== COVER_WIDTH;
+    if (e && showsSheet(e)) return this.sheetMode(e);
     if (!e || !showsPage(e)) return !!e && hasResetSize(e);
     return this.pageMode(id, e) && e.width !== PAGE_WIDTH;
   }
@@ -748,6 +792,10 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e || !this.resizable(id)) return false;
+    if (showsSheet(e)) {
+      const at = this.rects.get(id), box = this.sheets.boxFor(id, e.target);
+      return !!at && !!box && this.write(id, { x: at.x, y: at.y, ...box });
+    }
     if (showsPage(e) || showsCover(e)) {
       const at = this.rects.get(id);
       return !!at && this.write(id, { x: at.x, y: at.y, ...pageBox(at, showsCover(e) ? COVER_WIDTH : PAGE_WIDTH) });
@@ -862,6 +910,7 @@ export class FreeFiles implements SpaceObject {
       along: edge ? (dx, dy) => (sideways ? dx : dy) : undefined,
       move: ({ dx, dy }) => {
         if (edge) ({ rect: now, crop: nowCrop } = cropEdge(from, fromCrop, edge, sideways ? dx : dy));
+        else if (showsSheet(e)) now = resizeFrame(from, at as Grip, dx, dy, { w: MIN_SHEET_WIDTH, h: MIN_SHEET_HEIGHT });
         else now = resizeRect(from, at as Grip, dx, dy, this.least(e));
         this.live = { id, rect: now, crop: nowCrop };
         const d = this.drawn.get(id);

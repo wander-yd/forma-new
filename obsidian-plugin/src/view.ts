@@ -137,6 +137,7 @@ export class XmindView extends FileView {
       },
       sizes,
       pdfs,
+      sheets: true,
       books,
       // A book or a Word file opens beside the space (desktop). A phone hands a book to another app, the Reading app, and
       // reads a Word file full screen.
@@ -170,7 +171,7 @@ export class XmindView extends FileView {
         watch: (f) => sharing.desk.watch(f),
       },
       pitch: (ask) => openPitch(ask, {
-        over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
+        over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, sheets: shell.sheets, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
         catchBack,
         holdKeys: (press) => holdKeys(this.contentEl, press),
       }),

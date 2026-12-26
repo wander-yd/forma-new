@@ -9,9 +9,6 @@ import { openXlsx } from './xlsx';
 
 export * from './model';
 
-/** The files that can be shown as sheets. An old .xls is one too: it says what to do with it. */
-export const isSheetName = (name: string): boolean => /\.(?:xlsx|xlsm|xls|csv)$/i.test(name);
-
 /** Whatever went wrong, as one of the reasons there are words for. */
 function sure<T>(f: () => T): T {
   try { return f(); } catch (e) {

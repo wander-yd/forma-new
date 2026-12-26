@@ -77,6 +77,7 @@ import { ScreenBars } from './screen/bars';
 import { ScreenPictures } from './screen/pictures';
 import { ScreenPdfBar } from './screen/pdfbar';
 import { ScreenPdfNotes } from './screen/pdfnotes';
+import { isSheet } from './attach/sheetline';
 import { ScreenOutline } from './screen/outline';
 import { ScreenOtherFiles } from './screen/otherfiles';
 import { ScreenObjects } from './screen/objects';
@@ -676,7 +677,7 @@ export class MapScreen {
     // Who links here changes when another Forma file is saved, renamed or removed, or the link index catches up.
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.draw.soon(); }
-      else if (event === 'modify' && f && fileKind(f.name) === 'pdf') this.draw.soon(); // (a page shown is read again)
+      else if (event === 'modify' && f && (fileKind(f.name) === 'pdf' || isSheet(f.name))) this.draw.soon(); // (a page or sheet shown is read again)
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.draw.soon();
       if (this.viewOnly) return; // (no other file is read for this one, and nobody is listed as linking here)
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
