@@ -355,6 +355,15 @@ void (async () => {
     await one.refresh();
     one.change(listed, { colour: 'pink' });
     assert.deepEqual(say(one), ['tide pink important']);
+    // the book is moved after the other tab changed it
+    let where = 'b';
+    const c = bench(), both = new OwnMarks(c.host), [left, right] = [1, 2].map(() => new BookMarks(both, () => where, book, finder(), id));
+    left.add(place(1, 'tide'), plain);
+    right.add(place(1, 'tide'), plain);
+    left.change(left.list()[0], { note: 'just now' });
+    where = 'moved';
+    right.change(right.list()[0], { colour: 'pink' });
+    assert.deepEqual(say(right), ['tide pink just now']);
     // it was deleted there since: what the person does here now counts
     says = [phone(NOW + 500_000, { deleted: true })];
     await one.refresh();

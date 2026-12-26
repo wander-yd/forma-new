@@ -274,8 +274,10 @@ export class OwnMarks {
 /** The highlights of the book that is open. [path]: where it is now, as a file can be moved while it is read. */
 export class BookMarks {
   private readonly all = new Map<string, Mark>();
+  /** Where the book has been while it is open: another tab may have changed something before it was moved. */
+  private readonly paths = new Set<string>();
 
-  constructor(private readonly own: OwnMarks, private readonly path: () => string, private readonly book: MarkedBook, private readonly finder: MarkFinder, private readonly makeId: () => string) {}
+  constructor(private readonly own: OwnMarks, private readonly path: () => string, private readonly book: MarkedBook, private readonly finder: MarkFinder, private readonly makeId: () => string) { this.paths.add(path()); }
 
   /** Looks at the files again. What was known stays, also when a file is gone or cannot be read now. Whether anything is new. [early]: something new is known, and a slow folder is still asked. */
   async refresh(early?: () => void): Promise<boolean> {
@@ -328,7 +330,7 @@ export class BookMarks {
   }
 
   /** What another tab of the book did is known here before anything is done on top of it. */
-  private sync(): void { takeIn(this.all, this.own.latest(this.path(), this.book.md5)); }
+  private sync(): void { for (const path of this.paths.add(this.path())) takeIn(this.all, this.own.latest(path, this.book.md5)); }
 
   private put(marks: Mark[]): void {
     takeIn(this.all, marks);
