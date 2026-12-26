@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 流程图和 Mermaid：代码变成图、点着改、手机上怎么做 | 2026-12-26 | Miro、draw.io、tldraw、Excalidraw、Whimsical、FigJam、XMind（教程）、Mermaid Flow 和 Advanced Canvas（Obsidian 插件）、Obsidian 1.15（Pele，npm 包实际跑过） | 只有 Miro 和 Mermaid Flow 让图和代码一直是同一份；别家变成形状后就和代码断开。Obsidian 1.15 起用 Pele 画，插件可以直接用 | [../design/flowchart.md](../design/flowchart.md) |
 | 几个人同时编辑一张图：谁的改动算、撤销、同一段字、没有账号的朋友 | 2026-12-26 | Figma（作者的文章）、Excalidraw（官方博客，早期）、tldraw sync（文档）、Liveblocks（撤销的文章）、Miro（访客帮助页）、XMind（分享说明）、OneNote（微软问答）；Obsidian 插件 Relay、Peerdraft、Live Share（插件页）；Cloudflare Durable Objects（价格、限制、WebSocket） | Figma 按每样东西的每一项算，后到的赢，同一段字不合并；撤销只撤自己的；OneNote 同一段字同时改会出冲突页；Peerdraft 的朋友用浏览器改、不用账号；XMind 没写两个人改同一个 topic 会怎样 | [../design/edit-together.md](../design/edit-together.md) 第 3 节 |
 | 界面和操作第二次检查：选中东西时的工具栏、几种视图的头部、缩放数字、手机上新建 | 2026-12-25 | OneNote（Format a table、缩放的帮助页）、Notion（Views, filters, sorts & groups；Workspaces on mobile）、XMind（Zoom 说明；手机版只找到 2018 年的官方博客） | OneNote 点进表格就多出表格的标签页；Notion 每种视图顶上是同一排控件和一个设置菜单；XMind 和 OneNote 都显示缩放百分比；Notion 手机底栏一直有新建。没查到：XMind 现在手机工具栏的官方说明、Notion 空白页提示的官方说明 | [../design/ui-ux-review-2.md](../design/ui-ux-review-2.md) 第 5 节 |
 | 打字认出时间（“明天下午 3 点”），Today、Upcoming、存下来的筛选 | 2026-12-24 | Todoist（认日子、日期写法、Today、Upcoming、Filters 五页帮助）；chrono-node（在本地跑过中文和英文） | Todoist 自动认，有底色，点一下变回字；Today 把过期的单独一段；chrono-node 的中文会把“两点心”“一点都不难”认成几点，也没有“整个星期” | [../design/todoist-style.md](../design/todoist-style.md) |
@@ -102,6 +103,7 @@
 | XMind（Relationship）、Obsidian Canvas（连线）、iThoughts（relationship）、Miro（连线的圆点） | 从一样拉线到另一样，写字，改接，折起时怎样 | connectors |
 | XMind（Pitch Mode）、SimpleMind、iThoughts（放映）、Advanced Canvas 插件 | 一段一段放映：次序、按键、一项一项、遥控笔 | pitch-mode |
 | OneNote（笔迹）、Excalidraw 和它的 Obsidian 插件（手写笔）、tldraw（笔模式）、Miro（只用手写笔画）、XMind（Draw to Map） | 笔迹跟着图片走、手指和笔怎么分、手掌、延迟 | drawing |
+| Miro、draw.io、tldraw、Excalidraw（Mermaid）、Whimsical、FigJam（流程图）、Pele | Mermaid 变成形状、改了能不能写回代码、一按加下一步 | flowchart |
 | Google Calendar（私人地址、登录规则）、Full Calendar Remastered、Day Planner、ICS（Obsidian 插件） | 怎样读约会、多久更新、秘密放哪里、手机登录 | [../design/google-calendar.md](../design/google-calendar.md) |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
 | Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
