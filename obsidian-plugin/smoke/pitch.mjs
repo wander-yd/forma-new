@@ -60,6 +60,13 @@ export async function pitchChecks({ part, open, ok, same }) {
     await m(() => { document.querySelector('.forma-pitch-end').click(); map.command('pitch'); });
     s = await o.seen();
     same([s.count, s.full], ['1 / 6', true], 'started again at once: full screen too');
+    await m(() => { const end = () => document.querySelector('.forma-pitch-end').click(); end(); map.command('pitch'); end(); map.command('pitch'); });
+    s = await o.seen();
+    same([s.count, s.full], ['1 / 6', true], 'ended while it was still on its way there, and started again');
+    await m(() => { document.querySelector('.forma-pitch-end').click(); }); await o.settle();
+    await m(() => { map.command('pitch'); document.querySelector('.forma-pitch-end').click(); map.command('pitch'); });
+    s = await o.seen();
+    same([s.count, s.full], ['1 / 6', true], 'the same from no full screen at all');
     await o.page.keyboard.press('Escape'); await o.settle();
     same(await m(() => [map.pitch(), document.fullscreenElement]), [null, null], 'Esc ends it, and full screen');
   });

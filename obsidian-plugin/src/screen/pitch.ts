@@ -11,7 +11,7 @@ import type { ScreenParts } from './parts';
 import type { PitchRun } from './shell';
 
 export class ScreenPitch {
-  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'objects' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'display' | 'host' | 'look' | 'objects' | 'reveal' | 'shell' | 'store' | 'tabDoors' | 'where'>) {}
 
   private run: PitchRun | null = null;
 
@@ -36,7 +36,7 @@ export class ScreenPitch {
       store, file, from, ended: () => { this.run = null; },
       tab: {
         doc: () => this.copy(store), docGone: (t) => store.saver.docGone?.(t) ?? false, ...this.s.tabDoors,
-        look: this.s.display.options, shownAs: this.s.objects.shownAs(), alone: this.s.where.id !== null,
+        look: this.s.display.options, byHand: this.s.display.byHand(this.s.look.keptInSight()), shownAs: this.s.objects.shownAs(), alone: this.s.where.id !== null,
       },
     });
     if (!this.run) this.s.shell.platform.notice('Nothing to pitch here');

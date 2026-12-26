@@ -53,9 +53,9 @@ export class ScreenStage {
     const root = this.root, tab = this.s.shell.staged;
     if (!root || !tab) return [];
     const { display } = this.s;
-    display.set(tab.look);
+    display.take(tab.look, tab.byHand);
     const hid = display.hide(root, root, from === undefined ? [] : [from], this.s.doorJoin.hungOf(this.s.host.doc?.sheets[0]) ?? undefined, (t) => this.s.objects.closedNow(t));
-    const tree = hid?.tree ?? root, layout = this.layout = new PitchLayout(this.s, root, tree, hid ? (n) => hid.right(n) : undefined), { all } = layout;
+    const tree = hid?.tree ?? root, layout = this.layout = new PitchLayout(this.s, root, tree, hid ?? undefined), { all } = layout;
     this.colours = coloursAmong(tree, tab.alone ? root : tree);
     const laid = this.laid = new Map<RawTopic, StepLaid>();
     const layOf = (view: RawTopic): StepLaid => { let one = laid.get(view); if (!one) laid.set(view, one = view === tree ? all : layout.lay(view)); return one; };

@@ -171,18 +171,20 @@ const leaving = new WeakMap<Document, Promise<void>>();
 function fullScreen(doc: Document, left: () => void, until: (f: () => void) => void): void {
   const page = doc.documentElement;
   if (typeof page.requestFullscreen !== 'function') return;
-  let over = false, on = false, ours = false;
-  const leave = (): void => {
-    const gone = doc.exitFullscreen().catch(() => {}).then(() => { if (leaving.get(doc) === gone) leaving.delete(doc); });
-    leaving.set(doc, gone);
-  };
+  let over = false, on = false, asked: Promise<void> | null = null;
   const enter = (): void => {
     if (over) return;
     if (doc.fullscreenElement) { on = true; return; } // (it was full screen before: it stays so after)
-    ours = true;
-    page.requestFullscreen().then(() => { if (over && doc.fullscreenElement === page) leave(); }, () => {}); // (no: it fills the window)
+    asked = page.requestFullscreen().catch(() => {}); // (no: it fills the window)
   };
-  until(() => { over = true; if (ours && doc.fullscreenElement === page) leave(); });
+  until(() => {
+    over = true;
+    if (!asked) return;
+    // (Ended while it was still going full screen: it leaves as soon as it is there.)
+    const gone: Promise<void> = asked.then(() => (doc.fullscreenElement === page ? doc.exitFullscreen() : undefined)).catch(() => {})
+      .then(() => { if (leaving.get(doc) === gone) leaving.delete(doc); });
+    leaving.set(doc, gone);
+  });
   listen(until, doc, 'fullscreenchange', () => { if (leaving.has(doc)) return; if (doc.fullscreenElement) on = true; else if (on) left(); });
   // (One that ended just now is still leaving it.)
   const last = leaving.get(doc);

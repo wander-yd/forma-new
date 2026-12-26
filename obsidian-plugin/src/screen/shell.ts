@@ -6,6 +6,7 @@ import type { PdfService } from '../attach/pdfreads';
 import type { FormaIndex } from '../note/linkindex';
 import type { DeviceSizes } from '../store/devicesizes';
 import type { KeyValue } from '../space/viewmemory';
+import type { ByHand } from '../space/display';
 import type { LookOptions } from '../space/hide';
 import type { DaywheelMaker } from '../planner/platform';
 import type { OwnKey } from '../keysheet';
@@ -40,6 +41,8 @@ export interface TabSpace {
   doc(): XmindDoc;
   /** Hide Done and the filters. */
   look: LookOptions;
+  /** What shows there though those would hide it. */
+  byHand: ByHand;
   /** What is opened, folded and scrolled in the boards and Gantts (SpaceObjects.shownAs). */
   shownAs: ReadonlyMap<string, unknown>;
   /** One branch is looked at alone: the branches have their colours among all of the file, hidden ones too. */

@@ -14,6 +14,7 @@ import { framesDrawn, framesOn } from './freeframes';
 import type { InSight } from '../connectorends';
 import { ConnectorLayer } from './connectorlayer';
 import { notesToMeasure } from './maplayout';
+import type { HideResult } from './hide';
 import type { RenderSurface } from './rendersurface';
 import type { Pan, Rect } from './viewport';
 
@@ -50,17 +51,17 @@ export class PitchLayout {
   readonly all: StepLaid;
 
   /**
-   * [root]: the map of the file; [whole]: the same without what Hide Done and the filters hide, and [right]: of so many of
-   * the main branches, how many go on the right without those (HideResult.right).
+   * [root]: the map of the file; [whole]: the same without what Hide Done and the filters hide, and [hid] what they did:
+   * of so many of the main branches, how many go on the right without those, and what is shown grey.
    */
-  constructor(private readonly s: Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>, private readonly root: RawTopic, private readonly whole: RawTopic, right: (n: number | null) => number | null = (n) => n) {
+  constructor(private readonly s: Pick<RenderSurface, 'host' | 'measuring' | 'notes' | 'objects'>, private readonly root: RawTopic, private readonly whole: RawTopic, private readonly hid?: Pick<HideResult, 'right' | 'grey'>) {
     this.lines = new ConnectorLayer(s.measuring.boundaryName);
     this.title = s.measuring.titles(root);
     s.notes.prewarm(notesToMeasure(root));
     const own = indexTopics(whole).topics, sizes = new Map<string, ReturnType<BranchPanels['measure']>>();
     const panels = s.objects.panels();
     this.panels = panels && {
-      right: right(panels.right),
+      right: hid ? hid.right(panels.right) : panels.right,
       measure: (t) => {
         const saved = own.get(t.id) ?? t;
         // (On the branch above it a board is only its Node: the step's copy has it closed.)
@@ -82,6 +83,8 @@ export class PitchLayout {
     const panels = this.panels && { ...this.panels, right: attached(view).length === attached(this.whole).length ? this.panels.right : null };
     const boxes = measuring.together(() => layoutTree(view, this.title, measuring.note, panels, measuring.tags, specs));
     for (const b of boxes) if (b.docMark?.state === 'wait' && measuring.fileGone(b.id)) b.docMark = { ...b.docMark, state: 'gone' };
+    // (Grey as in the tab. Its "✓ N" are left out: they are there to be clicked.)
+    for (const b of boxes) if (this.hid?.grey.has(b.id)) b.dim = true;
     const { reach } = framesIn(specs, boxes, true);
     return { view, boxes, specs, reach, free: framesOn(view, { boxes, reach }) };
   }

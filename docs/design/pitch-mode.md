@@ -176,7 +176,7 @@
 **PM2 怎么做的**：
 
 - **一份副本，不是同一个 `MapStore`。** Pitch 的画面拿到的是 space 现在样子的副本（`ScreenShell.staged`），所以里面不管发生什么，都碰不到文件、撤销和存档。原来的 store 只用来听有没有改动：改了就重新拿一份、重新算，用 `samePlace` 停在同一个 Node。
-- **不在文件里的样子也带过去**（`TabSpace`，`screen/shell.ts`）：Display 的选择、看板和 Gantt 里折了什么、滚到哪里（`SpaceObjects.shownAs`）、搜索时暂时收起的看板、不见了的 `.md`、门后面的文件（用标签页已经读好的，门后面改了也跟着变）。以后标签页里多了只在这一次记着的样子，也要放进这里。
+- **不在文件里的样子也带过去**（`TabSpace`，`screen/shell.ts`）：Display 的选择和手动打开的 Node（点过「✓ N」、搜索跳到的、选中的）、看板和 Gantt 里折了什么、滚到哪里（`SpaceObjects.shownAs`）、搜索时暂时收起的看板、不见了的 `.md`、门后面的文件（用标签页已经读好的，门后面改了也跟着变）。以后标签页里多了只在这一次记着的样子，也要放进这里。
 - **什么时候画由 Pitch 决定。** `ScreenStage.plan` 算步子，`show` 画一步。别的地方要求重画（图片晚到、字体换了），`render()` 不画，改为叫 `stale`，60 ms 后重新算一次。
 - **算的和画的是同一次排版。** `PitchLayout.lay` 排一步，`maplayout.ts` 直接用它，只留下 `ShownStep.ids`，上面几层排了但不画。看板等只量一次。`extent` 把两头都在的连线和它的字也算进去，弯出去的线不会跑到画面外。收起来的 Boundary 里有几样，从整张图数。颜色从整张图算（`coloursAmong`），所以每个分支的颜色和平常一样。
 - **按键**：Obsidian 里推一个自己的 `Scope`，别处直接在 `window` 上拿。Obsidian 的几个窗口共用一份按键，所以这个窗口没有焦点时 `Scope` 就拿掉，在别的窗口里照样能打字。`keysheet.ts` 的 “During a Pitch” 和 `pitch/keys.ts` 由测试对着。

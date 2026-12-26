@@ -75,8 +75,12 @@ const only = (t: RawTopic, ids: string[], shut: Record<string, Partial<RawTopic>
   // Hide Done: a main branch that stays keeps its side (HideResult.right), in the first step too.
   right = 2;
   const tree = only(root, ['b', 'c', 'd']), sides = (p: PitchLayout): string => p.all.boxes.filter((b) => b.depth === 1 && !b.floating && !b.sum).map((b) => `${b.id} ${b.side}`).join(', ');
+  const less = new PitchLayout(s, root, tree, { right: (n) => (n === null ? null : n - 1), grey: new Set(['b']) });
   assert.equal(sides(new PitchLayout(s, root, root)), 'a 1, b 1, c -1, d -1');
-  assert.equal(sides(new PitchLayout(s, root, tree, (n) => (n === null ? null : n - 1))), 'b 1, c -1, d -1');
+  assert.equal(sides(less), 'b 1, c -1, d -1');
+  // What the tab shows grey is grey in every step.
+  const grey = (view: RawTopic): string[] => less.lay(view).boxes.filter((b) => b.dim).map((b) => b.id);
+  assert.deepEqual([grey(tree), grey(only(tree, ['b', 'b1'])), grey(only(tree, ['c']))], [['b'], ['b'], []]);
   right = null;
 }
 
